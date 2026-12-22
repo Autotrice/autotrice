@@ -118,6 +118,9 @@ const char *kScripts[][2] = {
     {"charger", "Name:Test Charger\nManaCost:1 U\nTypes:Creature Horror\nPT:2/2\n"
                 "S:Mode$ ForetellAnyTurn | ValidPlayer$ You\n"
                 "S:Mode$ ReduceCost | ValidSpell$ Static.Foretelling | Activator$ You | Amount$ 1\n"},
+    // Helm of Awakening: "spells cost {1} less", a spell cost with no ValidSpell.
+    {"helm", "Name:Test Helm\nManaCost:2\nTypes:Artifact\n"
+             "S:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Amount$ 1\n"},
 };
 
 /// The real script of @p file ("s/saw_it_coming.txt") from FORGE_CARDSFOLDER, or an empty string.
@@ -136,7 +139,8 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Foreteller", "Test Plain Spell", "Saw It Coming", "Doomskar", "Test Charger"}) {
+    for (const char *name :
+         {"Test Foreteller", "Test Plain Spell", "Saw It Coming", "Doomskar", "Test Charger", "Test Helm"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -342,7 +346,8 @@ protected:
                     CardToMove move;
                     move.set_card_id(i);
                     GameEventStorage ges;
-                    EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], from), {&move}, zone(players[0], ZoneNames::HAND), 0, 0),
+                    EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], from), {&move},
+                                                   zone(players[0], ZoneNames::HAND), 0, 0),
                               Response::RespOk);
                     return zone(players[0], ZoneNames::HAND)->getCards().last();
                 }
@@ -358,7 +363,8 @@ protected:
         m.set_card_id(card->getId());
         m.set_face_down(faceDown);
         GameEventStorage ges;
-        EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], from), {&m}, zone(players[0], to), 0, 0), Response::RespOk);
+        EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], from), {&m}, zone(players[0], to), 0, 0),
+                  Response::RespOk);
         return zone(players[0], to)->getCards().isEmpty() ? nullptr : zone(players[0], to)->getCards().last();
     }
 
@@ -514,7 +520,8 @@ TEST_F(ForetellTest, ForetoldStateEndsOnAnyOtherZoneChange)
     Server_Card *back = move(card, ZoneNames::EXILE, ZoneNames::HAND, false);
     ASSERT_NE(back, nullptr);
     EXPECT_EQ(back->getForetoldEpoch(), -1);
-    // Cast, then countered into the graveyard: no longer foretold, and a fresh cast from the graveyard has no foretell price.
+    // Cast, then countered into the graveyard: no longer foretold, and a fresh cast from the graveyard has no foretell
+    // price.
     Server_Card *again = foretell();
     game->setActivePlayer(1);
     game->setActivePlayer(0);
@@ -675,6 +682,20 @@ TEST_F(ForetellTest, AForetellCostChangerPricesTheCost)
     EXPECT_EQ(totalPool(players[0]), 1) << "the ReduceCost static took {1} off the {2}";
     ASSERT_EQ(noticesOf(ges, Event_GameLogNotice::COST_PAID).size(), 1);
     EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::COST_PAID).first().value(), 1);
+}
+
+// A spell cost changer (Helm of Awakening: "spells cost {1} less") is no price for the foretell {2}: foretelling is
+// a special action (CR 702.143a, 116.2h), not casting a spell.
+TEST_F(ForetellTest, APlainSpellCostChangerDoesNotPriceForetelling)
+{
+    startGame();
+    ASSERT_NE(put(players[0], QStringLiteral("Test Helm")), nullptr);
+    setPool(players[0], "x", 2);
+    GameEventStorage ges;
+    Server_Card *card = foretellWith(QStringLiteral("Test Foreteller"), ges);
+    ASSERT_NE(card, nullptr);
+    EXPECT_EQ(card->getForetoldEpoch(), game->getTurnEpoch());
+    EXPECT_EQ(totalPool(players[0]), 0) << "the {2} is unchanged; only a Static.Foretelling static reduces it";
 }
 
 // FORETELL-ANY-TURN: a ForetellAnyTurn static (Cosmos Charger) lets its controller foretell on another turn.
