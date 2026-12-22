@@ -178,6 +178,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Vote",
          {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
           "VoteSubAbility", "ValidTgts", "TargetType"}},
+        // ASSIGN-GROUP: the caster puts every player in one of the two Choices$ groups (friend / foe), then each
+        // choice runs once per player of its group, that player remembered (DefinedPlayer$ Remembered).
+        {"AssignGroup", {"Defined", "Choices"}},
         // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); Defined$
         // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
@@ -2472,6 +2475,16 @@ void checkParams(const ScriptAbility &ability,
             ability.api == QLatin1String("Vote")) {
             continue; // the choice SVars are checked as chains
         }
+        if (ability.api == QLatin1String("AssignGroup") && key == QLatin1String("Defined")) {
+            // The caster groups every player of the game: other Defined$ forms are not read.
+            if (PlayerSpec::parse(value.trimmed()).kind != PlayerSpec::Kind::Each) {
+                reasons.append(QStringLiteral("defined:AssignGroup.") + value.trimmed());
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("AssignGroup") && key == QLatin1String("Choices")) {
+            continue; // the choice SVars are checked as chains
+        }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("GenericChoice")) {
             continue; // the choice SVars are checked as chains
         }
@@ -4235,6 +4248,39 @@ void checkChain(const CardFace &face,
                 }
                 flow.writes.merge(subFlow.writes);
             }
+        }
+    }
+    if (ability.api == QLatin1String("AssignGroup")) {
+        // ASSIGN-GROUP: the caster puts each player in one of the two Choices$ groups; the server then runs each
+        // choice once per player assigned to it, that player remembered (a RepeatEach iteration over the player),
+        // so each choice is checked as one. A choice that is itself a RepeatEach over Remembered stays manual:
+        // it would nest.
+        const QStringList choices = ability.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+        if (choices.size() != 2) {
+            reasons.append(QStringLiteral("param:AssignGroup.Choices"));
+        }
+        for (const QString &choice : choices) {
+            const QString name = choice.trimmed();
+            if (!face.svars.contains(name)) {
+                reasons.append(QStringLiteral("svar-missing:") + name);
+                continue;
+            }
+            ChainFlow choiceFlow = flowAfterLink(flow, ability);
+            // A choice that is itself a RepeatEach over the group runs its inner chain once per player: the server
+            // plans that pass instead of nesting the two loops (assignGroupPassLink).
+            const QString pass = assignGroupPassLink(ScriptAbility::parse(face.svars.value(name)));
+            checkChain(
+                face,
+                ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ %1")
+                                         .arg(pass.isEmpty() ? name : pass)),
+                reasons, targeted, playerChosen, choiceFlow, depth + 1, triggerScope);
+            if (flow.hand.isEmpty()) {
+                flow.hand = choiceFlow.hand;
+            }
+            if (flow.board.isEmpty()) {
+                flow.board = choiceFlow.board;
+            }
+            flow.writes.merge(choiceFlow.writes);
         }
     }
     if (ability.api == QLatin1String("Charm") || ability.api == QLatin1String("GenericChoice")) {
