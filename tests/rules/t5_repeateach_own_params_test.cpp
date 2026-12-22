@@ -129,10 +129,13 @@ TEST(RepeatEachOwnParams, RepeatPlayersFormsOutsideTheTwoGroupsStayManual)
 
 TEST(RepeatEachOwnParams, MissingRepeatPlayersStaysManual)
 {
-    // RepeatTypesFrom is the loop source, not a player group: no player is named.
+    // #2514: RepeatTypesFrom$ is its own loop source, so no player group is missing; a pool it cannot read keeps the
+    // link manual with that pool's reason.
     const RepeatEachPlan plan = planFor(QStringLiteral("RepeatTypesFrom$ Card"));
     EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatPlayers:missing")))
+    EXPECT_FALSE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatPlayers:missing")))
+        << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.RepeatTypesFrom:Card")))
         << plan.reasons.join(",").toStdString();
     EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatTypesFrom")))
         << plan.reasons.join(",").toStdString();
