@@ -421,8 +421,9 @@ struct LinkGate
                 out.named = StaticCondition::parseParams(namedOnly);
                 out.reasons.append(out.named.reasons);
                 // A named condition counts the board (graveyard, artifacts, hand ...): an earlier link may change it.
-                // A cast flag (`Kicked <n>`) is fixed when the spell was cast, so no link of the resolve can.
-                if (StaticCondition::kickedCount(out.named.named) == 0) {
+                // A cast flag (`Kicked <n>`, `Bargain`) is fixed when the spell was cast, so no link of the resolve
+                // can.
+                if (!StaticCondition::isCastFlag(out.named.named)) {
                     out.reads.facts.add(linkfacts::Facts::everything());
                 }
             }

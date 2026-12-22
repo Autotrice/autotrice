@@ -418,6 +418,9 @@ struct CardRulesState
     /// STATIC-OPTIONAL-COST, server-only: the caster's answer, asked as the spell resolves, to whether its optional
     /// additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
     int optionalCostPaid = -1;
+    /// KW-BARGAIN, server-only: the caster's answer, asked as the spell with K:Bargain resolves, to whether the
+    /// bargain additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
+    int bargained = -1;
     /// GIFT, server-only: who the caster promised the gift to when CostPayer asked (-2: unknown, a manual cast; -1: no
     /// gift; otherwise the opponent's player id). Z, R, U as timesKicked; copied by a copied spell (707.10).
     int giftPromisedTo = -2;
@@ -1279,6 +1282,14 @@ public:
     void setOptionalCostPaid(int paid)
     {
         rules.optionalCostPaid = paid;
+    }
+    int getBargained() const
+    {
+        return rules.bargained;
+    }
+    void setBargained(int bargained)
+    {
+        rules.bargained = bargained;
     }
     void setKickerPaid(int kicks, bool buyback)
     {

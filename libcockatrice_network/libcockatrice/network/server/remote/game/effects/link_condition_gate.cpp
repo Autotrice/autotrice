@@ -414,6 +414,9 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
             board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
         }
+        if (ctx.spell && ctx.spell->getBargained() >= 0) {
+            board.bargained = ctx.spell->getBargained() > 0; // the caster's answer as it resolves
+        }
         const QMap<QString, QString> noSvars;
         const rules::Match holds = gate.named.evaluate(gate.named.measure(board, ctx.svars ? *ctx.svars : noSvars));
         if (holds == rules::Match::Unknown) {
