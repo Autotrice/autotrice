@@ -3524,6 +3524,15 @@ struct CastFacts
     bool known = false;
     QSet<QString> modes;
     QSet<QString> unclear;
+    QString turnUpKeyword; ///< turning a permanent face up: "Morph", "Disguise" or "Cloak"
+};
+
+/// What is being priced: a spell, an activated ability, or a special action (turning a face-down permanent face up).
+enum class PricedFor
+{
+    Spell,
+    Ability,
+    SpecialAction,
 };
 
 /// One cost static of @p source (on @p sourceZone, controlled by @p controller) looked at for @p spell cast by
@@ -3531,7 +3540,7 @@ struct CastFacts
 /// computed (condition, amount counted at cast time, selector the server can't answer), nothing otherwise.
 void considerCostStatic(CostChanges &out,
                         Server_Game *game,
-                        bool forAbility,
+                        PricedFor pricedFor,
                         const rules::CardScriptLibrary &library,
                         const rules::ScriptAbility &s,
                         const rules::CardFace &sourceFace,
@@ -3546,6 +3555,11 @@ void considerCostStatic(CostChanges &out,
 {
     if (s.kind != QLatin1String("Mode")) {
         return;
+    }
+    const bool forAbility = pricedFor == PricedFor::Ability;
+    const bool forSpecialAction = pricedFor == PricedFor::SpecialAction;
+    if (forSpecialAction && !rules::CostModifier::isCostModifier(s)) {
+        return; // SetCost and OptionalCost price spells and abilities, never a special action
     }
     auto veto = [&] {
         if (out.vetoer.isEmpty()) {
@@ -3588,6 +3602,11 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     rules::CostModifier mod = rules::CostModifier::parse(s, sourceFace.svars);
+    // A special action (turning a morph face up) is neither a spell nor an ability: only a static that names it prices
+    // it, and that static never touches a spell's or an ability's cost.
+    if (forSpecialAction != (mod.applies == rules::CostModifier::Applies::SpecialAction)) {
+        return;
+    }
     // COST-S1: a static prices spells or activated abilities; the one being priced decides which it is.
     if (mod.applies == (forAbility ? rules::CostModifier::Applies::Spell : rules::CostModifier::Applies::Ability)) {
         return;
@@ -3597,7 +3616,7 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     if (!mod.affectedZone.isEmpty() &&
-        !zoneListHas(mod.affectedZone, forAbility ? ZoneNames::TABLE : ZoneNames::STACK)) {
+        !zoneListHas(mod.affectedZone, forAbility || forSpecialAction ? ZoneNames::TABLE : ZoneNames::STACK)) {
         return;
     }
     if (!mod.isSupported() || mod.activator == rules::CostModifier::Activator::Other) {
@@ -3643,7 +3662,10 @@ void considerCostStatic(CostChanges &out,
         // for it, the same source the ValidTarget$ block below reads; with none drawn they are not chosen yet, so
         // `Spell.IsTargeting` answers Unknown and vetoes automatic pricing rather than guessing. X is not read here.
         rules::SpellAbilityFacts saFacts;
-        saFacts.isSpell = true;
+        saFacts.isSpell = !forSpecialAction;
+        saFacts.isSpecialAction = forSpecialAction;
+        saFacts.isTurnFaceUp = forSpecialAction; // the only special action priced here
+        saFacts.turnUpKeyword = castFacts.turnUpKeyword;
         saFacts.spell = facts;
         saFacts.castModesKnown = castFacts.known;
         saFacts.castModes = castFacts.modes;
@@ -3805,20 +3827,23 @@ void considerCostStatic(CostChanges &out,
 
 /// The cost changes from @p spell's own statics and from every face-up card on a battlefield or in a command
 /// zone, plus the first card with a cost keyword or a change the server can't compute (decision 7: detect what
-/// we can't compute, compute what is plain).
+/// we can't compute, compute what is plain). For a special action only the statics that name it count: the card's
+/// own keywords and statics are its hidden face's, so they are not read and @p spellFace is unused.
 CostChanges costChanges(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         const Server_Card *spell,
                         const Server_Player *caster,
                         const rules::CardFace &spellFace,
                         bool optionalCostsChosen = false,
-                        bool forAbility = false,
+                        PricedFor pricedFor = PricedFor::Spell,
                         const CastFacts &castFacts = {})
 {
     CostChanges out;
-    QStringList keywords = forAbility ? QStringList() : spellFace.keywords;
+    const bool forAbility = pricedFor == PricedFor::Ability;
+    const bool forSpell = pricedFor == PricedFor::Spell;
+    QStringList keywords = forSpell ? spellFace.keywords : QStringList();
     // CAST-AFFINITY: plus what this spell has for having been cast through a play permission (CR 702.41b: cumulative).
-    if (!forAbility) {
+    if (forSpell) {
         for (const serverrules::CastKeyword &cast : game->getPlayBook().allCastKeywords()) {
             if (cast.card == spell && cast.playerId == caster->getPlayerId() &&
                 cast.epoch == game->getTurnHistoryEpoch() && cast.zone == spell->getCastFromZone() &&
@@ -3829,7 +3854,7 @@ CostChanges costChanges(Server_Game *game,
     }
     // STACK-AFFINITY: plus the Affinity a battlefield static gives this spell while it is on the stack. Affinity from
     // two grantors adds up (CR 702.41b) but the granted list names each keyword once, so a repeat is left to the payer.
-    if (!forAbility && !spell->getFaceDown()) {
+    if (forSpell && !spell->getFaceDown()) {
         const GrantedKeywords granted = grantedStackKeywordsOf(game, library, spell);
         if (granted.unknown || granted.repeated) {
             out.vetoer = spell->getName();
@@ -3894,9 +3919,9 @@ CostChanges costChanges(Server_Game *game,
     // An ability's token stands for its source card: that card is what ValidCard$ is matched against.
     const Server_Card *subject =
         forAbility && spell->getOfferedTriggerSource() ? spell->getOfferedTriggerSource() : spell;
-    if (!forAbility) {
+    if (forSpell) {
         for (const rules::ScriptAbility &s : spellFace.statics) {
-            considerCostStatic(out, game, forAbility, library, s, spellFace, spell, ZoneNames::STACK, caster, spell,
+            considerCostStatic(out, game, pricedFor, library, s, spellFace, spell, ZoneNames::STACK, caster, spell,
                                caster, false, std::nullopt, castFacts);
         }
     }
@@ -3915,7 +3940,7 @@ CostChanges costChanges(Server_Game *game,
                     continue;
                 }
                 for (const rules::ScriptAbility &s : face->statics) {
-                    considerCostStatic(out, game, forAbility, library, s, *face, card, zoneName, other, subject, caster,
+                    considerCostStatic(out, game, pricedFor, library, s, *face, card, zoneName, other, subject, caster,
                                        false, std::nullopt, castFacts);
                 }
             }
@@ -3938,9 +3963,13 @@ CostChanges costChanges(Server_Game *game,
                         continue;
                     }
                     for (const GrantedStatic &entry : grants.of(card)) {
-                        considerCostStatic(out, game, forAbility, library, entry.ability, *entry.face, card,
+                        considerCostStatic(out, game, pricedFor, library, entry.ability, *entry.face, card,
                                            ZoneNames::TABLE, other, subject, caster, false, std::nullopt, castFacts);
-                        if (entry.uncertain && out.vetoer.isEmpty()) {
+                        // A special action is only put in doubt by a grant that prices special actions.
+                        const bool relevant = pricedFor != PricedFor::SpecialAction ||
+                                              rules::CostModifier::parse(entry.ability, entry.face->svars).applies ==
+                                                  rules::CostModifier::Applies::SpecialAction;
+                        if (entry.uncertain && relevant && out.vetoer.isEmpty()) {
                             out.vetoer = card->getName();
                         }
                     }
@@ -3955,18 +3984,17 @@ CostChanges costChanges(Server_Game *game,
             !effect.controller) {
             continue;
         }
-        considerCostStatic(out, game, forAbility, library, effect.ability, *effect.face, effect.card,
-                           ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber,
-                           castFacts);
+        considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card, ZoneNames::COMMAND,
+                           effect.controller, subject, caster, true, effect.chosenNumber, castFacts);
     }
     // CS6: the cost statics of an effect bound to a spell (`ForgetOnCast$`) price that spell only.
-    if (!forAbility) {
+    if (forSpell) {
         for (const serverrules::EffectStaticSource &effect : serverrules::scopedEffectStaticSources(game, library)) {
             if (effect.scopedTo != spell || !rules::CostModifier::isCostModifier(effect.ability) || !effect.card ||
                 !effect.face || !effect.controller) {
                 continue;
             }
-            considerCostStatic(out, game, forAbility, library, effect.ability, *effect.face, effect.card,
+            considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card,
                                ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber,
                                castFacts);
         }
@@ -4548,6 +4576,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     castFacts.known = true;
     if (request.hasCost) {
         cost = request.cost;
+        if (library && request.purposeKind == rules::SpendPurpose::TurnFaceUp) {
+            // Turning a card face up is a special action with its own cost changes ("All morph costs cost {2} more").
+            // The card is judged as the face-down permanent it is.
+            static const rules::CardFace noFace;
+            castFacts.turnUpKeyword = request.turnUpKeyword;
+            changes = costChanges(game, *library, spell, player, noFace, false, PricedFor::SpecialAction, castFacts);
+            if (!changes.vetoer.isEmpty()) {
+                result.costMayChange = true;
+                result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
+            }
+        }
     } else if (spell->getFaceDown()) {
         // KW-MORPH (CR 702.37c, 702.168a): a face-down spell of a card with Morph or Disguise was cast for {3},
         // whatever its turn-face-up cost is. Cost changes are not worked out for it (they would read its hidden face);
@@ -4593,7 +4632,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 if (haveOffered) {
                     cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
                     // COST-S1: ReduceCost / RaiseCost statics that name abilities price it too.
-                    changes = costChanges(game, *library, spell, player, *spellFace, false, true);
+                    changes = costChanges(game, *library, spell, player, *spellFace, false, PricedFor::Ability);
                     // REDUCE-COST: the ability's own ReduceCost$ (a count taken from the payer's side of the table
                     // now).
                     if (offered.has(QStringLiteral("ReduceCost"))) {
@@ -4744,14 +4783,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     castFacts.modes.insert(QStringLiteral("Buyback"));
                 }
                 // Bargain is paid by hand and not recorded, so a bargained cast can't be told: the price is not
-                // guessed. Blitz and Dash casts are never offered by this server, so those modes are a plain No.
+                // guessed.
                 for (const QString &keyword : spellFace->keywords) {
                     if (keyword.trimmed() == QLatin1String("Bargain")) {
                         castFacts.unclear.insert(QStringLiteral("Bargain"));
                     }
                 }
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
-                                      false, castFacts);
+                                      PricedFor::Spell, castFacts);
                 if (!changes.vetoer.isEmpty()) {
                     result.costMayChange = true;
                     result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
