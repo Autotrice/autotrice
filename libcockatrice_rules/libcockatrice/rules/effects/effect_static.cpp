@@ -1915,6 +1915,20 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.mayPlay.append(name);
             continue;
         }
+        // MAYLOOKAT-EFFECT: `MayLookAt$` hosted by an Effect (a look at the cards it exiled, or at face-down
+        // permanents). Read by serverrules::applyTopCardStatics beside the printed statics. A look the server
+        // cannot show (a hand, a shared look at hidden exile) stays manual with the look's own reason.
+        const LookTopStatic look = LookTopStatic::parse(ability);
+        if (look.present) {
+            if (look.isSupported()) {
+                continue;
+            }
+            spec.reasons.append(QStringLiteral("static:MayLookAt"));
+            for (const QString &why : look.reasons) {
+                spec.reasons.append(QStringLiteral("static:MayLookAt:") + why);
+            }
+            continue;
+        }
         if (!CostModifier::castAffinityOf(ability).isEmpty()) {
             spec.castKeywords.append(name);
             continue;

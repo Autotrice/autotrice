@@ -79,12 +79,14 @@ lookersOf(const rules::LookTopStatic &spec, Server_Player *controller, const QLi
     return {controller};
 }
 
-/// Shows matching face-down permanents to the lookers (`MayLookAt$ ... | AffectedZone$ Battlefield`).
+/// Shows matching face-down permanents to the lookers (`MayLookAt$ ... | AffectedZone$ Battlefield`). @p effect is
+/// the Effect hosting the line, when one does: its remembered set is what `IsRemembered` reads.
 void markFaceDownPermanents(const rules::CardScriptLibrary &library,
                             const rules::LookTopStatic &spec,
                             Server_Player *controller,
                             const Server_Card *host,
-                            const QList<Server_Player *> &players)
+                            const QList<Server_Player *> &players,
+                            const EffectStaticSource *effect = nullptr)
 {
     const QList<Server_Player *> lookers = lookersOf(spec, controller, players);
     for (Server_Player *owner : players) {
@@ -95,6 +97,9 @@ void markFaceDownPermanents(const rules::CardScriptLibrary &library,
             rules::CardFacts facts = factsOf(library, card, owner == controller, card == host, false, host);
             facts.ownerKnown = true;
             facts.youOwn = owner == controller;
+            if (effect) {
+                markRemembered(facts, *effect, card);
+            }
             if (spec.battlefieldSelector.matches(facts) != rules::Match::Yes) {
                 continue;
             }
@@ -144,7 +149,8 @@ void markExiledCards(Server_Game *game,
                      const rules::LookTopStatic &spec,
                      Server_Player *controller,
                      const Server_Card *host,
-                     const QList<Server_Player *> &players)
+                     const QList<Server_Player *> &players,
+                     const EffectStaticSource *effect = nullptr)
 {
     const QList<Server_Player *> lookers = lookersOf(spec, controller, players);
     // ExiledWithSource is judged from the host's own exile records, never assumed: card.ExiledWithSource must not
@@ -162,6 +168,9 @@ void markExiledCards(Server_Game *game,
             facts.offBattlefield = true;
             facts.exiledWithSourceKnown = true;
             facts.exiledWithSource = recorded.contains(card);
+            if (effect) {
+                markRemembered(facts, *effect, card);
+            }
             if (spec.exileSelector.matches(facts) != rules::Match::Yes) {
                 continue;
             }
@@ -213,6 +222,34 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
     QHash<int, Wanted> wanted; // by library owner
     if (active) {
         BoardEvalScope evalScope(game, *library);
+        // One look line, from a permanent or from an Effect: its gate then what it shows.
+        auto applyLook = [&](const rules::LookTopStatic &spec, Server_Player *controller, const Server_Card *host,
+                             const rules::CardFace *face, const EffectStaticSource *effect) {
+            // IsPresent$ / CheckSVar$ on the host: the same gate a Continuous static carries, judged here.
+            if (spec.condition.conditional) {
+                const std::shared_ptr<const rules::BoardView> board =
+                    buildBoardShared(players, *library, controller, host, anyTypeChangingStatic(players, *library),
+                                     conditionReadsKeywords(spec.condition, face->svars));
+                if (spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
+                    return;
+                }
+            }
+            if (spec.coversZone(QStringLiteral("Library"))) {
+                for (Server_Player *owner : players) {
+                    if (!spec.allLibraries && owner != controller) {
+                        continue;
+                    }
+                    Wanted &w = wanted[owner->getPlayerId()];
+                    (spec.show == rules::LookTopStatic::Show::Reveal ? w.reveal : w.look) = true;
+                }
+            }
+            if (spec.coversZone(QStringLiteral("Battlefield"))) {
+                markFaceDownPermanents(*library, spec, controller, host, players, effect);
+            }
+            if (spec.coversZone(QStringLiteral("Exile"))) {
+                markExiledCards(game, *library, spec, controller, host, players, effect);
+            }
+        };
         auto scanHost = [&](Server_Player *controller, const Server_Card *host, const rules::CardFace *printed) {
             if (!printed || printed->statics.isEmpty()) {
                 return;
@@ -230,30 +267,7 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
                 if (!spec.isSupported() || !hostMayApply(ability, hostZone->getName())) {
                     continue;
                 }
-                // IsPresent$ / CheckSVar$ on the host: the same gate a Continuous static carries, judged here.
-                if (spec.condition.conditional) {
-                    const std::shared_ptr<const rules::BoardView> board =
-                        buildBoardShared(players, *library, controller, host, anyTypeChangingStatic(players, *library),
-                                         conditionReadsKeywords(spec.condition, face->svars));
-                    if (spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
-                        continue;
-                    }
-                }
-                if (spec.coversZone(QStringLiteral("Library"))) {
-                    for (Server_Player *owner : players) {
-                        if (!spec.allLibraries && owner != controller) {
-                            continue;
-                        }
-                        Wanted &w = wanted[owner->getPlayerId()];
-                        (spec.show == rules::LookTopStatic::Show::Reveal ? w.reveal : w.look) = true;
-                    }
-                }
-                if (spec.coversZone(QStringLiteral("Battlefield"))) {
-                    markFaceDownPermanents(*library, spec, controller, host, players);
-                }
-                if (spec.coversZone(QStringLiteral("Exile"))) {
-                    markExiledCards(game, *library, spec, controller, host, players);
-                }
+                applyLook(spec, controller, host, face, nullptr);
             }
         };
         if (BoardEvalCache *cache = activeEvalCache(game, *library)) {
@@ -280,6 +294,15 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
                 }
                 scanHost(controller, host, printedFaceOf(*library, host));
             }
+        }
+        // Effect-hosted looks (Gustha's Scepter, Lumbering Laundry): a resolved Effect is active wherever its
+        // source card is, so its line's EffectZone$ default (Battlefield, for a permanent's static) says nothing.
+        for (const EffectStaticSource &effect : effectStaticSources(game, *library)) {
+            const rules::LookTopStatic spec = rules::LookTopStatic::parse(effect.ability);
+            if (!spec.isSupported() || !effect.face) {
+                continue;
+            }
+            applyLook(spec, effect.controller, effect.card, effect.face, &effect);
         }
     }
 
