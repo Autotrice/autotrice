@@ -211,9 +211,14 @@ protected:
             if (cards[i]->getName() == name) {
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
+                const QList<Server_Card *> before = to->getCards();
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                for (Server_Card *moved : to->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved; // the stack puts a new spell first, so it isn't simply the last card
+                    }
+                }
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
