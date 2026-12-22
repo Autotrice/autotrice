@@ -475,10 +475,10 @@ bool movesRememberedFromLibraryIf(const ScriptAbility &ability)
 /// itself.
 QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {
-        "Origin",           "Destination",   "Defined", "Tapped",  "ConditionDefined", "ConditionPresent",
-        "ConditionCompare", "ForgetChanged", "Shuffle", "Imprint", "Mandatory",        "RememberChanged",
-        "NoShuffle"};
+    static const QSet<QString> allowed = {"Origin",           "Destination",      "Defined",          "Tapped",
+                                          "ConditionDefined", "ConditionPresent", "ConditionCompare", "ForgetChanged",
+                                          "Shuffle",          "Imprint",          "Mandatory",        "RememberChanged",
+                                          "NoShuffle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Z6: `Mandatory$ True` is the default for a move of known cards (nothing is asked); False would ask.
     if (ability.has(QStringLiteral("Mandatory")) &&

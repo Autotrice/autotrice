@@ -30,7 +30,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library; the fixture points it at its test RNG
 
 namespace
@@ -223,15 +222,17 @@ TEST_F(T8_416Test, NoShuffleOnRememberedLibraryMoveIsSupported)
     auto reasons = [](const char *line) { return rules::checkAbilityLink(rules::ScriptAbility::parse(line)); };
     const QString refused = QStringLiteral("param:ChangeZone.NoShuffle");
     // Rashmi, Eternities Crafter: the remembered card leaves the library for the hand, and the move never shuffles.
-    EXPECT_FALSE(reasons("DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand | NoShuffle$ True | "
-                         "ForgetChanged$ True")
-                     .contains(refused));
+    EXPECT_FALSE(
+        reasons("DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand | NoShuffle$ True | "
+                "ForgetChanged$ True")
+            .contains(refused));
     // Another value names a shuffle this path never does, and it contradicts `Shuffle$ True`.
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand | NoShuffle$ False")
                     .contains(refused));
-    EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand | NoShuffle$ True | "
-                        "Shuffle$ True")
-                    .contains(refused));
+    EXPECT_TRUE(
+        reasons("DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand | NoShuffle$ True | "
+                "Shuffle$ True")
+            .contains(refused));
 }
 
 TEST_F(T8_416Test, RememberedLibraryCardStillGoesToHandWithoutShuffling)
