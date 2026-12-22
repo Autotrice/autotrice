@@ -4857,9 +4857,8 @@ bool staticChainAsksNothing(const CardFace &face,
             }
             if (link.api == QLatin1String("Bookkeeping")) {
                 // Only the memory forms the resolve reads; NoteNumber$ and the noted-card resets stay manual.
-                static const QSet<QString> memory = {"Defined",    "RememberObjects", "RememberAll",
-                                                    "RememberZone", "ImprintCards",  "ForgetObjects",
-                                                    "SubAbility"};
+                static const QSet<QString> memory = {"Defined",      "RememberObjects", "RememberAll", "RememberZone",
+                                                     "ImprintCards", "ForgetObjects",   "SubAbility"};
                 if (!memory.contains(param.first)) {
                     return false;
                 }

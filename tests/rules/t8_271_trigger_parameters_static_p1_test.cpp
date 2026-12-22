@@ -35,23 +35,22 @@ const QString kStaticReason = QStringLiteral("trigger-param:%1.Static");
 
 // Primitive Etchings / Rowen, verbatim shape: reveal the drawn card, then a reflexive trigger on what was revealed.
 const QString kDrawnReveal = QStringLiteral("Mode$ Drawn | ValidCard$ Card.YouOwn | Number$ 1 | Static$ True | "
-                                           "ForReveal$ True | Execute$ DBReveal | TriggerZones$ Battlefield");
+                                            "ForReveal$ True | Execute$ DBReveal | TriggerZones$ Battlefield");
 const QStringList kDrawnRevealChain{
     QStringLiteral("DBReveal:DB$ Reveal | Defined$ You | RevealDefined$ TriggeredCard | RememberRevealed$ True | "
                    "SubAbility$ DBTrigger"),
     QStringLiteral("DBTrigger:DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card.Creature+"
                    "YouCtrl | SubAbility$ DBCleanup | Execute$ TrigDraw"),
-    QStringLiteral("TrigDraw:DB$ Draw"),
-    QStringLiteral("DBCleanup:DB$ Cleanup | ClearRemembered$ True")};
+    QStringLiteral("TrigDraw:DB$ Draw"), QStringLiteral("DBCleanup:DB$ Cleanup | ClearRemembered$ True")};
 
 // Oblivious Bookworm, verbatim shape: the turned-up card is kept as imprinted.
 const QString kTurnFaceUp = QStringLiteral("Mode$ TurnFaceUp | ValidCard$ Permanent.inZoneBattlefield | ValidCause$ "
-                                          "SpellAbility.YouCtrl | Execute$ TrigRemember | Static$ True");
+                                           "SpellAbility.YouCtrl | Execute$ TrigRemember | Static$ True");
 const QStringList kImprintChain{QStringLiteral("TrigRemember:DB$ Bookkeeping | ImprintCards$ TriggeredCard")};
 
 // Storrev, Devkarin Lich, verbatim shape: clear memory, then remember the graveyard cards at combat start.
 const QString kPhaseBookkeeping = QStringLiteral("Mode$ Phase | Phase$ BeginCombat | Static$ True | ValidPlayer$ "
-                                                "Player | TriggerZones$ Battlefield | Execute$ CleanupAndRemember");
+                                                 "Player | TriggerZones$ Battlefield | Execute$ CleanupAndRemember");
 const QStringList kRememberAllChain{
     QStringLiteral("CleanupAndRemember:DB$ Cleanup | ClearRemembered$ True | SubAbility$ RememberTargets"),
     QStringLiteral("RememberTargets:DB$ Bookkeeping | RememberZone$ Graveyard | RememberAll$ "
@@ -72,8 +71,7 @@ TEST(T8_271TriggerParametersStaticP1, DrawnRevealThenImmediateTriggerRuns)
 TEST(T8_271TriggerParametersStaticP1, DrawnBookkeepingNoteNumberStaysManual)
 {
     // NoteNumber$ is not a memory form the resolve reads: the static reason stays.
-    const QStringList reasons =
-        reasonsFor(kDrawnReveal, {QStringLiteral("DBReveal:DB$ Bookkeeping | NoteNumber$ X")});
+    const QStringList reasons = reasonsFor(kDrawnReveal, {QStringLiteral("DBReveal:DB$ Bookkeeping | NoteNumber$ X")});
     EXPECT_TRUE(reasons.contains(kStaticReason.arg(QStringLiteral("Drawn")))) << reasons.join(",").toStdString();
 }
 
