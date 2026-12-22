@@ -211,6 +211,18 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
         const std::optional<int> left = expr.evaluate(board);
         return left ? std::optional<bool>(*left != 0) : std::nullopt;
     }
+    if (name == QLatin1String("Bargain")) {
+        // KW-BARGAIN: a cast flag, whether the bargain additional cost was paid; the server records the answer.
+        return board.bargained;
+    }
+    if (name == QLatin1String("Evolve")) {
+        // CR 702.100b: the entering creature has greater power or greater toughness than the source.
+        if (!board.triggeredCard || !board.sourcePower || !board.sourceToughness || !board.triggeredCard->powerKnown) {
+            return std::nullopt;
+        }
+        return board.triggeredCard->power > *board.sourcePower ||
+               board.triggeredCard->toughness > *board.sourceToughness;
+    }
     if (name == QLatin1String("PlayerTurn") || name == QLatin1String("NotPlayerTurn")) {
         if (!board.yourTurn) {
             return std::nullopt;
@@ -404,6 +416,11 @@ int StaticCondition::kickedCount(const QString &name)
     return ok && count >= 1 ? count : 0;
 }
 
+bool StaticCondition::isCastFlag(const QString &name)
+{
+    return kickedCount(name) > 0 || name.trimmed() == QLatin1String("Bargain");
+}
+
 bool StaticCondition::isGateKey(const QString &key)
 {
     static const QSet<QString> keys = {"Condition",         "CheckSVar",       "SVarCompare",      "CheckSecondSVar",
@@ -457,7 +474,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
                                           "Delirium",      "Monarch",       "FatefulHour",    "Blessing", "MaxSpeed",
                                           "EnduringStory", "MostLife",      "MostCardsInHand"};
         result.conditional = true;
-        if (known.contains(name) || name == QLatin1String("Revolt") || kickedCount(name) > 0) {
+        if (known.contains(name) || name == QLatin1String("Revolt") || name == QLatin1String("Bargain") ||
+            name == QLatin1String("Evolve") || kickedCount(name) > 0) {
             result.named = name;
         } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Condition")));
