@@ -87,10 +87,17 @@ const char *kMoth =
     "TriggerController$ TriggeredCardController | Execute$ TrigReturn\n"
     "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ TriggeredNewCardLKICopy | Tapped$ True\n";
 
+// An enchantment watching any opponent's creature enter; the trigger belongs to that creature's controller.
+const char *kWatch =
+    "Name:Test Watch\nManaCost:1\nTypes:Enchantment\n"
+    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
+    "TriggerZones$ Battlefield | TriggerController$ TriggeredCardController | Execute$ TrigDraw\n"
+    "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n";
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Moth"}) {
+    for (const char *name : {"Test Moth", "Test Watch", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -114,6 +121,8 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("moth", kMoth);
+        server.library.addScript("watch", kWatch);
+        server.library.addScript("bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n");
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -226,6 +235,38 @@ protected:
         return nullptr;
     }
 
+    /// Puts @p name from @p owner's library onto the battlefield with a real command, so triggers are offered.
+    Server_Card *enter(Server_Player *owner, const QString &name)
+    {
+        Server_CardZone *deck = owner->getZones().value(ZoneNames::DECK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() != name) {
+                continue;
+            }
+            CommandContainer container;
+            container.set_game_id(1);
+            Command_MoveCard *cmd = container.add_game_command()->MutableExtension(Command_MoveCard::ext);
+            cmd->set_start_player_id(owner->getPlayerId());
+            cmd->set_start_zone(ZoneNames::DECK);
+            cmd->mutable_cards_to_move()->add_card()->set_card_id(i); // the library addresses cards by position
+            cmd->set_target_player_id(owner->getPlayerId());
+            cmd->set_target_zone(ZoneNames::TABLE);
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            EXPECT_EQ(owner->processGameCommand(container.game_command(0), rc, ges), Response::RespOk);
+            ges.sendToGame(game);
+            for (Server_Card *card : owner->getZones().value(ZoneNames::TABLE)->getCards()) {
+                if (card->getName() == name) {
+                    return card;
+                }
+            }
+            return nullptr;
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
     {
         Command_ResolveCard cmd;
@@ -236,7 +277,7 @@ protected:
     }
 };
 
-TEST_F(ChangeZoneTriggerControllerTest, ParsesTriggeredCardControllerOnlyForTheSelfOrYouControlCase)
+TEST_F(ChangeZoneTriggerControllerTest, ParsesTriggeredCardControllerForAnyCard)
 {
     using rules::ScriptAbility;
     using rules::TriggerSpec;
@@ -257,7 +298,7 @@ TEST_F(ChangeZoneTriggerControllerTest, ParsesTriggeredCardControllerOnlyForTheS
             << valid;
     }
     for (const char *valid : {"Creature.YouCtrl,Creature.OppCtrl", "Creature.YouCtrl,Creature", "Creature.YouCtrl,Card.Self", "Creature.OppCtrl"}) {
-        EXPECT_FALSE(parse(QString("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ %1 | "
+        EXPECT_TRUE(parse(QString("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ %1 | "
                                    "TriggerController$ TriggeredCardController | Execute$ X")
                                .arg(valid)
                                .toUtf8()
@@ -265,9 +306,9 @@ TEST_F(ChangeZoneTriggerControllerTest, ParsesTriggeredCardControllerOnlyForTheS
                          .unsupported.isEmpty())
             << valid;
     }
-    EXPECT_FALSE(parse("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Other | "
-                       "TriggerController$ TriggeredCardController | Execute$ X")
-                     .unsupported.isEmpty());
+    EXPECT_TRUE(parse("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Other | "
+                      "TriggerController$ TriggeredCardController | Execute$ X")
+                    .unsupported.isEmpty());
 }
 
 TEST_F(ChangeZoneTriggerControllerTest, OpponentsMothOffersToItsOwnerOnlyThenUndoes)
@@ -288,6 +329,28 @@ TEST_F(ChangeZoneTriggerControllerTest, OpponentsMothOffersToItsOwnerOnlyThenUnd
     ASSERT_EQ(players[1]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
     EXPECT_TRUE(zone(players[1], ZoneNames::TABLE)->getCards().isEmpty());
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+TEST_F(ChangeZoneTriggerControllerTest, OpponentsCreatureEnteringOffersToThatPlayer)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Watch", ZoneNames::TABLE), nullptr);
+    const int handBefore = static_cast<int>(zone(players[1], ZoneNames::HAND)->getCards().size());
+    ASSERT_NE(enter(players[1], "Test Bear"), nullptr);
+    // The trigger belongs to the entering creature's controller: the offer is on their stack, not the watcher's.
+    Server_Card *offer = nullptr;
+    for (Server_Card *c : zone(players[1], ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedTrigger()) {
+            offer = c;
+        }
+    }
+    ASSERT_NE(offer, nullptr) << "no enters trigger offered to the creature's controller";
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        EXPECT_FALSE(c->isOfferedTrigger());
+    }
+    // Resolving it draws for that player (the trigger's controller), not for the watcher's controller.
+    ASSERT_EQ(resolve(players[1], offer), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handBefore + 1);
 }
 
 TEST_F(ChangeZoneTriggerControllerTest, DiesAndReturnsTappedThenUndoes)
