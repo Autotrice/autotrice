@@ -3,8 +3,8 @@
 // Protection (gain protection from a colour until end of turn): the support side. The resolve side is
 // game/effects/protection_handler.cpp in the network library.
 
-#include "../effect_registry.h"
 #include "../defined_spec.h"
+#include "../effect_registry.h"
 #include "../protection_choices.h"
 #include "../target_spec.h"
 
@@ -27,7 +27,7 @@ const QStringList kCardTypes = {"Artifact", "Battle", "Creature",     "Enchantme
 QStringList checkProtection(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Gains",
-                                          "Choices",   "Defined",   "Choser",     "Duration"};
+                                          "Choices",   "Defined",   "Choser",    "Duration"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen, svars);

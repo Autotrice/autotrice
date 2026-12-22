@@ -291,8 +291,9 @@ TEST_F(AmassProtectTest, SupportChecks)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ red")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ Artifact")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ red | Duration$ Permanent")),
-              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ red | Duration$ Permanent")),
+        QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ red | Duration$ UntilNextTurn"))
             .isEmpty());

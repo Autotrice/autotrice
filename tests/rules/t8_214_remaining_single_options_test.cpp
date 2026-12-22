@@ -13,8 +13,8 @@ namespace
 
 QStringList reasonsOf(const char *ability, const char *extra = "")
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") +
-                         QString::fromLatin1(ability) + QLatin1Char('\n') + QString::fromLatin1(extra);
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
+                         QLatin1Char('\n') + QString::fromLatin1(extra);
     const FaceSupport support = checkSupport(CardScript::parse(text).faces[0]);
     return support.abilities.isEmpty() ? QStringList() : support.abilities.first().reasons;
 }
@@ -78,8 +78,7 @@ TEST(T8_214RemainingSingleOptions, ProtectionReadsTriggeredCardForPermanent)
 TEST(T8_214RemainingSingleOptions, ProtectionOtherDurationsStayManual)
 {
     // The buff only knows the default (until end of turn) and Permanent.
-    const QStringList reasons =
-        reasonsOf("Protection | Gains$ Defined TriggeredCard | Duration$ UntilNextTurn");
+    const QStringList reasons = reasonsOf("Protection | Gains$ Defined TriggeredCard | Duration$ UntilNextTurn");
     EXPECT_TRUE(has(reasons, "param:Protection.Duration")) << joined(reasons);
 }
 
@@ -115,10 +114,10 @@ TEST(T8_214RemainingSingleOptions, DrawUptoWithRememberDrawnStaysManual)
 TEST(T8_214RemainingSingleOptions, DrawnTriggerCardTypeStaysManual)
 {
     // Darigaaz's Whelp: a Drawn trigger only reads whose card was drawn; the drawn card's type is not in the event.
-    const QString script = QStringLiteral(
-        "Name:Test\nManaCost:1\nTypes:Creature Dragon\n"
-        "T:Mode$ Drawn | ValidCard$ Card.YouOwn+Dragon | TriggerZones$ Battlefield | Execute$ DBPump\n"
-        "SVar:DBPump:DB$ Pump | Defined$ Self\n");
+    const QString script =
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Dragon\n"
+                       "T:Mode$ Drawn | ValidCard$ Card.YouOwn+Dragon | TriggerZones$ Battlefield | Execute$ DBPump\n"
+                       "SVar:DBPump:DB$ Pump | Defined$ Self\n");
     const FaceSupport support = checkSupport(CardScript::parse(script).faces[0]);
     const QStringList reasons = support.abilities.isEmpty() ? QStringList() : support.abilities.first().reasons;
     EXPECT_TRUE(has(reasons, "trigger-valid:ValidCard.Card.YouOwn+Dragon")) << joined(reasons);
@@ -127,18 +126,17 @@ TEST(T8_214RemainingSingleOptions, DrawnTriggerCardTypeStaysManual)
 TEST(T8_214RemainingSingleOptions, CloneChoicesStaysManual)
 {
     // Valki: a ChoiceZone$ pick whose selector reads the exiled set and X.
-    const QStringList reasons =
-        reasonsOf("Clone | ChoiceZone$ Exile | Choices$ Card.Creature+ExiledWithSource+cmcEQX");
+    const QStringList reasons = reasonsOf("Clone | ChoiceZone$ Exile | Choices$ Card.Creature+ExiledWithSource+cmcEQX");
     EXPECT_TRUE(has(reasons, "valid:Clone.Choices")) << joined(reasons);
 }
 
 TEST(T8_214RemainingSingleOptions, GainsAbilitiesOfTopLibraryStaysManual)
 {
     // Skill Borrower: the grant reads a card link (top of library) and a zone the ability grant doesn't record.
-    const QString script = QStringLiteral(
-        "Name:Test\nManaCost:1\nTypes:Creature\n"
-        "S:Mode$ Continuous | AffectedDefined$ Self | GainsAbilitiesOf$ "
-        "Creature.TopLibrary+YouCtrl,Artifact.TopLibrary+YouCtrl | GainsAbilitiesOfZones$ Library\n");
+    const QString script =
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature\n"
+                       "S:Mode$ Continuous | AffectedDefined$ Self | GainsAbilitiesOf$ "
+                       "Creature.TopLibrary+YouCtrl,Artifact.TopLibrary+YouCtrl | GainsAbilitiesOfZones$ Library\n");
     const FaceSupport support = checkSupport(CardScript::parse(script).faces[0]);
     const QStringList reasons = faceReasons(support);
     EXPECT_TRUE(has(reasons, "valid:Creature.TopLibrary+YouCtrl,Artifact.TopLibrary+YouCtrl")) << joined(reasons);
