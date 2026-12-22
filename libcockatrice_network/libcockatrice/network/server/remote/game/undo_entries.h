@@ -79,6 +79,8 @@ struct State
     ScopeKind outerKind = ScopeKind::Command;
     bool commandFlushed = false;         ///< the command's own work before the server's steps already has its entry
     bool stepEntry = false;              ///< an entry was pushed since the last step boundary: the step's hop joins it
+    /// The open command added its work to an earlier resolve record (an enter prompt's answer): no Snapshot entry.
+    bool joinedRecord = false;
     std::optional<PendingRewind> rewind; ///< UNDO-S4: at most one per game
     int nextRewindId = 1;
     bool rewindApproved = false; ///< true only while an approved rewind runs: it skips the caster and vote checks
@@ -138,10 +140,9 @@ void closeSegment(Server_Game *game);
 /// A group of triggers one event fired together: a fresh group id (> 0) for the caller to put on every record.
 int newGroupId(Server_Game *game);
 
-/// The open command's work so far was added to an earlier resolve record (Server_Game::addToResolve), so undoing that
-/// record takes it back: the command's undo segment restarts from the current board, so that work is not recorded a
-/// second time as a Snapshot entry. No-op outside a command.
-void rebaseAfterJoin(Server_Game *game);
+/// The open command's work was added to an earlier resolve record (Server_Game::addToResolve), so undoing that record
+/// takes it back: the command records no Snapshot entry of its own. No-op outside a command.
+void noteJoinedRecord(Server_Game *game);
 
 /// "Play Forest", "Create token: Goblin", "Tap Sol Ring", ... read before the command runs.
 /// @p hidden (when given) is set when the label names a card read from a hidden zone (hand, library): the entry is then

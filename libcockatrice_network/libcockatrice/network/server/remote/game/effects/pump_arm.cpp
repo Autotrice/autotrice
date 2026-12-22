@@ -464,17 +464,6 @@ QString planPumpArm(PlanArmContext &arm,
                         factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent,
                                 sourcePermanent && sourcePermanent->getParentCard() == each);
                     effectsupport::applySpellChosenType(facts, &arm.remembered);
-                    // #2527: a RepeatEach pass frames its player as the remembered one, so `RememberedPlayerCtrl`
-                    // reads that player's cards (as the Discard pick does).
-                    if (arm.remembered.playersProduced) {
-                        facts.rememberedPlayerKnown = true;
-                        for (const Server_Player *rememberedPlayer : arm.remembered.players) {
-                            if (rememberedPlayer) {
-                                facts.rememberedPlayerIds.append(rememberedPlayer->getPlayerId());
-                            }
-                        }
-                        facts.controlledByRememberedPlayer = arm.remembered.players.contains(p);
-                    }
                     if (zoneName == QLatin1String(ZoneNames::TABLE) && caster && caster->getGame()) {
                         // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                         serverrules::fillCombatRelations(facts, each, sourcePermanent, nullptr,

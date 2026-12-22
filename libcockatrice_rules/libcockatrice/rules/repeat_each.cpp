@@ -915,12 +915,14 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 }
             } else if ((key == QLatin1String("DefinedCards") ||
-                        (readsIterationPlayerSelector(key) && ValidSelector::parse(value).isSupported())) &&
+                        (readsIterationPlayerSelector(key) && ValidSelector::parse(value).isSupported() &&
+                         !(sub.api == QLatin1String("PumpAll") && key == QLatin1String("ValidCards")))) &&
                        playerPassWords(value)) {
                 // A card set picked from the iteration player's cards (`ValidCards$ Creature.RememberedPlayerCtrl` /
                 // `ChangeType$ ...Player.IsRemembered`): the pass frames its player as the remembered one, and the
                 // handler's selector reads it while the pass runs. A selector the shared reader cannot judge keeps the
-                // link manual here, so its reason is not renamed into a valid: one.
+                // link manual here, so its reason is not renamed into a valid: one. PumpAll builds its card facts
+                // without the pass's player, so its ValidCards$ stays manual (#2527).
             } else if (value.contains(QLatin1String("Remembered"))) {
                 r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
             } else if (svars.contains(value.trimmed()) &&

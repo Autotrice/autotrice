@@ -109,10 +109,10 @@ TEST(StaticsSetPtColorSpecTest, StandaloneAddColorFormsSupportedAndRefused)
         continuousReasons(
             QStringLiteral("Mode$ Continuous | CharacteristicDefining$ True | Affected$ Card.Self | AddColor$ Red"))
             .isEmpty());
-    // Mixed with AddPower / AddType stays manual until those readers parse AddColor$.
-    EXPECT_FALSE(continuousReasons(
-                     QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ -1 | AddColor$ Black"))
-                     .isEmpty());
+    // Mixed with AddPower: read beside P/T since #2435.
+    EXPECT_EQ(continuousReasons(
+                  QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ -1 | AddColor$ Black")),
+              QStringList{});
 }
 
 // J2d: a type-removing line that also sets a color and grants keywords/P-T runs as a whole.

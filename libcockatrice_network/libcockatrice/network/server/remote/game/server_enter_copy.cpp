@@ -1514,11 +1514,11 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
     // attaches only offers to the resolve that put the card there (whose own undo removes the card).
     if (entry.cardAnswerRecord > 0) {
         game->addToResolve(entry.cardAnswerRecord, offers, steps);
-        // The answer's tap, counters and offers now ride on that record: the command answering the prompt must not
-        // record them again as a Snapshot entry, or undo would take them back twice (#2458). Only when something was
-        // joined, so a command that merely cancelled the prompt (the card left) keeps its own entry.
+        // The answer's tap, counters and offers now ride on that record: the command answering the prompt makes no
+        // Snapshot entry of them too, or undo would take them back twice (#2458). Only when something was joined, so
+        // a command that merely cancelled the prompt (the card left the battlefield) keeps its own entry.
         if (!steps.isEmpty() || !offers.isEmpty()) {
-            undoentries::rebaseAfterJoin(game);
+            undoentries::noteJoinedRecord(game);
         }
     } else {
         game->addToResolve(entry.originRecord, offers, {});

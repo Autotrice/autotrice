@@ -177,11 +177,11 @@ void releaseChain(Server_Game *game, State &state)
     state.lastId = -1;
 }
 
-/// The command made a resolve record of its own: that record is what undo takes back, so the chain pushes no Snapshot
-/// entry beside it.
+/// The command made a resolve record of its own, or added its work to an earlier one: that record is what undo takes
+/// back, so the chain pushes no Snapshot entry beside it.
 bool madeOwnRecord(Server_Game *game, const State &state)
 {
-    return game->getResolvesRecorded() != state.chainResolves;
+    return game->getResolvesRecorded() != state.chainResolves || state.joinedRecord;
 }
 
 /// Ends the chain's current segment as an entry when it moved or changed something (or @p force: the command's own
@@ -259,6 +259,7 @@ Scope::Scope(Server_Game *_game,
     state.chainResolves = resolvesBefore;
     state.commandFlushed = false;
     state.stepEntry = false;
+    state.joinedRecord = false;
     state.outerActor = actorId;
     state.outerLabel = label;
     state.outerHidden = labelHidden;
@@ -347,21 +348,12 @@ int newGroupId(Server_Game *game)
     return game->undoState().nextGroupId++;
 }
 
-void rebaseAfterJoin(Server_Game *game)
+void noteJoinedRecord(Server_Game *game)
 {
     State &state = game->undoState();
-    if (state.scopeDepth == 0 || !state.cursor) {
-        return;
+    if (state.scopeDepth > 0) {
+        state.joinedRecord = true;
     }
-    // The work so far now rides on an earlier record (Server_Game::addToResolve): the chain's segment restarts from
-    // the board as it is, so only what the command does after this is diffed into an entry of its own (#2458).
-    auto now = std::make_shared<gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
-    if (state.cursor != state.lastBefore) {
-        game->snapshotRegistry().release(state.cursor.get());
-    }
-    game->snapshotRegistry().hold(now.get(), now->referencedCards());
-    state.cursor = std::move(now);
-    state.commandFlushed = true;
 }
 
 // ---- keyframes ---------------------------------------------------------------------------------------------------

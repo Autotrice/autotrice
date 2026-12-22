@@ -296,28 +296,14 @@ TEST(T6RepeateachRememberedValuesA, InnerSelectorLinksReadTheIterationPlayer)
     EXPECT_TRUE(supported(kIsRememberedScript)) << reasonsOf(kIsRememberedScript).toStdString();
 }
 
-TEST(T6RepeateachRememberedValuesA, ValidCardsAndChangeTypeReadTheIterationPlayer)
+TEST(T6RepeateachRememberedValuesA, ChangeTypeReadsTheIterationPlayerButPumpAllStaysManual)
 {
-    // #2501 / #2527: the PumpAll and ChangeZone handlers read the pass's framed player into their card facts.
-    EXPECT_TRUE(supported(kPumpScript)) << reasonsOf(kPumpScript).toStdString();
+    // #2527: the ChangeZone pick reads the pass's framed player into its card facts (proved by
+    // ChangeZonePicksFromEachIterationPlayersGraveyard). PumpAll builds its own facts without it: a separate seam.
+    EXPECT_FALSE(supported(kPumpScript));
+    EXPECT_TRUE(reasonsOf(kPumpScript).contains(QLatin1String("repeat:PumpAll.ValidCards")))
+        << reasonsOf(kPumpScript).toStdString();
     EXPECT_TRUE(supported(kChangeScript)) << reasonsOf(kChangeScript).toStdString();
-}
-
-TEST_F(T6RepeateachRememberedValuesATest, PumpAllPumpsOnlyTheIterationPlayersCreatures)
-{
-    startGame();
-    Server_Card *mine = put(players[0], QStringLiteral("Test Bear"));
-    Server_Card *theirs = put(players[1], QStringLiteral("Test Bear"));
-    Server_Card *third = put(players[2], QStringLiteral("Test Bear"));
-    ASSERT_TRUE(mine && theirs && third);
-    const QString before = mine->getPT();
-    Server_Card *spell = put(players[0], QStringLiteral("Test Repeat Pump"), ZoneNames::STACK);
-    ASSERT_NE(spell, nullptr);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
-    EXPECT_EQ(theirs->getPT(), QStringLiteral("3/3"));
-    EXPECT_EQ(third->getPT(), QStringLiteral("3/3"));
-    EXPECT_EQ(mine->getPT(), before) << "the caster is not an opponent, so its creature is not pumped";
 }
 
 TEST_F(T6RepeateachRememberedValuesATest, ChangeZonePicksFromEachIterationPlayersGraveyard)
