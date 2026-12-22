@@ -268,6 +268,14 @@ struct ManaBonus
     /// then empty.
     bool anyColor = false;
     int anyColorAmount = 1;
+    /// `IsPresent$` / `PresentDefined$` (and the other gate keys) on the trigger: the bonus applies only while the
+    /// condition holds, judged on the board when the permanent is tapped ("you" is the tapping player).
+    StaticCondition gate;
+    /// `CheckDefinedPlayer$` as written (`You.isMonarch`, ...): a designation the server tracks. Empty when none.
+    QString checkDefinedPlayer;
+    /// `Produced$ <letter> | Amount$ <count>`: `fixed` is repeated by the count, read from the board at tap time.
+    bool counted = false;
+    CountExpr count;
     QStringList unsupported; ///< why the server cannot add it
     int triggerIndex = -1;   ///< index of the T: line in CardFace::triggers
 };
