@@ -33,12 +33,10 @@ bool triggerSupported(const char *trigger, const char *execute, const char *extr
 
 UnlessSpec specOf(const char *cost, const char *extra = "")
 {
-    QMap<QString, QString> svars = {
-        {QStringLiteral("X"), QStringLiteral("Count$Valid Artifact.YouCtrl")},
-        {QStringLiteral("NumTimes"), QStringLiteral("Count$Valid Artifact.YouCtrl")}};
+    QMap<QString, QString> svars = {{QStringLiteral("X"), QStringLiteral("Count$Valid Artifact.YouCtrl")},
+                                    {QStringLiteral("NumTimes"), QStringLiteral("Count$Valid Artifact.YouCtrl")}};
     // The SVar lines of the script override the defaults, so a test can name a different count.
-    for (const QString &line :
-         QString::fromLatin1(extra).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+    for (const QString &line : QString::fromLatin1(extra).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
         if (!line.startsWith(QLatin1String("SVar:"))) {
             continue;
         }
@@ -85,8 +83,7 @@ TEST(T8CostPartsTriggerCost, ManaPartWithALiteralRepeatIsMultiplied)
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
     EXPECT_EQ(spec.cost.mana.manaValue(), 4);
     EXPECT_EQ(spec.cost.mana.coloredCount(QLatin1Char('G')), 2);
-    EXPECT_TRUE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ Mana<1 G\\NumTimes>",
-                                 "SVar:NumTimes:2\n"));
+    EXPECT_TRUE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ Mana<1 G\\NumTimes>", "SVar:NumTimes:2\n"));
 }
 
 TEST(T8CostPartsTriggerCost, ManaPartRepeatFromAnSVarStaysManual)
@@ -119,8 +116,7 @@ TEST(T8CostPartsTriggerCost, GraveyardTotalAndRememberedPicksStayManual)
     expectManual(kEnters, "CollectEvidence<4>");
     expectManual(kEnters, "CollectEvidence<X>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
     expectManual(kEnters, "Exile<X/Creature.IsRemembered/Tetravite>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
-    expectManual(kEnters,
-                 "ExiledMoveToGrave<1/Card.ExiledWithSource/card exiled with CARDNAME>");
+    expectManual(kEnters, "ExiledMoveToGrave<1/Card.ExiledWithSource/card exiled with CARDNAME>");
     // One supported part followed by an unread one is refused as a whole, naming the whole cost.
     expectManual(kEnters, "ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<4>");
 }
