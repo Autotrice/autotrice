@@ -46,6 +46,14 @@ struct EffectCheck
     /// in the same chain can't be asked up front (reported as `prompt:after-<api>`).
     bool changesHand = false;
     bool changesBoard = false;
+    /// The `Defined$` forms the family's handler reads once the offered trigger or an earlier link supplies them.
+    /// The family checks a link without that context, and checkAbilityLink re-judges its `defined:<Api>.<form>`
+    /// reasons with it (settleRegisteredReasons); a form this refuses keeps its reason. Unset reads every form the
+    /// shared resolver answers. A family that judges `Defined$` against its own handler's forms refuses the rest here.
+    std::function<bool(const ScriptAbility &ability, const QString &form)> readsDefined;
+    /// The family's `Defined$` names players only, so a card the trigger's record supplies (`TriggeredTarget` as the
+    /// damaged permanent, not the damaged player) settles none of its reasons.
+    bool definedNamesPlayers = false;
 };
 
 /**

@@ -143,6 +143,7 @@ add_library(
   game/effects/regenerate_handler.cpp
   game/effects/replacement_body.cpp
   game/effects/mana_handler.cpp
+  game/effects/change_x_handler.cpp
   game/effects/gain_control_handler.cpp
   game/effects/set_state_handler.cpp
   game/effects/target_only_handler.cpp

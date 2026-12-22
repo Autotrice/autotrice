@@ -164,6 +164,7 @@ void registerLifeEndChecks(EffectRegistry &registry)
     };
     check.checkWithSvars = checkLifeEnd;
     check.changesBoard = false;
+    check.definedNamesPlayers = true; // #2283: Defined$ is the player; a damaged permanent names nobody
     for (const char *api : {"LosesGame", "WinsGame", "SetLife", "Poison", "ExchangeLife", "ExchangeLifeVariant"}) {
         registry.add(QString::fromLatin1(api), check);
     }

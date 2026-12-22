@@ -1659,8 +1659,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
 
     int untapLines = 0; // C4: the Untap lines among the replacements
     // ReplacementEffects$: each named SVar is a replacement line. Only a global graveyard redirect, Moved body,
-    // remembered enter-with-counters or enter-(un)tapped line (the shapes the server applies for an effect) is run;
-    // any other event or shape keeps the link manual.
+    // remembered enter-with-counters, enter-(un)tapped line or token-amount line (the shapes the server applies for
+    // an effect) is run; any other event or shape keeps the link manual.
     if (link.has(QStringLiteral("ReplacementEffects"))) {
         const QStringList names =
             link.param(QStringLiteral("ReplacementEffects")).split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -1773,6 +1773,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         parsed.kind != ReplacementSpec::EntersUntappedLine &&
                         parsed.kind != ReplacementSpec::GameLossShieldLine &&
                         parsed.kind != ReplacementSpec::LifeReducedLine &&
+                        parsed.kind != ReplacementSpec::TokenAmountLine &&
                         parsed.kind != ReplacementSpec::DamageAmountLine && !rememberedRedirect) ||
                        (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
                        (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {
@@ -2043,7 +2044,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // that judge a printed static visit an Effect's lines too (serverrules::anyStatic), so a form they can read is
         // carried; a gate is judged when the action happens, from the table only.
         if (ability.api == QLatin1String("CantSacrifice") || ability.api == QLatin1String("CantPutCounter") ||
-            ability.api == QLatin1String("IgnoreLegendRule")) {
+            ability.api == QLatin1String("IgnoreLegendRule") || ability.api == QLatin1String("CantPhaseIn") ||
+            ability.api == QLatin1String("CantPhaseOut")) {
             QStringList unread;
             StaticCondition condition;
             if (ability.api == QLatin1String("CantSacrifice")) {
@@ -2052,6 +2054,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 condition = cant.condition;
             } else if (ability.api == QLatin1String("CantPutCounter")) {
                 const CantPutCounterStatic cant = CantPutCounterStatic::parse(ability);
+                unread = cant.reasons;
+                condition = cant.condition;
+            } else if (ability.api == QLatin1String("CantPhaseIn") || ability.api == QLatin1String("CantPhaseOut")) {
+                const CantPhaseStatic cant = CantPhaseStatic::parse(ability);
                 unread = cant.reasons;
                 condition = cant.condition;
             } else {

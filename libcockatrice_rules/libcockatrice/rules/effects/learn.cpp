@@ -28,6 +28,7 @@ void registerLearnChecks(EffectRegistry &registry)
     check.check = checkLearn;
     check.changesBoard = false;
     check.changesHand = true;
+    check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("Learn"), check);
 }
 

@@ -1,5 +1,6 @@
 // Discover N: the resolve side. The support side is libcockatrice/rules/effects/discover.cpp.
-// The caster exiles cards from the top of their own library until they exile a nonland card with mana value N or
+// The player Defined$ names (the caster by default) exiles cards from the top of their own library until they
+// exile a nonland card with mana value N or
 // less. They then choose (a PICK_MODE prompt) to cast it without paying its mana cost, which puts it on their stack, or
 // to put it into their hand. Every other exiled card goes to the bottom of the library in a random order. The exile is
 // public (a DIG_UNTIL notice names the cards). A library with no such card is exiled whole and goes back to the bottom.
@@ -129,8 +130,8 @@ struct DiscoverResult
 class DiscoverEffect : public PlannedEffect
 {
 public:
-    DiscoverEffect(Server_Player *_caster, DiscoverResult _result, QString _spellName)
-        : caster(_caster), result(std::move(_result)), spellName(std::move(_spellName))
+    DiscoverEffect(Server_Player *_discoverer, DiscoverResult _result, QString _spellName)
+        : discoverer(_discoverer), result(std::move(_result)), spellName(std::move(_spellName))
     {
     }
 
@@ -154,7 +155,7 @@ public:
                 QStringLiteral("the discover was skipped because the top of %1's library changed; do it by hand")
                     .arg(player->getPlayerName())
                     .toStdString());
-            ges.enqueueGameEvent(notice, caster->getPlayerId());
+            ges.enqueueGameEvent(notice, discoverer->getPlayerId());
             return;
         }
         effectsupport::addRevealedCards(notice, deck, result.revealed); // before anything moves
@@ -238,7 +239,7 @@ public:
     }
 
 private:
-    Server_Player *caster;
+    Server_Player *discoverer;
     DiscoverResult result;
     QString spellName;
 };
@@ -259,7 +260,18 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const QString manual = QStringLiteral("this discover is not resolved by the server yet");
+        // Defined$ names who discovers (You by default). The player who exiles, may cast and is asked is that
+        // player, not the caster: one the resolver reads (definedresolver) must come back alone.
         Server_Player *player = ctx.caster;
+        const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+        if (defined != QLatin1String("You")) {
+            const QList<Server_Player *> named =
+                ctx.definedPlayers ? ctx.definedPlayers(defined) : QList<Server_Player *>();
+            if (named.size() != 1 || named.first()->getConceded()) {
+                return QStringLiteral("the player who discovers is not known here; resolve it by hand");
+            }
+            player = named.first();
+        }
         Server_CardZone *deck = player ? player->getZones().value(ZoneNames::DECK) : nullptr;
         if (!deck || !player->getZones().value(ZoneNames::EXILE) || !player->getZones().value(ZoneNames::STACK)) {
             return QStringLiteral("the library is unavailable");
@@ -334,7 +346,7 @@ public:
                 ctx.remembered->cards.append(found);
             }
         }
-        out.effects.append(std::make_shared<DiscoverEffect>(ctx.caster, result, nameOf(ctx.spell)));
+        out.effects.append(std::make_shared<DiscoverEffect>(player, result, nameOf(ctx.spell)));
         return {};
     }
 

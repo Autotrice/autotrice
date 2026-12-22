@@ -831,6 +831,19 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
             return Legality::Illegal;
         }
     }
+    if (spec.notTriggeredActivator) {
+        // `Player.!TriggeredActivator` (The Lord of Pain): another player than the one who activated the trigger.
+        // The offer's record names the activator; without it the answer is Unknown, never a silent Yes.
+        const int activator = targeting && targeting->isOfferedTrigger() ? targeting->getOfferedEvent().activator : -1;
+        if (activator < 0) {
+            reason = QStringLiteral("can't tell who activated the trigger; resolve it by hand");
+            return Legality::Unknown;
+        }
+        if (player->getPlayerId() == activator) {
+            reason = QStringLiteral("this spell targets another player, not the one who activated the trigger");
+            return Legality::Illegal;
+        }
+    }
     if (library && targeting) {
         // CANT-TARGET: a `Mode$ CantTarget` static on the board names this player.
         reason = serverrules::cantTargetPlayerRefusal(player->getGame(), *library, caster, targeting, player);
