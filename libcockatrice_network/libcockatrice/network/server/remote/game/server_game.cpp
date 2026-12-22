@@ -721,6 +721,14 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
                                                 controlsTestPlayer(recipient, rules->pendingResolve->responderId))));
     }
     rules->combatState.fillInfo(event.mutable_combat());
+    if (rules->handSizeHold != -1) {
+        const Server_AbstractPlayer *held = getPlayers().value(rules->handSizeHold, nullptr);
+        const Server_CardZone *hand = held ? held->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
+        HandSizeHold *hold = event.mutable_hand_size_hold();
+        hold->set_player_id(rules->handSizeHold);
+        hold->set_hand_size(hand ? hand->getCards().size() : 0);
+        hold->set_limit(rules->handSizeHoldLimit);
+    }
     if (recipient && getPhaseStops(recipient->getPlayerId()) != 0) {
         event.set_phase_stops(getPhaseStops(recipient->getPlayerId()));
     }
@@ -1128,6 +1136,8 @@ void Server_Game::stopGameIfFinished()
     drawOfferedBy = -1;
     flushGaps(QStringLiteral("ended"));
     gameStarted = false;
+    rules->handSizeHold = -1; // a game that ended holds no cleanup
+    rules->handSizeHoldLimit = -1;
     rules->monarchId = -1;
     rules->initiativeId = -1;
     rules->pendingDesignations.clear();
@@ -3772,6 +3782,8 @@ void Server_Game::setActivePlayer(int _activePlayer)
 {
     QMutexLocker locker(&gameMutex);
 
+    rules->handSizeHold = -1; // whichever way the turn changes, a cleanup that was waiting is over
+    rules->handSizeHoldLimit = -1;
     removeArrows(0, true);
 
     releaseUntapHolds();
@@ -4988,14 +5000,19 @@ void Server_Game::runEndStepHooks()
     ges.sendToGame(this);
 }
 
-void Server_Game::runCleanupHooks(GameEventStorage &ges)
+bool Server_Game::runCleanupHooks(GameEventStorage &ges)
 {
     auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer));
     if (!player || player->getConceded()) {
-        return;
+        return false;
     }
     // M1-3: the cleanup step began; `Static$ True` lines of Phase$ Cleanup run (their own undo record) before it acts.
     offerPhaseTriggers(END_PHASE, CLEANUP_PHASE, activePlayer);
+    return announceHandSize(player, ges);
+}
+
+int Server_Game::handSizeLimit(Server_Player *player)
+{
     int maxHandSize = MAXIMUM_HAND_SIZE;
     bool unlimitedHandSize = false;
     if (automateCardEffects) {
@@ -5063,17 +5080,27 @@ void Server_Game::runCleanupHooks(GameEventStorage &ges)
             }
         }
     }
-    if (unlimitedHandSize) {
-        return;
+    return unlimitedHandSize ? -1 : maxHandSize;
+}
+
+bool Server_Game::announceHandSize(Server_Player *player, GameEventStorage &ges)
+{
+    const int maxHandSize = handSizeLimit(player);
+    if (maxHandSize < 0) {
+        return false;
     }
-    Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+    const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
     const int handSize = hand ? hand->getCards().size() : 0;
-    if (handSize > maxHandSize) {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::HAND_SIZE_EXCEEDED);
-        notice.set_value(handSize);
-        ges.enqueueGameEvent(notice, activePlayer);
+    if (handSize <= maxHandSize) {
+        return false;
     }
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::HAND_SIZE_EXCEEDED);
+    notice.set_value(handSize);
+    notice.set_limit(maxHandSize);
+    ges.enqueueGameEvent(notice, player->getPlayerId());
+    rules->handSizeHoldLimit = maxHandSize;
+    return true;
 }
 
 qint64 Server_Game::generateArrowId()
@@ -5098,9 +5125,15 @@ void Server_Game::removeArrows(int newPhase, bool force)
     }
 }
 
-bool Server_Game::passTurn()
+bool Server_Game::passTurn(bool force)
 {
     QMutexLocker locker(&gameMutex);
+
+    // A held cleanup is not a phase to stop at: the pass either finishes it (forced, or the hand fits) or re-sends it.
+    if (rules->handSizeHold != -1 && rules->handSizeHold == activePlayer) {
+        nextTurn(force);
+        return false;
+    }
 
     // A pass-turn halts at the first phase it would skip on which another player has a stop. Each phase halts at
     // most once per turn (stopsNotifiedThisTurn), so the next pass goes through. Independent of automateCardEffects:
@@ -5240,7 +5273,51 @@ void Server_Game::endTurnToCleanup()
     nextTurn();
 }
 
-void Server_Game::nextTurn()
+int Server_Game::handSizeHeldPlayer() const
+{
+    return rules->handSizeHold;
+}
+
+bool Server_Game::keepHandSize(int playerId, GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    if (rules->handSizeHold == -1 || rules->handSizeHold != playerId || playerId != activePlayer) {
+        return false;
+    }
+    const auto *hand =
+        getPlayers().value(playerId) ? getPlayers().value(playerId)->getZones().value(ZoneNames::HAND) : nullptr;
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::HAND_SIZE_KEPT);
+    notice.set_value(hand ? hand->getCards().size() : 0);
+    notice.set_limit(rules->handSizeHoldLimit);
+    ges.enqueueGameEvent(notice, playerId);
+    ges.flushToGame(this);
+    nextTurn(true);
+    return true;
+}
+
+bool Server_Game::releaseHandSizeHoldIfMet(GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    if (rules->handSizeHold == -1 || !gameStarted) {
+        return false;
+    }
+    auto *player = qobject_cast<Server_Player *>(getPlayers().value(rules->handSizeHold));
+    if (!player || player->getConceded() || rules->handSizeHold != activePlayer) {
+        nextTurn(); // clears the hold and goes on
+        return true;
+    }
+    const int limit = handSizeLimit(player);
+    const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+    if (limit >= 0 && hand && hand->getCards().size() > limit) {
+        return false; // still over (the limit may have changed: the next notice names it)
+    }
+    ges.flushToGame(this);
+    nextTurn();
+    return true;
+}
+
+void Server_Game::nextTurn(bool force)
 {
     QMutexLocker locker(&gameMutex);
 
@@ -5250,13 +5327,23 @@ void Server_Game::nextTurn()
     }
 
     auto players = getPlayers();
-    if (gameStarted && activePlayer != -1) {
+    // A held cleanup resumes here: the end step and the cleanup hooks ran when it began and do not run again.
+    const bool resumingCleanup = rules->handSizeHold != -1;
+    if (resumingCleanup) {
+        Server_AbstractPlayer *held = players.value(rules->handSizeHold);
+        if (!gameStarted || rules->handSizeHold != activePlayer || !held || held->getConceded()) {
+            rules->handSizeHold = -1; // the held player conceded or left, or the game moved on: nothing to wait for
+            rules->handSizeHoldLimit = -1;
+        }
+    }
+    const bool resuming = rules->handSizeHold != -1;
+    if (gameStarted && activePlayer != -1 && !resuming) {
         undoentries::captureKeyframe(this); // the table as this turn ends: a rewind to the Next turn entry restores it
     }
 
     // A turn passed before its end step still had one: offer the phases it skipped, for the outgoing player.
     // Game start (no active player), leaving and conceding don't get here with a live outgoing player.
-    if (gameStarted && activePlayer != -1) {
+    if (gameStarted && activePlayer != -1 && !resuming) {
         Server_AbstractPlayer *outgoing = players.value(activePlayer);
         if (outgoing && !outgoing->getConceded()) {
             offerPhaseTriggers(activePhase, END_PHASE, activePlayer);
@@ -5270,14 +5357,40 @@ void Server_Game::nextTurn()
     if (commanderRules && gameStarted && activePlayer != -1) {
         Server_AbstractPlayer *outgoing = players.value(activePlayer);
         if (outgoing && !outgoing->getConceded()) {
-            if (!rules->endStepHandled) {
-                runEndStepHooks();
-            }
             GameEventStorage ges;
-            runCleanupHooks(ges);
+            bool held = false;
+            if (resuming) {
+                // The held cleanup: the hand is judged again against the limit as it is now.
+                auto *player = qobject_cast<Server_Player *>(outgoing);
+                const int limit = player ? handSizeLimit(player) : -1;
+                const Server_CardZone *hand = outgoing->getZones().value(ZoneNames::HAND);
+                held = !force && limit >= 0 && hand && hand->getCards().size() > limit;
+                if (held) {
+                    announceHandSize(player, ges);
+                }
+            } else {
+                if (!rules->endStepHandled) {
+                    runEndStepHooks();
+                }
+                held = runCleanupHooks(ges) && !force;
+            }
+            if (held) {
+                // Cockatrice has no cleanup phase: the turn waits at its last one (the end step).
+                if (activePhase != END_PHASE) {
+                    activePhase = END_PHASE;
+                    Event_SetActivePhase phaseEvent;
+                    phaseEvent.set_phase(activePhase);
+                    ges.enqueueGameEvent(phaseEvent, -1);
+                }
+                rules->handSizeHold = activePlayer;
+                ges.sendToGame(this);
+                return;
+            }
             ges.sendToGame(this);
         }
     }
+    rules->handSizeHold = -1;
+    rules->handSizeHoldLimit = -1;
 
     // Advance in seat order, not id order, so shuffles/reorders change the
     // turn sequence while ids stay stable.

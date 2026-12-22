@@ -127,6 +127,8 @@ struct Server_Game::RulesState
     QSet<int> pendingDesignations;
     QSet<int> citysBlessingHolders;
     bool endStepHandled = false;
+    int handSizeHold = -1;      ///< the active player whose cleanup waits for a hand within the limit; -1 none
+    int handSizeHoldLimit = -1; ///< the limit the last HAND_SIZE_EXCEEDED named
     QList<EndStepDuty> endStepDuties;
     QList<EndStepDuty> departedUnearths;
     int offeredPhasesThisTurn = 0;

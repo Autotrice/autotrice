@@ -191,6 +191,7 @@ set(MOVECARD_STANDARD_TESTS
   game_state_snapshot_test
   grant_static_abilities_test
   graveyard_keyword_grant_test
+  hand_size_hold_test
   hiddenkeyword_test
   host_identity_test
   changezone_facedown_test
