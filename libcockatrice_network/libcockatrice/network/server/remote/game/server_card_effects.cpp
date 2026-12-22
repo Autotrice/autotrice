@@ -3410,17 +3410,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // ResolvingCheck$ <key> named one expression: only that intervening "if" is judged again, not the whole
             // gate (the other expressions were conditions of triggering). Without a name the whole gate is judged,
             // unless NoResolvingCheck$ True.
+            const Server_Card *triggeredCard = card->getOfferedEvent().cardPtr();
             if (!offeredSpec.resolvingCheckKey.isEmpty() && offeredSpec.supported()) {
                 const rules::Match gate = serverrules::gateConditionHolds(
                     game, library, offeredSpec.resolvingGate, face,
-                    qobject_cast<Server_Player *>(card->getZone()->getPlayer()), card->getOfferedTriggerSource());
+                    qobject_cast<Server_Player *>(card->getZone()->getPlayer()), card->getOfferedTriggerSource(),
+                    triggeredCard);
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
                 }
             } else if (offeredSpec.gate.conditional && offeredSpec.supported() && !offeredSpec.noResolvingCheck) {
                 const rules::Match gate = serverrules::phaseGateHolds(
                     game, library, offeredSpec, face, qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
-                    card->getOfferedTriggerSource());
+                    card->getOfferedTriggerSource(), triggeredCard);
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
                 }
@@ -5635,6 +5637,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return prompts.refusal;
             }
             card->setOptionalCostPaid(keys.first() == QLatin1String("paid") ? 1 : 0);
+        }
+        // KW-BARGAIN: the bargain additional cost (sacrifice an artifact, enchantment or token) is paid by hand, so
+        // the server asks whether it was as the spell resolves; the links read the answer (Condition$ Bargain,
+        // Count$Bargained).
+        if (!card->isOfferedAbility() && !card->isOfferedTrigger() && !prompts.castProbe &&
+            rules::readsBargainedState(face)) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.text = QStringLiteral("Was the bargain cost of %1 paid?").arg(nameOf(card));
+            spec.options = {{QStringLiteral("paid"), QStringLiteral("Paid")},
+                            {QStringLiteral("unpaid"), QStringLiteral("Not paid")}};
+            QStringList keys;
+            if (!ask(spec, keys)) {
+                return prompts.refusal;
+            }
+            card->setBargained(keys.first() == QLatin1String("paid") ? 1 : 0);
         }
         // GIFT: the promise CostPayer recorded as the spell was cast. The gift happens first, to the promised opponent,
         // and the spell's own links read the answer through their gift gates (rules::giftGateOf).

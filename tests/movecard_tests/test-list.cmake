@@ -814,6 +814,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_196_combat_history_across_turns_test
   t8_187_chooseevenodd_handler_test
   t8_311_continuous_static_keys_keys_part_2_of_p3_test
+  t8_398_condition_gates_condition_p2_test
   train_t8_339_replacement_bodies_draw_p1_test
   train_t8_341_replacement_bodies_draw_p3_test
   trigger_attacker_dig_test

@@ -1886,10 +1886,16 @@ void offerTriggers(Server_Game *game,
                             continue;
                         }
                     }
-                    const rules::Match gate = spec.gate.conditional
-                                                  ? serverrules::phaseGateHolds(game, *library, spec, *prep.face,
-                                                                                watcher.controller, watcher.card.data())
-                                                  : rules::Match::Yes;
+                    // The card the event was about (the creature that entered), for `Condition$ Evolve`.
+                    const Server_Card *entering =
+                        event.kind == rules::TriggerSpec::Event::Entered
+                            ? qobject_cast<Server_Card *>(event.subject.data())
+                            : nullptr;
+                    const rules::Match gate =
+                        spec.gate.conditional
+                            ? serverrules::phaseGateHolds(game, *library, spec, *prep.face, watcher.controller,
+                                                          watcher.card.data(), entering)
+                            : rules::Match::Yes;
                     if (event.kind == rules::TriggerSpec::Event::State ? !stateTriggers(w, i, gate)
                                                                        : gate == rules::Match::No) {
                         continue;
