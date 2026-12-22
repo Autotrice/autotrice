@@ -142,7 +142,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Pump",
          {"ValidTgts", "ValidCard", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration",
           "KWChoice", "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped",
-          "ThisDefinedAndTgts"}},
+          "ThisDefinedAndTgts",
+          // COMBAT-REQS: "can block any number of creatures this turn" (blockCapacity reads the buff).
+          "CanBlockAny"}},
         {"PumpAll",
          {"ValidCards", "ValidTgts", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice",
           "RememberPumped"}},
@@ -174,10 +176,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // VoteMessage$ is the prompt's text. EachVote$ True runs a choice once per vote for it, the voter remembered.
         // VoteSubAbility$ is spliced in after the vote's branches. A vote may name the spell it votes on
         // (`ValidTgts$ Instant,Sorcery | TgtZone$ Stack | TargetType$ Spell`): its arrow is read like any other
-        // link's, in the zones the shared TgtZone$ reader routes for Vote. Card and player votes stay manual.
+        // link's, in the zones the shared TgtZone$ reader routes for Vote.
+        // CARD-VOTE: VoteCard$ is a ValidSelector pool instead of Choices$: each player votes for one card of it,
+        // judged as that voter sees it, and the cards with the most votes are remembered for VoteSubAbility$.
         {"Vote",
          {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
-          "VoteSubAbility", "ValidTgts", "TargetType"}},
+          "VoteSubAbility", "ValidTgts", "TargetType", "VoteCard"}},
         // ASSIGN-GROUP: the caster puts every player in one of the two Choices$ groups (friend / foe), then each
         // choice runs once per player of its group, that player remembered (DefinedPlayer$ Remembered).
         {"AssignGroup", {"Defined", "Choices"}},
@@ -2479,6 +2483,13 @@ void checkParams(const ScriptAbility &ability,
             ability.api == QLatin1String("Vote")) {
             continue; // the choice SVars are checked as chains
         }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("VoteCard")) {
+            // CARD-VOTE: the cards to vote for, one ValidSelector (comma alternatives), judged like ValidTgts$.
+            for (const QString &part : ValidSelector::unsupportedWithSVars(value, svars)) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
+            continue;
+        }
         if (ability.api == QLatin1String("AssignGroup") && key == QLatin1String("Defined")) {
             // The caster groups every player of the game: other Defined$ forms are not read.
             if (PlayerSpec::parse(value.trimmed()).kind != PlayerSpec::Kind::Each) {
@@ -2779,6 +2790,14 @@ void checkParams(const ScriptAbility &ability,
                                                "Perpetual",   "UntilHostLeavesPlayOrEOT", "UntilYourNextUpkeep"};
             if (!runs.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:%1.Duration").arg(ability.api));
+            }
+            continue;
+        }
+        if (key == QLatin1String("CanBlockAny") && allowed.contains(key)) {
+            // COMBAT-REQS: `CanBlockAny$ True` lifts the one-blocker limit for the turn; the server reads the buff
+            // when blockers are declared. Any other value is not a form it reads.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.CanBlockAny").arg(ability.api));
             }
             continue;
         }
@@ -3786,8 +3805,10 @@ ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
         base.parentLoneTarget = !mayTakeSeveralTargets(ability);
     }
     // MEMORY-PRODUCERS: a link whose spliced branch runs on the objects it produced. TwoPiles hands each pile to
-    // its ChosenPile$ / UnchosenPile$ branch as the branch's Remembered set (the server writes it the same way).
-    if (ability.api == QLatin1String("TwoPiles")) {
+    // its ChosenPile$ / UnchosenPile$ branch as the branch's Remembered set (the server writes it the same way), and
+    // a Vote over cards (VoteCard$) remembers the cards with the most votes for VoteSubAbility$.
+    if (ability.api == QLatin1String("TwoPiles") ||
+        (ability.api == QLatin1String("Vote") && ability.has(QStringLiteral("VoteCard")))) {
         base.remembers = true;
     }
     // EFFECT-REMEMBERS-WHAT-IT-MOVED: a Clash with RememberClasher$ hands the opposing clasher to its branch as a
@@ -4211,7 +4232,8 @@ void checkChain(const CardFace &face,
         // MINIGAMES: like GenericChoice, each choice (and the tie choice) is checked on its own. The votes are asked
         // while the chain is planned, before any arrow could be drawn for a choice, so a targeted choice stays manual.
         QStringList choices = ability.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
-        if (choices.isEmpty()) {
+        const bool voteCard = ability.has(QStringLiteral("VoteCard"));
+        if (choices.isEmpty() && !voteCard) {
             reasons.append(QStringLiteral("param:Vote.Choices"));
         }
         if (ability.has(QStringLiteral("VoteTiedAbility"))) {
@@ -4225,6 +4247,12 @@ void checkChain(const CardFace &face,
         // StoreVoteNum$ True: a Choices$ branch reads its own vote count as `VoteNum`; the server inlines the number
         // into the branch's link, so here it is judged as a number. The tie ability has no count of its own.
         const bool storesVotes = ability.param(QStringLiteral("StoreVoteNum")).trimmed() == QLatin1String("True");
+        if (voteCard && (!choices.isEmpty() || eachVote || storesVotes)) {
+            // CARD-VOTE: a card vote runs one sub-ability on the winners it remembers. The Choices$/tie
+            // branches, the per-vote passes and the inlined counts belong to a player vote, so they stay manual
+            // beside VoteCard$ until a vote reads both.
+            reasons.append(QStringLiteral("param:Vote.VoteCard"));
+        }
         CardFace votedFace = face;
         if (storesVotes && !votedFace.svars.contains(QStringLiteral("VoteNum"))) {
             votedFace.svars.insert(QStringLiteral("VoteNum"), QStringLiteral("Number$0"));
@@ -5022,6 +5050,11 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         // prohibition already holds. Only the known shape is vouched for: a card selector in ValidCard$ and a
         // selector in ValidSA$; anything else stays manual.
         for (const auto &[key, value] : ability.params) {
+            if (key == QLatin1String("ValidSA") && value.trimmed() == QLatin1String("Spell.KeywordSource")) {
+                // Nothing in the engine beams a permanent up, so this filter is never tested; the exact word is
+                // vouched for instead of being read as a card selector (which has no KeywordSource property).
+                continue;
+            }
             if (key == QLatin1String("ValidCard") || key == QLatin1String("ValidSA")) {
                 const QString family =
                     key == QLatin1String("ValidCard") ? QStringLiteral("valid:") : QStringLiteral("valid_sa:");
