@@ -117,6 +117,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "RememberChanged",
                                           "LibraryPosition",
                                           "RandomOrder",
+                                          "Random",
                                           "UseAllOriginZones",
                                           "Tapped",
                                           "Defined",
@@ -165,6 +166,14 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         reasons.append(QStringLiteral("targets:ChangeZoneAll"));
     }
     const ZoneMoveSpec spec = ZoneMoveSpec::parse(ability);
+    // Random$ True: the moved cards are put in a random order. A move into a shuffled library already is
+    // (Mine, Mine, Mine!); anywhere else the server keeps the script order, so it stays manual.
+    if (ability.has(QStringLiteral("Random")) &&
+        (ability.param(QStringLiteral("Random")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True") || !spec.hasDestination ||
+         spec.destination != ZoneMoveSpec::Zone::Library)) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.Random"));
+    }
     // RememberChanged$ True: the cards the link moves are remembered for the later links of the resolve. Any other
     // value (or a leftover from another resolve) stays manual.
     if (ability.has(QStringLiteral("RememberChanged")) &&
