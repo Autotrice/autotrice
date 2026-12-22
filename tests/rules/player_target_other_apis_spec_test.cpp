@@ -60,10 +60,11 @@ TEST(PlayerTargetOtherApisSpecTest, GainControlDefinedSelfToTargetedPlayerAlread
     EXPECT_TRUE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player"));
 }
 
-TEST(PlayerTargetOtherApisSpecTest, GainControlPlayerOtherThanOwnerStaysManual)
+TEST(PlayerTargetOtherApisSpecTest, GainControlPlayerOtherThanOwner)
 {
-    // needs target legality for "other than the owner", which no target check models yet
-    EXPECT_FALSE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.!CardOwner"));
+    // #2511: the target picker drops the source's owner, so "a player other than its owner" is read (Crown of Doom).
+    EXPECT_TRUE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.!CardOwner"));
+    EXPECT_FALSE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.!Bogus"));
 }
 
 TEST(PlayerTargetOtherApisSpecTest, OtherPlayerTargetFormsStayManual)

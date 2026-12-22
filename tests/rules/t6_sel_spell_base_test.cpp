@@ -103,8 +103,9 @@ TEST(T6SelSpellBase, TargetSpecBlamesTheValidTgtsParameter)
     EXPECT_FALSE(ability.isSupported());
     EXPECT_EQ(ability.unsupported, QStringList{QStringLiteral("ValidTgts.!hasManaAbility")});
     // The player forms keep their own single reason (the whole form, not just its property).
-    EXPECT_EQ(TargetSpec::parse(QStringLiteral("Player.!CardOwner")).unsupported,
-              QStringList{QStringLiteral("ValidTgts.Player.!CardOwner")});
+    // (#2511 reads Player.!CardOwner, so an unknown term stands in.)
+    EXPECT_EQ(TargetSpec::parse(QStringLiteral("Player.!Bogus")).unsupported,
+              QStringList{QStringLiteral("ValidTgts.Player.!Bogus")});
 }
 
 TEST(T6SelSpellBase, SpellTargetIsACardTarget)
@@ -143,7 +144,8 @@ TEST(T6SelSpellBase, CardShapesReadSpell)
                         "Land,Spell.!Aura")
                     .isEmpty());
     // Surrak, Elusive Hunter: "this spell can't be countered".
-    EXPECT_TRUE(faceReasons("R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen\n").isEmpty());
+    EXPECT_TRUE(
+        faceReasons("R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen\n").isEmpty());
     // Goblin Artisans: `ValidTarget$ Spell` is read; the named/typed source form is a different seam and stays.
     const QStringList artisans =
         faceReasons("T:Mode$ BecomesTarget | ValidSource$ Activated.Creature+Other+namedGoblin Artisans | ValidTarget$ "
