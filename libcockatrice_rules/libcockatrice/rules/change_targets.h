@@ -20,9 +20,9 @@ namespace rules
  * (what an earlier link of the chain targeted) or `Remembered` (what an earlier link of the resolve remembered, if it
  * is still on the stack). `TargetRestriction$` is read as player words and/or card selectors. `ChangeSingleTarget$`
  * changes one target only, `RandomTarget$` (with `RandomTargetRestriction$`) picks with the server's RNG, and
- * `Chooser$ You` names the link's controller, who chooses anyway. Everything outside the captured set
- * (DefinedMagnet$, another `Chooser$`, UnlessCost$, numTargets / IsTargeting filters, ...) adds a reason to
- * `unsupported` and the link stays manual.
+ * `Chooser$ You` names the link's controller, who chooses anyway, and `DefinedMagnet$` names the new target directly.
+ * Everything outside the captured set (another `Chooser$`, UnlessCost$, numTargets / IsTargeting filters, ...) adds a
+ * reason to `unsupported` and the link stays manual.
  */
 struct ChangeTargetsSpec
 {
@@ -30,7 +30,10 @@ struct ChangeTargetsSpec
     QString defined;   ///< `Defined$` as written
     QString validTgts; ///< `ValidTgts$` as written, empty when the link does not target
     ValidSelector tgts;
-    QString targetType;        ///< `TargetType$` as written (empty: a spell)
+    QString targetType; ///< `TargetType$` as written (empty: a spell)
+    /// `DefinedMagnet$ <Defined form>`: the new target is that permanent itself (`Self`: the source; `Enchanted`: the
+    /// permanent the source is attached to), when it is a legal target. No choice is asked.
+    QString definedMagnet;
     bool optional = false;     ///< `Optional$ True`: "you may choose new targets"
     bool singleTarget = false; ///< every `TargetType$` alternative says `.singleTarget` / `.numTargets EQ1`: only a
                                ///< spell with one target is legal
