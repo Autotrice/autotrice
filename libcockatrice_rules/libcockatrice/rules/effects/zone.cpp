@@ -187,9 +187,15 @@ QStringList tappedReasons(const ScriptAbility &ability)
         return {};
     }
     const QString tapped = ability.param(QStringLiteral("Tapped")).trimmed();
+    // T8-131: when `DestAltSVar$` may send the card to the battlefield instead, `Tapped$ True` is honoured there
+    // (and ignored on the way to the other destination, as Forge does).
+    const bool alternativeBattlefield =
+        ability.has(QStringLiteral("DestAltSVar")) &&
+        ability.param(QStringLiteral("DestinationAlternative")).trimmed() == QLatin1String("Battlefield");
     if ((tapped != QLatin1String("True") && tapped != QLatin1String("False")) ||
         (tapped == QLatin1String("True") &&
-         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield"))) {
+         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") &&
+         !alternativeBattlefield)) {
         return {QStringLiteral("param:ChangeZone.Tapped")};
     }
     return {};
@@ -232,7 +238,7 @@ attackingReasons(const ScriptAbility &ability, bool triggeredDefenderOk = false,
     // combat-damage trigger); the server reads that player from the offered event (defined_resolver.cpp). It only
     // resolves for a targeted graveyard return, so any other origin stays manual here.
     const bool triggeredTarget = triggeredTargetOk && attacking == QLatin1String("TriggeredTarget") &&
-                                  ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
+                                 ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
     const bool fromTrigger = triggeredDefender || triggeredTarget;
     if ((!fromTrigger && attacking != QLatin1String("True") && attacking != QLatin1String("False")) ||
         ((fromTrigger || attacking == QLatin1String("True")) &&
@@ -369,17 +375,18 @@ QStringList handPickAttachedToReasons(const ScriptAbility &ability)
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
 }
 
-/// CHANGEZONE-V2 / Q6c: the two-destination forms:
+/// CHANGEZONE-V2 / Q6c / T8-131: the two-destination forms:
 /// - "put it on the top or the bottom of their library": `Destination$ Library | DestinationAlternative$ Library |
 ///   LibraryPositionAlternative$ -1` (with `LibraryPosition$` the top's index), with `AlternativeDecider$
 ///   TargetedOwner` (the target's owner picks, Power of Persuasion) or no decider (the player making the move picks,
 ///   Dream Cache, Arashin Sovereign);
-/// - "put it into your hand or graveyard": `Destination$ Hand | DestinationAlternative$ Graveyard` on a search.
-/// `DestAltSVar$` (a conditional alternative) stays manual.
+/// - "put it into your hand or graveyard": `Destination$ Hand | DestinationAlternative$ Graveyard` on a search;
+/// - "put it into your hand or onto the battlefield instead": `DestAltSVar$` picks between the two (Caravan Vigil,
+///   From Father to Son, Zuko's Conviction). The expression is judged where the SVars are known.
 QStringList alternativeReasons(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("AlternativeDecider")) && !ability.has(QStringLiteral("DestinationAlternative")) &&
-        !ability.has(QStringLiteral("LibraryPositionAlternative"))) {
+        !ability.has(QStringLiteral("LibraryPositionAlternative")) && !ability.has(QStringLiteral("DestAltSVar"))) {
         return {};
     }
     const QString decider = ability.param(QStringLiteral("AlternativeDecider")).trimmed();
@@ -392,7 +399,12 @@ QStringList alternativeReasons(const ScriptAbility &ability)
     const bool graveChoice = decider.isEmpty() && destination == QLatin1String("Hand") &&
                              alternative == QLatin1String("Graveyard") &&
                              !ability.has(QStringLiteral("LibraryPositionAlternative"));
-    if (!libraryChoice && !graveChoice) {
+    // T8-131: the SVar picks between the hand and the battlefield (either way round); the server evaluates it when
+    // the move is planned and asks the mover when the script doesn't say MANDATORY.
+    const bool svarChoice = decider.isEmpty() && ability.has(QStringLiteral("DestAltSVar")) &&
+                            ((destination == QLatin1String("Hand") && alternative == QLatin1String("Battlefield")) ||
+                             (destination == QLatin1String("Battlefield") && alternative == QLatin1String("Hand")));
+    if (!libraryChoice && !graveChoice && !svarChoice) {
         return {QStringLiteral("param:ChangeZone.AlternativeDecider")};
     }
     return {};
@@ -2157,6 +2169,8 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                                           "WithCountersAmount",
                                           "AlternativeDecider",
                                           "DestinationAlternative",
+                                          "DestAltSVar",
+                                          "DestAltSVarCompare",
                                           "LibraryPositionAlternative",
                                           "Tapped",
                                           "Attacking",
@@ -2218,6 +2232,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.append(QStringLiteral("param:ChangeZone.Chooser"));
     }
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
+    reasons.append(destAltSVarReasons(ability, svars));  // T8-131
     reasons.append(targetsControllerReasons(ability));   // CHANGEZONE-V6
     reasons.append(targetLimitReasons(ability, svars, QStringLiteral("MaxTotalTargetCMC")));
     reasons.append(targetLimitReasons(ability, svars, QStringLiteral("MaxTotalTargetPower")));
