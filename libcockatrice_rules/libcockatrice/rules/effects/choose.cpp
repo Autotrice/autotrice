@@ -824,6 +824,18 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         }
         spec.chooserCards = chooser || you;
     }
+    // StartingWith$ orders the choosers ("each player chooses, starting with you"); with no other chooser there is
+    // no order to set. The words are RepeatEach's over players: You or Opponent (the next opponent).
+    if (link.has(QStringLiteral("StartingWith"))) {
+        const QString first = link.param(QStringLiteral("StartingWith")).trimmed();
+        if (spec.chooserDefined.isEmpty()) {
+            spec.reasons.append(QStringLiteral("param:ChooseCard.StartingWith"));
+        } else if (first == QLatin1String("You") || first == QLatin1String("Opponent")) {
+            spec.startingWith = first;
+        } else {
+            spec.reasons.append(QStringLiteral("param:ChooseCard.StartingWith"));
+        }
+    }
     spec.greatest = link.param(QStringLiteral("ChoiceGreatest")).trimmed();
     // The zones the pool is read from. `ChoiceZone$` may name several (`Hand,Graveyard`) and the default is the
     // battlefield; an unknown zone is refused by name. The hand is the chooser's own, the library the caster's (see
@@ -1034,7 +1046,8 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, con
                                        "ChoiceGreatest",   // written by RepeatEachPlan
                                        "AILogic",          "ForgetOtherRemembered",
                                        "ForgetChosen",     "ControlledByPlayer",
-                                       "AtRandom",         "Secretly"};
+                                       "AtRandom",         "Secretly",
+                                       "StartingWith"};
     const ChooseCardSpec spec = ChooseCardSpec::parse(ability, svars);
     QSet<QString> allowed = keys;
     if (!spec.definedCards.isEmpty()) {
@@ -1131,6 +1144,19 @@ QStringList checkChooseDirection(const ScriptAbility &ability, bool playerChosen
                                      QLatin1String("NextPlayerInChosenDirection"));
     if (!read) {
         reasons.append(QStringLiteral("choosedirection:unused"));
+    }
+    return reasons;
+}
+
+QStringList checkChooseEvenOdd(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    // CHOOSE-EVEN-ODD: the caster picks odd or even. The choice lasts for the rest of this resolve, for any later
+    // link reading `cmcChosenEvenOdd`; another player choosing stays manual.
+    static const QSet<QString> keys = {"Defined", "SubAbility", "StackDescription", "SpellDescription", "AILogic"};
+    QStringList reasons = checkLinkParams(ability, keys, playerChosen, svars);
+    const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    if (defined != QLatin1String("You")) {
+        reasons.append(QStringLiteral("param:ChooseEvenOdd.Defined"));
     }
     return reasons;
 }
@@ -1276,6 +1302,12 @@ void registerChooseChecks(EffectRegistry &registry)
     };
     direction.checkWithSvars = checkChooseDirection;
     registry.add(QStringLiteral("ChooseDirection"), direction);
+    EffectCheck evenOdd;
+    evenOdd.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkChooseEvenOdd(ability, playerChosen, nullptr);
+    };
+    evenOdd.checkWithSvars = checkChooseEvenOdd;
+    registry.add(QStringLiteral("ChooseEvenOdd"), evenOdd);
     EffectCheck number;
     number.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkChooseNumber(ability, playerChosen, nullptr);

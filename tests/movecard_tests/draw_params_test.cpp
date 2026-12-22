@@ -128,6 +128,8 @@ const char *kScripts[][2] = {
     {"zone", "Name:Test Remember Zone\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | RememberDrawn$ True | SubAbility$ "
              "DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1 | ConditionCheckSVar$ X | "
              "ConditionSVarCompare$ EQ0\nSVar:X:Remembered$Valid Card.YouOwn+inZoneHand\n"},
+    {"twice", "Name:Test Remember Twice\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | RememberDrawn$ True | SubAbility$ "
+              "DBDraw\nSVar:DBDraw:DB$ Draw | RememberDrawn$ True\n"},
     {"sift", "Name:Test Sift Drawn\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 3 | RememberDrawn$ True | "
              "SubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ You | Mode$ TgtChoose | DiscardValid$ "
              "Card.IsRemembered | NumCards$ 1 | SubAbility$ DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ "
@@ -328,7 +330,11 @@ TEST_F(DrawParamsTest, SupportCoversCountReadersOnly)
     EXPECT_EQ(reasonsFor(server.library, "Test Remember Loot"), QStringList());
     EXPECT_EQ(reasonsFor(server.library, "Test Sift Drawn"), QStringList());
     EXPECT_EQ(reasonsFor(server.library, "Test Excavate"), QStringList());
-    EXPECT_TRUE(reasonsFor(server.library, "Test Remember Zone").contains("param:Draw.RememberDrawn"));
+    // #2232 reads any Remembered$ property from the planned remembered list; the gate after the draw is measured
+    // again when its step runs, so a zone-filtered count of the drawn cards is supported too.
+    EXPECT_FALSE(reasonsFor(server.library, "Test Remember Zone").contains("param:Draw.RememberDrawn"));
+    // Two remembered draws in a row are still planned as one: the second stays manual.
+    EXPECT_TRUE(reasonsFor(server.library, "Test Remember Twice").contains("param:Draw.RememberDrawn"));
 }
 
 TEST_F(DrawParamsTest, RememberedDrawIsCountedAndUndone)

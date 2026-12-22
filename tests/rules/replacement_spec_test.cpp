@@ -205,10 +205,16 @@ TEST(ReplacementRedirect, OtherLinesHaveNoRedirect)
     EXPECT_EQ(t.kind, ReplacementSpec::SelfEntersTapped);
     EXPECT_TRUE(t.isApplied());
 
-    // A battlefield-destination ChangeZone is not a graveyard redirect.
-    const ReplacementSpec bf =
+    // A battlefield-destination ChangeZone is not a graveyard redirect. #1972 reads the plain exile body as a
+    // MoveBodyLine (Containment Priest); a body payload the move verdict does not model (face-down) stays manual.
+    const ReplacementSpec bfExile =
         parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir",
                    "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard"));
+    EXPECT_FALSE(bfExile.redirect.present);
+    EXPECT_EQ(bfExile.kind, ReplacementSpec::MoveBodyLine);
+    const ReplacementSpec bf =
+        parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir",
+                   "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard | FaceDown$ True"));
     EXPECT_FALSE(bf.redirect.present);
     expectStillManual(bf);
 
@@ -338,8 +344,9 @@ TEST(ReplacementEnterTapped, ConditionalAndPayLifeModes)
     {
         CardFace reveal;
         reveal.replacements.append(ScriptAbility::parse(rLine));
+        // #2230 made Behold<1/Type> the reveal-or-control question; beholding more than one card is not read.
         reveal.svars.insert("LandTapped",
-                            "DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Behold<1/Island> | UnlessPayer$ You");
+                            "DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Behold<2/Island> | UnlessPayer$ You");
         EXPECT_EQ(parse(reveal).kind, ReplacementSpec::Unsupported);
 
         CardFace badPayer;
@@ -1169,12 +1176,17 @@ TEST(ReplacementEnterTappedStructural, EffectHeldAndCommandZoneLines)
     EXPECT_EQ(command.kind, ReplacementSpec::EntersTappedLine);
     EXPECT_EQ(command.activeZones, QStringList{"Command"});
 
-    // A line that still needs something the server does not read stays manual.
+    // #2230 reads ValidCause$ on a self enters-tapped line and judges it from the move; a cause the server does not
+    // track (MayPlaySource) is Unknown there, which keeps that move manual.
     const ReplacementSpec cause =
         parse(face("Event$ Moved | ValidCard$ Card.Self | ValidCause$ LandAbility.YouCtrl | Origin$ Hand | "
                    "Destination$ Battlefield | ReplaceWith$ Redir",
                    "DB$ Tap | Defined$ Self | ETB$ True"));
-    EXPECT_EQ(cause.kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(cause.kind, ReplacementSpec::SelfEntersTapped);
+    EXPECT_EQ(cause.enterTapped.causes, QStringList{"LandAbility.YouCtrl"});
+    EXPECT_EQ(ReplacementSpec::matchEnterCause({QStringLiteral("MayPlaySource")}, QStringLiteral("Hand"), true, true),
+              Match::Unknown);
+    // A line that still needs something the server does not read stays manual.
     const ReplacementSpec tail =
         parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir",
                    "DB$ Tap | ETB$ True | Defined$ ReplacedCard | SubAbility$ RemoveSelf"));

@@ -90,7 +90,8 @@ TEST(T5SelSpellBase, TypeBasesAreUnchanged)
 
 TEST(T5SelSpellBase, SpellBaseStaysRefusedOutsideAStackAwareCall)
 {
-    // A caller that judges a card which may still be in hand keeps refusing `Spell` (see valid_selector_test).
-    EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Spell.Blue")).isSupported());
+    // #2170 reads the `Spell` base for every caller: away from the stack it is an instant or sorcery card, so a caller
+    // that judges a card which may still be in hand no longer refuses it.
+    EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Spell.Blue")).isSupported());
     EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Spell.Blue"), true, false, false, false, true).isSupported());
 }

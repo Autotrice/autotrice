@@ -150,6 +150,8 @@ TEST(TriggerEventObjects, KnownManualKeysArePinned)
     EXPECT_FALSE(check(kAttacks, "DB$ TwoPiles | Defined$ TriggeredPlayer | Separator$ You | Chooser$ TriggeredPlayer")
                      .supported);
     EXPECT_FALSE(check(kAttacks, "DB$ TwoPiles | Defined$ You | Separator$ TriggeredDefendingPlayer").supported);
-    // Bookkeeping's Defined$ is not gated on the trigger record yet.
-    EXPECT_FALSE(check(kDamageCard, "DB$ Bookkeeping | Defined$ TriggeredSourceLKICopy").supported);
+    // #2397 made Bookkeeping a card-Defined$ reader gated on the trigger record: the damage source is in it, an
+    // attacker is not.
+    EXPECT_TRUE(check(kDamageCard, "DB$ Bookkeeping | Defined$ TriggeredSourceLKICopy").supported);
+    EXPECT_FALSE(check(kDamageCard, "DB$ Bookkeeping | Defined$ TriggeredAttackerLKICopy").supported);
 }

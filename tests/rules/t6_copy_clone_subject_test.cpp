@@ -49,10 +49,16 @@ bool supported(const char *ability, const char *extra = "")
 } // namespace
 
 // The forms the first pass read stay read (Enchanted, Exiled / ExiledWith, Valid <sel>, Triggered*LKICopy).
+// #2348 narrowed CopyPermanent's check to the subjects its handler plans, so Enchanted and Exiled are read but stay
+// manual there with a defined reason.
 TEST(CopyCloneSubjectT6, KeepsTheFirstPassForms)
 {
-    EXPECT_TRUE(supported("CopyPermanent | Defined$ Enchanted"));
-    EXPECT_TRUE(supported("CopyPermanent | Defined$ Exiled"));
+    EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Enchanted").isEmpty());
+    EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Exiled").isEmpty());
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Enchanted"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Exiled"));
+    EXPECT_TRUE(faceReasons(QString::fromLatin1(kCreature) + "A:SP$ CopyPermanent | Defined$ Enchanted\n")
+                    .contains(QStringLiteral("defined:CopyPermanent.Enchanted")));
     EXPECT_TRUE(supported("Clone | Defined$ ExiledWith"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature"));
     EXPECT_TRUE(supported("Clone | Defined$ Self | CloneTarget$ TriggeredTargetLKICopy"));
@@ -63,7 +69,8 @@ TEST(CopyCloneSubjectT6, EquippedIsASubject)
 {
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Equipped").isEmpty());
     EXPECT_TRUE(parseReasons("DB$ Clone | Defined$ Equipped").isEmpty());
-    EXPECT_TRUE(supported("CopyPermanent | Defined$ Equipped"));
+    // #2348: the CopyPermanent handler doesn't plan Equipped yet, so the support check keeps it manual.
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Equipped"));
     EXPECT_TRUE(supported("Clone | Defined$ Equipped | CloneTarget$ Self"));
     EXPECT_TRUE(supported("Clone | Defined$ ChosenCard | CloneTarget$ Equipped"));
 }
@@ -125,8 +132,10 @@ TEST(CopyCloneSubjectT6, ValidZoneFormsAreSubjects)
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ ValidExile Card").isEmpty());
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ ValidExile Card.ExiledWithSource").isEmpty());
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ ValidGraveyard Creature").isEmpty());
-    EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card"));
-    EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
+    // #2348: CopyPermanent's handler copies battlefield Valid selectors only, so the zone-scoped forms stay manual.
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidExile Card"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature"));
     // An unreadable Valid selector part is still reported.
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Valid Creature.NoSuchProperty")
                     .contains(QStringLiteral("valid:NoSuchProperty")));
@@ -138,11 +147,14 @@ TEST(CopyCloneSubjectT6, OtherFormsStayManual)
     EXPECT_FALSE(parseReasons("DB$ Clone | Defined$ TopOfLibrary").isEmpty());
     EXPECT_FALSE(parseReasons("DB$ CopyPermanent | Defined$ CounterPutCards").isEmpty());
     EXPECT_FALSE(parseReasons("DB$ CopyPermanent | Defined$ Revealed").isEmpty());
-    EXPECT_FALSE(parseReasons("DB$ CopyPermanent | Defined$ Imprinted.ExiledWithSource").isEmpty());
+    // #2381 reads Imprinted.ExiledWithSource as the Imprinted record (Mimic Vat), so the shared reader takes it, but
+    // CopyPermanent's handler plans only the plain `Imprinted` word: the face stays manual.
+    EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Imprinted.ExiledWithSource").isEmpty());
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Imprinted.ExiledWithSource"));
 }
 
 // The exact shapes of the two TriggeredCardLKICopy faces still blocked in the coverage dump (The Myriad Pools,
-// The Magic Bandit). The forms are read, but the copy handler's own checks still refuse the pairing.
+// The Magic Bandit). The forms are read; The Myriad Pools' targeted pairing is still refused (#2397 cleared Bandit).
 TEST(CopyCloneSubjectT6, TriggeredCardLKICopyShapes)
 {
     const QString pools =
@@ -156,8 +168,8 @@ TEST(CopyCloneSubjectT6, TriggeredCardLKICopyShapes)
         QString::fromLatin1(kCreature) +
         "T:Mode$ LandPlayed | ValidCard$ Land.YouCtrl+YouDontOwn | TriggerZones$ Battlefield | Execute$ TrigCopyLand\n"
         "SVar:TrigCopyLand:DB$ CopyPermanent | Defined$ TriggeredCardLKICopy\n";
-    // The form itself is read (above); the reason left for The Magic Bandit comes from script_support's trigger-scope
-    // check, which is another seam than this spec.
-    EXPECT_TRUE(faceReasons(bandit).contains(QStringLiteral("defined:CopyPermanent.TriggeredCardLKICopy")))
+    // #2397 gave LandPlayed the event card in the trigger scope table, so The Magic Bandit's copy of the land played
+    // is no longer refused by script_support's trigger-scope check.
+    EXPECT_FALSE(faceReasons(bandit).contains(QStringLiteral("defined:CopyPermanent.TriggeredCardLKICopy")))
         << faceReasons(bandit).join(",").toStdString();
 }
