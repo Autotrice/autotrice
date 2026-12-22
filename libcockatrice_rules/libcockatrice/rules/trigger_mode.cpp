@@ -810,6 +810,22 @@ void parseTurnBegin(const ScriptAbility &trigger, TriggerSpec &spec)
     parsePlayerSubject(trigger, spec, QStringLiteral("TurnBegin"));
 }
 
+/// Mode$ PayLife: a player paid life as a cost (not damage, which is LifeLost). ValidPlayer$ names who;
+/// TriggerCount$LifeAmount is the amount paid.
+void parsePayLife(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::PayLife;
+    parsePlayerSubject(trigger, spec, QStringLiteral("PayLife"));
+}
+
+/// Mode$ Foretell: a player foretold a card, exiling it face down from hand as the foretell special action
+/// (CR 702.143a). ValidPlayer$ names who; the card is face down, so nothing names it.
+void parseForetell(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Foretell;
+    parsePlayerSubject(trigger, spec, QStringLiteral("Foretell"));
+}
+
 /// Mode$ Shuffled: a player shuffled their library. ValidPlayer$ names who.
 void parseShuffled(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -931,6 +947,38 @@ void registerTurnBeginTrigger(TriggerModeRegistry &registry)
     rule.matches = playerSubjectMatches;
     rule.subjectIsPlayer = true; // the turn player is the subject, so ValidPlayer$ can name whose turn it is
     rule.defaultText = QStringLiteral("At the beginning of each turn.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerPayLifeTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("PayLife");
+    mode.apis = {QStringLiteral("PayLife")};
+    mode.parse = parsePayLife;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::PayLife;
+    rule.matches = playerSubjectMatches;
+    rule.subjectIsPlayer = true; // the payer is the subject: ValidPlayer$ judges them
+    rule.defaultText = QStringLiteral("Whenever a player pays life.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerForetellTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Foretell");
+    mode.apis = {QStringLiteral("Foretell")};
+    mode.parse = parseForetell;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Foretell;
+    rule.matches = playerSubjectMatches;
+    rule.subjectIsPlayer = true; // the player who foretold is the subject
+    rule.defaultText = QStringLiteral("Whenever a player foretells a card.");
     mode.events.append(rule);
     registry.add(mode);
 }
@@ -1421,6 +1469,8 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerLosesGameTrigger(*this);
     registerFacesDilemmaTrigger(*this);
     registerTurnBeginTrigger(*this);
+    registerPayLifeTrigger(*this);
+    registerForetellTrigger(*this);
     registerShuffledTrigger(*this);
     registerChangesControllerTrigger(*this);
     registerDayTimeChangesTrigger(*this);

@@ -740,11 +740,14 @@ void offerTriggers(Server_Game *game,
                     card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), watchers[w].controller};
                 watcher.granted = true;
                 watcher.grantSvars = line.svars;
-                watcher.grantName = line.grantor->getName();
-                watcher.grantProviderId = line.grantor->getProviderId();
+                // A gained trigger is printed on the card the ability comes from: the offer is named after that card,
+                // whose SVars hold the Execute$ chain. An AddTrigger$ grant is named after its grantor.
+                watcher.grantName = line.gained ? line.face->name : line.grantor->getName();
+                watcher.grantProviderId =
+                    line.gained && line.printedOn ? line.printedOn->getProviderId() : line.grantor->getProviderId();
                 watcher.effectPrep.face = line.face;
                 for (const QString &name : line.svars) {
-                    const rules::ScriptAbility trigger = rules::effectTriggerLine(line.face->svars.value(name));
+                    const rules::ScriptAbility trigger = grantedTriggerLineOf(*line.face, name);
                     rules::TriggerSpec spec = rules::TriggerSpec::parse(trigger);
                     if (!rules::checkTriggerLine(*line.face, trigger).isEmpty()) {
                         spec.unsupported.append(QStringLiteral("chain")); // never matches
@@ -2619,7 +2622,7 @@ void offerTriggers(Server_Game *game,
         }
         const rules::ScriptAbility line =
             fromEffect ? rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)), true)
-            : granted  ? rules::effectTriggerLine(face->svars.value(grantSvar))
+            : granted  ? grantedTriggerLineOf(*face, grantSvar)
                        : face->triggers[c.trigger];
         Server_Card *offer = controller->createTokenCard(
             stack,

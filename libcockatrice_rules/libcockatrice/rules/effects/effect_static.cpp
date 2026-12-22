@@ -55,7 +55,7 @@ bool endOfTurnDuration(const QString &value)
 {
     const QString duration = value.trimmed();
     return duration.isEmpty() || duration == QLatin1String("EOT") || duration == QLatin1String("EndOfTurn") ||
-           duration == QLatin1String("UntilEndOfTurn");
+           duration == QLatin1String("End of Turn") || duration == QLatin1String("UntilEndOfTurn");
 }
 
 /// Whether @p line reads the number an Effect stamped with `SetChosenNumber$`: the word `Chosen` / `ChosenNumber`
@@ -464,6 +464,16 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
         out.line.params.append({QStringLiteral("Prevent"), QStringLiteral("True")});
         out.line.params.append({QStringLiteral("RetiresEffect"), QStringLiteral("True")});
         out.retiresEffect = true;
+    }
+    // D3: a Draw line held by an Effect whose body ends in the self-exile tail (Words of Worship / Words of Wilding):
+    // the rules reader stops before the tail, so the body is what runs; the Effect is used up after it.
+    if ((out.line.api == QLatin1String("Draw") || out.line.api == QLatin1String("DrawCards")) &&
+        out.line.has(QStringLiteral("ReplaceWith"))) {
+        const ScriptAbility body =
+            ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
+        if (body.isValid() && isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
+            out.retiresEffect = true;
+        }
     }
     // S5b: any DamageDone line may read the held sets in its source / target selector, with or without a body; the
     // flags tell the server to check them against what the Effect remembers. The prevention-only form keeps its
@@ -1147,7 +1157,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "StaticAbilities", "Triggers",      "ReplacementEffects", "IsCurse",      "Duration",      "Name",
         "Defined",         "Image",         "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
         "TargetMin",       "TargetMax",     "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
-        "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon"};
+        "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon",         "Abilities"};
     spec.reasons = checkLinkParams(link, allowed, false);
     // `Boon$ True`: the effect's trigger is a one-time boon, removed once it resolves. `False` is Forge's default.
     if (link.has(QStringLiteral("Boon"))) {
@@ -1475,6 +1485,58 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
     }
 
+    // EFFECT-ABILITIES: `Abilities$ A, B` names SVars holding `AB$` lines the effect object itself carries (an emblem
+    // with "{T}: ..."). The object lives in its controller's command zone, so a line is read only when it can be
+    // activated there, nobody else is its activator, its cost is one the payer reads and its chain runs. Mana
+    // abilities are offered by the mana path, not as activated abilities, and stay manual here.
+    if (link.has(QStringLiteral("Abilities"))) {
+        const QStringList names = link.param(QStringLiteral("Abilities")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        CardFace scratch; // the chain check reads only the SVars of the face the line came from
+        scratch.svars = svars;
+        if (names.isEmpty() || names.size() > 8) {
+            spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
+        }
+        for (const QString &raw : names) {
+            const QString name = raw.trimmed();
+            if (name.isEmpty() || name.contains(QLatin1Char(' ')) || spec.effectAbilities.contains(name) ||
+                !svars.contains(name)) {
+                spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
+                continue;
+            }
+            const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+            if (!line.isValid() || line.kind != QLatin1String("AB") || line.api == QLatin1String("Mana") ||
+                line.api == QLatin1String("ManaReflected")) {
+                spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
+                continue;
+            }
+            bool commandZone = false;
+            for (const QString &zone :
+                 line.param(QStringLiteral("ActivationZone")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                commandZone = commandZone || zone.trimmed().compare(QLatin1String("Command"), Qt::CaseInsensitive) == 0;
+            }
+            // The zone is the one thing the activation path reads that a granted line usually forbids: judged here,
+            // as the card's zone allows it; every other restriction is grantedActivationRuns' (activator, phases,
+            // limit, gate, payable cost).
+            ScriptAbility probe = line;
+            probe.params.removeIf(
+                [](const QPair<QString, QString> &param) { return param.first == QLatin1String("ActivationZone"); });
+            // A `Defined$ Remembered` in the ability reads the cards this link keeps. Only `RememberObjects$` is
+            // mirrored onto the effect object's card (the imprinted set is not).
+            const bool keepsCards = link.has(QStringLiteral("RememberObjects"));
+            if (!commandZone || !grantedActivationRuns(scratch, probe, false) ||
+                !checkAbilityChain(scratch, line, keepsCards).isEmpty()) {
+                spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
+                continue;
+            }
+            spec.effectAbilities.append(name);
+        }
+        // The carried ability lives on the effect object (an emblem card in the command zone), which only a
+        // permanent Effect keeps: an end-of-turn one would leave its card behind.
+        if (!spec.effectAbilities.isEmpty() &&
+            link.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) {
+            spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
+        }
+    }
     // Triggers$: each named SVar is a trigger line. A mode the server can't offer, or an Execute chain it can't run,
     // keeps the whole Effect manual (the reason is the trigger's own).
     static thread_local int depth = 0; // a trigger whose chain holds another Effect is read, not recursed forever
@@ -1759,7 +1821,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             const ReplacementSpec parsed = ReplacementSpec::parse(scratch, line);
-            if (parsed.prevention.present) {
+            // D3: a once-only Draw body (self-exile tail) whose links the draw gate can run is kept: the gate plans
+            // the body and retires the Effect after it.
+            const bool onceOnlyDrawBody = read.retiresEffect && parsed.runChain &&
+                                          (parsed.events & ReplacementSpec::DrawEvent) && parsed.bodySupported(scratch);
+            if (onceOnlyDrawBody) {
+                // kept below
+            } else if (parsed.prevention.present) {
                 if (!parsed.prevention.supported()) {
                     spec.reasons.append(QStringLiteral("replacement:") + parsed.prevention.reasons.first());
                     continue;
@@ -1833,11 +1901,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
 
     const QString named = link.param(QStringLiteral("StaticAbilities")).trimmed();
-    if (named.isEmpty() && (link.has(QStringLiteral("Triggers")) || link.has(QStringLiteral("ReplacementEffects")))) {
-        // A link without statics is judged by its triggers and replacements alone: their reasons say what is missing,
-        // so `static:count` is not added on top.
+    if (named.isEmpty() && (link.has(QStringLiteral("Triggers")) || link.has(QStringLiteral("ReplacementEffects")) ||
+                            link.has(QStringLiteral("Abilities")))) {
+        // A link without statics is judged by its triggers, replacements and carried abilities alone: their reasons
+        // say what is missing, so `static:count` is not added on top.
         spec.reasons.removeAll(QString());
-        if (spec.triggers.isEmpty() && spec.replacements.isEmpty() && spec.reasons.isEmpty()) {
+        if (spec.triggers.isEmpty() && spec.replacements.isEmpty() && spec.effectAbilities.isEmpty() &&
+            spec.reasons.isEmpty()) {
             spec.reasons.append(QStringLiteral("replacement:unparsed"));
         }
         if (spec.untilEndOfNextUntap &&

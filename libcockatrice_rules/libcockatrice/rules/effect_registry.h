@@ -110,6 +110,9 @@ bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger,
 /// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be
 /// run as written, with no trigger or target context. Empty when it can (GRANTED-ABILITIES S1).
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability);
+/// The same, with a remembered set already in hand: @p remembers when the ability is hosted by something that keeps
+/// cards (`DB$ Effect | RememberObjects$ Targeted | Abilities$ X`), so its `Defined$ Remembered` reads that set.
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, bool remembers);
 /// The same, judged in the offered trigger's context: a sub-chain a family runs (Repeat's pass) reads the trigger's
 /// objects as the main chain does.
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, const TriggerScope &triggerScope);

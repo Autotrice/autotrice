@@ -1229,6 +1229,12 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
             return refuseDraw(nameOf(bodyCard),
                               QStringLiteral("%1 may change this draw; draw by hand").arg(nameOf(bodyCard)));
         }
+        if (outcome.effectId >= 0) {
+            // D3: a once-only Effect line is retired by the main draw gate; another handler that plans its own draw
+            // leaves it to the player rather than run the body without using the Effect up.
+            return refuseDraw(nameOf(bodyCard),
+                              QStringLiteral("%1 is held by an effect; draw by hand").arg(nameOf(bodyCard)));
+        }
         if (outcome.optional) {
             PromptSpec may;
             may.kind = PromptSpec::Confirm;
