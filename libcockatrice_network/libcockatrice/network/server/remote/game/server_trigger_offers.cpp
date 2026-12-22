@@ -1456,28 +1456,44 @@ void offerTriggers(Server_Game *game,
                     source && event.turnPlayerId >= 0 && source->getEnchantedPlayerId() == event.turnPlayerId;
                 context.turnPlayerControlsEnchanted = host && host->getZone() && host->getZone()->getPlayer() &&
                                                       host->getZone()->getPlayer()->getPlayerId() == event.turnPlayerId;
-                // F3-10: "at the beginning of that player's untap step": the player an effect remembered.
+                // F3-10: "at the beginning of that player's untap step": the player an effect remembered. A card's
+                // own bookkeeping remembers players too (Hold the Perimeter), and `Player.CardOwner` reads whose
+                // card this is (a delayed trigger's carried card, or the source itself).
                 context.turnPlayerIsRemembered = false;
                 context.turnPlayerControlsRemembered = false;
-                if (watcher.effectId >= 0 && event.turnPlayerId >= 0) {
-                    for (const EffectStatic &entry : game->getEffectStatics()) {
-                        if (entry.id != watcher.effectId) {
-                            continue;
-                        }
+                context.turnPlayerIsCardOwner = false;
+                if (event.turnPlayerId >= 0) {
+                    if (const Server_Card *sourceCard = watcher.card.data()) {
                         context.turnPlayerIsRemembered =
-                            entry.remembersPlayer && entry.rememberedPlayers.contains(event.turnPlayerId);
-                        // `Player.controlsCard.IsRemembered`: the turn player controls a card the effect
-                        // remembered (only the battlefield counts as controlling it).
-                        for (const RememberedObject &held : entry.remembered) {
-                            const Server_Card *card = sameObject(held);
-                            const Server_CardZone *zone = card ? card->getZone() : nullptr;
-                            if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && zone->getPlayer() &&
-                                zone->getPlayer()->getPlayerId() == event.turnPlayerId) {
-                                context.turnPlayerControlsRemembered = true;
-                                break;
+                            sourceCard->getRememberedPlayers().contains(event.turnPlayerId);
+                        const Server_CardZone *sourceZone = sourceCard->getZone();
+                        context.turnPlayerIsCardOwner = sourceZone && sourceZone->getPlayer() &&
+                                                        sourceZone->getPlayer()->getPlayerId() == event.turnPlayerId;
+                    }
+                    if (watcher.effectId >= 0) {
+                        for (const EffectStatic &entry : game->getEffectStatics()) {
+                            if (entry.id != watcher.effectId) {
+                                continue;
                             }
+                            context.turnPlayerIsRemembered =
+                                context.turnPlayerIsRemembered ||
+                                (entry.remembersPlayer && entry.rememberedPlayers.contains(event.turnPlayerId));
+                            // `Player.controlsCard.IsRemembered`: the turn player controls a card the effect
+                            // remembered (only the battlefield counts as controlling it).
+                            for (const RememberedObject &held : entry.remembered) {
+                                const Server_Card *card = sameObject(held);
+                                const Server_CardZone *zone = card ? card->getZone() : nullptr;
+                                if (!zone || !zone->getPlayer() ||
+                                    zone->getPlayer()->getPlayerId() != event.turnPlayerId) {
+                                    continue;
+                                }
+                                context.turnPlayerIsCardOwner = true;
+                                if (zone->getName() == QLatin1String(ZoneNames::TABLE)) {
+                                    context.turnPlayerControlsRemembered = true;
+                                }
+                            }
+                            break;
                         }
-                        break;
                     }
                 }
             } else {
@@ -1834,8 +1850,8 @@ void offerTriggers(Server_Game *game,
                     int damageSourceZoneChanges = -1;
                     if (!damageSource && watcher.leaverEvent >= 0) {
                         const TriggerEvent &left = events[watcher.leaverEvent];
-                        damageSource = serverrules::findCardByObject(
-                            game, reinterpret_cast<const Server_Card *>(left.subjectKey));
+                        damageSource =
+                            serverrules::findCardByObject(game, reinterpret_cast<const Server_Card *>(left.subjectKey));
                         damageSourceZoneChanges = left.subjectZoneChanges;
                     }
                     QList<const Server_Card *> rememberedCards;
@@ -1893,7 +1909,7 @@ void offerTriggers(Server_Game *game,
                     const rules::Match gate =
                         spec.gate.conditional
                             ? serverrules::phaseGateHolds(game, *library, spec, *prep.face, watcher.controller,
-                                                          watcher.card.data(), entering)
+                                                          watcher.card.data(), entering, &context)
                             : rules::Match::Yes;
                     if (event.kind == rules::TriggerSpec::Event::State ? !stateTriggers(w, i, gate)
                                                                        : gate == rules::Match::No) {
@@ -2180,15 +2196,43 @@ void offerTriggers(Server_Game *game,
                         }
                         dealtAmount = static_cast<int>(matchedBatch.size()); // TriggerCount$Amount
                     }
-                    // TriggerController$ TriggeredCardController: the trigger belongs to the controller of the card
-                    // the event is about, so the offer goes on that player's stack (and takes their place in APNAP
-                    // order). The watcher's own controller when they are the same player.
+                    // TriggerController$ names whose the trigger is: the moved card's controller (ChangesZone), the
+                    // event's player (a phase's turn player) or the controller a permanent had before it changed
+                    // hands. The offer goes on that player's stack and takes their place in APNAP order.
+                    // OptionalDecider$ names who answers the may: the offer itself is the may (resolve it, or move
+                    // it away), so it is held by that player when the event knows them. No separate prompt exists.
                     Server_Player *offerController = watcher.controller;
-                    if (spec.triggerController == rules::TriggerSpec::TriggerPlayer::TriggeredCardController) {
-                        if (auto *moved =
-                                qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId, nullptr))) {
-                            offerController = moved;
-                        }
+                    int offerControllerId = -1;
+                    switch (spec.triggerController) {
+                        case rules::TriggerSpec::TriggerPlayer::TriggeredCardController:
+                        case rules::TriggerSpec::TriggerPlayer::TriggeredPlayer:
+                            offerControllerId = event.controllerId;
+                            break;
+                        case rules::TriggerSpec::TriggerPlayer::TriggeredOriginalController:
+                            offerControllerId = event.originalControllerId;
+                            break;
+                        default:
+                            break;
+                    }
+                    switch (spec.optionalDecider) {
+                        case rules::TriggerSpec::TriggerPlayer::TriggeredPlayer:
+                        case rules::TriggerSpec::TriggerPlayer::TriggeredActivator:
+                        case rules::TriggerSpec::TriggerPlayer::TriggeredCardController:
+                            offerControllerId = event.controllerId;
+                            break;
+                        case rules::TriggerSpec::TriggerPlayer::TriggeredSourceController:
+                            // DamageDone's subject is the damage source itself (its controller is controllerId);
+                            // a BecomesTarget event keeps the targeting spell's controller apart.
+                            offerControllerId = event.kind == rules::TriggerSpec::Event::DamageDone
+                                                    ? event.controllerId
+                                                    : event.sourceControllerId;
+                            break;
+                        default:
+                            break;
+                    }
+                    if (auto *holder =
+                            qobject_cast<Server_Player *>(game->getPlayers().value(offerControllerId, nullptr))) {
+                        offerController = holder;
                     }
                     candidates.append({e, w, i, rankOf(offerController->getPlayerId()), -1, dealtAmount, matchedBatch,
                                        opponentsAttacked});

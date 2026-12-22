@@ -26,6 +26,7 @@ class CardScriptLibrary;
 struct CardFace;
 struct CardScript;
 struct StaticCondition;
+struct TriggerContext;
 struct TurnHistory;
 } // namespace rules
 
@@ -353,13 +354,16 @@ bool conditionReadsKeywords(const rules::StaticCondition &condition, const QMap<
 /// then still offers or resolves.
 /// @p triggeredCard is the card the event was about (the creature that entered), when the caller has it: the
 /// `Condition$ Evolve` gate compares it with the source.
+/// @p context is the trigger's event facts, when the caller has them: `TriggeredDefender.withMostLife` reads the
+/// attacked player from it.
 rules::Match phaseGateHolds(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const rules::TriggerSpec &spec,
                             const rules::CardFace &face,
                             const Server_Player *controller,
                             const Server_Card *source,
-                            const Server_Card *triggeredCard = nullptr);
+                            const Server_Card *triggeredCard = nullptr,
+                            const rules::TriggerContext *context = nullptr);
 
 /// Just @p condition (one gate expression), measured from @p controller's side now: what `ResolvingCheck$ <key>`
 /// judges again as the trigger resolves, without the trigger's other gate expressions or its zone/designation

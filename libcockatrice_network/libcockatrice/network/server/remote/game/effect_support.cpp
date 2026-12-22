@@ -669,6 +669,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.spell && ctx.spell->getBargained() >= 0) {
         board.bargained = ctx.spell->getBargained() > 0; // the caster's answer as it resolves
     }
+    if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+        !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
+        // KW-FORETELL: kept on the spell while it is cast, so on the stack it says whether it was cast after being
+        // foretold (CR 702.143a); a card that was never foretold has -1.
+        board.foretold = ctx.spell->getForetoldEpoch() >= 0;
+    }
     if (ctx.spell && ctx.spell->getZone()) {
         // KW-ETBCOUNTER: where the spell was cast from (on the stack) or the permanent it became was (on the
         // battlefield).
@@ -816,10 +822,17 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         const Server_Card *cast = ctx.spell->getOfferedEventSpell();
         if (cast && !cast->getManaSpent().isEmpty()) {
             int total = 0;
-            for (const int spent : cast->getManaSpent()) {
-                total += spent;
+            int colors = 0;
+            const QList<int> spent = cast->getManaSpent();
+            for (int i = 0; i < spent.size(); ++i) {
+                total += spent.at(i);
+                // Converge counts the colours (W U B R G, the first five), as ManaSpentColors does.
+                if (i < 5 && spent.at(i) > 0) {
+                    ++colors;
+                }
             }
             board.triggeredSpellManaSpent = total;
+            board.triggeredSpellManaColors = colors;
         }
     }
     // TRIG-CTX-c: the attacking creature, and the permanent an Aura or Equipment source is attached to, read live.
