@@ -101,13 +101,20 @@ const char *kScripts[][2] = {
     {"breach", "Name:Test Breach\nManaCost:2\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Card.YouOwn+nonLand | AffectedZone$ Graveyard | "
                "AddKeyword$ Escape:CardManaCost ExileFromGrave<2/Card.Other/other>\n"},
+    {"countas", "Name:Test Count As\nManaCost:1\nTypes:Creature Cat\nPT:1/1\n"
+                "S:Mode$ Continuous | Affected$ Card.Self | EffectZone$ Graveyard | AffectedZone$ Graveyard | "
+                "AddHiddenKeyword$ CARDNAME count as Flame Burst.\n"},
+    {"flamecount", "Name:Test Flame Count\nManaCost:R\nTypes:Instant\n"
+                   "A:SP$ GainLife | Defined$ You | LifeAmount$ X\n"
+                   "SVar:X:Count$ValidGraveyard Card.hasKeywordCARDNAME count as Flame Burst.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear", "Test Phoenix", "Test Spell", "Test Free Thing", "Test Unearther", "Test Breach"}) {
+         {"Test Bear", "Test Phoenix", "Test Spell", "Test Free Thing", "Test Unearther", "Test Breach",
+          "Test Count As", "Test Flame Count"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -353,6 +360,19 @@ TEST_F(GraveyardKeywordGrantTest, UnearthIsRefusedForACardTheGrantDoesNotName)
     GameEventStorage ges;
     EXPECT_NE(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+}
+// GRAVE-HIDDEN-KW: the count-as hidden keyword of a card in a graveyard is part of its card facts. The EffectZone$
+// word is the Forge one ("Graveyard"), not the protocol zone name ("grave").
+TEST_F(GraveyardKeywordGrantTest, ACountAsHiddenKeywordInAGraveyardIsCounted)
+{
+    startGame();
+    const int before = players[0]->getLifeTotal();
+    ASSERT_NE(TO_GRAVE("Test Count As"), nullptr);
+    Server_Card *spell = put(players[0], "Test Flame Count", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), before + 1);
 }
 
 } // namespace
