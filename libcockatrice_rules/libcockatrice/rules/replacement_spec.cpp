@@ -1454,7 +1454,7 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
     }
     static const QSet<QString> lineKeys = {"Event",      "ActiveZones", "ValidCard",   "ValidCounterType",
                                            "EffectOnly", "ReplaceWith", "ValidSource", "ValidObject",
-                                           "ValidPlayer"};
+                                           "ValidPlayer", "Description", "Secondary"};
     // Exactly one of ValidCard$ (permanents), ValidObject$ (permanents and/or you) or ValidPlayer$ (players).
     const int subjects = int(r.has(QStringLiteral("ValidCard"))) + int(r.has(QStringLiteral("ValidObject"))) +
                          int(r.has(QStringLiteral("ValidPlayer")));
@@ -3624,6 +3624,34 @@ Match ReplacementSpec::matchEnterCause(const QStringList &causes,
     return unknown ? Match::Unknown : (causes.isEmpty() ? Match::Yes : Match::No);
 }
 
+ReplacementSpec::ExtraTurnSkip ReplacementSpec::ExtraTurnSkip::parse(const ScriptAbility &line)
+{
+    ExtraTurnSkip out;
+    static const QSet<QString> keys = {"Event",    "ActiveZones", "ValidPlayer", "ExtraTurn",
+                                       "Skip",     "Description", "Secondary"};
+    if (!line.isValid() || line.kind != QLatin1String("Event") || line.api != QLatin1String("BeginTurn") ||
+        !onlyKeys(line, keys) || line.param(QStringLiteral("ExtraTurn")).trimmed() != QLatin1String("True") ||
+        line.param(QStringLiteral("Skip")).trimmed() != QLatin1String("True")) {
+        return out;
+    }
+    const QString zones = line.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+        return out;
+    }
+    const QString who = line.param(QStringLiteral("ValidPlayer")).trimmed();
+    if (who.isEmpty() || who == QLatin1String("Player")) {
+        out.who = Who::EveryPlayer;
+    } else if (who == QLatin1String("You")) {
+        out.who = Who::Holder;
+    } else if (who == QLatin1String("Opponent")) {
+        out.who = Who::Opponent;
+    } else {
+        return out;
+    }
+    out.present = true;
+    return out;
+}
+
 ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility &line)
 {
     ReplacementSpec spec;
@@ -3751,6 +3779,12 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseCounterAmount(face, line, spec.counterAmount)) {
         spec.kind = CounterAmountLine;
+        return spec;
+    }
+
+    if (const ExtraTurnSkip turnSkip = ExtraTurnSkip::parse(line); turnSkip.present) {
+        spec.extraTurnSkip = turnSkip;
+        spec.kind = ExtraTurnSkipLine;
         return spec;
     }
 
