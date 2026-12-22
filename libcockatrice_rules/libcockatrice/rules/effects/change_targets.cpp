@@ -2,11 +2,11 @@
 //
 // Supported (CHANGE-TARGETS): change the targets of a spell on the stack, named by one target (`ValidTgts$` with
 // `TargetType$ Spell`, `Spell.singleTarget`, `SpellAbility.singleTarget`, ...) or by `Defined$ TriggeredSpellAbility`,
-// `TriggeredSourceSA`, `Targeted` or `Remembered`, optionally "you may" (`Optional$ True`). `TargetRestriction$` narrows the new target by
-// player words and/or card selectors, `ChangeSingleTarget$ True` changes one target of a multi-target spell,
-// `RandomTarget$ True` has the server pick (with `RandomTargetRestriction$` narrowing that pick), and `Chooser$ You`
-// names the link's controller, who chooses anyway. Everything else (DefinedMagnet$, another Chooser$, UnlessCost$,
-// TargetValidTargeting$, numTargets / IsTargeting filters, other Defined$ forms) stays manual.
+// `TriggeredSourceSA`, `Targeted` or `Remembered`, optionally "you may" (`Optional$ True`). `TargetRestriction$`
+// narrows the new target by player words and/or card selectors, `ChangeSingleTarget$ True` changes one target of a
+// multi-target spell, `RandomTarget$ True` has the server pick (with `RandomTargetRestriction$` narrowing that pick),
+// and `Chooser$ You` names the link's controller, who chooses anyway. Everything else (DefinedMagnet$, another
+// Chooser$, UnlessCost$, TargetValidTargeting$, numTargets / IsTargeting filters, other Defined$ forms) stays manual.
 
 #include "../change_targets.h"
 

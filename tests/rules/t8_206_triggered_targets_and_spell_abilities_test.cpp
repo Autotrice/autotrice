@@ -39,7 +39,8 @@ const char *kSpellCastSingleTarget =
 const char *kDamagePlayer = "Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ Trig";
 const char *kDiscardedByOpponent =
     "Mode$ Discarded | ValidCard$ Card.Self | ValidCause$ SpellAbility.OppCtrl | Execute$ Trig";
-const char *kBecomesTarget = "Mode$ BecomesTargetOnce | ValidTarget$ Creature | TriggerZones$ Battlefield | Execute$ Trig";
+const char *kBecomesTarget =
+    "Mode$ BecomesTargetOnce | ValidTarget$ Creature | TriggerZones$ Battlefield | Execute$ Trig";
 const char *kDies = "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
                     "Execute$ Trig";
 } // namespace
@@ -59,8 +60,8 @@ TEST(T8_206TriggeredTargetsAndSpellAbilities, LokiReadsTheOneTargetOfTheSpell)
     const AbilitySupport gain =
         check(kSpellCastSingleTarget, "DB$ GainControl | Defined$ TriggeredSpellAbilityTargets | LoseControl$ EOT");
     EXPECT_TRUE(gain.supported) << joined(gain).toStdString();
-    const AbilitySupport untap = check(
-        kSpellCastSingleTarget, "DB$ Untap | Defined$ TriggeredSpellAbilityTargets | ConditionPlayerTurn$ True");
+    const AbilitySupport untap =
+        check(kSpellCastSingleTarget, "DB$ Untap | Defined$ TriggeredSpellAbilityTargets | ConditionPlayerTurn$ True");
     EXPECT_TRUE(untap.supported) << joined(untap).toStdString();
     const AbilitySupport pump =
         check(kSpellCastSingleTarget,
@@ -101,9 +102,9 @@ TEST(T8_206TriggeredTargetsAndSpellAbilities, RadgullCountersTheDamagedPlayer)
 // Scalpelexis: the damaged player exiles the top four cards of their library.
 TEST(T8_206TriggeredTargetsAndSpellAbilities, DigExilesFromTheDamagedPlayersLibrary)
 {
-    const AbilitySupport s =
-        check(kDamagePlayer, "DB$ Dig | Defined$ TriggeredTarget | DigNum$ 4 | ChangeNum$ All | DestinationZone$ Exile | "
-                             "RememberChanged$ True");
+    const AbilitySupport s = check(
+        kDamagePlayer, "DB$ Dig | Defined$ TriggeredTarget | DigNum$ 4 | ChangeNum$ All | DestinationZone$ Exile | "
+                       "RememberChanged$ True");
     EXPECT_TRUE(s.supported) << joined(s).toStdString();
     // The same Dig inside a Repeat$ (Scalpelexis repeats while two of the exiled cards share a name) still reads
     // the damaged player: the trigger scope reaches the repeated sub-chain.
@@ -113,7 +114,7 @@ TEST(T8_206TriggeredTargetsAndSpellAbilities, DigExilesFromTheDamagedPlayersLibr
                               "LTY | SubAbility$ DBCleanup");
     face.svars.insert("DBExileCleanup", "DB$ Cleanup | ClearRemembered$ True | SubAbility$ DBExile");
     face.svars.insert("DBExile", "DB$ Dig | Defined$ TriggeredTarget | DigNum$ 4 | ChangeNum$ All | "
-                                "DestinationZone$ Exile | RememberChanged$ True");
+                                 "DestinationZone$ Exile | RememberChanged$ True");
     face.svars.insert("DBCleanup", "DB$ Cleanup | ClearRemembered$ True");
     face.svars.insert("X", "Remembered$DifferentCardNames");
     face.svars.insert("Y", "Count$RememberedSize");

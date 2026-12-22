@@ -125,47 +125,25 @@ inline bool same(const rules::RestrictedMana &a, const rules::RestrictedMana &b)
 
 inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
 {
-    return same(a.player, b.player) &&
-           same(a.cmc, b.cmc) &&
-           same(a.owner, b.owner) &&
-           same(a.amount, b.amount) &&
-           same(a.rememberedAmount, b.rememberedAmount) &&
-           same(a.opponentsAttacked, b.opponentsAttacked) &&
-           same(a.attackers, b.attackers) &&
-           same(a.card, b.card) &&
-           same(a.spell, b.spell) &&
-           same(a.sourceSa, b.sourceSa) &&
-           same(a.activator, b.activator) &&
-           same(a.cardController, b.cardController) &&
-           same(a.defendingPlayer, b.defendingPlayer) &&
-           same(a.attackerController, b.attackerController) &&
-           same(a.damagedPlayer, b.damagedPlayer) &&
-           same(a.damagedCard, b.damagedCard) &&
-           same(a.damagedCardZoneChanges, b.damagedCardZoneChanges) &&
-           same(a.cardLki, b.cardLki) &&
-           same(a.cardLkiController, b.cardLkiController) &&
-           same(a.cardZoneChanges, b.cardZoneChanges) &&
-           same(a.newCard, b.newCard) &&
-           same(a.newCardZoneChanges, b.newCardZoneChanges) &&
-           same(a.attacker, b.attacker) &&
-           same(a.attackerZoneChanges, b.attackerZoneChanges) &&
-           same(a.blocker, b.blocker) &&
-           same(a.blockerZoneChanges, b.blockerZoneChanges) &&
-           same(a.blockerController, b.blockerController) &&
-           same(a.damageSource, b.damageSource) &&
+    return same(a.player, b.player) && same(a.cmc, b.cmc) && same(a.owner, b.owner) && same(a.amount, b.amount) &&
+           same(a.rememberedAmount, b.rememberedAmount) && same(a.opponentsAttacked, b.opponentsAttacked) &&
+           same(a.attackers, b.attackers) && same(a.card, b.card) && same(a.spell, b.spell) &&
+           same(a.sourceSa, b.sourceSa) && same(a.activator, b.activator) && same(a.cardController, b.cardController) &&
+           same(a.defendingPlayer, b.defendingPlayer) && same(a.attackerController, b.attackerController) &&
+           same(a.damagedPlayer, b.damagedPlayer) && same(a.damagedCard, b.damagedCard) &&
+           same(a.damagedCardZoneChanges, b.damagedCardZoneChanges) && same(a.cardLki, b.cardLki) &&
+           same(a.cardLkiController, b.cardLkiController) && same(a.cardZoneChanges, b.cardZoneChanges) &&
+           same(a.newCard, b.newCard) && same(a.newCardZoneChanges, b.newCardZoneChanges) &&
+           same(a.attacker, b.attacker) && same(a.attackerZoneChanges, b.attackerZoneChanges) &&
+           same(a.blocker, b.blocker) && same(a.blockerZoneChanges, b.blockerZoneChanges) &&
+           same(a.blockerController, b.blockerController) && same(a.damageSource, b.damageSource) &&
            same(a.damageSourceZoneChanges, b.damageSourceZoneChanges) &&
-           same(a.damageSourceController, b.damageSourceController) &&
-           same(a.causeController, b.causeController) &&
-           same(a.batch, b.batch) &&
-           same(a.batchZoneChanges, b.batchZoneChanges) &&
-           same(a.eventAttackers, b.eventAttackers) &&
-           same(a.eventAttackerZoneChanges, b.eventAttackerZoneChanges) &&
-           same(a.eventBlockers, b.eventBlockers) &&
-           same(a.eventBlockerZoneChanges, b.eventBlockerZoneChanges) &&
-           same(a.eventSources, b.eventSources) &&
-           same(a.eventSourceZoneChanges, b.eventSourceZoneChanges) &&
-           same(a.eventTargets, b.eventTargets) &&
-           same(a.eventTargetZoneChanges, b.eventTargetZoneChanges) &&
+           same(a.damageSourceController, b.damageSourceController) && same(a.causeController, b.causeController) &&
+           same(a.batch, b.batch) && same(a.batchZoneChanges, b.batchZoneChanges) &&
+           same(a.eventAttackers, b.eventAttackers) && same(a.eventAttackerZoneChanges, b.eventAttackerZoneChanges) &&
+           same(a.eventBlockers, b.eventBlockers) && same(a.eventBlockerZoneChanges, b.eventBlockerZoneChanges) &&
+           same(a.eventSources, b.eventSources) && same(a.eventSourceZoneChanges, b.eventSourceZoneChanges) &&
+           same(a.eventTargets, b.eventTargets) && same(a.eventTargetZoneChanges, b.eventTargetZoneChanges) &&
            same(a.eventTargetPlayers, b.eventTargetPlayers);
 }
 

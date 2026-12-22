@@ -5405,9 +5405,9 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             (named.usesTriggeredSource() &&
              !(named.plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) ||
             (named.usesTriggeredTargetCard() &&
-             !(named.plural ? triggerScope.hasTriggeredTargets
-                            : (triggerScope.hasTriggeredTargetCard ||
-                               (playerCounter && triggerScope.hasTriggeredTarget)))) ||
+             !(named.plural
+                   ? triggerScope.hasTriggeredTargets
+                   : (triggerScope.hasTriggeredTargetCard || (playerCounter && triggerScope.hasTriggeredTarget)))) ||
             (named.usesTriggeredSpellAbilityTargets() && !triggerScope.hasTriggeredSpellAbilityTargets) ||
             (named.usesTriggeredCards() && !triggerScope.hasTriggeredCards)) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));

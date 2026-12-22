@@ -35,7 +35,9 @@ struct EffectCheck
         checkWithSvars;
     /// Like `checkWithSvars`, for a family whose check runs sub-chains of the link (Repeat) and must judge them in
     /// the offered trigger's context. Used instead of `checkWithSvars` where that context is known.
-    std::function<QStringList(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
+    std::function<QStringList(const ScriptAbility &ability,
+                              bool playerChosen,
+                              const QMap<QString, QString> *svars,
                               const TriggerScope &triggerScope)>
         checkWithScope;
     /// Running the link may change a player's hand or the battlefield, so a later Discard or Sacrifice pick
