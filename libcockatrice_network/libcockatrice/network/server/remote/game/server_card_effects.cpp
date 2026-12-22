@@ -8560,8 +8560,8 @@ QString runResolveSegment(SegmentContext &seg,
                         // whether to skip this draw; "no" draws it normally.
                         PromptSpec may;
                         may.kind = PromptSpec::Confirm;
-                        may.responderId = outcome.bodyController ? outcome.bodyController->getPlayerId()
-                                                                 : p->getPlayerId();
+                        may.responderId =
+                            outcome.bodyController ? outcome.bodyController->getPlayerId() : p->getPlayerId();
                         may.text = QStringLiteral("Skip this draw instead (%1)?").arg(nameOf(outcome.body));
                         may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
                                        {QStringLiteral("no"), QStringLiteral("No")}};

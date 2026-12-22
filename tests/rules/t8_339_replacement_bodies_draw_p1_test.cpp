@@ -25,8 +25,7 @@ Line line(const QString &text)
     return out;
 }
 
-const QString kPrevent =
-    QStringLiteral("R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Prevent$ True");
+const QString kPrevent = QStringLiteral("R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Prevent$ True");
 } // namespace
 
 TEST(T8_339ReplacementBodiesDrawP1, OptionalPreventIsRead)
@@ -45,7 +44,7 @@ TEST(T8_339ReplacementBodiesDrawP1, PlainPreventIsNotOptional)
 {
     // Living Conundrum: once the library is empty, the draw is skipped instead (no question).
     const Line skip = line(kPrevent + QStringLiteral(" | IsPresent$ Card.YouOwn | PresentZone$ Library | "
-                                                      "PresentCompare$ EQ0"));
+                                                     "PresentCompare$ EQ0"));
     EXPECT_TRUE(skip.spec.drawAmount.prevent);
     EXPECT_FALSE(skip.spec.drawAmount.optional);
     EXPECT_FALSE(checkSupport(skip.face).vetoedByReplacement);

@@ -1191,8 +1191,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
             // t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): ask before skipping; "no" draws.
             PromptSpec may;
             may.kind = PromptSpec::Confirm;
-            may.responderId = outcome.bodyController ? outcome.bodyController->getPlayerId()
-                                                     : drawer->getPlayerId();
+            may.responderId = outcome.bodyController ? outcome.bodyController->getPlayerId() : drawer->getPlayerId();
             may.text = QStringLiteral("Skip this draw instead (%1)?").arg(nameOf(outcome.body));
             may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
                            {QStringLiteral("no"), QStringLiteral("No")}};
