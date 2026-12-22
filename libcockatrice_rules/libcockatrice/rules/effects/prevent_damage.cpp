@@ -19,7 +19,8 @@ namespace
 
 QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Amount", "DividedAsYouChoose"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin",          "TargetMax",
+                                          "Amount",    "DividedAsYouChoose", "InstantSpeed"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("Amount");
@@ -74,6 +75,12 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, 
         if (bad && !reasons.contains(reason)) {
             reasons.append(reason);
         }
+    }
+    if (ability.has(QStringLiteral("InstantSpeed")) &&
+        ability.param(QStringLiteral("InstantSpeed")).trimmed() != QLatin1String("True")) {
+        // CHOOSE-TYPE-SPELLS: InstantSpeed$ is a timing hint; the activation gate already lets an activated ability
+        // be used at instant speed, so only the True form says anything the server reads.
+        reasons.append(QStringLiteral("param:PreventDamage.InstantSpeed"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         if (ability.has(QStringLiteral("Defined"))) {

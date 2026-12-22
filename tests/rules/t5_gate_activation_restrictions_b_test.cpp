@@ -70,11 +70,12 @@ TEST(T5GateActivationRestrictionsB, ActivatedFamilyParamsDeferToTheActivationGat
 
 TEST(T5GateActivationRestrictionsB, UnreadableActivationValuesStayManual)
 {
-    // A gate the server cannot parse or measure, an unreadable activator, a computed limit and a bad phase list.
+    // A gate the server cannot parse or measure, an unreadable activator, a limit that counts a target and a bad
+    // phase list.
     expectManual("A:AB$ Animate | Cost$ 1 | Defined$ Self | Keywords$ Haste | PlayerTurn$ Maybe");
     expectManual("A:AB$ Animate | Cost$ 1 | Defined$ Self | Keywords$ Haste | Activator$ Player.Owner");
     expectManual("A:AB$ Branch | Cost$ 1 | BranchConditionSVar$ X | TrueSubAbility$ DBGain | ActivationLimit$ Y\n"
-                 "SVar:X:Count$Valid Creature.YouCtrl\nSVar:Y:Count$Valid Creature.YouCtrl\n"
+                 "SVar:X:Count$Valid Creature.YouCtrl\nSVar:Y:Count$TargetPower\n"
                  "SVar:DBGain:DB$ GainLife | LifeAmount$ 1");
     expectManual("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ False");
     expectManual("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | OpponentTurn$ True");

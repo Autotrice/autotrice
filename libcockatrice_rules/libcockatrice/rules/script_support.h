@@ -222,6 +222,9 @@ struct ActivationRestriction
 {
     bool sorcerySpeed = false;
     int limit = 0; ///< 0 = no limit
+    /// `ActivationLimit$` that is not a number but a count expression the server works out when the ability is
+    /// activated (set only when parse() is given the face's SVars). Empty when the limit is a number or unread.
+    QString limitText;
     bool exhaust = false;
     bool powerUp = false;
     bool blessing = false; ///< `Activation$ Blessing`: only while controller has the city's blessing
@@ -248,7 +251,9 @@ struct ActivationRestriction
     /// The part of `reasons` that only a printed ability gets past: these restrictions were read, but only the
     /// activation of a printed ability enforces them, so a granted or animated line carrying one stays manual.
     QStringList printedOnly;
-    static ActivationRestriction parse(const ScriptAbility &ability);
+    /// @param svars the face's SVars, when the caller has them: an `ActivationLimit$` count is then read into
+    /// limitText instead of being refused.
+    static ActivationRestriction parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
 
 } // namespace rules
