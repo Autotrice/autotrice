@@ -132,13 +132,30 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
         }
     }
 
-    static const QSet<QString> handled = {"Mode",        "Defined",   "ValidTgts",    "Cost",          "SorcerySpeed",
+    static const QSet<QString> handled = {"Mode",
+                                          "Defined",
+                                          "ValidTgts",
+                                          "Cost",
+                                          "SorcerySpeed",
                                           "Choices",
-                                          "ActivationLimit", "Optional", "RememberChanged", "SubAbility",
-                                          "ConditionPresent", "ConditionCompare", "ConditionZone",
-                                          "ConditionDefined", "ConditionCheckSVar", "ConditionSVarCompare",
-                                          "TargetMin", "TargetMax", "Name", "Primary", "Secondary",
-                                          "SecondaryType", "Tapped", "Attacking"};
+                                          "ActivationLimit",
+                                          "Optional",
+                                          "RememberChanged",
+                                          "SubAbility",
+                                          "ConditionPresent",
+                                          "ConditionCompare",
+                                          "ConditionZone",
+                                          "ConditionDefined",
+                                          "ConditionCheckSVar",
+                                          "ConditionSVarCompare",
+                                          "TargetMin",
+                                          "TargetMax",
+                                          "Name",
+                                          "Primary",
+                                          "Secondary",
+                                          "SecondaryType",
+                                          "Tapped",
+                                          "Attacking"};
     // CheckSVar$ / SVarCompare$ on an activated ability is its activation condition, measured and enforced by the
     // server when it is activated. On any other link nothing reads it, so it stays manual.
     const bool activationGate = line.kind == QLatin1String("AB") && line.has(QStringLiteral("CheckSVar"));

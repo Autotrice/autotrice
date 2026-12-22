@@ -44,8 +44,8 @@ bool hasReason(const FaceSupport &support, const QString &reason)
 TEST(T8_107CardValuedReferencesChoices, SetStateTurnUpAcceptsChoices)
 {
     const FaceSupport s = checkFace(QStringLiteral("SetState | Choices$ Creature.faceDown+YouCtrl | "
-                                                  "ChoiceTitle$ Choose a face-down creature you control | "
-                                                  "Mode$ TurnFaceUp"));
+                                                   "ChoiceTitle$ Choose a face-down creature you control | "
+                                                   "Mode$ TurnFaceUp"));
     EXPECT_TRUE(supported(s)) << reasonsOf(s).toStdString();
     EXPECT_FALSE(hasReason(s, QStringLiteral("param:SetState.Choices")));
 }
@@ -54,23 +54,21 @@ TEST(T8_107CardValuedReferencesChoices, SetStateTurnUpAcceptsChoices)
 TEST(T8_107CardValuedReferencesChoices, SetStateTurnUpAcceptsOptionalChoices)
 {
     const FaceSupport s = checkFace(QStringLiteral("SetState | Choices$ Permanent.faceDown+YouCtrl | Optional$ True | "
-                                                  "Mode$ TurnFaceUp"));
+                                                   "Mode$ TurnFaceUp"));
     EXPECT_TRUE(supported(s)) << reasonsOf(s).toStdString();
 }
 
 // Only the turn-up mode has a pick in the server's plan: the other modes keep the reason.
 TEST(T8_107CardValuedReferencesChoices, SetStateTransformWithChoicesStaysManual)
 {
-    const FaceSupport s =
-        checkFace(QStringLiteral("SetState | Choices$ Creature.faceDown+YouCtrl | Mode$ Transform"));
+    const FaceSupport s = checkFace(QStringLiteral("SetState | Choices$ Creature.faceDown+YouCtrl | Mode$ Transform"));
     EXPECT_FALSE(supported(s));
     EXPECT_TRUE(hasReason(s, QStringLiteral("param:SetState.Choices"))) << reasonsOf(s).toStdString();
 }
 
 TEST(T8_107CardValuedReferencesChoices, SetStateTurnDownWithChoicesStaysManual)
 {
-    const FaceSupport s =
-        checkFace(QStringLiteral("SetState | Choices$ Creature.faceUp+YouCtrl | Mode$ TurnFaceDown"));
+    const FaceSupport s = checkFace(QStringLiteral("SetState | Choices$ Creature.faceUp+YouCtrl | Mode$ TurnFaceDown"));
     EXPECT_FALSE(supported(s));
     EXPECT_TRUE(hasReason(s, QStringLiteral("param:SetState.Choices"))) << reasonsOf(s).toStdString();
 }
@@ -78,8 +76,8 @@ TEST(T8_107CardValuedReferencesChoices, SetStateTurnDownWithChoicesStaysManual)
 // The selector's own unsupported terms are reported as `valid:<term>`, like a target's.
 TEST(T8_107CardValuedReferencesChoices, SetStateChoicesKeepsAnUnknownSelectorTermManual)
 {
-    const FaceSupport s = checkFace(
-        QStringLiteral("SetState | Choices$ Creature.faceDown+NotARealTerm | Mode$ TurnFaceUp"));
+    const FaceSupport s =
+        checkFace(QStringLiteral("SetState | Choices$ Creature.faceDown+NotARealTerm | Mode$ TurnFaceUp"));
     EXPECT_FALSE(supported(s));
     EXPECT_FALSE(reasonsOf(s).isEmpty());
     EXPECT_TRUE(reasonsOf(s).contains(QStringLiteral("valid:"))) << reasonsOf(s).toStdString();
@@ -89,7 +87,7 @@ TEST(T8_107CardValuedReferencesChoices, SetStateChoicesKeepsAnUnknownSelectorTer
 TEST(T8_107CardValuedReferencesChoices, SetStateChoicesWithValidTgtsStaysManual)
 {
     const FaceSupport s = checkFace(QStringLiteral("SetState | Choices$ Creature.faceDown+YouCtrl | "
-                                                  "ValidTgts$ Creature | Mode$ TurnFaceUp"));
+                                                   "ValidTgts$ Creature | Mode$ TurnFaceUp"));
     EXPECT_FALSE(supported(s));
     EXPECT_TRUE(hasReason(s, QStringLiteral("param:SetState.Choices"))) << reasonsOf(s).toStdString();
 }
@@ -97,7 +95,7 @@ TEST(T8_107CardValuedReferencesChoices, SetStateChoicesWithValidTgtsStaysManual)
 TEST(T8_107CardValuedReferencesChoices, SetStateChoicesWithDefinedStaysManual)
 {
     const FaceSupport s = checkFace(QStringLiteral("SetState | Choices$ Creature.faceDown+YouCtrl | "
-                                                  "Defined$ Targeted | Mode$ TurnFaceUp"));
+                                                   "Defined$ Targeted | Mode$ TurnFaceUp"));
     EXPECT_FALSE(supported(s));
     EXPECT_TRUE(hasReason(s, QStringLiteral("param:SetState.Choices"))) << reasonsOf(s).toStdString();
 }
@@ -105,8 +103,7 @@ TEST(T8_107CardValuedReferencesChoices, SetStateChoicesWithDefinedStaysManual)
 // Without Choices a ChoiceTitle is text-only and never blocks (the server speaks its own prompts).
 TEST(T8_107CardValuedReferencesChoices, ChoiceTitleAloneIsTextOnly)
 {
-    const FaceSupport s =
-        checkFace(QStringLiteral("SetState | ChoiceTitle$ Choose something | Mode$ TurnFaceUp"));
+    const FaceSupport s = checkFace(QStringLiteral("SetState | ChoiceTitle$ Choose something | Mode$ TurnFaceUp"));
     EXPECT_TRUE(supported(s)) << reasonsOf(s).toStdString();
 }
 

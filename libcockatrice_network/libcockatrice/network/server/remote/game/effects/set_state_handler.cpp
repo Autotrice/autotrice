@@ -486,7 +486,7 @@ public:
             }
             subjects.append(picked);
         } else if (spec.target == rules::SetStateSpec::Other ||
-            (spec.target == rules::SetStateSpec::Targeted && spec.validTgts.isEmpty())) {
+                   (spec.target == rules::SetStateSpec::Targeted && spec.validTgts.isEmpty())) {
             // TARGETS-NONE-2: Defined$ Targeted / Enchanted / Equipped / Remembered, read by the shared resolver.
             if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
                                                                      ZoneNames::TABLE, subjects);
