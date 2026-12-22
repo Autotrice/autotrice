@@ -14,12 +14,13 @@
 // sub-abilities in SVars), T (Mode), S (Mode), R (Event), K (keyword name + number of `:` fields). Parameter values are
 // dropped except this short allowlist of the ones that change the engine path (written `Name=value`):
 //   ValidTgts, ValidCard   a coarse class: the sorted base type words plus the controller classes named (/You, /Opp,
-//                /You+Opp): "Creature.YouCtrl,Player" -> Creature,Player/You. Types other than Creature, Player,
-//                Land, Permanent, Card become Other. Numbers and X are dropped.
+//                /You+Opp): "Creature.YouCtrl,Player" -> Creature,Player/You. Object types collapse to Creature, Player,
+//                Permanent (lands, artifacts, ...), Card (instants, ...), Spell, Any; the rest become Other. Numbers and X are dropped.
 //   Defined, ChangeType    the same without the controller class.
 //   (Origin, Destination zones are not part of the key: they multiplied shapes without changing the engine path.)
 //   SubAbility, Execute   the API of the SVar named (Draw, ChangeZone, ...; ? when missing), not its name.
-//   Cost         the sorted cost kinds: mana, T, Sac, PayLife, SubCounter, ... (the token before `<`; amounts dropped).
+//   Cost         the sorted cost classes, amounts and colours dropped: mana (one flag; {0} is none), T, Sac, PayLife,
+//                SubCounter, ... (the token before `<`).
 //
 // Parameter names that occur in under 6% of the lines of an API (counted over the whole folder) are dropped from the
 // key, except the ones above and Cost: a rare name makes a line unique without changing the engine path.
@@ -61,7 +62,7 @@ QHash<QString, int> g_lineCount, g_nameCount;
 QString costKinds(const QString &cost)
 {
     QStringList kinds;
-    int depth = 0;
+    int depth = 0, manaRank = 0;
     QString tok;
     auto flush = [&] {
         if (tok.isEmpty()) {
@@ -71,9 +72,22 @@ QString costKinds(const QString &cost)
         QString k = lt >= 0 ? tok.left(lt) : tok;
         static const QRegularExpression mana(R"(^(\d+|[WUBRGCXSP]|[WUBRG]/[WUBRGP])+$)");
         if (lt < 0 && mana.match(k).hasMatch()) {
-            k = "mana";
+            // Mana class over the whole cost, strongest first: hybrid/phyrexian, X, coloured, generic-only; {0} adds none.
+            int rank = 0;
+            if (k.contains('/') || k.contains('P')) {
+                rank = 4;
+            } else if (k.contains('X')) {
+                rank = 3;
+            } else if (k.contains(QRegularExpression("[WUBRGCS]"))) {
+                rank = 2;
+            } else if (k.toInt() != 0) {
+                rank = 1;
+            }
+            manaRank = std::max(manaRank, rank);
+            tok.clear();
+            return;
         }
-        static const QSet<QString> common{"mana", "T",        "Sac",        "Discard",    "PayLife", "Exile",
+        static const QSet<QString> common{"T",        "Sac",        "Discard",    "PayLife", "Exile",
                                           "Q",    "tapXType", "AddCounter", "SubCounter", "Return",  "Mill"};
         if (!common.contains(k)) {
             k = k.startsWith("Exile") ? "Exile" : k.startsWith("Discard") ? "Discard" : "other";
@@ -94,6 +108,9 @@ QString costKinds(const QString &cost)
         }
     }
     flush();
+    if (manaRank > 0) {
+        kinds << "mana"; // the class (generic / coloured / X / hybrid) did not change the engine path: one flag
+    }
     kinds.removeDuplicates();
     kinds.sort();
     return kinds.join(',');
@@ -105,7 +122,7 @@ QString targetClass(const QString &valid, bool withController = true)
 {
     // Only the types that pick a different engine path stay; every other type word (Artifact, Goblin, Instant, ...) is
     // "Other", and the Triggered*/Targeted*/Remembered*-style Defined words keep their stem.
-    static const QSet<QString> vocab{"Creature", "Player", "Land", "Permanent", "Card", "Self", "You", "Opponent", "N"};
+    static const QSet<QString> vocab{"Creature", "Player", "Permanent", "Card", "Self", "You", "Opponent", "N"};
     static const QStringList stems{"Triggered", "Targeted",  "Remembered", "Replaced", "Parent",
                                    "Imprint",   "Enchanted", "Equipped",   "Chosen"};
     static const QRegularExpression num(R"(^[+-]?\d+$|^X$)");
@@ -118,7 +135,16 @@ QString targetClass(const QString &valid, bool withController = true)
         if (num.match(base).hasMatch()) {
             base = "N";
         }
-        if (!vocab.contains(base)) {
+        static const QSet<QString> permanents{"Land", "Artifact", "Enchantment", "Planeswalker", "Battle", "Permanent"};
+        static const QSet<QString> cards{"Instant", "Sorcery", "Card"};
+        if (permanents.contains(base)) {
+            base = "Permanent";
+        } else if (cards.contains(base)) {
+            base = "Card";
+        } else if (base == "Opponent") {
+            base = "Player";
+        }
+        if (!vocab.contains(base) && base != "Spell" && base != "Any") {
             QString stem = "Other";
             for (const QString &st : stems) {
                 if (base.startsWith(st)) {
@@ -379,7 +405,7 @@ TEST(CardShapes, ShapeKeys)
         "AB$ ChangeZone | Cost$ 1 | Origin$ Library,Graveyard | Destination$ Battlefield | ChangeType$ Land.YouCtrl | "
         "ChangeNum$ X | SubAbility$ DBDraw | ValidCard$ Creature.OppCtrl+Other");
     EXPECT_EQ(lineShape("AB", sub, svars).toStdString(),
-              std::string("AB:ChangeZone[ChangeNum,ChangeType=Land,Cost=mana,"
+              std::string("AB:ChangeZone[ChangeNum,ChangeType=Permanent,Cost=mana,"
                           "SubAbility=Draw,ValidCard=Creature/Opp]"));
     EXPECT_EQ(costKinds("1 W PayLife<2> SubCounter<1/P1P1>").toStdString(), "PayLife,SubCounter,mana");
 }

@@ -108,8 +108,10 @@ inline QString lifecycleViolation(Server_Player *const *players, int seats)
                     dirty << "summoning sick";
                 if (card->getDamage() > 0)
                     dirty << "damage";
-                for (int count : card->getCounters()) {
-                    if (count > 0) {
+                // Rebound deliberately exiles the spell with a REBOUND marker counter (CR 702.88).
+                const int reboundId = z->getName() == ZoneNames::EXILE ? card->counterIdForType(QStringLiteral("REBOUND")) : -1;
+                for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+                    if (it.value() > 0 && it.key() != reboundId) {
                         dirty << "counters";
                         break;
                     }
