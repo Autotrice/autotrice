@@ -2027,6 +2027,10 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             // YouSurveilThisTurn: the cards looked at (the handler passes how many).
             editTurnHistory().surveilled[event.controllerId] += qMax(0, event.eventAmount);
             break;
+        case rules::TriggerSpec::Event::Scry:
+            // YouScryThisTurn: the cards looked at (the handler passes how many).
+            editTurnHistory().scried[event.controllerId] += qMax(0, event.eventAmount);
+            break;
         case rules::TriggerSpec::Event::Discarded: {
             rules::TurnHistory &history = editTurnHistory();
             ++history.discarded[event.controllerId];
