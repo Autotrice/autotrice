@@ -256,10 +256,8 @@ protected:
                   Response::RespOk);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);

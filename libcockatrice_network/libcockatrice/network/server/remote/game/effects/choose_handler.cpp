@@ -216,8 +216,7 @@ public:
         }
         if (spec.chooserRemembered && spec.chooserId < 0) {
             // CHOOSE-DEFINED: the script asks a remembered player, but no RepeatEach pass wrote one into the link.
-            const QString reason =
-                QStringLiteral("can't tell which player makes this choice; choose by hand");
+            const QString reason = QStringLiteral("can't tell which player makes this choice; choose by hand");
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                               QStringLiteral("resolve"));
             return reason;

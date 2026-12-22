@@ -316,9 +316,9 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
     // spell's choice to each permanent's facts, like the mass move).
     // Q3a: the library dig, the dig-until, the discard pick and the animation build their facts through
     // applySpellChosenType too (an animation takes the planned type or colour into its buff).
-    static const QSet<QString> typeReaders = {"ChangeZone", "ChangeZoneAll",  "PumpAll",       "GainLife", "LoseLife",
-                                              "Draw",       "DestroyAll",     "Dig",           "DigUntil", "Discard",
-                                              "Animate",    "AnimateAll",     "CopyPermanent", "Clone",    "Bookkeeping"};
+    static const QSet<QString> typeReaders = {
+        "ChangeZone", "ChangeZoneAll", "PumpAll", "GainLife",   "LoseLife",      "Draw",  "DestroyAll", "Dig",
+        "DigUntil",   "Discard",       "Animate", "AnimateAll", "CopyPermanent", "Clone", "Bookkeeping"};
     static const QSet<QString> colorReaders = {"ChangeZoneAll", "PumpAll",    "GainLife",      "LoseLife", "Draw",
                                                "ProtectionAll", "DestroyAll", "Dig",           "DigUntil", "Discard",
                                                "Animate",       "AnimateAll", "CopyPermanent", "Clone"};
@@ -1318,8 +1318,7 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
     // The number is only kept for the rest of this resolve, so a later link of the chain must read it. A RepeatEach
     // chain is flattened and drops each link's SubAbility (repeat_each.cpp), so the iteration player's ChooseNumber
     // is judged on the face's SVars alone: its reader is a later link of the same chain.
-    bool read = !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty() ||
-                iterationChooser(defined);
+    bool read = !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty() || iterationChooser(defined);
     // A remembering ChooseNumber keeps it as a remembered number too, which the later links read that way.
     const bool remembers = ability.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
                            ability.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True");

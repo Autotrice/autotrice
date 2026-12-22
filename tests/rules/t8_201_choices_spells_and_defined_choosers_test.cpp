@@ -33,15 +33,13 @@ QString joined(const QStringList &reasons)
 // the bare `Player.IsRemembered` (the id is written into the chain only when a pass runs).
 TEST(T8_201Choices, ChooseTypeByTheIterationPlayerIsRead)
 {
-    const ChooseSpec bare =
-        ChooseSpec::parse(link("DB$ ChooseType | Defined$ Player.IsRemembered | Type$ Creature"));
+    const ChooseSpec bare = ChooseSpec::parse(link("DB$ ChooseType | Defined$ Player.IsRemembered | Type$ Creature"));
     EXPECT_TRUE(bare.reasons.isEmpty()) << joined(bare.reasons).toStdString();
     EXPECT_TRUE(bare.chooserRemembered);
     EXPECT_EQ(bare.chooserId, -1);
 
     // The resolver rewrites the iteration player into the link as `RepeatEachPlayer:<id>`: that id answers.
-    const ChooseSpec pass =
-        ChooseSpec::parse(link("DB$ ChooseType | Defined$ RepeatEachPlayer:3 | Type$ Creature"));
+    const ChooseSpec pass = ChooseSpec::parse(link("DB$ ChooseType | Defined$ RepeatEachPlayer:3 | Type$ Creature"));
     EXPECT_TRUE(pass.reasons.isEmpty()) << joined(pass.reasons).toStdString();
     EXPECT_TRUE(pass.chooserRemembered);
     EXPECT_EQ(pass.chooserId, 3);
@@ -62,8 +60,7 @@ TEST(T8_201Choices, ChooseTypeByOtherPlayersAndColourOrNameStaysManual)
                         .contains("choose:defined"))
             << defined;
     }
-    EXPECT_TRUE(linkReasons("DB$ ChooseColor | Defined$ Player.IsRemembered")
-                    .contains("choose:defined"));
+    EXPECT_TRUE(linkReasons("DB$ ChooseColor | Defined$ Player.IsRemembered").contains("choose:defined"));
     EXPECT_TRUE(linkReasons("DB$ NameCard | Defined$ Player.IsRemembered | ChooseFromList$ Forest,Island")
                     .contains("choose:defined"));
 }
@@ -99,8 +96,7 @@ TEST(T8_201Choices, ChooseNumberByTheIterationPlayerIsRead)
 TEST(T8_201Choices, BookkeepingRememberAllReadsTheSpellsChosenType)
 {
     QMap<QString, QString> svars;
-    svars.insert(QStringLiteral("DBRemember"),
-                 QStringLiteral("DB$ Bookkeeping | RememberAll$ Creature.ChosenType"));
+    svars.insert(QStringLiteral("DBRemember"), QStringLiteral("DB$ Bookkeeping | RememberAll$ Creature.ChosenType"));
     const ScriptAbility choose =
         link("DB$ ChooseType | Defined$ Player.IsRemembered | Type$ Creature | SubAbility$ DBRemember");
     EXPECT_TRUE(chosenTypeSpellReaderReasons(choose, &svars).isEmpty())
@@ -108,8 +104,7 @@ TEST(T8_201Choices, BookkeepingRememberAllReadsTheSpellsChosenType)
     EXPECT_TRUE(linkReasons("DB$ Bookkeeping | RememberAll$ Creature.ChosenType", &svars).isEmpty());
 
     QMap<QString, QString> unread = svars;
-    unread.insert(QStringLiteral("DBRemember"),
-                  QStringLiteral("DB$ GainControl | AllValid$ Creature.ChosenType"));
+    unread.insert(QStringLiteral("DBRemember"), QStringLiteral("DB$ GainControl | AllValid$ Creature.ChosenType"));
     EXPECT_TRUE(chosenTypeSpellReaderReasons(choose, &unread).contains("choose:spell-reader"));
 }
 

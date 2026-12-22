@@ -192,7 +192,7 @@ struct ChooseNumberSpec
     /// CHOOSE-DEFINED: a RepeatEach pass player chooses the number (`Defined$ Player.IsRemembered`);
     /// @ref chooserId is that player's id, or -1 before a pass writes it in (and for the caster).
     int chooserId = -1;
-    bool chooserRemembered = false; ///< the script named the chooser as a remembered player
+    bool chooserRemembered = false;          ///< the script named the chooser as a remembered player
     static constexpr int kMaxFree = 1000000; ///< highest number a free-number prompt accepts
     QStringList
         reasons; ///< why the choice can't be automated (`choosenumber:<why>` or `param:<key>`); empty when it can
