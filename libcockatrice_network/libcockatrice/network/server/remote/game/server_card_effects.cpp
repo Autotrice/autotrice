@@ -8257,6 +8257,9 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.produced = false;
                 remembered.pendingTokenGroups.clear();
                 remembered.highestDiscarded = -1;
+                // EFFECT-REMEMBERS-WHAT-IT-MOVED: a clash's remembered clasher is forgotten too.
+                remembered.players.clear();
+                remembered.playersProduced = false;
             }
             if (link.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True")) {
                 remembered.imprinted.clear(); // RP1: a Repeat pass that starts clean
