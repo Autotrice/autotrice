@@ -4465,8 +4465,7 @@ bool drawLineMayApply(const Server_Game *game,
     }
     const QString validPlayer = line.param(QStringLiteral("ValidPlayer")).trimmed();
     const bool holderIsDrawer = holder == drawer;
-    if (validPlayer == QLatin1String("Player.IsRemembered") ||
-        validPlayer == QLatin1String("RememberedPlayer")) {
+    if (validPlayer == QLatin1String("Player.IsRemembered") || validPlayer == QLatin1String("RememberedPlayer")) {
         // t8-341: the line replaces the draws of the player the holder remembered (Plagiarize). A printed line has no
         // remembered set, so it never applies; an Effect's line is checked against what it remembered.
         return rememberedPlayers.contains(drawer->getPlayerId());
@@ -4691,7 +4690,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         QList<const Server_Card *> remembered; ///< D3: what that Effect remembers (the body may read it)
         QList<int> rememberedPlayers;          ///< t8-341: the players it remembered (ValidPlayer$ Player.IsRemembered)
         const rules::CardFace *face = nullptr; ///< the face the line was read from
-        bool lineHeld = false;                 ///< t8-341: the line is granted by a static, not one of @ref face replacements
+        bool lineHeld = false; ///< t8-341: the line is granted by a static, not one of @ref face replacements
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;

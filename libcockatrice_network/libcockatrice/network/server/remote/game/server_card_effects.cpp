@@ -8710,8 +8710,9 @@ QString runResolveSegment(SegmentContext &seg,
                             : rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
                     effecthandlers::ReplacementBodyRequest request{handlerContext, bodyCard, bodyController, p,
                                                                    *readFace,      bodySpec};
-                    request.lineIndex =
-                        (effectHeld || lineHeld) ? -1 : outcome.lineIndex; // #2054: a Draw link of the body skips this line
+                    request.lineIndex = (effectHeld || lineHeld)
+                                            ? -1
+                                            : outcome.lineIndex; // #2054: a Draw link of the body skips this line
                     if (effectHeld) {
                         // The Effect's memory lives in its EffectStatic, not on the source card: seed it as the body's
                         // Remembered set (Mangara's Tome puts the top card of the pile it exiled into its owner's
