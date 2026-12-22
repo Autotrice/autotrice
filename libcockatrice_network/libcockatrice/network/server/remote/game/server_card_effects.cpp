@@ -10219,6 +10219,15 @@ QString runResolveSegment(SegmentContext &seg,
                         break;
                     }
                 }
+                // `Defined$ Self & Targeted` (Drillworks Mole): the parts beside the link's own targets.
+                QList<EffectTarget> besides;
+                if (reason.isEmpty()) {
+                    reason =
+                        definedresolver::resolvePartsBesideTargets(link, handlerContext, ZoneNames::TABLE, besides);
+                }
+                for (int i = 0; i < besides.size() && reason.isEmpty(); ++i) {
+                    reason = addCounters(besides[i].card, besides[i].controller);
+                }
             } else if (const QString who = link.param(QStringLiteral("Defined")).trimmed();
                        who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) {
                 // The permanent whose entering set the trigger off, while it is still on a battlefield.

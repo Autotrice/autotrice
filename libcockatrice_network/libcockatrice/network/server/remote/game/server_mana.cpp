@@ -3687,28 +3687,31 @@ void considerCostStatic(CostChanges &out,
         }
     }
     if (!forAbility && !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
-        // The shared spell/ability filter on the spell being priced. `Spell.IsTargeting` (Head of the Class, #2533)
-        // reads the arrows drawn so far, as ValidTarget$ below does: with none drawn the cost isn't known yet, so the
-        // filter answers Unknown and vetoes automatic pricing until the targets are chosen.
+        // The shared spell/ability filter on the spell being priced. Its chosen targets come from the arrows drawn
+        // for it, the same source the ValidTarget$ block below reads; with none drawn they are not chosen yet, so
+        // `Spell.IsTargeting` answers Unknown and vetoes automatic pricing rather than guessing. X is not read here.
         rules::SpellAbilityFacts saFacts;
         saFacts.isSpell = true;
         saFacts.spell = facts;
-        for (const Server_Arrow *arrow : caster->getArrows()) {
-            if (!arrow || arrow->getStartCard() != spell) {
-                continue;
-            }
-            saFacts.targetsKnown = true;
-            if (const auto *card = dynamic_cast<const Server_Card *>(arrow->getTargetItem())) {
-                const Server_AbstractPlayer *owner = card->getZone() ? card->getZone()->getPlayer() : nullptr;
-                saFacts.targets.append(
-                    serverrules::factsOf(library, card, owner == controller, card == source, false, source));
-            }
-        }
-        saFacts.targetsKnown =
-            saFacts.targetsKnown || (!spell->getFaceDown() && neverTargets(library, spell->getName()));
         saFacts.castModesKnown = castFacts.known;
         saFacts.castModes = castFacts.modes;
         saFacts.castModesUnclear = castFacts.unclear;
+        for (const Server_Arrow *arrow : caster->getArrows()) {
+            const Server_Card *start = arrow->getStartCard();
+            if (!start || (start != spell && start->getOfferedTriggerSource() != spell)) {
+                continue;
+            }
+            saFacts.targetsKnown = true;
+            const auto *target = dynamic_cast<const Server_Card *>(arrow->getTargetItem());
+            if (!target) {
+                continue; // a player target: a card selector never matches it
+            }
+            const Server_AbstractPlayer *owner = target->getZone() ? target->getZone()->getPlayer() : nullptr;
+            saFacts.targets.append(
+                serverrules::factsOf(library, target, owner == controller, target == source, false, source));
+        }
+        saFacts.targetsKnown =
+            saFacts.targetsKnown || (!spell->getFaceDown() && neverTargets(library, spell->getName()));
         const rules::Match held = mod.validSpellSelector.matches(saFacts);
         if (held == rules::Match::No) {
             return;

@@ -21,10 +21,10 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -87,10 +87,11 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"duel", "Name:Test Duel\nManaCost:1 G\nTypes:Instant\nA:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
+    {"duel",
+     "Name:Test Duel\nManaCost:1 G\nTypes:Instant\nA:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
     {"chainduel", "Name:Test Chain Duel\nManaCost:1 G\nTypes:Instant\n"
-        "A:SP$ TargetOnly | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | SubAbility$ DBFight\n"
-        "SVar:DBFight:DB$ Fight | Defined$ Targeted\n"},
+                  "A:SP$ TargetOnly | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | SubAbility$ DBFight\n"
+                  "SVar:DBFight:DB$ Fight | Defined$ Targeted\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
@@ -269,14 +270,18 @@ TEST_F(FightTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Fight | ValidTgts$ Creature")).isEmpty());
     // TARGETS-NONE-2: Defined$ fighters, alone (two cards) or with one target.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Fight | Defined$ Self | ValidTgts$ Creature")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Self | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ Fight | Defined$ Self | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Targeted")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Remembered")), QStringList{});
     // DEFINED-MORE (#221) resolves "A & B" Defined$ forms, so this link is accepted.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Imprinted & Remembered")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ TriggeredCardLKICopy | ValidTgts$ Creature")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Targeted | ValidTgts$ Creature")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ TriggeredCardLKICopy | ValidTgts$ Creature"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Targeted | ValidTgts$ Creature")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight")), QStringList{}); // A1: reads Defined$ Self
     // #2542: Rivals' Duel's TargetsWithoutSameCreatureType$ True is checked against the drawn targets; only the True
     // flag is read.
@@ -288,7 +293,8 @@ TEST_F(FightTest, SupportCheck)
                                                       "TargetsWithoutSameCreatureType$ False | TargetMin$ 2 | "
                                                       "TargetMax$ 2"))
                     .contains(QStringLiteral("param:Fight.TargetsWithoutSameCreatureType")));
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Fight | ValidTgts$ Any | TargetMin$ 2 | TargetMax$ 2")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Fight | ValidTgts$ Any | TargetMin$ 2 | TargetMax$ 2")).isEmpty());
 }
 
 TEST_F(FightTest, EachDealsItsPowerToTheOtherAndUndo)

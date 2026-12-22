@@ -99,6 +99,11 @@ const char *kScripts[][2] = {
                 "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                 "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredPlayer | NumDmg$ X\n"
                 "SVar:X:TriggeredPlayer$CardsInHand\n"},
+    // Drillworks Mole and U.S.S. Defiant (#2563): the source and up to one target.
+    {"mole", "Name:Test Mole\nManaCost:2\nTypes:Creature Mole\nPT:2/2\n"
+             "A:AB$ PutCounter | Cost$ 0 | Defined$ Self & Targeted | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ "
+             "Creature | CounterType$ P1P1 | CounterNum$ 1\n"
+             "A:AB$ Phases | Cost$ 0 | Defined$ Self & Targeted | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ Creature\n"},
     // Baki's Curse, its own script text.
     {"curse", "Name:Test Curse\nManaCost:2 U U\nTypes:Sorcery\n"
               "A:SP$ RepeatEach | RepeatCards$ Creature | Zone$ Battlefield | RepeatSubAbility$ DBDmg | DamageMap$ "
@@ -113,9 +118,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Self Shock", "Test Damage Aura", "Test Damage Equipment", "Test Damage Watcher", "Test Damage Vise",
-          "Test Curse", "Test Plain Aura", "Test Plain Aura", "Test Plain Aura", "Test Wall", "Test Wall"}) {
+    for (const char *name : {"Test Self Shock", "Test Damage Aura", "Test Damage Equipment", "Test Damage Watcher",
+                             "Test Damage Vise", "Test Curse", "Test Plain Aura", "Test Plain Aura", "Test Plain Aura",
+                             "Test Wall", "Test Wall", "Test Mole"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -292,6 +297,20 @@ protected:
         return refused.isEmpty() ? QString() : QString::fromStdString(refused.first().reason());
     }
 
+    static Response::ResponseCode aim(Server_Player *player, const Server_Card *ability, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(ability->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
     static Server_Card *activate(Server_Player *player, Server_Card *card, int index)
     {
         Command_ActivateAbility cmd;
@@ -342,6 +361,46 @@ TEST_F(DealDamageDefinedTest, EnchantedDamagesTheHostAndRefusesWhenUnattached)
     EXPECT_EQ(bear->getDamage(), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(bear->getDamage(), 0);
+}
+
+TEST_F(DealDamageDefinedTest, SelfAndTargetEachGetTheCounter)
+{
+    startGame();
+    Server_Card *mole = put(players[0], "Test Mole", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(mole, nullptr);
+    ASSERT_NE(bear, nullptr);
+    const auto counters = [](const Server_Card *card) {
+        int total = 0;
+        for (const int count : card->getCounters()) {
+            total += count;
+        }
+        return total;
+    };
+    Server_Card *token = activate(players[0], mole, 0);
+    ASSERT_EQ(aim(players[0], token, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(counters(mole), 1);
+    EXPECT_EQ(counters(bear), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(counters(mole), 0);
+    EXPECT_EQ(counters(bear), 0);
+}
+
+TEST_F(DealDamageDefinedTest, SelfAndTargetBothPhaseOut)
+{
+    startGame();
+    Server_Card *mole = put(players[0], "Test Mole", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(mole, nullptr);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *token = activate(players[0], mole, 1);
+    ASSERT_EQ(aim(players[0], token, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(mole->getPhasedOut());
+    EXPECT_TRUE(bear->getPhasedOut());
 }
 
 /// #2548: each pass of Baki's Curse counts the Auras on that pass's creature, not on every creature.

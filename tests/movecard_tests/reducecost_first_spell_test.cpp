@@ -86,10 +86,19 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:4\nTypes:Instant\n"},
     {"gem", "Name:Test Gem\nManaCost:2\nTypes:Artifact\n"},
+    // Head of the Class: the first spell targeting a creature costs {1} less.
+    {"head", "Name:Test Head\nManaCost:1 U\nTypes:Enchantment\n"
+             "S:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | ValidSpell$ Spell.IsTargeting Valid Creature | "
+             "Activator$ You | OnlyFirstSpell$ True | Amount$ 1\n"},
     {"idol", "Name:Test Idol\nManaCost:1\nTypes:Artifact\n"
              "S:Mode$ ReduceCost | ValidCard$ Card.Artifact | Activator$ You | Type$ Spell | OnlyFirstSpell$ True | "
              "Amount$ 1\n"},
+    // Melek, Reforged Researcher: the first instant or sorcery spell costs {3} less.
+    {"melek", "Name:Test Melek\nManaCost:4 U\nTypes:Creature Weird\nPT:2/2\n"
+              "S:Mode$ ReduceCost | OnlyFirstSpell$ True | Type$ Spell | ValidSpell$ Spell.Instant,Spell.Sorcery | "
+              "Activator$ You | Amount$ 3\n"},
     {"tax",
      "Name:Test Tax\nManaCost:1\nTypes:Enchantment\n"
      "S:Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | Type$ Spell | OnlyFirstSpell$ True | Amount$ 1\n"},
@@ -101,11 +110,6 @@ const char *kScripts[][2] = {
     {"class", "Name:Test Class\nManaCost:1\nTypes:Enchantment\n"
               "S:Mode$ ReduceCost | Activator$ You | Type$ Spell | ValidSpell$ Spell.IsTargeting Valid Creature | "
               "Amount$ 1\n"},
-    // Head of the Class itself, without its turn condition: the first spell that targets a creature.
-    {"head",
-     "Name:Test Head\nManaCost:1\nTypes:Enchantment\n"
-     "S:Mode$ ReduceCost | ValidCard$ Card | Activator$ You | Type$ Spell | ValidSpell$ Spell.IsTargeting Valid "
-     "Creature | OnlyFirstSpell$ True | Amount$ 1\n"},
     {"turnhead", "Name:Test Turn Head\nManaCost:1\nTypes:Enchantment\n"
                  "S:Mode$ ReduceCost | ValidCard$ Card | Activator$ You | Type$ Spell | ValidSpell$ Spell.IsTargeting "
                  "Valid Creature | OnlyFirstSpell$ True | Condition$ PlayerTurn | Amount$ 1\n"},
@@ -116,7 +120,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Gem", "Test Idol", "Test Tax", "Test Lens", "Test Class", "Test Zap",
-                             "Test Head", "Test Turn Head"}) {
+                             "Test Head", "Test Turn Head", "Test Bolt", "Test Melek"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -222,6 +226,21 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    /// Draws an arrow from the spell @p spell on the stack to @p target.
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
     }
 };
 
@@ -373,6 +392,33 @@ TEST_F(ReducecostFirstSpellTest, AnUncastSpellOnTheStackIsLeftToThePayer)
     Server_Card *gem = put(p, "Test Gem", ZoneNames::STACK);
     gem->setCastInfo(QString(), 0);
     EXPECT_EQ(priced(p, gem), "2 (vetoed)");
+}
+
+TEST_F(ReducecostFirstSpellTest, ValidSpellNarrowsWhichEarlierCastsUseUpTheFirstSpell)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Melek");
+    // A creature cast first is not an instant or sorcery, so the first instant is still the first.
+    put(p, "Test Bear", ZoneNames::STACK);
+    EXPECT_EQ(priced(p, put(p, "Test Bolt", ZoneNames::STACK)), "1");
+    // The second instant is no longer the first.
+    EXPECT_EQ(priced(p, put(p, "Test Bolt", ZoneNames::STACK)), "4");
+}
+
+TEST_F(ReducecostFirstSpellTest, IsTargetingIsJudgedWithTheArrows)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Head");
+    Server_Card *zap = put(p, "Test Zap", ZoneNames::STACK);
+    // No arrow yet: the targets are not chosen, so the price is not guessed.
+    EXPECT_EQ(priced(p, zap), "3 (vetoed)");
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_EQ(arrow(p, zap, bear), Response::RespOk);
+    EXPECT_EQ(priced(p, zap), "2");
+    // The next spell: the earlier cast's targets are not in the turn history, so it stays with the payer.
+    EXPECT_EQ(priced(p, put(p, "Test Zap", ZoneNames::STACK)), "3 (vetoed)");
 }
 
 } // namespace

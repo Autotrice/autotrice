@@ -142,11 +142,10 @@ TEST(StaticsSetPtColorSpecTest, RemoveAllAbilitiesWithSameLineAddAbilityIsSuppor
         QStringLiteral("Mode$ Continuous | Affected$ Land | AddAbility$ Mana | RemoveAllAbilities$ True"), mana);
     EXPECT_TRUE(plain.isEmpty()) << plain.join(',').toStdString();
     // A line that also changes types runs too (automated by #1791: combined becomes lines run by layer).
-    EXPECT_TRUE(
-        continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Land | "
-                                         "RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ Mana"),
-                          mana)
-            .isEmpty());
+    EXPECT_TRUE(continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Land | "
+                                                 "RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ Mana"),
+                                  mana)
+                    .isEmpty());
     // The granted line still has to be one the server runs.
     const QMap<QString, QString> bogus = {{"Mana", "AB$ Bogus | Cost$ T"}};
     EXPECT_FALSE(
