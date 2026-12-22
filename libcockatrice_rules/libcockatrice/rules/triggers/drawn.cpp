@@ -21,7 +21,8 @@ void parseDrawn(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(
         trigger, spec, QStringLiteral("Drawn"),
         {"ValidCard", "ValidPlayer", "Number", "Execute", "TriggerZones", "OptionalDecider", "FirstCardInDrawStep"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive,
+                                   &spec.playerControls)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Drawn.ValidPlayer"));
     }
     if (trigger.has(QStringLiteral("FirstCardInDrawStep"))) {
@@ -75,8 +76,12 @@ bool drawnMatches(const TriggerSpec &spec, const TriggerContext &context)
         (spec.drawStep == TriggerSpec::DrawStepFilter::NotFirst && context.firstCardInDrawStep == 1)) {
         return false;
     }
-    return eventparams::playerAccepts(spec.player, spec.playerActive, context.subjectIsController,
-                                      context.subjectIsTurnPlayer) &&
+    eventparams::PlayerFacts facts;
+    facts.isController = context.subjectIsController;
+    facts.isTurnPlayer = context.subjectIsTurnPlayer;
+    facts.isEnchantedPlayer = context.subjectIsEnchantedPlayer;
+    facts.isRemembered = context.subjectIsRemembered;
+    return eventparams::playerFilterAccepts(spec, facts, context.subjectControlled) &&
            filterAccepts(spec.activator, context.subjectIsController) &&
            (!spec.activatorEnchantedBy || context.subjectIsEnchantedPlayer) &&
            (spec.drawNumber == 0 || spec.drawNumber == context.drawNumber);
