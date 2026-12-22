@@ -137,9 +137,9 @@ TEST(T6TrigPhasePlayerParams, PhaseFirstUpkeepThisGameMatchesOnlyThatUpkeep)
 
 TEST(T6TrigPhasePlayerParams, CheckDefinedPlayerConditionsTheGateCannotJudgeStayManual)
 {
-    // Life totals, type counts and remembered players are not designations the server holds: the reason stays
-    // until the gate (server_rules_support.cpp) can measure them.
-    for (const char *word : {"You.withMostLife", "You.committedCrimeThisTurn", "Player.withMostTypeWizardOnly",
+    // Crime histories, type counts and remembered players are not designations the server holds: the reason stays
+    // until the gate (server_rules_support.cpp) can measure them. The most life is read since #2487.
+    for (const char *word : {"You.committedCrimeThisTurn", "Player.withMostTypeWizardOnly",
                              "Player.IsRemembered+counters_EQ0_Contract"}) {
         EXPECT_TRUE(specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckDefinedPlayer$ %1 | "
                                           "Execute$ X")

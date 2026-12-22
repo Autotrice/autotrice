@@ -573,7 +573,7 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
 {
     ZoneKeywordGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
-        !ability.has(QStringLiteral("AddKeyword")) ||
+        (!ability.has(QStringLiteral("AddKeyword")) && !ability.has(QStringLiteral("AddHiddenKeyword"))) ||
         (ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Hand") &&
          ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Stack") &&
          ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Graveyard"))) {
@@ -582,7 +582,11 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
     result.present = true;
     result.stack = ability.param(QStringLiteral("AffectedZone")).trimmed() == QLatin1String("Stack");
     result.graveyard = ability.param(QStringLiteral("AffectedZone")).trimmed() == QLatin1String("Graveyard");
-    static const QSet<QString> allowed = {"Affected", "AddKeyword", "AffectedZone", "EffectZone"};
+    QSet<QString> allowed = {"Affected", "AddKeyword", "AffectedZone", "EffectZone"};
+    if (result.graveyard) {
+        // GRAVE-HIDDEN-KW: a graveyard static may add a hidden keyword (`Pardic Firecat`), read into the card facts.
+        allowed.insert(QStringLiteral("AddHiddenKeyword"));
+    }
     for (const auto &param : ability.params) {
         // Secondary$ True only hides this line's text on a two-line card: it is not a rule.
         if (param.first == QLatin1String("Secondary") && param.second.trimmed() == QLatin1String("True")) {
@@ -656,6 +660,14 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
              spec.kind != AltCastSpec::Miracle) ||
             !spec.isSupported()) {
             result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
+        }
+    }
+    // GRAVE-HIDDEN-KW: the hidden keyword is plain text (`CARDNAME count as Flame Burst.`), not an alt-cast keyword:
+    // it is kept for the card-facts keyword list a `hasKeyword` selector reads, never parsed as a cast.
+    for (const QString &raw : ability.param(QStringLiteral("AddHiddenKeyword")).split(QLatin1Char('&'))) {
+        const QString hidden = raw.trimmed();
+        if (result.graveyard && !hidden.isEmpty()) {
+            result.hiddenKeywords.append(hidden);
         }
     }
     result.unsupported.removeDuplicates();

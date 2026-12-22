@@ -745,6 +745,9 @@ struct DrawOutcome
     /// permanent's own line), the held line (it is not in the face's replacements) and what the Effect remembers.
     int effectId = -1;
     rules::ScriptAbility line;
+    /// t8-341: with @ref line carried for a line the face does not hold itself (a static's grant): the face whose
+    /// SVars define the body, so the planner reads the same script the rules reader did.
+    const rules::CardFace *lineFace = nullptr;
     QList<const Server_Card *> remembered;
 };
 
