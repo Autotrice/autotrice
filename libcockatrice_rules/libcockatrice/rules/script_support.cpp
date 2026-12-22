@@ -4266,9 +4266,13 @@ void checkChain(const CardFace &face,
                 continue;
             }
             ChainFlow choiceFlow = flowAfterLink(flow, ability);
+            // A choice that is itself a RepeatEach over the group runs its inner chain once per player: the server
+            // plans that pass instead of nesting the two loops (assignGroupPassLink).
+            const QString pass = assignGroupPassLink(ScriptAbility::parse(face.svars.value(name)));
             checkChain(face,
                        ScriptAbility::parse(
-                           QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ %1").arg(name)),
+                           QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ %1")
+                               .arg(pass.isEmpty() ? name : pass)),
                        reasons, targeted, playerChosen, choiceFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
                 flow.hand = choiceFlow.hand;

@@ -166,8 +166,11 @@ bool splice(const rules::ScriptAbility &link,
         }
         QList<VotePass> passes;
         for (int i = 0; i < options.size(); ++i) {
+            // A choice that is itself a RepeatEach over the group is unwrapped: the pass runs its inner chain.
+            const QString key = options.at(i).key;
+            const QString pass = rules::assignGroupPassLink(rules::ScriptAbility::parse(face.svars.value(key)));
             for (Server_Player *player : std::as_const(members.at(i))) {
-                passes.append(VotePass{player, options.at(i).key, -1});
+                passes.append(VotePass{player, pass.isEmpty() ? key : pass, -1});
             }
         }
         splicePasses(passes);

@@ -139,6 +139,12 @@ const char *kScripts[][2] = {
      "Name:Test Assign Group\nManaCost:B\nTypes:Sorcery\nA:SP$ AssignGroup | Defined$ Player | Choices$ AGFriend,AGFoe "
      "| AILogic$ FriendOrFoe\nSVar:AGFriend:DB$ GainLife | Defined$ Remembered | LifeAmount$ 1 | SpellDescription$ "
      "Friend\nSVar:AGFoe:DB$ GainLife | Defined$ Remembered | LifeAmount$ 2 | SpellDescription$ Foe\n"},
+    // A choice that is itself a RepeatEach over the group: the server unwraps it and runs the inner chain per player.
+    {"assign_group_nested",
+     "Name:Test Assign Group Nested\nManaCost:B\nTypes:Sorcery\nA:SP$ AssignGroup | Defined$ Player | Choices$ "
+     "ANFriend,ANFoe\nSVar:ANFriend:DB$ RepeatEach | RepeatPlayers$ Remembered | RepeatSubAbility$ ANSub\n"
+     "SVar:ANFoe:DB$ GainLife | Defined$ Remembered | LifeAmount$ 5\nSVar:ANSub:DB$ GainLife | Defined$ Remembered | "
+     "LifeAmount$ 1\n"},
 };
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
@@ -158,7 +164,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Pile Default", "Test Pile Zone", "Test Vote Message", "Test Vote Each",
                              "Test Vote Each Bad", "Test Vote Sub", "Test Sorcery Alpha", "Test Vote Council",
-                             "Test Assign Group"}) {
+                             "Test Assign Group", "Test Assign Group Nested"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -510,6 +516,22 @@ TEST_F(ChoiceApisBTest, AssignGroupRunsEachChoiceForThePlayersOfItsGroup)
     for (Server_Player *p : players) {
         EXPECT_EQ(p->getLifeTotal(), 40) << "one undo takes back every group's choice";
     }
+}
+
+// A choice that is a RepeatEach over the group runs its inner chain for every player of that group.
+TEST_F(ChoiceApisBTest, AssignGroupUnwrapsARepeatedChoice)
+{
+    startGame();
+    CAST(spell, "Test Assign Group Nested", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // A: friend
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // B: friend
+    ASSERT_EQ(answerPending({1}), Response::RespOk); // C: foe
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 41);
+    EXPECT_EQ(players[1]->getLifeTotal(), 41);
+    EXPECT_EQ(players[2]->getLifeTotal(), 45) << "the foe choice is not a loop: 5 life";
 }
 
 } // namespace

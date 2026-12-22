@@ -41,6 +41,33 @@ int rememberedPlayerId(const QString &defined)
     return ok ? id : -1;
 }
 
+QString assignGroupPassLink(const ScriptAbility &choice)
+{
+    if (choice.api != QLatin1String("RepeatEach") ||
+        choice.param(QStringLiteral("RepeatPlayers")).trimmed() != QLatin1String("Remembered")) {
+        return {};
+    }
+    const QString sub = choice.param(QStringLiteral("RepeatSubAbility")).trimmed();
+    if (sub.isEmpty()) {
+        return {};
+    }
+    static const QStringList noOps = {
+        QStringLiteral("RepeatPlayers"),  QStringLiteral("RepeatSubAbility"), QStringLiteral("ClearRememberedBeforeLoop"),
+        QStringLiteral("DamageMap"),      QStringLiteral("ChangeZoneTable"),    QStringLiteral("StackDescription"),
+        QStringLiteral("SpellDescription")};
+    for (const auto &param : choice.params) {
+        if (!noOps.contains(param.first)) {
+            return {};
+        }
+        const bool flag = param.first == QLatin1String("ClearRememberedBeforeLoop") ||
+                          param.first == QLatin1String("DamageMap") || param.first == QLatin1String("ChangeZoneTable");
+        if (flag && param.second.trimmed() != QLatin1String("True")) {
+            return {};
+        }
+    }
+    return sub;
+}
+
 int RepeatEachPlan::rounded(int value, const QString &round)
 {
     if (round == QLatin1String("HalfUp")) {

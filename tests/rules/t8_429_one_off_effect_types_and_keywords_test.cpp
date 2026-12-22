@@ -58,13 +58,26 @@ TEST(T8_429OneOffEffectTypesAndKeywords, AssignGroupNeedsEachChoiceSVar)
     EXPECT_TRUE(s.abilities[0].reasons.join(' ').contains(QStringLiteral("svar-missing:Foe")));
 }
 
-// Khorvath's Fury / Zndrsplt's Judgment: the choice is itself `RepeatEach | RepeatPlayers$ Remembered`, which would
-// nest inside the per-player pass the server plans. It stays manual until that is unwrapped.
-TEST(T8_429OneOffEffectTypesAndKeywords, ANestedRepeatEachChoiceStaysManual)
+// Khorvath's Fury / Zndrsplt's Judgment: the choice is itself `RepeatEach | RepeatPlayers$ Remembered`, so the
+// server unwraps it and runs the inner chain once per player instead of nesting the two loops. The flags those cards
+// carry (ClearRememberedBeforeLoop$, DamageMap$, ChangeZoneTable$) are read as no-ops by that pass.
+TEST(T8_429OneOffEffectTypesAndKeywords, ANestedRepeatEachChoiceIsUnwrapped)
+{
+    EXPECT_TRUE(supported(QStringLiteral("AssignGroup | Defined$ Player | Choices$ Friend,Foe"),
+                          QStringLiteral("SVar:Friend:DB$ RepeatEach | RepeatPlayers$ Remembered | "
+                                         "ClearRememberedBeforeLoop$ True | RepeatSubAbility$ Sub\n"
+                                         "SVar:Foe:DB$ RepeatEach | RepeatPlayers$ Remembered | DamageMap$ True | "
+                                         "RepeatSubAbility$ Sub\n"
+                                         "SVar:Sub:DB$ Draw | NumCards$ 1 | Defined$ Player.IsRemembered\n")));
+}
+
+// Any other outer key is not part of the per-player pass: the nested loop keeps its reason.
+TEST(T8_429OneOffEffectTypesAndKeywords, ANestedRepeatEachChoiceWithAnotherKeyStaysManual)
 {
     const FaceSupport s = support(
         QStringLiteral("AssignGroup | Defined$ Player | Choices$ Friend,Foe\n"
-                       "SVar:Friend:DB$ RepeatEach | RepeatPlayers$ Remembered | RepeatSubAbility$ Sub\n"
+                       "SVar:Friend:DB$ RepeatEach | RepeatPlayers$ Remembered | ChooseOrder$ True | "
+                       "RepeatSubAbility$ Sub\n"
                        "SVar:Foe:DB$ Draw | NumCards$ 1 | Defined$ Player.IsRemembered\n"
                        "SVar:Sub:DB$ Draw | NumCards$ 1 | Defined$ Player.IsRemembered\n"));
     ASSERT_FALSE(s.abilities.isEmpty());
