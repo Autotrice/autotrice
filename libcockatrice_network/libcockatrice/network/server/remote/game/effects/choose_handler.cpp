@@ -15,6 +15,8 @@
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "exiled_with.h"
+#include "vote_expand.h"
 
 #include <QHash>
 #include <QPair>
@@ -942,7 +944,17 @@ public:
             if (!ctx.definedPlayers || !ctx.game) {
                 return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
             }
-            choosers = ctx.definedPlayers(spec.chooserDefined);
+            if (spec.chooserDefined == QLatin1String("ParentTarget")) {
+                // H10a: the chain's targeted player, from the parent link's arrows.
+                for (const EffectTarget &each : ctx.parentTargets) {
+                    Server_Player *who = each.card ? each.controller : each.player;
+                    if (who && !who->getConceded() && !choosers.contains(who)) {
+                        choosers.append(who);
+                    }
+                }
+            } else {
+                choosers = ctx.definedPlayers(spec.chooserDefined);
+            }
             const rules::PlayerSpec::Kind chooserKind = rules::PlayerSpec::parse(spec.chooserDefined).kind;
             if (choosers.isEmpty() && chooserKind == rules::PlayerSpec::Kind::TargetedController) {
                 // Q3b2: several targets of one controller ("two target creatures controlled by the same player")
@@ -1004,6 +1016,20 @@ public:
         QList<Server_Card *> chosen;
         for (Server_Player *chooserPlayer : choosers) {
             const int chooserId = chooserPlayer ? chooserPlayer->getPlayerId() : spec.chooserId;
+            // `ControlledByPlayer$ Left|Right`: the chooser's neighbour in turn order (the seat after it for Left,
+            // before it for Right), so each chooser reads that player's cards.
+            Server_Player *relative = nullptr;
+            if (!spec.controlledByRelative.isEmpty()) {
+                Server_Player *from = chooserPlayer ? chooserPlayer : ctx.caster;
+                const QList<Server_Player *> seats = from ? voteexpand::votersFrom(from, ctx.players) : ctx.players;
+                const int index = seats.indexOf(from);
+                if (index >= 0 && seats.size() > 1) {
+                    const int step = spec.controlledByRelative == QLatin1String("Left") ? 1 : seats.size() - 1;
+                    relative = seats.at((index + step) % seats.size());
+                } else {
+                    relative = from;
+                }
+            }
             QList<Server_Card *> candidates;
             QList<rules::ValidSelector> categories; // `ChooseEach$`
             for (const QString &category : spec.each) {
@@ -1020,14 +1046,48 @@ public:
                 }
             }
             if (fromDefined) {
-                for (const EffectTarget &each : definedFrom) {
-                    // The targeted cards: on the battlefield, or wherever the link's TgtZone$ had them read
-                    // (a graveyard choice takes the graveyard cards as they are).
-                    const bool where =
-                        spec.targetZoneChoice || (each.card && each.card->getZone() &&
-                                                  each.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE));
-                    if (each.card && where && !pool.contains(each.card)) {
-                        pool.append(each.card);
+                if (spec.definedCards == QLatin1String("ExiledWith")) {
+                    // EXILED-WITH: the cards the source exiled that are still in exile, in zone order (the shared
+                    // reader hands them back as a set).
+                    QSet<const Server_Card *> exiled;
+                    const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiled);
+                    if (!reason.isEmpty()) {
+                        return reason;
+                    }
+                    for (Server_Player *player : ctx.players) {
+                        Server_CardZone *zone = player->getZones().value(ZoneNames::EXILE);
+                        for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                            if (exiled.contains(card) && !pool.contains(card)) {
+                                pool.append(card);
+                            }
+                        }
+                    }
+                } else {
+                    // The targeted cards, read in the zones `ChoiceZone$` names (the battlefield by default; a
+                    // graveyard pool reads the targeted cards as they are there), or wherever TgtZone$ says.
+                    const auto inPoolZone = [&spec](const Server_Card *card) {
+                        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+                        if (!zone) {
+                            return false;
+                        }
+                        for (const QString &forge : spec.zones) {
+                            const QString name = forge == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE)
+                                                 : forge == QLatin1String("Exile")   ? QString(ZoneNames::EXILE)
+                                                 : forge == QLatin1String("Hand")    ? QString(ZoneNames::HAND)
+                                                 : forge == QLatin1String("Library") ? QString(ZoneNames::DECK)
+                                                 : forge == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
+                                                                                     : QString(ZoneNames::TABLE);
+                            if (zone->getName() == name) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
+                    for (const EffectTarget &each : definedFrom) {
+                        if (each.card && (spec.targetZoneChoice || inPoolZone(each.card)) &&
+                            !pool.contains(each.card)) {
+                            pool.append(each.card);
+                        }
                     }
                 }
             } else if (spec.fromRemembered && !spec.library) {
@@ -1095,6 +1155,9 @@ public:
                         }
                         if (spec.chooserCards &&
                             player->getPlayerId() != (chooserId >= 0 ? chooserId : ctx.caster->getPlayerId())) {
+                            continue;
+                        }
+                        if (relative && player != relative) {
                             continue;
                         }
                         if (Server_CardZone *zone = player->getZones().value(name)) {
