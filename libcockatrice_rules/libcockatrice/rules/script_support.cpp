@@ -192,9 +192,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // for the sacrificed card set (read as SacValid$ when that is absent), ChangeNum$ is its generic amount (read
         // as Amount$ when that is absent), and Mode$ TgtChoose is the default pick the arm already asks (the affected
         // player chooses).
+        // ShowSacrificedCards$ True is a display hint: the sacrificed permanents leave a public zone and land in a
+        // public one, so the server already shows them to everyone (the resolve arm ignores it).
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
-          "RememberSacrificed", "Exploit", "Random", "PayerIsYou"}},
+          "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards"}},
         // LIFE-MANA-SMALL (#2059) APIs Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
         // ExchangePower are not listed: no server handler resolves them yet, so their cards stay manual (#2286).
         // checkLifeManaSmallParam keeps their parameter readers for when the handlers land.
