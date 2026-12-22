@@ -1408,6 +1408,25 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             return {};
         }
+        case Kind::AttackedBySourceThisTurn: {
+            // The players the source attacked this turn, from the turn history (kept only while the game
+            // automates). The attacker is recorded by identity and zone-change count, so a source that left and
+            // came back is a new object and names nobody.
+            if (!ctx.game || !ctx.game->getAutomateCardEffects() || !ctx.sourcePermanent) {
+                return QStringLiteral("Defined$ %1 needs this turn's history and the source; resolve it by hand")
+                    .arg(spec.form);
+            }
+            const auto history = ctx.game->getTurnHistory();
+            if (!history) {
+                return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
+            }
+            const QSet<int> attacked = history->attackedPlayersBySource.value(
+                {quintptr(ctx.sourcePermanent), ctx.sourcePermanent->getZoneChanges()});
+            for (const int id : attacked) {
+                byId(id);
+            }
+            return {};
+        }
         case Kind::SourceController: {
             // The source's controller: a permanent on the battlefield, else the caster of the spell or ability.
             Server_Player *sourceController = controllerOf(ctx.sourcePermanent);

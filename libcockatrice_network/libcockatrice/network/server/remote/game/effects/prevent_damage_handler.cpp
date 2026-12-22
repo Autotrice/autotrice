@@ -6,6 +6,7 @@
 // grants the shield and undoes both that grant and a use. A shield on a player is keyed with card id -1 (the resolver's
 // player damage steps and combat damage to a player use it too); manual damage never passes through a shield.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -15,6 +16,7 @@
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -208,36 +210,89 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
-        Server_Card *card = nullptr;
-        Server_AbstractPlayer *controller = nullptr;
+        // One shield per subject: a permanent (with the player whose zone it is in) or a player (card id -1).
+        QList<EffectTarget> shields;
         if (link.has(QStringLiteral("ValidTgts"))) {
             if (ctx.targeted && !ctx.targetCard && ctx.targetPlayer) {
                 // A player target: the shield is keyed to the player with card id -1.
-                card = nullptr;
-                controller = ctx.targetPlayer;
+                shields.append({ctx.targetPlayer, nullptr, ctx.targetPlayer});
             } else if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target; prevent the damage by hand");
             } else {
-                card = ctx.targetCard;
-                controller = ctx.targetController;
+                shields.append({nullptr, ctx.targetCard, ctx.targetController});
             }
-        } else if (link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You")) {
-            // Defined$ You: a shield on the caster, keyed to the player with card id -1.
-            card = nullptr;
-            controller = ctx.caster;
         } else {
             const QString defined = link.param(QStringLiteral("Defined")).trimmed();
-            card = defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")
-                       ? (ctx.sourcePermanent ? ctx.sourcePermanent->getParentCard() : nullptr)
-                       : ctx.sourcePermanent;
-            if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
+            const rules::DefinedSpec spec = rules::DefinedSpec::parse(defined);
+            if (defined == QLatin1String("You")) {
+                // Defined$ You: a shield on the caster, keyed to the player with card id -1.
+                shields.append({ctx.caster, nullptr, ctx.caster});
+            } else if (defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) {
+                Server_Card *host = ctx.sourcePermanent ? ctx.sourcePermanent->getParentCard() : nullptr;
+                shields.append(
+                    {nullptr, host,
+                     host && host->getZone() ? qobject_cast<Server_Player *>(host->getZone()->getPlayer()) : nullptr});
+            } else if (spec.kind == rules::DefinedSpec::ValidCards || spec.kind == rules::DefinedSpec::Combined) {
+                // Every matching card, and every player the player parts name (`Valid Creature & Player`).
+                const auto addCards = [&](const rules::DefinedSpec &part) -> QString {
+                    QList<EffectTarget> found;
+                    const QString why =
+                        definedresolver::resolveCards(part, ctx, QString::fromLatin1(ZoneNames::TABLE), found);
+                    if (!why.isEmpty()) {
+                        return why;
+                    }
+                    shields.append(found);
+                    return {};
+                };
+                if (spec.kind == rules::DefinedSpec::ValidCards) {
+                    if (const QString why = addCards(spec); !why.isEmpty()) {
+                        return why;
+                    }
+                } else {
+                    for (const rules::DefinedSpec &part : spec.parts) {
+                        if (part.kind != rules::DefinedSpec::PlayerPart) {
+                            if (const QString why = addCards(part); !why.isEmpty()) {
+                                return why;
+                            }
+                            continue;
+                        }
+                        QList<Server_Player *> named;
+                        if (const QString why = definedresolver::resolvePlayers(part.player, ctx, named);
+                            !why.isEmpty()) {
+                            return why;
+                        }
+                        for (Server_Player *p : named) {
+                            shields.append({p, nullptr, p});
+                        }
+                    }
+                }
+            } else {
+                Server_Card *source = ctx.sourcePermanent;
+                shields.append({nullptr, source,
+                                source && source->getZone()
+                                    ? qobject_cast<Server_Player *>(source->getZone()->getPlayer())
+                                    : nullptr});
+            }
+        }
+        for (EffectTarget &each : shields) {
+            if (each.card) {
+                if (!each.controller) {
+                    each.controller = each.card->getZone()
+                                          ? qobject_cast<Server_Player *>(each.card->getZone()->getPlayer())
+                                          : nullptr;
+                }
+                if (!each.controller || (ctx.isLeaving && ctx.isLeaving(each.card))) {
+                    return QStringLiteral("%1 is leaving the battlefield; prevent the damage by hand")
+                        .arg(nameOf(each.card));
+                }
+            } else if (each.player) {
+                each.controller = each.player;
+            } else {
                 return QStringLiteral("the permanent to protect is not on the battlefield; prevent the damage by hand");
             }
-            controller = card->getZone()->getPlayer();
         }
-        if (!controller || (card && ctx.isLeaving && ctx.isLeaving(card))) {
-            return QStringLiteral("%1 is leaving the battlefield; prevent the damage by hand")
-                .arg(card ? nameOf(card) : QString());
+        if (shields.isEmpty()) {
+            return {}; // the selector matched nothing
         }
         const QString text = link.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
         int amount = EndOfTurnBuff::kPreventAll;
@@ -259,9 +314,13 @@ public:
         rules::ReplacementSpec::ShieldFollowUp followUp;
         int followUpPlayerId = -1;
         if (link.has(QStringLiteral("PreventionSubAbility")) || link.has(QStringLiteral("ShieldEffectTarget"))) {
+            if (shields.size() != 1) {
+                return QStringLiteral("a follow-up shield has to sit on one subject; prevent the damage by hand");
+            }
             if (!ctx.svars || !rules::ReplacementSpec::ShieldFollowUp::parse(link, *ctx.svars, followUp)) {
                 return QStringLiteral("the shield's follow-up can't be read; prevent the damage by hand");
             }
+            const Server_Card *card = shields.first().card;
             if (followUp.target == rules::ReplacementSpec::ShieldFollowUp::Target::You) {
                 followUpPlayerId = ctx.caster ? ctx.caster->getPlayerId() : -1;
             } else if (ctx.targetCard) {
@@ -277,8 +336,11 @@ public:
             }
         }
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
-        out.effects.append(std::make_shared<GrantPreventionEffect>(
-            ctx.game, card, controller, qMin(amount, EndOfTurnBuff::kPreventAll), source, followUp, followUpPlayerId));
+        for (const EffectTarget &each : shields) {
+            out.effects.append(std::make_shared<GrantPreventionEffect>(ctx.game, each.card, each.controller,
+                                                                       qMin(amount, EndOfTurnBuff::kPreventAll), source,
+                                                                       followUp, followUpPlayerId));
+        }
         return {};
     }
 

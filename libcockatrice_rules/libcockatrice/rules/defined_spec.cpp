@@ -305,8 +305,10 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         }
         return out;
     }
-    if (hasPlayerPart() && api != QLatin1String("Pump")) {
-        return {QStringLiteral("defined:%1.%2").arg(api, form)}; // only Pump reads the player parts
+    if (hasPlayerPart() && api != QLatin1String("Pump") && api != QLatin1String("PreventDamage")) {
+        // Only the effects that act on players as well as cards read the player parts (Pump's keyword and
+        // PreventDamage's shield both take one).
+        return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     if (kind == Combined) {
         // A union of parts: each part must be one the API reads. A refusal keeps the whole value's name (it is one
