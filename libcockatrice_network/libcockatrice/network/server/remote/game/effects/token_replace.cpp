@@ -83,8 +83,10 @@ const Server_Card *unreadTokenHolder(const rules::CardScriptLibrary &library,
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
             for (const rules::ScriptAbility &r : source.lines) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
-                // An effect's token line is never applied, even a kind the server reads on a permanent.
-                if ((spec.events & rules::ReplacementSpec::CreateTokenEvent) &&
+                // An effect's token line the server can't read is a reason to refuse; a readable TokenAmountLine is
+                // applied by replacedTokenCount / applyTokenReplacements, which read the same sources.
+                if (spec.kind != rules::ReplacementSpec::TokenAmountLine &&
+                    (spec.events & rules::ReplacementSpec::CreateTokenEvent) &&
                     unreadTokenLineMayApply(r, owner == source.controller, tokens)) {
                     return source.card;
                 }
@@ -120,48 +122,66 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
         }
         return false;
     }
+    // One token-amount line: scales @p out for the tokens @p name holds. False: the line can't be applied, @p reason
+    // is set. @p holderIsOwner: the tokens are created under the line holder's controller (`YouCtrl`).
+    auto applyLine = [&](const rules::ReplacementSpec &spec, const QString &name, bool holderIsOwner) {
+        if (spec.kind != rules::ReplacementSpec::TokenAmountLine) {
+            return true;
+        }
+        rules::CardFacts seen = facts;
+        seen.youControl = holderIsOwner;
+        if ((spec.tokenAmount.playerYou && !holderIsOwner) || (spec.tokenAmount.playerOpponent && holderIsOwner)) {
+            return true;
+        }
+        switch (spec.tokenAmount.validToken.matches(seen)) {
+            case rules::Match::Yes:
+                if (!spec.tokenAmount.addScript.isEmpty() && !allowAddToken) {
+                    if (reason) {
+                        *reason = QStringLiteral("%1 adds a token to this one; create them by hand").arg(name);
+                    }
+                    return false;
+                }
+                if (!spec.tokenAmount.replaceScripts.isEmpty()) {
+                    // The count alone can't say which token kinds result: the full plan does it.
+                    if (reason) {
+                        *reason = QStringLiteral("%1 changes the tokens themselves; create them by hand").arg(name);
+                    }
+                    return false;
+                }
+                *out = spec.tokenAmount.apply(*out);
+                break;
+            case rules::Match::Unknown:
+                if (reason) {
+                    *reason =
+                        QStringLiteral("%1 may change how many tokens are created; create them by hand").arg(name);
+                }
+                return false;
+            case rules::Match::No:
+                break;
+        }
+        return true;
+    };
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
             const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind != rules::ReplacementSpec::TokenAmountLine) {
-                    continue;
-                }
                 // The line's `YouCtrl` is its holder's controller: the token is read as that player sees it.
-                rules::CardFacts seen = facts;
-                seen.youControl = owner == p;
-                if ((spec.tokenAmount.playerYou && owner != p) || (spec.tokenAmount.playerOpponent && owner == p)) {
-                    continue;
+                if (!applyLine(spec, holder->getName(), owner == p)) {
+                    return false;
                 }
-                switch (spec.tokenAmount.validToken.matches(seen)) {
-                    case rules::Match::Yes:
-                        if (!spec.tokenAmount.addScript.isEmpty() && !allowAddToken) {
-                            if (reason) {
-                                *reason = QStringLiteral("%1 adds a token to this one; create them by hand")
-                                              .arg(holder->getName());
-                            }
-                            return false;
-                        }
-                        if (!spec.tokenAmount.replaceScripts.isEmpty()) {
-                            // The count alone can't say which token kinds result: the full plan does it.
-                            if (reason) {
-                                *reason = QStringLiteral("%1 changes the tokens themselves; create them by hand")
-                                              .arg(holder->getName());
-                            }
-                            return false;
-                        }
-                        *out = spec.tokenAmount.apply(*out);
-                        break;
-                    case rules::Match::Unknown:
-                        if (reason) {
-                            *reason = QStringLiteral("%1 may change how many tokens are created; create them by hand")
-                                          .arg(holder->getName());
-                        }
-                        return false;
-                    case rules::Match::No:
-                        break;
+            }
+        }
+    }
+    // The same lines held by an Effect (Kaya, Geist Hunter's -2): its controller is the holder.
+    if (!players.isEmpty() && players.first()->getGame()) {
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+            for (const rules::ScriptAbility &r : source.lines) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+                if (!applyLine(spec, source.card->getName(), owner == source.controller)) {
+                    return false;
                 }
             }
         }
@@ -248,6 +268,28 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 line.holderIsOwner = owner == p;
                 line.spec = spec;
                 line.kind = QStringLiteral("%1|%2|%3").arg(holder->getName()).arg(index).arg(line.holderIsOwner);
+                lines.append(line);
+            }
+        }
+    }
+    // The same lines held by an Effect (Kaya, Geist Hunter's -2): its controller is the holder.
+    if (!players.isEmpty() && players.first()->getGame()) {
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+            int index = 0;
+            for (const rules::ScriptAbility &r : source.lines) {
+                ++index;
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+                if (spec.kind != rules::ReplacementSpec::TokenAmountLine ||
+                    (spec.tokenAmount.playerYou && owner != source.controller) ||
+                    (spec.tokenAmount.playerOpponent && owner == source.controller)) {
+                    continue;
+                }
+                TokenLine line;
+                line.holder = source.card;
+                line.holderIsOwner = owner == source.controller;
+                line.spec = spec;
+                line.kind = QStringLiteral("effect|%1|%2|%3").arg(source.effectId).arg(index).arg(line.holderIsOwner);
                 lines.append(line);
             }
         }

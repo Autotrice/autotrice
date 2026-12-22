@@ -178,6 +178,7 @@ EffectRegistry::EffectRegistry()
     registerTimeTravelChecks(*this);
     registerProtectionChecks(*this);
     registerZoneAllChecks(*this);
+    registerBalanceChecks(*this);
     registerAttachChecks(*this);
     registerExploreChecks(*this);
     registerChooseChecks(*this);

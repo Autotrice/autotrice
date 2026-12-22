@@ -17,12 +17,32 @@ namespace rules
 namespace eventparams
 {
 
-/// Reads a Forge player expression into a filter; false when it names more than the base words the filter can
-/// judge. `Player.Other` is every player but the watcher's controller, the same as `Opponent`.
+/// Facts about the player a filter names, beyond who they are relative to the watcher. Each mode fills what its
+/// event knows; a filter naming something the event did not describe accepts nothing (it is never guessed).
+struct PlayerFacts
+{
+    bool isController = false;           ///< the watcher's controller
+    bool isTurnPlayer = false;           ///< the turn player (`+Active` / `+!Active`)
+    bool isMonarch = false;              ///< `Player.isMonarch`
+    bool isEnchantedPlayer = false;      ///< `Player.EnchantedBy`
+    bool controlsEnchanted = false;      ///< `Player.EnchantedController`
+    bool isRemembered = false;           ///< `Player.IsRemembered`
+    bool controlsRememberedCard = false; ///< `Player.controlsCard.IsRemembered`
+};
+
+/// Reads a Forge player expression into a filter; false when it names more than the words the filter can judge.
+/// `Player.Other` is every player but the watcher's controller, the same as `Opponent`.
 /// `Player.Active` / `ActivePlayer` / `Opponent.Active` / `+Active` / `+!Active` narrow to (or away from) the turn
 /// player; when @p active is given it records that as 1 / -1 (0 for either), and when it is not the caller cannot
 /// judge the qualifier, so the word is refused as before.
-inline bool playerFilter(const QString &text, TriggerSpec::PlayerFilter &out, int *active = nullptr)
+/// The property words are the ones a trigger-level `ValidPlayer$` shares: `Player.isMonarch`,
+/// `Player.EnchantedBy` / `Opponent.EnchantedBy` / `Player.EnchantedController`, `Player.IsRemembered` and
+/// `Player.controlsCard.IsRemembered`. A `controls<Type>...` qualifier is a permanent the player must control: read
+/// into @p controls when the caller can scan the player's board, refused otherwise.
+inline bool playerFilter(const QString &text,
+                         TriggerSpec::PlayerFilter &out,
+                         int *active = nullptr,
+                         ValidSelector *controls = nullptr)
 {
     QStringList parts = text.trimmed().split(QLatin1Char('+'));
     QString base = parts.takeFirst().trimmed();
@@ -41,6 +61,13 @@ inline bool playerFilter(const QString &text, TriggerSpec::PlayerFilter &out, in
             activeValue = 1;
         } else if (qualifier == QLatin1String("!Active")) {
             activeValue = -1;
+        } else if (controls && qualifier.startsWith(QLatin1String("controls"))) {
+            // `controls<Type>` (controlsArtifact.namedWedding Ring): the player controls such a permanent.
+            const ValidSelector selector = ValidSelector::parse(qualifier.mid(8));
+            if (!selector.isSupported()) {
+                return false;
+            }
+            *controls = selector;
         } else {
             return false; // a qualifier this reader cannot judge
         }
@@ -58,6 +85,19 @@ inline bool playerFilter(const QString &text, TriggerSpec::PlayerFilter &out, in
     } else if (base == QLatin1String("Opponent") || base == QLatin1String("Player.Opponent") ||
                base == QLatin1String("Player.Other")) {
         out = TriggerSpec::PlayerFilter::Opponent;
+    } else if (base == QLatin1String("Player.isMonarch")) {
+        out = TriggerSpec::PlayerFilter::Monarch;
+    } else if (base == QLatin1String("Player.EnchantedBy")) {
+        out = TriggerSpec::PlayerFilter::EnchantedPlayer;
+    } else if (base == QLatin1String("Opponent.EnchantedBy")) {
+        out = TriggerSpec::PlayerFilter::EnchantedOpponent;
+    } else if (base == QLatin1String("Player.EnchantedController")) {
+        out = TriggerSpec::PlayerFilter::EnchantedController;
+    } else if (base == QLatin1String("Player.IsRemembered") || base == QLatin1String("Player.IsTriggerRemembered")) {
+        out = TriggerSpec::PlayerFilter::Remembered;
+    } else if (base == QLatin1String("Player.controlsCard.IsRemembered") ||
+               base == QLatin1String("Player.controlsCard.IsTriggerRemembered")) {
+        out = TriggerSpec::PlayerFilter::ControlsRememberedCard;
     } else {
         return false;
     }
@@ -65,34 +105,76 @@ inline bool playerFilter(const QString &text, TriggerSpec::PlayerFilter &out, in
 }
 
 /// Whether an event player @p filter (and @p active, as playerFilter read them) accepts is the one described:
-/// @p isController says it is the watcher's controller, @p isTurnPlayer that it is the turn player. A designation
-/// or remembered-player filter is not an event player and accepts nothing here.
-inline bool playerAccepts(TriggerSpec::PlayerFilter filter, int active, bool isController, bool isTurnPlayer)
+/// @p facts says who it is (controller, turn player, designation ...). A filter naming a fact the event did not
+/// describe accepts nothing.
+inline bool playerAccepts(TriggerSpec::PlayerFilter filter, int active, const PlayerFacts &facts)
 {
-    if ((active > 0 && !isTurnPlayer) || (active < 0 && isTurnPlayer)) {
+    if ((active > 0 && !facts.isTurnPlayer) || (active < 0 && facts.isTurnPlayer)) {
         return false;
     }
     switch (filter) {
         case TriggerSpec::PlayerFilter::Any:
             return true;
         case TriggerSpec::PlayerFilter::You:
-            return isController;
+            return facts.isController;
         case TriggerSpec::PlayerFilter::Opponent:
-            return !isController;
-        default:
-            return false;
+            return !facts.isController;
+        case TriggerSpec::PlayerFilter::Monarch:
+            return facts.isMonarch;
+        case TriggerSpec::PlayerFilter::EnchantedPlayer:
+            return facts.isEnchantedPlayer;
+        case TriggerSpec::PlayerFilter::EnchantedOpponent:
+            return facts.isEnchantedPlayer && !facts.isController;
+        case TriggerSpec::PlayerFilter::EnchantedController:
+            return facts.controlsEnchanted;
+        case TriggerSpec::PlayerFilter::Remembered:
+            return facts.isRemembered;
+        case TriggerSpec::PlayerFilter::ControlsRememberedCard:
+            return facts.controlsRememberedCard;
     }
+    return false;
 }
 
-/// `CheckDefinedPlayer$`: the word names a designation the server tracks (the monarch, the initiative), read
-/// beside the gate by serverrules::phaseGateHolds. False for any other condition (a life or type count, a
-/// remembered player ...), which keeps its `trigger-param:<mode>.CheckDefinedPlayer` reason.
+/// The player facts with only the base words known, for a mode that has nothing more to say.
+inline bool playerAccepts(TriggerSpec::PlayerFilter filter, int active, bool isController, bool isTurnPlayer)
+{
+    PlayerFacts facts;
+    facts.isController = isController;
+    facts.isTurnPlayer = isTurnPlayer;
+    return playerAccepts(filter, active, facts);
+}
+
+/// Whether @p spec's player filter accepts a player @p facts describes. A `controls<Type>...` qualifier is judged
+/// against @p controlled (the player's permanents as facts); an event that did not list them accepts nothing.
+inline bool
+playerFilterAccepts(const TriggerSpec &spec, const PlayerFacts &facts, const QList<CardFacts> &controlled = {})
+{
+    if (!spec.playerControls.source.isEmpty()) {
+        bool found = false;
+        for (const CardFacts &card : controlled) {
+            if (spec.playerControls.matches(card) == Match::Yes) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return false;
+        }
+    }
+    return playerAccepts(spec.player, spec.playerActive, facts);
+}
+
+/// `CheckDefinedPlayer$`: the word names a designation the server tracks (the monarch, the initiative, the
+/// player with the most life), read beside the gate by serverrules::phaseGateHolds. False for any other condition
+/// (a type count, a remembered player ...), which keeps its `trigger-param:<mode>.CheckDefinedPlayer` reason.
 inline bool designationCondition(const QString &text, TriggerSpec::DesignationCondition &out)
 {
     static const QHash<QString, TriggerSpec::DesignationCondition> designations = {
         {QStringLiteral("You.isMonarch"), TriggerSpec::DesignationCondition::YouAreMonarch},
         {QStringLiteral("Opponent.isMonarch"), TriggerSpec::DesignationCondition::OpponentIsMonarch},
-        {QStringLiteral("You.hasInitiative"), TriggerSpec::DesignationCondition::YouHaveInitiative}};
+        {QStringLiteral("You.hasInitiative"), TriggerSpec::DesignationCondition::YouHaveInitiative},
+        {QStringLiteral("You.withMostLife"), TriggerSpec::DesignationCondition::YouHaveMostLife},
+        {QStringLiteral("You.committedCrimeThisTurn"), TriggerSpec::DesignationCondition::YouCommittedCrimeThisTurn}};
     const auto found = designations.constFind(text.trimmed());
     if (found == designations.constEnd()) {
         return false;
@@ -116,6 +198,59 @@ inline void readDesignation(const ScriptAbility &trigger, TriggerSpec &spec)
     } else if (!spec.unsupported.contains(reason)) {
         spec.unsupported.append(reason);
     }
+}
+
+/// The player a trigger-level key names, from its Forge word: `You` is the watcher's controller,
+/// `TriggeredCardController` the controller of the card the event is about and `TriggeredSourceController` the
+/// controller of the object that dealt the damage. False for any other word (a later part of this mechanism adds
+/// forms here).
+inline bool triggerPlayer(const QString &text, TriggerSpec::TriggerPlayer &out)
+{
+    static const QHash<QString, TriggerSpec::TriggerPlayer> players = {
+        {QStringLiteral("You"), TriggerSpec::TriggerPlayer::Watcher},
+        {QStringLiteral("TriggeredCardController"), TriggerSpec::TriggerPlayer::TriggeredCardController},
+        {QStringLiteral("TriggeredSourceController"), TriggerSpec::TriggerPlayer::TriggeredSourceController}};
+    const auto found = players.constFind(text.trimmed());
+    if (found == players.constEnd()) {
+        return false;
+    }
+    out = *found;
+    return true;
+}
+
+/// Reads `OptionalDecider$` into spec.optionalDecider (who decides the may) and takes the mode's reason back when
+/// the word is one triggerPlayer judges. False when it names another player: the reason stays.
+inline bool readOptionalDecider(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    if (!trigger.has(QStringLiteral("OptionalDecider"))) {
+        return true;
+    }
+    TriggerSpec::TriggerPlayer decider = TriggerSpec::TriggerPlayer::Watcher;
+    if (!triggerPlayer(trigger.param(QStringLiteral("OptionalDecider")), decider)) {
+        return false;
+    }
+    spec.optionalDecider = decider;
+    spec.optional = true;
+    spec.unsupported.removeAll(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".OptionalDecider"));
+    return true;
+}
+
+/// Reads `TriggerController$` into spec.triggerController (whose the trigger is). Only
+/// `TriggeredCardController` is read: the watcher's own controller is the default, and `You` on a trigger line
+/// does not say which player the card's controller is (the reason stays, as before).
+inline bool readTriggerController(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    if (!trigger.has(QStringLiteral("TriggerController"))) {
+        return true;
+    }
+    TriggerSpec::TriggerPlayer controller = TriggerSpec::TriggerPlayer::Watcher;
+    if (!triggerPlayer(trigger.param(QStringLiteral("TriggerController")), controller) ||
+        controller != TriggerSpec::TriggerPlayer::TriggeredCardController) {
+        return false;
+    }
+    spec.triggerController = controller;
+    spec.unsupported.removeAll(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".TriggerController"));
+    return true;
 }
 
 /// `Phase$` as Cockatrice phase numbers: a comma list of steps, each a name or an `A->B` range (first to last, in

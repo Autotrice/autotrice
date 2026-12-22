@@ -160,6 +160,26 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             spec.selector = ValidSelector::parse(rest);
             spec.selectorErrors = spec.selector.unsupported;
         }
+    } else if (v.startsWith(QLatin1String("AttachedBy "))) {
+        // ATTACHED-BY-LKI: `AttachedBy <card>` is the permanent that card was attached to (Forge's spelling; the
+        // continuous `AffectedDefined$ AttachedBy Self` is read by the static path, not here). Only the
+        // trigger-subject forms are read: the offer's record keeps the host of the card that set it off, as it left.
+        const DefinedSpec inner = parse(v.mid(11).trimmed()); // past "AttachedBy "
+        switch (inner.kind) {
+            case Triggered:
+            case TriggeredNew:
+            case TriggeredAttacker:
+            case TriggeredBlocker:
+            case TriggeredTarget:
+            case TriggeredSource:
+                if (inner.selectorErrors.isEmpty()) {
+                    spec.kind = AttachedBy;
+                    spec.parts = {inner};
+                }
+                break;
+            default:
+                break;
+        }
     } else if (v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard") ||
                v == QLatin1String("RememberedLKI") || v == QLatin1String("DelayTriggerRemembered") ||
                v == QLatin1String("DelayTriggerRememberedLKI")) {
@@ -202,9 +222,17 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         }
     } else if (v == QLatin1String("ChosenCard")) {
         spec.kind = ChosenCard;
-    } else if (v == QLatin1String("ExiledWith") || v == QLatin1String("ExiledWithSource")) {
-        // ExiledWithSource is the same record: the cards the source exiled that are still in exile.
+    } else if (v == QLatin1String("Exiled") || v == QLatin1String("ExiledCards") || v == QLatin1String("ExiledWith") ||
+               v == QLatin1String("ExiledWithSource")) {
+        // ExiledWithSource is the same record: the cards the source exiled that are still in exile. `Exiled` is
+        // Forge's spelling of the card a cost exiled (a card script writes it after `ExileFromGrave<...>`), which the
+        // ability token records as an object like the sacrificed and discarded cost cards. `ExiledCards` is the same
+        // record spelled as a set (MEMORY-REFS): the resolver reads the cost's objects first and the source's exile
+        // record after, so it is normalized to `Exiled` to keep both reads.
         spec.kind = ExiledWith;
+        if (v == QLatin1String("ExiledCards")) {
+            spec.form = QStringLiteral("Exiled");
+        }
     } else if (v == QLatin1String("TopOfLibrary")) {
         spec.kind = TopOfLibrary;
     } else if (v == QLatin1String("Imprinted") || v == QLatin1String("Imprinted.ExiledWithSource")) {
@@ -279,6 +307,20 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         }
         return out;
     }
+    if (kind == AttachedBy) {
+        // ATTACHED-BY-LKI: the card inside the form must be one the API reads; the host it was attached to is a
+        // battlefield permanent the resolver looks up (the offer's record for a card that left).
+        QStringList out;
+        for (const DefinedSpec &part : parts) {
+            for (const QString &reason : part.reasons(api, allowValid)) {
+                if (reason.startsWith(QLatin1String("defined:"))) {
+                    return {QStringLiteral("defined:%1.%2").arg(api, form)};
+                }
+                out.append(reason);
+            }
+        }
+        return out;
+    }
     if (kind == ValidCards && allowValid) {
         QStringList out;
         for (const QString &part : selectorErrors) {
@@ -315,7 +357,8 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     }
     if (kind == ValidGraveyard) {
         QStringList out;
-        if (api != QLatin1String("ChangeZone")) {
+        // ChangeZone moves them; CopyPermanent copies them (copy_permanent.cpp plans the token copies).
+        if (api != QLatin1String("ChangeZone") && api != QLatin1String("CopyPermanent")) {
             return {QStringLiteral("defined:%1.%2").arg(api, form)};
         }
         for (const QString &part : selectorErrors) {
@@ -324,9 +367,10 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         return out;
     }
     if (kind == ValidZone) {
-        // A card in exile, hand or library is read by the effect that moves it: ChangeZone out of that zone. Play
-        // pools cards with its own `Valid$` / `ValidZone$`, not with `Defined$`.
-        if (api != QLatin1String("ChangeZone")) {
+        // A card in exile, hand or library is read by the effect that moves it: ChangeZone out of that zone.
+        // CopyPermanent copies the cards of exile (and any other zone its handler reads) as tokens. Play pools cards
+        // with its own `Valid$` / `ValidZone$`, not with `Defined$`.
+        if (api != QLatin1String("ChangeZone") && api != QLatin1String("CopyPermanent")) {
             return {QStringLiteral("defined:%1.%2").arg(api, form)};
         }
         QStringList out;

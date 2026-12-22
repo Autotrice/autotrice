@@ -141,7 +141,8 @@ TEST(DefPlayerChainTarget, UnreadPlayerFormsStayManual)
     // No target of this link or an earlier one.
     const QStringList noTarget = reasonsOf("A:SP$ LoseLife | Defined$ Targeted | LifeAmount$ 1");
     EXPECT_TRUE(noTarget.contains(QStringLiteral("defined:LoseLife.Targeted"))) << joined(noTarget).toStdString();
-    // ParentTargetedController is the controller of the parent link's target (t8-064).
+    // ParentTargetedController is the controller of the parent link's one target (t8-064), which the
+    // resolver reads (T5-TARGET-KEYS, shared with TargetsWithDefinedController$).
     const QStringList controller = reasonsOf("A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBShuffle\n"
                                              "SVar:DBShuffle:DB$ Shuffle | Defined$ ParentTargetedController");
     EXPECT_FALSE(controller.contains(QStringLiteral("defined:Shuffle.ParentTargetedController")))

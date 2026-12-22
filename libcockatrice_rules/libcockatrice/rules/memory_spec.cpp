@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "memory_spec.h"
 
+#include "defined_spec.h"
+#include "player_spec.h"
 #include "script_support.h"
 
 #include <QHash>
@@ -194,6 +196,26 @@ QString keyOf(const CardFace &face)
 bool memoryProbeActive()
 {
     return probing;
+}
+
+QList<RememberObjectPart> rememberObjectParts(const QString &value)
+{
+    QList<RememberObjectPart> parts;
+    for (const QString &raw : value.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        RememberObjectPart part;
+        part.form = raw.trimmed();
+        if (part.form.isEmpty()) {
+            continue;
+        }
+        if (DefinedSpec::parse(part.form).isSupported()) {
+            part.supported = true; // a card form the shared Defined reader names
+        } else if (PlayerSpec::parse(part.form).kind != PlayerSpec::Kind::Unsupported) {
+            part.player = true;
+            part.supported = true; // a player form
+        }
+        parts.append(part);
+    }
+    return parts;
 }
 
 bool readsStoredMemory(const CardFace &face)

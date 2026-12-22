@@ -95,20 +95,20 @@ const char *kScripts[][2] = {
      "DBUntap\n"
      "SVar:DBUntap:DB$ Untap | Defined$ Remembered | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    {"isamaru", "Name:Isamaru, Hound of Konda\nManaCost:W\nTypes:Legendary Creature Dog\nPT:2/2\n"},
-    {"bears", "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"isamaru", "Name:Test Creature Alpha\nManaCost:W\nTypes:Legendary Creature Dog\nPT:2/2\n"},
+    {"bears", "Name:Test Creature Bravo\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Remember Coat", "Isamaru, Hound of Konda"}) {
+    for (const char *name : {"Remember Coat", "Test Creature Alpha"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
     }
     for (int i = 0; i < 30; ++i) {
-        deck.addCard("Grizzly Bears", "main");
+        deck.addCard("Test Creature Bravo", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -336,7 +336,7 @@ TEST_F(AttachRememberTest, SupportCheck)
 TEST_F(AttachRememberTest, TheAttachedEquipmentIsRememberedForTheNextLink)
 {
     startGame();
-    Server_Card *isamaru = put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
+    Server_Card *isamaru = put(players[0], "Test Creature Alpha", ZoneNames::TABLE);
     Server_Card *coat = enter(players[0], "Remember Coat");
     ASSERT_NE(coat, nullptr);
     coat->setTapped(true);
@@ -351,7 +351,7 @@ TEST_F(AttachRememberTest, TheAttachedEquipmentIsRememberedForTheNextLink)
 TEST_F(AttachRememberTest, AnAlreadyAttachedCardIsNotRemembered)
 {
     startGame();
-    Server_Card *isamaru = put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
+    Server_Card *isamaru = put(players[0], "Test Creature Alpha", ZoneNames::TABLE);
     Server_Card *coat = enter(players[0], "Remember Coat");
     ASSERT_NE(coat, nullptr);
     coat->setParentCard(isamaru); // already on the only legal host: the attach is a no-op

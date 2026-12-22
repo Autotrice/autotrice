@@ -648,9 +648,11 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
         reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
                 "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController")
             .isEmpty());
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
-                      "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController"),
-              QStringList{"trigger-param:ChangesZone.OptionalDecider"});
+    // For any creature the decider is another player, but the decider is only recorded: no prompt is lost that a
+    // `You` line would keep (the may-prompt is not implemented for any decider, t8-226 part 1).
+    EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+                        "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController")
+                    .isEmpty());
     // ActivationLimit$ reaches the spec of every mode, and TriggerZones$ Graveyard is judged for SpellCast and Attacks.
     EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ChangesZoneAll | ValidCards$ Card.token+YouCtrl | "
                                                       "Destination$ Battlefield | ActivationLimit$ 2 | Execute$ X"))
@@ -1373,7 +1375,9 @@ TEST(TargetSpec, SplitsPlayersFromCards)
     EXPECT_FALSE(anyUnsupported.isSupported());
     EXPECT_EQ(anyUnsupported.unsupported, QStringList{"ValidTgts.Unreadable"});
 
-    EXPECT_EQ(TargetSpec::parse("Player.!CardOwner").unsupported, QStringList{"ValidTgts.Player.!CardOwner"});
+    // `Player.!CardOwner` is a player term the picker enforces (another player than the source's owner).
+    EXPECT_TRUE(TargetSpec::parse("Player.!CardOwner").isSupported());
+    EXPECT_TRUE(TargetSpec::parse("Player.!CardOwner").notCardOwner);
     EXPECT_EQ(TargetSpec::parse("Creature.Unreadable").unsupported, QStringList{"ValidTgts.Unreadable"});
 }
 
@@ -1890,9 +1894,11 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("Count$CardCounters.").contains("count:CardCounters"));
     EXPECT_TRUE(reasonsFor("Count$BogusCount").contains("count:BogusCount"));
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").isEmpty());
-    // P2a: a total of the exiled cards' mana value (power, toughness) is a plain sum; other suffixes stay refused.
+    // P2a: a total of the exiled cards' mana value (power, toughness) is a plain sum; the other suffixes are read
+    // by the zone handling (an unknown statistic stays refused).
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn$CardManaCost").isEmpty());
-    EXPECT_FALSE(reasonsFor("Count$ValidExile Card.YouOwn$GreatestCardManaCost").isEmpty());
+    EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn$GreatestCardManaCost").isEmpty());
+    EXPECT_FALSE(reasonsFor("Count$ValidExile Card.YouOwn$GreatestCardLoyalty").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.Unreadable").contains("valid:Unreadable"));
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardManaCost").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardLoyalty").contains("valid:$GreatestCardLoyalty"));
@@ -3331,8 +3337,8 @@ TEST(ScriptSupport, BuiltinAmountBlockersAreAttributedToTheCountReader)
     EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Madness.X"}),
               QStringList{"count:Madness"});
     EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X",
-                          {"X:Count$ValidExile Creature.IsRemembered$GreatestCardPower"}),
-              QStringList{"valid:$GreatestCardPower"});
+                          {"X:Count$ValidExile Creature.IsRemembered$GreatestCardLoyalty"}),
+              QStringList{"valid:$GreatestCardLoyalty"});
     // The other built-in amounts name the same reader instead of expr:<api>.<key>.
     EXPECT_EQ(faceReasons("SP$ Draw | NumCards$ X", {"X:Count$NoSuchCount"}), QStringList{"count:NoSuchCount"});
     EXPECT_EQ(faceReasons("SP$ GainLife | LifeAmount$ X", {"X:Count$NoSuchCount"}), QStringList{"count:NoSuchCount"});

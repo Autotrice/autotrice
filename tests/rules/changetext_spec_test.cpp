@@ -45,8 +45,9 @@ TEST(ChangetextSpecTest, PermanentOnlyTargetIsAllowed)
 
 TEST(ChangetextSpecTest, OtherFormsStayManual)
 {
-    // creature types, fixed words, both words at once, none, other durations, no target, other zones
-    EXPECT_FALSE(changeText("ChangeTypeWord$ ChooseCreatureType ChooseCreatureType"));
+    // #2441 reads a chosen creature type (`ChangeTypeWord$ ChooseCreatureType ChooseCreatureType`) now.
+    EXPECT_TRUE(changeText("ChangeTypeWord$ ChooseCreatureType ChooseCreatureType"));
+    // fixed words, both words at once, none, other durations, no target, other zones
     EXPECT_FALSE(changeText("ChangeColorWord$ Black Blue"));
     EXPECT_FALSE(
         changeText("ChangeColorWord$ Choose Choose | ChangeTypeWord$ ChooseBasicLandType ChooseBasicLandType"));

@@ -267,6 +267,18 @@ bool parseEnterCounterBody(const CardFace &face,
     return parseEnterFollowUp(face, put.param(QStringLiteral("SubAbility")), out, definedSelf);
 }
 
+/// D3: the tail that ends a once-only Effect's replacement body: `DB$ ChangeZone | Defined$ Self | Origin$ Command |
+/// Destination$ Exile` (the Effect exiles itself). The draw reader stops before it and the Effect is used up when the
+/// body runs.
+bool isSelfExileTailValue(const QString &svarValue)
+{
+    const ScriptAbility body = ScriptAbility::parse(svarValue);
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ChangeZone") &&
+           body.params.size() == 3 && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+           body.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+           body.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
+}
+
 /// C1-2: the body of a `ReplaceWith$ <DB$>` line, when the body is a plain effect link. The event-keyed allowlist in
 /// bodySupported says which events may run which body APIs: this reader is shared by every event instead of one per
 /// SVar name. The draw gate's line-level keys are read only on a Draw / DrawCards line.
@@ -280,7 +292,7 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
         "ReplaceWith",    "ActiveZones", "ValidPlayer",     "Number",      "ValidCause",
         "ActivePhases",   "PlayerTurn",  "Hellbent",        "IsPresent",   "PresentZone",
         "PresentCompare", "Optional",    "OptionalDecider", "Description", "NotFirstCardInDrawStep",
-        "CheckSVar",      "SVarCompare"};
+        "CheckSVar",      "SVarCompare", "Secondary"};
     if (draw && !onlyKeys(line, keys)) {
         return std::nullopt;
     }
@@ -335,6 +347,16 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
     ReplacementSpec::RunChain out;
     out.svar = svar;
     out.body = body;
+    if (draw) {
+        // D3: "the next time you would draw a card this turn ...", then the self-exile tail. The tail only ends the
+        // Effect, so the body is read without it and the holder is used up once the body ran.
+        const QString tail = body.param(QStringLiteral("SubAbility")).trimmed();
+        if (!tail.isEmpty() && isSelfExileTailValue(face.svars.value(tail))) {
+            out.retiresEffect = true;
+            out.body.params.removeIf(
+                [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("SubAbility"); });
+        }
+    }
     out.optional = line.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
     out.optionalDecider = line.param(QStringLiteral("OptionalDecider")).trimmed();
     out.notFirstInDrawStep = notFirst;
@@ -1097,34 +1119,13 @@ void readMovedSubject(const ScriptAbility &r,
                       ValidSelector &validCard,
                       bool &excludeHolder,
                       bool &ownerFilterOpponent,
-                      QStringList &reasons,
-                      ReplacementSpec::DamagedByFilter &damagedBy)
+                      QStringList &reasons)
 {
     const bool lki = r.has(QStringLiteral("ValidLKI"));
     if (lki && r.has(QStringLiteral("ValidCard"))) {
         reasons.append(QStringLiteral("param.ValidLKI"));
     }
     QString subject = r.param(lki ? QStringLiteral("ValidLKI") : QStringLiteral("ValidCard")).trimmed();
-    // T5B: `DamagedBy` / `DamagedBy Remembered` is this turn's damage history, which ValidSelector cannot judge:
-    // lift it out (for a single alternative) and let the server check it against the damage record.
-    if (!subject.contains(QLatin1Char(','))) {
-        const int dot = subject.indexOf(QLatin1Char('.'));
-        if (dot >= 0) {
-            QStringList props = subject.mid(dot + 1).split(QLatin1Char('+'));
-            for (int i = 0; i < props.size(); ++i) {
-                if (props[i] == QLatin1String("DamagedBy")) {
-                    damagedBy.present = true;
-                    damagedBy.byHolder = true;
-                    props.removeAt(i--);
-                } else if (props[i] == QLatin1String("DamagedBy Remembered")) {
-                    damagedBy.present = true;
-                    damagedBy.byRemembered = true;
-                    props.removeAt(i--);
-                }
-            }
-            subject = props.isEmpty() ? subject.left(dot) : subject.left(dot + 1) + props.join(QLatin1Char('+'));
-        }
-    }
     // A single alternative carrying the `Other` property ("another creature") is the global line minus the permanent
     // holding it; the server knows the holder, so it skips the holder itself. Several alternatives stay manual.
     if (subject.contains(QLatin1String("Other")) && !subject.contains(QLatin1Char(','))) {
@@ -1175,11 +1176,10 @@ bool parseMovePrevention(const ScriptAbility &r, ReplacementSpec::MovePrevention
     if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
         return false;
     }
-    ReplacementSpec::DamagedByFilter damagedBy;
     bool ownerFilterOpponent = false;
     QStringList reasons;
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, ownerFilterOpponent, reasons, damagedBy);
-    if (!reasons.isEmpty() || damagedBy.present || !out.validCard.isSupported()) {
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, ownerFilterOpponent, reasons);
+    if (!reasons.isEmpty() || !out.validCard.isSupported()) {
         return false;
     }
     out.present = true;
@@ -1275,8 +1275,7 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
 
     // REPLACE-MOVED: `ValidLKI$` (the card as it last existed on the battlefield) names the dying card like ValidCard$
     // does; the server judges the card before it leaves, so the two read the same. Both on one line stay manual.
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons,
-                     out.damagedBy);
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons);
     return out;
 }
 
@@ -1441,8 +1440,7 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     if (!followReason.isEmpty()) {
         out.reasons.append(followReason);
     }
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons,
-                     out.damagedBy);
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons);
     out.present = true;
     return true;
 }
@@ -1454,9 +1452,9 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("AddCounter")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",      "ActiveZones", "ValidCard",   "ValidCounterType",
-                                           "EffectOnly", "ReplaceWith", "ValidSource", "ValidObject",
-                                           "ValidPlayer"};
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidCard",   "ValidCounterType",
+                                           "EffectOnly",  "ReplaceWith", "ValidSource", "ValidObject",
+                                           "ValidPlayer", "Description", "Secondary"};
     // Exactly one of ValidCard$ (permanents), ValidObject$ (permanents and/or you) or ValidPlayer$ (players).
     const int subjects = int(r.has(QStringLiteral("ValidCard"))) + int(r.has(QStringLiteral("ValidObject"))) +
                          int(r.has(QStringLiteral("ValidPlayer")));
@@ -2333,7 +2331,8 @@ static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, Replac
 }
 
 /// t5b: a permanent's `Event$ Draw | ... | Prevent$ True` line: that draw is skipped. Only the keys the draw gate
-/// reads; an optional skip (asked of the controller) and a condition it can't measure stay manual.
+/// reads; a condition it can't measure stays manual. t8-339: `Optional$ True` (Obstinate Familiar) is kept: the
+/// server asks the controller whether to skip, so the line is not applied silently.
 static bool parseDrawPrevent(const ScriptAbility &r, ReplacementSpec::DrawAmount &out)
 {
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Draw") ||
@@ -2341,8 +2340,12 @@ static bool parseDrawPrevent(const ScriptAbility &r, ReplacementSpec::DrawAmount
         return false;
     }
     static const QSet<QString> keys = {"Event",       "Prevent",        "ActiveZones", "ValidPlayer", "IsPresent",
-                                       "PresentZone", "PresentCompare", "Description", "Secondary"};
-    if (!onlyKeys(r, keys) || r.has(QStringLiteral("Optional"))) {
+                                       "PresentZone", "PresentCompare", "Description", "Secondary",   "Optional"};
+    if (!onlyKeys(r, keys)) {
+        return false;
+    }
+    const QString optional = r.param(QStringLiteral("Optional")).trimmed();
+    if (!optional.isEmpty() && optional != QLatin1String("True") && optional != QLatin1String("False")) {
         return false;
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
@@ -2358,6 +2361,7 @@ static bool parseDrawPrevent(const ScriptAbility &r, ReplacementSpec::DrawAmount
         }
     }
     out.prevent = true;
+    out.optional = optional == QLatin1String("True");
     out.numCards = 0;
     return true;
 }
@@ -3626,6 +3630,34 @@ Match ReplacementSpec::matchEnterCause(const QStringList &causes,
     return unknown ? Match::Unknown : (causes.isEmpty() ? Match::Yes : Match::No);
 }
 
+ReplacementSpec::ExtraTurnSkip ReplacementSpec::ExtraTurnSkip::parse(const ScriptAbility &line)
+{
+    ExtraTurnSkip out;
+    static const QSet<QString> keys = {"Event", "ActiveZones", "ValidPlayer", "ExtraTurn",
+                                       "Skip",  "Description", "Secondary"};
+    if (!line.isValid() || line.kind != QLatin1String("Event") || line.api != QLatin1String("BeginTurn") ||
+        !onlyKeys(line, keys) || line.param(QStringLiteral("ExtraTurn")).trimmed() != QLatin1String("True") ||
+        line.param(QStringLiteral("Skip")).trimmed() != QLatin1String("True")) {
+        return out;
+    }
+    const QString zones = line.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+        return out;
+    }
+    const QString who = line.param(QStringLiteral("ValidPlayer")).trimmed();
+    if (who.isEmpty() || who == QLatin1String("Player")) {
+        out.who = Who::EveryPlayer;
+    } else if (who == QLatin1String("You")) {
+        out.who = Who::Holder;
+    } else if (who == QLatin1String("Opponent")) {
+        out.who = Who::Opponent;
+    } else {
+        return out;
+    }
+    out.present = true;
+    return out;
+}
+
 ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility &line)
 {
     ReplacementSpec spec;
@@ -3753,6 +3785,12 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseCounterAmount(face, line, spec.counterAmount)) {
         spec.kind = CounterAmountLine;
+        return spec;
+    }
+
+    if (const ExtraTurnSkip turnSkip = ExtraTurnSkip::parse(line); turnSkip.present) {
+        spec.extraTurnSkip = turnSkip;
+        spec.kind = ExtraTurnSkipLine;
         return spec;
     }
 
@@ -4082,6 +4120,11 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
         if (link.kind != QLatin1String("DB") || !linkAllowed.contains(link.api) ||
             (inChoice && link.api == QLatin1String("GenericChoice")) || link.has(QStringLiteral("ValidTgts")) ||
             !whoOk || !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {
+            return false;
+        }
+        if (link.api == QLatin1String("ChangeZone") &&
+            link.param(QStringLiteral("Origin")).contains(QLatin1String("Sideboard"))) {
+            // Ring of Ma'ruf: the card comes from outside the game, a hidden pile the body cannot pick from.
             return false;
         }
         if (link.api == QLatin1String("Dig")) {

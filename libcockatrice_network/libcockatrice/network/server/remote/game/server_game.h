@@ -235,9 +235,6 @@ private:
     Server_Room *room;
     int nextPlayerId;
     std::atomic<qint64> nextArrowId = 1;
-    /// The offers each single-card draw made since the last other command, keyed by (player id, drawn card id), so
-    /// each undo draw withdraws only the offers of the card it moves back (see setDrawOffers).
-    QHash<QPair<int, int>, QList<QPair<int, int>>> drawOffers;
     int hostId;
     ServerInfo_User *creatorInfo;
     QMap<int, Server_AbstractParticipant *> participants;
@@ -663,6 +660,12 @@ public:
     /// BLOCKED-THIS-TURN: records the current combat's blockers in the turn history when @p locked, or drops them when
     /// the blocks are unconfirmed. The record outlives the combat so `blockedThisTurn` stays readable in later phases.
     void noteBlocksLocked(bool locked);
+    /// ATTACKED-THIS-COMBAT: the current combat's attackers were unconfirmed, so their declaration count starts over
+    /// (a re-confirm offers the Attacks events again).
+    void forgetDeclaredAttackers();
+    /// ATTACKED-THIS-COMBAT: sets the current combat's declared-attacker count from the confirmed combat state (a
+    /// re-confirm replaces it, it never adds).
+    void noteAttackersConfirmed(int count);
     int getTurnHistoryEpoch() const;
     /// L1: this turn's command journal and the state of a shortcut run (server_journal.h, server_shortcut.h).
     ServerJournal &getJournal()
@@ -971,7 +974,7 @@ public:
     /// DELAY-S1: whether the offer of delayed trigger @p effectId is still on some stack.
     bool delayedOfferPending(int effectId) const;
     /// DELAY-S1: the delayed trigger @p id made its offer; it offers nothing more.
-    void markEffectStaticFired(int id);
+    void markEffectStaticFired(int id, const QString &triggerSvar = QString());
     void removeEffectStaticById(int id);
     /// Total (power, toughness) the active buffs add to the card, and the keywords they grant it. The keyword list
     /// is what combat math should merge into the card's own keywords.
@@ -1050,15 +1053,17 @@ public:
     /// Bumped when each turn begins (PW-LOYALTY reads it for "once per turn").
     int getTurnEpoch() const;
     /// ActivationLimit$ of an Effect's trigger (no permanent to count on): offers made this turn under @p key.
-    int effectOfferCount(const QString &key) const;
-    void addEffectOffer(const QString &key);
+    int effectOfferCount(const QString &key, int epoch) const;
+    void addEffectOffer(const QString &key, int epoch);
     void removeEffectOffer(const QString &key, int epoch);
     int getActivePhase() const
     {
         return activePhase;
     }
     void setActivePlayer(int newPlayer);
-    void setActivePhase(int newPhase);
+    /// @p turnChange: the phase is being left as part of a turn change, so the phase that is ending belonged to
+    /// `turnChange.outgoingPlayer`, not to the player set as active first.
+    void setActivePhase(int newPhase, bool turnChange = false);
     /// Step auto-advance (not priority auto-pass): after a hand draw in the draw step, a confirm of the attackers or
     /// blockers, or combat damage, moves on to the next step when nothing waits on a player; unconfirming moves back.
     /// Only with automated card effects. @p handDraw is true right after the active player drew by hand;
@@ -1112,22 +1117,6 @@ public:
     /// Replaces a player's stops; bits above the last phase are dropped.
     void setPhaseStops(int playerId, quint32 mask);
     qint64 generateArrowId();
-    /// Records the offers a single-card draw of @p cardId by @p playerId made, so undoing that draw can withdraw
-    /// them (CR 603.2).
-    void setDrawOffers(int playerId, int cardId, const QList<QPair<int, int>> &offers)
-    {
-        drawOffers.insert({playerId, cardId}, offers);
-    }
-    /// Takes the offers recorded for @p playerId's draw of @p cardId (empty if none were recorded).
-    QList<QPair<int, int>> takeDrawOffers(int playerId, int cardId)
-    {
-        return drawOffers.take({playerId, cardId});
-    }
-    /// Forgets every recorded draw's offers: only draws right before their undos may withdraw offers.
-    void clearDrawOffers()
-    {
-        drawOffers.clear();
-    }
     void removeArrows(int newPhase, bool force = false);
     /// A player's pass-turn: halts at the first skipped phase another player has a stop on, else nextTurn().
     /// Returns true when it halted.

@@ -100,6 +100,10 @@ const char *kScripts[][2] = {
     {"slime", "Name:Test Slime\nManaCost:U\nTypes:Instant\nA:SP$ ChangeText | ValidTgts$ Card | "
               "TgtZone$ Stack,Battlefield | TgtPrompt$ Choose target spell or permanent | Duration$ Permanent | "
               "ChangeTypeWord$ ChooseCreatureType ChooseCreatureType\n"},
+    {"ooze", "Name:Test Ooze\nManaCost:U\nTypes:Instant\nA:SP$ ChangeText | ValidTgts$ Card | "
+             "TgtZone$ Stack,Battlefield | TgtPrompt$ Choose target spell or permanent | Duration$ Permanent | "
+             "ChangeColorWord$ White Choose\n"},
+    {"goblin", "Name:Test Goblin\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
     {"spray", "Name:Test Spray\nManaCost:2 U\nTypes:Instant\nA:SP$ GenericChoice | ValidTgts$ Creature | "
               "Choices$ ChangeColor\nSVar:ChangeColor:DB$ ChangeText | Defined$ ParentTarget | ChangeColorWord$ "
               "Choose Choose | Duration$ Permanent | SpellDescription$ Change color\n"},
@@ -113,6 +117,8 @@ std::string makeDeck()
         deck.addCard("Test Sleight", "main");
         deck.addCard("Test Hack", "main");
         deck.addCard("Test Slime", "main");
+        deck.addCard("Test Ooze", "main");
+        deck.addCard("Test Goblin", "main");
         deck.addCard("Test Spray", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -430,11 +436,37 @@ TEST_F(ChangetextTest, TargetLeftTheBattlefieldBeforeResolveChangesNothing)
     EXPECT_EQ(bear->getAnnotation(), QStringLiteral("keep"));
 }
 
-TEST_F(ChangetextTest, UnsupportedFormReachingResolveIsRefusedAndRecorded)
+TEST_F(ChangetextTest, CreatureTypeSwapAsksBothWordsAndUndoes)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear");
     Server_Card *spell = put(players[0], "Test Slime", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrowTo(players[0], spell, bear), Response::RespOk);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // The creature types the card scripts name: the bear and the goblin.
+    EXPECT_TRUE(labelsOf(ges).contains("Bear")) << labelsOf(ges).join(',').toStdString();
+    EXPECT_TRUE(labelsOf(ges).contains("Goblin")) << labelsOf(ges).join(',').toStdString();
+    GameEventStorage second;
+    ASSERT_TRUE(answer(players[0], ges, "Bear", second));
+    EXPECT_FALSE(labelsOf(second).contains("Bear")) << "the replacement is a different word";
+    GameEventStorage third;
+    ASSERT_TRUE(answer(players[0], second, "Goblin", third));
+    EXPECT_EQ(bear->getAnnotation(), QStringLiteral("Text change: Bear -> Goblin"));
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_TRUE(bear->getAnnotation().isEmpty());
+}
+
+TEST_F(ChangetextTest, UnsupportedFormReachingResolveIsRefusedAndRecorded)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Ooze", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     ASSERT_EQ(arrowTo(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;

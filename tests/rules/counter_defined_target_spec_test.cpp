@@ -115,8 +115,11 @@ TEST(CounterDefinedTargetSpecTest, DottedTargetTypeForms)
 
 TEST(CounterDefinedTargetSpecTest, UnreadableDottedFormsStayManual)
 {
-    for (const char *type : {"Spell.bogusWord", "Activated.nonCreature", "Triggered.YouCtrl.YouDontCtrl", "Instant",
-                             "Spell.", "SpellAbility"}) {
+    // #2170 reads a bare card word as a spell of that type (`TargetType$ Instant,Sorcery,Triggered`); one with a
+    // word the selector can't read stays manual.
+    EXPECT_TRUE(CounterKinds::parse(QStringLiteral("Instant")).isSupported());
+    for (const char *type : {"Spell.bogusWord", "Activated.nonCreature", "Triggered.YouCtrl.YouDontCtrl",
+                             "Instant.bogusWord", "Spell.", "SpellAbility"}) {
         EXPECT_FALSE(CounterKinds::parse(QLatin1String(type)).isSupported()) << type;
         const QString ability = QStringLiteral("Counter | TargetType$ %1 | ValidTgts$ Card").arg(QLatin1String(type));
         EXPECT_FALSE(spellSupported(ability.toLatin1().constData())) << type;

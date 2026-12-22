@@ -111,16 +111,16 @@ const char *kScripts[][2] = {
             "SVar:Delay:DB$ DelayedTrigger | Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | Execute$ Heal\n"
             "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // DELAYED-TRIGGER: real Forge scripts with a delayed `Mode$ ChangesZone` trigger.
+    // DELAYED-TRIGGER: Forge-syntax scripts with a delayed `Mode$ ChangesZone` trigger.
     {"a good day to die",
-     "Name:A Good Day to Die\nManaCost:B\nTypes:Instant\n"
+     "Name:Test Instant Alpha\nManaCost:B\nTypes:Instant\n"
      "A:SP$ Pump | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select target creature you control | NumAtt$ +2 | "
      "SubAbility$ DBDelayedTrigger | SpellDescription$ Target creature gets +2/+0 until end of turn.\n"
      "SVar:DBDelayedTrigger:DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | ValidCard$ "
      "Card.IsTriggerRemembered | Origin$ Battlefield | Destination$ Graveyard | ThisTurn$ True | Execute$ TrigDraw | "
      "SpellDescription$ When that creature dies this turn, you draw a card.\n"
      "SVar:TrigDraw:DB$ Draw\n"},
-    {"searing blood", "Name:Searing Blood\nManaCost:R R\nTypes:Instant\n"
+    {"searing blood", "Name:Test Instant Bravo\nManaCost:R R\nTypes:Instant\n"
                       "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | SubAbility$ DBDelayedTrigger | "
                       "SpellDescription$ CARDNAME deals 2 damage to target creature.\n"
                       "SVar:DBDelayedTrigger:DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | "
@@ -130,7 +130,7 @@ const char *kScripts[][2] = {
                       "turn, CARDNAME deals 3 damage to the creature's controller.\n"
                       "SVar:TrigDealDamage:DB$ DealDamage | Defined$ TriggeredCardController | NumDmg$ 3\n"},
     {"desperate measures",
-     "Name:Desperate Measures\nManaCost:B\nTypes:Instant\n"
+     "Name:Test Instant Charlie\nManaCost:B\nTypes:Instant\n"
      "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ -1 | SubAbility$ DBDelayedTrigger | SpellDescription$ "
      "Target creature gets +1/-1 until end of turn. When it dies under your control this turn, draw two cards.\n"
      "SVar:DBDelayedTrigger:DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | ValidCard$ "
@@ -220,11 +220,11 @@ std::string makeDeck()
                              "Test Later",
                              "Test Doom",
                              "Test Odd",
-                             "A Good Day to Die",
-                             "A Good Day to Die",
-                             "Searing Blood",
-                             "Desperate Measures",
-                             "Desperate Measures",
+                             "Test Instant Alpha",
+                             "Test Instant Alpha",
+                             "Test Instant Bravo",
+                             "Test Instant Charlie",
+                             "Test Instant Charlie",
                              "Grave Mark",
                              "Bounce Then Heal",
                              "Test Leash",
@@ -588,15 +588,13 @@ TEST_F(DelayedTriggerTest, ChangesZoneSupportCheck)
     using rules::DelayedTriggerSpec;
     using rules::ScriptAbility;
     for (const char *name : {"a good day to die", "searing blood", "desperate measures"}) {
-        QMap<QString, QString> faceSvars; // the script's SVar: lines
+        // #2346: the delayed trigger's line (without SpellDescription$ and the other ability keys) is read from the
+        // synthetic SVar CardScript::parse adds, so the face's SVars are taken from the parsed script, not the raw
+        // SVar: lines.
+        QMap<QString, QString> faceSvars;
         for (const auto &script : kScripts) {
-            if (QString(script[0]) != name) {
-                continue;
-            }
-            for (const QString &line : QString(script[1]).split('\n')) {
-                if (line.startsWith("SVar:")) {
-                    faceSvars.insert(line.section(':', 1, 1), line.section(':', 2));
-                }
+            if (QString(script[0]) == name) {
+                faceSvars = rules::CardScript::parse(QString(script[1])).faces[0].svars;
             }
         }
         const DelayedTriggerSpec spec =
@@ -610,6 +608,8 @@ TEST_F(DelayedTriggerTest, ChangesZoneSupportCheck)
                       "Card.IsTriggerRemembered | Origin$ Graveyard | Destination$ Exile | Execute$ Heal"},
         {"FromAny", "DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | ValidCard$ "
                     "Card.IsTriggerRemembered | Origin$ Any | Destination$ Exile | Execute$ Heal"},
+        {"FromLibrary", "DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | ValidCard$ "
+                        "Card.IsTriggerRemembered | Origin$ Library | Destination$ Exile | Execute$ Heal"},
         {"Heal", "DB$ GainLife | Defined$ You | LifeAmount$ 2"},
     };
     auto parse = [&](const char *name) {
@@ -617,7 +617,10 @@ TEST_F(DelayedTriggerTest, ChangesZoneSupportCheck)
     };
     EXPECT_TRUE(parse("Self").reasons.contains("delayed:ChangesZone.ValidCard"));
     EXPECT_TRUE(parse("FromGrave").supported()) << parse("FromGrave").reasons.join(",").toStdString();
-    EXPECT_TRUE(parse("FromAny").reasons.contains("delayed:ChangesZone.Origin")) << "Any names no zone to compare";
+    // #2411 made `Origin$ Any` supported (the offer matches the remembered card at either end of the move); a zone the
+    // server does not track the remembered card in stays manual.
+    EXPECT_TRUE(parse("FromAny").supported()) << parse("FromAny").reasons.join(",").toStdString();
+    EXPECT_TRUE(parse("FromLibrary").reasons.contains("delayed:ChangesZone.Origin"));
 }
 
 TEST_F(DelayedTriggerTest, ExileOriginWatchesTheRememberedCardLeaveExile)
@@ -653,7 +656,7 @@ TEST_F(DelayedTriggerTest, AGoodDayToDieDrawsWhenThatCreatureDies)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *other = put(players[0], "Test Bear", ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], "A Good Day to Die", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Alpha", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
@@ -683,7 +686,7 @@ TEST_F(DelayedTriggerTest, AGoodDayToDieUndoneRegistersNothing)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], "A Good Day to Die", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Alpha", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
@@ -700,7 +703,7 @@ TEST_F(DelayedTriggerTest, AGoodDayToDieLapsesAndIgnoresANewObject)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], "A Good Day to Die", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Alpha", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
@@ -713,7 +716,7 @@ TEST_F(DelayedTriggerTest, AGoodDayToDieLapsesAndIgnoresANewObject)
 
     // ThisTurn$: a second one lapses when the turn ends.
     Server_Card *bear2 = put(players[0], "Test Bear", ZoneNames::TABLE);
-    Server_Card *spell2 = put(players[0], "A Good Day to Die", ZoneNames::STACK);
+    Server_Card *spell2 = put(players[0], "Test Instant Alpha", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell2, bear2), Response::RespOk);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], spell2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
@@ -731,7 +734,7 @@ TEST_F(DelayedTriggerTest, SearingBloodHitsTheDeadCreaturesController)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], "Searing Blood", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Bravo", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
@@ -753,7 +756,7 @@ TEST_F(DelayedTriggerTest, DesperateMeasuresNeedsItToDieUnderYourControl)
 {
     startGame();
     Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], "Desperate Measures", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Charlie", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
@@ -761,7 +764,7 @@ TEST_F(DelayedTriggerTest, DesperateMeasuresNeedsItToDieUnderYourControl)
     EXPECT_EQ(offersOn(players[0]), 0) << "it died under its owner's control, not the caster's";
 
     Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
-    Server_Card *spell2 = put(players[0], "Desperate Measures", ZoneNames::STACK);
+    Server_Card *spell2 = put(players[0], "Test Instant Charlie", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell2, mine), Response::RespOk);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], spell2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
