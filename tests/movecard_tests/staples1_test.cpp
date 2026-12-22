@@ -737,9 +737,10 @@ TEST_F(Staples1Test, HexproofFromAColorStopsOnlyThatColorAndUndoRemovesIt)
     GameEventStorage allowed;
     ASSERT_EQ(resolve(opp, redTap, allowed), Response::RespOk) << refusalOf(allowed).toStdString();
     ASSERT_EQ(undoResolve(opp), Response::RespOk); // the red tap
-    // Since #2131 the arrow the refused black spell left is the opponent's own undo entry, after the veil: an undo of
-    // the veil by its caster alone would ask the opponent first (UNDO-S4), so the opponent takes the arrow back.
-    ASSERT_EQ(undoResolve(opp), Response::RespOk); // the black spell's arrow
+    // The opponent's arrow from the Rot at the player (arrowAtPlayer runs a real command) is the opponent's own undo
+    // entry after the veil (UNDO-S3). An undo of the veil by its caster alone would open a rewind vote (UNDO-S4) and
+    // undo nothing, so the opponent takes the arrow back first.
+    ASSERT_EQ(undoResolve(opp), Response::RespOk); // the Rot's arrow
     ASSERT_EQ(undoResolve(p), Response::RespOk);   // the veil
     EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains(QStringLiteral("Hexproof:Black")))
         << combatKeywordsOf(server.library, bear).join(",").toStdString();

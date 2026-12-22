@@ -485,6 +485,13 @@ linkfacts::Reads deferredCountReads(const RepeatEachPlan::Amount &amount)
                head != QLatin1String("Count$ValidBattlefield")) {
         reads.facts.bits |= linkfacts::Other;
     }
+    // A card's own stat (`Remembered$CardPower/Plus.1`, a sum or greatest power or toughness) reads its power,
+    // toughness and the counters that change them: a Pump or PutCounter before it in the pass makes it stale too.
+    static const QRegularExpression ptStat(QStringLiteral("CardPower|CardToughness|CardSumPT|SumPower|SumToughness|"
+                                                          "GreatestPower|GreatestToughness"));
+    if (!amount.stat.startsWith(QLatin1String("Count$")) && ptStat.match(amount.stat).hasMatch()) {
+        reads.facts.bits |= linkfacts::Power | linkfacts::Counters;
+    }
     return reads;
 }
 

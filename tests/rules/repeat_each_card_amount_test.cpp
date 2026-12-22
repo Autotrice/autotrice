@@ -64,6 +64,20 @@ TEST(RepeatEachCardAmount, OtherCardReadsAreLeftToTheResolver)
     }
 }
 
+TEST(RepeatEachCardAmount, AStatLeftToTheResolverAfterAPumpInThePassStaysManual)
+{
+    // The deferred amount is read while the resolver plans the pass, before the Pump ahead of it has run.
+    const QMap<QString, QString> svars{
+        {"DBA", "DB$ Pump | Defined$ Remembered | NumAtt$ +2 | SubAbility$ DBLose"},
+        {"DBLose", "DB$ LoseLife | Defined$ RememberedController | LifeAmount$ X"},
+        {"X", "Remembered$CardPower/Plus.1"}};
+    const auto plan = rules::RepeatEachPlan::parse(
+        rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBA"), svars);
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:LoseLife.LifeAmount.after-iteration")))
+        << plan.reasons.join(",").toStdString();
+}
+
 TEST(RepeatEachCardAmount, UnsupportedKeysRefuse)
 {
     EXPECT_FALSE(planFor("DB$ Tap | Defined$ RememberedController | Amount$ X", "Remembered$CardPower").isSupported())

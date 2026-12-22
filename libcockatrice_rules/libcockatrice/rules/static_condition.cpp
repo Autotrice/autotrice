@@ -662,8 +662,11 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
                     props.append(part.trimmed());
                 }
                 for (const QString &prop : props) {
+                    // Only for an at-least count: an Unknown owner answer can't make "at most" or "exactly" say No.
+                    const bool atLeast = result.presentCompare.op == ConditionCompare::GE ||
+                                         result.presentCompare.op == ConditionCompare::GT;
                     const bool readInGate =
-                        prop == QLatin1String("YouOwn") && props.contains(QStringLiteral("YouCtrl"));
+                        atLeast && prop == QLatin1String("YouOwn") && props.contains(QStringLiteral("YouCtrl"));
                     if ((prop == QLatin1String("YouOwn") || prop == QLatin1String("YouDontOwn") ||
                          prop == QLatin1String("OppOwn")) &&
                         !(triggerGate && readInGate) && !result.reasons.contains(QStringLiteral("selector:") + prop)) {
