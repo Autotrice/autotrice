@@ -127,9 +127,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "RememberCountered", "RememberCounteredSA", "RememberForCounter", "RememberCounteredCMC", "RememberTargets",
           "Defined"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
+        // ValidCards$ is not a subject Forge's PutCounter reads (CountersPutEffect), so the ValidCards group below
+        // only takes it when it repeats the link's default subject.
         {"PutCounter",
-         {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose",
-          "Subtract"}},
+         {"CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
+          "DividedAsYouChoose", "Subtract"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
@@ -2541,6 +2543,18 @@ void checkParams(const ScriptAbility &ability,
             // (SacEachValid aside) change who picks or how, so they stay manual.
             if (value.trimmed() != QLatin1String("TgtChoose")) {
                 reasons.append(QStringLiteral("param:Sacrifice.Mode"));
+            }
+            continue;
+        }
+        if (key == QLatin1String("ValidCards") && ability.api == QLatin1String("PutCounter")) {
+            // COUNTERS-PUT-VALID: Forge's PutCounter never reads ValidCards$ (CountersPutEffect), so its subject is the
+            // target, the Defined$ set, a Choices$ pick or the source itself. `Self` is exactly the source, which is
+            // the subject when the link names none of the others (parse() fills the implicit Defined$ Self): the line
+            // asks for nothing new. Any other set would be dropped silently, so it stays manual.
+            const QString subject = ability.param(QStringLiteral("Defined")).trimmed();
+            if (value.trimmed() != QLatin1String("Self") || (!subject.isEmpty() && subject != QLatin1String("Self")) ||
+                ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Choices"))) {
+                reasons.append(QStringLiteral("param:PutCounter.ValidCards"));
             }
             continue;
         }
