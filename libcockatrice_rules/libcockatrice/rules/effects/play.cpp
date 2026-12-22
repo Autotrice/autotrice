@@ -154,8 +154,13 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.removeAll(QStringLiteral("param:Play.ZoneRegardless"));
         reasons.removeAll(QStringLiteral("defined:Play.RememberedLKI"));
     }
-    // Defined$ Remembered is validated below rather than as a player name.
-    reasons.removeAll(QStringLiteral("defined:Play.Remembered"));
+    // Defined$ Remembered is validated below rather than as a player name; a filter the shared selector reads
+    // (`Remembered.!ChosenCard`: everything remembered but the card a ChooseCard chose) is the same subject.
+    const QString playDefinedForm = ability.param(QStringLiteral("Defined")).trimmed();
+    const DefinedSpec playDefined = DefinedSpec::parse(playDefinedForm);
+    if (playDefined.isSupported() && playDefined.needsRemembered()) {
+        reasons.removeAll(QStringLiteral("defined:Play.") + playDefinedForm);
+    }
     // Amount$ All is validated below rather than as an integer.
     if (ability.param(QStringLiteral("Amount")).trimmed() == QLatin1String("All")) {
         reasons.removeAll(QStringLiteral("expr:Play.Amount"));

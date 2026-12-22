@@ -45,6 +45,7 @@ const QString kFamily = QStringLiteral("SetState");
 // Undo data of a TurnFaceDown step. A step without kTurnedDown is a change of the active face.
 const QString kTurnedDown = QStringLiteral("turnedDown");
 const QString kTurnedUp = QStringLiteral("turnedUp");
+const QString kTurnUpCounters = QStringLiteral("turnUpCounters");
 const QString kPtOverride = QStringLiteral("ptOverride");
 const QString kManualPower = QStringLiteral("manualPowerDelta");
 const QString kManualToughness = QStringLiteral("manualToughnessDelta");
@@ -226,6 +227,14 @@ public:
         cmd.set_face_down(false);
         ResponseContainer rc(-1);
         if (controller->cmdFlipCard(cmd, rc, ges) == Response::RespOk) {
+            // T8-412: the counters the turn-up replacement put on are undone with the turn-down.
+            QStringList encoded;
+            for (const auto &[type, amount] : controller->getLastFlipCounters()) {
+                encoded << type + QLatin1Char('|') + QString::number(amount);
+            }
+            if (!encoded.isEmpty()) {
+                undoStep.data.insert(kTurnUpCounters, encoded);
+            }
             undoSteps.append(undoStep);
         }
     }
@@ -564,6 +573,11 @@ public:
             const bool entering = ctx.remembered && ctx.remembered->enteringBattlefield.contains(card);
             if (turnUp && !card->getFaceDown() && !entering) {
                 continue; // already face up: nothing to do
+            }
+            // A `Event$ TurnFaceUp | Layer$ CantHappen` line keeps it face down (Karlov Watchdog, Unable to Scream).
+            if (turnUp && !entering && ctx.library &&
+                effectsupport::turnFaceUpBlocked(ctx.game, *ctx.library, card, controller)) {
+                return QStringLiteral("%1 can't be turned face up right now").arg(nameOf(card));
             }
             if (!controller || (ctx.isLeaving && ctx.isLeaving(card))) {
                 return QStringLiteral("%1 is leaving the battlefield; turn it over by hand").arg(nameOf(card));
@@ -925,6 +939,14 @@ private:
     static void undoTurnFaceUp(Server_Player *p, const ResolveUndoStep &step, GameEventStorage &ges)
     {
         Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
+        // T8-412: the counters the turn-up replacement put on go off with the turn-down.
+        for (const QString &entry : step.data.value(kTurnUpCounters).toStringList()) {
+            const QString type = entry.section(QLatin1Char('|'), 0, 0);
+            const int amount = entry.section(QLatin1Char('|'), 1, 1).toInt();
+            const int id = card->counterIdForType(type);
+            mutators::setCardCounterByType(ges, step.playerId, card->getZone(), card, type,
+                                           qMax(0, card->getCounter(id) - amount));
+        }
         card->setFaceDown(true);
         Event_FlipCard event;
         event.set_zone_name(ZoneNames::TABLE);

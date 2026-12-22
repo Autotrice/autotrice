@@ -224,7 +224,9 @@ QString attributedParamReason(const QString &api, const QString &reason);
 /// DR2h: a GenericChoice with `TempRemember$ Chooser` remembers the chooser for the picked branch. The branch's
 /// `Defined$` / `UnlessPayer$` `Remembered` (or `Player.IsRemembered`) become that player (the RepeatEach player word,
 /// with @p playerId when it is known; -1 for the support check). Nothing else in the branch changes.
-ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId = -1);
+/// `Player.IsRemembered` always names the chooser (the branch runs for it); a bare `Remembered` only does with
+/// @p bareRemembered (`TempRemember$ Chooser`), since otherwise it may name cards an earlier link remembered.
+ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId = -1, bool bareRemembered = true);
 
 /// ACTIVATION-LIMIT: the generic timing params of an activated ability, read the same for every API.
 /// `SorcerySpeed$ True` = own main phase with an empty stack; `ActivationLimit$ N` = at most N activations of this
