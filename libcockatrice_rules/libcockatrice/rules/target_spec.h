@@ -39,6 +39,10 @@ struct TargetSpec
     /// have declared an attack with a creature this turn (server_cast_restrictions reads the same record). A plain
     /// player term in the same list lifts it.
     bool attackedWithCreaturesThisTurn = false;
+    /// `Player.!TriggeredActivator` / `Opponent.!TriggeredActivator`: the targeted player may not be the one who
+    /// activated the trigger. Only read inside a trigger whose event names the activator (script_support gates it);
+    /// the server drops that player from the legal targets (server_card_effects playerTargetLegality).
+    bool notTriggeredActivator = false;
     bool hasCards = false;
     ValidSelector cards;
     /// The terms that allow cards, as written (`Any` included).

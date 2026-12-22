@@ -166,6 +166,16 @@ public:
                     keywords.append(choice.keyword);
                 }
             }
+        } else if (gains == QLatin1String("ChosenColor")) {
+            // The colour chosen for the source (Floating Shield). A cost may have sacrificed it already, so the
+            // ability's stack token keeps the choice (server_abilities.cpp); the source is the fallback.
+            QString chosen = ctx.spell ? ctx.spell->getChosenColor().trimmed() : QString();
+            if (chosen.isEmpty() && ctx.sourcePermanent) {
+                chosen = ctx.sourcePermanent->getChosenColor().trimmed();
+            }
+            for (const QString &part : chosen.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                keywords.append(keywordFor(part.trimmed().toLower()));
+            }
         } else if (gains.startsWith(QLatin1String("Defined "))) {
             // The triggered card of the event (Opal Titan): protection from each of its colours.
             Server_Card *from = ctx.triggeredCard;

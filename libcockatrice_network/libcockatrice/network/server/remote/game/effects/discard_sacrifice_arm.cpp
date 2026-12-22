@@ -402,7 +402,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 }
                 if (m == rules::Match::Yes) {
                     // CANT-ACTION: a `Mode$ CantSacrifice` static covers it, so the effect can't sacrifice it.
-                    if (!discard && !serverrules::canSacrifice(c, /*forCost=*/false)) {
+                    if (!discard && !serverrules::canSacrifice(c, /*forCost=*/false, caster)) {
                         continue;
                     }
                     candidates.append(c);

@@ -1528,6 +1528,9 @@ void offerTriggers(Server_Game *game,
                 if (rule->subjectIsDamage) {
                     const int watcherId = watcher.controller->getPlayerId();
                     context.damageTargetYours = event.damagedPlayerId == watcherId;
+                    context.damageTargetAttackedYouLastTurn =
+                        event.damagedPlayerId >= 0 && game->getTurnHistory() &&
+                        game->getTurnHistory()->attackedYouLastTurn(event.damagedPlayerId, watcherId);
                     context.damageTarget = event.damagedFacts;
                     context.damageTarget.youControl = context.damageTargetYours;
                     context.damageTarget.sourceAttachedTo = attachedToWatcher(event.damagedFacts);
