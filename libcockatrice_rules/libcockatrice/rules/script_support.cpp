@@ -3549,6 +3549,19 @@ static bool plansRememberedCards(const ScriptAbility &ability)
     return remembers;
 }
 
+/// IMPRINT-GATE: whether @p ability imprints the cards it handles (`Imprint$ True` / `ImprintCards$`), so a later
+/// `ConditionDefined$ Imprinted` gate reads a set the plan keeps. Read here and in the chain walk, one place.
+static bool plansImprintedCards(const ScriptAbility &ability)
+{
+    for (const auto &[key, value] : ability.params) {
+        if (key.startsWith(QLatin1String("Imprint")) && !value.trimmed().isEmpty() &&
+            value.trimmed() != QLatin1String("False")) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// DR2g: whether a DealDamage / DamageAll link can damage a player (its list of damaged permanents then omits them).
 static bool damageMayHitPlayers(const ScriptAbility &ability)
 {
@@ -3864,11 +3877,16 @@ void checkChain(const CardFace &face,
             // earlier links have run (the target is then as it was before it moved, CR 608.2h), and the saved link
             // carries no gate. Only the first pause of a chain does that (flow.plain); a later one stays manual. What
             // the earlier links write still refuses through `disturbed` above.
+            // A link that plans its own remembered or imprinted cards hands them to the guard of the links after it
+            // along SubAbility$, which run once it has: the guard then reads the set the server will have.
+            const bool plansOwnRemembered = plansRememberedCards(ability);
+            const bool plansOwnImprinted = plansImprintedCards(ability);
             const bool guardOk = guardedWhenReached(
                 face, ability,
                 ownTargetLink || ((!flow.targetMoved || targetMoveStable) && flow.writes.targetLinks <= 1 &&
                                   !ability.has(QStringLiteral("ValidTgts"))),
-                rememberedGate, imprintedGate, flow.rememberedPlanned && !flow.rememberedPending);
+                rememberedGate || plansOwnRemembered, imprintedGate || plansOwnImprinted,
+                (flow.rememberedPlanned || plansOwnRemembered) && !flow.rememberedPending);
             if ((disturbed || xMayChange) &&
                 !((guardOk && (!remembered || rememberedGate) && (!imprinted || imprintedGate) && !targetMovedGate) ||
                   pausesConditionHere)) {
@@ -3994,11 +4012,7 @@ void checkChain(const CardFace &face,
                        (flow.remembers && !flow.rememberedMayMissPlayers && rememberedSize(text)) ||
                        text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
                        text.startsWith(QLatin1String("Count$Monarch")) ||
-                       text.startsWith(QLatin1String("Count$PromisedGift")) ||
-                       // The kick count is fixed once the spell is cast; the resolver reads it from the spell
-                       // (effect_support board.timesKicked), so an earlier link cannot change it.
-                       text.startsWith(QLatin1String("Count$TimesKicked")) ||
-                       text.startsWith(QLatin1String("TriggerCount$")) ||
+                       text.startsWith(QLatin1String("Count$PromisedGift")) || linkfacts::eventFixedCount(text) ||
                        linkfacts::svarStableAfter(text, flow.writes) ||
                        text.startsWith(QLatin1String("TriggeredCard$CastTotalManaSpent"));
             };
@@ -4016,7 +4030,12 @@ void checkChain(const CardFace &face,
             const bool pausesSvarHere = flow.plain && !ability.has(QStringLiteral("Optional")) && !anyRememberedText &&
                                         (pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                          ability.api == QLatin1String("Surveil"));
-            if (!pausesSvarHere && ((!reread && !allStable) || !(amount.isEmpty() || isInteger(amount)))) {
+            // A non-literal amount is read when the step runs when the handler computes it there (amountIsComputable),
+            // so an earlier link that changes what it counts is no refusal for it.
+            const bool amountReadable =
+                amount.isEmpty() || isInteger(amount) ||
+                amountIsComputable(ability, amountKey, amount, &chainSvars, triggerScope, targeted > 0);
+            if (!pausesSvarHere && ((!reread && !allStable) || !amountReadable)) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }
         }
@@ -4689,8 +4708,7 @@ void checkChain(const CardFace &face,
         }
         // IMPRINT-GATE: an earlier link imprints cards the resolver can read at step time (the source's imprinted
         // cards, plus the ones the plan keeps in game/effect_handler.h).
-        if (key.startsWith(QLatin1String("Imprint")) && !value.trimmed().isEmpty() &&
-            value.trimmed() != QLatin1String("False")) {
+        if (plansImprintedCards(ability)) {
             flow.imprintedPlanned = true;
         }
     }
