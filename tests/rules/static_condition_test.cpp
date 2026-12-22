@@ -439,7 +439,8 @@ TEST(StaticCondition, PresentPlayerHandAndSecondPresence)
 {
     EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Creature | PresentPlayer$ You").isSupported());
     EXPECT_FALSE(parse("Mode$ Continuous | IsPresent$ Creature | PresentZone$ Hand").isSupported());
-    EXPECT_FALSE(parse("Mode$ Continuous | IsPresent$ Card | PresentDefined$ Remembered").isSupported());
+    // PresentDefined$ Remembered is read from the board's remembered set (#2164).
+    EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentDefined$ Remembered").isSupported());
     const StaticCondition hand =
         parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Hand | PresentPlayer$ Opponent | PresentCompare$ GE5 "
               "| IsPresent2$ Card.YouOwn | PresentZone2$ Hand | PresentCompare2$ EQ0");
@@ -545,7 +546,7 @@ TEST(StaticCondition, PresentPlayerFiltersTheExile)
 TEST(StaticCondition, UnlistedPresentZonesStayManual)
 {
     EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Stack").reasons.contains("zone:Stack"));
-    EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Library").reasons.contains("zone:Library"));
+    // Library is a listed zone now (its size is public); Stack and Ante stay unlisted.
     EXPECT_TRUE(
         parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Battlefield,Ante").reasons.contains("zone:Ante"));
 }
