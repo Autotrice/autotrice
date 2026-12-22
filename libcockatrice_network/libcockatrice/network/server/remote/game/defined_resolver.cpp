@@ -1578,6 +1578,13 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 return QStringLiteral(
                     "Defined$ ParentTarget names a player, but the earlier target is a card; resolve it by hand");
             }
+            // T5-TARGET-KEYS: the controller of the latest targeted link's target, named explicitly
+            // (`TargetsWithDefinedController$ ParentTargetedController`). The planner sets it from that link's one
+            // target, and the rules check accepts the form only when it took exactly one.
+            if (spec.form == QLatin1String("ParentTargetedController") && ctx.parentTargetController) {
+                one(ctx.parentTargetController);
+                return {};
+            }
             break;
     }
     return QStringLiteral("Defined$ %1 names players the server does not read; resolve it by hand").arg(spec.form);
