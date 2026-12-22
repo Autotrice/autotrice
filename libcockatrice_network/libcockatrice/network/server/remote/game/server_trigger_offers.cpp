@@ -208,6 +208,10 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         record.damageSourceController =
             event.kind == rules::TriggerSpec::Event::BecomesTarget ? event.sourceControllerId : event.controllerId;
     }
+    if (scope.hasTriggeredCauseController) {
+        // The controller of the spell or ability that caused the event (noteDiscard records it for ValidCause$).
+        record.causeController = event.sourceControllerId;
+    }
     if (event.kind == rules::TriggerSpec::Event::BecomesTarget && scope.hasTriggeredTargetCard &&
         !event.playerSubject) {
         // The targeted permanent: Defined$ TriggeredTarget names it (the record's damagedCard doubles as "the thing
