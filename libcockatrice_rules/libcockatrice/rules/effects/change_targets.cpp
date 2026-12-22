@@ -94,14 +94,18 @@ bool ChangeTargetsSpec::parse(const ScriptAbility &line, ChangeTargetsSpec &out)
             sawType = true;
             // The shared stack-target reader (target_spec.h) reads the shape once for every effect: kinds, whose
             // object it is, `.singleTarget` / `.numTargets EQ1`, card words on a spell, and `+IsTargeting Self|You`.
-            out.targetTypeSpec = TargetTypeSpec::parse(value);
+            StackTargetKinds::Options options;
+            options.spellAbilityBase = true;
+            options.singleTarget = true;
+            options.isTargeting = true;
+            out.targetTypeSpec = StackTargetKinds::parse(value, options);
             for (const QString &part : out.targetTypeSpec.unsupported) {
                 refuse(QStringLiteral("targettype:") + part);
             }
             // The early "several targets" refusal is safe only when every alternative restricts to one target;
             // targetTypeMatches() judges each alternative on its own when the arrows are known.
             bool all = !out.targetTypeSpec.terms.isEmpty();
-            for (const TargetTypeSpec::Term &term : out.targetTypeSpec.terms) {
+            for (const StackTargetKinds::Term &term : out.targetTypeSpec.terms) {
                 all = all && term.singleTarget;
             }
             out.singleTarget = all;

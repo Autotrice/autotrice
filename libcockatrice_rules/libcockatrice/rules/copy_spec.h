@@ -111,7 +111,7 @@ struct CopySpec
     // CopySpellAbility.
     bool mayChooseTarget = false; ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
     QString targetType;           ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
-    TargetTypeSpec targetTypeSpec; ///< the same value read by the shared stack-target reader
+    StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader
 
     // Clone.
     /// Q5a: a Clone whose `Defined$` names the card to copy (`Self`, `Remembered`, `Imprinted`, `ChosenCard`,

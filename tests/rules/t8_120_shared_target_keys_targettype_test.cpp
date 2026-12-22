@@ -1,5 +1,5 @@
-// t8-120 (Shared target keys: targettype): the shared TargetType$ reader (target_spec.h) and the two stack-object
-// families that use it, ChangeTargets and CopySpellAbility. Scripts are made-up cards.
+// t8-120 (Shared target keys: targettype): the shared TargetType$ reader (target_spec.h) and the stack-object
+// families that use it, Counter, ChangeTargets and CopySpellAbility. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/change_targets.h>
@@ -26,11 +26,22 @@ CopySpec parseCopy(const char *line)
     return spec;
 }
 
+/// What ChangeTargets lets the shared reader accept: the whole TargetType$ shape.
+StackTargetKinds::Options fullOptions()
+{
+    StackTargetKinds::Options options;
+    options.spellAbilityBase = true;
+    options.singleTarget = true;
+    options.isTargeting = true;
+    return options;
+}
+
 StackTargetFacts spellFacts(const QStringList &types = {}, int targets = 0)
 {
     StackTargetFacts facts;
     facts.kind = QStringLiteral("Spell");
-    facts.cardTypes = types;
+    facts.card.typesKnown = true;
+    facts.card.types = types;
     facts.targetCount = targets;
     return facts;
 }
@@ -45,9 +56,11 @@ TEST(SharedTargetTypeTest, ReadsEveryListedShape)
                                 QStringLiteral("Spell.singleTarget+IsTargeting You"),
                                 QStringLiteral("SpellAbility.numTargets EQ1"),
                                 QStringLiteral("SpellAbility.numTargets EQ1+IsTargeting Self"),
-                                QStringLiteral("Activated,Triggered,Instant,Sorcery")};
+                                QStringLiteral("Activated,Triggered,Instant,Sorcery"),
+                                // The Counter reader's card words go through the same selector.
+                                QStringLiteral("Spell.nonCreature")};
     for (const QString &shape : shapes) {
-        const TargetTypeSpec spec = TargetTypeSpec::parse(shape);
+        const StackTargetKinds spec = StackTargetKinds::parse(shape, fullOptions());
         EXPECT_TRUE(spec.isSupported()) << shape.toStdString() << ": " << spec.unsupported.join(",").toStdString();
         EXPECT_FALSE(spec.terms.isEmpty()) << shape.toStdString();
     }
@@ -55,44 +68,49 @@ TEST(SharedTargetTypeTest, ReadsEveryListedShape)
 
 TEST(SharedTargetTypeTest, KeepsUnknownWordsRaw)
 {
-    const TargetTypeSpec unknown = TargetTypeSpec::parse(QStringLiteral("Everything"));
+    const StackTargetKinds unknown = StackTargetKinds::parse(QStringLiteral("Everything"));
     EXPECT_FALSE(unknown.isSupported());
     EXPECT_EQ(unknown.unsupported, QStringList{QStringLiteral("Everything")});
 
-    const TargetTypeSpec badFilter = TargetTypeSpec::parse(QStringLiteral("Spell+IsTargeting Bogus"));
+    const StackTargetKinds badFilter =
+        StackTargetKinds::parse(QStringLiteral("Spell+IsTargeting Bogus"), fullOptions());
     EXPECT_FALSE(badFilter.isSupported());
     EXPECT_EQ(badFilter.unsupported, QStringList{QStringLiteral("Spell+IsTargeting Bogus")});
 
     // A family that cannot enforce a form leaves it refused.
-    TargetTypeSpec::Options noTargeting;
-    noTargeting.isTargeting = false;
-    EXPECT_FALSE(TargetTypeSpec::parse(QStringLiteral("Spell+IsTargeting You"), noTargeting).isSupported());
-    EXPECT_TRUE(TargetTypeSpec::parse(QStringLiteral("Spell.singleTarget"), noTargeting).isSupported());
+    EXPECT_FALSE(StackTargetKinds::parse(QStringLiteral("Spell+IsTargeting You")).isSupported());
+    EXPECT_FALSE(StackTargetKinds::parse(QStringLiteral("Spell.singleTarget")).isSupported());
+    StackTargetKinds::Options single;
+    single.singleTarget = true;
+    EXPECT_TRUE(StackTargetKinds::parse(QStringLiteral("Spell.singleTarget"), single).isSupported());
 }
 
 TEST(SharedTargetTypeTest, KindAndController)
 {
-    const TargetTypeSpec spell = TargetTypeSpec::parse(QStringLiteral("Spell"));
+    const StackTargetKinds spell = StackTargetKinds::parse(QStringLiteral("Spell"));
     EXPECT_TRUE(spell.allowsKind(QStringLiteral("Spell"), true));
     EXPECT_FALSE(spell.allowsKind(QStringLiteral("Activated"), true));
 
-    const TargetTypeSpec any = TargetTypeSpec::parse(QStringLiteral("SpellAbility"));
+    StackTargetKinds::Options anyKind;
+    anyKind.spellAbilityBase = true;
+    const StackTargetKinds any = StackTargetKinds::parse(QStringLiteral("SpellAbility"), anyKind);
     EXPECT_TRUE(any.allowsKind(QStringLiteral("Spell"), false));
     EXPECT_TRUE(any.allowsKind(QStringLiteral("Activated"), false));
     EXPECT_TRUE(any.allowsKind(QStringLiteral("Triggered"), false));
 
-    const TargetTypeSpec opponents = TargetTypeSpec::parse(QStringLiteral("Spell.OppCtrl"));
+    const StackTargetKinds opponents = StackTargetKinds::parse(QStringLiteral("Spell.OppCtrl"));
     EXPECT_FALSE(opponents.allowsKind(QStringLiteral("Spell"), true));
     EXPECT_TRUE(opponents.allowsKind(QStringLiteral("Spell"), false));
 
     // No TargetType$ is the plain Spell default.
-    EXPECT_TRUE(TargetTypeSpec().allowsKind(QStringLiteral("Spell"), true));
-    EXPECT_FALSE(TargetTypeSpec().allowsKind(QStringLiteral("Triggered"), true));
+    EXPECT_TRUE(StackTargetKinds().allowsKind(QStringLiteral("Spell"), true));
+    EXPECT_FALSE(StackTargetKinds().allowsKind(QStringLiteral("Triggered"), true));
 }
 
 TEST(SharedTargetTypeTest, MatchesCardWordsAndTargetCount)
 {
-    const TargetTypeSpec one = TargetTypeSpec::parse(QStringLiteral("Instant.singleTarget,Sorcery.singleTarget"));
+    const StackTargetKinds one = StackTargetKinds::parse(
+        QStringLiteral("Instant.singleTarget,Sorcery.singleTarget"), fullOptions());
     EXPECT_TRUE(targetTypeMatches(one, spellFacts({QStringLiteral("Instant")}, 1)));
     EXPECT_TRUE(targetTypeMatches(one, spellFacts({QStringLiteral("Sorcery")}, 1)));
     EXPECT_FALSE(targetTypeMatches(one, spellFacts({QStringLiteral("Creature")}, 1)));
@@ -101,12 +119,14 @@ TEST(SharedTargetTypeTest, MatchesCardWordsAndTargetCount)
     // A card word describes a spell: an ability made by an instant card is not an instant spell.
     StackTargetFacts ability;
     ability.kind = QStringLiteral("Activated");
-    ability.cardTypes = {QStringLiteral("Instant")};
+    ability.card.typesKnown = true;
+    ability.card.types = {QStringLiteral("Instant")};
     ability.targetCount = 1;
     EXPECT_FALSE(targetTypeMatches(one, ability));
 
     // Each alternative is judged on its own: this spell with two targets still matches `Activated`.
-    const TargetTypeSpec mixed = TargetTypeSpec::parse(QStringLiteral("Spell.singleTarget,Activated"));
+    const StackTargetKinds mixed =
+        StackTargetKinds::parse(QStringLiteral("Spell.singleTarget,Activated"), fullOptions());
     EXPECT_FALSE(targetTypeMatches(mixed, spellFacts({}, 2)));
     StackTargetFacts activated;
     activated.kind = QStringLiteral("Activated");
@@ -116,18 +136,35 @@ TEST(SharedTargetTypeTest, MatchesCardWordsAndTargetCount)
 
 TEST(SharedTargetTypeTest, MatchesIsTargetingFilters)
 {
-    const TargetTypeSpec self = TargetTypeSpec::parse(QStringLiteral("Spell.numTargets EQ1+IsTargeting Self"));
+    const StackTargetKinds self =
+        StackTargetKinds::parse(QStringLiteral("Spell.numTargets EQ1+IsTargeting Self"), fullOptions());
     StackTargetFacts facts = spellFacts({}, 1);
     EXPECT_FALSE(targetTypeMatches(self, facts));
     facts.targetsSelf = true;
     EXPECT_TRUE(targetTypeMatches(self, facts));
 
-    const TargetTypeSpec you = TargetTypeSpec::parse(QStringLiteral("Spell.singleTarget+IsTargeting You"));
+    const StackTargetKinds you =
+        StackTargetKinds::parse(QStringLiteral("Spell.singleTarget+IsTargeting You"), fullOptions());
     facts = spellFacts({}, 1);
     facts.targetsYou = true;
     EXPECT_TRUE(targetTypeMatches(you, facts));
     facts.targetCount = 2;
     EXPECT_FALSE(targetTypeMatches(you, facts));
+}
+
+// One reader: the Counter family's card words and the ChangeTargets/Copy ones answer the same way.
+TEST(SharedTargetTypeTest, CounterAndChangeTargetsShareTheReader)
+{
+    const StackTargetKinds nonCreature = CounterKinds::parse(QStringLiteral("Spell.nonCreature"));
+    EXPECT_TRUE(nonCreature.isSupported());
+    StackTargetFacts facts = spellFacts({QStringLiteral("Instant")});
+    EXPECT_TRUE(targetTypeMatches(nonCreature, facts));
+    facts.card.types = {QStringLiteral("Creature")};
+    EXPECT_FALSE(targetTypeMatches(nonCreature, facts));
+
+    const StackTargetKinds instant = StackTargetKinds::parse(QStringLiteral("Instant"), fullOptions());
+    EXPECT_TRUE(instant.isSupported());
+    EXPECT_TRUE(targetTypeMatches(instant, spellFacts({QStringLiteral("Instant")})));
 }
 
 TEST(SharedTargetTypeTest, ChangeTargetsReadsTheCardShapes)
@@ -144,6 +181,10 @@ TEST(SharedTargetTypeTest, ChangeTargetsReadsTheCardShapes)
     EXPECT_TRUE(parseChangeTargets("DB$ ChangeTargets | TargetType$ Instant.singleTarget,Sorcery.singleTarget | "
                                    "ValidTgts$ Card | DefinedMagnet$ Self | ChangeSingleTarget$ True")
                     .isSupported());
+    // Card words the shared selector reads are read here too.
+    EXPECT_TRUE(
+        parseChangeTargets("DB$ ChangeTargets | TargetType$ Spell.nonCreature | Defined$ TriggeredSpellAbility")
+            .isSupported());
 
     const ChangeTargetsSpec refused =
         parseChangeTargets("DB$ ChangeTargets | TargetType$ Spell.Frobnicated | Defined$ Targeted");
@@ -160,6 +201,7 @@ TEST(SharedTargetTypeTest, CopySpellAbilityReadsTheCardShapes)
         parseCopy("DB$ CopySpellAbility | TargetType$ SpellAbility.numTargets EQ1 | ValidTgts$ Card").isSupported());
     EXPECT_TRUE(parseCopy("SP$ CopySpellAbility | TargetType$ Spell.numTargets EQ1 | ValidTgts$ Instant,Sorcery")
                     .isSupported());
+    EXPECT_TRUE(parseCopy("DB$ CopySpellAbility | TargetType$ Spell.nonCreature | ValidTgts$ Card").isSupported());
 
     // The copy handler cannot judge +IsTargeting, so it stays manual.
     const CopySpec targeting =

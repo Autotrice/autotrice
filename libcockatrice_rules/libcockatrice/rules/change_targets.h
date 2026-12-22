@@ -33,7 +33,7 @@ struct ChangeTargetsSpec
     QString validTgts; ///< `ValidTgts$` as written, empty when the link does not target
     ValidSelector tgts;
     QString targetType; ///< `TargetType$` as written (empty: a spell)
-    TargetTypeSpec targetTypeSpec; ///< the same value read by the shared stack-target reader
+    StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader
     /// `DefinedMagnet$ <Defined form>`: the new target is that permanent itself (`Self`: the source; `Enchanted`: the
     /// permanent the source is attached to), when it is a legal target. No choice is asked.
     QString definedMagnet;

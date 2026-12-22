@@ -68,19 +68,22 @@ struct TargetSpec
 };
 
 /**
- * `TargetType$` of a Counter link: which stack objects the effect may target, written as a comma list of `Spell`,
- * `Activated` and `Triggered` (CR 701.6a). Each word may carry dotted limits (A2): `YouCtrl` / `YouDontCtrl` /
- * `OppCtrl` (whose stack object it is, judged from the counterspell's controller) and, on `Spell`, card words a spell's
- * facts answer (`Spell.nonCreature`, `Spell.Legendary`, `Spell.Colorless`). Any other word is listed in `unsupported`,
- * so the link stays manual.
+ * `TargetType$` of a stack-object link, shared by Counter, ChangeTargets and CopySpellAbility: which stack objects
+ * the link may target, written as a comma list of alternatives (CR 701.6a). Each alternative is a base (`Spell`,
+ * `Activated`, `Triggered`, and with the option `SpellAbility` = all three), dotted limits (`YouCtrl` / `YouDontCtrl`
+ * / `OppCtrl`: whose stack object it is; `singleTarget` / `numTargets EQ1`, with the option; and, on `Spell`, card
+ * words a spell's facts answer, like `Spell.nonCreature` or `Instant`) and `+` filters (`IsTargeting Self` /
+ * `IsTargeting You`: the stack object targets the source card or the link's controller, with the option). Any other
+ * word is listed in `unsupported`, so the link stays manual.
  */
-struct CounterKinds
+struct StackTargetKinds
 {
     enum class Kind
     {
         Spell,
         Activated,
-        Triggered
+        Triggered,
+        Any ///< `SpellAbility`: a spell, an activated or a triggered ability
     };
     enum class Ctrl
     {
@@ -88,13 +91,28 @@ struct CounterKinds
         You,
         NotYou
     };
-    /// One comma-separated alternative: a kind, whose it must be, and (spells only) what the spell must be.
+    enum class Targeting
+    {
+        None,
+        Self,
+        You
+    };
+    /// One comma-separated alternative: a kind, whose it must be, what a spell must be, and what it must target.
     struct Term
     {
         Kind kind = Kind::Spell;
         Ctrl ctrl = Ctrl::Any;
         bool hasSelector = false;
         ValidSelector selector;
+        bool singleTarget = false; ///< `.singleTarget` / `.numTargets EQ1`
+        Targeting targeting = Targeting::None;
+    };
+    /// What a caller can enforce: a family that cannot run a form leaves it in @ref unsupported instead.
+    struct Options
+    {
+        bool spellAbilityBase = false; ///< `SpellAbility` (a spell, an activated or a triggered ability)
+        bool singleTarget = false;     ///< `.singleTarget` / `.numTargets EQ1`
+        bool isTargeting = false;      ///< `+IsTargeting Self` / `+IsTargeting You`
     };
 
     bool spell = false;
@@ -103,82 +121,33 @@ struct CounterKinds
     QList<Term> terms;
     QStringList unsupported;
 
-    static CounterKinds parse(const QString &text);
+    static StackTargetKinds parse(const QString &text, const Options &options = {});
 
     [[nodiscard]] bool isSupported() const
     {
         return unsupported.isEmpty() && (spell || activated || triggered);
-    }
-};
-
-/**
- * `TargetType$` of a stack-object link (ChangeTargets, CopySpellAbility and the shared target gate): which stack
- * objects the link may target, written as a comma list of alternatives. Each alternative is a base (`Spell`,
- * `Activated`, `Triggered`, `SpellAbility` = all three), dotted limits (`YouCtrl` / `YouDontCtrl` / `OppCtrl`,
- * `singleTarget` / `numTargets EQ1`, and for a spell card words like `Instant`), and `+` filters (`IsTargeting Self`
- * / `IsTargeting You`: the stack object targets the source card or the link's controller). Any alternative no reader
- * understands is kept raw in @ref unsupported, so the link stays manual.
- */
-struct TargetTypeSpec
-{
-    enum class Kind
-    {
-        Spell,
-        Activated,
-        Triggered,
-        Any
-    };
-    enum class Ctrl
-    {
-        Any,
-        You,
-        NotYou
-    };
-    struct Term
-    {
-        Kind kind = Kind::Spell;
-        Ctrl ctrl = Ctrl::Any;
-        QStringList cardWords;     ///< card words a spell must have (`Instant`, `Sorcery`, ...)
-        bool singleTarget = false; ///< `.singleTarget` / `.numTargets EQ1`
-        bool targetsSelf = false;  ///< `+IsTargeting Self`
-        bool targetsYou = false;   ///< `+IsTargeting You`
-    };
-    /// What the caller can enforce: a family that cannot run a form leaves it in @ref unsupported instead.
-    struct Options
-    {
-        bool spellAbilityBase = true; ///< `SpellAbility` (a spell, an activated or a triggered ability)
-        bool cardWords = true;        ///< card words on a spell (`Instant`, `Sorcery`, ...)
-        bool singleTarget = true;     ///< `.singleTarget` / `.numTargets EQ1`
-        bool isTargeting = true;      ///< `+IsTargeting Self` / `+IsTargeting You`
-    };
-
-    QList<Term> terms;
-    QStringList unsupported; ///< the alternatives as written that could not be read
-
-    static TargetTypeSpec parse(const QString &text, const Options &options = {});
-
-    [[nodiscard]] bool isSupported() const
-    {
-        return unsupported.isEmpty();
     }
     /// Whether a term admits @p kind (`Spell`, `Activated`, `Triggered`) whose controller is (@p youControl) the
     /// link's controller. The other constraints are ignored: the caller has no targets to judge yet.
     [[nodiscard]] bool allowsKind(const QString &kind, bool youControl) const;
 };
 
+/// The counterspell call sites keep their name for the same reader.
+using CounterKinds = StackTargetKinds;
+
 /// What the server knows about the stack object a `TargetType$` names.
 struct StackTargetFacts
 {
     QString kind;             ///< `Spell`, `Activated` or `Triggered`
     bool youControl = true;   ///< the link's controller controls it
-    QStringList cardTypes;    ///< a spell's card types (`Instant`, `Sorcery`, ...); empty for an ability
+    CardFacts card;           ///< a spell's facts, for the term's card words
     int targetCount = 0;      ///< arrows drawn from it
     bool targetsSelf = false; ///< one arrow points at the link's source card
     bool targetsYou = false;  ///< one arrow points at the link's controller
 };
 
 /// Whether a `TargetType$` alternative admits @p facts. An empty spec is the plain `Spell` Forge default.
-bool targetTypeMatches(const TargetTypeSpec &spec, const StackTargetFacts &facts);
+bool targetTypeMatches(const StackTargetKinds &spec, const StackTargetFacts &facts);
 
 /**
  * Why the `TargetMin$` / `TargetMax$` of a link that acts on each of its targets can't be read; empty when they can. A

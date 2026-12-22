@@ -415,9 +415,7 @@ public:
                 facts.kind = stackKindOf(spell);
                 facts.youControl = controller == ctx.caster;
                 if (facts.kind == QLatin1String("Spell") && ctx.library) {
-                    if (const rules::CardFace *face = serverrules::faceOf(*ctx.library, spell)) {
-                        facts.cardTypes = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-                    }
+                    facts.card = serverrules::factsOf(*ctx.library, spell, facts.youControl);
                 }
                 facts.targetCount = arrows.size();
                 for (const ArrowChange &each : arrows) {

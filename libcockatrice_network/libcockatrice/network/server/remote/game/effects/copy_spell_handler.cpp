@@ -52,8 +52,8 @@ QString stackKindOf(const Server_Card *card)
 }
 
 /// Whether @p card on @p controller's stack is admitted by @p type (empty: a spell), with @p targetCount arrows
-/// drawn from it. Card words are judged on a spell's face.
-bool targetTypeAllows(const rules::TargetTypeSpec &type,
+/// drawn from it. Card words are judged on a spell's facts.
+bool targetTypeAllows(const rules::StackTargetKinds &type,
                       const Server_Card *card,
                       const Server_Player *controller,
                       const Server_Player *caster,
@@ -65,9 +65,7 @@ bool targetTypeAllows(const rules::TargetTypeSpec &type,
     facts.youControl = controller == caster;
     facts.targetCount = targetCount;
     if (facts.kind == QLatin1String("Spell") && library) {
-        if (const rules::CardFace *face = serverrules::faceOf(*library, card)) {
-            facts.cardTypes = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        }
+        facts.card = serverrules::factsOf(*library, card, facts.youControl);
     }
     return rules::targetTypeMatches(type, facts);
 }
