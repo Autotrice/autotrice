@@ -1887,10 +1887,9 @@ void offerTriggers(Server_Game *game,
                         }
                     }
                     // The card the event was about (the creature that entered), for `Condition$ Evolve`.
-                    const Server_Card *entering =
-                        event.kind == rules::TriggerSpec::Event::Entered
-                            ? qobject_cast<Server_Card *>(event.subject.data())
-                            : nullptr;
+                    const Server_Card *entering = event.kind == rules::TriggerSpec::Event::Entered
+                                                      ? qobject_cast<Server_Card *>(event.subject.data())
+                                                      : nullptr;
                     const rules::Match gate =
                         spec.gate.conditional
                             ? serverrules::phaseGateHolds(game, *library, spec, *prep.face, watcher.controller,

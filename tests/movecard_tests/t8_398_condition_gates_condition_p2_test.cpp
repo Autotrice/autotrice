@@ -90,10 +90,9 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"bargain",
-     "Name:Test Bargain\nManaCost:1 B\nTypes:Sorcery\nK:Bargain\n"
-     "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBBonus\n"
-     "SVar:DBBonus:DB$ GainLife | LifeAmount$ 4 | Condition$ Bargain\n"},
+    {"bargain", "Name:Test Bargain\nManaCost:1 B\nTypes:Sorcery\nK:Bargain\n"
+                "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBBonus\n"
+                "SVar:DBBonus:DB$ GainLife | LifeAmount$ 4 | Condition$ Bargain\n"},
     {"counted", "Name:Test Counted\nManaCost:1 B\nTypes:Sorcery\nK:Bargain\nA:SP$ GainLife | LifeAmount$ X\n"
                 "SVar:X:Count$Bargained.5.2\n"},
     {"host", "Name:Test Host\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\n"
@@ -324,7 +323,7 @@ TEST_F(T8_398ConditionGatesTest, BargainIsAskedAndGatesTheLink)
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr); // "Was the bargain cost paid?"
-    EXPECT_EQ(lifeOf(p), 40);                       // nothing happens before the answer
+    EXPECT_EQ(lifeOf(p), 40);                      // nothing happens before the answer
     answer(p, 0);                                  // paid: the gated link runs too
     EXPECT_EQ(lifeOf(p), 45);
     ASSERT_EQ(undoResolve(p), Response::RespOk);

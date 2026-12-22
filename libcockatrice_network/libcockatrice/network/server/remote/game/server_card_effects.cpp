@@ -3421,10 +3421,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // unless NoResolvingCheck$ True.
             const Server_Card *triggeredCard = card->getOfferedEvent().cardPtr();
             if (!offeredSpec.resolvingCheckKey.isEmpty() && offeredSpec.supported()) {
-                const rules::Match gate = serverrules::gateConditionHolds(
-                    game, library, offeredSpec.resolvingGate, face,
-                    qobject_cast<Server_Player *>(card->getZone()->getPlayer()), card->getOfferedTriggerSource(),
-                    triggeredCard);
+                const rules::Match gate =
+                    serverrules::gateConditionHolds(game, library, offeredSpec.resolvingGate, face,
+                                                    qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
+                                                    card->getOfferedTriggerSource(), triggeredCard);
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
                 }

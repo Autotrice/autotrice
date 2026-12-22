@@ -47,8 +47,7 @@ TEST(T8_398ConditionGatesConditionP2, BargainIsACastFlag)
     // Fixed when the spell was cast: no earlier link of the resolve can change it.
     EXPECT_TRUE(g.reads.facts.isEmpty());
     // The resolver owns the key: the effect is judged without it.
-    EXPECT_FALSE(
-        LinkGate::without(link("DB$ Dig | DigNum$ 4 | Condition$ Bargain")).has(QStringLiteral("Condition")));
+    EXPECT_FALSE(LinkGate::without(link("DB$ Dig | DigNum$ 4 | Condition$ Bargain")).has(QStringLiteral("Condition")));
 }
 
 TEST(T8_398ConditionGatesConditionP2, BargainReadsTheRecordedAnswer)
