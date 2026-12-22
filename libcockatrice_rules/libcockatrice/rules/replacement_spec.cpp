@@ -2876,13 +2876,23 @@ static bool damageBodyAmountOk(const CardFace &face, const QString &raw, bool al
     return suffix.isEmpty() || form.match(suffix).hasMatch();
 }
 
+/// t5b: the APIs a DamageDone run chain can plan. Each one has a branch in damageChainLinkOk; the set also names a
+/// DamageDone refusal by its body API (`DamageDone.body:<api>`) so coverage groups by mechanism, not by SVar name.
+static const QSet<QString> &damageChainApis()
+{
+    static const QSet<QString> apis = {"PutCounter", "RemoveCounter", "DealDamage", "ChangeZone", "ImmediateTrigger",
+                                       "GainLife",   "Mill",          "Draw",       "Token",      "Dig"};
+    return apis;
+}
+
 /// t5b: one link of a DamageDone run chain: a PutCounter / RemoveCounter / GainLife / Draw / Token / Dig / Mill /
 /// DealDamage / ChangeZone / ImmediateTrigger whose parameters the planner reads, with no target of its own and no
 /// condition.
 static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
 {
     if (!link.isValid() || link.kind != QLatin1String("DB") || link.has(QStringLiteral("ValidTgts")) ||
-        link.has(QStringLiteral("UnlessCost")) || link.has(QStringLiteral("Optional"))) {
+        link.has(QStringLiteral("UnlessCost")) || link.has(QStringLiteral("Optional")) ||
+        !damageChainApis().contains(link.api)) {
         return false;
     }
     const QString who = link.param(QStringLiteral("Defined")).trimmed();
@@ -2929,12 +2939,15 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
     }
     if (link.api == QLatin1String("ImmediateTrigger")) {
         // The reflexive trigger runs an SVar of the same face; its amount is the replaced damage when it names one.
-        static const QSet<QString> keys = {"Execute", "TriggerAmount", "SubAbility", "SpellDescription",
-                                           "StackDescription"};
+        // RememberSVarAmount$ carries that number into the reflex chain (the server reads it as an amount).
+        static const QSet<QString> keys = {"Execute",    "TriggerAmount",    "RememberSVarAmount",
+                                           "SubAbility", "SpellDescription", "StackDescription"};
         const QString execute = link.param(QStringLiteral("Execute")).trimmed();
         return onlyKeys(link, keys) && !execute.isEmpty() && face.svars.contains(execute) &&
                (!link.has(QStringLiteral("TriggerAmount")) ||
-                damageBodyAmountOk(face, link.param(QStringLiteral("TriggerAmount")), true));
+                damageBodyAmountOk(face, link.param(QStringLiteral("TriggerAmount")), true)) &&
+               (!link.has(QStringLiteral("RememberSVarAmount")) ||
+                damageBodyAmountOk(face, link.param(QStringLiteral("RememberSVarAmount")), true));
     }
     if (link.api == QLatin1String("GainLife")) {
         static const QSet<QString> keys = {"Defined", "LifeAmount", "SubAbility", "SpellDescription",
@@ -2977,7 +2990,7 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
     return false;
 }
 
-/// t5b: every link of @p first (followed through `SubAbility$`) is one a DamageDone run chain can plan.
+/// t5b: every link of @p first (followed through `SubAbility$`) is a link a DamageDone run chain can plan.
 static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
 {
     QSet<QString> seen;
@@ -2997,6 +3010,29 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
         link = ScriptAbility::parse(face.svars.value(next));
     }
     return false;
+}
+
+/// The first API in the body chain named @p bodyName that the DamageDone chain reader does not take, or empty when
+/// every link's API is one it reads (a failure inside an allowed link keeps the card's own SVar label).
+static QString failingDamageChainApi(const CardFace &face, const QString &bodyName)
+{
+    ScriptAbility link = ScriptAbility::parse(face.svars.value(bodyName));
+    QSet<QString> seen;
+    for (int count = 0; link.isValid() && count < 8; ++count) {
+        if (link.kind != QLatin1String("DB")) {
+            return {};
+        }
+        if (!damageChainApis().contains(link.api)) {
+            return link.api;
+        }
+        const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty() || seen.contains(next)) {
+            return {};
+        }
+        seen.insert(next);
+        link = ScriptAbility::parse(face.svars.value(next));
+    }
+    return {};
 }
 
 /// t5b: APIs whose `Defined$` names a player (the rest name cards or objects).
@@ -3856,6 +3892,15 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     // Anything else is Unsupported; the label says what would be needed.
     const QString with = line.param(QStringLiteral("ReplaceWith")).trimmed();
+    // A DamageDone body the chain reader stops on is named by that API (`DamageDone.body:<api>`): every card that
+    // needs the same body reader then groups together instead of one reason per card SVar.
+    if (spec.kind == Unsupported && (spec.events & DamageEvent) != 0) {
+        const QString failing = failingDamageChainApi(face, with);
+        if (!failing.isEmpty()) {
+            spec.label = line.api + QStringLiteral(".body:") + failing;
+            return spec;
+        }
+    }
     if (!with.isEmpty()) {
         spec.label += QLatin1Char('.') + with;
     } else if (line.has(QStringLiteral("Prevent"))) {
@@ -3986,7 +4031,11 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     // C1-5: WinsGame. The handler never ends the game: it offers each other player a concede.
     // C1-6: Dig, in the forms below (the library top is read at plan time, so the planner guards the order).
     // C1-8: DigUntil in the forms below, and a GenericChoice between supported branches (Abundance).
-    static const QSet<QString> allowed = {"WinsGame", "Dig", "DigUntil", "GenericChoice"};
+    static const QSet<QString> common = {"WinsGame", "Dig", "DigUntil", "GenericChoice"};
+    static const QSet<QString> drawLinks = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
+                                            "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
+    // The event-keyed table: what this event's body planner can run, looked up once instead of a set per event.
+    const QSet<QString> &linkAllowed = (events & DrawEvent) ? drawLinks : common;
     static const QSet<QString> digKeys = {"DigNum",           "ChangeNum",        "ChangeValid",     "Reveal",
                                           "NoReveal",         "Defined",          "DestinationZone", "DestinationZone2",
                                           "LibraryPosition2", "SpellDescription", "StackDescription"};
@@ -4008,11 +4057,6 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     }
     TriggerScope scope;
     scope.replacementBody = true;
-    // t5b: a Draw run chain may also run the links a draw body names (a draw, a zone move, counters, a mill, a
-    // token, life), each still judged by the shared link checks below.
-    static const QSet<QString> drawAllowed = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
-                                              "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
-    const QSet<QString> &linkAllowed = (events & DrawEvent) ? drawAllowed : allowed;
     QSet<QString> seen;
     std::function<bool(const ScriptAbility &, bool)> linkOk = [&](const ScriptAbility &link, bool inChoice) {
         const QString who = link.param(QStringLiteral("Defined")).trimmed();
