@@ -10089,6 +10089,17 @@ QString runResolveSegment(SegmentContext &seg,
                 return QStringLiteral("this effect has no counter amount the server can read");
             }
             int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
+            // AUX-PLAYER-TARGET: a player named by ValidTgts$ is an actor (an X count, a chooser), not a counter
+            // subject: Defined$ names the permanents the counters go on.
+            const rules::DefinedSpec counterDefined = rules::DefinedSpec::parse(defined);
+            const bool definedBesidePlayerTarget =
+                targeted && link.has(QStringLiteral("Defined")) &&
+                counterDefined.kind != rules::DefinedSpec::Combined &&
+                counterDefined.kind != rules::DefinedSpec::Unsupported && !counterDefined.needsTarget() &&
+                !counterDefined.hasPlayerPart() && !allTargets.isEmpty() &&
+                std::all_of(allTargets.cbegin(), allTargets.cend(),
+                            [](const Target &each) { return each.player && !each.card; }) &&
+                rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != rules::TargetSpec::None;
             if (api != QLatin1String("RemoveCounter")) {
                 // COUNTER-REPLACE: a line the server can't read (a player's counters, another amount) keeps this by
                 // hand.
@@ -10203,7 +10214,7 @@ QString runResolveSegment(SegmentContext &seg,
                         return why;
                     }
                 }
-            } else if (targeted) {
+            } else if (targeted && !definedBesidePlayerTarget) {
                 if (!target.card && !allTargets.isEmpty()) { // empty: only the parts beside the targets (below)
                     return QStringLiteral("this spell targets a card, not a player");
                 }
@@ -10276,7 +10287,8 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             } else if (const rules::DefinedSpec named =
                            rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
-                       named.kind != rules::DefinedSpec::Self && named.kind != rules::DefinedSpec::Unsupported) {
+                       (named.kind != rules::DefinedSpec::Self || definedBesidePlayerTarget) &&
+                           named.kind != rules::DefinedSpec::Unsupported) {
                 // COUNTERS-DEFINED: Targeted, Remembered, Enchanted and Equipped through the Defined resolver.
                 QList<EffectTarget> subjects;
                 if (named.kind == rules::DefinedSpec::Remembered && !remembered.pendingTokenGroups.isEmpty() &&
