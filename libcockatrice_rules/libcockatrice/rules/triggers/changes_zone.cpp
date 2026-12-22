@@ -219,34 +219,26 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     if (!eventparams::watchZonesSupported(zones)) {
         spec.unsupported.append(QStringLiteral("trigger-zone:TriggerZones.") + zones);
     }
-    // OptionalDecider$ TriggeredCardController: the controller of the card that moved decides. That is the watcher's
-    // controller when the card is the watcher itself or one its controller owns the control of (`YouCtrl`).
-    // Every comma-separated alternative must be YouCtrl-constrained, or an opponent's card could match another one.
+    // OptionalDecider$ / TriggerController$: the shared readers take You and TriggeredCardController (the controller
+    // of the card that moved), any other word keeps its reason. The engine has no "may" prompt for a trigger, so the
+    // decider is recorded only; a TriggerController$ naming the moved card's controller moves the offer onto that
+    // player's stack (server_trigger_offers.cpp), since the trigger belongs to them.
+    if (!eventparams::readOptionalDecider(trigger, spec)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
+    }
+    if (!eventparams::readTriggerController(trigger, spec)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.TriggerController"));
+    }
+    // A `Static$ True` line runs in the causing command, so a trigger it belongs to the moved card's controller has
+    // its run queued for that player (spec.triggerControllerIsCard). Only when the moved card is not provably the
+    // watcher's controller's: a gate on such a line is judged as the wrong "you" (staticLineRuns).
     bool youCtrlOnly = !valid.isEmpty();
     for (const QString &alt : valid.split(QLatin1Char(','))) {
         const QStringList tokens = alt.trimmed().split(QRegularExpression(QStringLiteral("[.+]")));
         youCtrlOnly = youCtrlOnly && tokens.contains(QStringLiteral("YouCtrl"));
     }
-    const QString decider = trigger.param(QStringLiteral("OptionalDecider")).trimmed();
-    const bool controllerDecides =
-        decider == QLatin1String("TriggeredCardController") && (spec.selfOnly || youCtrlOnly);
-    if (trigger.has(QStringLiteral("OptionalDecider")) && decider != QLatin1String("You") && !controllerDecides) {
-        spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
-    }
-    // TriggerController$ TriggeredCardController: the ability is controlled by the controller of the card that moved.
-    // When that is the watcher itself or a card its controller controls (same cases as above), nothing changes. A
-    // `Static$ True` line runs in the causing command, so it can belong to the moved card's controller instead
-    // (spec.triggerControllerIsCard; the server queues the run for that player). An ordinary offer would be put on
-    // another player's stack, so it stays manual, as does any other value.
-    if (trigger.has(QStringLiteral("TriggerController"))) {
-        const bool cardController =
-            trigger.param(QStringLiteral("TriggerController")).trimmed() == QLatin1String("TriggeredCardController");
-        const bool sameController = spec.selfOnly || youCtrlOnly;
-        if (cardController && (sameController || spec.staticCleanup)) {
-            spec.triggerControllerIsCard = !sameController;
-        } else {
-            spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.TriggerController"));
-        }
+    if (spec.staticCleanup && spec.triggerController == TriggerSpec::TriggerPlayer::TriggeredCardController) {
+        spec.triggerControllerIsCard = !(spec.selfOnly || youCtrlOnly);
     }
 }
 

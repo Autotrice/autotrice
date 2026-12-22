@@ -96,6 +96,9 @@ struct Candidate
     /// the first event's). Filled where an offer merges several events (DamageDoneOnce, DamageAll, AttackerBlocked)
     /// and for an AttackersDeclared offer, whose record names no single attacker.
     TriggerEventRecord extraObjects;
+    /// `TriggerController$ TriggeredCardController`: the moved card's controller, whose stack the offer belongs on
+    /// when it is not the watcher's own controller (null: the watcher's controller owns the offer).
+    Server_Player *offerController = nullptr;
 };
 
 /// The name CARDNAME and NICKNAME stand for in an offer's text: the face that is up (a transformed or modal card's
@@ -2038,8 +2041,20 @@ void offerTriggers(Server_Game *game,
                         }
                         dealtAmount = static_cast<int>(matchedBatch.size()); // TriggerCount$Amount
                     }
-                    candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1, dealtAmount,
+                    // TriggerController$ TriggeredCardController: the trigger belongs to the controller of the card
+                    // the event is about, so the offer goes on that player's stack (and takes their place in APNAP
+                    // order). The watcher's own controller when they are the same player.
+                    Server_Player *offerController = watcher.controller;
+                    if (spec.triggerController == rules::TriggerSpec::TriggerPlayer::TriggeredCardController) {
+                        if (auto *moved = qobject_cast<Server_Player *>(
+                                game->getPlayers().value(event.controllerId, nullptr))) {
+                            offerController = moved;
+                        }
+                    }
+                    candidates.append({e, w, i, rankOf(offerController->getPlayerId()), -1, dealtAmount,
                                        matchedBatch, opponentsAttacked});
+                    candidates.last().offerController =
+                        offerController == watcher.controller ? nullptr : offerController;
                     const int originalCandidate = int(candidates.size()) - 1;
                     if (event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
                         event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
@@ -2199,9 +2214,12 @@ void offerTriggers(Server_Game *game,
                                     } else {
                                         candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1,
                                                            dealtAmount, matchedBatch, opponentsAttacked});
-                                        // The copy names the same objects (TriggeredAttackers, the attackers list).
+                                        // The copy names the same objects (TriggeredAttackers, the attackers list)
+                                        // and belongs to the same player.
                                         candidates.last().attackers = candidates[originalCandidate].attackers;
                                         candidates.last().extraObjects = candidates[originalCandidate].extraObjects;
+                                        candidates.last().offerController =
+                                            candidates[originalCandidate].offerController;
                                         if (!onceKey.isEmpty()) {
                                             onceSeen[onceKey].append(int(candidates.size()) - 1);
                                         }
@@ -2433,7 +2451,8 @@ void offerTriggers(Server_Game *game,
         }
         const TriggerEvent &event = c.amount >= 0 ? dealtCopy : events[c.event];
         const Watcher &watcher = watchers[c.watcher];
-        Server_Player *controller = watcher.controller;
+        // TriggerController$ TriggeredCardController: the offer belongs to the moved card's controller.
+        Server_Player *controller = c.offerController ? c.offerController : watcher.controller;
         const bool fromEffect = watcher.effectId >= 0 && c.ward < 0;
         const bool granted = watcher.granted && c.ward < 0;
         // The trigger's limits and the face its line is on (a ward offer has none of these).
