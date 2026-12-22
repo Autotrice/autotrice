@@ -160,6 +160,26 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             spec.selector = ValidSelector::parse(rest);
             spec.selectorErrors = spec.selector.unsupported;
         }
+    } else if (v.startsWith(QLatin1String("AttachedBy "))) {
+        // ATTACHED-BY-LKI: `AttachedBy <card>` is the permanent that card was attached to (Forge's spelling; the
+        // continuous `AffectedDefined$ AttachedBy Self` is read by the static path, not here). Only the
+        // trigger-subject forms are read: the offer's record keeps the host of the card that set it off, as it left.
+        const DefinedSpec inner = parse(v.mid(11).trimmed()); // past "AttachedBy "
+        switch (inner.kind) {
+        case Triggered:
+        case TriggeredNew:
+        case TriggeredAttacker:
+        case TriggeredBlocker:
+        case TriggeredTarget:
+        case TriggeredSource:
+            if (inner.selectorErrors.isEmpty()) {
+                spec.kind = AttachedBy;
+                spec.parts = {inner};
+            }
+            break;
+        default:
+            break;
+        }
     } else if (v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard") ||
                v == QLatin1String("RememberedLKI") || v == QLatin1String("DelayTriggerRemembered") ||
                v == QLatin1String("DelayTriggerRememberedLKI")) {
@@ -273,6 +293,20 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
                 // names no single origin the server can plan from, so the whole value stays manual.
                 return {QStringLiteral("defined:%1.%2").arg(api, form)};
             }
+            for (const QString &reason : part.reasons(api, allowValid)) {
+                if (reason.startsWith(QLatin1String("defined:"))) {
+                    return {QStringLiteral("defined:%1.%2").arg(api, form)};
+                }
+                out.append(reason);
+            }
+        }
+        return out;
+    }
+    if (kind == AttachedBy) {
+        // ATTACHED-BY-LKI: the card inside the form must be one the API reads; the host it was attached to is a
+        // battlefield permanent the resolver looks up (the offer's record for a card that left).
+        QStringList out;
+        for (const DefinedSpec &part : parts) {
             for (const QString &reason : part.reasons(api, allowValid)) {
                 if (reason.startsWith(QLatin1String("defined:"))) {
                     return {QStringLiteral("defined:%1.%2").arg(api, form)};

@@ -355,6 +355,40 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             return add(host);
         }
+        case Kind::AttachedBy: {
+            // ATTACHED-BY-LKI: the permanent the named card is attached to. The card is found wherever it is (a
+            // trigger card that left the battlefield sits in its new zone), and the host is read from the board
+            // while the card is there, else from the record its leaving kept.
+            if (spec.parts.size() != 1) {
+                return QStringLiteral("this effect needs the card something is attached to; resolve it by hand");
+            }
+            QList<EffectTarget> attached;
+            if (const QString reason = resolveCardsIn(spec.parts.first(), ctx, zoneName, true, attached);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            if (attached.isEmpty()) {
+                return QStringLiteral("nothing is attached to the card this effect names; resolve it by hand");
+            }
+            for (const EffectTarget &each : attached) {
+                Server_Card *card = each.card;
+                if (!card) {
+                    return QStringLiteral("this effect names a player, not a card; resolve it by hand");
+                }
+                Server_CardZone *cardZone = card->getZone();
+                Server_Card *host = cardZone && cardZone->getName() == QLatin1String(ZoneNames::TABLE)
+                                        ? card->getParentCard()
+                                        : card->departedAttachedToAt(card->getZoneChanges() - 1);
+                if (!host) {
+                    return QStringLiteral("%1 is attached to nothing the server recorded; resolve it by hand")
+                        .arg(nameOf(card));
+                }
+                if (const QString reason = add(host); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
+        }
         case Kind::Triggered: {
             // DR2a: a discard or sacrifice names the card where it went (the graveyard), the object it became; nothing
             // when it has moved again (CR 400.7), which newCardPtr() reports as null.

@@ -212,6 +212,13 @@ struct CardRulesState
     /// U: yes (restore() copies the struct).
     QString departedCopyOf;
     int departedZoneChanges = -1;
+    /// ATTACHED-BY-LKI: the permanent this card was attached to when it last left the battlefield, with the
+    /// zone-change count of that leaving (the count before the move) and of the host then, so a card or host that
+    /// moved since is a new object (rule 400.7). Read by `Defined$ AttachedBy <card>`. Z: set at each leaving from a
+    /// battlefield, never cleared by the reset; R: no; U: yes (restore() copies the struct).
+    QPointer<Server_ArrowTarget> departedAttachedTo;
+    int departedAttachedToZoneChanges = -1;
+    int departedAttachedToHostZoneChanges = -1;
     /// ETB-CLONE-MODS: the exceptions a copy effect applied (CR 707.9), part of the copiable values: types and keywords
     /// added, set power/toughness, and "isn't legendary". Empty when there are none. Z: any reset (with copyOf);
     /// R: through the granted keywords, the "Copy of:" annotation and the copied P/T the server computes; U: yes
@@ -1548,6 +1555,21 @@ public:
     {
         return zoneChangesThen >= 0 && rules.departedZoneChanges == zoneChangesThen ? rules.departedCopyOf : QString();
     }
+    /// ATTACHED-BY-LKI: the permanent this card was attached to when it left the battlefield at zone-change count
+    /// @p zoneChangesThen (the count its leaving event recorded); null when it was attached to nothing or either
+    /// object has moved since (rule 400.7).
+    Server_Card *departedAttachedToAt(int zoneChangesThen) const
+    {
+        auto *host = static_cast<Server_Card *>(rules.departedAttachedTo.data());
+        if (!host || zoneChangesThen < 0 || rules.departedAttachedToZoneChanges != zoneChangesThen ||
+            host->getZoneChanges() != rules.departedAttachedToHostZoneChanges) {
+            return nullptr;
+        }
+        return host;
+    }
+    /// Records @p host as the permanent this card is attached to as it leaves the battlefield: the zone-change
+    /// count is the one before the move, like departedMemoryAt.
+    void setDepartedAttachedTo(Server_Card *host);
     const CardRulesState::CopyMods &getCopyMods() const
     {
         return rules.copyMods;
