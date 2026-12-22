@@ -138,7 +138,7 @@ struct TargetTypeSpec
     {
         Kind kind = Kind::Spell;
         Ctrl ctrl = Ctrl::Any;
-        QStringList cardWords;    ///< card words a spell must have (`Instant`, `Sorcery`, ...)
+        QStringList cardWords;     ///< card words a spell must have (`Instant`, `Sorcery`, ...)
         bool singleTarget = false; ///< `.singleTarget` / `.numTargets EQ1`
         bool targetsSelf = false;  ///< `+IsTargeting Self`
         bool targetsYou = false;   ///< `+IsTargeting You`

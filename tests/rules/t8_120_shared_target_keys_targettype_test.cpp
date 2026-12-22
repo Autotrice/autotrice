@@ -158,8 +158,8 @@ TEST(SharedTargetTypeTest, CopySpellAbilityReadsTheCardShapes)
                     .isSupported());
     EXPECT_TRUE(
         parseCopy("DB$ CopySpellAbility | TargetType$ SpellAbility.numTargets EQ1 | ValidTgts$ Card").isSupported());
-    EXPECT_TRUE(
-        parseCopy("SP$ CopySpellAbility | TargetType$ Spell.numTargets EQ1 | ValidTgts$ Instant,Sorcery").isSupported());
+    EXPECT_TRUE(parseCopy("SP$ CopySpellAbility | TargetType$ Spell.numTargets EQ1 | ValidTgts$ Instant,Sorcery")
+                    .isSupported());
 
     // The copy handler cannot judge +IsTargeting, so it stays manual.
     const CopySpec targeting =

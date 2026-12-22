@@ -239,9 +239,9 @@ namespace
 /// The card types a `TargetType$` alternative may name on a spell (`Spell.Instant`, `Instant.singleTarget`).
 const QStringList &cardTypeWords()
 {
-    static const QStringList words = {QStringLiteral("Artifact"),  QStringLiteral("Battle"),
-                                      QStringLiteral("Creature"),  QStringLiteral("Enchantment"),
-                                      QStringLiteral("Instant"),   QStringLiteral("Land"),
+    static const QStringList words = {QStringLiteral("Artifact"),     QStringLiteral("Battle"),
+                                      QStringLiteral("Creature"),     QStringLiteral("Enchantment"),
+                                      QStringLiteral("Instant"),      QStringLiteral("Land"),
                                       QStringLiteral("Planeswalker"), QStringLiteral("Sorcery")};
     return words;
 }

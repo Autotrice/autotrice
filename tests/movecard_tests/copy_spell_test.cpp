@@ -122,8 +122,9 @@ const char *kScripts[][2] = {
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"twin", "Name:Test Twin\nManaCost:U U\nTypes:Instant\n"
              "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | MayChooseTarget$ True\n"},
-    {"twinstant", "Name:Test Twin Instant\nManaCost:U U\nTypes:Instant\n"
-                  "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Instant | MayChooseTarget$ True\n"},
+    {"twinstant",
+     "Name:Test Twin Instant\nManaCost:U U\nTypes:Instant\n"
+     "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Instant | MayChooseTarget$ True\n"},
     {"rite", "Name:Test Rite\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"twin_ctrl",
      "Name:Test Twin Ctrl\nManaCost:U U\nTypes:Instant\n"
@@ -159,9 +160,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Twin", "Test Twin Instant", "Test Twin Instant", "Test Rite",
-                             "Test Twin Ctrl", "Test Mimic", "Test Echo", "Test Gainer", "Test Resonator",
-                             "Test Herald", "Test Bear"}) {
+    for (const char *name :
+         {"Test Bolt", "Test Twin", "Test Twin Instant", "Test Twin Instant", "Test Rite", "Test Twin Ctrl",
+          "Test Mimic", "Test Echo", "Test Gainer", "Test Resonator", "Test Herald", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {

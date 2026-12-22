@@ -165,11 +165,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt",   "Test Deflect", "Test Redirect", "Test Magnet",     "Test Magnetizer",
-                             "Test Bear",   "Test Rebound", "Test Pest",     "Test Relic",      "Test Relic",
-                             "Test Relic",  "Test Swat",    "Test Swat",     "Test Pinger",     "Test Flametongue",
-                             "Test Bounce", "Test Chef",    "Test Meddle",   "Test Wild Magic", "Test Narrow",
-                             "Test Mirror", "Test Mirror"}) {
+    for (const char *name :
+         {"Test Bolt",       "Test Deflect", "Test Redirect",    "Test Magnet", "Test Magnetizer", "Test Bear",
+          "Test Rebound",    "Test Pest",    "Test Relic",       "Test Relic",  "Test Relic",      "Test Swat",
+          "Test Swat",       "Test Pinger",  "Test Flametongue", "Test Bounce", "Test Chef",       "Test Meddle",
+          "Test Wild Magic", "Test Narrow",  "Test Mirror",      "Test Mirror"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -1064,7 +1064,8 @@ TEST_F(ChangeTargetsTest, MirrorRedirectsOnlyASpellThatTargetsYou)
     ASSERT_NE(refused, nullptr);
     resolveCmd(players[0], refused);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(refused)) << "refused, so it stays on the stack";
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(refused))
+        << "refused, so it stays on the stack";
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[2]);
 }
 
