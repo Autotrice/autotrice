@@ -81,9 +81,9 @@ TEST(T8_123ForEachLoopBodiesValidCards, PlayerPassReadsTheSeparatorAsTheIteratio
         QStringLiteral("DB$ TwoPiles | Defined$ Remembered | Separator$ Remembered | ValidCards$ Creature | Zone$ "
                        "Battlefield")));
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
-    const auto plan = planFor(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA"),
-                              {{QStringLiteral("DBA"),
-                                QStringLiteral("DB$ TwoPiles | Defined$ Remembered | Separator$ Remembered")}});
+    const auto plan = planFor(
+        QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA"),
+        {{QStringLiteral("DBA"), QStringLiteral("DB$ TwoPiles | Defined$ Remembered | Separator$ Remembered")}});
     ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     EXPECT_EQ(plan.chain.first().param(QStringLiteral("Separator")), QString::fromLatin1(rules::kRememberedPlayer));
 }
@@ -101,19 +101,18 @@ TEST(T8_123ForEachLoopBodiesValidCards, ImprintedValidCardsStaysManualUntilTheSe
 {
     // Maelstrom Archangel Avatar: a random card with the mana cost of the imprinted (iteration) card. The RepeatEach
     // body cannot frame it yet: the shared selector reader does not read `ManaCost=<reference>`.
-    const QStringList reasons = reasonsOf(
-        QStringLiteral("A:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | RepeatSubAbility$ DBA\n"
-                       "SVar:DBA:DB$ NameCard | Defined$ You | AtRandom$ True | ValidCards$ Card.ManaCost=Imprinted\n"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:NameCard.ValidCards")))
-        << reasons.join(",").toStdString();
+    const QStringList reasons = reasonsOf(QStringLiteral(
+        "A:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | RepeatSubAbility$ DBA\n"
+        "SVar:DBA:DB$ NameCard | Defined$ You | AtRandom$ True | ValidCards$ Card.ManaCost=Imprinted\n"));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:NameCard.ValidCards"))) << reasons.join(",").toStdString();
 }
 
 TEST(T8_123ForEachLoopBodiesValidCards, OtherChainStateInASelectorStaysManual)
 {
     // A selector naming something the pass does not frame is not read: the reason keeps the link manual.
-    const auto plan = planFor(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA"),
-                              {{QStringLiteral("DBA"),
-                                QStringLiteral("DB$ PumpAll | ValidCards$ Creature.RememberedSourceCtrl")}});
+    const auto plan =
+        planFor(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA"),
+                {{QStringLiteral("DBA"), QStringLiteral("DB$ PumpAll | ValidCards$ Creature.RememberedSourceCtrl")}});
     EXPECT_FALSE(plan.isSupported());
     EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:PumpAll.ValidCards")))
         << plan.reasons.join(",").toStdString();
@@ -123,10 +122,10 @@ TEST(T8_123ForEachLoopBodiesValidCards, SelectorTheSharedReaderCannotJudgeStaysM
 {
     // Promise of Loyalty: `ControlledBy Player.IsRemembered` is not a controller reference ValidSelector reads, so the
     // link keeps its RepeatEach reason instead of being renamed into a valid: one.
-    const auto plan = planFor(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA"),
-                              {{QStringLiteral("DBA"),
-                                QStringLiteral("DB$ SacrificeAll | ValidCards$ "
-                                               "Creature.!IsRemembered+ControlledBy Player.IsRemembered")}});
+    const auto plan =
+        planFor(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA"),
+                {{QStringLiteral("DBA"), QStringLiteral("DB$ SacrificeAll | ValidCards$ "
+                                                        "Creature.!IsRemembered+ControlledBy Player.IsRemembered")}});
     EXPECT_FALSE(plan.isSupported());
     EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:SacrificeAll.ValidCards")))
         << plan.reasons.join(",").toStdString();
@@ -136,8 +135,7 @@ TEST(T8_123ForEachLoopBodiesValidCards, RememberWriteThatCopiesTheSetStaysManual
 {
     // Accepting a selector must not accept a write that copies the remembered set into the source.
     const auto plan = planFor(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA"),
-                              {{QStringLiteral("DBA"),
-                                QStringLiteral("DB$ Effect | RememberObjects$ Remembered")}});
+                              {{QStringLiteral("DBA"), QStringLiteral("DB$ Effect | RememberObjects$ Remembered")}});
     EXPECT_FALSE(plan.isSupported());
     EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:Effect.RememberObjects")))
         << plan.reasons.join(",").toStdString();
@@ -145,7 +143,8 @@ TEST(T8_123ForEachLoopBodiesValidCards, RememberWriteThatCopiesTheSetStaysManual
 
 TEST(T8_123ForEachLoopBodiesValidCards, InciteRebellionDealsDamagePerPlayer)
 {
-    // The real card, script and SVars as written: the player pass frames its player for both the selector and the count.
+    // The real card, script and SVars as written: the player pass frames its player for both the selector and the
+    // count.
     const QStringList reasons = reasonsOf(
         QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DmgEach | DamageMap$ True\n"
                        "SVar:DmgEach:DB$ DamageAll | ValidPlayers$ Remembered | ValidCards$ "
