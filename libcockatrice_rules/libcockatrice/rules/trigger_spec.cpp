@@ -482,6 +482,10 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
                 // decides whether the line runs, as for the events above.
                 case TriggerSpec::Event::TurnFaceUp:
                 case TriggerSpec::Event::Shuffled:
+                // A creature blocked (the blocker remembers what it blocked) and a spell or ability countered
+                // (the trap cards remember the countered card): both are one-shot notes of a command.
+                case TriggerSpec::Event::Blocks:
+                case TriggerSpec::Event::Countered:
                     spec.staticRuns = true;
                     break;
                 default:
