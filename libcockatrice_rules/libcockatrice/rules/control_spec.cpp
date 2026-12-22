@@ -5,6 +5,7 @@
 #include "defined_spec.h"
 #include "player_spec.h"
 #include "script_support.h"
+#include "target_spec.h"
 
 #include <QSet>
 #include <utility>
@@ -111,6 +112,14 @@ void readValidTgts(const ScriptAbility &line, ControlSpec &s, bool allowX = fals
     if (s.validTgts == QLatin1String("Player") || s.validTgts == QLatin1String("Opponent")) {
         s.targetsPlayer = true;
         s.opponentOnly = s.validTgts == QLatin1String("Opponent");
+        return;
+    }
+    // Any other player-only form the shared target reader enforces (`Player.!CardOwner`, `Player.ActivePlayer`,
+    // `Opponent.withMoreLandsThanYou`): the target is a player, and the picker reads the same restrictions.
+    const TargetSpec playerTargets = TargetSpec::parse(s.validTgts, allowX);
+    if (playerTargets.players != TargetSpec::None && !playerTargets.hasCards && playerTargets.isSupported()) {
+        s.targetsPlayer = true;
+        s.opponentOnly = playerTargets.players == TargetSpec::OpponentsOnly;
         return;
     }
     // J5c: a target is judged with the source's combat entry (cardTargetLegality fills the relations), so the
@@ -510,6 +519,8 @@ bool isSinglePlayerRef(const QString &value)
         case PlayerSpec::Kind::MostOfType:
         case PlayerSpec::Kind::MostCardsInHand:
         case PlayerSpec::Kind::LifeEquals:
+        // The owner of the link's single target: definedresolver reads it from the target.
+        case PlayerSpec::Kind::TargetedOwner:
             return true;
         default:
             return false;

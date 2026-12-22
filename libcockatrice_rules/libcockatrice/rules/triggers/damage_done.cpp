@@ -16,15 +16,40 @@
 namespace rules
 {
 
-bool DamageParty::acceptsPlayer(bool controlledByYou, bool isDefendingPlayer) const
+bool DamageParty::acceptsPlayer(const DamagePlayerFacts &facts) const
 {
     if (any) {
         return true;
     }
-    if (triggeredDefendingPlayer && isDefendingPlayer) {
-        return true;
+    if (attackedYouTheirLastTurn) {
+        return facts.attackedYouLastTurn && (!attackedYouTheirLastTurnOpponent || !facts.controlledByYou);
     }
-    return anyPlayer || (you && controlledByYou) || (opponent && !controlledByYou);
+    bool hit = false;
+    if (triggeredDefendingPlayer && facts.isDefendingPlayer) {
+        hit = true;
+    }
+    if (enchantedBy && facts.enchantedByWatcher) {
+        hit = true;
+    }
+    if (isRemembered && facts.isRemembered) {
+        hit = true;
+    }
+    if (moreLandsThanYou && facts.moreLandsThanYou) {
+        hit = true;
+    }
+    if (hasCounterCompare && facts.counterCountKnown && counterCompare.test(facts.counterCount, counterCompare.value)) {
+        hit = true;
+    }
+    return hit || anyPlayer || (you && facts.controlledByYou) || (opponent && !facts.controlledByYou);
+}
+
+bool DamageParty::acceptsPlayer(bool controlledByYou, bool isDefendingPlayer, bool attackedYouLastTurn) const
+{
+    DamagePlayerFacts facts;
+    facts.controlledByYou = controlledByYou;
+    facts.isDefendingPlayer = isDefendingPlayer;
+    facts.attackedYouLastTurn = attackedYouLastTurn;
+    return acceptsPlayer(facts);
 }
 
 bool DamageDoneSpec::amountMatches(int amount, const CardFacts *damagedTarget) const
@@ -64,10 +89,62 @@ PlayerSpec playerForm(const QString &term)
     return who;
 }
 
+/// Reads one player alternative's property into @p out: every property the damage event can supply a fact for.
+/// False when the term names one no fact answers (the caller keeps its reason).
+bool readPlayerTerm(const QString &term, DamageParty &out)
+{
+    const PlayerSpec who = playerForm(term);
+    switch (who.kind) {
+        case PlayerSpec::Kind::TriggeredDefendingPlayer:
+            out.triggeredDefendingPlayer = true;
+            return true;
+        case PlayerSpec::Kind::EnchantedPlayer:
+            out.enchantedBy = true;
+            return true;
+        case PlayerSpec::Kind::IsRemembered:
+            if (who.negated) {
+                return false; // "not a player it remembered" needs the remembered set's complement, which no fact has
+            }
+            out.isRemembered = true;
+            return true;
+        case PlayerSpec::Kind::MoreLandsThanYou:
+            out.moreLandsThanYou = true;
+            return true;
+        default:
+            break;
+    }
+    // `Player.counters_<compare>_<type>` (counters_EQ0_Contract): the shared player reader has no counter comparison,
+    // so the property is read here.
+    static const QString prefix = QStringLiteral("counters_");
+    QString prop = term.trimmed();
+    if (prop.startsWith(QLatin1String("Player."))) {
+        prop = prop.mid(7);
+    }
+    if (!prop.startsWith(prefix)) {
+        return false;
+    }
+    const QString rest = prop.mid(prefix.size());
+    const int underscore = rest.indexOf(QLatin1Char('_'));
+    if (underscore <= 0) {
+        return false;
+    }
+    ConditionCompare compare;
+    if (!ConditionCompare::parse(rest.left(underscore), compare) || !compare.operandSVar.isEmpty()) {
+        return false;
+    }
+    out.hasCounterCompare = true;
+    out.counterCompare = compare;
+    out.counterType = rest.mid(underscore + 1);
+    return true;
+}
+
 /// The alternatives of @p text that can't be read (empty when every one can). A player form is read by the shared
 /// player reader; the ones the damage trigger can judge are kept, the rest are returned so the caller names the
-/// parameter that sent them.
-QStringList parseParty(const QString &text, DamageParty &out)
+/// parameter that sent them. @p allowAttackedYou: `Player.attackedYouTheirLastTurn` is only meaningful on the damaged
+/// player, not on the damage source. @p allowPlayerProps: the player properties the damaged-player facts answer
+/// (`Player.EnchantedBy`, `Player.IsRemembered`, `Player.counters_...`); a source alternative keeps only the
+/// defending-player word.
+QStringList parseParty(const QString &text, DamageParty &out, bool allowAttackedYou, bool allowPlayerProps = false)
 {
     out = DamageParty();
     if (text.trimmed().isEmpty()) {
@@ -85,13 +162,25 @@ QStringList parseParty(const QString &text, DamageParty &out)
         } else if (term == QLatin1String("Opponent") || term == QLatin1String("Player.Opponent") ||
                    term == QLatin1String("Player.Other")) {
             out.opponent = true;
+        } else if (term == QLatin1String("Player.attackedYouTheirLastTurn") ||
+                   term == QLatin1String("Opponent.attackedYouTheirLastTurn")) {
+            if (!allowAttackedYou) {
+                unreadable.append(term);
+            } else {
+                out.attackedYouTheirLastTurn = true;
+                out.attackedYouTheirLastTurnOpponent = term.startsWith(QLatin1String("Opponent."));
+            }
         } else if (term.startsWith(QLatin1String("Player")) || term.startsWith(QLatin1String("You.")) ||
                    term.startsWith(QLatin1String("Opponent."))) {
             // A player with a property (EnchantedBy, TriggeredDefendingPlayer, ...). The defending player is the
-            // one a damage trigger can judge; another property stays manual.
-            if (playerForm(term).kind == PlayerSpec::Kind::TriggeredDefendingPlayer) {
-                out.triggeredDefendingPlayer = true;
-            } else {
+            // one a damage trigger can judge; the damaged player's other properties have facts too.
+            if (!allowPlayerProps) {
+                if (playerForm(term).kind == PlayerSpec::Kind::TriggeredDefendingPlayer) {
+                    out.triggeredDefendingPlayer = true;
+                } else {
+                    unreadable.append(term);
+                }
+            } else if (!readPlayerTerm(term, out)) {
                 unreadable.append(term);
             }
         } else if (term == QLatin1String("Emblem") || term.startsWith(QLatin1String("Emblem."))) {
@@ -123,9 +212,9 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     spec.all = trigger.api == QLatin1String("DamageAll");
     const QString prefix = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.');
 
-    static const QSet<QString> known = {"Execute",      "OptionalDecider",   "TriggerZones", "ValidSource",
-                                        "ValidTarget",  "CombatDamage",      "PlayerTurn",   "OpponentTurn",
-                                        "DamageAmount", "TriggerController", "ActiveZones"};
+    static const QSet<QString> known = {"Execute",           "TriggerZones", "ValidSource",  "ValidTarget",
+                                        "CombatDamage",      "PlayerTurn",   "OpponentTurn", "DamageAmount",
+                                        "TriggerController", "ActiveZones"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
@@ -136,11 +225,11 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     }
 
     const QString source = trigger.param(QStringLiteral("ValidSource")).trimmed();
-    for (const QString &term : parseParty(source, spec.source)) {
+    for (const QString &term : parseParty(source, spec.source, false)) {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + term);
     }
     const QString target = trigger.param(QStringLiteral("ValidTarget")).trimmed();
-    for (const QString &term : parseParty(target, spec.target)) {
+    for (const QString &term : parseParty(target, spec.target, true, true)) {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidTarget.") + term);
     }
     // TriggerController$ TriggeredSourceController: the trigger belongs to the damage source's controller. When the
@@ -186,13 +275,6 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
             spec.unsupported.append(prefix + QStringLiteral("CombatDamage"));
         }
     }
-    if (trigger.has(QStringLiteral("OptionalDecider"))) {
-        if (trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You")) {
-            spec.optional = true;
-        } else {
-            spec.unsupported.append(prefix + QStringLiteral("OptionalDecider"));
-        }
-    }
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
     if (!eventparams::watchZonesSupported(zones)) {
         spec.unsupported.append(QStringLiteral("trigger-zone:TriggerZones.") + zones);
@@ -212,6 +294,7 @@ void parseDamageDone(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.optional = spec.damageDone.optional;
     spec.execute = spec.damageDone.execute;
     spec.unsupported.append(spec.damageDone.unsupported);
+    eventparams::readOptionalDecider(trigger, spec);
     eventparams::readDesignation(trigger, spec);
 }
 
@@ -240,7 +323,18 @@ bool damageMatches(const TriggerSpec &spec, const TriggerContext &context)
     }
     if (context.damageToPlayer) {
         // Combat damage dealt to a player is dealt to the defending player: the one the source attacks.
-        return d.target.acceptsPlayer(context.damageTargetYours, context.damageCombat);
+        DamagePlayerFacts facts;
+        facts.controlledByYou = context.damageTargetYours;
+        facts.isDefendingPlayer = context.damageCombat;
+        facts.attackedYouLastTurn = context.damageTargetAttackedYouLastTurn;
+        facts.enchantedByWatcher = context.damageTargetEnchantedBy;
+        facts.isRemembered = context.damageTargetIsRemembered;
+        facts.moreLandsThanYou = context.damageTargetMoreLandsThanYou;
+        if (context.damageTargetCountersKnown && d.target.hasCounterCompare) {
+            facts.counterCountKnown = true;
+            facts.counterCount = context.damageTargetCounters.value(d.target.counterType, 0);
+        }
+        return d.target.acceptsPlayer(facts);
     }
     return d.target.cards && d.target.card.matches(context.damageTarget) == Match::Yes;
 }

@@ -25,7 +25,8 @@ void parseLifeGained(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     if (!trigger.has(QStringLiteral("ValidPlayer")) ||
-        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive)) {
+        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive,
+                                   &spec.playerControls)) {
         spec.unsupported.append(QStringLiteral("trigger-param:LifeGained.ValidPlayer"));
     }
 }
@@ -36,8 +37,12 @@ bool lifeGainedMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.firstTime && context.priorLifeGained != 0) {
         return false;
     }
-    return eventparams::playerAccepts(spec.player, spec.playerActive, context.subjectIsController,
-                                      context.subjectIsTurnPlayer);
+    eventparams::PlayerFacts facts;
+    facts.isController = context.subjectIsController;
+    facts.isTurnPlayer = context.subjectIsTurnPlayer;
+    facts.isEnchantedPlayer = context.subjectIsEnchantedPlayer;
+    facts.isRemembered = context.subjectIsRemembered;
+    return eventparams::playerFilterAccepts(spec, facts, context.subjectControlled);
 }
 
 } // namespace

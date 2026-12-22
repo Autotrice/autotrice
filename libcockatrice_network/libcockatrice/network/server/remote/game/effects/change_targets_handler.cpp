@@ -17,8 +17,9 @@
 // `DefinedMagnet$` names the new target itself (the source, an Aura's host, ...): the first arrow is changed to it
 // when it is a legal target, with no prompt, and stays otherwise.
 //
-// Stays manual: the chooser / unless-cost variants (the support check refuses their parameters), a
-// `TargetType$ ...IsTargeting...` filter, and a spell whose legal targets the server cannot work out.
+// Stays manual: the chooser / unless-cost variants (the support check refuses their parameters) and a spell whose
+// legal targets the server cannot work out. The `TargetType$` shape (kinds, whose object, card words, one target,
+// `+IsTargeting Self|You`) is judged per alternative before the arrows are changed.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -406,6 +407,32 @@ public:
             }
             if (spec.singleTarget && arrows.size() > 1) {
                 return QStringLiteral("%1 has several targets; choose new ones by hand").arg(nameOf(spell));
+            }
+            // The TargetType$ shape, judged per alternative: kind, whose stack object it is, card words on a spell,
+            // one target, and what it targets (+IsTargeting Self|You).
+            if (!spec.validTgts.isEmpty()) {
+                rules::StackTargetFacts facts;
+                facts.kind = stackKindOf(spell);
+                facts.youControl = controller == ctx.caster;
+                if (facts.kind == QLatin1String("Spell") && ctx.library) {
+                    facts.card = serverrules::factsOf(*ctx.library, spell, facts.youControl);
+                }
+                facts.targetCount = arrows.size();
+                for (const ArrowChange &each : arrows) {
+                    const TargetRef ref = refOf(each.arrow->getTargetItem());
+                    if (ref.cardId < 0 && ref.playerId == ctx.caster->getPlayerId()) {
+                        facts.targetsYou = true;
+                    }
+                    if (ctx.sourcePermanent && ref.cardId >= 0 && ref.cardId == ctx.sourcePermanent->getId() &&
+                        ref.playerId == ctx.sourcePermanent->getZone()->getPlayer()->getPlayerId() &&
+                        ref.zone == ctx.sourcePermanent->getZone()->getName()) {
+                        facts.targetsSelf = true;
+                    }
+                }
+                if (!rules::targetTypeMatches(spec.targetTypeSpec, facts)) {
+                    return QStringLiteral("%1 is not a legal target (%2)")
+                        .arg(nameOf(spell), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
+                }
             }
 
             // What a new target may be. A face-down spell's own restrictions are hidden, so only its public arrows

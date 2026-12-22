@@ -172,7 +172,7 @@ bool drawsFromBottom(const Server_Player *player)
     return fromBottom;
 }
 
-bool canSacrifice(const Server_Card *card, bool forCost)
+bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePlayer)
 {
     if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
         return true;
@@ -202,9 +202,141 @@ bool canSacrifice(const Server_Card *card, bool forCost)
                       !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
                       return false;
                   }
+                  // `ValidCause$ SpellAbility.OppCtrl`: only a spell or ability an opponent of the static's
+                  // controller causes. A cause nobody recorded is refused, never treated as allowed.
+                  if (spec.causeOpponent) {
+                      if (!causePlayer) {
+                          stopped = true;
+                          return true;
+                      }
+                      if (causePlayer == controller) {
+                          return false;
+                      }
+                  }
                   stopped = true;
                   return true;
               });
+    return !stopped;
+}
+
+bool canCrew(const Server_Card *card)
+{
+    if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
+        return true;
+    }
+    Server_Game *game = card->getZone()->getPlayer()->getGame();
+    if (!game || !game->getAutomateCardEffects()) {
+        return true;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    bool stopped = false;
+    anyStatic(game, *library,
+              [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+                  const Server_Card *source, const EffectStaticSource *effect) {
+                  // Crew and Saddle share the payment: a `CantCrew` in a combined combat mode stops both.
+                  if (!ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QLatin1String("CantCrew"))) {
+                      return false;
+                  }
+                  const rules::ValidSelector selector =
+                      rules::ValidSelector::parse(ability.param(QStringLiteral("ValidCard"), QStringLiteral("Card")));
+                  if (!selector.unsupported.isEmpty() ||
+                      !selectorMatches(selector, *library, card, controller, source, effect)) {
+                      return false;
+                  }
+                  if (!conditionHolds(game, *library, players, rules::StaticCondition::parseParams(ability), face,
+                                      controller, source)) {
+                      return false;
+                  }
+                  stopped = true;
+                  return true;
+              });
+    return !stopped;
+}
+
+namespace
+{
+bool canPhase(const Server_Card *card, bool phaseOut)
+{
+    if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
+        return true;
+    }
+    Server_Game *game = card->getZone()->getPlayer()->getGame();
+    if (!game || !game->getAutomateCardEffects()) {
+        return true;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    bool stopped = false;
+    anyStatic(game, *library,
+              [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+                  const Server_Card *source, const EffectStaticSource *effect) {
+                  const rules::CantPhaseStatic spec = rules::CantPhaseStatic::parse(ability);
+                  if (!spec.isSupported() || spec.phaseOut != phaseOut ||
+                      !selectorMatches(spec.card, *library, card, controller, source, effect)) {
+                      return false;
+                  }
+                  if (!conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                      return false;
+                  }
+                  stopped = true;
+                  return true;
+              });
+    return !stopped;
+}
+} // namespace
+
+bool canPhaseOut(const Server_Card *card)
+{
+    return canPhase(card, true);
+}
+
+bool canPhaseIn(const Server_Card *card)
+{
+    return canPhase(card, false);
+}
+
+bool canTransform(const Server_Card *card)
+{
+    if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
+        return true;
+    }
+    Server_Game *game = card->getZone()->getPlayer()->getGame();
+    if (!game || !game->getAutomateCardEffects()) {
+        return true;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    bool stopped = false;
+    anyStatic(
+        game, *library,
+        [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+            const Server_Card *source, const EffectStaticSource *effect) {
+            if (!ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QLatin1String("CantTransform"))) {
+                return false;
+            }
+            const rules::ValidSelector selector =
+                rules::ValidSelector::parse(ability.param(QStringLiteral("ValidCard"), QStringLiteral("Card")));
+            if (!selector.unsupported.isEmpty() ||
+                !selectorMatches(selector, *library, card, controller, source, effect)) {
+                return false;
+            }
+            if (!conditionHolds(game, *library, players, rules::StaticCondition::parseParams(ability), face, controller,
+                                source)) {
+                return false;
+            }
+            stopped = true;
+            return true;
+        });
     return !stopped;
 }
 

@@ -69,7 +69,9 @@ TEST(DelayedAbilityLineSpec, OtherLinesAddNoSvar)
     EXPECT_EQ(plain.svars.size(), 1) << "only TrigCopy";
     const CardFace db = faceOf("A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ D",
                                "SVar:D:DB$ DelayedTrigger | Mode$ SpellCast | Execute$ TrigCopy\n");
-    EXPECT_EQ(db.svars.size(), 2);
+    // #2346: a DelayedTrigger in an SVar chain link gets the synthetic trigger SVar too (D, TrigCopy and it).
+    EXPECT_EQ(db.svars.size(), 3);
+    EXPECT_TRUE(db.svars.contains(QStringLiteral("DelayedAbilityLine")));
 }
 
 TEST(DelayedAbilityLineSpec, TwoIdenticalLinesShareOneSvarAndDifferentOnesDoNot)

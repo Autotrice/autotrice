@@ -198,11 +198,25 @@ const char *kScripts[][2] = {
                "ChangeType$ Card | ChangeNum$ 1 | ExileFaceDown$ True\n"},
     {"optmove", "Name:Test Optional Move\nManaCost:W\nTypes:Instant\nA:SP$ ChangeZone | Origin$ Graveyard | "
                 "Destination$ Hand | ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | Optional$ You\n"},
+    {"alttrue", "Name:Test Alt True\nManaCost:G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+                "Hand | DestinationAlternative$ Battlefield | DestAltSVar$ MANDATORY X | ChangeType$ Land.Basic\n"
+                "SVar:X:1\n"},
+    {"altfalse", "Name:Test Alt False\nManaCost:G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+                 "Hand | DestinationAlternative$ Battlefield | DestAltSVar$ MANDATORY X | ChangeType$ Land.Basic\n"
+                 "SVar:X:0\n"},
+    {"altmay", "Name:Test Alt May\nManaCost:G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+               "Hand | DestinationAlternative$ Battlefield | DestAltSVar$ X | ChangeType$ Land.Basic\n"
+               "SVar:X:1\n"},
 };
 
-std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker = false)
+std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker = false, bool altCards = false)
 {
     DeckList deck;
+    if (altCards) {
+        for (const char *name : {"Test Alt True", "Test Alt False", "Test Alt May"}) {
+            deck.addCard(name, "main");
+        }
+    }
     if (split) {
         deck.addCard("Test Instant Tutor", "main");
         deck.addCard("Test Left // Test Right", "main");
@@ -214,38 +228,14 @@ std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker 
     for (int i = 0; i < unscripted; ++i) {
         deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
     }
-    for (const char *name : {"Test Ramp",
-                             "Test Tutor",
-                             "Test Quiet Tutor",
-                             "Test Trinket Tutor",
-                             "Test Any Tutor",
-                             "Test Must Tutor",
-                             "Test Must Land",
-                             "Test May Tutor",
-                             "Test Nothing",
-                             "Test Two",
-                             "Test Mill Tutor",
-                             "Test Path",
-                             "Test Path",
-                             "Test Each Search",
-                             "Test Each Hand",
-                             "Test Cultivate",
-                             "Test Passage",
-                             "Test Worldly",
-                             "Test Capped Tutor",
-                             "Test Gem",
-                             "Test Gem",
-                             "Test Idol",
-                             "Test Idol",
-                             "Test Different Names",
-                             "Test No Shuffle",
-                             "Test Explore",
-                             "Test Optional Grave",
-                             "Test Optional Table",
-                             "Test May Look",
-                             "Test No Look",
-                             "Test Optional Move",
-                             "Test Optional Move"}) {
+    for (const char *name :
+         {"Test Ramp",          "Test Tutor",          "Test Quiet Tutor",    "Test Trinket Tutor",   "Test Any Tutor",
+          "Test Must Tutor",    "Test Must Land",      "Test May Tutor",      "Test Nothing",         "Test Two",
+          "Test Mill Tutor",    "Test Path",           "Test Path",           "Test Each Search",     "Test Each Hand",
+          "Test Cultivate",     "Test Passage",        "Test Worldly",        "Test Capped Tutor",    "Test Gem",
+          "Test Gem",           "Test Idol",           "Test Idol",           "Test Different Names", "Test No Shuffle",
+          "Test Explore",       "Test Optional Grave", "Test Optional Table", "Test May Look",        "Test No Look",
+          "Test Optional Move", "Test Optional Move"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -295,6 +285,7 @@ protected:
     int unscriptedCards = 0;    ///< copies of a card with no script in every deck
     bool splitCard = false;     ///< a split card and a tutor for instants in every deck
     bool includeWalker = false; ///< a planeswalker and a planeswalker-to-battlefield tutor in every deck
+    bool altCards = false;      ///< the DestAltSVar cards in every deck
 
     void SetUp() override
     {
@@ -347,7 +338,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck(unscriptedCards, splitCard, includeWalker));
+            cmd.set_deck(makeDeck(unscriptedCards, splitCard, includeWalker, altCards));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -503,10 +494,12 @@ TEST_F(LibrarySearchTest, SupportCheck)
                                                       "ChangeType$ Creature | Optional$ True | Mandatory$ False"))
                     .contains(QStringLiteral("param:ChangeZone.Mandatory")));
     // A move of remembered library cards still refuses it: its handler moves every remembered card.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
-                  "SP$ ChangeZone | Origin$ Library | Destination$ Hand | Defined$ Remembered | ConditionPresent$ "
-                  "Card | Mandatory$ False"))
-                    .contains(QStringLiteral("param:ChangeZone.Mandatory")));
+    EXPECT_TRUE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "SP$ ChangeZone | Origin$ Library | Destination$ Hand | Defined$ Remembered | ConditionPresent$ "
+                "Card | Mandatory$ False"))
+            .contains(QStringLiteral("param:ChangeZone.Mandatory")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Graveyard | ChangeType$ Creature")),
               QStringList{});
@@ -1622,4 +1615,54 @@ TEST_F(LibrarySearchTest, AnOptionalTargetedMoveAsksAndMayBeDeclined)
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_EQ(hand->getCards().size(), handBefore + 1);
     EXPECT_TRUE(hand->getCards().contains(second));
+}
+
+TEST_F(LibrarySearchTest, DestAltSVarPicksTheAlternativeDestination)
+{
+    altCards = true;
+    startGame();
+    // X is 1: the found card goes onto the battlefield.
+    Server_Card *spell = cast(players[0], "Test Alt True");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    ASSERT_FALSE(requestOf(ges).prompt().options().empty());
+    const int pickedId = requestOf(ges).prompt().options(0).card().id();
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {0}, done), Response::RespOk);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    EXPECT_EQ(table->getCards().first()->getId(), pickedId);
+
+    // X is 0: the found card goes to the hand.
+    Server_Card *second = cast(players[0], "Test Alt False");
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], second, ges2), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    const int handBefore = int(hand->getCards().size());
+    GameEventStorage done2;
+    ASSERT_EQ(answer(players[0], pendingId(), {0}, done2), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), handBefore + 1);
+}
+
+TEST_F(LibrarySearchTest, DestAltSVarMayAsksTheMover)
+{
+    altCards = true;
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Alt May");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(ges.getGameEventList().size() > 0, true);
+    // The question comes first; the search's pick follows once it is answered.
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage no;
+    ASSERT_EQ(answer(players[0], pendingId(), {1}, no), Response::RespOk); // No: keep the hand
+    ASSERT_NE(pendingId(), 0u);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    const int handBefore = int(hand->getCards().size());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {0}, done), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), handBefore + 1);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
 }

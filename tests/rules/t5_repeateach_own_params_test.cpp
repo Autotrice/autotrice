@@ -129,10 +129,13 @@ TEST(RepeatEachOwnParams, RepeatPlayersFormsOutsideTheTwoGroupsStayManual)
 
 TEST(RepeatEachOwnParams, MissingRepeatPlayersStaysManual)
 {
-    // RepeatTypesFrom is the loop source, not a player group: no player is named.
+    // #2514: RepeatTypesFrom$ is its own loop source, so no player group is missing; a pool it cannot read keeps the
+    // link manual with that pool's reason.
     const RepeatEachPlan plan = planFor(QStringLiteral("RepeatTypesFrom$ Card"));
     EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatPlayers:missing")))
+    EXPECT_FALSE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatPlayers:missing")))
+        << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.RepeatTypesFrom:Card")))
         << plan.reasons.join(",").toStdString();
     EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatTypesFrom")))
         << plan.reasons.join(",").toStdString();
@@ -164,8 +167,11 @@ TEST(RepeatEachOwnParams, NestedRepeatEachStaysManual)
 
 TEST(RepeatEachOwnParams, DefinedCardsFormsTheIterationCanNotNameStayManual)
 {
-    for (const char *defined :
-         {"ChosenCard", "RememberedCard", "RememberedLKI", "Remembered.Plains", "DirectRemembered.Land"}) {
+    // #2173 plans DefinedCards$ ChosenCard over the cards an earlier ChooseCard of the chain chose.
+    const RepeatEachPlan chosen = planFor(QStringLiteral("DefinedCards$ ChosenCard"));
+    EXPECT_TRUE(chosen.isSupported()) << chosen.reasons.join(",").toStdString();
+    EXPECT_TRUE(chosen.fromChosen);
+    for (const char *defined : {"RememberedCard", "RememberedLKI", "Remembered.Plains", "DirectRemembered.Land"}) {
         const RepeatEachPlan plan = planFor(QStringLiteral("DefinedCards$ %1").arg(QString::fromLatin1(defined)));
         EXPECT_FALSE(plan.isSupported()) << defined;
         EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.DefinedCards:")))

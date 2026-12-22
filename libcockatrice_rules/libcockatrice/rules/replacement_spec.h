@@ -261,19 +261,6 @@ struct ReplacementSpec
     } enterTapped;
 
     /**
-     * T5B: `DamagedBy` / `DamagedBy Remembered` lifted out of a Moved subject. ValidSelector knows the shape
-     * but cannot judge it (it needs this turn's damage history), so the server checks it: the card moving must
-     * have been damaged this turn by the line's holder (@ref byHolder) or by one of the remembered cards
-     * (@ref byRemembered, an Effect-held line).
-     */
-    struct DamagedByFilter
-    {
-        bool present = false;
-        bool byHolder = false;
-        bool byRemembered = false;
-    };
-
-    /**
      * Description of a "would go to the graveyard, goes elsewhere instead" line (self "would die ->
      * exile / hand / library", or Rest in Peace / Leyline of the Void style global redirects). When
      * supported() the kind is GraveyardRedirect and the server applies it to automated moves to a
@@ -288,7 +275,6 @@ struct ReplacementSpec
         ValidSelector validCard;          ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
         bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
-        DamagedByFilter damagedBy;        ///< `DamagedBy` / `DamagedBy Remembered` on the subject
         /// `Discard$ True | EffectOnly$ True`: only a card discarded by an effect (not a cost, not a state move)
         bool effectDiscardOnly = false;
         /// `Optional$ True`: the card's owner may decline, and the card then goes to the graveyard as usual
@@ -314,7 +300,6 @@ struct ReplacementSpec
         ValidSelector validCard;          ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
         bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
-        DamagedByFilter damagedBy;        ///< `DamagedBy` / `DamagedBy Remembered` on the subject
         QString newDestination;           ///< `Exile` or `Library` (Forge names)
         int libraryPosition = 0;          ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
         bool shuffle = false;             ///< `Shuffle$ True`: the card is shuffled in (no position)
@@ -689,6 +674,8 @@ struct ReplacementSpec
         bool hellbent = false;           ///< `Hellbent$ True`
         /// t5b: `Prevent$ True`: the draw is skipped instead of drawn (numCards is then 0).
         bool prevent = false;
+        /// t8-339: `Prevent$ True | Optional$ True`: the controller is asked whether to skip this draw.
+        bool optional = false;
     } drawAmount;
 
     /// C1-2: a `ReplaceWith$ <DB$ ...>` body on a Draw/DrawCards line that no other parser took. `kind` stays
@@ -713,6 +700,9 @@ struct ReplacementSpec
         /// six or more quest counters"). The draw gate measures it against the holder's board before the line applies;
         /// an unmeasurable gate keeps the line manual.
         StaticCondition condition;
+        /// D3: the body ended with the self-exile tail (`ChangeZone | Defined$ Self | Origin$ Command | Destination$
+        /// Exile`), which @ref body no longer follows: the Effect that holds the line is used up when the body runs.
+        bool retiresEffect = false;
     };
     std::optional<RunChain> runChain;
 

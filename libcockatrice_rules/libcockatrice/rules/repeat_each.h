@@ -57,6 +57,10 @@ int rememberedPlayerId(const QString &defined);
  * `AlternativeDecider$ RememberedOwner` becomes `TargetedOwner` (the owner of the card the body moves), and a
  * `BranchConditionSVar` is left to the Branch's own check.
  * A RepeatEach inside a repeated chain stays manual (`param:RepeatEach.nested`).
+ *
+ * REPEAT-TYPES: `RepeatTypesFrom$ Valid<Zone> <selector>` runs the chain once per distinct card type among the cards
+ * of that zone matching the selector, the type standing in for `ChosenType` while the pass runs (`Valid` alone is the
+ * battlefield); `ThisTurnCast_Card...` reads this turn's cast cards instead of a zone.
  */
 struct RepeatEachPlan
 {
@@ -83,18 +87,27 @@ struct RepeatEachPlan
         bool condition = false;
     };
 
-    /// What the RepeatEach iterates (REPEAT-CARDS): players, the cards `RepeatCards$` matches, or `DefinedCards$ Self`.
+    /// What the RepeatEach iterates (REPEAT-CARDS / REPEAT-TYPES): players, the cards `RepeatCards$` matches,
+    /// `DefinedCards$ Self`, or the distinct card types of a `RepeatTypesFrom$` pool.
     enum class Over
     {
         Players,
         Cards,
         DefinedCards,
+        Types,
     };
 
     Who who = Who::Players;
     Over over = Over::Players;
     QString cardsValid; ///< `RepeatCards$` selector, Over::Cards
-    QString zone;       ///< `Zone$` as a server zone name (`table`, `grave`, `hand`, `rfg`, `deck`), Over::Cards
+    /// `Valid<Zone> <selector>` pool of a `RepeatTypesFrom$` loop: the distinct card types among the matching cards
+    /// run the chain once each. Over::Types
+    QString typesValid;
+    /// The pool is this turn's cast cards (`ThisTurnCast_Card...`) instead of a zone's cards. Over::Types
+    bool typesFromCast = false;
+    QString typesFrom; ///< `RepeatTypesFrom$` as written, Over::Types
+    /// `Zone$` as a server zone name (`table`, `grave`, `hand`, `rfg`, `deck`), Over::Cards and the Over::Types pool
+    QString zone;
     /// `StartingWith$` over players: `You` or `Opponent` (the next opponent) goes first and the others follow in turn
     /// order. Empty when the script doesn't say.
     QString startingWith;

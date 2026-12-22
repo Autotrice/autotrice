@@ -140,11 +140,16 @@ TEST(T5LibposShuffle, ChangeZoneAllShuffleBeforeALibraryReadStaysManual)
     EXPECT_TRUE(r.contains(QStringLiteral("param:ChangeZoneAll.Shuffle"))) << r.join(',').toStdString();
 }
 
-TEST(T5LibposShuffle, ConditionalDestinationAlternativeStaysManual)
+TEST(T5LibposShuffle, ConditionalDestinationAlternativeIsRead)
 {
-    // DestAltSVar is a conditional alternative the server does not read yet.
+    // DestAltSVar picks between the two destinations; the server evaluates it when the move is planned.
     const QStringList r = reasons("ChangeZone | Origin$ Library | Destination$ Hand | "
                                   "DestinationAlternative$ Battlefield | DestAltSVar$ MANDATORY X | ChangeType$ Card",
                                   "SVar:X:1\n");
-    EXPECT_TRUE(r.contains(QStringLiteral("param:ChangeZone.DestAltSVar"))) << r.join(',').toStdString();
+    EXPECT_FALSE(r.contains(QStringLiteral("param:ChangeZone.DestAltSVar"))) << r.join(',').toStdString();
+    EXPECT_FALSE(r.contains(QStringLiteral("param:ChangeZone.DestinationAlternative"))) << r.join(',').toStdString();
+    // An expression the face can't work out stays manual.
+    const QStringList missing = reasons("ChangeZone | Origin$ Library | Destination$ Hand | "
+                                        "DestinationAlternative$ Battlefield | DestAltSVar$ X | ChangeType$ Card");
+    EXPECT_TRUE(missing.contains(QStringLiteral("param:ChangeZone.DestAltSVar"))) << missing.join(',').toStdString();
 }

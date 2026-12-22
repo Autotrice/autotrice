@@ -46,6 +46,14 @@ struct EffectCheck
     /// in the same chain can't be asked up front (reported as `prompt:after-<api>`).
     bool changesHand = false;
     bool changesBoard = false;
+    /// The `Defined$` forms the family's handler reads once the offered trigger or an earlier link supplies them.
+    /// The family checks a link without that context, and checkAbilityLink re-judges its `defined:<Api>.<form>`
+    /// reasons with it (settleRegisteredReasons); a form this refuses keeps its reason. Unset reads every form the
+    /// shared resolver answers. A family that judges `Defined$` against its own handler's forms refuses the rest here.
+    std::function<bool(const ScriptAbility &ability, const QString &form)> readsDefined;
+    /// The family's `Defined$` names players only, so a card the trigger's record supplies (`TriggeredTarget` as the
+    /// damaged permanent, not the damaged player) settles none of its reasons.
+    bool definedNamesPlayers = false;
 };
 
 /**
@@ -102,6 +110,9 @@ bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger,
 /// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be
 /// run as written, with no trigger or target context. Empty when it can (GRANTED-ABILITIES S1).
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability);
+/// The same, with a remembered set already in hand: @p remembers when the ability is hosted by something that keeps
+/// cards (`DB$ Effect | RememberObjects$ Targeted | Abilities$ X`), so its `Defined$ Remembered` reads that set.
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, bool remembers);
 /// The same, judged in the offered trigger's context: a sub-chain a family runs (Repeat's pass) reads the trigger's
 /// objects as the main chain does.
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, const TriggerScope &triggerScope);
@@ -126,6 +137,11 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
 /// The reasons the `ChangeNum$` of a hidden-zone ChangeZone can't be read (ZONE-S3): an integer of at least 1, or an X
 /// / `Count$` amount the server works out when the effect resolves (needs the face's @p svars). Empty when it can.
 QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QString> *svars);
+
+/// T8-131: why the `DestAltSVar$` / `DestAltSVarCompare$` of a zone move can't be read: the alternative destination is
+/// missing or the same, the compare isn't a plain literal test, or the expression isn't a supported count expression
+/// (needs the face's @p svars). Empty when neither parameter is given or the shape is one the server runs.
+QStringList destAltSVarReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
 /// E1: `RemoveCounter | ValidTgts$ Player` with a player counter kind (or `CounterType$ All`): the counters come off
 /// the targeted player. The support check (effects/counter_pick.cpp) and the resolve handler both read this.

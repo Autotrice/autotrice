@@ -219,10 +219,22 @@ TEST_F(ServerGamePimplTest, TurnHistoryRestoreAndEffectOffers)
     game->restoreTurnHistory(snap, epoch);
     EXPECT_EQ(game->getTurnHistory()->damageTaken.value(0, 0), 0);
 
-    game->addEffectOffer(QStringLiteral("eff:0"));
-    EXPECT_EQ(game->effectOfferCount(QStringLiteral("eff:0")), 1);
+    // #2513: an Effect's offers are counted under an epoch (the turn's, or the game-long one), and a count read
+    // under another epoch is zero.
+    game->addEffectOffer(QStringLiteral("eff:0"), epoch);
+    EXPECT_EQ(game->effectOfferCount(QStringLiteral("eff:0"), epoch), 1);
+    EXPECT_EQ(game->effectOfferCount(QStringLiteral("eff:0"), epoch + 1), 0);
+    game->addEffectOffer(QStringLiteral("eff:0"), epoch);
+    EXPECT_EQ(game->effectOfferCount(QStringLiteral("eff:0"), epoch), 2);
+    game->removeEffectOffer(QStringLiteral("eff:0"), epoch + 1);
+    EXPECT_EQ(game->effectOfferCount(QStringLiteral("eff:0"), epoch), 2) << "a removal under another epoch is ignored";
     game->removeEffectOffer(QStringLiteral("eff:0"), epoch);
-    EXPECT_EQ(game->effectOfferCount(QStringLiteral("eff:0")), 0);
+    game->removeEffectOffer(QStringLiteral("eff:0"), epoch);
+    EXPECT_EQ(game->effectOfferCount(QStringLiteral("eff:0"), epoch), 0);
+    // A new epoch starts the count again.
+    game->addEffectOffer(QStringLiteral("eff:0"), epoch + 1);
+    EXPECT_EQ(game->effectOfferCount(QStringLiteral("eff:0"), epoch + 1), 1);
+    EXPECT_EQ(game->effectOfferCount(QStringLiteral("eff:0"), epoch), 0);
 }
 
 TEST_F(ServerGamePimplTest, StackOrderPromptsAndSbaCombatAccessors)

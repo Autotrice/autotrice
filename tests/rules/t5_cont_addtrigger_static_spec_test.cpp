@@ -100,12 +100,18 @@ TEST(ContAddTriggerStatic, GrantedHandSizeStaticStaysManual)
 
 TEST(ContAddTriggerStatic, GrantedUntapOtherStaticStaysManual)
 {
-    // The untap-step reader scans printed statics: it never sees a granted UntapOtherPlayer line.
+    // #2435: the untap step reads a granted UntapOtherPlayer line from the granted-static walk, so it is supported.
     const CardFace face = card("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ In\n"
                                "SVar:In:Mode$ UntapOtherPlayer | ValidCard$ Card.Self\n");
     const QStringList reasons = reasonsOf(face);
-    EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.AddStaticAbility")))
+    EXPECT_FALSE(reasons.contains(QStringLiteral("static-param:Continuous.AddStaticAbility")))
         << reasons.join(',').toStdString();
+    // A granted UntapOtherPlayer line with a key the walk does not read stays manual.
+    const CardFace unread = card("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ In\n"
+                                 "SVar:In:Mode$ UntapOtherPlayer | ValidCard$ Card.Self | ValidPlayer$ Opponent\n");
+    const QStringList unreadReasons = reasonsOf(unread);
+    EXPECT_TRUE(unreadReasons.contains(QStringLiteral("static-param:Continuous.AddStaticAbility")))
+        << unreadReasons.join(',').toStdString();
 }
 
 TEST(ContAddTriggerStatic, GrantedReplacementTheServerAppliesIsSupported)

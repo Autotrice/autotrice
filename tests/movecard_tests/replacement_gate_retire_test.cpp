@@ -437,9 +437,8 @@ TEST_F(ReplacementGateRetireTest, UnappliedEffectReplacementsBlockAndUndoRestore
     ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 
-    // An Effect carrying a counter-amount line outside the battlefield (ActiveZones$ Command), or a DrawAmountLine,
-    // is not applied from an Effect, so real automated PutCounter / Draw resolves must refuse and record a gap
-    // instead of silently ignoring it.
+    // An Effect carrying a counter-amount line outside the battlefield (ActiveZones$ Command) is not applied from an
+    // Effect, so a real automated PutCounter resolve must refuse and record a gap instead of silently ignoring it.
     Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
 
@@ -479,12 +478,18 @@ TEST_F(ReplacementGateRetireTest, UnappliedEffectReplacementsBlockAndUndoRestore
     drawEffect.replacements = {QStringLiteral("TwiceDraw")};
     const int drawEffectId = game->addEffectStatic(drawEffect);
 
+    // #2512: the draw gate reads an Effect-held Draw line's body from the Effect's own face, so the "draw two
+    // instead" line now applies: two cards, no gap, and undo puts them back.
     const int handBefore = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
     Server_Card *drawSpell = put(players[0], QStringLiteral("Test Draw One"), ZoneNames::STACK);
     GameEventStorage drawGes;
-    EXPECT_EQ(resolve(players[0], drawSpell, drawGes), Response::RespContextError);
+    ASSERT_EQ(resolve(players[0], drawSpell, drawGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore + 2);
+    EXPECT_EQ(game->gapRecorder().total(), before + 1);
+    GameEventStorage drawEffectUndoGes;
+    ASSERT_EQ(undo(players[0], drawEffectUndoGes), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore);
-    EXPECT_EQ(game->gapRecorder().total(), before + 2);
+    ASSERT_TRUE(players[0]->getZones().value(ZoneNames::STACK)->getCards().contains(drawSpell));
     game->removeEffectStaticById(drawEffectId);
 
     // Once removed, automated Draw resolves and undoes cleanly.

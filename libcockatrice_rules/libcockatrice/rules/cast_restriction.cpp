@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "cast_restriction.h"
 
+#include "keyword_grant.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -27,8 +28,11 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     CastRestrictionStatic out;
     const QStringList modes = ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts);
     const bool combined = modes.size() > 1;
+    // COMBINED-STATIC: a `Continuous`-led line hosts one static per mode; the Continuous part's Affected$ keys
+    // belong to it, not to this reader.
+    const bool hosted = combined && modes.contains(QLatin1String("Continuous"));
     if (combined) {
-        // Only `CantAttack,CantBlock,CantBeActivated` is read: the combat part belongs to CombatRestriction.
+        // Only `...CantBeActivated` is read: the combat part belongs to CombatRestriction.
         if (!modes.contains(QLatin1String("CantBeActivated"))) {
             return out;
         }
@@ -51,9 +55,21 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                                         "cmcGT",       "OnlySourceAbs"};
     static const QSet<QString> conditionKeys = {"Condition", "CheckSVar",      "SVarCompare",
                                                 "IsPresent", "PresentCompare", "PresentZone"};
+    if (hosted && (ability.has(QStringLiteral("Affected")) || ability.has(QStringLiteral("AffectedDefined")))) {
+        continuousAffectedSelector(ability, out.reasons); // the Continuous part's affected set must be nameable
+    }
     for (const auto &[key, value] : ability.params) {
-        Q_UNUSED(value);
         if (!plain.contains(key) && !conditionKeys.contains(key)) {
+            if (hosted && (key == QLatin1String("Affected") || key == QLatin1String("AffectedDefined"))) {
+                continue; // judged above
+            }
+            if (hosted && key == QLatin1String("IgnoreEffectCost")) {
+                // The optional payment to ignore the static is not offered; only its shape is judged.
+                if (!ignoreEffectCostReadable(value)) {
+                    out.reasons.append(QStringLiteral("param:Continuous.IgnoreEffectCost"));
+                }
+                continue;
+            }
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
     }
@@ -229,7 +245,16 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         } else if (sa == QLatin1String("Activated.hasTapCost") && out.kind == CantBeActivated) {
             out.sa = SaKind::ActivatedTapCost;
         } else {
-            out.reasons.append(QStringLiteral("valid_sa:") + sa);
+            // The shared spell/ability selector: a CastWithFlash naming spell properties is judged when the
+            // spell is cast (CastRestrictionStatic::saSelector). The other kinds keep their own server check,
+            // which the enum above is, so a form it does not name stays a reason.
+            SpellAbilitySelector selector = SpellAbilitySelector::parse(sa);
+            if (out.kind == CastWithFlash && selector.isSupported() && selector.namesSpell() &&
+                !selector.namesActivated()) {
+                out.saSelector = selector;
+            } else {
+                out.reasons.append(QStringLiteral("valid_sa:") + sa);
+            }
         }
     }
 

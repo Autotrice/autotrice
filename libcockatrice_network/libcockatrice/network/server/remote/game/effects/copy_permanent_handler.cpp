@@ -150,11 +150,13 @@ bool inheritsTarget(const rules::CopySpec &spec)
            spec.defined == QLatin1String("Targeted") && spec.validTgts.isEmpty();
 }
 
-/// `PumpKeywords$` on tokens that leave at the next end step: applied as keywords on the tokens.
+/// `PumpKeywords$` on tokens that leave at the next end step: applied as keywords on the tokens. A pump with no
+/// `PumpDuration$` is a permanent keyword (the same exception `AddKeywords$` is).
 bool pumpIsKeywords(const rules::CopySpec &spec)
 {
     return spec.api == rules::CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
-           (spec.atEot != rules::TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot());
+           (spec.atEot != rules::TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot() ||
+            spec.pumpIsHasteUntilNextTurn() || spec.duration == rules::CopySpec::Duration::Permanent);
 }
 
 /// @p card's facts for a copy link, with the type, colour or name an earlier ChooseType / ChooseColor / NameCard link
@@ -204,7 +206,7 @@ CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
     mods.addTypes = spec.addTypes;
     mods.addKeywords = spec.addKeywords;
     // Haste until end of turn is a real end-of-turn buff on the tokens (CopyTokensEffect), not a copy exception.
-    if (pumpIsKeywords(spec) && !spec.pumpIsHasteUntilEot()) {
+    if (pumpIsKeywords(spec) && !spec.pumpIsHasteUntilEot() && !spec.pumpIsHasteUntilNextTurn()) {
         for (const QString &keyword : spec.pumpKeywords) {
             if (!mods.addKeywords.contains(keyword)) {
                 mods.addKeywords.append(keyword);
@@ -376,11 +378,13 @@ public:
         endStepSource = _source;
     }
 
-    /// `PumpKeywords$ Haste` + `PumpDuration$ EOT`: each new token gets a non-permanent end-of-turn Haste buff.
-    void armHaste(Server_Game *_game, const QString &_source)
+    /// `PumpKeywords$ Haste` + `PumpDuration$ EOT|UntilYourNextTurn`: each new token gets a non-permanent Haste
+    /// buff that ends with the turn, or as the caster's next turn begins.
+    void armHaste(Server_Game *_game, const QString &_source, bool _untilNextTurn = false)
     {
         game = _game;
         hasteSource = _source;
+        hasteUntilNextTurn = _untilNextTurn;
     }
 
     /// `TokenAttacking$ True`: the new tokens join the combat attacking this defender (rule 508.4).
@@ -461,6 +465,9 @@ public:
                 buff.sourceName = hasteSource;
                 buff.targetPlayerId = caster->getPlayerId();
                 buff.targetCardId = tokenId;
+                if (hasteUntilNextTurn) {
+                    buff.duration = serverrules::Duration::untilTurnOf(caster->getPlayerId());
+                }
                 grant.buffs.append(buff);
             }
             resolvearms::executePumpStep(game, grant, undoSteps, ges);
@@ -486,7 +493,8 @@ private:
     int attackCardId = -1;
     rules::TokenEffect::EndStep endStep = rules::TokenEffect::EndStep::None;
     QString endStepSource;
-    QString hasteSource; ///< non-null: grant the new tokens Haste until end of turn
+    QString hasteSource;             ///< non-null: grant the new tokens Haste until end of turn
+    bool hasteUntilNextTurn = false; ///< that Haste lasts until the caster's next turn, not just this turn
     const rules::CardScriptLibrary *library = nullptr; ///< armCounters: to work out the counters after replacements
     QList<Server_Player *> players;                    ///< armCounters: every player, as the replacement scan wants
     QString countersType;                              ///< armCounters: `WithCountersType$`, normalized
@@ -746,8 +754,8 @@ void appendTokens(const rules::CopySpec &spec,
         effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
     }
     effect->armEndStep(ctx.game, spec.atEot, source);
-    if (spec.pumpIsHasteUntilEot()) {
-        effect->armHaste(ctx.game, source.isNull() ? QStringLiteral("") : source);
+    if (spec.pumpIsHasteUntilEot() || spec.pumpIsHasteUntilNextTurn()) {
+        effect->armHaste(ctx.game, source.isNull() ? QStringLiteral("") : source, spec.pumpIsHasteUntilNextTurn());
     }
     out.effects.append(effect);
 }
@@ -926,12 +934,27 @@ QString planTriggeredCardsCopy(const rules::CopySpec &spec, const EffectPlanCont
     return planCopiesOfCards(spec, ctx, out, cards, false);
 }
 
-/// P4b: `Defined$ Valid <selector>`: one token copy of every battlefield permanent the selector names when the link
-/// resolves (none matching is no copies, not a refusal).
+/// P4b: `Defined$ Valid <selector>` (battlefield), `ValidGraveyard <selector>` and the other zone-scoped
+/// `Valid<Zone>` forms: one token copy of every card the selector names in its zone when the link resolves (none
+/// matching is no copies, not a refusal). A card outside the battlefield is copied as a remembered public-zone card.
 QString planValidCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
 {
+    const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
+    QString zone = QString::fromLatin1(ZoneNames::TABLE);
+    if (defined.kind == rules::DefinedSpec::ValidGraveyard) {
+        zone = QString::fromLatin1(ZoneNames::GRAVE);
+    } else if (defined.kind == rules::DefinedSpec::ValidZone) {
+        zone = defined.zone == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
+               : defined.zone == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
+               : defined.zone == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
+                                                          : QString();
+        if (zone.isEmpty()) {
+            return QStringLiteral("this %1 is not read; copy it by hand").arg(spec.defined);
+        }
+    }
     QList<Server_Card *> cards;
-    if (spec.defined.contains(QLatin1String("Chosen")) || spec.defined.contains(QLatin1String("NamedCard"))) {
+    if (zone == QLatin1String(ZoneNames::TABLE) &&
+        (spec.defined.contains(QLatin1String("Chosen")) || spec.defined.contains(QLatin1String("NamedCard")))) {
         // CHOOSE-TYPE-SPELLS: the type, colour or name an earlier ChooseType / ChooseColor / NameCard link of this
         // spell chose. The shared defined-card resolver builds its facts without it, so match here instead.
         const rules::ValidSelector selector = rules::ValidSelector::parse(spec.defined.mid(6).trimmed());
@@ -950,9 +973,7 @@ QString planValidCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx,
         return planCopiesOfCards(spec, ctx, out, cards, false);
     }
     QList<EffectTarget> named;
-    if (const QString reason =
-            definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx, ZoneNames::TABLE, named);
-        !reason.isEmpty()) {
+    if (const QString reason = definedresolver::resolveCards(defined, ctx, zone, named); !reason.isEmpty()) {
         return reason;
     }
     for (const EffectTarget &each : named) {
@@ -960,7 +981,35 @@ QString planValidCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx,
             cards.append(each.card);
         }
     }
-    return planCopiesOfCards(spec, ctx, out, cards, false);
+    return planCopiesOfCards(spec, ctx, out, cards, zone != QLatin1String(ZoneNames::TABLE));
+}
+
+/// A `Defined$` subject the shared card resolver names for the copy: the host of the source's attachment
+/// (`Enchanted`, a battlefield permanent) or the cards a cost exiled (`Exiled` / `ExiledWith`, in exile).
+QString planDefinedSubjectCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
+    const QString zone = defined.kind == rules::DefinedSpec::ExiledWith ? QString::fromLatin1(ZoneNames::EXILE)
+                                                                        : QString::fromLatin1(ZoneNames::TABLE);
+    QList<EffectTarget> named;
+    // A sacrificed card left the battlefield for a public zone (a graveyard, usually), so it is read wherever it is.
+    const QString reason = defined.kind == rules::DefinedSpec::Sacrificed
+                               ? definedresolver::resolveCardsAnywhere(defined, ctx, named)
+                               : definedresolver::resolveCards(defined, ctx, zone, named);
+    if (!reason.isEmpty()) {
+        return reason;
+    }
+    QList<Server_Card *> cards;
+    for (const EffectTarget &each : named) {
+        if (each.card && !cards.contains(each.card)) {
+            cards.append(each.card);
+        }
+    }
+    // A cost-exiled or sacrificed card is in a public zone (exile, graveyard), which planCopiesOfCards reads as a
+    // remembered card; the attachment host is on the battlefield.
+    return planCopiesOfCards(spec, ctx, out, cards,
+                             defined.kind == rules::DefinedSpec::ExiledWith ||
+                                 defined.kind == rules::DefinedSpec::Sacrificed);
 }
 
 QString planRememberedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
@@ -999,6 +1048,30 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
     if (cards.isEmpty()) {
         return {}; // nothing matched / remembered: no copies
     }
+    // The copies' creator (`Controller$`): the caster unless the link names one player (the target's controller,
+    // a remembered card's controller, ...). Several creators are not planned here: one token set per card and
+    // player would need each player's own replacements.
+    QList<Server_Player *> controllers;
+    if (const QString reason = resolveCopyControllers(spec, ctx, controllers); !reason.isEmpty()) {
+        return reason;
+    }
+    if (controllers.size() != 1) {
+        return QStringLiteral("the copies go to more than one player; copy them by hand");
+    }
+    Server_Player *const controller = controllers.first();
+    // `TokenAttacking$ True`: every token enters attacking the same defender, chosen once.
+    int attackPlayer = -1;
+    int attackCard = -1;
+    if (spec.attacking) {
+        bool pending = false;
+        if (const QString reason = chooseTokenDefender(ctx, controller, attackPlayer, attackCard, pending);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (pending) {
+            return {}; // the resolver reports the question
+        }
+    }
     struct Planned
     {
         QString name;
@@ -1014,8 +1087,9 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
     int total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
     const CardRulesState::CopyMods mods = modsOf(spec);
     for (Server_Card *card : cards) {
-        const bool onTable = card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
-        if ((!remembered || onTable) && ctx.isLeaving && ctx.isLeaving(card)) {
+        // A remembered card is read from memory: one that is leaving the battlefield is copied as it last was (its
+        // card script), not refused.
+        if (!remembered && ctx.isLeaving && ctx.isLeaving(card)) {
             return QStringLiteral("%1 is leaving the battlefield; copy it by hand").arg(nameOf(card));
         }
         if (const QString reason = remembered ? rememberedBlock(*ctx.library, card) : copyBlock(*ctx.library, card);
@@ -1045,7 +1119,7 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
             mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(card->getName(), mods));
         int numCopies = spec.numCopies;
         QString why;
-        if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, ctx.caster, copyFacts, spec.numCopies,
+        if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, controller, copyFacts, spec.numCopies,
                                                &numCopies, &why)) {
             return why;
         }
@@ -1060,9 +1134,12 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
                         rules::tableGridRow(copyFacts.types), note, mods});
     }
     for (const Planned &p : planned) {
-        appendTokens(spec, ctx, out,
-                     std::make_shared<CopyTokensEffect>(ctx.caster, p.name, p.providerId, p.color, p.pt, p.numCopies,
-                                                        spec.tapped, p.row, QString(), QString(), p.note, p.mods));
+        auto effect = std::make_shared<CopyTokensEffect>(controller, p.name, p.providerId, p.color, p.pt, p.numCopies,
+                                                         spec.tapped, p.row, QString(), QString(), p.note, p.mods);
+        if (attackPlayer >= 0) {
+            effect->armAttack(ctx.game, attackPlayer, attackCard);
+        }
+        appendTokens(spec, ctx, out, effect);
     }
     if (ctx.tokensPlanned) {
         *ctx.tokensPlanned = total;
@@ -1403,7 +1480,8 @@ public:
         if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) || !spec.isSupported() ||
             spec.api == rules::CopySpec::Api::CopySpellAbility ||
             (spec.duration != rules::CopySpec::Duration::Permanent &&
-             !(pumpIsKeywords(spec) && spec.duration == rules::CopySpec::Duration::EndOfTurn) &&
+             !(pumpIsKeywords(spec) && (spec.duration == rules::CopySpec::Duration::EndOfTurn ||
+                                        spec.duration == rules::CopySpec::Duration::UntilYourNextTurn)) &&
              !(spec.api == rules::CopySpec::Api::Clone &&
                (spec.duration == rules::CopySpec::Duration::EndOfTurn ||
                 spec.duration == rules::CopySpec::Duration::UntilYourNextTurn))) ||
@@ -1530,14 +1608,26 @@ public:
         if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("TriggeredCards")) {
             return planTriggeredCardsCopy(spec, ctx, out);
         }
-        if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Remembered")) {
+        if (spec.api == rules::CopySpec::Api::CopyPermanent &&
+            (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("RememberedLKI"))) {
+            // RememberedLKI names the same remembered set: the LKI spelling keeps a card readable after it left.
             return planRememberedCopy(spec, ctx, out);
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Imprinted")) {
             return planImprintedCopy(spec, ctx, out);
         }
-        if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined.startsWith(QLatin1String("Valid "))) {
-            return planValidCopy(spec, ctx, out);
+        if (spec.api == rules::CopySpec::Api::CopyPermanent) {
+            // The host of the source's attachment, the cards a cost exiled or sacrificed, or a selector's cards in
+            // their zone, read by the shared card resolver.
+            const rules::DefinedSpec subject = rules::DefinedSpec::parse(spec.defined);
+            if (subject.kind == rules::DefinedSpec::Enchanted || subject.kind == rules::DefinedSpec::Equipped ||
+                subject.kind == rules::DefinedSpec::ExiledWith || subject.kind == rules::DefinedSpec::Sacrificed) {
+                return planDefinedSubjectCopy(spec, ctx, out);
+            }
+            if (subject.kind == rules::DefinedSpec::ValidCards || subject.kind == rules::DefinedSpec::ValidGraveyard ||
+                subject.kind == rules::DefinedSpec::ValidZone) {
+                return planValidCopy(spec, ctx, out);
+            }
         }
         if (spec.cloneTarget == QLatin1String("ParentTarget") || spec.cloneTargetIsValid) {
             return planCloneOfTarget(spec, ctx, out);

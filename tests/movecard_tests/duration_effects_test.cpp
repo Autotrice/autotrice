@@ -711,6 +711,11 @@ TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
     QList<QStringList> undone;
     GameCommand undoCmd;
     undoCmd.MutableExtension(Command_UndoResolve::ext);
+    // #2131: the tap is an undo entry of its own; undoing it changes no effect, so it sends none.
+    QList<QStringList> untapped;
+    ASSERT_EQ(run(undoCmd, untapped), Response::RespOk);
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_TRUE(untapped.isEmpty());
     ASSERT_EQ(run(undoCmd, undone), Response::RespOk);
     ASSERT_EQ(undone.size(), 1) << "undo takes the emblem back, and clients hear of it";
     EXPECT_TRUE(undone[0].isEmpty());
