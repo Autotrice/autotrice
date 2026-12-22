@@ -146,6 +146,20 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(reason);
         }
     }
+    // GameActivationLimit$ N: the same offer limit, but game-long ("This ability triggers only once"). The number
+    // before any reminder text is the limit, as for ActivationLimit$.
+    if (trigger.has(QStringLiteral("GameActivationLimit"))) {
+        bool ok = false;
+        const int limit =
+            trigger.param(QStringLiteral("GameActivationLimit")).trimmed().section(QLatin1Char(':'), 0, 0).toInt(&ok);
+        const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".GameActivationLimit");
+        if (ok && limit > 0) {
+            spec.gameActivationLimit = limit;
+            removeUnsupported(spec, {QStringLiteral("GameActivationLimit")});
+        } else if (!spec.unsupported.contains(reason)) {
+            spec.unsupported.append(reason);
+        }
+    }
     parseCentralLimits(trigger, spec);
 }
 

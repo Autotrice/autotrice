@@ -759,7 +759,7 @@ public:
             }
         };
         applyDuration(entry);
-        entry.oneOff = spec.oneOff;
+        entry.oneOffTriggers = spec.oneOffTriggers;
         // F3-9/CE5: `ImprintCards$` keeps its cards in the imprinted set, read as `IsImprinted`, beside the remembered
         // set `RememberObjects$` makes (a link may do both).
         const QString form = spec.rememberObjects;

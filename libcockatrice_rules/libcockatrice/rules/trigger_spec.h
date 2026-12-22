@@ -223,6 +223,9 @@ struct TriggerSpec
     /// Every mode but a Saga chapter: `ActivationLimit$ N`, the trigger is offered at most N times in a turn (0: no
     /// limit). The server counts the offers on the watcher per turn (see activationKey).
     int activationLimit = 0;
+    /// Every mode: `GameActivationLimit$ N`, the trigger is offered at most N times in the whole game (0: no limit),
+    /// counted on the watcher under the same activationKey but an epoch no turn change clears (Server_Card::kGameEpoch).
+    int gameActivationLimit = 0;
     /// The key under which a watcher counts offers of its @p triggerIndex-th trigger (Server_Card::addActivation); it
     /// sits above every activated-ability index, so the two never share a count.
     static constexpr int kActivationKeyBase = 100000;

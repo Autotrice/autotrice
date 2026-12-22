@@ -7644,12 +7644,28 @@ void Server_Game::removeEffectStatic(const EffectStatic &entry)
     rules->effectStatics.removeOne(entry);
 }
 
-void Server_Game::markEffectStaticFired(int id)
+void Server_Game::markEffectStaticFired(int id, const QString &triggerSvar)
 {
     for (EffectStatic &entry : rules->effectStatics) {
-        if (entry.id == id && (entry.delayed || entry.oneOff || entry.boon)) {
+        if (entry.id != id) {
+            continue;
+        }
+        if (entry.delayed || entry.boon) {
+            entry.fired = true; // offered once, then lapses
+            return;
+        }
+        if (!entry.oneOffTriggers.contains(triggerSvar)) {
+            return;
+        }
+        // OneOff$ is per trigger: spend this one only, the entry's other triggers keep running. The trigger stays
+        // in the list so a pending offer keeps its ordinal.
+        entry.spentTriggers.insert(triggerSvar);
+        const bool anyLeft = std::any_of(entry.triggers.cbegin(), entry.triggers.cend(),
+                                        [&entry](const QString &name) { return !entry.spentTriggers.contains(name); });
+        if (!anyLeft) {
             entry.fired = true;
         }
+        return;
     }
 }
 
@@ -7687,16 +7703,16 @@ int Server_Game::getTurnEpoch() const
     return rules->turnHistoryEpoch;
 }
 
-int Server_Game::effectOfferCount(const QString &key) const
+int Server_Game::effectOfferCount(const QString &key, int epoch) const
 {
     const auto it = rules->effectOffers.constFind(key);
-    return it != rules->effectOffers.constEnd() && it->first == rules->turnHistoryEpoch ? it->second : 0;
+    return it != rules->effectOffers.constEnd() && it->first == epoch ? it->second : 0;
 }
 
-void Server_Game::addEffectOffer(const QString &key)
+void Server_Game::addEffectOffer(const QString &key, int epoch)
 {
     auto &entry = rules->effectOffers[key];
-    entry = {rules->turnHistoryEpoch, (entry.first == rules->turnHistoryEpoch ? entry.second : 0) + 1};
+    entry = {epoch, (entry.first == epoch ? entry.second : 0) + 1};
 }
 
 void Server_Game::removeEffectOffer(const QString &key, int epoch)

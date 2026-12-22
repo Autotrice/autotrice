@@ -179,6 +179,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.paidDiscardedObjects, b.paidDiscardedObjects) && same(a.paidExiledObjects, b.paidExiledObjects) &&
            same(a.loyaltyPaidEpoch, b.loyaltyPaidEpoch) && same(a.loyaltyPaidCount, b.loyaltyPaidCount) &&
            same(a.activationEpoch, b.activationEpoch) && same(a.activationCounts, b.activationCounts) &&
+           same(a.gameActivationCounts, b.gameActivationCounts) &&
            same(a.activationCountedEpoch, b.activationCountedEpoch) && same(a.activationCounted, b.activationCounted) &&
            same(a.activationCountedEffectKey, b.activationCountedEffectKey) && same(a.resolving, b.resolving) &&
            same(a.phasedOut, b.phasedOut) && same(a.phasedOutIndirectly, b.phasedOutIndirectly) &&

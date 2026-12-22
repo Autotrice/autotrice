@@ -313,6 +313,7 @@ void CardRulesState::clearActivations()
 {
     activationEpoch = -1;
     activationCounts.clear();
+    gameActivationCounts.clear();
 }
 
 QString CardRulesState::chosenSummary() const

@@ -445,7 +445,8 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
             complete = complete && face->svars.contains(name);
         }
         if (complete) {
-            sources.append({entry.id, controller, card, face, entry.triggers, entry.isPermanent(), entry.delayed});
+            sources.append({entry.id, controller, card, face, entry.triggers, entry.spentTriggers,
+                            entry.isPermanent(), entry.delayed});
         }
     }
     return sources;
