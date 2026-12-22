@@ -205,7 +205,9 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = ExiledWith;
     } else if (v == QLatin1String("TopOfLibrary")) {
         spec.kind = TopOfLibrary;
-    } else if (v == QLatin1String("Imprinted")) {
+    } else if (v == QLatin1String("Imprinted") || v == QLatin1String("Imprinted.ExiledWithSource")) {
+        // MEMORY-REFS: Imprinted is the cards exiled with the source; ExiledWithSource names that same record
+        // (the imprint forget trigger drops a card that leaves exile), so both read the one set.
         spec.kind = Imprinted;
     } else if (v == QLatin1String("DiscardedCards") || v == QLatin1String("Discarded")) {
         spec.kind = DiscardedCards;
