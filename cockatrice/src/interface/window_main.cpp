@@ -136,11 +136,12 @@ class LocalServerInterface;
 #define GITHUB_CONTRIBUTE_URL "https://github.com/Cockatrice/Cockatrice#"
 #define GITHUB_TRANSIFEX_TRANSLATORS_URL "https://github.com/Cockatrice/Cockatrice/wiki/Translator-Hall-of-Fame"
 #define GITHUB_TRANSLATOR_FAQ_URL "https://github.com/Cockatrice/Cockatrice/wiki/Translation-FAQ"
-#define GITHUB_ISSUES_URL "https://github.com/Cockatrice/Cockatrice/issues"
+#define GITHUB_ISSUES_URL "https://github.com/Autotrice/autotrice/issues"
+#define AUTOTRICE_URL "https://github.com/Autotrice/autotrice"
 #define GITHUB_TROUBLESHOOTING_URL "https://github.com/Cockatrice/Cockatrice/wiki/Troubleshooting"
 #define GITHUB_FAQ_URL "https://github.com/Cockatrice/Cockatrice/wiki/Frequently-Asked-Questions"
 
-const QString MainWindow::appName = "Cockatrice";
+const QString MainWindow::appName = "Autotrice (Cockatrice fork)";
 const QStringList MainWindow::fileNameFilters = QStringList() << QObject::tr("Cockatrice card database (*.xml)")
                                                               << QObject::tr("All files (*.*)");
 inline Q_LOGGING_CATEGORY(MainWindowLog, "main_window");
@@ -321,9 +322,16 @@ void MainWindow::actExit()
 void MainWindow::actAbout()
 {
     QMessageBox mb(
-        QMessageBox::NoIcon, tr("About Cockatrice"),
-        QString("<font size=\"8\"><b>Cockatrice</b></font> (" + QString::fromStdString(BUILD_ARCHITECTURE) + ")<br>" +
-                tr("Version") + QString(" %1").arg(VERSION_STRING) + "<br><br><b><a href='" + GITHUB_PAGES_URL + "'>" +
+        QMessageBox::NoIcon, tr("About Autotrice (Cockatrice fork)"),
+        QString("<font size=\"8\"><b>Autotrice</b></font> (" + QString::fromStdString(BUILD_ARCHITECTURE) + ")<br>" +
+                tr("Version") + QString(" %1").arg(VERSION_STRING) + "<br><br>" +
+                tr("Autotrice is an unofficial, modified version of Cockatrice. It is not supported by the "
+                   "Cockatrice team.") +
+                "<br><a href='" + AUTOTRICE_URL + "'>" + AUTOTRICE_URL + "</a><br><br>" +
+                tr("Autotrice is unofficial Fan Content permitted under the Fan Content Policy. Not "
+                   "approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the "
+                   "Coast. &copy;Wizards of the Coast LLC.") +
+                "<br><br>" + tr("Based on Cockatrice:") + "<br><b><a href='" + GITHUB_PAGES_URL + "'>" +
                 tr("Cockatrice Webpage") + "</a></b><br>" + "<br><b>" + tr("Project Manager:") +
                 "</b><br>Zach Halpern<br><br>" + "<b>" + tr("Past Project Managers:") +
                 "</b><br>Gavin Bisesi<br>Max-Wilhelm Bruker<br>Marcus Schütz<br><br>" + "<b>" + tr("Developers:") +
@@ -464,7 +472,7 @@ void MainWindow::retranslateUi()
     tabsMenu->setTitle(tr("Tabs"));
 
     helpMenu->setTitle(tr("&Help"));
-    aAbout->setText(tr("&About Cockatrice"));
+    aAbout->setText(tr("&About Autotrice"));
     aTips->setText(tr("&Tip of the Day"));
     aCheckCardUpdates->setText(tr("Check for Card Updates..."));
     aCheckCardUpdatesBackground->setText(tr("Run Card Updates in Background"));
