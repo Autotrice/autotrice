@@ -125,6 +125,14 @@ public:
                         blockedByB.append({attack.attackerPlayerId, attack.attackerCardId});
                     }
                 }
+                // The attackers stay blocked through the exchange: keep the "becomes blocked" an early effect
+                // already offered for them (#2069), which taking their blockers out would forget.
+                QList<AttackerKey> notedBlocked;
+                for (const AttackerKey &attacker : blockedByA + blockedByB) {
+                    if (state.effectOfferedBlocked(attacker) && !notedBlocked.contains(attacker)) {
+                        notedBlocked.append(attacker);
+                    }
+                }
                 const bool removedA = state.removeBlocker(blockerA.first, blockerA.second);
                 const bool removedB = state.removeBlocker(blockerB.first, blockerB.second);
                 changed = removedA || removedB;
@@ -137,6 +145,12 @@ public:
                     changed =
                         state.setBlocker(attacker.first, attacker.second, blockerB.first, blockerB.second, true) ||
                         changed;
+                }
+                for (const AttackerKey &attacker : notedBlocked) {
+                    const CombatAttack *attack = state.findAttack(attacker.first, attacker.second);
+                    if (attack && attack->blocked) {
+                        state.noteEffectOfferedBlocked(attacker);
+                    }
                 }
                 break;
             }
