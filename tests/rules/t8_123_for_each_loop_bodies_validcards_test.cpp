@@ -60,6 +60,7 @@ TEST(T8_123ForEachLoopBodiesValidCards, PlayerPassReadsValidCardsOfTheIterationP
 {
     // One form per API the mechanism covers: each handler matches ValidCards$ itself.
     const char *bodies[] = {
+        "DB$ PumpAll | ValidCards$ Creature.RememberedPlayerCtrl | NumAtt$ 1 | NumDef$ 1",
         "DB$ DamageAll | ValidCards$ Creature.RememberedPlayerCtrl | NumDmg$ 2",
         "DB$ PutCounterAll | ValidCards$ Creature.RememberedPlayerCtrl | CounterType$ P1P1 | CounterNum$ 1",
         "DB$ SacrificeAll | ValidCards$ Creature.!IsRemembered",
@@ -71,10 +72,6 @@ TEST(T8_123ForEachLoopBodiesValidCards, PlayerPassReadsValidCardsOfTheIterationP
         const QStringList reasons = reasonsOf(playerPassBody(QString::fromLatin1(body)));
         EXPECT_TRUE(reasons.isEmpty()) << body << ": " << reasons.join(",").toStdString();
     }
-    // #2527: PumpAll's card facts don't carry the pass's player yet, so its body stays manual with that reason.
-    EXPECT_EQ(reasonsOf(playerPassBody(
-                  QStringLiteral("DB$ PumpAll | ValidCards$ Creature.RememberedPlayerCtrl | NumAtt$ 1 | NumDef$ 1"))),
-              QStringList{QStringLiteral("repeat:PumpAll.ValidCards")});
 }
 
 TEST(T8_123ForEachLoopBodiesValidCards, PlayerPassReadsTheSeparatorAsTheIterationPlayer)
@@ -163,6 +160,5 @@ TEST(T8_123ForEachLoopBodiesValidCards, PhyresisOutbreakPumpsPerPlayer)
                        "SVar:DBDebuff:DB$ PumpAll | ValidCards$ Creature.RememberedPlayerCtrl | NumAtt$ -X | NumDef$ "
                        "-X\n"
                        "SVar:X:PlayerCountRemembered$Counters.Poison\n"));
-    // #2527: PumpAll builds its card facts without the pass's player, so the debuff stays manual for now.
-    EXPECT_EQ(reasons, QStringList{QStringLiteral("repeat:PumpAll.ValidCards")});
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }

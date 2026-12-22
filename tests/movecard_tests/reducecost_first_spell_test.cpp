@@ -18,6 +18,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -96,12 +97,17 @@ const char *kScripts[][2] = {
     {"lens", "Name:Test Lens\nManaCost:1\nTypes:Enchantment\n"
              "S:Mode$ ReduceCost | Activator$ You | Type$ Spell | OnlyFirstSpell$ True | ValidSpell$ Spell.Artifact | "
              "Amount$ 1\n"},
+    // Head of the Class's shape (#2533): the filter reads what the spell targets.
+    {"class", "Name:Test Class\nManaCost:1\nTypes:Enchantment\n"
+              "S:Mode$ ReduceCost | Activator$ You | Type$ Spell | ValidSpell$ Spell.IsTargeting Valid Creature | "
+              "Amount$ 1\n"},
+    {"zap", "Name:Test Zap\nManaCost:3\nTypes:Instant\nA:SP$ Tap | ValidTgts$ Permanent\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Gem", "Test Idol", "Test Tax", "Test Lens"}) {
+    for (const char *name : {"Test Bear", "Test Gem", "Test Idol", "Test Tax", "Test Lens", "Test Class", "Test Zap"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -256,6 +262,36 @@ TEST_F(ReducecostFirstSpellTest, OnlyEarlierSpellsThatMatchValidSpellCount)
     put(p, "Test Bear", ZoneNames::STACK); // a creature spell: ValidSpell$ Spell.Artifact doesn't count it
     EXPECT_EQ(priced(p, put(p, "Test Gem", ZoneNames::STACK)), "1");
     EXPECT_EQ(priced(p, put(p, "Test Gem", ZoneNames::STACK)), "2");
+}
+
+TEST_F(ReducecostFirstSpellTest, ASpellTargetingACreatureIsReducedOnceItsTargetIsChosen)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Class");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *gem = put(players[1], "Test Gem");
+    ASSERT_TRUE(bear && gem);
+    const auto aimed = [p](Server_Card *target) {
+        Server_Card *zap = put(p, "Test Zap", ZoneNames::STACK);
+        if (!zap) {
+            return std::string("<no spell>");
+        }
+        EXPECT_EQ(priced(p, zap), "3 (vetoed)") << "no target chosen yet";
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(p->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(zap->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(p->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+        return priced(p, zap);
+    };
+    EXPECT_EQ(aimed(gem), "3") << "an artifact is no creature";
+    EXPECT_EQ(aimed(bear), "2");
 }
 
 TEST_F(ReducecostFirstSpellTest, OtherPlayersCastsDoNotCount)

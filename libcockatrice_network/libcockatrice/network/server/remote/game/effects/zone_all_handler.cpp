@@ -903,6 +903,7 @@ public:
                 *ctx.library, card, holder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
                 ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
             effectsupport::applySpellChosenType(facts, ctx.remembered);
+            effectsupport::applyRememberedPlayers(facts, ctx.remembered, holder);
             facts.offBattlefield = !fromBattlefield;
             cardOwner = fromBattlefield ? ownerOfCard(ctx.game, card, holder) : holder;
             if (cardOwner) {

@@ -133,7 +133,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const bool ptOnOthers = (pt.kind == PtStatic::Additive || pt.kind == PtStatic::Set) && !pt.defining;
     // SET-COLOR-STATIC: `SetColor$` is layer 5; the server applies it in factsOf (colorStaticsOf).
     const ColorStatic color = ColorStatic::parse(ability, face.svars);
-    const bool colorOk = color.supported();
+    const bool colorOk = color.supported() && color.hostZoneReason.isEmpty();
     const bool hasAddColor = ability.has(QStringLiteral("AddColor"));
     // PLAYER-UNTAP-ADJUST: `Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>` is read by
     // the server's untap step.
@@ -401,6 +401,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("SetColor")) {
             if (!colorOk) {
                 reasons.append(color.unsupported);
+                if (!color.hostZoneReason.isEmpty()) {
+                    reasons.append(color.hostZoneReason);
+                }
             }
             continue;
         } else if (colorOk && pt.kind == PtStatic::None &&

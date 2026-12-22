@@ -297,7 +297,6 @@ void parseDamageDone(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::DamageDone;
     spec.damageDone = DamageDoneSpec::parse(trigger);
     eventparams::parseTurnFilter(trigger, spec, trigger.api);
-    spec.optional = spec.damageDone.optional;
     spec.execute = spec.damageDone.execute;
     spec.unsupported.append(spec.damageDone.unsupported);
     eventparams::readOptionalDecider(trigger, spec);

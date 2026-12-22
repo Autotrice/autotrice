@@ -18,6 +18,8 @@
 
 #include <QList>
 #include <QString>
+#include <algorithm>
+#include <functional>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -119,6 +121,27 @@ const char *kIsRememberedScript = "Name:Test Repeat IsRemembered\nManaCost:1 U\n
                                   "A:SP$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBAsk\n"
                                   "SVar:DBAsk:DB$ ChooseCard | Choices$ Creature.IsRemembered | Mandatory$ True\n";
 
+const char *kDamageAllScript = "Name:Test Repeat Damage\nManaCost:1 U\nTypes:Sorcery\n"
+                               "A:SP$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBBody\n"
+                               "SVar:DBBody:DB$ DamageAll | ValidCards$ Creature.RememberedPlayerCtrl | NumDmg$ 2\n";
+const char *kCounterAllScript =
+    "Name:Test Repeat Counter\nManaCost:1 U\nTypes:Sorcery\n"
+    "A:SP$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBBody\n"
+    "SVar:DBBody:DB$ PutCounterAll | ValidCards$ Creature.RememberedPlayerCtrl | CounterType$ P1P1 | CounterNum$ 1\n";
+const char *kTapAllScript = "Name:Test Repeat Tap\nManaCost:1 U\nTypes:Sorcery\n"
+                            "A:SP$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBBody\n"
+                            "SVar:DBBody:DB$ TapAll | ValidCards$ Creature.RememberedPlayerCtrl\n";
+const char *kDestroyAllScript = "Name:Test Repeat Destroy\nManaCost:1 U\nTypes:Sorcery\n"
+                                "A:SP$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBBody\n"
+                                "SVar:DBBody:DB$ DestroyAll | ValidCards$ Creature.RememberedPlayerCtrl\n";
+const char *kSacrificeAllScript = "Name:Test Repeat Sacrifice\nManaCost:1 U\nTypes:Sorcery\n"
+                                  "A:SP$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBBody\n"
+                                  "SVar:DBBody:DB$ SacrificeAll | ValidCards$ Creature.RememberedPlayerCtrl\n";
+const char *kChangeAllScript = "Name:Test Repeat Bounce\nManaCost:1 U\nTypes:Sorcery\n"
+                               "A:SP$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBBody\n"
+                               "SVar:DBBody:DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Hand | ChangeType$ "
+                               "Creature.RememberedPlayerCtrl\n";
+
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"repeat_pump", kPumpScript},
@@ -127,6 +150,12 @@ const char *kScripts[][2] = {
     {"repeat_discard_simple", kDiscardSimpleScript},
     {"repeat_is_remembered", kIsRememberedScript},
     {"repeat_change", kChangeScript},
+    {"repeat_damage", kDamageAllScript},
+    {"repeat_counter", kCounterAllScript},
+    {"repeat_tap", kTapAllScript},
+    {"repeat_destroy", kDestroyAllScript},
+    {"repeat_sacrifice", kSacrificeAllScript},
+    {"repeat_bounce", kChangeAllScript},
 };
 
 std::string makeDeck()
@@ -139,6 +168,11 @@ std::string makeDeck()
         deck.addCard("Test Repeat Discard Simple", "main");
         deck.addCard("Test Repeat IsRemembered", "main");
         deck.addCard("Test Repeat Change", "main");
+    }
+    for (const char *name : {"Test Repeat Damage", "Test Repeat Counter", "Test Repeat Tap", "Test Repeat Destroy",
+                             "Test Repeat Sacrifice", "Test Repeat Bounce"}) {
+        deck.addCard(name, "main");
+        deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
@@ -296,14 +330,71 @@ TEST(T6RepeateachRememberedValuesA, InnerSelectorLinksReadTheIterationPlayer)
     EXPECT_TRUE(supported(kIsRememberedScript)) << reasonsOf(kIsRememberedScript).toStdString();
 }
 
-TEST(T6RepeateachRememberedValuesA, ChangeTypeReadsTheIterationPlayerButPumpAllStaysManual)
+TEST(T6RepeateachRememberedValuesA, ValidCardsAndChangeTypeReadTheIterationPlayer)
 {
-    // #2527: the ChangeZone pick reads the pass's framed player into its card facts (proved by
-    // ChangeZonePicksFromEachIterationPlayersGraveyard). PumpAll builds its own facts without it: a separate seam.
-    EXPECT_FALSE(supported(kPumpScript));
-    EXPECT_TRUE(reasonsOf(kPumpScript).contains(QLatin1String("repeat:PumpAll.ValidCards")))
-        << reasonsOf(kPumpScript).toStdString();
-    EXPECT_TRUE(supported(kChangeScript)) << reasonsOf(kChangeScript).toStdString();
+    // #2527: each of these is resolved in a game below, not only read.
+    for (const char *script : {kPumpScript, kChangeScript, kDamageAllScript, kCounterAllScript, kTapAllScript,
+                               kDestroyAllScript, kSacrificeAllScript, kChangeAllScript}) {
+        EXPECT_TRUE(supported(script)) << script << ": " << reasonsOf(script).toStdString();
+    }
+}
+
+/// Every mass body acts on the creatures of the two opponents the loop passes over, and never on the caster's.
+TEST_F(T6RepeateachRememberedValuesATest, MassBodiesActOnlyOnTheIterationPlayersCreatures)
+{
+    startGame();
+    struct Case
+    {
+        const char *spell;
+        std::function<bool(Server_Player *, Server_Card *)> hit;
+    };
+    const auto left = [](Server_Player *owner, Server_Card *card) {
+        return !zone(owner, ZoneNames::TABLE)->getCards().contains(card);
+    };
+    const Case cases[] = {
+        {"Test Repeat Pump", [](Server_Player *, Server_Card *card) { return card->getPT() == QLatin1String("3/3"); }},
+        {"Test Repeat Counter", [](Server_Player *, Server_Card *card) { return !card->getCounters().isEmpty(); }},
+        {"Test Repeat Tap", [](Server_Player *, Server_Card *card) { return card->getTapped(); }},
+        {"Test Repeat Damage", left},
+        {"Test Repeat Destroy", left},
+        {"Test Repeat Sacrifice", left},
+        {"Test Repeat Bounce", left},
+    };
+    for (const Case &each : cases) {
+        Server_Card *bears[3] = {};
+        for (int i = 0; i < 3; ++i) {
+            bears[i] = put(players[i], QStringLiteral("Test Bear"));
+            ASSERT_NE(bears[i], nullptr);
+        }
+        Server_Card *spell = put(players[0], QString::fromLatin1(each.spell), ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk)
+            << each.spell << ": " << noticeText(ges).toStdString();
+        EXPECT_FALSE(each.hit(players[0], bears[0])) << each.spell << ": the caster is no opponent";
+        EXPECT_TRUE(each.hit(players[1], bears[1])) << each.spell;
+        EXPECT_TRUE(each.hit(players[2], bears[2])) << each.spell;
+        GameEventStorage undone;
+        ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk) << each.spell;
+        for (int i = 0; i < 3; ++i) {
+            const auto cards = zone(players[i], ZoneNames::TABLE)->getCards();
+            EXPECT_EQ(std::count_if(cards.cbegin(), cards.cend(),
+                                    [](const Server_Card *card) {
+                                        return card->getName() == QLatin1String("Test Bear") && !card->getTapped() &&
+                                               card->getCounters().isEmpty();
+                                    }),
+                      1)
+                << each.spell << ": undo puts player " << i << "'s bear back";
+            for (Server_Card *card : cards) {
+                CardToMove move;
+                move.set_card_id(card->getId());
+                GameEventStorage moved;
+                ASSERT_EQ(players[i]->moveCard(moved, zone(players[i], ZoneNames::TABLE), {&move},
+                                               zone(players[i], ZoneNames::EXILE), 0, 0),
+                          Response::RespOk);
+            }
+        }
+    }
 }
 
 TEST_F(T6RepeateachRememberedValuesATest, ChangeZonePicksFromEachIterationPlayersGraveyard)

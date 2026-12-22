@@ -81,6 +81,7 @@ struct State
     bool stepEntry = false;      ///< an entry was pushed since the last step boundary: the step's hop joins it
     /// The open command added its work to an earlier resolve record (an enter prompt's answer): no Snapshot entry.
     bool joinedRecord = false;
+    int promptAtStart = -1;              ///< the prompt already open when the command began (-1: none)
     std::optional<PendingRewind> rewind; ///< UNDO-S4: at most one per game
     int nextRewindId = 1;
     bool rewindApproved = false; ///< true only while an approved rewind runs: it skips the caster and vote checks

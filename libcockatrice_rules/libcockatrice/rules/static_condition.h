@@ -114,8 +114,8 @@ struct StaticCondition
     /// Metalcraft` as the matching named condition (a second, different one is a reason).
     /// @p triggerGate: the line is a trigger's intervening-if, judged by phaseGateHolds, which fills the source's
     /// remembered cards and offers the trigger unless the gate is provably No. Only there are `PresentDefined$
-    /// Remembered` and a battlefield owner property (`YouOwn`, `YouDontOwn`, `OppOwn`) read; a static needs a Yes it
-    /// can't get for them, so it keeps them as reasons (#2446, #2448).
+    /// Remembered` and, on the battlefield, `YouOwn` beside `YouCtrl` in an at-least count read; a static needs a Yes
+    /// it can't get for them, so it keeps them as reasons (#2446, #2448).
     static StaticCondition parseParams(const ScriptAbility &ability, bool triggerGate = false);
 
     /// Why the counts can't be measured from @p svars (`svar-missing:X`, `count:...`); empty when they can.

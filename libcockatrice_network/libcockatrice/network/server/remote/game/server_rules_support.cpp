@@ -1192,6 +1192,9 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
             if (!setColor.supported() || setColor.defining || !setColor.zones.names(zoneWord)) {
                 return;
             }
+            if (!effect && !rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
+                return; // #2302: a printed `EffectZone$ Command` line does nothing from the battlefield
+            }
             isSet = true;
         } else if (ability.has(QStringLiteral("AddColor"))) {
             addColor = parseAddColorStatic(ability, face->svars);

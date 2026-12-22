@@ -318,13 +318,12 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     const PlayerSpec::Kind taker = PlayerSpec::parse(s.newController).kind;
     if (!isSinglePlayerRef(s.newController)) {
         addReason(s, QStringLiteral("newController:") + s.newController);
-    } else if (taker == PlayerSpec::Kind::TargetedOwner ||
+    } else if (taker == PlayerSpec::Kind::TargetedOwner || taker == PlayerSpec::Kind::TargetedController ||
                (!s.targetsPlayer &&
-                (taker == PlayerSpec::Kind::TargetedPlayer || taker == PlayerSpec::Kind::TargetedController ||
-                 s.newController == QLatin1String("ParentTarget")))) {
+                (taker == PlayerSpec::Kind::TargetedPlayer || s.newController == QLatin1String("ParentTarget")))) {
         // #2306: a player read from a target is this link's own player target. gain_control_handler planAll refuses a
         // mass take with no target of its own once the chain has targeted, so nothing else names that player, and a
-        // player target owns no card.
+        // player target is no card with an owner or a controller (#2449).
         addReason(s, QStringLiteral("newController:") + s.newController);
     }
     const QString lose = line.param(QStringLiteral("LoseControl")).trimmed();

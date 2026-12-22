@@ -9265,6 +9265,7 @@ QString runResolveSegment(SegmentContext &seg,
                         facts.controlledByTarget = true;
                     }
                     effectsupport::applySpellChosenType(facts, &remembered); // E7: a name chosen earlier in this chain
+                    effectsupport::applyRememberedPlayers(facts, &remembered, p);
                     serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr, game->getCombat(),
                                                      caster, &remembered.cards);
                     if (!remembered.pendingTokenGroups.isEmpty()) {
@@ -9879,6 +9880,7 @@ QString runResolveSegment(SegmentContext &seg,
                                 permanentFacts.targetPlayerKnown = true;
                                 permanentFacts.controlledByTarget = true;
                             }
+                            effectsupport::applyRememberedPlayers(permanentFacts, &remembered, p);
                             if (caster && caster->getGame()) {
                                 // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                                 serverrules::fillCombatRelations(permanentFacts, permanent, sourcePermanent, nullptr,
@@ -10101,6 +10103,7 @@ QString runResolveSegment(SegmentContext &seg,
                             }
                             rules::CardFacts facts = factsOf(library, permanent, p == caster,
                                                              sourcePermanent && permanent == sourcePermanent);
+                            effectsupport::applyRememberedPlayers(facts, &remembered, p);
                             if (caster && caster->getGame()) {
                                 // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                                 serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr,

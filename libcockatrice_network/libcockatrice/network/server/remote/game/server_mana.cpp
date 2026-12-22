@@ -3628,11 +3628,23 @@ void considerCostStatic(CostChanges &out,
             break;
     }
     if (!forAbility && !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
-        // The shared spell/ability filter on the spell being priced. Targets and X are not read here: a form that
-        // needs them answers Unknown, which vetoes automatic pricing rather than guessing.
+        // The shared spell/ability filter on the spell being priced. `Spell.IsTargeting` (Head of the Class, #2533)
+        // reads the arrows drawn so far, as ValidTarget$ below does: with none drawn the cost isn't known yet, so the
+        // filter answers Unknown and vetoes automatic pricing until the targets are chosen.
         rules::SpellAbilityFacts saFacts;
         saFacts.isSpell = true;
         saFacts.spell = facts;
+        for (const Server_Arrow *arrow : caster->getArrows()) {
+            if (!arrow || arrow->getStartCard() != spell) {
+                continue;
+            }
+            saFacts.targetsKnown = true;
+            if (const auto *card = dynamic_cast<const Server_Card *>(arrow->getTargetItem())) {
+                const Server_AbstractPlayer *owner = card->getZone() ? card->getZone()->getPlayer() : nullptr;
+                saFacts.targets.append(
+                    serverrules::factsOf(library, card, owner == controller, card == source, false, source));
+            }
+        }
         const rules::Match held = mod.validSpellSelector.matches(saFacts);
         if (held == rules::Match::No) {
             return;

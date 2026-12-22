@@ -209,7 +209,10 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         const bool activatedOnly = mod.validSpellSelector.namesActivated() && !mod.validSpellSelector.namesSpell();
         if (activatedOnly && mod.applies == Applies::Ability) {
             // An activated-ability filter: the pricing seam reads it, and vetoes when it can't.
-        } else if (spellOnly && mod.validSpellSelector.isSupported()) {
+        } else if (spellOnly && mod.validSpellSelector.isSupported() &&
+                   !mod.validSpell.contains(QLatin1String(".XCost")) &&
+                   !mod.validSpell.contains(QLatin1String("+XCost"))) {
+            // (`Spell.XCost<op><n>` stays manual, #2533: the X isn't known where a cost is priced.)
             // A `Spell.<prop>` filter prices spells; the pricing seam matches it against the spell being priced.
             mod.applies = Applies::Spell;
         } else {

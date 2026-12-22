@@ -120,6 +120,11 @@ TEST(T5ZoneContinuousAffectedZoneTest, EffectZoneAllColourStaticStaysManual)
         "Mode$ Continuous | Affected$ Card.Self | CharacteristicDefining$ False | EffectZone$ All | SetColor$ All");
     const QStringList veto = vetoOf(line);
     EXPECT_TRUE(veto.contains(QStringLiteral("zone:Continuous.EffectZone.All"))) << veto.join(',').toStdString();
+    // A printed command-zone line (Onakke Catacomb) isn't walked either.
+    const QStringList command =
+        vetoOf(QStringLiteral("Mode$ Continuous | EffectZone$ Command | Affected$ Creature | SetColor$ Black"));
+    EXPECT_TRUE(command.contains(QStringLiteral("zone:Continuous.EffectZone.Command")))
+        << command.join(',').toStdString();
 }
 
 TEST(T5ZoneContinuousAffectedZoneTest, AllColourLinesAreReadInEveryZone)

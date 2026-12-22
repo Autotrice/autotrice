@@ -3987,15 +3987,7 @@ private:
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
             // #2527: a RepeatEach pass frames its player as the remembered one, so a ChangeType$ selector's
             // RememberedPlayerCtrl reads the cards that player holds.
-            if (ctx.remembered && ctx.remembered->playersProduced) {
-                facts.rememberedPlayerKnown = true;
-                for (const Server_Player *rememberedPlayer : ctx.remembered->players) {
-                    if (rememberedPlayer) {
-                        facts.rememberedPlayerIds.append(rememberedPlayer->getPlayerId());
-                    }
-                }
-                facts.controlledByRememberedPlayer = ctx.remembered->players.contains(holderOf(card));
-            }
+            effectsupport::applyRememberedPlayers(facts, ctx.remembered, holderOf(card));
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
             for (int i = 0; i < selectors.size(); ++i) {
                 facts.xValue = selectorXs[i];

@@ -487,8 +487,9 @@ linkfacts::Reads deferredCountReads(const RepeatEachPlan::Amount &amount)
     }
     // A card's own stat (`Remembered$CardPower/Plus.1`, a sum or greatest power or toughness) reads its power,
     // toughness and the counters that change them: a Pump or PutCounter before it in the pass makes it stale too.
-    static const QRegularExpression ptStat(QStringLiteral("CardPower|CardToughness|CardSumPT|SumPower|SumToughness|"
-                                                          "GreatestPower|GreatestToughness"));
+    static const QRegularExpression ptStat(
+        QStringLiteral("CardPower|CardToughness|CardSumPT|CardCounters|SumPower|SumToughness|"
+                       "GreatestPower|GreatestToughness"));
     if (!amount.stat.startsWith(QLatin1String("Count$")) && ptStat.match(amount.stat).hasMatch()) {
         reads.facts.bits |= linkfacts::Power | linkfacts::Counters;
     }
@@ -975,14 +976,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 }
             } else if ((key == QLatin1String("DefinedCards") ||
-                        (readsIterationPlayerSelector(key) && ValidSelector::parse(value).isSupported() &&
-                         !(sub.api == QLatin1String("PumpAll") && key == QLatin1String("ValidCards")))) &&
+                        (readsIterationPlayerSelector(key) && ValidSelector::parse(value).isSupported())) &&
                        playerPassWords(value)) {
                 // A card set picked from the iteration player's cards (`ValidCards$ Creature.RememberedPlayerCtrl` /
                 // `ChangeType$ ...Player.IsRemembered`): the pass frames its player as the remembered one, and the
                 // handler's selector reads it while the pass runs. A selector the shared reader cannot judge keeps the
-                // link manual here, so its reason is not renamed into a valid: one. PumpAll's ValidCards$ stays
-                // manual: a resolve test showed the pass's player never reaches its card facts (#2527).
+                // link manual here, so its reason is not renamed into a valid: one.
             } else if (value.contains(QLatin1String("Remembered"))) {
                 r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
             } else if (svars.contains(value.trimmed()) &&

@@ -36,7 +36,7 @@ QStringList reasonsOf(const QString &link)
 
 // ChangesZone judges the card that moved. Its ValidCard$ reads the combat-reference forms a server fact fills
 // (blocked this turn). Goaded and enlisted have no fact in a real game yet, so they keep their reason (#2426).
-TEST(T8_070CombatRefs, TriggerValidCardReadsCombatProps)
+TEST(T8_070CombatRefs, TriggerValidCardReadsOnlyFilledCombatProps)
 {
     const auto reasons = [](const char *valid) {
         return specOf(QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
@@ -51,7 +51,7 @@ TEST(T8_070CombatRefs, TriggerValidCardReadsCombatProps)
 
 // Attacks and AttackersDeclared judge the declared attackers, which are on the battlefield: the same rule holds for
 // ValidCard$ and ValidAttackers$, and goaded has no fact yet, so it keeps its reason (#2426).
-TEST(T8_070CombatRefs, AttackTriggersReadCombatProps)
+TEST(T8_070CombatRefs, AttackTriggersKeepUnfilledCombatPropsManual)
 {
     const TriggerSpec attacks = specOf("Mode$ Attacks | ValidCard$ Creature.IsGoaded | Execute$ X");
     EXPECT_EQ(attacks.attacks.unsupported, QStringList{QStringLiteral("valid:IsGoaded")});
@@ -64,7 +64,7 @@ TEST(T8_070CombatRefs, AttackTriggersReadCombatProps)
 
 // A damage trigger's ValidSource$ is the card that dealt the damage: goaded and had-to-attack have no fact there
 // either, so they keep their reason (#2426).
-TEST(T8_070CombatRefs, DamageTriggerSourceReadsCombatProps)
+TEST(T8_070CombatRefs, DamageTriggerSourceKeepsUnfilledCombatPropsManual)
 {
     for (const char *prop : {"IsGoaded", "hadToAttackThisCombat"}) {
         const TriggerSpec spec = specOf(QStringLiteral("Mode$ DamageDone | ValidSource$ Creature.%1 | "

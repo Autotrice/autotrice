@@ -54,6 +54,10 @@ TEST(GainControlMass, OtherShapesStayManual)
                     .contains("newController:ParentTarget"));
     EXPECT_TRUE(reasons("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature | NewController$ TargetedOwner")
                     .contains("newController:TargetedOwner"));
+    // #2449: `TargetedController` is the controller of a targeted card, never a targeted player.
+    EXPECT_TRUE(
+        reasons("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature | NewController$ TargetedController")
+            .contains("newController:TargetedController"));
     EXPECT_TRUE(reasons("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature | NewController$ TargetedPlayer")
                     .isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | LoseControl$ LeavesPlay").isEmpty());

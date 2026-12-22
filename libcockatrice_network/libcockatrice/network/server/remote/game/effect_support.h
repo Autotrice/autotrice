@@ -67,6 +67,12 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
 /// shares no name and is skipped.
 void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered);
 
+/// #2527: the players this resolve remembered (a RepeatEach pass frames its player as one), for `RememberedPlayerCtrl`
+/// on a card @p controller controls. Left Unknown when nothing remembered a player.
+void applyRememberedPlayers(rules::CardFacts &facts,
+                            const RememberedCards *remembered,
+                            const Server_Player *controller);
+
 /// True when a battlefield bare `Event$ Untap | Layer$ CantHappen` line holds @p card tapped against an untap effect.
 bool untapEffectBlocked(Server_Game *game,
                         const rules::CardScriptLibrary &library,

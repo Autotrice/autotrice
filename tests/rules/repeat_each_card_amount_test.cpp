@@ -67,10 +67,23 @@ TEST(RepeatEachCardAmount, OtherCardReadsAreLeftToTheResolver)
 TEST(RepeatEachCardAmount, AStatLeftToTheResolverAfterAPumpInThePassStaysManual)
 {
     // The deferred amount is read while the resolver plans the pass, before the Pump ahead of it has run.
+    const QMap<QString, QString> svars{{"DBA", "DB$ Pump | Defined$ Remembered | NumAtt$ +2 | SubAbility$ DBLose"},
+                                       {"DBLose", "DB$ LoseLife | Defined$ RememberedController | LifeAmount$ X"},
+                                       {"X", "Remembered$CardPower/Plus.1"}};
+    const auto plan = rules::RepeatEachPlan::parse(
+        rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBA"), svars);
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:LoseLife.LifeAmount.after-iteration")))
+        << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachCardAmount, ACounterCountLeftToTheResolverAfterAPutCounterInThePassStaysManual)
+{
+    // The same for the card's counters: the pass's PutCounter has not run when X is read.
     const QMap<QString, QString> svars{
-        {"DBA", "DB$ Pump | Defined$ Remembered | NumAtt$ +2 | SubAbility$ DBLose"},
+        {"DBA", "DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBLose"},
         {"DBLose", "DB$ LoseLife | Defined$ RememberedController | LifeAmount$ X"},
-        {"X", "Remembered$CardPower/Plus.1"}};
+        {"X", "Remembered$CardCounters.P1P1"}};
     const auto plan = rules::RepeatEachPlan::parse(
         rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBA"), svars);
     EXPECT_FALSE(plan.isSupported());

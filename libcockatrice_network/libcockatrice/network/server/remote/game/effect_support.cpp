@@ -77,6 +77,20 @@ void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remember
     }
 }
 
+void applyRememberedPlayers(rules::CardFacts &facts, const RememberedCards *remembered, const Server_Player *controller)
+{
+    if (!remembered || !remembered->playersProduced) {
+        return;
+    }
+    facts.rememberedPlayerKnown = true;
+    for (const Server_Player *player : remembered->players) {
+        if (player) {
+            facts.controlledByRememberedPlayer = facts.controlledByRememberedPlayer || player == controller;
+            facts.rememberedPlayerIds.append(player->getPlayerId());
+        }
+    }
+}
+
 namespace
 {
 
@@ -95,17 +109,7 @@ void applyRememberedFacts(rules::CardFacts &facts,
         facts.rememberedKnown = true;
         facts.isRemembered = remembered->cards.contains(const_cast<Server_Card *>(card));
     }
-    if (remembered->playersProduced) {
-        facts.rememberedPlayerKnown = true;
-        for (const Server_Player *player : remembered->players) {
-            if (player == controller) {
-                facts.controlledByRememberedPlayer = true;
-            }
-            if (player) {
-                facts.rememberedPlayerIds.append(player->getPlayerId());
-            }
-        }
-    }
+    applyRememberedPlayers(facts, remembered, controller);
 }
 
 } // namespace
