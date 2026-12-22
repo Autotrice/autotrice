@@ -333,17 +333,24 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
         pick.originalHost = true;
         return true;
     }
-    if (selector.isEmpty() || selector == QLatin1String("CARDNAME") || selector.contains(QLatin1Char(','))) {
-        reasons.append(tag + QStringLiteral(":") + (selector.isEmpty() ? QStringLiteral("selector") : selector));
+    // Forge writes `;` for "or": `Sac<1/Creature.Other;Artifact>` takes either kind. The first kind is read like any
+    // pick; each further one is a plain selector (a colour word on it would need its own colour list, so it is
+    // refused).
+    const QStringList selectorParts = selector.split(QLatin1Char(';'));
+    const QString firstSelector = selectorParts.value(0).trimmed();
+    if (firstSelector.isEmpty() || firstSelector == QLatin1String("CARDNAME") ||
+        firstSelector.contains(QLatin1Char(','))) {
+        reasons.append(tag + QStringLiteral(":") +
+                       (firstSelector.isEmpty() ? QStringLiteral("selector") : firstSelector));
         return false;
     }
     // Colour words are answered here (the selector code has no colours): "Card.Blue+Other".
-    QString base = selector;
+    QString base = firstSelector;
     QStringList props;
-    const int dot = selector.indexOf(QLatin1Char('.'));
+    const int dot = firstSelector.indexOf(QLatin1Char('.'));
     if (dot >= 0) {
-        base = selector.left(dot);
-        for (const QString &prop : selector.mid(dot + 1).split(QLatin1Char('+'))) {
+        base = firstSelector.left(dot);
+        for (const QString &prop : firstSelector.mid(dot + 1).split(QLatin1Char('+'))) {
             if (kColorWords.contains(prop)) {
                 pick.colors.append(prop);
             } else if (prop == QLatin1String("cmcEQX")) {
@@ -360,7 +367,37 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
     for (const QString &bad : pick.selector.unsupported) {
         reasons.append(QStringLiteral("valid:") + bad);
     }
-    return pick.selector.isSupported();
+    if (!pick.selector.isSupported()) {
+        return false;
+    }
+    for (const QString &rawAlternate : selectorParts.mid(1)) {
+        const QString alternate = rawAlternate.trimmed();
+        if (alternate.isEmpty()) {
+            continue;
+        }
+        QString alternateBase = alternate;
+        QStringList alternateProps;
+        bool colored = false;
+        const int alternateDot = alternate.indexOf(QLatin1Char('.'));
+        if (alternateDot >= 0) {
+            alternateBase = alternate.left(alternateDot);
+            for (const QString &prop : alternate.mid(alternateDot + 1).split(QLatin1Char('+'))) {
+                if (kColorWords.contains(prop)) {
+                    colored = true;
+                } else {
+                    alternateProps.append(prop);
+                }
+            }
+        }
+        const ValidSelector parsed = ValidSelector::parse(
+            alternateProps.isEmpty() ? alternateBase : alternateBase + QLatin1Char('.') + alternateProps.join('+'));
+        if (colored || !parsed.isSupported()) {
+            reasons.append(tag + QLatin1Char(':') + alternate);
+            return false;
+        }
+        pick.alternates.append(parsed);
+    }
+    return true;
 }
 
 /// Moves the pick parts of @p out.cost into @p out.picks; what it can't read goes to the reasons.
@@ -601,6 +638,19 @@ Match prowlHolds(const TurnHistory &history, const CardFacts &spell)
 
 namespace rules
 {
+bool AltCostPick::accepts(const CardFacts &facts) const
+{
+    if (selector.matches(facts) == Match::Yes) {
+        return true;
+    }
+    for (const ValidSelector &alternate : alternates) {
+        if (alternate.matches(facts) == Match::Yes) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QStringList &reasons)
 {
     if (part.kind == QLatin1String("Sac")) {
@@ -615,6 +665,18 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         out.kind = ExileFromHand;
     } else if (part.kind == QLatin1String("tapXType")) {
         out.kind = Tap; // `tapXType<N/Valid>`: tap N untapped permanents the payer controls
+    } else if (part.kind == QLatin1String("Unattach")) {
+        // UNATTACH-COST: `Unattach<OriginalHost/...>` takes the granting card off the permanent that has the ability.
+        // It asks the payer nothing (the card is known), so it is read here and paid by the activation path.
+        if (!part.amountText.trimmed().startsWith(QLatin1String("OriginalHost"))) {
+            reasons.append(QStringLiteral("cost:Unattach:") + part.amountText.trimmed());
+            return false;
+        }
+        out.kind = Unattach;
+        out.originalHost = true;
+        out.count = 1;
+        out.raw = part.raw;
+        return true;
     } else {
         return false;
     }

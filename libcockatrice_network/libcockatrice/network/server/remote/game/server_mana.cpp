@@ -26,6 +26,7 @@
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
@@ -2866,6 +2867,21 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 return problem;
             }
         }
+        for (const ManaRecord::UnattachedForCost &unattached : record.unattachedForCost) {
+            Server_Player *attachedOwner =
+                qobject_cast<Server_Player *>(game->getPlayers().value(unattached.attachedPlayerId, nullptr));
+            Server_Player *hostOwner =
+                qobject_cast<Server_Player *>(game->getPlayers().value(unattached.hostPlayerId, nullptr));
+            Server_CardZone *attachedTable =
+                attachedOwner ? attachedOwner->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+            Server_CardZone *hostTable = hostOwner ? hostOwner->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+            const Server_Card *attachedCard =
+                attachedTable ? attachedTable->getCard(unattached.attachedCardId) : nullptr;
+            const Server_Card *hostCard = hostTable ? hostTable->getCard(unattached.hostCardId) : nullptr;
+            if (!attachedCard || !hostCard || attachedCard->getParentCard()) {
+                return QStringLiteral("a card unattached for the cost changed since");
+            }
+        }
         for (const ManaRecord::AltLifeGain &gain : record.altLifeGains) {
             if (gain.playerId >= 0 && !game->getPlayers().value(gain.playerId, nullptr)) {
                 return QStringLiteral("a player who gained life has left the game");
@@ -3007,6 +3023,27 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             }
         }
         QMap<QPair<int, int>, int> restoredIds;
+        for (auto it = record.unattachedForCost.crbegin(); it != record.unattachedForCost.crend(); ++it) {
+            // UNATTACH-COST: put the granting card back on the host it was taken off.
+            Server_Player *attachedOwner =
+                qobject_cast<Server_Player *>(game->getPlayers().value(it->attachedPlayerId, nullptr));
+            Server_CardZone *attachedTable =
+                attachedOwner ? attachedOwner->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+            Server_Card *attachedCard = attachedTable ? attachedTable->getCard(it->attachedCardId) : nullptr;
+            if (!attachedOwner || !attachedCard) {
+                continue;
+            }
+            Command_AttachCard cmd;
+            cmd.set_start_zone(ZoneNames::TABLE);
+            cmd.set_card_id(it->attachedCardId);
+            cmd.set_target_player_id(it->hostPlayerId);
+            cmd.set_target_zone(ZoneNames::TABLE);
+            cmd.set_target_card_id(it->hostCardId);
+            ResponseContainer attachRc(0);
+            if (attachedOwner->cmdAttachCard(cmd, attachRc, ges) == Response::RespOk) {
+                attachedCard->setTimestamp(it->timestamp);
+            }
+        }
         for (auto it = record.altLeft.crbegin(); it != record.altLeft.crend(); ++it) {
             const auto ids = creaturedamage::undoLeaveStep(game, *it, ges);
             QList<EndOfTurnBuff> pruned = it->addedBuffs;
@@ -3941,7 +3978,7 @@ QList<Server_Card *> altPickCards(Server_Game *game,
         rules::CardFacts facts = serverrules::factsOf(library, card, true, false, false, spell);
         facts.ownerKnown = !fromTable;
         facts.youOwn = true;
-        if (pick.selector.matches(facts) != rules::Match::Yes) {
+        if (!pick.accepts(facts)) {
             continue;
         }
         if (!pick.colors.isEmpty()) {
@@ -4071,6 +4108,37 @@ void applyAltPicks(Server_Game *game,
                    bool exileFromTable = false,
                    QList<RememberedObject> *paidObjects = nullptr)
 {
+    if (pick.kind == rules::AltCostPick::Unattach) {
+        // UNATTACH-COST: the granting card comes off its host. Nothing moves between zones, so the attachment is
+        // recorded here and put back by the undo of this payment.
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        for (const int id : chosen) {
+            Server_Card *card = table ? table->getCard(id) : nullptr;
+            Server_Card *host = card ? card->getParentCard() : nullptr;
+            if (!host || !host->getZone() || !host->getZone()->getPlayer() || !card->getZone() ||
+                !card->getZone()->getPlayer()) {
+                issues << QStringLiteral("the card to unattach is no longer attached");
+                continue;
+            }
+            ManaRecord::UnattachedForCost recordPart;
+            recordPart.attachedPlayerId = card->getZone()->getPlayer()->getPlayerId();
+            recordPart.attachedCardId = card->getId();
+            recordPart.hostPlayerId = host->getZone()->getPlayer()->getPlayerId();
+            recordPart.hostCardId = host->getId();
+            recordPart.timestamp = card->getTimestamp();
+            Command_AttachCard cmd;
+            cmd.set_start_zone(ZoneNames::TABLE);
+            cmd.set_card_id(card->getId());
+            ResponseContainer attachRc(0);
+            if (player->cmdAttachCard(cmd, attachRc, ges) != Response::RespOk) {
+                issues << QStringLiteral("%1 could not be unattached").arg(card->getName());
+                continue;
+            }
+            record.unattachedForCost.append(recordPart);
+            issues << QStringLiteral("unattached %1").arg(card->getName());
+        }
+        return;
+    }
     if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
         for (const int id : chosen) {
             auto *opponent = qobject_cast<Server_Player *>(game->getPlayers().value(id, nullptr));
@@ -4934,7 +5002,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         for (const rules::CostPart &part : cost.parts) {
             pickParts += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
                           part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave") ||
-                          part.kind == QLatin1String("ExileFromHand") || part.kind == QLatin1String("tapXType"))
+                          part.kind == QLatin1String("ExileFromHand") || part.kind == QLatin1String("tapXType") ||
+                          part.kind == QLatin1String("Unattach"))
                              ? 1
                              : 0;
         }
@@ -4955,7 +5024,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 cost.parts = rest;
                 altPickSpec = pick;
-                if (pick.self || pick.originalHost) {
+                if (pick.kind == rules::AltCostPick::Unattach) {
+                    // UNATTACH-COST: the granting card comes off the permanent that has the ability. No pick is asked:
+                    // the card is known, and the activation path detaches it (applyAltPicks).
+                    Server_Card *source = spell->getOriginalHost();
+                    Server_CardZone *home = player->getZones().value(ZoneNames::TABLE, nullptr);
+                    if (!source || !home || home->getCard(source->getId()) != source || !source->getParentCard()) {
+                        return refusedPayment(
+                            result, QStringLiteral("%1 isn't attached to the permanent to unattach: pay by hand")
+                                        .arg(source ? source->getName() : result.cardName));
+                    }
+                    altChosen << source->getId();
+                } else if (pick.self || pick.originalHost) {
                     // Sacrificed from the battlefield, or discarded from the hand it was activated from. R6a: an
                     // `OriginalHost` part is paid with the card that granted the ability, not the receiver.
                     const bool discard = pick.kind == rules::AltCostPick::Discard;
@@ -5897,8 +5977,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues,
                       abilityPicked ? &paidFacts : nullptr, (abilityPicked || sneakChosen) ? spell->getId() : -1, false,
                       abilityPicked ? &paidObjects : nullptr);
-        if (abilityPicked && altPickSpec->kind == rules::AltCostPick::ReturnToHand) {
-            record.paidRecorded = false; // nothing was paid with cards LKI-wise; the return is undone by altLeft
+        if (abilityPicked && (altPickSpec->kind == rules::AltCostPick::ReturnToHand ||
+                              altPickSpec->kind == rules::AltCostPick::Unattach)) {
+            record.paidRecorded = false; // nothing was paid with cards LKI-wise; the move is undone by the record
         } else if (abilityPicked) {
             const bool discard = altPickSpec->kind == rules::AltCostPick::Discard;
             const bool exiled = altPickSpec->kind == rules::AltCostPick::ExileFromGrave;
