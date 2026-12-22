@@ -235,9 +235,6 @@ private:
     Server_Room *room;
     int nextPlayerId;
     std::atomic<qint64> nextArrowId = 1;
-    /// The offers each single-card draw made since the last other command, keyed by (player id, drawn card id), so
-    /// each undo draw withdraws only the offers of the card it moves back (see setDrawOffers).
-    QHash<QPair<int, int>, QList<QPair<int, int>>> drawOffers;
     int hostId;
     ServerInfo_User *creatorInfo;
     QMap<int, Server_AbstractParticipant *> participants;
@@ -1112,22 +1109,6 @@ public:
     /// Replaces a player's stops; bits above the last phase are dropped.
     void setPhaseStops(int playerId, quint32 mask);
     qint64 generateArrowId();
-    /// Records the offers a single-card draw of @p cardId by @p playerId made, so undoing that draw can withdraw
-    /// them (CR 603.2).
-    void setDrawOffers(int playerId, int cardId, const QList<QPair<int, int>> &offers)
-    {
-        drawOffers.insert({playerId, cardId}, offers);
-    }
-    /// Takes the offers recorded for @p playerId's draw of @p cardId (empty if none were recorded).
-    QList<QPair<int, int>> takeDrawOffers(int playerId, int cardId)
-    {
-        return drawOffers.take({playerId, cardId});
-    }
-    /// Forgets every recorded draw's offers: only draws right before their undos may withdraw offers.
-    void clearDrawOffers()
-    {
-        drawOffers.clear();
-    }
     void removeArrows(int newPhase, bool force = false);
     /// A player's pass-turn: halts at the first skipped phase another player has a stop on, else nextTurn().
     /// Returns true when it halted.
