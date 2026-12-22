@@ -105,6 +105,12 @@ const char *kScripts[][2] = {
     {"lifemorph", "Name:Test Life Morph\nManaCost:3 B\nTypes:Creature Horror\nPT:3/3\nK:Morph:PayLife<4>\n"},
     {"megamorph", "Name:Test Mega Morph\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Megamorph:1 G\n"},
     {"discardmorph", "Name:Test Discard Morph\nManaCost:3 R\nTypes:Creature Goblin\nPT:3/3\nK:Morph:Discard<1/Card>\n"},
+    {"disguise", "Name:Test Disguise\nManaCost:3 G\nTypes:Creature Elf\nPT:3/3\nK:Disguise:1 G\n"},
+    {"morphtax", "Name:Test Morph Tax\nManaCost:1 W\nTypes:Creature Cleric\nPT:1/2\nK:Morph:1\n"
+                 "S:Mode$ RaiseCost | ValidCard$ Creature.faceDown | ValidSpell$ Static.MorphUp | Amount$ 2\n"},
+    {"morphaid", "Name:Test Morph Aid\nManaCost:2\nTypes:Artifact\n"
+                 "S:Mode$ ReduceCost | ValidCard$ Creature.faceDown | ValidSpell$ Static.MorphUp | Activator$ You | "
+                 "Amount$ 1\n"},
 };
 
 /// The real script of @p file ("f/fierce_guardianship.txt"), or an empty string.
@@ -123,8 +129,9 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Life Morph", "Test Mega Morph", "Test Discard Morph", "Exalted Angel",
-                             "Alley Assailant"}) {
+    for (const char *name :
+         {"Test Bear", "Test Life Morph", "Test Mega Morph", "Test Discard Morph", "Exalted Angel", "Alley Assailant",
+          "Test Disguise", "Test Morph Tax", "Test Morph Tax", "Test Morph Aid"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -705,4 +712,128 @@ TEST_F(MorphTest, ZoneChangeForgetsFaceUp)
     // The old payment no longer undoes (its permanent left).
     GameEventStorage ges;
     EXPECT_NE(undoMana(p, ges), Response::RespOk);
+}
+
+// #2564: "All morph costs cost {2} more" is charged by the turn-face-up payment, whoever controls the static, and
+// undo refunds the whole price.
+TEST_F(MorphTest, RaisedMorphCostIsChargedAndUndone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(players[1], "Test Morph Tax"), nullptr);
+    MORPH_ONTO_TABLE(beast, "Test Mega Morph", p); // Megamorph {1}{G}: a megamorph cost is a morph cost
+    setPool(p, "g", 1);
+    setPool(p, "x", 2);
+    EXPECT_NE(turnFaceUp(p, beast, true), Response::RespOk) << "{1}{G} plus {2} is one more than the pool";
+    EXPECT_TRUE(beast->getFaceDown());
+    EXPECT_EQ(pool(p, "g"), 1);
+    EXPECT_EQ(pool(p, "x"), 2);
+
+    setPool(p, "x", 4);
+    ASSERT_EQ(turnFaceUp(p, beast, true), Response::RespOk);
+    EXPECT_FALSE(beast->getFaceDown());
+    EXPECT_EQ(pool(p, "g"), 0);
+    EXPECT_EQ(pool(p, "x"), 1);
+    GameEventStorage ges;
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_TRUE(beast->getFaceDown());
+    EXPECT_EQ(pool(p, "g"), 1);
+    EXPECT_EQ(pool(p, "x"), 4);
+}
+
+// Two such statics add up, and one that has left the battlefield no longer counts.
+TEST_F(MorphTest, RaisedMorphCostsAddUpAndEndWithTheirSource)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *first = put(p, "Test Morph Tax");
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(put(players[1], "Test Morph Tax"), nullptr);
+    MORPH_ONTO_TABLE(beast, "Test Mega Morph", p);
+    setPool(p, "g", 1);
+    setPool(p, "x", 6);
+    ASSERT_EQ(turnFaceUp(p, beast, true), Response::RespOk);
+    EXPECT_EQ(pool(p, "g"), 0);
+    EXPECT_EQ(pool(p, "x"), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(undoMana(p, ges), Response::RespOk);
+    move(p, first, ZoneNames::TABLE, ZoneNames::GRAVE);
+    ASSERT_EQ(turnFaceUp(p, beast, true), Response::RespOk);
+    EXPECT_EQ(pool(p, "g"), 0);
+    EXPECT_EQ(pool(p, "x"), 3);
+}
+
+// A morph cost without mana is raised too: the mana is owed beside the life.
+TEST_F(MorphTest, RaisedLifeMorphCostOwesTheManaToo)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Morph Tax"), nullptr);
+    MORPH_ONTO_TABLE(horror, "Test Life Morph", p);
+    const int life = p->getLifeTotal();
+    EXPECT_NE(turnFaceUp(p, horror, true), Response::RespOk);
+    EXPECT_TRUE(horror->getFaceDown());
+    EXPECT_EQ(p->getLifeTotal(), life);
+    setPool(p, "x", 2);
+    ASSERT_EQ(turnFaceUp(p, horror, true), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), life - 4);
+    EXPECT_EQ(pool(p, "x"), 0);
+}
+
+// `Activator$ You`: the reduction is for its controller's morphs only.
+TEST_F(MorphTest, ReducedMorphCostIsForTheStaticsControllerOnly)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Morph Aid"), nullptr);
+    for (Server_Player *p : players) {
+        MORPH_ONTO_TABLE(beast, "Test Mega Morph", p);
+        setPool(p, "g", 1);
+        setPool(p, "x", 1);
+        ASSERT_EQ(turnFaceUp(p, beast, true), Response::RespOk);
+        EXPECT_EQ(pool(p, "g"), 0);
+        EXPECT_EQ(pool(p, "x"), p == players[0] ? 1 : 0);
+    }
+}
+
+// A disguise cost and a cloaked creature's mana cost are not morph costs.
+TEST_F(MorphTest, RaisedMorphCostLeavesDisguiseAndCloakAlone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Morph Tax"), nullptr);
+    MORPH_ONTO_TABLE(elf, "Test Disguise", p);
+    setPool(p, "g", 1);
+    setPool(p, "x", 1);
+    ASSERT_EQ(turnFaceUp(p, elf, true), Response::RespOk);
+    EXPECT_FALSE(elf->getFaceDown());
+    EXPECT_EQ(pool(p, "x"), 0);
+
+    MORPH_ONTO_TABLE(bear, "Test Bear", p);
+    bear->setCloaked(true);
+    setPool(p, "g", 1);
+    setPool(p, "x", 1);
+    ASSERT_EQ(turnFaceUp(p, bear, true), Response::RespOk);
+    EXPECT_FALSE(bear->getFaceDown());
+    EXPECT_EQ(pool(p, "x"), 0);
+}
+
+// "This doesn't affect the cost to cast creature spells face down", and a face-down source has no abilities, so it
+// doesn't raise its own morph cost either.
+TEST_F(MorphTest, RaisedMorphCostLeavesFaceDownSpellsAndFaceDownSourcesAlone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    MORPH_ONTO_TABLE(tax, "Test Morph Tax", p);
+    setPool(p, "x", 1);
+    ASSERT_EQ(turnFaceUp(p, tax, true), Response::RespOk);
+    EXPECT_FALSE(tax->getFaceDown());
+    EXPECT_EQ(pool(p, "x"), 0);
+
+    Server_Card *beast = put(p, "Test Mega Morph", ZoneNames::HAND);
+    ASSERT_NE(beast, nullptr);
+    ASSERT_EQ(moveByCommand(p, beast, ZoneNames::HAND, ZoneNames::STACK, true), Response::RespOk);
+    setPool(p, "x", 4);
+    GameEventStorage ges;
+    EXPECT_EQ(pay(p, beast, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(p, "x"), 1);
 }

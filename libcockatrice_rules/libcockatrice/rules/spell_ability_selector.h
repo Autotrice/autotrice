@@ -59,9 +59,10 @@ struct SpellAbilityFacts
  *
  * Part 1 of this mechanism reads the plain bases, `Spell.IsTargeting <selector>`, `Spell.XCost<op><n>` and the
  * activated-ability kinds `ManaAbility`, `!ManaAbility`, `Loyalty`, `hasTapCost`, `Equip`, `Cycling`. Part 2 adds
- * the cast modes a cost can run (`Spell.Flashback`, `Spell.Bargain`, `Spell.Blitz`, `Spell.Buyback`, `Spell.Dash`)
- * and the special action `Static.MorphUp`. Any other word is reported in @ref unsupported, so a caller keeps its
- * reason and the card stays manual; later parts add forms here.
+ * the cast modes a cost can run (`Spell.Flashback`, `Spell.Bargain`, `Spell.Buyback`) and the special action
+ * `Static.MorphUp`. A mode the server never offers (`Spell.Dash`, `Spell.Blitz`, ...) and any other word are
+ * reported in @ref unsupported, so a caller keeps its reason and the card stays manual; later parts add
+ * forms here.
  */
 class SpellAbilitySelector
 {
