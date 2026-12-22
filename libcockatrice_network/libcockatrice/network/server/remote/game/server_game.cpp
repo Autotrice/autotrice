@@ -2013,8 +2013,6 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
         case rules::TriggerSpec::Event::Attacks: {
             rules::TurnHistory &history = editTurnHistory();
             ++history.attackersDeclared[event.controllerId];
-            // attackedThisCombat: how many creatures this combat declared (one event per confirmed attacker).
-            ++history.attackersByCombat[history.combatsBegun];
             // CreaturesAttackedThisTurn: the attacker as declared, kept for a later count.
             const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
             rules::TurnAttacker attacker;
@@ -3911,7 +3909,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
         phaseInActivePlayer();
         holdUntapRestricted();
     }
-    setActivePhase(skipUntap ? UPKEEP_PHASE : 0);
+    setActivePhase(skipUntap ? UPKEEP_PHASE : 0, /*turnChange=*/true);
     if (!skipUntap) {
         untapActivePlayer();
         untapForOtherPlayerStatics();
@@ -4440,7 +4438,7 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
 }
 } // namespace
 
-void Server_Game::setActivePhase(int newPhase)
+void Server_Game::setActivePhase(int newPhase, bool turnChange)
 {
     QMutexLocker locker(&gameMutex);
 
@@ -4479,10 +4477,14 @@ void Server_Game::setActivePhase(int newPhase)
     }
     activePhase = newPhase;
     // blockedSinceUpkeep: a player's window runs from the end of their last upkeep (the upkeep trigger still reads
-    // it), so their record is dropped as the upkeep step ends.
+    // it), so their record is dropped as the upkeep step ends. A turn change has already made the incoming player
+    // active, so the upkeep that ends is the outgoing one's.
     if (gameStarted && newPhase != previousPhase && previousPhase == 1 && newPhase != 1) {
-        editTurnHistory().blockedSinceUpkeep.remove(activePlayer);
-        serverrules::invalidateActiveEvalCache(this);
+        const int upkeepPlayer = turnChange ? rules->turnChange.outgoingPlayer : activePlayer;
+        if (upkeepPlayer >= 0) {
+            editTurnHistory().blockedSinceUpkeep.remove(upkeepPlayer);
+            serverrules::invalidateActiveEvalCache(this);
+        }
     }
     // The draw step's first card (`FirstCardInDrawStep$`): snapshot every player's draw count as it begins, so a draw
     // made earlier in the turn (an upkeep draw) does not hide the step's own first card.
@@ -7110,6 +7112,31 @@ void Server_Game::noteAttackedPlayer(QPair<quintptr, int> source, int playerId, 
             }
         }
     }
+}
+
+void Server_Game::forgetDeclaredAttackers()
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    // The attackers of this combat were unconfirmed: a re-confirm offers their Attacks events again, so the count
+    // starts over instead of adding a second time.
+    editTurnHistory().attackersByCombat.remove(rules->turnHistory->combatsBegun);
+    serverrules::invalidateActiveEvalCache(this);
+}
+
+void Server_Game::noteAttackersConfirmed(int count)
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    rules::TurnHistory &history = editTurnHistory();
+    if (count > 0) {
+        history.attackersByCombat[history.combatsBegun] = count;
+    } else {
+        history.attackersByCombat.remove(history.combatsBegun);
+    }
+    serverrules::invalidateActiveEvalCache(this);
 }
 
 void Server_Game::noteBlocksLocked(bool locked)

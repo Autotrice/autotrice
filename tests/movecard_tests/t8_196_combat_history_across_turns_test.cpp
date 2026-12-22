@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
@@ -19,6 +20,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
@@ -379,20 +381,28 @@ TEST(CombatHistorySelectors, BlockedSinceUpkeep)
 TEST_F(CombatHistoryTest, AttackersThisCombatCountsDeclarations)
 {
     startGame();
-    Server_Card *bear = move(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
-    ASSERT_NE(bear, nullptr);
-    TriggerEvent event;
-    event.kind = rules::TriggerSpec::Event::Attacks;
-    event.subject = bear;
-    event.controllerId = players[0]->getPlayerId();
-    event.defenderPlayerId = players[1]->getPlayerId();
-    event.facts = serverrules::factsOf(server.library, bear, true);
-    game->noteTriggerEvent(event);
-    game->noteTriggerEvent(event);
+    Server_Player *first = active();
+    ASSERT_NE(first, nullptr);
+    Server_Player *second = first == players[0] ? players[1] : players[0];
+    Server_Card *one = move(first, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *two = move(first, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(one, nullptr);
+    ASSERT_NE(two, nullptr);
+    ASSERT_EQ(setPhase(first, 5), Response::RespOk); // declare attackers
+    CombatAttack firstAttack;
+    firstAttack.attackerPlayerId = first->getPlayerId();
+    firstAttack.attackerCardId = one->getId();
+    firstAttack.defenderPlayerId = second->getPlayerId();
+    CombatAttack secondAttack = firstAttack;
+    secondAttack.attackerCardId = two->getId();
+    game->getCombat().setAttacks({firstAttack, secondAttack});
+    Command_ConfirmCombat cmd;
+    GameEventStorage ges;
+    ASSERT_TRUE(combat::confirmCombat(game, first, server.library, cmd, ges).isEmpty());
+
     const auto history = game->getTurnHistory();
     EXPECT_EQ(history->attackersByCombat.value(history->combatsBegun), 2);
-
-    const rules::CardFacts facts = serverrules::factsOf(server.library, bear, true);
+    const rules::CardFacts facts = serverrules::factsOf(server.library, one, true);
     EXPECT_EQ(facts.combat.attackersThisCombat, 2);
     rules::CardFacts attackingFacts = facts;
     attackingFacts.attacking = true;
@@ -453,6 +463,62 @@ TEST_F(CombatHistoryTest, BlocksSinceUpkeepAreCarriedIntoTheNextTurn)
     // The record outlives the turn that made it.
     EXPECT_TRUE(game->getTurnHistory()->blockedSinceUpkeep.value(first->getPlayerId()).contains(attackerKey));
     EXPECT_TRUE(serverrules::factsOf(server.library, attacker, true).blockedOrBeenBlockedSinceUpkeep);
+}
+
+TEST_F(CombatHistoryTest, TurnEndingInUpkeepClearsTheUpkeepingPlayersWindow)
+{
+    startGame();
+    Server_Player *first = active();
+    ASSERT_NE(first, nullptr);
+    Server_Player *second = first == players[0] ? players[1] : players[0];
+    Server_Card *attacker = move(first, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *blocker = move(second, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(attacker, nullptr);
+    ASSERT_NE(blocker, nullptr);
+    const auto attackerKey = qMakePair(quintptr(attacker), attacker->getZoneChanges());
+    const auto blockerKey = qMakePair(quintptr(blocker), blocker->getZoneChanges());
+    ASSERT_EQ(setPhase(first, 8), Response::RespOk);
+    noteBlock(first, attacker, second, blocker);
+    ASSERT_EQ(setPhase(first, 1), Response::RespOk);
+    // A turn that ends during its upkeep (a concession, or an end-the-turn effect): the incoming player is made
+    // active before the phase moves on, but the upkeep that ends is the outgoing player's.
+    game->nextTurn();
+    const auto history = game->getTurnHistory();
+    EXPECT_FALSE(history->blockedSinceUpkeep.value(first->getPlayerId()).contains(attackerKey));
+    EXPECT_TRUE(history->blockedSinceUpkeep.value(second->getPlayerId()).contains(blockerKey));
+}
+
+TEST_F(CombatHistoryTest, UnconfirmedAttackersAreCountedOnce)
+{
+    startGame();
+    Server_Player *first = active();
+    ASSERT_NE(first, nullptr);
+    Server_Player *second = first == players[0] ? players[1] : players[0];
+    Server_Card *bear = move(first, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(setPhase(first, 5), Response::RespOk); // declare attackers
+    CombatAttack attack;
+    attack.attackerPlayerId = first->getPlayerId();
+    attack.attackerCardId = bear->getId();
+    attack.defenderPlayerId = second->getPlayerId();
+    game->getCombat().setAttacks({attack});
+    const auto count = [this] {
+        const auto history = game->getTurnHistory();
+        return history->attackersByCombat.value(history->combatsBegun, 0);
+    };
+    Command_ConfirmCombat cmd;
+    GameEventStorage ges;
+    EXPECT_TRUE(combat::confirmCombat(game, first, server.library, cmd, ges).isEmpty());
+    EXPECT_EQ(count(), 1);
+    cmd.set_unconfirm(true);
+    GameEventStorage undoGes;
+    EXPECT_TRUE(combat::confirmCombat(game, first, server.library, cmd, undoGes).isEmpty());
+    EXPECT_EQ(count(), 0);
+    // Re-confirming offers the Attacks event again: one attacker, not two.
+    cmd.set_unconfirm(false);
+    GameEventStorage redoGes;
+    EXPECT_TRUE(combat::confirmCombat(game, first, server.library, cmd, redoGes).isEmpty());
+    EXPECT_EQ(count(), 1);
 }
 
 TEST_F(CombatHistoryTest, UnconfirmedBlocksAreUnrecorded)
