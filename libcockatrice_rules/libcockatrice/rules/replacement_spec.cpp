@@ -3277,7 +3277,7 @@ parseTurnFaceUpCounters(const CardFace &face, const ScriptAbility &r, Replacemen
         return false;
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
-    if (!zones.isEmpty() && zones != QLatin1String("Battlefield") ||
+    if ((!zones.isEmpty() && zones != QLatin1String("Battlefield")) ||
         r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
         return false;
     }
