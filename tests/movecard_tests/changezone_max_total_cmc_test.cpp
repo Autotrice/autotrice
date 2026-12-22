@@ -292,7 +292,11 @@ TEST_F(ChangeZoneMaxTotalCmcTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZoneAll | Origin$ Graveyard | Destination$ Hand | "
                                                        "ChangeType$ Creature | MaxTotalTargetCMC$ 3"))
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Destroy | ValidTgts$ Creature | TargetMax$ 2 | "
+    // #2413 made Destroy read the limit too (its arm enforces the cap before anything moves); Tap still doesn't.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Destroy | ValidTgts$ Creature | TargetMax$ 2 | "
+                                                      "MaxTotalTargetCMC$ 3"))
+                    .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Tap | ValidTgts$ Creature | TargetMax$ 2 | "
                                                        "MaxTotalTargetCMC$ 3"))
                      .isEmpty());
     // The sample scripts that use it.

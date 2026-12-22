@@ -275,9 +275,10 @@ TEST_F(ScryDefaultTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 0")), unreadable);
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 21")),
               QStringList{QStringLiteral("cap:Scry.ScryNum")});
-    // The other looks have no such default here.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Surveil")),
-              QStringList{QStringLiteral("expr:Surveil.Amount")});
+    // #2231 gave Surveil the same default (surveil 1); Dig still has none.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Surveil")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | ChangeNum$ 1")),
+              QStringList{QStringLiteral("expr:Dig.DigNum")});
     // The server would ask the caster, not each opponent.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Scry | Defined$ Opponent | Optional$ True")),
               QStringList{QStringLiteral("param:Scry.Optional")});

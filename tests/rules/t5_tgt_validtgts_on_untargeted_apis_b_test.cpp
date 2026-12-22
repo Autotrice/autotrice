@@ -77,10 +77,11 @@ TEST(CarriedValidTgts, ClashHandsItsTargetToTheWinBranch)
                           QStringLiteral("SVar:DBPump:DB$ Pump | Defined$ Targeted | NumAtt$ +1")));
 }
 
+// #2170 prefixes a refused card-selector reason with the parameter that sent it (`ValidTgts.`).
 TEST(CarriedValidTgts, ClashStillJudgesTheSelector)
 {
-    EXPECT_TRUE(
-        named(reasonsOf(QStringLiteral("Clash | ValidTgts$ Creature.Unreadable")), QStringLiteral("valid:Unreadable")));
+    EXPECT_TRUE(named(reasonsOf(QStringLiteral("Clash | ValidTgts$ Creature.Unreadable")),
+                      QStringLiteral("valid:ValidTgts.Unreadable")));
 }
 
 // The branch's own target is a second arrow the clash can't draw: that stays manual.

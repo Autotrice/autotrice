@@ -66,6 +66,7 @@ struct SavedRemembered
     QList<int> pendingTokenGroups;
     QHash<int, QList<SavedCardRef>> tokenGroups;
     std::optional<bool> chosenRight;
+    std::optional<bool> chosenEvenOdd;
     std::optional<int> chosenNumber;
     QMap<QString, QString> svars; ///< EXCESS-DAMAGE: computed SVars (ExcessSVar$) the later links read
 };

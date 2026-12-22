@@ -164,8 +164,11 @@ TEST(RepeatEachOwnParams, NestedRepeatEachStaysManual)
 
 TEST(RepeatEachOwnParams, DefinedCardsFormsTheIterationCanNotNameStayManual)
 {
-    for (const char *defined :
-         {"ChosenCard", "RememberedCard", "RememberedLKI", "Remembered.Plains", "DirectRemembered.Land"}) {
+    // #2173 plans DefinedCards$ ChosenCard over the cards an earlier ChooseCard of the chain chose.
+    const RepeatEachPlan chosen = planFor(QStringLiteral("DefinedCards$ ChosenCard"));
+    EXPECT_TRUE(chosen.isSupported()) << chosen.reasons.join(",").toStdString();
+    EXPECT_TRUE(chosen.fromChosen);
+    for (const char *defined : {"RememberedCard", "RememberedLKI", "Remembered.Plains", "DirectRemembered.Land"}) {
         const RepeatEachPlan plan = planFor(QStringLiteral("DefinedCards$ %1").arg(QString::fromLatin1(defined)));
         EXPECT_FALSE(plan.isSupported()) << defined;
         EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.DefinedCards:")))

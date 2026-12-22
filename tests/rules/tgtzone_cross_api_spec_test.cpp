@@ -38,7 +38,9 @@ TEST(TgtzoneCrossApiSpecTest, OtherZonesAndFormsStayManual)
     EXPECT_TRUE(reasonsOf("DB$ TargetOnly | ValidTgts$ Card | TgtZone$ Hand").contains("targets:TargetOnly.TgtZone"));
     EXPECT_TRUE(
         reasonsOf("DB$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack,Library").contains("targets:TargetOnly.TgtZone"));
-    EXPECT_FALSE(reasonsOf("DB$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | Origin$ Stack").isEmpty());
+    // #2236 reads an Origin$ that agrees with TgtZone$; one naming another zone stays manual.
+    EXPECT_EQ(reasonsOf("DB$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | Origin$ Stack"), QStringList{});
+    EXPECT_FALSE(reasonsOf("DB$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | Origin$ Graveyard").isEmpty());
     // No ValidTgts$: the zone names no target, so there is nothing to read it for.
     EXPECT_FALSE(reasonsOf("DB$ TargetOnly | Defined$ Self | TgtZone$ Stack").isEmpty());
 }
