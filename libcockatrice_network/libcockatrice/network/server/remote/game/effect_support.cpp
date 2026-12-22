@@ -2783,7 +2783,9 @@ int usePreventShields(Server_Game *game,
         if (remaining <= 0) {
             break;
         }
-        if (buff.preventAmount <= 0 || buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
+        // CHOOSESOURCE-PREVENT: a shield with no victim filter is on any victim; the others sit on their subject.
+        if (buff.preventAmount <= 0 ||
+            (!buff.preventAnyVictim && (buff.targetPlayerId != playerId || buff.targetCardId != cardId))) {
             continue;
         }
         // CHOOSESOURCE-PREVENT: a shield tied to a chosen source stops only that source's damage.
