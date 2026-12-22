@@ -1379,7 +1379,7 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
                          bool &unknownSeen)
 {
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
-    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true);
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true, allowX, allowX);
     if (!spec.isSupported()) {
         unknownSeen = true;
         return;
@@ -5329,7 +5329,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 targetRange(link, range.min, range.max, maxOverride, minOverride);
                 ranges.append(range);
             }
-            const bool allowX = hasComputableX(expandedSvars);
+            // SELX: the SVar the first targeted link's selector names (X, Y or a named value), so its stat test is
+            // judged here the way the check side reads it.
+            QString targetVar;
+            for (const int index : targetedIdx) {
+                const rules::TargetSpec linkSpec = rules::TargetSpec::parseWithSVars(
+                    supportedLinks.at(index).param(QStringLiteral("ValidTgts")), &expandedSvars, true);
+                if (linkSpec.cards.usesX() && !linkSpec.cards.xVar.isEmpty()) {
+                    targetVar = linkSpec.cards.xVar;
+                    break;
+                }
+            }
+            const bool allowX = !targetVar.isEmpty();
             std::optional<int> targetX;
             if (allowX) {
                 EffectPlanContext xCtx;
@@ -5343,8 +5354,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 xCtx.players = players;
                 xCtx.plannedAscend = spellAscends;
                 int xVal = 0;
-                gaplog::QuietProbe probe; // a probe: an unreadable X just leaves the pick open
-                if (effectsupport::evalAmount(QStringLiteral("X"), xCtx, &xVal)) {
+                gaplog::QuietProbe probe; // a probe: an unreadable value just leaves the pick open
+                if (effectsupport::evalAmount(targetVar, xCtx, &xVal)) {
                     targetX = xVal;
                 }
             }
@@ -5392,7 +5403,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 for (const LinkRange &range : ranges) {
                     const rules::ScriptAbility &link = supportedLinks.at(range.index);
                     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
-                    const bool allowXHere = hasComputableX(expandedSvars);
+                    const bool allowXHere = allowX;
                     QList<Target> candidates;
                     bool unknownSeen = false;
                     collectLegalTargets(library, caster, card, sourcePermanent, link, range.otherZones, players,
@@ -9223,7 +9234,16 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 if (link.has(QStringLiteral("ValidCards"))) {
                     const QString valid = link.param(QStringLiteral("ValidCards"));
-                    const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+                    // SELX: the selector's X, Y or named-value stat test is bound from this resolve's SVars.
+                    rules::ValidSelector selector =
+                        rules::ValidSelector::parseWithSVars(valid, handlerContext.svars, true);
+                    if (!selector.isSupported()) {
+                        return QStringLiteral("this selector can't be read; resolve it by hand");
+                    }
+                    if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext);
+                        !why.isEmpty()) {
+                        return why;
+                    }
                     for (Server_Player *p : players) {
                         if (onlyPlayer && p != onlyPlayer) {
                             continue;
@@ -9435,7 +9455,16 @@ QString runResolveSegment(SegmentContext &seg,
             if (api == QLatin1String("PutCounterAll")) {
                 // One pass of a counter set: every permanent matching @p valid gets @p amount counters of @p kind.
                 const auto putAllOfKind = [&](const QString &valid, const QString &kind, int amount) -> QString {
-                    const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+                    // SELX: the selector's X, Y or named-value stat test is bound from this resolve's SVars.
+                    rules::ValidSelector selector =
+                        rules::ValidSelector::parseWithSVars(valid, handlerContext.svars, true);
+                    if (!selector.isSupported()) {
+                        return QStringLiteral("this selector can't be read; resolve it by hand");
+                    }
+                    if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext);
+                        !why.isEmpty()) {
+                        return why;
+                    }
                     if (targeted && (!target.player || target.card || allTargets.size() != 1)) {
                         return QStringLiteral("this spell targets a card, not a player");
                     }
@@ -11972,11 +12001,17 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     out.set_max_targets(maxTargets);
     // A registered family can answer the query itself; the shared TgtZone$ routing widens the rest.
     const QStringList otherZones = targetZonesOf(link);
-    const bool allowX = hasComputableX(svarsFace->svars);
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
     if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
         if (handler->legalTargets(link, queryContext, spell, out)) {
-            const rules::TargetSpec handlerSpec = rules::TargetSpec::parse(valid, allowX, true);
+            rules::TargetSpec handlerSpec = rules::TargetSpec::parseWithSVars(valid, &svarsFace->svars, true);
+            if (handlerSpec.cards.usesX() && !handlerSpec.cards.xVar.isEmpty()) {
+                int handlerX = 0;
+                gaplog::QuietProbe probe;
+                if (effectsupport::evalAmount(handlerSpec.cards.xVar, queryContext, &handlerX)) {
+                    handlerSpec.cards.bindX(handlerX);
+                }
+            }
             const QStringList fallbackZones =
                 handlerSpec.hasCards ? (otherZones.isEmpty() ? QStringList{QLatin1String(ZoneNames::TABLE)} : otherZones)
                                      : QStringList{};
@@ -11985,7 +12020,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
             return;
         }
     }
-    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true);
+    rules::TargetSpec spec = rules::TargetSpec::parseWithSVars(valid, &svarsFace->svars, true);
     if (!spec.isSupported()) {
         refuse(Response_ValidTargets::UNSUPPORTED,
                QStringLiteral("the target %1 is not understood yet").arg(spec.unsupported.join(QStringLiteral(", "))));
@@ -11994,9 +12029,12 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     std::optional<int> targetX;
     if (spec.cards.usesX()) {
         int xVal = 0;
-        gaplog::QuietProbe probe; // a probe: an unreadable X just leaves the query open
-        if (effectsupport::evalAmount(QStringLiteral("X"), queryContext, &xVal)) {
+        gaplog::QuietProbe probe; // a probe: an unreadable value just leaves the query open
+        // SELX: the variable the selector names (`cmcLEX`, `powerLTY`, `cmcLEFoo`), not only X.
+        if (effectsupport::evalAmount(spec.cards.xVar.isEmpty() ? QStringLiteral("X") : spec.cards.xVar, queryContext,
+                                      &xVal)) {
             targetX = xVal;
+            spec.cards.bindX(xVal); // the handler path matches the selector without the targetX argument
         }
     }
 

@@ -437,7 +437,14 @@ QString planPumpArm(PlanArmContext &arm,
         }
     } else {
         const QString valid = link.param(QStringLiteral("ValidCards"));
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        // SELX: the selector's X, Y or named-value stat test is bound from this resolve's SVars before matching.
+        rules::ValidSelector selector = rules::ValidSelector::parseWithSVars(valid, handlerContext.svars, true);
+        if (!selector.isSupported()) {
+            return QStringLiteral("this selector can't be read; resolve it by hand");
+        }
+        if (const QString bad = effectsupport::bindSelectorX(selector, valid, handlerContext); !bad.isEmpty()) {
+            return bad;
+        }
         if (targeted && (!target.player || target.card || allTargets.size() != 1)) {
             return QStringLiteral("this spell targets a card, not a player");
         }
