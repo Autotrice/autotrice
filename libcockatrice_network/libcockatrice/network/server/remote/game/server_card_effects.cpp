@@ -10728,12 +10728,13 @@ QString runResolveSegment(SegmentContext &seg,
     for (const Step &redirected : redirectedSteps) {
         steps.append(redirected);
     }
-    // BOON: the one-shot trigger of a boon Effect has resolved; the Effect is used up with it. The step is last, so
-    // undo restores the Effect after the trigger's own steps are taken back.
+    // BOON: the trigger of a boon Effect has resolved; the Effect is used up with its last use (BoonAmount$ N
+    // offers N times, and the offer marks the entry fired when it spends the last one). The step is last, so undo
+    // restores the Effect after the trigger's own steps are taken back.
     if (!pausing && card->isOfferedTrigger() && rules::isEffectTriggerOffer(card->getOfferedTrigger())) {
         const int boonId = rules::effectIdOfOffer(card->getOfferedTrigger());
         for (const EffectStatic &entry : game->getEffectStatics()) {
-            if (entry.id == boonId && entry.boon) {
+            if (entry.id == boonId && entry.boon && entry.fired) {
                 Step retire{Step::Handler, {}, 0};
                 retire.effect = std::make_shared<RetireEffectEffect>(game, boonId);
                 steps.append(retire);
