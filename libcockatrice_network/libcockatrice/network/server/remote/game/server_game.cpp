@@ -4243,6 +4243,36 @@ void Server_Game::untapForOtherPlayerStatics()
                 }
             }
         }
+        // An Effect (an emblem) may host the same static: "untap all permanents you control during each
+        // opponent's untap step" (Teferi, Who Slows the Sunset).
+        for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(this, *library)) {
+            const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(effect.ability);
+            if (!effect.controller || !spec.isSupported() || effect.controller->getPlayerId() == activePlayer) {
+                continue; // "each other player's untap step": not the source controller's own
+            }
+            for (Server_Player *owner : players) {
+                const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
+                if (!table) {
+                    continue;
+                }
+                for (Server_Card *card : table->getCards()) {
+                    if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
+                        !serverrules::exists(card)) {
+                        continue;
+                    }
+                    rules::CardFacts facts = serverrules::factsOf(*library, card, owner == effect.controller,
+                                                                  card == effect.card, false, effect.card);
+                    serverrules::markRemembered(facts, effect, card);
+                    if (spec.valid.matches(facts) != rules::Match::Yes) {
+                        continue;
+                    }
+                    const std::pair<Server_Player *, Server_Card *> entry{owner, card};
+                    if (!toUntap.contains(entry)) {
+                        toUntap.append(entry);
+                    }
+                }
+            }
+        }
     }
     if (toUntap.isEmpty()) {
         return;

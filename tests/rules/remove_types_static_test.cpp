@@ -87,10 +87,17 @@ TEST(RemoveTypesStatic, WhatItCannotReadStaysManual)
     EXPECT_FALSE(grantOf("Mode$ Continuous | Affected$ Land | AddType$ Swamp | RemoveLandTypes$ True | "
                          "RemoveCardTypes$ True")
                      .supported());
-    // A gate the server can't measure.
+    // A gate the server can't measure: owners aren't tracked on the battlefield (#2295).
     EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
                          "Permanent.YouCtrl+YouDontOwn | PresentCompare$ LT3")
                      .supported());
+    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
+                         "Creature.OppOwn | PresentZone$ Graveyard,Battlefield")
+                     .supported());
+    // Off the battlefield a card is listed under its owner, so the same property is read there.
+    EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
+                        "Creature.YouOwn | PresentZone$ Graveyard | PresentCompare$ GE1")
+                    .supported());
     // Another zone: All includes the battlefield and the other zones, so the grant is read (the server matches the
     // card's own zone).
     const TypeGrant crossZone =
