@@ -1578,7 +1578,15 @@ public:
                 ? spec
                 : rules::TargetSpec::parse(stackAlternatives(valid, stackZones.contains(ZoneNames::TABLE)), allowX);
         out.set_status(Response_ValidTargets::OK);
-        for (const QString &zoneName : stackZones.isEmpty() ? QStringList{origin} : stackZones) {
+        const QStringList scannedZones = stackZones.isEmpty() ? QStringList{origin} : stackZones;
+        QStringList seenZones;
+        for (const QString &zoneName : scannedZones) {
+            if (!seenZones.contains(zoneName)) {
+                seenZones.append(zoneName);
+                out.add_target_zones(zoneName.toStdString());
+            }
+        }
+        for (const QString &zoneName : scannedZones) {
             for (Server_Player *player : ctx.players) {
                 Server_CardZone *zone = player->getZones().value(zoneName);
                 for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
