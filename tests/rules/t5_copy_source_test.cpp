@@ -45,10 +45,10 @@ TEST(CopySource, AParameterizedKeywordTheKeywordMachineryGrantsIsRead)
     EXPECT_FALSE(reasons("AB$ CopyPermanent | Defined$ TriggeredCardLKICopy | AddKeywords$ Ward:2", scope).isEmpty());
 }
 
-// Populate that makes a token leaving at the next end step can carry its pumped keywords.
-TEST(CopySource, PopulateWithAnEndStepDutyAppliesPumpedKeywords)
+// A populate copies with no exceptions, so pumped keywords stay manual even when the token leaves at the next end
+// step: the handler refuses them (#2290).
+TEST(CopySource, PopulateWithPumpedKeywordsStaysManual)
 {
-    EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste | AtEOT$ Sacrifice").isEmpty());
-    // Without the end-step duty the pump would outlive its duration: still manual.
+    EXPECT_FALSE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste | AtEOT$ Sacrifice").isEmpty());
     EXPECT_FALSE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste").isEmpty());
 }
