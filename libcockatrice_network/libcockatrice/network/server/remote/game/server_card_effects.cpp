@@ -4844,6 +4844,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 for (const int one : std::as_const(kept)) {
                     result += one;
                 }
+                if (dice.useHighestRoll && !kept.isEmpty()) {
+                    // "roll a d20 for each player being attacked and ignore all but the highest": the highest kept
+                    // die picks the branch instead of the sum (Modifier$ still shifts the result it picks by).
+                    result = *std::max_element(kept.cbegin(), kept.cend());
+                }
                 result += modifier;
                 QStringList stores; // `name=value` pairs the handler stores for the links planned after the roll
                 if (!dice.chosenSVar.isEmpty()) {
@@ -4924,8 +4929,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (link.has(QStringLiteral("ValidTgts"))) {
                     expandedHasTarget = true; // L6a: the branch reads the flip's target (Defined$ Targeted)
                 }
-                const QString branch = dice.branchFor(result);
-                if (!branch.isEmpty()) {
+                const auto runBranch = [&](int branchResult) {
+                    const QString branch = dice.branchFor(branchResult);
+                    if (branch.isEmpty()) {
+                        return;
+                    }
                     const rules::ScriptAbility branchLink = rules::ScriptAbility::parse(face.svars.value(branch));
                     if (!branchLink.isValid()) {
                         halted = true;
@@ -4941,6 +4949,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         expandedHasTarget = true;
                     }
                     self(self, branchLink, depth + 1);
+                };
+                if (dice.subsForEach) {
+                    // "for each result": every kept die runs its own branch, in roll order (the same branch may run
+                    // twice, like a coin flipped twice).
+                    for (const int one : std::as_const(kept)) {
+                        runBranch(one);
+                        if (halted) {
+                            return;
+                        }
+                    }
+                } else {
+                    runBranch(result);
                     if (halted) {
                         return;
                     }
