@@ -4832,6 +4832,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     };
                     const auto resolveAmount = [&](rules::CostPart &each) {
                         int amount = 0;
+                        if (each.kind == QLatin1String("LifeTotalHalfUp")) {
+                            // t8-317: half the payer's life, rounded up, worked out now for this payer.
+                            each.amount = payer->hasLifeCounter() ? qMax(0, (payer->getLifeTotal() + 1) / 2) : 0;
+                            return true;
+                        }
                         if (!rules::UnlessSpec::isVariableAmount(each)) {
                             return true;
                         }
