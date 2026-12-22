@@ -314,6 +314,34 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
             }
         }
     }
+    // `Adamant$ <colour|Any>` on an entering trigger: at least three mana of that colour (Any: of one colour) was
+    // spent to cast it. The entering permanent carries the mana spent, so it is the same count the etbCounter
+    // `Adamant$` condition reads (`Count$Adamant.<colour>.<if>.<if not>`).
+    if (spec.event == TriggerSpec::Event::Entered && trigger.has(QStringLiteral("Adamant")) &&
+        !copy.has(QStringLiteral("CheckSVar")) && !copy.has(QStringLiteral("SVarCompare"))) {
+        static const QSet<QString> colors = {QStringLiteral("White"), QStringLiteral("Blue"),
+                                             QStringLiteral("Black"), QStringLiteral("Red"),
+                                             QStringLiteral("Green"), QStringLiteral("Any")};
+        const QString word = trigger.param(QStringLiteral("Adamant")).trimmed();
+        if (colors.contains(word)) {
+            copy.params.append({QStringLiteral("CheckSVar"), QStringLiteral("Count$Adamant.%1.1.0").arg(word)});
+            copy.params.append({QStringLiteral("SVarCompare"), QStringLiteral("EQ1")});
+            dropReason(QStringLiteral("Adamant"));
+        }
+    }
+    // `ConditionYouCastThisTurn$ <compare>`: how many spells you cast this turn, the turn-history count the board
+    // keeps for you (`PlayerCountPropertyYou$SpellsCastThisTurn`).
+    if (trigger.has(QStringLiteral("ConditionYouCastThisTurn")) && !copy.has(QStringLiteral("CheckSVar")) &&
+        !copy.has(QStringLiteral("SVarCompare"))) {
+        ConditionCompare compare;
+        const QString text = trigger.param(QStringLiteral("ConditionYouCastThisTurn")).trimmed();
+        if (ConditionCompare::parse(text, compare) && compare.operandSVar.isEmpty()) {
+            copy.params.append({QStringLiteral("CheckSVar"),
+                                QStringLiteral("PlayerCountPropertyYou$SpellsCastThisTurn")});
+            copy.params.append({QStringLiteral("SVarCompare"), text});
+            dropReason(QStringLiteral("ConditionYouCastThisTurn"));
+        }
+    }
     // `Revolt$ True`: a permanent its controller had lost this turn, judged where the offer is made. Every event kind
     // reaches that check in the offer loop except a spell's own SpellCast trigger (judged on the stack, with the gate
     // only), so SpellCast keeps the reason.
