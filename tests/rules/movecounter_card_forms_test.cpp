@@ -37,7 +37,8 @@ TEST(MoveCounterCardForms, Shapes)
         "CounterType$ SHIELD | CounterNum$ 1\nSVar:X:Count$ThisTurnEntered_Battlefield_Creature.YouCtrl\n",
     };
     for (const char *c : cards) {
-        const QString script = QStringLiteral("Name:Probe\nManaCost:2\nTypes:Artifact\n") + QString::fromLatin1(c);
+        const QString script =
+            QStringLiteral("Name:Test Artifact Alpha\nManaCost:2\nTypes:Artifact\n") + QString::fromLatin1(c);
         EXPECT_EQ(reasonsOfFace(script), QStringList{}) << c;
     }
 }
