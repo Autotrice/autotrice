@@ -3921,6 +3921,11 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             }
             refusal.set_reason(why.toStdString());
             ges.enqueueGameEvent(refusal, playerId);
+            // The reason also rides the response, so a caller that reads only it (not the game log) is told why.
+            auto *refused = new Response_PayCost;
+            refused->set_paid(false);
+            refused->add_issues(why.toStdString());
+            rc.setResponseExtension(refused);
             return Response::RespContextError;
         }
     }
