@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ DamageDone / DamageDoneOnce / DamageDealtOnce (damage_done.h): offered by the server for combat damage and the
 // Damage effect (TRIG-S7b). Shapes DamageDoneSpec does not parse stay manual with their reasons.
 

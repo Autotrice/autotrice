@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ FlippedCoin: a player flipped a coin (a resolved FlipCoin link, noted once per flip). ValidPlayer$ is who
 // flipped; ValidResult$ Win / Lose narrows to the outcome of a called flip (the server's caller always calls heads, so
 // heads wins; a flip with NoCall$ True has no winner and never satisfies Win or Lose). Without ValidResult$ every flip

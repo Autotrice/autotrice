@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Cycled: a card was cycled (discarded from a hand by paying its Cycling cost). Two kinds of line exist: the
 // cycled card's own ("When you cycle CARDNAME", `ValidCard$ Card.Self`, no zone), which the server offers to the
 // card as a last-known self, and a permanent's ("Whenever you cycle a card", `TriggerZones$ Battlefield`), judged

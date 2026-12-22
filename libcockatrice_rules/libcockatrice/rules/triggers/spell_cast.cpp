@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ SpellCast: a card put on a stack from a hand or command zone (parsed by trigger_spellcast.h).
 
 #include "../gap_report.h"

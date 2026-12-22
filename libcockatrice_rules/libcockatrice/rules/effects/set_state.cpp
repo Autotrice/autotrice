@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // SetState (Transform, Flip, TurnFaceDown and TurnFaceUp) and Meld: the support side. The resolve side is
 // game/effects/set_state_handler.cpp in the network library. The parsing is rules::SetStateSpec (XFORM-S1a); only
 // `Mode$ Transform`, `Mode$ Flip` and `Mode$ TurnFaceDown` (without FaceDownPower$ and the like) and `Mode$ TurnFaceUp`

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ ChangesZoneAll: one or more cards moved together from one zone to another. It fires once per batch, however
 // many of its cards match ValidCards$. A batch is the cards of one move (a hand-made drag of several cards, one
 // effect's move, one state-based action), so the server hands over one event per batch with every card in it.

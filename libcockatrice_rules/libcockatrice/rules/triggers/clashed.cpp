@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Clashed: a player clashed and the outcome is known (CR 701.30), noted once the clash's effect link
 // (minigame_expand.h) resolves. ValidPlayer$ is who clashed; Won$ True/False narrows to a win or a loss, absent
 // matches either. The amount of cards involved, RememberClasher$ and a tie-breaking condition are not tracked, so a
