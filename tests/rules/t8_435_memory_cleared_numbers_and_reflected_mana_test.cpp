@@ -6,6 +6,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/repeat_each.h>
 
 using namespace rules;
@@ -85,6 +86,35 @@ TEST(T8_435_MemoryNumbers, TriggeredCardConvergeIsAComputableAmount)
     EXPECT_EQ(expr.evaluate(board), 3);
     BoardView unknown;
     EXPECT_FALSE(expr.evaluate(unknown).has_value()); // no record of the cast: stays unknown
+}
+
+TEST(T8_435_MemoryNumbers, ReflectedManaFromExiledWithIsRead)
+{
+    // Pit of Offerings: add one mana of any of the exiled cards' colours.
+    const CardFace face = CardScript::parse(
+                              QStringLiteral("Name:Test\nTypes:Land\n"
+                                             "A:AB$ ManaReflected | Cost$ T | Valid$ Defined.ExiledWith | "
+                                             "ColorOrType$ Color | ReflectProperty$ Is\n"))
+                              .faces[0];
+    const QList<ManaAbility> abilities = manaAbilities(face);
+    ASSERT_EQ(abilities.size(), 1);
+    EXPECT_TRUE(abilities[0].reflectExiledWith);
+    EXPECT_TRUE(abilities[0].isSupported()) << abilities[0].unsupported.join(',').toStdString();
+}
+
+TEST(T8_435_MemoryNumbers, ReflectedManaFromSacrificedStaysManual)
+{
+    // Squandered Resources: the sacrificed land's last-known mana abilities are not kept, so it stays manual.
+    const CardFace face = CardScript::parse(
+                              QStringLiteral("Name:Test\nTypes:Enchantment\n"
+                                             "A:AB$ ManaReflected | Cost$ Sac<1/Land> | Valid$ Defined.Sacrificed | "
+                                             "ColorOrType$ Type | ReflectProperty$ Produce\n"))
+                              .faces[0];
+    const QList<ManaAbility> abilities = manaAbilities(face);
+    ASSERT_EQ(abilities.size(), 1);
+    EXPECT_FALSE(abilities[0].isSupported());
+    EXPECT_TRUE(abilities[0].unsupported.contains(QStringLiteral("reflect-valid:Defined.Sacrificed")))
+        << abilities[0].unsupported.join(',').toStdString();
 }
 
 TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOnMemoryLoopIsPlanned)
