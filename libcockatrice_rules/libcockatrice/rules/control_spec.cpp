@@ -245,8 +245,11 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
     // TRIGGERED-SA-TARGETS: the triggering spell's targets are cards the shared Defined reader names; script_support
     // keeps it to a trigger whose event put the spell's arrows in the record.
     const bool triggeredSpellTargets = named.kind == DefinedSpec::TriggeredSpellAbilityTargets;
+    // ATTACHED-TO: the cards attached to the object the nested defined names (Fumble, Murderous Spoils) are read by
+    // the shared Defined reader; the handler resolves them through definedresolver.
+    const bool attachedTo = named.kind == DefinedSpec::AttachedTo && named.isSupported();
     if (!s.defined.isEmpty() && !isCardRef(s.defined) && s.defined != QLatin1String("Remembered") && !combinedOk &&
-        !triggeredSpellTargets) {
+        !triggeredSpellTargets && !attachedTo) {
         addReason(s, QStringLiteral("defined:") + s.defined);
     }
     if (s.targetsPlayer) {
