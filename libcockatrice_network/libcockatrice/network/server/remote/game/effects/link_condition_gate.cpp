@@ -706,24 +706,26 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
     // guard would see the card where it is now (a destroyed tapped creature, untapped in the graveyard), not as it was
     // when it left (CR 608.2h). It stays with the players.
     if (const rules::LinkGate gate = rules::LinkGate::parse(links.at(index));
-        gate.present && !gate.onBattlefield && gate.defined.kind == rules::DefinedSpec::Kind::Targeted &&
-        !gate.parentTarget && !links.at(index).has(QStringLiteral("ValidTgts"))) {
+        gate.present && !gate.onBattlefield && gate.defined.kind == rules::DefinedSpec::Kind::Targeted) {
         // A gate on the chain's target reads it where the earlier links left it. That is only wrong when it may
         // have left the battlefield (CR 608.2h): damage, counters, a pump, a tap or a move between other zones
         // leave it where it is, and a selector that reads what a card keeps in every zone (types, colours, name,
         // mana value) gives the same answer after a move. More than one targeting link makes "the target"
-        // ambiguous. A link that takes its own target is read live: the target is chosen when it runs, so no
-        // earlier link can have moved it.
-        const bool moveStable =
-            rules::linkfacts::selectorSurvivesMove(links.at(index).param(QStringLiteral("ConditionPresent")));
-        int targeting = 0;
-        rules::linkfacts::Writes writes;
-        for (int i = 0; i < index; ++i) {
-            targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
-            writes.add(links.at(i));
-        }
-        if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {
-            return manual;
+        // ambiguous. A link that takes its own target is read live instead: the target is chosen when it runs, so
+        // no earlier link can have moved it.
+        const bool ownTarget = !gate.parentTarget && links.at(index).has(QStringLiteral("ValidTgts"));
+        if (!ownTarget) {
+            const bool moveStable =
+                rules::linkfacts::selectorSurvivesMove(links.at(index).param(QStringLiteral("ConditionPresent")));
+            int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            rules::linkfacts::Writes writes;
+            for (int i = 0; i < index; ++i) {
+                targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+                writes.add(links.at(i));
+            }
+            if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {
+                return manual;
+            }
         }
     }
     // F1-5: the guard reads types at step time, which is only right when the statics that give them can be read.
