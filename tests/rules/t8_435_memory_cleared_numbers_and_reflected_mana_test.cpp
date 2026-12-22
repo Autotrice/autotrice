@@ -145,14 +145,30 @@ TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOnADeferredMemoryLoopIsPlann
     }
 }
 
-TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOffMemoryStaysManual)
+TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOffMemoryIsClearedBeforeThePasses)
 {
-    // Not over memory: clearing would leave later links with stale or missing cards, so it stays refused.
+    // A plain card loop: Forge clears the set once before the passes, so the loop's own Remember writes
+    // accumulate across them (Starlight Spectacular).
     const QMap<QString, QString> svars = {{QStringLiteral("Body"), QStringLiteral("DB$ Draw | NumCards$ 1")}};
     const RepeatEachPlan plan =
         RepeatEachPlan::parse(ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | RepeatCards$ Creature | "
                                                                   "ClearRemembered$ True | RepeatSubAbility$ Body")),
                               svars);
+    EXPECT_FALSE(plan.clearRemembered) << "the per-pass clear is only for a loop over memory";
+    EXPECT_TRUE(plan.clearRememberedBeforePasses);
+    EXPECT_FALSE(hasReason(plan.reasons, "param:RepeatEach.ClearRemembered")) << plan.reasons.join(',').toStdString();
+}
+
+TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOnAPlayerLoopStaysManual)
+{
+    // Not a card loop: the pass frames a player, so clearing the cards would leave later links with stale or
+    // missing ones, and it stays refused.
+    const QMap<QString, QString> svars = {{QStringLiteral("Body"), QStringLiteral("DB$ Draw | NumCards$ 1")}};
+    const RepeatEachPlan plan =
+        RepeatEachPlan::parse(ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | "
+                                                                  "ClearRemembered$ True | RepeatSubAbility$ Body")),
+                              svars);
     EXPECT_FALSE(plan.clearRemembered);
+    EXPECT_FALSE(plan.clearRememberedBeforePasses);
     EXPECT_TRUE(hasReason(plan.reasons, "param:RepeatEach.ClearRemembered")) << plan.reasons.join(',').toStdString();
 }

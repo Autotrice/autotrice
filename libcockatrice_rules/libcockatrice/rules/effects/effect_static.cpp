@@ -941,10 +941,14 @@ QStringList unsafeRememberedReaders(const ScriptAbility &link, const QMap<QStrin
     // read that set through the shared Defined reader, or only test it: Destroy, ChangeZone, GainControl, Phases,
     // DealDamage and Cleanup; Pump, PutCounter and SacrificeAll (Defined$ via definedresolver), CopyPermanent (one copy
     // of each, last-known values for a card that moved), Token (a ConditionDefined$ test), and a nested DelayedTrigger
-    // (its RememberObjects$ is read by this same spec).
-    static const QSet<QString> checked = {"Destroy",      "ChangeZone",    "GainControl", "Phases",
-                                          "DealDamage",   "Cleanup",       "Pump",        "PutCounter",
-                                          "SacrificeAll", "CopyPermanent", "Token",       "DelayedTrigger"};
+    // (its RememberObjects$ is read by this same spec). Bookkeeping is a memory link (its RememberObjects$ goes
+    // through the same definedresolver). DestroyAll matches battlefield permanents, so a carried card that moved is
+    // simply not one of them. ImmediateTrigger copies the carried objects into its reflexive offer, which re-checks
+    // each card by zone-change count when the reflexive chain reads it.
+    static const QSet<QString> checked = {
+        "Destroy", "ChangeZone",     "GainControl", "Phases",       "DealDamage",
+        "Cleanup", "Pump",           "PutCounter",  "SacrificeAll", "CopyPermanent",
+        "Token",   "DelayedTrigger", "Bookkeeping", "DestroyAll",   "ImmediateTrigger"};
     QStringList reasons;
     QSet<QString> seen;
     QString name = link.param(QStringLiteral("Execute")).trimmed();

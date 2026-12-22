@@ -139,6 +139,9 @@ struct RepeatEachPlan
     /// `ClearRemembered$ True` on a loop over remembered cards: the set is cleared once the subject list is taken,
     /// so each pass sees only its own card and the links after the loop see empty memory.
     bool clearRemembered = false;
+    /// `ClearRemembered$ True` on a loop that is not over the remembered set: the set is cleared once before the
+    /// first pass, so the chain's own Remember writes accumulate across the passes (Starlight Spectacular).
+    bool clearRememberedBeforePasses = false;
     QList<ScriptAbility> chain; ///< SubAbility$ removed, Defined$ rewritten
     QList<Amount> amounts;
     QStringList reasons; ///< why the ability can't be automated; empty when it can

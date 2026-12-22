@@ -2417,6 +2417,11 @@ public:
                                          destination == QLatin1String(ZoneNames::TABLE) &&
                                          definedKind == rules::DefinedSpec::ChosenCard;
         const bool hasCounters = spec.withCountersAmount > 0 || !spec.withCountersAmountExpr.isEmpty();
+        // T8-417: a library search that puts the found card onto the battlefield with counters: planLibrarySearch
+        // places them after the move (the other library paths do not read them).
+        const bool searchCounters =
+            origin == QLatin1String(ZoneNames::DECK) && destination == QLatin1String(ZoneNames::TABLE) &&
+            spec.defined != QLatin1String("Remembered") && spec.defined != QLatin1String("TopOfLibrary");
         int counterAmount = 0;
         if (hasCounters && !counterAmountOf(spec, ctx, counterAmount)) {
             return QStringLiteral("the number of counters can't be worked out; do it by hand");
@@ -2425,10 +2430,10 @@ public:
         const bool targetedExileCounters =
             ctx.targeted && destination == QLatin1String(ZoneNames::EXILE) &&
             (origin == QLatin1String(ZoneNames::TABLE) || origin == QLatin1String(ZoneNames::STACK));
-        if (hasCounters &&
-            (!(handSelf || graveCounters || definedCounters || definedGraveCounters || chosenGraveCounters ||
-               triggeredGraveCounters || selfGraveCounters || pickCounters || targetedExileCounters) ||
-             spec.withCountersType.isEmpty())) {
+        if (hasCounters && (!(handSelf || graveCounters || definedCounters || definedGraveCounters ||
+                              chosenGraveCounters || triggeredGraveCounters || selfGraveCounters || pickCounters ||
+                              targetedExileCounters || searchCounters) ||
+                            spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
@@ -5089,6 +5094,15 @@ private:
 };
 
 } // namespace
+
+QString effecthandlers::planStaticEffectBuff(const rules::ZoneMoveSpec &spec,
+                                             const EffectPlanContext &ctx,
+                                             const QList<Server_Card *> &cards,
+                                             EffectPlan &out,
+                                             std::shared_ptr<QSet<const Server_Card *>> moved)
+{
+    return ZoneHandler::planStaticEffect(spec, ctx, cards, out, std::move(moved));
+}
 
 /// CHANGEZONE-ATTACHED: why @p card can't enter the battlefield attached to @p host, or empty. An Equipment goes on
 /// a creature, an Aura on what its single `Enchant` restriction allows (a Curse, or any form the server can't read,
