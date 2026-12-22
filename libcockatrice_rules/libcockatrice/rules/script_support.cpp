@@ -4484,6 +4484,11 @@ void checkChain(const CardFace &face,
                                          "Remembered.ExiledWithSource"};
     // COPY-FROM-NAME: the card to copy is the one with the name chosen earlier; nothing names it in Defined$.
     const bool playChosenName = ability.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True");
+    // PLAY-VALIDEXILE: a pool of the cards in exile a selector accepts (Spellweaver Helix); the shared Defined
+    // resolver reads it, so it needs no remembering of this chain.
+    const QString playDefined = ability.param(QStringLiteral("Defined")).trimmed();
+    const bool playValidExile =
+        playDefined.startsWith(QLatin1String("ValidExile ")) && DefinedSpec::parse(playDefined).isSupported();
     // PLAY-SELF: a bare Play casts its source (or what an earlier link remembered).
     const bool playBare = ability.param(QStringLiteral("Defined")).isEmpty() && !ability.has(QStringLiteral("Valid")) &&
                           !ability.has(QStringLiteral("ValidZone")) && !ability.has(QStringLiteral("ValidTgts"));
@@ -4504,7 +4509,8 @@ void checkChain(const CardFace &face,
                               !ability.has(QStringLiteral("ValidZone")) &&
                               ability.param(QStringLiteral("CopyCard")).trimmed() != QLatin1String("True");
     if (ability.api == QLatin1String("Play") && !flow.remembers && !playZonePool && !playNoted && !playTargeted &&
-        !playChosenName && !playBare && !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
+        !playChosenName && !playBare && !playValidExile &&
+        !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
     // PLAY-CONTROLLER: the caster Controller$ names must be in the chain: a trigger-named or targeted player from
