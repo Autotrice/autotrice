@@ -454,7 +454,7 @@ TEST(TriggeredBlockerPlayersSupport, OnlyATriggerThatRecordsABlockerIsSupported)
     }
 }
 
-TEST(TriggeredBlockerPlayersSupport, TheReflexiveFormStaysRefused)
+TEST(TriggeredBlockerPlayersSupport, TheReflexiveFormReadsItsSpawnersScope)
 {
     // #2166: a reflexive trigger inherits its spawner's trigger scope (the offer carries the spawner's record), so it
     // reads the blocker's controller when the spawner recorded a blocker.

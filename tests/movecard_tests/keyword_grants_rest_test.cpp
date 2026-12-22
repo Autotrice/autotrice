@@ -660,7 +660,7 @@ TEST_F(KeywordGrantsRestTest, GrantedHexproofFromMonocoloredBlocksMonocoloredOnl
     EXPECT_EQ(resolve(players[0], oppRed, r1), Response::RespOk);
 }
 
-TEST_F(KeywordGrantsRestTest, GrantedToxicMatchesCombatRefusal)
+TEST_F(KeywordGrantsRestTest, GrantedToxicMatchesCombatPoison)
 {
     startGame();
     put(players[0], QStringLiteral("Test Toxic Grant"));

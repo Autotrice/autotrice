@@ -790,10 +790,12 @@ TEST_F(DefinedResolverTest, EnchantedPumpsTheHostAndRefusesWhenUnattached)
     {
         Server_Card *token = activate(players[0], aura, 0);
         GameEventStorage ges;
+        const int entryBefore = game->nextUndoEntryId();
         EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError); // attached to nothing
         EXPECT_EQ(bear->getPT(), "2/2");
         // #2131 keeps every command in the undo history (the manual plays above included), so an undo here is no
-        // longer refused; the refusal itself leaves the ability where it was.
+        // longer refused. Pin instead that the refused resolve recorded nothing to undo and left the ability.
+        EXPECT_EQ(game->nextUndoEntryId(), entryBefore);
         EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(token));
     }
     aura->setParentCard(bear);

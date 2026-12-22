@@ -258,8 +258,8 @@ TEST(T5DefcardTriggeredLkiB, ConditionDefinedReadsTheSpellTargets)
 
 // #2414 reads GainControl of the triggering spell's targets (Dack Fayden's emblem) through the shared Defined reader
 // when the link takes no target of its own; a trigger whose event has no spell, or a link with its own target, stays
-// manual. The test keeps its name.
-TEST(T5DefcardTriggeredLkiB, GainControlSpellAbilityTargetsStaysManual)
+// manual.
+TEST(T5DefcardTriggeredLkiB, GainControlReadsTheTriggeringSpellsTargets)
 {
     const QStringList reasons = scripted("SpellCast", "ValidActivatingPlayer$ You | TargetsValid$ Creature",
                                          "GainControl | Defined$ TriggeredSpellAbilityTargets | NewController$ You");

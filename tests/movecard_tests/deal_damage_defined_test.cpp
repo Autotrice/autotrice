@@ -316,12 +316,12 @@ TEST_F(DealDamageDefinedTest, EnchantedDamagesTheHostAndRefusesWhenUnattached)
     {
         Server_Card *token = activate(players[0], aura, 0);
         GameEventStorage ges;
+        const int entryBefore = game->nextUndoEntryId();
         EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError); // attached to nothing
         EXPECT_EQ(bear->getDamage(), 0);
-        // #2131: every command is an undo entry now, so the undo takes back the latest one instead of refusing for
-        // want of a resolve; the refused resolve dealt nothing, and nothing is dealt by taking it back.
-        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-        EXPECT_EQ(bear->getDamage(), 0);
+        // #2131 made every command an undo entry, so an undo here would take back an earlier command (or open a
+        // rewind vote) rather than be refused. Pin instead that the refused resolve recorded nothing to undo.
+        EXPECT_EQ(game->nextUndoEntryId(), entryBefore);
     }
     aura->setParentCard(bear);
     Server_Card *token = activate(players[0], aura, 0);

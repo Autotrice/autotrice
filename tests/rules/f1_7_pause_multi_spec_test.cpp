@@ -145,7 +145,7 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
     for (const char *earlier : {"Draw | Defined$ You | NumCards$ 1", "GainLife | Defined$ You | LifeAmount$ 1",
                                 "LoseLife | Defined$ You | LifeAmount$ 1", "Mill | Defined$ You | NumCards$ 1",
                                 "DestroyAll | ValidCards$ Artifact"}) {
-        const bool milled = QString::fromLatin1(earlier).startsWith(QLatin1String("DestroyAll"));
+        const bool destroysFirst = QString::fromLatin1(earlier).startsWith(QLatin1String("DestroyAll"));
         const QString first = QStringLiteral("TargetOnly | ValidTgts$ Creature | SubAbility$ DBMid");
         const QString extra = QStringLiteral("SVar:DBMid:DB$ %1 | SubAbility$ DBScry\n"
                                              "SVar:DBScry:DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | "
@@ -153,8 +153,8 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
                                   .arg(QString::fromLatin1(earlier));
         const QByteArray firstUtf8 = first.toUtf8();
         const QByteArray extraUtf8 = extra.toUtf8();
-        EXPECT_EQ(supported(firstUtf8.constData(), extraUtf8.constData()), !milled) << earlier;
-        if (milled) {
+        EXPECT_EQ(supported(firstUtf8.constData(), extraUtf8.constData()), !destroysFirst) << earlier;
+        if (destroysFirst) {
             EXPECT_TRUE(reasonsOf(firstUtf8.constData(), extraUtf8.constData())
                             .contains(QStringLiteral("condition:after-destroyall")));
         }

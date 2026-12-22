@@ -667,7 +667,9 @@ TEST_F(ControlChangePreserveTest, EotBuffsFollowControlChangeWithoutDepartedTrig
 }
 
 // G14: undo finds the stolen permanent by object, not by the table slot it was put in. Since #2131 the hand move is
-// its own undo entry and is taken back first; the next undo then takes back the steal.
+// its own undo entry and is taken back first, so by the time the steal is undone the bear is back in its slot: through
+// commands, a card that "changed hands again" can no longer reach the steal's undo, and this now checks only the
+// ordinary newest-first order. The by-object lookup is no longer exercised here.
 TEST_F(ControlChangePreserveTest, UndoFindsTheStolenCardAfterItChangedHandsAgain)
 {
     startGame();

@@ -290,7 +290,8 @@ TEST_F(AmassProtectTest, SupportChecks)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ red")), QStringList{});
     // #2236 reads a card type as a fixed quality (`Protection:Card.Artifact`); a creature type is still not read.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ Artifact")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ Artifact")),
+              QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ Dragon")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ red | Duration$ Permanent"))
                      .isEmpty());

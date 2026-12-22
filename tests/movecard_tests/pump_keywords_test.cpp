@@ -599,7 +599,7 @@ TEST_F(PumpKeywordsTest, InfectGrantGivesPoisonLikeThePrintedKeyword)
     EXPECT_EQ(players[1]->getCounters().value(players[1]->getPoisonCounterId())->getCount(), 2);
 }
 
-TEST_F(PumpKeywordsTest, ToxicGrantFallsBackToManualLikeThePrintedKeyword)
+TEST_F(PumpKeywordsTest, ToxicGrantPoisonsLikeThePrintedKeyword)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
