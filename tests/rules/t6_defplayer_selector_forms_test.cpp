@@ -117,7 +117,8 @@ TEST(DefplayerSelectorFormsTest, MostOfATypePlayerWords)
     EXPECT_FALSE(PlayerSpec::parse(QStringLiteral("Player.withMostTypeCreature")).uniqueOnly);
 
     const QString witness = spell("Investigate | Num$ 1 | Defined$ Player.withMostTypeCreature");
-    EXPECT_TRUE(supported(witness)) << reasonsOf(witness).join(", ").toStdString();
+    // fixed_tokens_handler names no token maker for a selector form, so it stays manual (#2283).
+    EXPECT_FALSE(supported(witness));
 
     const QString tectonic = spell("Sacrifice | Amount$ 2 | SacValid$ Land | Defined$ Player.withMostTypeLand");
     EXPECT_TRUE(supported(tectonic)) << reasonsOf(tectonic).join(", ").toStdString();

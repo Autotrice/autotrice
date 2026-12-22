@@ -476,6 +476,7 @@ void registerShuffleChecks(EffectRegistry &registry)
         }
         return reasons;
     };
+    check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("Shuffle"), check);
 }
 

@@ -161,7 +161,7 @@ TEST(DigDefinedPlayerSpecTest, TriggeredPlayerFormsFollowTriggerScope)
     EXPECT_FALSE(triggerOf(dies, "DB$ DigUntil | Defined$ TriggeredPlayer | Valid$ Card.Land").supported);
     EXPECT_FALSE(triggerOf(dies, "DB$ Dig | Defined$ TriggeredAttackingPlayer | DigNum$ 3 | ChangeNum$ 1").supported);
     EXPECT_FALSE(triggerOf(dmgCard, "DB$ DigUntil | Defined$ TriggeredTarget | Valid$ Card.Land").supported);
-    EXPECT_TRUE(triggerOf(dmgCard, "DB$ Dig | Defined$ TriggeredTarget | DigNum$ 3 | ChangeNum$ 1").supported);
+    EXPECT_FALSE(triggerOf(dmgCard, "DB$ Dig | Defined$ TriggeredTarget | DigNum$ 3 | ChangeNum$ 1").supported);
     EXPECT_FALSE(triggerOf(attacks, "DB$ DigUntil | Defined$ TriggeredBlockerController | Valid$ Card.Land").supported);
 }
 
