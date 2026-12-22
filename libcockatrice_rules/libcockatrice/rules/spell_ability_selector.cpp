@@ -25,7 +25,7 @@ Match both(Match a, Match b)
 /// chosen) unknown. Later parts add modes here with the fact their caller can read.
 bool isCastModeProp(const QString &prop)
 {
-    static const QSet<QString> modes = {"Flashback", "Bargain", "Blitz", "Buyback", "Dash"};
+    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback"};
     return modes.contains(prop);
 }
 
@@ -35,9 +35,9 @@ bool isCastModeProp(const QString &prop)
 /// judged against the cast facts instead.
 bool castModeTheServerCannotRun(const QString &prop)
 {
-    static const QSet<QString> modes = {"Teamwork",  "Mutate", "Warp",    "Bestow",  "Spectacle",
-                                        "Surge",     "Prowl",  "Sneak",   "Miracle", "Disturb",
-                                        "Harmonize", "Emerge", "Madness", "Mayhem"};
+    static const QSet<QString> modes = {"Teamwork", "Mutate", "Warp",    "Bestow",  "Spectacle", "Surge",
+                                        "Prowl",    "Sneak",  "Miracle", "Disturb", "Harmonize", "Emerge",
+                                        "Madness",  "Mayhem", "Dash",    "Blitz"};
     return modes.contains(prop);
 }
 
