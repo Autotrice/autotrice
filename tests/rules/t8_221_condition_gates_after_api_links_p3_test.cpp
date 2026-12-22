@@ -149,11 +149,10 @@ TEST(T8_221ConditionGates, AGateReadsThePlannedSetsPropertiesWhenTheGuardIsRerea
     EXPECT_TRUE(reasonsFor(card("Essence Flux")).isEmpty()) << reasonsFor(card("Essence Flux")).join(' ').toStdString();
 }
 
-// Still manual: the gate on the target after damage reads a keyword selector, which the link facts cannot prove
-// damage leaves alone (a static could tie the keyword to state the table does not see).
-TEST(T8_221ConditionGates, GateOnTheTargetAfterDamageStaysManual)
+// t8-444: the Counter link after the damage is guardable now, so the gate on the target is measured when it runs.
+TEST(T8_221ConditionGates, GateOnTheTargetAfterDamageIsGuarded)
 {
-    EXPECT_TRUE(afterReason(reasonsFor(card("Burn the Impure"))))
+    EXPECT_FALSE(afterReason(reasonsFor(card("Burn the Impure"))))
         << reasonsFor(card("Burn the Impure")).join(' ').toStdString();
 }
 

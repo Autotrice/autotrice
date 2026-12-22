@@ -822,10 +822,17 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         const Server_Card *cast = ctx.spell->getOfferedEventSpell();
         if (cast && !cast->getManaSpent().isEmpty()) {
             int total = 0;
-            for (const int spent : cast->getManaSpent()) {
-                total += spent;
+            int colors = 0;
+            const QList<int> spent = cast->getManaSpent();
+            for (int i = 0; i < spent.size(); ++i) {
+                total += spent.at(i);
+                // Converge counts the colours (W U B R G, the first five), as ManaSpentColors does.
+                if (i < 5 && spent.at(i) > 0) {
+                    ++colors;
+                }
             }
             board.triggeredSpellManaSpent = total;
+            board.triggeredSpellManaColors = colors;
         }
     }
     // TRIG-CTX-c: the attacking creature, and the permanent an Aura or Equipment source is attached to, read live.
@@ -4053,6 +4060,91 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
         }
     }
     return out;
+}
+
+QString turnFaceUpRefusal(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *card,
+                          Server_Player *controller)
+{
+    if (turnFaceUpBlocked(game, library, card, controller)) {
+        return QStringLiteral("a replacement effect keeps this permanent from being turned face up");
+    }
+    if (!turnFaceUpCounters(game, library, const_cast<Server_Card *>(card), controller)) {
+        return QStringLiteral("the counters it gets as it turns face up can't be read");
+    }
+    return {};
+}
+
+std::optional<QList<std::pair<QString, int>>> turnFaceUpCounters(Server_Game *game,
+                                                                 const rules::CardScriptLibrary &library,
+                                                                 Server_Card *card,
+                                                                 Server_Player *controller)
+{
+    QList<std::pair<QString, int>> out;
+    if (!game || !card || !controller) {
+        return out;
+    }
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face) {
+        return out;
+    }
+    const QList<Server_Player *> live = serverrules::livePlayers(game);
+    for (const rules::ScriptAbility &line : face->replacements) {
+        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+        if (spec.kind != rules::ReplacementSpec::TurnFaceUpCounterLine) {
+            continue;
+        }
+        int base = spec.turnFaceUpCounters.counterNum;
+        if (!spec.turnFaceUpCounters.counterExpr.isEmpty()) {
+            // The permanent is face up by now, so its own board entry and SVars answer the amount (X and the like).
+            EffectPlanContext ctx;
+            ctx.game = game;
+            ctx.caster = controller;
+            ctx.library = &library;
+            ctx.spell = card;
+            ctx.sourcePermanent = card;
+            ctx.svars = &face->svars;
+            ctx.players = live;
+            if (!evalAmount(spec.turnFaceUpCounters.counterExpr, ctx, &base)) {
+                return std::nullopt; // unreadable: the turn-up is refused, never run with the counters dropped
+            }
+            if (base <= 0) {
+                continue; // a readable zero puts no counters; the permanent still turns face up
+            }
+        }
+        for (const QString &type : spec.turnFaceUpCounters.counterTypes) {
+            const int amount = replacedCounterCount(library, live, card, controller, type, base, controller);
+            if (amount > 0) {
+                out.append({type, amount});
+            }
+        }
+    }
+    return out;
+}
+
+void applyTurnFaceUpCounters(GameEventStorage &ges,
+                             int playerId,
+                             Server_CardZone *table,
+                             Server_Card *card,
+                             const QList<std::pair<QString, int>> &counters)
+{
+    for (const auto &[type, amount] : counters) {
+        mutators::setCardCounterByType(ges, playerId, table, card, type,
+                                       card->getCounter(card->counterIdForType(type)) + amount);
+    }
+}
+
+void undoTurnFaceUpCounters(GameEventStorage &ges,
+                            int playerId,
+                            Server_CardZone *table,
+                            Server_Card *card,
+                            const QList<std::pair<QString, int>> &counters)
+{
+    for (const auto &[type, amount] : counters) {
+        const int left = card->getCounter(card->counterIdForType(type)) - amount;
+        mutators::setCardCounterByType(ges, playerId, table, card, type, qMax(0, left));
+    }
 }
 
 TriggerEvent damageEvent(const rules::CardScriptLibrary &library,

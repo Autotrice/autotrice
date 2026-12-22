@@ -533,6 +533,37 @@ QString reflectedOptions(const rules::ManaAbility &ability,
         }
         return ordered;
     }
+    if (ability.reflectExiledWith) {
+        // MANA-REFLECT-EXILED-WITH: the colours of the cards the source's own exiled-with records hold (Pit of
+        // Offerings). A record is the host's, so a host that left and came back (another zone-change count) is skipped.
+        if (!self) {
+            known = false;
+            return QString();
+        }
+        for (const EffectStatic &entry : game->getEffectStatics()) {
+            if (!entry.exiledWith || entry.sourceCardId != self->getId()) {
+                continue;
+            }
+            if (entry.sourceZoneChanges >= 0 && self->getZoneChanges() != entry.sourceZoneChanges) {
+                continue;
+            }
+            for (const RememberedObject &object : entry.remembered) {
+                Server_Card *live = serverrules::rememberedCard(game, object);
+                if (!live || !live->getZone() || live->getZone()->getName() != ZoneNames::EXILE ||
+                    live->getFaceDown()) {
+                    continue;
+                }
+                addColors(serverrules::factsOf(library, live, true, false));
+            }
+        }
+        QString ordered;
+        for (const QChar c : QStringLiteral("WUBRG")) {
+            if (letters.contains(c)) {
+                ordered.append(c);
+            }
+        }
+        return ordered;
+    }
     for (Server_Player *other : serverrules::livePlayers(game)) {
         const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
         if (!table) {
@@ -3182,6 +3213,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     if (record.turnedUpRecorded && record.kind == ManaRecord::PayCost && table) {
         // KW-MORPH: the permanent goes back face down, as it was before the payment (its P/T is recomputed as a 2/2).
         if (Server_Card *permanent = table->getCard(record.cardId); permanent && !permanent->getFaceDown()) {
+            // T8-412: the counters its turn-face-up replacement put on go off with the turn-down (one undo unit).
+            effectsupport::undoTurnFaceUpCounters(ges, player->getPlayerId(), table, permanent, record.turnUpCounters);
             if (record.megamorphRecorded) {
                 const QString plusOne = QStringLiteral("+1/+1");
                 const int id = permanent->counterIdForType(plusOne);
