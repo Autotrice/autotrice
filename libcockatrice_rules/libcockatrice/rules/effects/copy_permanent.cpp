@@ -63,19 +63,23 @@ bool countIsComputable(const CopySpec &spec)
 
 /// The `Defined$` subjects the CopyPermanent handler actually plans (copy_permanent_handler.cpp's plan): the
 /// ability's own permanent (`Self`), the trigger's card or batch (`TriggeredCard*`), the cards an earlier link
-/// remembered (`Remembered`), a card an earlier link imprinted (`Imprinted`: a RepeatEach pass imprints its
-/// subject), the host of the source's attachment (`Enchanted`), the cards a cost exiled (`Exiled` / `ExiledWith`),
-/// or a battlefield `Valid <selector>`. The shared reader (CopySpec::isSubjectForm) also knows Equipped, ChosenCard,
-/// Sacrificed and the zone-scoped Valid forms; CopyPermanent can't copy those yet, so they stay manual with a
-/// defined:CopyPermanent.<form> reason instead of being reported as supported (#2305). Keep in step with the
-/// handler.
+/// remembered (`Remembered`, and its `RememberedLKI` / filtered spellings: the same set), the cards a cost
+/// sacrificed or an earlier link remembered as sacrificed (`Sacrificed`), a card an earlier link imprinted
+/// (`Imprinted`: a RepeatEach pass imprints its subject), the host of the source's attachment (`Enchanted`,
+/// `Equipped`), the cards a cost exiled (`Exiled` / `ExiledWith`), or the cards a selector names in their zone
+/// (`Valid <selector>`, `ValidGraveyard <selector>`, `ValidExile` / `ValidHand` / `ValidLibrary <selector>`). The
+/// shared reader (CopySpec::isSubjectForm) also knows ChosenCard and the other zone-scoped Valid forms;
+/// CopyPermanent can't copy those yet, so they stay manual with a defined:CopyPermanent.<form> reason instead of
+/// being reported as supported (#2305). Keep in step with the handler.
 bool copyPermanentHandlesSubject(const QString &value)
 {
     const DefinedSpec kind = DefinedSpec::parse(value);
-    return value == QLatin1String("Self") || value == QLatin1String("Remembered") ||
+    return value == QLatin1String("Self") || value.startsWith(QLatin1String("Remembered")) ||
            value == QLatin1String("Imprinted") || value.startsWith(QLatin1String("TriggeredCard")) ||
-           kind.kind == DefinedSpec::ValidCards || kind.kind == DefinedSpec::Enchanted ||
-           kind.kind == DefinedSpec::ExiledWith;
+           kind.kind == DefinedSpec::ValidCards || kind.kind == DefinedSpec::ValidGraveyard ||
+           kind.kind == DefinedSpec::ValidZone || kind.kind == DefinedSpec::Enchanted ||
+           kind.kind == DefinedSpec::Equipped || kind.kind == DefinedSpec::ExiledWith ||
+           kind.kind == DefinedSpec::Sacrificed;
 }
 
 /// True when every alternative of `ValidTgts$` asks for a token (`Permanent.token+YouCtrl`).
@@ -113,13 +117,14 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         }
     }
     // `PumpKeywords$` on tokens that leave at the next end step is applied as keywords on the token (a token made
-    // this turn only outlives the pump by an end step it doesn't survive); otherwise it stays manual. A populate
+    // this turn only outlives the pump by an end step it doesn't survive); a pump with no `PumpDuration$` is a
+    // permanent keyword on the token, the same exception `AddKeywords$` is. Otherwise it stays manual. A populate
     // copies with no exceptions (copy_permanent_handler.cpp modsOf), so its pump is never applied as keywords and
     // the end-of-turn haste allowance never applies to it (pumpIsHasteUntilEot is false for a populate).
-    const bool pumpAsKeywords =
-        spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
-        (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot() || spec.pumpIsHasteUntilNextTurn()) &&
-        !spec.populate;
+    const bool pumpAsKeywords = spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
+                                (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot() ||
+                                 spec.pumpIsHasteUntilNextTurn() || spec.duration == CopySpec::Duration::Permanent) &&
+                                !spec.populate;
     // A Clone that lasts until end of turn is undone at cleanup (Server_Card::setTempCopy).
     const bool tempClone = spec.api == CopySpec::Api::Clone && (spec.duration == CopySpec::Duration::EndOfTurn ||
                                                                 spec.duration == CopySpec::Duration::UntilYourNextTurn);

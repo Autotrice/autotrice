@@ -304,22 +304,24 @@ TEST_F(CopyTest, SupportCheck)
     // A Valid selector that reads an earlier ChooseType's choice is read at resolve (the check can't see the chain).
     EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.ChosenType").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Populate$ True | AddKeywords$ Haste").isEmpty());
-    EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste").isEmpty());
+    // A pump keyword with no PumpDuration$ is a permanent copy exception (t8-184).
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ X").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ TriggeredCard").isEmpty());
-    // P4b: Defined$ Valid <selector> (selector readable, no Controller$ / TokenAttacking$).
+    // P4b: Defined$ Valid <selector> with ValidTgts$ names two subjects (the arrows and the selector's cards), so the
+    // copy link stays manual; without a target the selector's cards are copied.
+    const QStringList tokenSubjectReasons =
+        reasons("SP$ CopyPermanent | ValidTgts$ Creature | Defined$ Valid Creature.YouCtrl+token | TokenTapped$ True");
+    EXPECT_FALSE(tokenSubjectReasons.isEmpty()) << tokenSubjectReasons.join(',').toStdString();
     EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl+token | TokenTapped$ True").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.Bogus$Prop").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent").isEmpty());
-    EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ ValidExile Card.YouOwn").isEmpty());
-    // #2305: the shared subject reader knows more forms than this handler copies (Equipped, ChosenCard, Sacrificed,
-    // zone-scoped Valid). They stay manual with a defined:CopyPermanent reason. t8-183 made Enchanted and Exiled /
-    // ExiledWith planned subjects.
-    for (const char *line :
-         {"SP$ CopyPermanent | Defined$ Equipped", "SP$ CopyPermanent | Defined$ ChosenCard",
-          "SP$ CopyPermanent | Defined$ Sacrificed", "SP$ CopyPermanent | Defined$ ValidExile Card.YouOwn",
-          "SP$ CopyPermanent | Defined$ ValidGraveyard Creature"}) {
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ ValidExile Card.YouOwn").isEmpty());
+    // #2305: the shared subject reader knows more forms than this handler copies (ChosenCard). They stay manual with
+    // a defined:CopyPermanent reason. t8-183 made Enchanted and Exiled / ExiledWith planned subjects; t8-184 made
+    // Sacrificed, RememberedLKI, Equipped and the zone-scoped Valid forms planned subjects too.
+    for (const char *line : {"SP$ CopyPermanent | Defined$ ChosenCard"}) {
         const QStringList why = reasons(line);
         EXPECT_FALSE(why.isEmpty()) << line;
         EXPECT_TRUE(why.join(',').contains(QStringLiteral("defined:CopyPermanent."))) << line;
@@ -352,8 +354,8 @@ TEST_F(CopyTest, UncopyableSubjectIsRefusedWithAReason)
     ctx.library = &server.library;
     ctx.players = {players[0], players[1]};
     // #2415 made Defined$ Imprinted a planned subject (copies of the imprinted cards), so it is no longer listed here.
-    for (const char *defined :
-         {"Equipped", "ChosenCard", "Sacrificed", "ValidExile Card.YouOwn", "ValidGraveyard Creature"}) {
+    // t8-184 made Sacrificed, Equipped and the zone-scoped Valid forms planned subjects too.
+    for (const char *defined : {"ChosenCard"}) {
         EffectPlan plan;
         const QString line = QStringLiteral("SP$ CopyPermanent | Defined$ %1").arg(QString::fromLatin1(defined));
         const QString reason = handler->plan(rules::ScriptAbility::parse(line), ctx, plan);
@@ -431,15 +433,19 @@ TEST_F(CopyTest, MakesTokenCopiesOfATargetAndUndoRemovesThem)
     EXPECT_TRUE(table->getCards().isEmpty());
 }
 
-TEST_F(CopyTest, ExceptionsAndTokenSourcesStayManual)
+// A PumpKeywords$ with no PumpDuration$ is a permanent copy exception, so the copy is made with the keyword.
+TEST_F(CopyTest, NoDurationPumpKeywordCopiesWithTheKeyword)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *fancy = put(players[1], "Test Fancy", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[1], fancy, bear), Response::RespOk);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[1], fancy, ges), Response::RespOk);
-    EXPECT_TRUE(players[1]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
+    ASSERT_EQ(resolve(players[1], fancy, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    Server_CardZone *table = players[1]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    EXPECT_TRUE(serverrules::factsOf(server.library, table->getCards().first(), true)
+                    .keywords.contains(QStringLiteral("Haste")));
 }
 
 TEST_F(CopyTest, TokenCopyAppliesItsExceptionsAndIsNotCheckedByTheLegendRule)
