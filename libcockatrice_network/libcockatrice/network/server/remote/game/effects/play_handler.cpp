@@ -409,8 +409,7 @@ public:
                               link.has(QStringLiteral("ValidZone")) &&
                               (!namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered")) ||
                                (namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("ExiledWithSource")) &&
-                                link.param(QStringLiteral("ValidZone")).trimmed() ==
-                                    QLatin1String(ZoneNames::EXILE)));
+                                link.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String(ZoneNames::EXILE)));
         // COPY-FROM-NAME: the card to copy is the one with the name chosen earlier (NameCard); it is not remembered.
         const bool copyFromChosenName =
             link.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True");

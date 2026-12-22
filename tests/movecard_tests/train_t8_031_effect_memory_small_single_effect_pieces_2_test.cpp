@@ -48,22 +48,23 @@ TEST(T8_031MemorySupport, ChosenNumberReadByACostStaticThroughAnSVar)
                   "SVar:Num:Count$ChosenNumber\n")),
               QStringList{});
     // A trigger reading the number stays manual: an offered trigger carries no chosen number.
-    EXPECT_TRUE(faceReasons(QStringLiteral(
-                                "Name:Test Chosen Trigger\nManaCost:1 R\nTypes:Sorcery\n"
-                                "A:SP$ Effect | Duration$ Permanent | Triggers$ NextSpell | SetChosenNumber$ X\n"
-                                "SVar:NextSpell:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You "
-                                "| Execute$ TrigDamage | OneOff$ True\n"
-                                "SVar:TrigDamage:DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ Y\n"
-                                "SVar:X:Count$Valid Creature.YouCtrl$CardCounters.P1P1\n"
-                                "SVar:Y:Count$ChosenNumber\n"))
-                    .contains(QStringLiteral("param:Effect.SetChosenNumber.reader")));
+    EXPECT_TRUE(
+        faceReasons(
+            QStringLiteral("Name:Test Chosen Trigger\nManaCost:1 R\nTypes:Sorcery\n"
+                           "A:SP$ Effect | Duration$ Permanent | Triggers$ NextSpell | SetChosenNumber$ X\n"
+                           "SVar:NextSpell:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You "
+                           "| Execute$ TrigDamage | OneOff$ True\n"
+                           "SVar:TrigDamage:DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ Y\n"
+                           "SVar:X:Count$Valid Creature.YouCtrl$CardCounters.P1P1\n"
+                           "SVar:Y:Count$ChosenNumber\n"))
+            .contains(QStringLiteral("param:Effect.SetChosenNumber.reader")));
     // A description that only mentions the number is not a reader.
-    EXPECT_TRUE(faceReasons(QStringLiteral(
-                                "Name:Test Chosen Talk\nManaCost:1 R\nTypes:Sorcery\n"
-                                "A:SP$ Effect | Duration$ EndOfTurn | StaticAbilities$ Talk | SetChosenNumber$ 3\n"
-                                "SVar:Talk:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Haste "
-                                "| Description$ Chosen creatures get haste.\n"))
-                    .contains(QStringLiteral("param:Effect.SetChosenNumber.reader")));
+    EXPECT_TRUE(
+        faceReasons(QStringLiteral("Name:Test Chosen Talk\nManaCost:1 R\nTypes:Sorcery\n"
+                                   "A:SP$ Effect | Duration$ EndOfTurn | StaticAbilities$ Talk | SetChosenNumber$ 3\n"
+                                   "SVar:Talk:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Haste "
+                                   "| Description$ Chosen creatures get haste.\n"))
+            .contains(QStringLiteral("param:Effect.SetChosenNumber.reader")));
 }
 
 // Effect memory / Read: Remembered. A Play pool over the source's exiled-with cards, filtered with IsRemembered,
