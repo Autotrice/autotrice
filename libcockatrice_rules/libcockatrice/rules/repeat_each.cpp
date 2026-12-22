@@ -715,10 +715,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 } else if (svars.contains(value.trimmed()) &&
                            svars.value(value.trimmed()).contains(QLatin1String("Remembered"))) {
                     Amount amount;
-                    const bool amountKey =
-                        (sub.api == QLatin1String("LoseLife") && key == QLatin1String("LifeAmount")) ||
-                        (sub.api == QLatin1String("DealDamage") && key == QLatin1String("NumDmg"));
-                    if (!amountKey || !parseCardAmount(svars.value(value.trimmed()), amount)) {
+                    // T8-011: the shared amount table decides which keys read a per-iteration amount, so every API
+                    // takesCountAmount() lists is measured the same way instead of a local two-entry list.
+                    if (!takesCountAmount(sub.api, key) || !parseCardAmount(svars.value(value.trimmed()), amount)) {
                         r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
                     } else {
                         amount.link = linkIndex;
