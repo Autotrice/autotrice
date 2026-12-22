@@ -128,42 +128,41 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigMeld\n"
      "SVar:TrigMeld:DB$ Meld | Name$ Test Melded | Primary$ Test Faceless Half | Secondary$ Test Meld Right\n"
      "AlternateMode:Meld\n\nALTERNATE\n\nName:Test Other Face\nTypes:Creature\nPT:1/1\n"},
-    // A real meld pair, as in Forge's cardsfolder (gisela_the_broken_blade_brisela_voice_of_nightmares.txt and
-    // bruna_the_fading_light.txt).
+    // A meld pair modelled on the real one: the front half names its partner and the melded back face.
     {"gisela",
-     "Name:Gisela, the Broken Blade\nManaCost:2 W W\nTypes:Legendary Creature Angel Horror\nPT:4/3\nK:Flying\n"
+     "Name:Test Creature Alpha\nManaCost:2 W W\nTypes:Legendary Creature Angel Horror\nPT:4/3\nK:Flying\n"
      "K:First Strike\nK:Lifelink\n"
      "T:Mode$ Phase | Phase$ End of Turn | IsPresent$ Card.Self+YouCtrl+YouOwn | IsPresent2$ "
-     "Creature.YouCtrl+YouOwn+namedBruna; the Fading Light | ValidPlayer$ You | Execute$ Meld | TriggerZones$ "
+     "Creature.YouCtrl+YouOwn+namedTest Creature Charlie | ValidPlayer$ You | Execute$ Meld | TriggerZones$ "
      "Battlefield | TriggerDescription$ At the beginning of your end step, if you both own and control CARDNAME and a "
-     "creature named Bruna, the Fading Light, exile them, then meld them into Brisela, Voice of Nightmares.\n"
-     "SVar:Meld:DB$ Meld | Name$ Brisela, Voice of Nightmares | Primary$ Gisela, the Broken Blade | Secondary$ Bruna, "
-     "the Fading Light\n"
-     "DeckHints:Name$Bruna, the Fading Light\nMeldPair:Bruna, the Fading Light\nAlternateMode:Meld\n"
-     "Oracle:Flying, first strike, lifelink\n\nALTERNATE\n\n"
-     "Name:Brisela, Voice of Nightmares\nManaCost:no cost\nTypes:Legendary Creature Eldrazi Angel\nPT:9/10\n"
+     "creature named Test Creature Charlie, exile them, then meld them into Test Creature Bravo.\n"
+     "SVar:Meld:DB$ Meld | Name$ Test Creature Bravo | Primary$ Test Creature Alpha | Secondary$ Test Creature "
+     "Charlie\n"
+     "DeckHints:Name$Test Creature Charlie\nMeldPair:Test Creature Charlie\nAlternateMode:Meld\n"
+     "Oracle:\n\nALTERNATE\n\n"
+     "Name:Test Creature Bravo\nManaCost:no cost\nTypes:Legendary Creature Eldrazi Angel\nPT:9/10\n"
      "K:Flying\nK:First Strike\nK:Vigilance\nK:Lifelink\n"
      "S:Mode$ CantBeCast | ValidCard$ Card.cmcLE3 | Caster$ Opponent | Description$ Your opponents can't cast spells "
      "with mana value 3 or less.\n"
-     "Oracle:Flying, first strike, vigilance, lifelink\n"},
+     "Oracle:\n"},
     {"bruna",
-     "Name:Bruna, the Fading Light\nManaCost:5 W W\nTypes:Legendary Creature Angel Horror\nPT:5/7\nK:Flying\n"
+     "Name:Test Creature Charlie\nManaCost:5 W W\nTypes:Legendary Creature Angel Horror\nPT:5/7\nK:Flying\n"
      "K:Vigilance\n"
      "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigChange | OptionalDecider$ You | TriggerDescription$ When "
      "you cast CARDNAME, you may return target Angel or Human creature card from your graveyard to the battlefield.\n"
      "SVar:TrigChange:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ "
      "Creature.Angel+YouCtrl,Creature.Human+YouCtrl\n"
-     "DeckHints:Name$Gisela the Broken Blade & Type$Human|Angel\nMeldPair:Gisela, the Broken Blade\n"
-     "AlternateMode:Meld\nOracle:Flying, vigilance\n"},
+     "DeckHints:Name$Test Creature Alpha & Type$Human|Angel\nMeldPair:Test Creature Alpha\n"
+     "AlternateMode:Meld\nOracle:\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Turner", "Test Turn Spell", "Test Chain Zap", "Test Flip Spell",
-                             "Test Face Up Spell", "Test Cond Spell", "Test Gated Turn", "Test Villager", "Test Budoka",
-                             "Test Bear", "Test Meld Left", "Test Meld Right", "Test Odd Half", "Test Faceless Half",
-                             "Gisela, the Broken Blade", "Bruna, the Fading Light"}) {
+    for (const char *name :
+         {"Test Turner", "Test Turn Spell", "Test Chain Zap", "Test Flip Spell", "Test Face Up Spell",
+          "Test Cond Spell", "Test Gated Turn", "Test Villager", "Test Budoka", "Test Bear", "Test Meld Left",
+          "Test Meld Right", "Test Odd Half", "Test Faceless Half", "Test Creature Alpha", "Test Creature Charlie"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -559,8 +558,8 @@ protected:
     void meld()
     {
         startGame();
-        gisela = enter(players[0], "Gisela, the Broken Blade");
-        bruna = enter(players[0], "Bruna, the Fading Light");
+        gisela = enter(players[0], "Test Creature Alpha");
+        bruna = enter(players[0], "Test Creature Charlie");
         ASSERT_NE(gisela, nullptr);
         ASSERT_NE(bruna, nullptr);
         GameEventStorage ges;
@@ -609,7 +608,7 @@ TEST_F(MeldPairTest, GiselaAndBrunaMeldIntoBriselaAsANewObject)
     meld();
     // CR 701.37a / 712.4: both were exiled and Gisela's card came back as Brisela, a new object (untapped).
     EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::TABLE);
-    EXPECT_EQ(gisela->getActiveFace(), "Brisela, Voice of Nightmares");
+    EXPECT_EQ(gisela->getActiveFace(), "Test Creature Bravo");
     EXPECT_FALSE(gisela->getTapped());
     EXPECT_GT(gisela->getZoneChanges(), 1);
     EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::EXILE);
@@ -638,7 +637,7 @@ TEST_F(MeldPairTest, GiselaAndBrunaMeldIntoBriselaAsANewObject)
 TEST_F(MeldPairTest, BothCardsGoWhereBriselaGoes)
 {
     meld();
-    ASSERT_EQ(gisela->getActiveFace(), "Brisela, Voice of Nightmares");
+    ASSERT_EQ(gisela->getActiveFace(), "Test Creature Bravo");
     moveFromTable(gisela, ZoneNames::GRAVE);
     // CR 712.4c: the melded permanent's two cards go to the graveyard together.
     EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::GRAVE);
@@ -667,7 +666,7 @@ TEST_F(MeldPairTest, ACardLeftInExileWhenBriselaIsExiled)
 TEST_F(MeldPairTest, AMeldWithoutBrunaIsRefused)
 {
     startGame();
-    gisela = enter(players[0], "Gisela, the Broken Blade");
+    gisela = enter(players[0], "Test Creature Alpha");
     ASSERT_NE(gisela, nullptr);
     game->setActivePhase(kEndStep);
     // The intervening if (IsPresent2$) keeps the trigger off the stack; if it were offered, the resolve refuses.

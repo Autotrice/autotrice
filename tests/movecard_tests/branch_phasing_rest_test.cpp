@@ -1,7 +1,7 @@
 /** @file branch_phasing_rest_test.cpp
  *  @brief BRANCH-PHASING: a Branch with its own target or an attacking-creature condition, the Phases forms "each
  *         creature target player controls", the phasing swap and the blocking creature, and ProtectionAll for a player
- *         and for the colours of a target. The scripts named after real cards are their real Forge text.
+ *         and for the colours of a target. The scripts are invented cards that reuse the Forge text.
  *  @ingroup Tests
  */
 
@@ -106,7 +106,7 @@ public:
 
 const char *kScripts[][2] = {
     {"rancid_earth",
-     "Name:Rancid Earth\n"
+     "Name:Test Sorcery Alpha\n"
      "ManaCost:1 B B\n"
      "Types:Sorcery\n"
      "A:SP$ Branch | ValidTgts$ Land | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE7 | "
@@ -118,7 +118,7 @@ const char *kScripts[][2] = {
      "SVar:DBRancidDamage:DB$ DamageAll | NumDmg$ 1 | ValidCards$ Creature | ValidPlayers$ Player\n"
      "SVar:X:Count$ValidGraveyard Card.YouOwn\n"},
     {"thought_stalker_warlock",
-     "Name:Thought-Stalker Warlock\n"
+     "Name:Test Creature Bravo\n"
      "ManaCost:2 B\n"
      "Types:Creature Lizard Warlock\n"
      "PT:2/2\n"
@@ -134,7 +134,7 @@ const char *kScripts[][2] = {
      "SVar:DBDiscard:DB$ Discard | Defined$ TargetedPlayer | Mode$ TgtChoose | NumCards$ 1\n"
      "SVar:X:TargetedPlayer$LifeLostThisTurn\n"},
     {"anduril_flame_of_the_west",
-     "Name:Andúril, Flame of the West\n"
+     "Name:Test Equipment Charlie\n"
      "ManaCost:3\n"
      "Types:Legendary Artifact Equipment\n"
      "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 3 | AddToughness$ 1 | "
@@ -152,14 +152,14 @@ const char *kScripts[][2] = {
      "SVar:AE:SVar:HasAttackEffect:TRUE\n"
      "K:Equip:2\n"},
     {"time_and_tide",
-     "Name:Time and Tide\n"
+     "Name:Test Instant Delta\n"
      "ManaCost:U U\n"
      "Types:Instant\n"
      "A:SP$ Phases | AllValid$ Creature.hasKeywordPhasing,Card.phasedOutCreature | PhaseInOrOut$ True | "
      "SpellDescription$ Simultaneously, all phased-out creatures phase in and all creatures with phasing phase "
      "out.\n"},
     {"galadriels_dismissal",
-     "Name:Galadriel's Dismissal\n"
+     "Name:Test Instant Echo\n"
      "ManaCost:W\n"
      "Types:Instant\n"
      "K:Kicker:2 W\n"
@@ -172,7 +172,7 @@ const char *kScripts[][2] = {
      "SVar:X:Count$Kicked.0.1\n"
      "SVar:Y:Count$Kicked.1.0\n"},
     {"dream_fighter",
-     "Name:Dream Fighter\n"
+     "Name:Test Creature Foxtrot\n"
      "ManaCost:2 U\n"
      "Types:Creature Human Soldier\n"
      "PT:1/1\n"
@@ -186,7 +186,7 @@ const char *kScripts[][2] = {
      "SVar:TrigPhaseBlocker:DB$ Phases | Defined$ TriggeredBlockerLKICopy | SubAbility$ DBPhaseSelf\n"
      "SVar:DBPhaseSelf:DB$ Phases | Defined$ Self\n"},
     {"sehts_tiger",
-     "Name:Seht's Tiger\n"
+     "Name:Test Creature Golf\n"
      "ManaCost:2 W W\n"
      "Types:Creature Cat\n"
      "PT:3/3\n"
@@ -198,7 +198,7 @@ const char *kScripts[][2] = {
      "SehtsProtection\n"
      "SVar:SehtsProtection:DB$ ProtectionAll | ValidPlayers$ You | Gains$ ChosenColor\n"},
     {"eowyn_fearless_knight",
-     "Name:Éowyn, Fearless Knight\n"
+     "Name:Test Creature Hotel\n"
      "ManaCost:2 R W\n"
      "Types:Legendary Creature Human Knight\n"
      "PT:3/4\n"
@@ -212,7 +212,7 @@ const char *kScripts[][2] = {
      "SVar:DBProtection:DB$ ProtectionAll | ValidCards$ Creature.YouCtrl+Legendary | Gains$ TargetedCardColor\n"
      "SVar:X:Count$CardPower\n"},
     {"samite_elder",
-     "Name:Samite Elder\n"
+     "Name:Test Creature India\n"
      "ManaCost:2 W\n"
      "Types:Creature Human Cleric\n"
      "PT:1/2\n"
@@ -240,10 +240,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Rancid Earth", "Thought-Stalker Warlock", "Andúril, Flame of the West", "Time and Tide",
-                             "Galadriel's Dismissal", "Dream Fighter", "Seht's Tiger", "Éowyn, Fearless Knight",
-                             "Samite Elder", "Test Giant", "Test Golem", "Test Hero", "Test Phaser", "Test Cloak",
-                             "Test Red Quake", "Test Black Quake", "Test Red Bolt", "Test Black Bolt"}) {
+    for (const char *name :
+         {"Test Sorcery Alpha", "Test Creature Bravo", "Test Equipment Charlie", "Test Instant Delta",
+          "Test Instant Echo", "Test Creature Foxtrot", "Test Creature Golf", "Test Creature Hotel",
+          "Test Creature India", "Test Giant", "Test Golem", "Test Hero", "Test Phaser", "Test Cloak", "Test Red Quake",
+          "Test Black Quake", "Test Red Bolt", "Test Black Bolt"}) {
         deck.addCard(QString::fromUtf8(name), "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -646,7 +647,7 @@ TEST_F(BranchPhasingRestTest, BranchTargetIsSharedByBothSides)
         for (int i = 0; i < (threshold ? 7 : 6); ++i) {
             place(players[0], "Forest", ZoneNames::GRAVE);
         }
-        Server_Card *spell = place(players[0], "Rancid Earth", ZoneNames::STACK);
+        Server_Card *spell = place(players[0], "Test Sorcery Alpha", ZoneNames::STACK);
         ASSERT_EQ(arrow(players[0], spell, players[1], land), Response::RespOk) << refusal;
         ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk) << refusal;
         EXPECT_EQ(land->getZone()->getName(), QString(ZoneNames::GRAVE));
@@ -666,7 +667,7 @@ TEST_F(BranchPhasingRestTest, BranchWithoutItsTargetChangesNothing)
 {
     startGame();
     Server_Card *land = place(players[1], "Forest", ZoneNames::TABLE);
-    Server_Card *spell = place(players[0], "Rancid Earth", ZoneNames::STACK);
+    Server_Card *spell = place(players[0], "Test Sorcery Alpha", ZoneNames::STACK);
     EXPECT_NE(resolveCmd(players[0], spell), Response::RespOk) << refusal;
     EXPECT_EQ(land->getZone()->getName(), QString(ZoneNames::TABLE));
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
@@ -682,7 +683,7 @@ TEST_F(BranchPhasingRestTest, BranchConditionReadsTheTargetedPlayer)
         place(players[1], "Forest", ZoneNames::HAND); // several cards, so there is something to choose
         place(players[1], "Test Bear", ZoneNames::HAND);
         place(players[1], "Test Golem", ZoneNames::HAND);
-        enter(players[0], "Thought-Stalker Warlock");
+        enter(players[0], "Test Creature Bravo");
         ASSERT_EQ(offers(players[0]).size(), 1);
         Server_Card *offer = offers(players[0]).first();
         ASSERT_EQ(arrow(players[0], offer, players[1], nullptr), Response::RespOk) << refusal;
@@ -709,7 +710,7 @@ TEST_F(BranchPhasingRestTest, BranchConditionReadsTheAttackingCreature)
         game = nullptr;
         startGame();
         Server_Card *creature = place(players[0], legendary ? "Test Hero" : "Test Bear", ZoneNames::TABLE);
-        Server_Card *sword = place(players[0], QString::fromUtf8("Andúril, Flame of the West"), ZoneNames::TABLE);
+        Server_Card *sword = place(players[0], QString::fromUtf8("Test Equipment Charlie"), ZoneNames::TABLE);
         sword->setParentCard(creature);
         game->setActivePhase(kDeclareAttackers);
         ASSERT_EQ(declare(players[0], creature, 1), Response::RespOk) << refusal;
@@ -748,7 +749,7 @@ TEST_F(BranchPhasingRestTest, TheSwapPhasesBothGroupsAtOnceForEveryPlayerAndUndo
     cloak->setPhasedOut(true, true);
     out->setPhasedOut(true);
     land->setPhasedOut(true);
-    Server_Card *spell = place(players[0], "Time and Tide", ZoneNames::STACK);
+    Server_Card *spell = place(players[0], "Test Instant Delta", ZoneNames::STACK);
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk) << refusal;
     EXPECT_FALSE(bear->getPhasedOut());
     EXPECT_FALSE(cloak->getPhasedOut());
@@ -770,7 +771,7 @@ TEST_F(BranchPhasingRestTest, UndoOfTheSwapIsRefusedWhenACreaturePhasedOutAgain)
     Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *phaser = place(players[2], "Test Phaser", ZoneNames::TABLE);
     bear->setPhasedOut(true);
-    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Time and Tide", ZoneNames::STACK)), Response::RespOk)
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Test Instant Delta", ZoneNames::STACK)), Response::RespOk)
         << refusal;
     ASSERT_FALSE(bear->getPhasedOut());
     bear->setPhasedOut(true);
@@ -789,7 +790,7 @@ TEST_F(BranchPhasingRestTest, UnkickedPhasesOutTheTargetCreatureKickedThePlayers
         Server_Card *land = place(players[1], "Forest", ZoneNames::TABLE);
         Server_Card *mine = place(players[0], "Test Bear", ZoneNames::TABLE);
         Server_Card *third = place(players[2], "Test Bear", ZoneNames::TABLE);
-        Server_Card *spell = place(players[0], "Galadriel's Dismissal", ZoneNames::STACK);
+        Server_Card *spell = place(players[0], "Test Instant Echo", ZoneNames::STACK);
         spell->setKickerPaid(kicked ? 1 : 0, false);
         ASSERT_EQ(arrow(players[0], spell, players[1], kicked ? nullptr : bear), Response::RespOk) << refusal;
         ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk) << refusal;
@@ -809,7 +810,7 @@ TEST_F(BranchPhasingRestTest, TheBlockerAndTheBlockedCreaturePhaseOut)
     startGame();
     Server_Card *blocker = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *other = place(players[1], "Test Golem", ZoneNames::TABLE);
-    Server_Card *fighter = blockedAttack("Dream Fighter", {blocker});
+    Server_Card *fighter = blockedAttack("Test Creature Foxtrot", {blocker});
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk) << refusal;
     EXPECT_TRUE(blocker->getPhasedOut());
@@ -824,7 +825,7 @@ TEST_F(BranchPhasingRestTest, TheBlockerAndTheBlockedCreaturePhaseOut)
 TEST_F(BranchPhasingRestTest, APlayerGainsProtectionFromTheChosenColor)
 {
     startGame();
-    enter(players[0], "Seht's Tiger");
+    enter(players[0], "Test Creature Golf");
     ASSERT_EQ(offers(players[0]).size(), 1);
     resolveCmd(players[0], offers(players[0]).first());
     ASSERT_EQ(answer("red"), Response::RespOk) << refusal;
@@ -860,7 +861,7 @@ TEST_F(BranchPhasingRestTest, APlayerGainsProtectionFromTheChosenColor)
 TEST_F(BranchPhasingRestTest, UndoTakesThePlayersProtectionAway)
 {
     startGame();
-    enter(players[0], "Seht's Tiger");
+    enter(players[0], "Test Creature Golf");
     resolveCmd(players[0], offers(players[0]).value(0));
     ASSERT_EQ(answer("red"), Response::RespOk) << refusal;
     ASSERT_FALSE(protections(players[0], nullptr).isEmpty());
@@ -874,7 +875,7 @@ TEST_F(BranchPhasingRestTest, ProtectionFromTheColorsOfTheExiledTarget)
     Server_Card *hero = place(players[0], "Test Hero", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *giant = place(players[1], "Test Giant", ZoneNames::TABLE);
-    Server_Card *eowyn = enter(players[0], QString::fromUtf8("Éowyn, Fearless Knight"));
+    Server_Card *eowyn = enter(players[0], QString::fromUtf8("Test Creature Hotel"));
     ASSERT_EQ(offers(players[0]).size(), 1);
     Server_Card *offer = offers(players[0]).first();
     ASSERT_EQ(arrow(players[0], offer, players[1], giant), Response::RespOk) << refusal;
@@ -895,7 +896,7 @@ TEST_F(BranchPhasingRestTest, ProtectionFromTheColorsOfTheAbilitysTarget)
         delete game;
         game = nullptr;
         startGame();
-        Server_Card *elder = place(players[0], "Samite Elder", ZoneNames::TABLE);
+        Server_Card *elder = place(players[0], "Test Creature India", ZoneNames::TABLE);
         elder->setSummoningSick(false);
         Server_Card *target = place(players[0], colorless ? "Test Golem" : "Test Giant", ZoneNames::TABLE);
         Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
