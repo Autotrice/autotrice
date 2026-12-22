@@ -147,8 +147,7 @@ TEST(DefPlayerChainTarget, UnreadPlayerFormsStayManual)
     EXPECT_FALSE(controller.contains(QStringLiteral("defined:Shuffle.ParentTargetedController")))
         << joined(controller).toStdString();
     // Without a parent target there is nobody to name.
-    const QStringList noParent =
-        reasonsOf("A:SP$ Shuffle | Defined$ ParentTargetedController");
+    const QStringList noParent = reasonsOf("A:SP$ Shuffle | Defined$ ParentTargetedController");
     EXPECT_TRUE(noParent.contains(QStringLiteral("defined:Shuffle.ParentTargetedController")))
         << joined(noParent).toStdString();
 }

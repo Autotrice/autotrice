@@ -18,10 +18,10 @@ struct PlayerSpec
     enum class Kind
     {
         Unsupported,
-        You,                ///< `You`
-        Each,               ///< `Player`
-        Opponents,          ///< `Opponent`, `Player.Opponent`, `Player.Other`: every player but the caster
-        ChosenPlayer,       ///< the player an earlier ChoosePlayer picked
+        You,          ///< `You`
+        Each,         ///< `Player`
+        Opponents,    ///< `Opponent`, `Player.Opponent`, `Player.Other`: every player but the caster
+        ChosenPlayer, ///< the player an earlier ChoosePlayer picked
         /// `ChosenCardController`: the controller of the card an earlier ChooseCard link chose (a spell's chosen
         /// cards die with the plan, so the source permanent's stored ones are the fallback).
         ChosenCardController,

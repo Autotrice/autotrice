@@ -4339,8 +4339,7 @@ void checkChain(const CardFace &face,
             !flow.imprints && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
         }
-        if (remembered.kind == PlayerSpec::Kind::ChosenCardController && !flow.choseCard &&
-            !readsStoredMemory(face)) {
+        if (remembered.kind == PlayerSpec::Kind::ChosenCardController && !flow.choseCard && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
         }
     }
