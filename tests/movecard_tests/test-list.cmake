@@ -680,6 +680,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_143_selector_relations_to_the_triggered_player_opp_test
   t8_379_trigger_parameters_game_long_counter_p1_test
   t8_112_replacement_bodies_createtoken_test
+  t8_251_spell_and_ability_property_selector_selector_p1_test
   t8_340_replacement_bodies_draw_p2_test
   taken_card_enters_test
   tap_anynumber_explore_test
