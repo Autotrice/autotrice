@@ -43,11 +43,17 @@ struct TargetSpec
     /// activated the trigger. Only read inside a trigger whose event names the activator (script_support gates it);
     /// the server drops that player from the legal targets (server_card_effects playerTargetLegality).
     bool notTriggeredActivator = false;
+    /// `Player.!CardOwner`: the targeted player may not be the source card's owner (Crown of Doom's GainControl).
+    /// The server drops that player from the legal targets (server_card_effects playerTargetLegality).
+    bool notCardOwner = false;
+    /// `Player.!EnchantedBy`: the targeted player may not be enchanted by an Aura (Curse of Surveillance's Draw).
+    /// The server drops an enchanted player from the legal targets (server_card_effects playerTargetLegality).
+    bool notEnchantedBy = false;
     bool hasCards = false;
     ValidSelector cards;
     /// The terms that allow cards, as written (`Any` included).
     QStringList cardTerms;
-    /// Parts the server can't evaluate, e.g. `Player.!CardOwner` or `cmcLE3`.
+    /// Parts the server can't evaluate, e.g. `Player.OpponentOf TriggeredPlayer+...` or `cmcLE3`.
     QStringList unsupported;
 
     /// @p allowCombatRefs: see ValidSelector::parse; a caller may pass it only when it fills the combat relations.
