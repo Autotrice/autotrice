@@ -8,6 +8,7 @@
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
 #include "game/server_combat.h"
+#include "game_state_snapshot.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/color.pb.h"
 #include "libcockatrice/protocol/pb/command_set_card_printing.pb.h"
@@ -27,7 +28,6 @@
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
-#include "game_state_snapshot.h"
 #include "server_granted_abilities.h"
 #include "server_lost_abilities.h"
 #include "server_move_card_struct.h"
@@ -2163,6 +2163,24 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
         return Response::RespContextError;
     }
 
+    // Turning up on the table with automation on: a `Event$ TurnFaceUp | Layer$ CantHappen` line keeps a matching
+    // permanent face down (Karlov Watchdog, Unable to Scream) and a PutCounter line gives it counters. A paid flip is
+    // judged by Server_Player::cmdFlipCard before it pays, so only a plain flip is judged again here; every check comes
+    // before any change, so a refusal changes nothing.
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    auto *controller = qobject_cast<Server_Player *>(zone->getPlayer());
+    QList<std::pair<QString, int>> turnUpCounters;
+    lastFlipCounters.clear();
+    if (!faceDown && zone->getName() == ZoneNames::TABLE && game->getAutomateCardEffects() && library && controller) {
+        if (!cmd.pay_cost() && !effectsupport::turnFaceUpRefusal(game, *library, card, controller).isEmpty()) {
+            return Response::RespContextError;
+        }
+        if (const auto counters = effectsupport::turnFaceUpCounters(game, *library, card, controller)) {
+            turnUpCounters = *counters;
+        }
+    }
+
     card->setFaceDown(faceDown);
     if (!faceDown) {
         card->setPtOverride(false);
@@ -2196,6 +2214,11 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
         card->setBasePT(ptString); // see onCardBeingMoved
     }
     if (turnedUp) {
+        // The counters are on the permanent before the TurnFaceUp triggers see it (they replace the turn-up itself).
+        if (!turnUpCounters.isEmpty()) {
+            effectsupport::applyTurnFaceUpCounters(ges, playerId, zone, card, turnUpCounters);
+            lastFlipCounters = turnUpCounters;
+        }
         // A paid flip (the morph or disguise special action) is its controller's own doing (ValidCause$); a plain
         // flip does not say who turned it up, so no cause is given.
         game->noteCardEvent(rules::TriggerSpec::Event::TurnFaceUp, card, cmd.pay_cost() ? getPlayerId() : -1);
