@@ -58,12 +58,12 @@ TEST(T6GrantsAnimate, CombatStaticModes)
                     "SVar:St:Mode$ MinMaxBlocker | ValidCard$ Card.Self | Max$ 1");
 }
 
-// A granted CantRegenerate whose ValidCard is a damage-history relation (Bone Shaman) is not read: the
-// selector cannot be judged from the granted static.
-TEST(T6GrantsAnimate, CantRegenerateOnDamageHistoryStaysManual)
+// A granted CantRegenerate whose ValidCard names a combat relation is not read: the selector cannot be judged
+// from the granted static.
+TEST(T6GrantsAnimate, CantRegenerateOnCombatRelationStaysManual)
 {
     expectRefused("grants:staticAbilities.CantRegenerate", "Animate | Defined$ Self | staticAbilities$ St",
-                  "SVar:St:Mode$ CantRegenerate | ValidCard$ Creature.DamagedBy");
+                  "SVar:St:Mode$ CantRegenerate | ValidCard$ Creature.blockingSource");
 }
 
 // A granted CantSacrifice has no reader for an animation buff's static.

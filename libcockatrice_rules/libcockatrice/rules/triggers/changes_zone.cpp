@@ -27,21 +27,6 @@ QString leaveZone(const QString &forge)
 
 /// Removes `DamagedBy` from a one-alternative selector (`Creature.DamagedBy`, `Creature.DamagedBy+Other`); any other
 /// shape is returned unchanged, so ValidSelector refuses it.
-QString stripDamagedBy(const QString &valid, bool &found)
-{
-    found = false;
-    const qsizetype dot = valid.indexOf(QLatin1Char('.'));
-    if (dot < 0 || valid.contains(QLatin1Char(','))) {
-        return valid;
-    }
-    QStringList props = valid.mid(dot + 1).split(QLatin1Char('+'));
-    found = props.removeAll(QStringLiteral("DamagedBy")) > 0;
-    if (!found) {
-        return valid;
-    }
-    return props.isEmpty() ? valid.left(dot) : valid.left(dot + 1) + props.join(QLatin1Char('+'));
-}
-
 /// `Phase$` as Cockatrice phase numbers: a comma list of steps, each a name or an `A->B` range (first to last, in turn
 /// order). False when a name is unknown or a range runs backwards; @p out is then unspecified. Forge writes the
 /// steps "Declare Attackers", "Declare Blockers", "Combat Damage" and "End of Turn" with spaces.
@@ -176,13 +161,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         eventparams::parseZones(destination, QStringLiteral("Destination"), spec.destinationZones, spec);
     }
     const QString valid =
-        stripDamagedBy(TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState),
-                       spec.damagedBySource);
-    // Damage is only remembered for permanents, so DamagedBy is judged as a card leaves the battlefield.
-    if (spec.damagedBySource && spec.event != TriggerSpec::Event::Dies) {
-        spec.unsupported.append(QStringLiteral("trigger-valid:") +
-                                trigger.param(QStringLiteral("ValidCard")).trimmed());
-    }
+        TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState);
     // The mana spent is read off the permanent as it enters; a leaver no longer carries it.
     if (spec.movedManaSpentColor >= 0 && spec.event != TriggerSpec::Event::Entered) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaSpent"));
@@ -245,8 +224,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 /// Only a clear yes offers; an unknown type or a selector the facts can't answer does not.
 bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    if (spec.staticCleanup || (spec.damagedBySource && !context.damagedBySource) ||
-        (spec.destroyedOnly && !context.destroyed)) {
+    if (spec.staticCleanup || (spec.destroyedOnly && !context.destroyed)) {
         return false;
     }
     if (spec.excludedDestinations.contains(context.destinationZone) ||
