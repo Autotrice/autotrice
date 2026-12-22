@@ -215,8 +215,7 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
                 out.reasons.append(QStringLiteral("param:SetState.") + key);
             }
         }
-        const bool faceDownKey = key == QLatin1String("FaceDownPower") ||
-                                 key == QLatin1String("FaceDownToughness") ||
+        const bool faceDownKey = key == QLatin1String("FaceDownPower") || key == QLatin1String("FaceDownToughness") ||
                                  key == QLatin1String("FaceDownSetType");
         const bool gateKey = key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare");
         if (!handled.contains(key) && !faceDownKey && !(activationGate && gateKey) && !isIgnoredParam(key)) {

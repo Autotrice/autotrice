@@ -88,9 +88,8 @@ const char *kScripts[][2] = {
      "Name:Test Cyber\nManaCost:1 U\nTypes:Instant\n"
      "A:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceDown | FaceDownSetType$ Artifact & Creature & Cyberman | "
      "FaceDownPower$ 2 | FaceDownToughness$ 2\n"},
-    {"hide",
-     "Name:Test Hide\nManaCost:1 U\nTypes:Instant\n"
-     "A:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceDown\n"},
+    {"hide", "Name:Test Hide\nManaCost:1 U\nTypes:Instant\n"
+             "A:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceDown\n"},
     {"big", "Name:Test Big\nManaCost:1 U\nTypes:Instant\n"
             "A:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceDown | FaceDownPower$ 4 | FaceDownToughness$ 4\n"},
     {"half", "Name:Test Half\nManaCost:1 U\nTypes:Instant\n"
@@ -105,8 +104,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Brute", "Test Cyber", "Test Hide", "Test Big", "Test Half", "Test Type Only",
-                             "Test Wrong Mode"}) {
+    for (const char *name :
+         {"Test Brute", "Test Cyber", "Test Hide", "Test Big", "Test Half", "Test Type Only", "Test Wrong Mode"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
