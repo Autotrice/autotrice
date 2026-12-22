@@ -2332,6 +2332,12 @@ rules::AbilityFacts abilityFactsIn(const rules::CardFacts &facts)
 /// them must not make attachPowerExtremes build a whole board, which such a read never did.
 thread_local bool unscopedAbilityRead = false;
 
+/// A walk that decides what the board grants or takes is running: judging the same lines again could loop.
+bool insideAbilityWalk()
+{
+    return grantingTypes || judgingAbilityChanges || keywordWalkActive() || abilityLossWalkActive();
+}
+
 void applyGrantsAndLosses(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           const Server_Card *card,
@@ -2344,13 +2350,17 @@ void applyGrantsAndLosses(Server_Game *game,
             return; // the usual board: what the card prints is what it has
         }
     }
-    if (grantingTypes || judgingAbilityChanges || keywordWalkActive() || abilityLossWalkActive()) {
+    if (insideAbilityWalk()) {
         setAbilityFacts(facts, {});
         return;
     }
     if (cache) {
         if (const auto it = cache->abilityFacts.constFind(card); it != cache->abilityFacts.cend()) {
             setAbilityFacts(facts, *it);
+            return;
+        }
+        // Only a RemoveAllAbilities$ is around, and it doesn't reach this card.
+        if (!cache->anyAbilityChange && abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
             return;
         }
     }
@@ -2369,6 +2379,11 @@ void applyAbilityChanges(const rules::CardScriptLibrary &library, const Server_C
     const Server_CardZone *zone = card->getZone();
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
     if (!game || !game->getAutomateCardEffects() || card->isOfferedTrigger() || card->getFaceDown()) {
+        return;
+    }
+    if (insideAbilityWalk() && !activeEvalCache(game, library)) {
+        // Whether anything changes abilities would take a board index per card here, and these walks read many.
+        setAbilityFacts(facts, {});
         return;
     }
     struct Restore
