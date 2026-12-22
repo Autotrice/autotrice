@@ -210,6 +210,12 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
         for (const QString &reason : ar.reasons) {
             const bool turnGate =
                 reason.endsWith(QLatin1String(".PlayerTurn")) || reason.endsWith(QLatin1String(".OpponentTurn"));
+            // ONCE-PER-GAME: a `GameActivationLimit$ 1` is counted on the receiving permanent by the activate path.
+            const bool oncePerGame =
+                reason.endsWith(QLatin1String(".GameActivationLimit")) && ar.oncePerGame;
+            if (oncePerGame) {
+                continue;
+            }
             if (!turnGate || !gate.conditional) {
                 restricted = true;
             }

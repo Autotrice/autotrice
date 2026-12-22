@@ -335,6 +335,10 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
     for (const QString &reason : restriction.reasons) {
         const bool turnGate =
             reason.endsWith(QLatin1String(".PlayerTurn")) || reason.endsWith(QLatin1String(".OpponentTurn"));
+        // ONCE-PER-GAME: a `GameActivationLimit$ 1` is counted on the receiving permanent by the activate path.
+        if (reason.endsWith(QLatin1String(".GameActivationLimit")) && restriction.oncePerGame) {
+            continue;
+        }
         if (!turnGate || !gate.conditional) {
             return false;
         }
