@@ -112,6 +112,75 @@ struct CounterKinds
 };
 
 /**
+ * `TargetType$` of a stack-object link (ChangeTargets, CopySpellAbility and the shared target gate): which stack
+ * objects the link may target, written as a comma list of alternatives. Each alternative is a base (`Spell`,
+ * `Activated`, `Triggered`, `SpellAbility` = all three), dotted limits (`YouCtrl` / `YouDontCtrl` / `OppCtrl`,
+ * `singleTarget` / `numTargets EQ1`, and for a spell card words like `Instant`), and `+` filters (`IsTargeting Self`
+ * / `IsTargeting You`: the stack object targets the source card or the link's controller). Any alternative no reader
+ * understands is kept raw in @ref unsupported, so the link stays manual.
+ */
+struct TargetTypeSpec
+{
+    enum class Kind
+    {
+        Spell,
+        Activated,
+        Triggered,
+        Any
+    };
+    enum class Ctrl
+    {
+        Any,
+        You,
+        NotYou
+    };
+    struct Term
+    {
+        Kind kind = Kind::Spell;
+        Ctrl ctrl = Ctrl::Any;
+        QStringList cardWords;    ///< card words a spell must have (`Instant`, `Sorcery`, ...)
+        bool singleTarget = false; ///< `.singleTarget` / `.numTargets EQ1`
+        bool targetsSelf = false;  ///< `+IsTargeting Self`
+        bool targetsYou = false;   ///< `+IsTargeting You`
+    };
+    /// What the caller can enforce: a family that cannot run a form leaves it in @ref unsupported instead.
+    struct Options
+    {
+        bool spellAbilityBase = true; ///< `SpellAbility` (a spell, an activated or a triggered ability)
+        bool cardWords = true;        ///< card words on a spell (`Instant`, `Sorcery`, ...)
+        bool singleTarget = true;     ///< `.singleTarget` / `.numTargets EQ1`
+        bool isTargeting = true;      ///< `+IsTargeting Self` / `+IsTargeting You`
+    };
+
+    QList<Term> terms;
+    QStringList unsupported; ///< the alternatives as written that could not be read
+
+    static TargetTypeSpec parse(const QString &text, const Options &options = {});
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return unsupported.isEmpty();
+    }
+    /// Whether a term admits @p kind (`Spell`, `Activated`, `Triggered`) whose controller is (@p youControl) the
+    /// link's controller. The other constraints are ignored: the caller has no targets to judge yet.
+    [[nodiscard]] bool allowsKind(const QString &kind, bool youControl) const;
+};
+
+/// What the server knows about the stack object a `TargetType$` names.
+struct StackTargetFacts
+{
+    QString kind;             ///< `Spell`, `Activated` or `Triggered`
+    bool youControl = true;   ///< the link's controller controls it
+    QStringList cardTypes;    ///< a spell's card types (`Instant`, `Sorcery`, ...); empty for an ability
+    int targetCount = 0;      ///< arrows drawn from it
+    bool targetsSelf = false; ///< one arrow points at the link's source card
+    bool targetsYou = false;  ///< one arrow points at the link's controller
+};
+
+/// Whether a `TargetType$` alternative admits @p facts. An empty spec is the plain `Spell` Forge default.
+bool targetTypeMatches(const TargetTypeSpec &spec, const StackTargetFacts &facts);
+
+/**
  * Why the `TargetMin$` / `TargetMax$` of a link that acts on each of its targets can't be read; empty when they can. A
  * bound is an integer, or an amount the server works out from the face's @p svars as it reads the targets (`X`,
  * `Count$Valid Creature`). An impossible pair (a maximum below 1 or below the minimum) is `targets:many`; an amount the

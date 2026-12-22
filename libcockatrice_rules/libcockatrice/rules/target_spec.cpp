@@ -233,6 +233,149 @@ CounterKinds CounterKinds::parse(const QString &text)
     return kinds;
 }
 
+namespace
+{
+
+/// The card types a `TargetType$` alternative may name on a spell (`Spell.Instant`, `Instant.singleTarget`).
+const QStringList &cardTypeWords()
+{
+    static const QStringList words = {QStringLiteral("Artifact"),  QStringLiteral("Battle"),
+                                      QStringLiteral("Creature"),  QStringLiteral("Enchantment"),
+                                      QStringLiteral("Instant"),   QStringLiteral("Land"),
+                                      QStringLiteral("Planeswalker"), QStringLiteral("Sorcery")};
+    return words;
+}
+
+bool kindAdmits(TargetTypeSpec::Kind kind, const QString &name)
+{
+    return kind == TargetTypeSpec::Kind::Any ||
+           (kind == TargetTypeSpec::Kind::Spell && name == QLatin1String("Spell")) ||
+           (kind == TargetTypeSpec::Kind::Activated && name == QLatin1String("Activated")) ||
+           (kind == TargetTypeSpec::Kind::Triggered && name == QLatin1String("Triggered"));
+}
+
+bool termMatches(const TargetTypeSpec::Term &term, const StackTargetFacts &facts)
+{
+    if (!kindAdmits(term.kind, facts.kind)) {
+        return false;
+    }
+    if ((term.ctrl == TargetTypeSpec::Ctrl::You && !facts.youControl) ||
+        (term.ctrl == TargetTypeSpec::Ctrl::NotYou && facts.youControl)) {
+        return false;
+    }
+    if (!term.cardWords.isEmpty()) {
+        // Card words describe a spell's card; an ability's face is not what it is.
+        if (facts.kind != QLatin1String("Spell")) {
+            return false;
+        }
+        for (const QString &word : term.cardWords) {
+            if (!facts.cardTypes.contains(word)) {
+                return false;
+            }
+        }
+    }
+    if (term.singleTarget && facts.targetCount != 1) {
+        return false;
+    }
+    return (!term.targetsSelf || facts.targetsSelf) && (!term.targetsYou || facts.targetsYou);
+}
+
+} // namespace
+
+TargetTypeSpec TargetTypeSpec::parse(const QString &text, const Options &options)
+{
+    TargetTypeSpec spec;
+    for (const QString &raw : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString part = raw.trimmed();
+        if (part.isEmpty()) {
+            continue;
+        }
+        TargetTypeSpec::Term term;
+        bool ok = true;
+        // `Spell.singleTarget+IsTargeting You`: the dotted words before the first `+` shape the stack object, the
+        // `+` filters constrain what it targets.
+        const QStringList filters = part.split(QLatin1Char('+'));
+        for (int i = 1; i < filters.size() && ok; ++i) {
+            const QString filter = filters.at(i).trimmed();
+            if (options.isTargeting && filter == QLatin1String("IsTargeting Self")) {
+                term.targetsSelf = true;
+            } else if (options.isTargeting && filter == QLatin1String("IsTargeting You")) {
+                term.targetsYou = true;
+            } else {
+                ok = false;
+            }
+        }
+        const QStringList pieces = filters.first().trimmed().split(QLatin1Char('.'));
+        const QString base = pieces.first().trimmed();
+        if (base == QLatin1String("Spell")) {
+            term.kind = TargetTypeSpec::Kind::Spell;
+        } else if (base == QLatin1String("Activated")) {
+            term.kind = TargetTypeSpec::Kind::Activated;
+        } else if (base == QLatin1String("Triggered")) {
+            term.kind = TargetTypeSpec::Kind::Triggered;
+        } else if (base == QLatin1String("SpellAbility") && options.spellAbilityBase) {
+            term.kind = TargetTypeSpec::Kind::Any;
+        } else if (options.cardWords && cardTypeWords().contains(base)) {
+            term.kind = TargetTypeSpec::Kind::Spell;
+            term.cardWords.append(base);
+        } else {
+            ok = false;
+        }
+        for (int i = 1; i < pieces.size() && ok; ++i) {
+            const QString suffix = pieces.at(i).trimmed();
+            if (suffix == QLatin1String("YouCtrl")) {
+                ok = term.ctrl == TargetTypeSpec::Ctrl::Any;
+                term.ctrl = TargetTypeSpec::Ctrl::You;
+            } else if (suffix == QLatin1String("YouDontCtrl") || suffix == QLatin1String("OppCtrl")) {
+                ok = term.ctrl == TargetTypeSpec::Ctrl::Any;
+                term.ctrl = TargetTypeSpec::Ctrl::NotYou;
+            } else if (options.singleTarget &&
+                       (suffix == QLatin1String("singleTarget") || suffix == QLatin1String("numTargets EQ1"))) {
+                term.singleTarget = true;
+            } else if (options.cardWords && cardTypeWords().contains(suffix) &&
+                       term.kind == TargetTypeSpec::Kind::Spell) {
+                term.cardWords.append(suffix);
+            } else {
+                ok = false;
+            }
+        }
+        if (ok) {
+            spec.terms.append(term);
+        } else {
+            spec.unsupported.append(part);
+        }
+    }
+    if (spec.terms.isEmpty() && spec.unsupported.isEmpty() && !text.trimmed().isEmpty()) {
+        spec.unsupported.append(text.trimmed());
+    }
+    return spec;
+}
+
+bool TargetTypeSpec::allowsKind(const QString &kind, bool youControl) const
+{
+    // Only the base and whose it is: the caller asks before its targets exist.
+    for (const Term &term : terms) {
+        if (kindAdmits(term.kind, kind) &&
+            !((term.ctrl == Ctrl::You && !youControl) || (term.ctrl == Ctrl::NotYou && youControl))) {
+            return true;
+        }
+    }
+    return terms.isEmpty() && kind == QLatin1String("Spell");
+}
+
+bool targetTypeMatches(const TargetTypeSpec &spec, const StackTargetFacts &facts)
+{
+    if (spec.terms.isEmpty()) {
+        return facts.kind == QLatin1String("Spell");
+    }
+    for (const TargetTypeSpec::Term &term : spec.terms) {
+        if (termMatches(term, facts)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 QStringList targetCountReasons(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     QStringList reasons;

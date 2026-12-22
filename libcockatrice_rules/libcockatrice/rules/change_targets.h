@@ -4,6 +4,7 @@
 #define COCKATRICE_RULES_CHANGE_TARGETS_H
 
 #include "card_script.h"
+#include "target_spec.h"
 #include "valid_selector.h"
 
 #include <QMap>
@@ -21,8 +22,9 @@ namespace rules
  * is still on the stack). `TargetRestriction$` is read as player words and/or card selectors. `ChangeSingleTarget$`
  * changes one target only, `RandomTarget$` (with `RandomTargetRestriction$`) picks with the server's RNG, and
  * `Chooser$ You` names the link's controller, who chooses anyway, and `DefinedMagnet$` names the new target directly.
- * Everything outside the captured set (another `Chooser$`, UnlessCost$, numTargets / IsTargeting filters, ...) adds a
- * reason to `unsupported` and the link stays manual.
+ * The `TargetType$` shape (kinds, `.singleTarget` / `.numTargets EQ1`, `+IsTargeting Self|You`, card words) is read by
+ * the shared stack-target reader (target_spec.h). Everything outside the captured set (another `Chooser$`,
+ * UnlessCost$, ...) adds a reason to `unsupported` and the link stays manual.
  */
 struct ChangeTargetsSpec
 {
@@ -31,6 +33,7 @@ struct ChangeTargetsSpec
     QString validTgts; ///< `ValidTgts$` as written, empty when the link does not target
     ValidSelector tgts;
     QString targetType; ///< `TargetType$` as written (empty: a spell)
+    TargetTypeSpec targetTypeSpec; ///< the same value read by the shared stack-target reader
     /// `DefinedMagnet$ <Defined form>`: the new target is that permanent itself (`Self`: the source; `Enchanted`: the
     /// permanent the source is attached to), when it is a legal target. No choice is asked.
     QString definedMagnet;
