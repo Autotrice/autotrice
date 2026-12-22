@@ -984,8 +984,10 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
     }
     facts.xValue = xValue;
     effectsupport::applyTriggeredTargetFacts(facts, targeting, controller->getPlayerId());
-    if (onBattlefield && source && caster && caster->getGame()) {
+    if (onBattlefield && caster && caster->getGame()) {
         // J5c: `blockingSource` / `blockedBySource` read the source's combat entry; unknown until blocks are settled.
+        // TGT-SAC-SOURCE: the attacking forms read the caster, so they stay answerable after a cost sacrificed the
+        // source (fillCombatRelations leaves the source-relative facts unknown without it).
         serverrules::fillCombatRelations(facts, card, source, nullptr, caster->getGame()->getCombat(), caster);
     }
     const rules::Match m = spec.cards.matches(facts);
