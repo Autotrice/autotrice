@@ -204,8 +204,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (!before.contains(moved)) {
                         return moved;
@@ -300,8 +299,8 @@ TEST_F(CopySubjectTest, ExiledCopiesTheCostExiledCard)
     ASSERT_EQ(pay(players[0], token, payEvents), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr) << "the cost asks which card to exile";
     GameEventStorage answerEvents;
-    ASSERT_EQ(players[0]->answerAltCostPay(*game->getPendingResolve(),
-                                           {QStringLiteral("c%1").arg(bear->getId())}, answerEvents),
+    ASSERT_EQ(players[0]->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(bear->getId())},
+                                           answerEvents),
               Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 1);
     GameEventStorage resolveEvents;
