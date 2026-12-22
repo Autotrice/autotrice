@@ -737,6 +737,9 @@ struct DrawOutcome
     const Server_Player *drawer = nullptr;
     /// With a body: the cards the replaced draw would have drawn. A declined optional body draws this many instead.
     int replacedDraws = 1;
+    /// t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): the resolver asks bodyController whether to
+    /// skip the draw; "yes" draws nothing and runs no body, "no" draws replacedDraws cards.
+    bool skipInstead = false;
 };
 
 struct DrawReplacementPlan

@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/trigger_spellcast.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -366,6 +367,16 @@ int countControlledPermanents(const Server_Player *player);
 std::optional<bool> controlsMoreLandsThanYou(const rules::CardScriptLibrary &library,
                                              const Server_Player *player,
                                              const Server_Player *you);
+
+/// Whether @p player has more (or, with @p fewer, fewer) of @p count than @p reference: the comparison a
+/// `Player.OpponentOf TriggeredPlayer+withMoreCreaturesThanTriggeredPlayer` target form carries. Unset when a count
+/// can't be read (a hidden or type-mutable permanent, a graveyard card whose types are hidden): the caller answers
+/// Unknown and a restriction must not apply on Unknown.
+std::optional<bool> playerCompareHolds(const rules::CardScriptLibrary &library,
+                                       rules::PlayerSpec::CompareCount count,
+                                       bool fewer,
+                                       const Server_Player *player,
+                                       const Server_Player *reference);
 
 /// CR 702.131b: grants the city's blessing to any live player controlling 10+ permanents and a face-up Ascend
 /// permanent.
