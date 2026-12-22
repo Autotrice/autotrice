@@ -47,7 +47,7 @@ TEST(T8381TriggerParametersGameLongCounterP3, SacrificedOnceBoonAmountIsRead)
 
     const QMap<QString, QString> svars = {
         {QStringLiteral("T1"), QStringLiteral("Mode$ SacrificedOnce | ValidCard$ Permanent | ValidPlayer$ You | "
-                                             "TriggerZones$ Command | BoonAmount$ 2 | Execute$ Act")},
+                                              "TriggerZones$ Command | BoonAmount$ 2 | Execute$ Act")},
         {QStringLiteral("Act"), kHeal}};
     const EffectStaticSpec effect = parseEffect("Boon$ True | Duration$ Permanent | Triggers$ T1", svars);
     EXPECT_FALSE(effect.reasons.contains(QStringLiteral("trigger-param:SacrificedOnce.BoonAmount")))
@@ -72,9 +72,9 @@ TEST(T8381TriggerParametersGameLongCounterP3, SpellCastGameActivationLimitIsRead
 // Sleuth Instructor: the same game-long limit on a TurnFaceUp trigger.
 TEST(T8381TriggerParametersGameLongCounterP3, TurnFaceUpGameActivationLimitIsRead)
 {
-    const TriggerSpec spec = parseTrigger(
-        "Mode$ TurnFaceUp | ValidCard$ Card.Self | Execute$ TrigSeek | TriggerZones$ Battlefield | "
-        "GameActivationLimit$ 1");
+    const TriggerSpec spec =
+        parseTrigger("Mode$ TurnFaceUp | ValidCard$ Card.Self | Execute$ TrigSeek | TriggerZones$ Battlefield | "
+                     "GameActivationLimit$ 1");
     EXPECT_TRUE(spec.unsupported.isEmpty()) << joined(spec.unsupported).toStdString();
     EXPECT_EQ(spec.gameActivationLimit, 1);
 }
@@ -85,8 +85,8 @@ TEST(T8381TriggerParametersGameLongCounterP3, SpellCastOneOffIsPerTriggerOfAnEff
 {
     const QMap<QString, QString> svars = {
         {QStringLiteral("T1"), QStringLiteral("Mode$ SpellCast | ValidCard$ Card | ValidSA$ "
-                                             "Spell.MayPlaySource | OneOff$ True | ValidActivatingPlayer$ You | "
-                                             "Execute$ Act")},
+                                              "Spell.MayPlaySource | OneOff$ True | ValidActivatingPlayer$ You | "
+                                              "Execute$ Act")},
         {QStringLiteral("T2"), QStringLiteral("Mode$ Phase | Phase$ Upkeep | Execute$ Act")},
         {QStringLiteral("Act"), kHeal}};
     const EffectStaticSpec spec = parseEffect("Triggers$ T1,T2", svars);
@@ -101,9 +101,9 @@ TEST(T8381TriggerParametersGameLongCounterP3, UntapsOneOffIsPerTriggerOfAnEffect
 {
     const QMap<QString, QString> svars = {
         {QStringLiteral("T1"), QStringLiteral("Mode$ Untaps | ValidCard$ Card.EffectSource | Execute$ Act | "
-                                             "Secondary$ True | OneOff$ True")},
+                                              "Secondary$ True | OneOff$ True")},
         {QStringLiteral("T2"), QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ "
-                                             "Card.EffectSource | Execute$ Act")},
+                                              "Card.EffectSource | Execute$ Act")},
         {QStringLiteral("Act"), kHeal}};
     const EffectStaticSpec spec = parseEffect("Triggers$ T1,T2", svars);
     EXPECT_FALSE(spec.reasons.contains(QStringLiteral("trigger-param:Untaps.OneOff")))
@@ -121,8 +121,7 @@ TEST(T8381TriggerParametersGameLongCounterP3, NonNumericCountsStayManual)
         << joined(game.unsupported).toStdString();
     EXPECT_EQ(game.gameActivationLimit, 0);
 
-    const TriggerSpec boon =
-        parseTrigger("Mode$ SacrificedOnce | ValidCard$ Permanent | Execute$ Act | BoonAmount$ X");
+    const TriggerSpec boon = parseTrigger("Mode$ SacrificedOnce | ValidCard$ Permanent | Execute$ Act | BoonAmount$ X");
     EXPECT_TRUE(boon.unsupported.contains(QStringLiteral("trigger-param:SacrificedOnce.BoonAmount")))
         << joined(boon.unsupported).toStdString();
     EXPECT_EQ(boon.boonAmount, 0);
@@ -148,7 +147,6 @@ TEST(T8381TriggerParametersGameLongCounterP3, SupportGateReadsThePerModeCounts)
     face.svars.insert(QStringLiteral("Act"), kHeal);
     const FaceSupport support = checkSupport(face);
     for (const AbilitySupport &ability : support.abilities) {
-        EXPECT_TRUE(ability.supported) << ability.api.toStdString() << ": "
-                                       << joined(ability.reasons).toStdString();
+        EXPECT_TRUE(ability.supported) << ability.api.toStdString() << ": " << joined(ability.reasons).toStdString();
     }
 }
