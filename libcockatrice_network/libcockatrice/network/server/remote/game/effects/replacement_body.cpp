@@ -792,8 +792,10 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), ctx, &amount) || amount <= 0) {
             return QStringLiteral("this reflected damage has an amount the server can't work out; deal it by hand");
         }
-        out.append(std::make_shared<BodyEffect>(request.outer.game,
-                                                std::make_shared<RedirectDamageEffect>(named.first(), amount)));
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game, std::make_shared<RedirectDamageEffect>(
+                                    request.outer.game, request.outer.library, request.replacedSourceCard,
+                                    request.replacedSourceControllerId, named.first(), amount, request.combat)));
         return {};
     }
     if (link.api == QLatin1String("RemoveCounter")) {
