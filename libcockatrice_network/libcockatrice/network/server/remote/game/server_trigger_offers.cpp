@@ -770,6 +770,11 @@ void offerTriggers(Server_Game *game,
         watcher.effectSvars = source.triggers;
         watcher.effectPrep.face = source.face;
         for (const QString &name : source.triggers) {
+            if (source.spentTriggers.contains(name)) {
+                // A one-off trigger already offered: a placeholder keeps the ordinal of the later ones.
+                watcher.effectPrep.specs.append(rules::TriggerSpec());
+                continue;
+            }
             // STATIC-ENDS: a `Static$` trigger that exiles its Effect is matched like a watcher; the match ends it.
             const QString svarValue = source.face->svars.value(name);
             const bool endsEffect = rules::effectTriggerEndsEffect(source.face->svars, name);
@@ -1369,6 +1374,8 @@ void offerTriggers(Server_Game *game,
             } else if (rule->subjectIsPlayer) {
                 // A player drew or gained life: no card is named, only whose it happened to.
                 context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();
+                context.subjectIsEnchantedPlayer = watcher.card && event.controllerId >= 0 &&
+                                                   watcher.card->getEnchantedPlayerId() == event.controllerId;
                 // `Player.Active` / `+Active` / `+!Active`: the player it happened to is (not) the turn player.
                 context.subjectIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
@@ -1538,6 +1545,47 @@ void offerTriggers(Server_Game *game,
                     context.damageTargetAttackedYouLastTurn =
                         event.damagedPlayerId >= 0 && game->getTurnHistory() &&
                         game->getTurnHistory()->attackedYouLastTurn(event.damagedPlayerId, watcherId);
+                    Server_Player *damagedPlayer =
+                        event.damageToPlayer
+                            ? qobject_cast<Server_Player *>(game->getPlayers().value(event.damagedPlayerId, nullptr))
+                            : nullptr;
+                    // `Player.EnchantedBy`: the watcher (an Aura) enchants the damaged player.
+                    context.damageTargetEnchantedBy =
+                        watcher.card && damagedPlayer && watcher.card->getEnchantedPlayerId() == event.damagedPlayerId;
+                    // `Player.IsRemembered`: an Effect's own trigger knows its remembered players; a card trigger
+                    // reads the players the card itself remembered.
+                    context.damageTargetIsRemembered = false;
+                    if (damagedPlayer && watcher.effectId >= 0) {
+                        for (const EffectStatic &entry : game->getEffectStatics()) {
+                            if (entry.id == watcher.effectId) {
+                                context.damageTargetIsRemembered =
+                                    entry.remembersPlayer && entry.rememberedPlayers.contains(event.damagedPlayerId);
+                                break;
+                            }
+                        }
+                    } else if (damagedPlayer && watcher.card && watcher.card->isRememberedKnown()) {
+                        context.damageTargetIsRemembered =
+                            watcher.card->getRememberedPlayers().contains(event.damagedPlayerId);
+                    }
+                    // `Player.withMoreLandsThanYou`: only a readable board says yes; an unreadable one never offers.
+                    context.damageTargetMoreLandsThanYou = false;
+                    if (damagedPlayer) {
+                        const std::optional<bool> more =
+                            serverrules::controlsMoreLandsThanYou(*library, damagedPlayer, watcher.controller);
+                        context.damageTargetMoreLandsThanYou = more && *more;
+                    }
+                    // `Player.counters_<compare>_<type>`: the player's game counters by name.
+                    context.damageTargetCountersKnown = damagedPlayer != nullptr;
+                    context.damageTargetCounters.clear();
+                    if (damagedPlayer) {
+                        for (auto it = damagedPlayer->getCounters().cbegin(); it != damagedPlayer->getCounters().cend();
+                             ++it) {
+                            const Server_Counter *counter = it.value();
+                            if (counter && damagedPlayer->isGameCounter(it.key())) {
+                                context.damageTargetCounters.insert(counter->getName(), counter->getCount());
+                            }
+                        }
+                    }
                     context.damageTarget = event.damagedFacts;
                     context.damageTarget.youControl = context.damageTargetYours;
                     context.damageTarget.sourceAttachedTo = attachedToWatcher(event.damagedFacts);
@@ -2471,6 +2519,7 @@ void offerTriggers(Server_Game *game,
         // The trigger's limits and the face its line is on (a ward offer has none of these).
         const rules::CardFace *face = nullptr;
         int limit = 0, limitKey = 0, resolvedLimit = 0;
+        int limitEpoch = turnEpoch; // GameActivationLimit counts under Server_Card::kGameEpoch instead
         QString grantSvar;
         bool staticRun = false; // M1-2: a `Static$ True` line the runner resolves at the end of the command
         if (c.ward < 0) {
@@ -2505,6 +2554,12 @@ void offerTriggers(Server_Game *game,
             limitKey = granted ? grantedActivationKey(watcher.grantName, grantSvar)
                                : rules::TriggerSpec::activationKey(c.trigger);
             resolvedLimit = fromEffect || granted ? 0 : spec.resolvedLimit;
+            if (spec.gameActivationLimit > 0) {
+                // GameActivationLimit$ N: the same offer count, kept for the whole game (the epoch no turn change
+                // clears). It is the tighter limit when a line has both.
+                limit = spec.gameActivationLimit;
+                limitEpoch = CardRulesState::kGameEpoch;
+            }
         }
         Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
         const QString limitedKey = QStringLiteral("%1/%2/%3")
@@ -2531,7 +2586,7 @@ void offerTriggers(Server_Game *game,
             }
         }
         if (grp) {
-            if ((limit > 0 && watcher.card->getActivationCount(limitKey, turnEpoch) >= limit) || resolvedFull) {
+            if ((limit > 0 && watcher.card->getActivationCount(limitKey, limitEpoch) >= limit) || resolvedFull) {
                 continue; // this member would have been skipped on its own
             }
             // Joins the open group: no new token, so no cap counts it; only the member limit does.
@@ -2547,7 +2602,7 @@ void offerTriggers(Server_Game *game,
                 member.xPaid = watcher.card->getXPaid();
             }
             if (limit > 0) {
-                watcher.card->addActivation(limitKey, turnEpoch);
+                watcher.card->addActivation(limitKey, limitEpoch);
             }
             grp->offer->appendOfferedMember(member);
             continue;
@@ -2608,8 +2663,8 @@ void offerTriggers(Server_Game *game,
         // ActivationLimit$ N: a trigger is offered N times a turn at most. The count lives on the watcher
         // (Server_Card::addActivation, per turn, server-only like an ability's), so it is kept across a reconnect; the
         // offer token gives its use back when it is withdrawn by an undo (effectsupport::withdrawOffers).
-        if (limit > 0 && (watcher.card ? watcher.card->getActivationCount(limitKey, turnEpoch)
-                          : fromEffect ? game->effectOfferCount(limitedKey)
+        if (limit > 0 && (watcher.card ? watcher.card->getActivationCount(limitKey, limitEpoch)
+                          : fromEffect ? game->effectOfferCount(limitedKey, limitEpoch)
                                        : limitedOffers.value(limitedKey)) >= limit) {
             continue;
         }
@@ -2659,11 +2714,11 @@ void offerTriggers(Server_Game *game,
         offer->setOfferedEvent(recordFor(game, c, event));
         if (limit > 0) {
             if (watcher.card) {
-                watcher.card->addActivation(limitKey, turnEpoch);
-                offer->setActivationCounted(true, turnEpoch);
+                watcher.card->addActivation(limitKey, limitEpoch);
+                offer->setActivationCounted(true, limitEpoch);
             } else if (fromEffect) {
-                game->addEffectOffer(limitedKey);
-                offer->setActivationCounted(true, turnEpoch);
+                game->addEffectOffer(limitedKey, limitEpoch);
+                offer->setActivationCounted(true, limitEpoch);
                 offer->setActivationCountedEffectKey(limitedKey);
             } else {
                 ++limitedOffers[limitedKey];
@@ -2674,8 +2729,8 @@ void offerTriggers(Server_Game *game,
             game->getStateTriggerLatches().insert(stateKey(c.watcher, c.trigger), game->getResolvesRecorded());
         }
         if (fromEffect) {
-            game->markEffectStaticFired(
-                watcher.effectId); // a delayed trigger fires once (an ordinary effect trigger ignores this)
+            // A delayed trigger fires once; a `OneOff$ True` trigger is spent on its own (the others keep running).
+            game->markEffectStaticFired(watcher.effectId, watcher.effectSvars.value(c.trigger));
         }
         if (createdOut) {
             createdOut->append({controller->getPlayerId(), offer->getId()});
