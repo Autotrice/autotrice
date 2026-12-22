@@ -12,6 +12,7 @@
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
+#include "../static_condition.h"
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
 
@@ -66,6 +67,42 @@ QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QS
         return {};
     }
     return selectorReasons(ability.param(QStringLiteral("ChangeType")), svars);
+}
+
+QStringList destAltSVarReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    QStringList reasons;
+    if (!ability.has(QStringLiteral("DestAltSVar")) && !ability.has(QStringLiteral("DestAltSVarCompare"))) {
+        return reasons;
+    }
+    if (!ability.has(QStringLiteral("DestAltSVar")) || !ability.has(QStringLiteral("DestinationAlternative"))) {
+        return {QStringLiteral("param:ChangeZone.DestAltSVar")};
+    }
+    if (ability.has(QStringLiteral("DestAltSVarCompare"))) {
+        ConditionCompare compare;
+        if (!ConditionCompare::parse(ability.param(QStringLiteral("DestAltSVarCompare")), compare) ||
+            !compare.operandSVar.isEmpty()) {
+            reasons.append(QStringLiteral("param:ChangeZone.DestAltSVarCompare"));
+        }
+    }
+    // `[MANDATORY] <expr>`: the prefix only says whether the mover is asked.
+    QString text = ability.param(QStringLiteral("DestAltSVar")).trimmed();
+    if (text.startsWith(QLatin1String("MANDATORY "))) {
+        text = text.mid(10).trimmed();
+    }
+    // Only a library search runs the destination choice today: a targeted return's plan is in the zone handler,
+    // which this slice doesn't own.
+    if (ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Library")) {
+        reasons.append(QStringLiteral("param:ChangeZone.DestAltSVar"));
+        return reasons;
+    }
+    const CountExpr expr = svars ? CountExpr::parseAmount(text, *svars) : CountExpr();
+    // The move reads the expression itself; a target term would read this link's own target, which the planner
+    // measures before it picks.
+    if (!svars || text.isEmpty() || !expr.isSupported() || expr.usesTarget()) {
+        reasons.append(QStringLiteral("param:ChangeZone.DestAltSVar"));
+    }
+    return reasons;
 }
 
 QStringList eachChangeTypes(const QString &changeType)
@@ -227,20 +264,37 @@ QStringList attachedToPlayerSearchReasons(const ScriptAbility &ability, bool alt
 QStringList
 checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> base = {"Origin",           "Destination",
-                                       "ChangeType",       "ChangeNum",
-                                       "Tapped",           "Reveal",
-                                       "Shuffle",          "ShuffleNonMandatory",
-                                       "Hidden",           "Mandatory",
-                                       "SelectPrompt",     "ChangeTypeDesc",
-                                       "DefinedPlayer",    "RememberChanged",
-                                       "LibraryPosition",  "NoLooking",
-                                       "Reorder",          "ForgetOtherRemembered",
-                                       "DifferentNames",   "NoShuffle",
-                                       "NoReveal",         "AttachedTo",
-                                       "AttachedToPlayer", "ExileFaceDown",
-                                       "GainControl",      "ForgetChanged",
-                                       "Imprint",          "Optional",
+    static const QSet<QString> base = {"Origin",
+                                       "Destination",
+                                       "ChangeType",
+                                       "ChangeNum",
+                                       "Tapped",
+                                       "Reveal",
+                                       "Shuffle",
+                                       "ShuffleNonMandatory",
+                                       "Hidden",
+                                       "Mandatory",
+                                       "SelectPrompt",
+                                       "ChangeTypeDesc",
+                                       "DefinedPlayer",
+                                       "RememberChanged",
+                                       "LibraryPosition",
+                                       "NoLooking",
+                                       "Reorder",
+                                       "ForgetOtherRemembered",
+                                       "DifferentNames",
+                                       "NoShuffle",
+                                       "NoReveal",
+                                       "AttachedTo",
+                                       "AttachedToPlayer",
+                                       "ExileFaceDown",
+                                       "GainControl",
+                                       "ForgetChanged",
+                                       "Imprint",
+                                       "Optional",
+                                       "DestinationAlternative",
+                                       "DestAltSVar",
+                                       "DestAltSVarCompare",
                                        "AlreadyRevealed"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
@@ -328,6 +382,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
     }
     reasons.append(checkChangeNum(ability, svars));
+    reasons.append(destAltSVarReasons(ability, svars)); // T8-131
     reasons.append(attachedToSearchReasons(ability));
     reasons.append(attachedToPlayerSearchReasons(ability, alternatives));
     if (ability.has(QStringLiteral("ShuffleNonMandatory"))) {

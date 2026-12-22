@@ -420,13 +420,13 @@ TEST(StaticTriggerSupport, MovedCardsControllerRunsAStaticLine)
               QStringList{});
 }
 
-TEST(StaticTriggerSupport, MovedCardsControllerOnAnOrdinaryOfferStaysManual)
+TEST(StaticTriggerSupport, MovedCardsControllerOnAnOrdinaryOfferIsRead)
 {
-    // Without Static$ True the offer would be put on another player's stack.
-    EXPECT_TRUE(reasonsFor("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Creature | "
-                           "TriggerController$ TriggeredCardController | Execute$ DBRun",
-                           {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
-                    .contains("trigger-param:ChangesZone.TriggerController"));
+    // #2487 puts the offer on the moved card's controller's stack (ChangeZoneTriggerControllerTest).
+    EXPECT_EQ(reasonsFor("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Creature | "
+                         "TriggerController$ TriggeredCardController | Execute$ DBRun",
+                         {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"}),
+              QStringList{});
 }
 
 TEST(StaticTriggerSupport, MovedCardsControllerWithAGateStaysManual)

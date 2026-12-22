@@ -624,7 +624,8 @@ TEST_F(ZoneAllShuffleTest, DestinationAlternativeSupportCheck)
                   ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | "
                                        "DestinationAlternative$ Graveyard")),
               QStringList{});
-    // A conditional alternative (DestAltSVar) and a destination the server doesn't read stay manual.
+    // A conditional alternative whose expression can't be read without the face's SVars, and a destination the
+    // server doesn't read, stay manual.
     for (const char *manual :
          {"SP$ ChangeZone | Origin$ Library | Destination$ Hand | DestinationAlternative$ Battlefield | DestAltSVar$ X",
           "SP$ ChangeZone | Origin$ Hand | Destination$ Library | DestinationAlternative$ Exile"}) {

@@ -478,6 +478,10 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
                 // after the run, so a chain that leaves it true would run once per pass.
                 case TriggerSpec::Event::Drawn:
                 case TriggerSpec::Event::Attached:
+                // One-shot events of an effect: a card turned face up and a library shuffled. The chain check
+                // decides whether the line runs, as for the events above.
+                case TriggerSpec::Event::TurnFaceUp:
+                case TriggerSpec::Event::Shuffled:
                     spec.staticRuns = true;
                     break;
                 default:
