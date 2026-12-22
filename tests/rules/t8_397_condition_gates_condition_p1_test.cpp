@@ -38,16 +38,15 @@ TEST(T8_397ConditionGatesConditionP1, KickedCountIsACastFlag)
     // Fixed when the spell was cast: no earlier link of the resolve can change it.
     EXPECT_TRUE(g.reads.facts.isEmpty());
     // The resolver owns the key: the effect is judged without it.
-    EXPECT_FALSE(LinkGate::without(link("DB$ DealDamage | NumDmg$ 1 | Condition$ Kicked 1"))
-                     .has(QStringLiteral("Condition")));
+    EXPECT_FALSE(
+        LinkGate::without(link("DB$ DealDamage | NumDmg$ 1 | Condition$ Kicked 1")).has(QStringLiteral("Condition")));
     // The bare `Kicked` stays with the cast-time reader (alt_cast_spec).
     EXPECT_FALSE(gate("DB$ Draw | NumCards$ 1 | Condition$ Kicked").present);
 }
 
 TEST(T8_397ConditionGatesConditionP1, KickedCountReadsTheRecordedKicks)
 {
-    StaticCondition condition =
-        StaticCondition::parseParams(link("DB$ DealDamage | NumDmg$ 1 | Condition$ Kicked 2"));
+    StaticCondition condition = StaticCondition::parseParams(link("DB$ DealDamage | NumDmg$ 1 | Condition$ Kicked 2"));
     ASSERT_EQ(condition.named, QStringLiteral("Kicked 2"));
     BoardView board;
     EXPECT_EQ(condition.evaluate(condition.measure(board, {})), Match::Unknown); // a manual cast: unknown
@@ -102,10 +101,9 @@ TEST(T8_397ConditionGatesConditionP1, IlluminateIsSupported)
 TEST(T8_397ConditionGatesConditionP1, DecommissionIsSupported)
 {
     // The GainLife link behind a Destroy reads `Condition$ Revolt`: it is measured when the step runs.
-    const QString text = QStringLiteral(
-        "Name:Decommission\nManaCost:2 W\nTypes:Instant\n"
-        "A:SP$ Destroy | ValidTgts$ Artifact,Enchantment | SubAbility$ DBGainLife\n"
-        "SVar:DBGainLife:DB$ GainLife | Condition$ Revolt | LifeAmount$ 3\n");
+    const QString text = QStringLiteral("Name:Decommission\nManaCost:2 W\nTypes:Instant\n"
+                                        "A:SP$ Destroy | ValidTgts$ Artifact,Enchantment | SubAbility$ DBGainLife\n"
+                                        "SVar:DBGainLife:DB$ GainLife | Condition$ Revolt | LifeAmount$ 3\n");
     const FaceSupport s = support(text);
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
