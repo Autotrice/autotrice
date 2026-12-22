@@ -420,7 +420,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
             !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
             // KW-FORETELL: the spell keeps its foretell epoch while it is cast, so on the stack it says whether the
-            // foretell cost was paid (CR 702.143a); a card that was never foretold has -1.
+            // card was foretold (CR 702.143a), which is what `Condition$ Foretold` asks; a card never foretold has -1.
             board.foretold = ctx.spell->getForetoldEpoch() >= 0;
         }
         const QMap<QString, QString> noSvars;
