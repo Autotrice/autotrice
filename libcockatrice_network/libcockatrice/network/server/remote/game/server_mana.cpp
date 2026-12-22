@@ -1474,6 +1474,8 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
     }
     if (checked.record.lifePaid > 0) {
         mutators::changeLife(player, ges, -checked.record.lifePaid);
+        // Mode$ PayLife: life paid as a cost, with the amount TriggerCount$LifeAmount reads.
+        game->notePlayerEvent(rules::TriggerSpec::Event::PayLife, player->getPlayerId(), checked.record.lifePaid);
     }
     if (checked.record.selfDamage > 0) {
         // #1985: the painland rider is damage the permanent deals to its controller, not more life paid: `IsDamage$
@@ -5821,6 +5823,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     if (result.spend.life > 0) {
         mutators::changeLife(player, *ges, -result.spend.life);
+        // Mode$ PayLife: life paid as part of the cost, with the amount TriggerCount$LifeAmount reads.
+        game->notePlayerEvent(rules::TriggerSpec::Event::PayLife, player->getPlayerId(), result.spend.life);
     }
     if (record.lifePaid > 0 || selfDamageApplied > 0) {
         // #1976/#1985: what the payments and the self-damage really cost (a replacement may change either), so undo

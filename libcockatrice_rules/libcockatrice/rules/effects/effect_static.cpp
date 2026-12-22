@@ -55,7 +55,7 @@ bool endOfTurnDuration(const QString &value)
 {
     const QString duration = value.trimmed();
     return duration.isEmpty() || duration == QLatin1String("EOT") || duration == QLatin1String("EndOfTurn") ||
-           duration == QLatin1String("UntilEndOfTurn");
+           duration == QLatin1String("End of Turn") || duration == QLatin1String("UntilEndOfTurn");
 }
 
 /// Whether @p line reads the number an Effect stamped with `SetChosenNumber$`: the word `Chosen` / `ChosenNumber`

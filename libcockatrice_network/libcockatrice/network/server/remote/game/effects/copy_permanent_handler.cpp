@@ -154,7 +154,8 @@ bool inheritsTarget(const rules::CopySpec &spec)
 bool pumpIsKeywords(const rules::CopySpec &spec)
 {
     return spec.api == rules::CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
-           (spec.atEot != rules::TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot());
+           (spec.atEot != rules::TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot() ||
+            spec.pumpIsHasteUntilNextTurn());
 }
 
 /// @p card's facts for a copy link, with the type, colour or name an earlier ChooseType / ChooseColor / NameCard link
@@ -204,7 +205,7 @@ CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
     mods.addTypes = spec.addTypes;
     mods.addKeywords = spec.addKeywords;
     // Haste until end of turn is a real end-of-turn buff on the tokens (CopyTokensEffect), not a copy exception.
-    if (pumpIsKeywords(spec) && !spec.pumpIsHasteUntilEot()) {
+    if (pumpIsKeywords(spec) && !spec.pumpIsHasteUntilEot() && !spec.pumpIsHasteUntilNextTurn()) {
         for (const QString &keyword : spec.pumpKeywords) {
             if (!mods.addKeywords.contains(keyword)) {
                 mods.addKeywords.append(keyword);
@@ -376,11 +377,13 @@ public:
         endStepSource = _source;
     }
 
-    /// `PumpKeywords$ Haste` + `PumpDuration$ EOT`: each new token gets a non-permanent end-of-turn Haste buff.
-    void armHaste(Server_Game *_game, const QString &_source)
+    /// `PumpKeywords$ Haste` + `PumpDuration$ EOT|UntilYourNextTurn`: each new token gets a non-permanent Haste
+    /// buff that ends with the turn, or as the caster's next turn begins.
+    void armHaste(Server_Game *_game, const QString &_source, bool _untilNextTurn = false)
     {
         game = _game;
         hasteSource = _source;
+        hasteUntilNextTurn = _untilNextTurn;
     }
 
     /// `TokenAttacking$ True`: the new tokens join the combat attacking this defender (rule 508.4).
@@ -461,6 +464,9 @@ public:
                 buff.sourceName = hasteSource;
                 buff.targetPlayerId = caster->getPlayerId();
                 buff.targetCardId = tokenId;
+                if (hasteUntilNextTurn) {
+                    buff.duration = serverrules::Duration::untilTurnOf(caster->getPlayerId());
+                }
                 grant.buffs.append(buff);
             }
             resolvearms::executePumpStep(game, grant, undoSteps, ges);
@@ -487,6 +493,7 @@ private:
     rules::TokenEffect::EndStep endStep = rules::TokenEffect::EndStep::None;
     QString endStepSource;
     QString hasteSource; ///< non-null: grant the new tokens Haste until end of turn
+    bool hasteUntilNextTurn = false; ///< that Haste lasts until the caster's next turn, not just this turn
     const rules::CardScriptLibrary *library = nullptr; ///< armCounters: to work out the counters after replacements
     QList<Server_Player *> players;                    ///< armCounters: every player, as the replacement scan wants
     QString countersType;                              ///< armCounters: `WithCountersType$`, normalized
@@ -746,8 +753,8 @@ void appendTokens(const rules::CopySpec &spec,
         effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
     }
     effect->armEndStep(ctx.game, spec.atEot, source);
-    if (spec.pumpIsHasteUntilEot()) {
-        effect->armHaste(ctx.game, source.isNull() ? QStringLiteral("") : source);
+    if (spec.pumpIsHasteUntilEot() || spec.pumpIsHasteUntilNextTurn()) {
+        effect->armHaste(ctx.game, source.isNull() ? QStringLiteral("") : source, spec.pumpIsHasteUntilNextTurn());
     }
     out.effects.append(effect);
 }
@@ -1424,7 +1431,8 @@ public:
         if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) || !spec.isSupported() ||
             spec.api == rules::CopySpec::Api::CopySpellAbility ||
             (spec.duration != rules::CopySpec::Duration::Permanent &&
-             !(pumpIsKeywords(spec) && spec.duration == rules::CopySpec::Duration::EndOfTurn) &&
+             !(pumpIsKeywords(spec) && (spec.duration == rules::CopySpec::Duration::EndOfTurn ||
+                                        spec.duration == rules::CopySpec::Duration::UntilYourNextTurn)) &&
              !(spec.api == rules::CopySpec::Api::Clone &&
                (spec.duration == rules::CopySpec::Duration::EndOfTurn ||
                 spec.duration == rules::CopySpec::Duration::UntilYourNextTurn))) ||
