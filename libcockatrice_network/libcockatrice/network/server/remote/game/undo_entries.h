@@ -77,8 +77,8 @@ struct State
     bool outerHidden = false; ///< the outer label names a card from a hidden zone
     CardIdentity outerCard;
     ScopeKind outerKind = ScopeKind::Command;
-    bool commandFlushed = false;         ///< the command's own work before the server's steps already has its entry
-    bool stepEntry = false;              ///< an entry was pushed since the last step boundary: the step's hop joins it
+    bool commandFlushed = false; ///< the command's own work before the server's steps already has its entry
+    bool stepEntry = false;      ///< an entry was pushed since the last step boundary: the step's hop joins it
     /// The open command added its work to an earlier resolve record (an enter prompt's answer): no Snapshot entry.
     bool joinedRecord = false;
     std::optional<PendingRewind> rewind; ///< UNDO-S4: at most one per game

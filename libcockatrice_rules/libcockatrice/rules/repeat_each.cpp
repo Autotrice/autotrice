@@ -1092,8 +1092,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         // writing link acts on that same player (each pass is planned before it runs, and another pass touches only
         // the other players' cards). Only links at or after the count's own link qualify: the count is read before
         // the pass runs, so a link ahead of it that writes that player's board leaves it stale.
-        bool scopedWrites = deferredRead ? plan.over == Over::Players && deferredScopedCount(amount)
-                                         : iterationScopedCount(amount);
+        bool scopedWrites =
+            deferredRead ? plan.over == Over::Players && deferredScopedCount(amount) : iterationScopedCount(amount);
         for (int i = 0; i < plan.chain.size(); ++i) {
             const ScriptAbility &sub = plan.chain.at(i);
             // `DamageMap$ True` deals all the damage at once, after the last iteration.

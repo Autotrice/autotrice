@@ -1371,8 +1371,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (part.player) {
                 // A `TargetedPlayer` part on a link whose own target can only be a card names no player: the
                 // resolver refuses a card target for it (DR2c), so the form stays manual.
-                const bool targetedPlayerWord = part.form == QLatin1String("TargetedPlayer") ||
-                                                part.form == QLatin1String("ThisTargetedPlayer");
+                const bool targetedPlayerWord =
+                    part.form == QLatin1String("TargetedPlayer") || part.form == QLatin1String("ThisTargetedPlayer");
                 const bool cardOnlyTarget =
                     link.has(QStringLiteral("ValidTgts")) && rememberedTarget.players == TargetSpec::None;
                 if (!effectRememberPlayerForm(part.form) || (targetedPlayerWord && cardOnlyTarget)) {

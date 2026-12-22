@@ -280,9 +280,10 @@ TEST_F(FightTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight")), QStringList{}); // A1: reads Defined$ Self
     // #2542: Rivals' Duel's TargetsWithoutSameCreatureType$ True is checked against the drawn targets; only the True
     // flag is read.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
-                  "SP$ Fight | ValidTgts$ Creature | TargetsWithoutSameCreatureType$ True | TargetMin$ 2 | TargetMax$ 2")),
-              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "SP$ Fight | ValidTgts$ Creature | TargetsWithoutSameCreatureType$ True | TargetMin$ 2 | TargetMax$ 2")),
+        QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Fight | ValidTgts$ Creature | "
                                                       "TargetsWithoutSameCreatureType$ False | TargetMin$ 2 | "
                                                       "TargetMax$ 2"))
