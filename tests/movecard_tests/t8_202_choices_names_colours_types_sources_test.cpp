@@ -94,14 +94,12 @@ const char *kScripts[][2] = {
      "A:AB$ ChooseColor | Cost$ 0 | Random$ True | ExcludeColorsFrom$ Valid Card.Self | SubAbility$ DBAnim\n"
      "A:AB$ ChooseColor | Cost$ 0 | ExcludeColorsFrom$ Valid Card.Self | SubAbility$ DBAnim\n"
      "SVar:DBAnim:DB$ Animate | ValidTgts$ Creature | Colors$ ChosenColor | Duration$ Permanent\n"},
-    {"prism",
-     "Name:Test Prism\nManaCost:1\nColors:White,Blue,Black,Red\nTypes:Creature Prism\nPT:2/2\n"
-     "A:AB$ ChooseColor | Cost$ 0 | Random$ True | ExcludeColorsFrom$ Valid Card.Self | SubAbility$ DBAnim\n"
-     "SVar:DBAnim:DB$ Animate | ValidTgts$ Creature | Colors$ ChosenColor | Duration$ Permanent\n"},
-    {"prism5",
-     "Name:Test Prism Five\nManaCost:1\nColors:White,Blue,Black,Red,Green\nTypes:Creature Prism\nPT:2/2\n"
-     "A:AB$ ChooseColor | Cost$ 0 | Random$ True | ExcludeColorsFrom$ Valid Card.Self | SubAbility$ DBAnim\n"
-     "SVar:DBAnim:DB$ Animate | ValidTgts$ Creature | Colors$ ChosenColor | Duration$ Permanent\n"},
+    {"prism", "Name:Test Prism\nManaCost:1\nColors:White,Blue,Black,Red\nTypes:Creature Prism\nPT:2/2\n"
+              "A:AB$ ChooseColor | Cost$ 0 | Random$ True | ExcludeColorsFrom$ Valid Card.Self | SubAbility$ DBAnim\n"
+              "SVar:DBAnim:DB$ Animate | ValidTgts$ Creature | Colors$ ChosenColor | Duration$ Permanent\n"},
+    {"prism5", "Name:Test Prism Five\nManaCost:1\nColors:White,Blue,Black,Red,Green\nTypes:Creature Prism\nPT:2/2\n"
+               "A:AB$ ChooseColor | Cost$ 0 | Random$ True | ExcludeColorsFrom$ Valid Card.Self | SubAbility$ DBAnim\n"
+               "SVar:DBAnim:DB$ Animate | ValidTgts$ Creature | Colors$ ChosenColor | Duration$ Permanent\n"},
     {"golem", "Name:Test Golem\nTypes:Artifact Creature Golem\nPT:2/2\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
 };

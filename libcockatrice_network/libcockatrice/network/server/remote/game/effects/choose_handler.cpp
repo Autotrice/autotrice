@@ -253,8 +253,7 @@ public:
         // pick means the link does nothing.
         if (isColor && spec.excludeSourceColors) {
             if (!ctx.library) {
-                return QStringLiteral(
-                    "the card scripts are not available to read the source's colors; choose by hand");
+                return QStringLiteral("the card scripts are not available to read the source's colors; choose by hand");
             }
             const rules::CardFacts facts = serverrules::factsOf(*ctx.library, source, true, true);
             if (!facts.colorsKnown) {
