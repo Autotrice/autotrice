@@ -20,8 +20,8 @@ CardFace faceOf(const QString &text)
 
 AnimateSpec parseAnimate(const QString &line, const QString &extra = {})
 {
-    const CardFace face = faceOf(QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + line +
-                                 QLatin1Char('\n') + extra);
+    const CardFace face =
+        faceOf(QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + line + QLatin1Char('\n') + extra);
     return AnimateSpec::parse(face.abilities.value(0), face.svars);
 }
 
@@ -33,10 +33,10 @@ QStringList animateReasons(const QString &line, const QString &extra = {})
 
 TEST(T8_054GrantedAbilities, CombatRestrictionReadsANamedCountSVarAsItsCost)
 {
-    const CardFace face = faceOf(
-        QStringLiteral("Name:Test\nTypes:Creature\n"
-                       "S:Mode$ CantAttackUnless | ValidCard$ Card.Self | Cost$ ClericNum | Description$ x\n"
-                       "SVar:ClericNum:Count$Valid Cleric.YouCtrl\n"));
+    const CardFace face =
+        faceOf(QStringLiteral("Name:Test\nTypes:Creature\n"
+                              "S:Mode$ CantAttackUnless | ValidCard$ Card.Self | Cost$ ClericNum | Description$ x\n"
+                              "SVar:ClericNum:Count$Valid Cleric.YouCtrl\n"));
     const CombatRestriction restriction = CombatRestriction::parse(face.statics.value(0), face.svars);
     EXPECT_EQ(restriction.kind, CombatRestriction::AttackCost);
     EXPECT_EQ(restriction.costVar, QStringLiteral("ClericNum"));
@@ -68,9 +68,9 @@ TEST(T8_054GrantedAbilities, CombatRestrictionNamedCostMustBeDefined)
 
 TEST(T8_054GrantedAbilities, AnimateGrantsAOncePerGameAbility)
 {
-    const AnimateSpec spec = parseAnimate(
-        QStringLiteral("Animate | Defined$ Self | Types$ Creature | Abilities$ A"),
-        QStringLiteral("SVar:A:AB$ Untap | Cost$ 0 | Defined$ Self | GameActivationLimit$ 1"));
+    const AnimateSpec spec =
+        parseAnimate(QStringLiteral("Animate | Defined$ Self | Types$ Creature | Abilities$ A"),
+                     QStringLiteral("SVar:A:AB$ Untap | Cost$ 0 | Defined$ Self | GameActivationLimit$ 1"));
     EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(",").toStdString();
     EXPECT_EQ(spec.abilities, QStringList{"A"});
 }
@@ -84,12 +84,11 @@ TEST(T8_054GrantedAbilities, AnimateKeepsARepeatedGameActivationLimitManual)
 
 TEST(T8_054GrantedAbilities, StaticGrantOfAOncePerGameAbilityRuns)
 {
-    const CardFace face = faceOf(
-        QStringLiteral("Name:Test\nTypes:Enchantment\n"
-                       "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ A | Description$ x\n"
-                       "SVar:A:AB$ Untap | Cost$ 0 | Defined$ Self | GameActivationLimit$ 1\n"));
+    const CardFace face =
+        faceOf(QStringLiteral("Name:Test\nTypes:Enchantment\n"
+                              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ A | Description$ x\n"
+                              "SVar:A:AB$ Untap | Cost$ 0 | Defined$ Self | GameActivationLimit$ 1\n"));
     const AbilityGrant grant = AbilityGrant::parse(face.statics.value(0), face);
-    EXPECT_TRUE(grant.activatedAbilities.contains(QStringLiteral("A")))
-        << grant.unsupported.join(",").toStdString();
+    EXPECT_TRUE(grant.activatedAbilities.contains(QStringLiteral("A"))) << grant.unsupported.join(",").toStdString();
     EXPECT_TRUE(checkStaticLine(face, face.statics.value(0)).isEmpty());
 }
