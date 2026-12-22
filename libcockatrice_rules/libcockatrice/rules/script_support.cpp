@@ -4999,8 +4999,9 @@ void checkTrigger(const CardFace &face,
         reasons.append(QStringLiteral("trigger:remembered"));
     }
     // ACTIVATION-LIMIT: isIgnoredParam lets these through for activated abilities. A whole-number ActivationLimit$ is
-    // counted per turn by the server's offers (TriggerSpec::activationLimit); SorcerySpeed$ and any other limit keep
-    // the trigger manual, and the final-chapter offer judges its own ActivationLimit$.
+    // counted per turn by the server's offers (TriggerSpec::activationLimit), and GameActivationLimit$ for the whole
+    // game (TriggerSpec::gameActivationLimit); SorcerySpeed$ and any other limit keep the trigger manual, and the
+    // final-chapter offer judges its own ActivationLimit$.
     const bool chapter =
         spec.event == TriggerSpec::Event::ChapterResolved || spec.event == TriggerSpec::Event::ChapterTriggered;
     for (const QString &key :
@@ -5008,8 +5009,8 @@ void checkTrigger(const CardFace &face,
           QStringLiteral("Boast"), QStringLiteral("GameActivationLimit"), QStringLiteral("ActivationPhases"),
           QStringLiteral("ActivationFirstCombat")}) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') + key;
-        const bool counted =
-            key == QLatin1String("ActivationLimit") && spec.activationLimit > 0; // offers counted per turn
+        const bool counted = (key == QLatin1String("ActivationLimit") && spec.activationLimit > 0) ||
+                             (key == QLatin1String("GameActivationLimit") && spec.gameActivationLimit > 0);
         if (trigger.has(key) && !counted && !(chapter && key == QLatin1String("ActivationLimit")) &&
             !reasons.contains(reason)) {
             reasons.append(reason);

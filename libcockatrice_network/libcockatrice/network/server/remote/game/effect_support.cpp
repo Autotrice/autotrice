@@ -4242,7 +4242,8 @@ bool offerNeedsSameWatcher(const rules::CardScriptLibrary &library, const Server
         return true; // unknown line: keep it apart
     }
     const rules::ScriptAbility &line = face->triggers[card->getOfferedTrigger()];
-    return line.has(QStringLiteral("ActivationLimit")) || line.has(QStringLiteral("ResolvedLimit"));
+    return line.has(QStringLiteral("ActivationLimit")) || line.has(QStringLiteral("GameActivationLimit")) ||
+           line.has(QStringLiteral("ResolvedLimit"));
 }
 
 bool offerNeverMerges(const rules::CardScriptLibrary &library, const Server_Card *card)
