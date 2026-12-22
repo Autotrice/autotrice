@@ -1008,15 +1008,14 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         const bool oneTarget = bounds.amounts.isEmpty() && bounds.min == 1 && bounds.max == 1;
         // The choice is the target itself, so nothing else may narrow or re-ask it, and the whole shape must be
         // one the handler can execute.
-        const bool clean = !link.has(QStringLiteral("Choices")) && !link.has(QStringLiteral("ChooseEach")) &&
-                           !link.has(QStringLiteral("ChoiceGreatest")) &&
-                           !link.has(QStringLiteral("ChoiceController")) &&
-                           !link.has(QStringLiteral("ControlledByPlayer")) && !link.has(QStringLiteral("AtRandom")) &&
-                           !link.has(QStringLiteral("Amount")) && !link.has(QStringLiteral("MinAmount")) &&
-                           link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed() ==
-                               QLatin1String("Battlefield") &&
-                           !spec.hand && !spec.library && !spec.exile && !spec.fromRemembered &&
-                           spec.definedCards.isEmpty();
+        const bool clean =
+            !link.has(QStringLiteral("Choices")) && !link.has(QStringLiteral("ChooseEach")) &&
+            !link.has(QStringLiteral("ChoiceGreatest")) && !link.has(QStringLiteral("ChoiceController")) &&
+            !link.has(QStringLiteral("ControlledByPlayer")) && !link.has(QStringLiteral("AtRandom")) &&
+            !link.has(QStringLiteral("Amount")) && !link.has(QStringLiteral("MinAmount")) &&
+            link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed() ==
+                QLatin1String("Battlefield") &&
+            !spec.hand && !spec.library && !spec.exile && !spec.fromRemembered && spec.definedCards.isEmpty();
         // `TgtZone$` says where those targets are: the shared route lists the zones this family reads
         // (ChooseCard: battlefield and graveyard), and the targets are the choice wherever they are.
         const bool zoneChoice = link.has(QStringLiteral("TgtZone")) && targetZonesSupported(link);

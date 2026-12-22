@@ -99,13 +99,13 @@ TEST(T8289SharedTargetKeysPart2P2, EffectReadsTargetsWithSameCreatureType)
 // that shares a card type with it. The exchange compares the two cards' types.
 TEST(T8289SharedTargetKeysPart2P2, ExchangeControlSharesACardTypeWithTheTriggeredCard)
 {
-    const CardFace face = faceOf(
-        QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
-                       "ValidCard$ Artifact,Creature,Enchantment | Execute$ TrigExchange\n"
-                       "SVar:TrigExchange:DB$ ExchangeControl | Defined$ TriggeredCard | "
-                       "TargetingPlayer$ TriggeredCardController | "
-                       "TargetsWithDefinedController$ NonTriggeredCardController | ValidTgts$ Permanent | "
-                       "TargetsWithSharedCardType$ TriggeredCard\n"));
+    const CardFace face =
+        faceOf(QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                              "ValidCard$ Artifact,Creature,Enchantment | Execute$ TrigExchange\n"
+                              "SVar:TrigExchange:DB$ ExchangeControl | Defined$ TriggeredCard | "
+                              "TargetingPlayer$ TriggeredCardController | "
+                              "TargetsWithDefinedController$ NonTriggeredCardController | ValidTgts$ Permanent | "
+                              "TargetsWithSharedCardType$ TriggeredCard\n"));
     const QStringList reasons = checkTriggerLine(face, face.triggers[0]);
     EXPECT_TRUE(reasons.isEmpty()) << joined(reasons).toStdString();
 }

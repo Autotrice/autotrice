@@ -1023,9 +1023,9 @@ public:
                 for (const EffectTarget &each : definedFrom) {
                     // The targeted cards: on the battlefield, or wherever the link's TgtZone$ had them read
                     // (a graveyard choice takes the graveyard cards as they are).
-                    const bool where = spec.targetZoneChoice ||
-                                       (each.card && each.card->getZone() &&
-                                        each.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE));
+                    const bool where =
+                        spec.targetZoneChoice || (each.card && each.card->getZone() &&
+                                                  each.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE));
                     if (each.card && where && !pool.contains(each.card)) {
                         pool.append(each.card);
                     }

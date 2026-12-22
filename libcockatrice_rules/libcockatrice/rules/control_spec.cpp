@@ -377,8 +377,7 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     // whose entry set the trigger off).
     s.sharedCardType = line.param(QStringLiteral("TargetsWithSharedCardType")).trimmed();
     static const QSet<QString> sharedTypeRefs = {QStringLiteral("ParentTarget"), QStringLiteral("TriggeredCard")};
-    if (!s.sharedCardType.isEmpty() &&
-        (s.sharedCardType != s.defined || !sharedTypeRefs.contains(s.sharedCardType))) {
+    if (!s.sharedCardType.isEmpty() && (s.sharedCardType != s.defined || !sharedTypeRefs.contains(s.sharedCardType))) {
         addReason(s, QStringLiteral("param:ExchangeControl.TargetsWithSharedCardType"));
     }
     for (const QString &raw :
