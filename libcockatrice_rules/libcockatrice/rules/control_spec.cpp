@@ -510,6 +510,8 @@ bool isSinglePlayerRef(const QString &value)
         case PlayerSpec::Kind::MostOfType:
         case PlayerSpec::Kind::MostCardsInHand:
         case PlayerSpec::Kind::LifeEquals:
+        // The owner of the link's single target: definedresolver reads it from the target.
+        case PlayerSpec::Kind::TargetedOwner:
             return true;
         default:
             return false;
