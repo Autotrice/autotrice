@@ -264,6 +264,10 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *source = nullptr,
                          bool needKeywords = true);
 
+/// Re-reads the `YouCtrl` / `AttachedTo You` answers of @p facts' nested attachment facts (the host and the cards
+/// attached to it) for the player @p youId, after factsOf built them for the card's own controller.
+void rebaseNestedYou(rules::CardFacts &facts, int youId);
+
 /// The cards imprinted on @p source as count facts (`Imprinted$Amount`, `Imprinted$CardManaCost`, ...), owned
 /// relative to @p viewer. Empty when nothing is imprinted; a face-down card keeps its hidden values unknown.
 QList<rules::CardFacts>

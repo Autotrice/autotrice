@@ -3174,6 +3174,28 @@ void attachNestedFacts(const rules::CardScriptLibrary &library,
 }
 } // namespace
 
+void rebaseNestedYou(rules::CardFacts &facts, int youId)
+{
+    // #2284: the nested facts were built with "you" as the card's own controller; a watcher's `YouCtrl` on an
+    // attachment (`EnchantedBy Aura.YouCtrl`) names the watcher's controller.
+    const auto rebased = [youId](const std::shared_ptr<const rules::CardFacts> &nested) {
+        auto copy = std::make_shared<rules::CardFacts>(*nested);
+        copy->youControlKnown = youId >= 0 && copy->controllerId >= 0;
+        copy->youControl = copy->youControlKnown && copy->controllerId == youId;
+        return std::shared_ptr<const rules::CardFacts>(std::move(copy));
+    };
+    if (facts.attachedToFacts) {
+        facts.attachedToFacts = rebased(facts.attachedToFacts);
+    }
+    for (std::shared_ptr<const rules::CardFacts> &attached : facts.attachedCardFacts) {
+        attached = rebased(attached);
+    }
+    if (facts.attachedToPlayerKnown) {
+        facts.attachedToPlayerIsYouKnown = youId >= 0;
+        facts.attachedToPlayerIsYou = youId >= 0 && facts.attachedToPlayerId == youId;
+    }
+}
+
 rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *card,
                          bool youControl,

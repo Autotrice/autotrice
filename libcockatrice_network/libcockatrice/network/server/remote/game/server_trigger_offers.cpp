@@ -1450,6 +1450,7 @@ void offerTriggers(Server_Game *game,
                 context.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
+                serverrules::rebaseNestedYou(context.facts, watcher.controller->getPlayerId());
                 context.facts.isSource = isSource;
                 // ChangesController: ValidOriginalController$ judges the controller the card had before the change.
                 context.originalControllerKnown =
@@ -1618,6 +1619,7 @@ void offerTriggers(Server_Game *game,
                         }
                         rules::CardFacts seen = other.facts;
                         seen.youControl = other.controllerId == watcher.controller->getPlayerId();
+                        serverrules::rebaseNestedYou(seen, watcher.controller->getPlayerId());
                         seen.isSource = watcher.card && watcher.card.data() == other.card.data();
                         seen.attacking = true;
                         context.declared.append(seen);
