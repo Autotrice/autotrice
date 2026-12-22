@@ -7650,8 +7650,17 @@ void Server_Game::markEffectStaticFired(int id, const QString &triggerSvar)
         if (entry.id != id) {
             continue;
         }
-        if (entry.delayed || entry.boon) {
+        if (entry.delayed) {
             entry.fired = true; // offered once, then lapses
+            return;
+        }
+        if (entry.boon) {
+            // A boon offers BoonAmount$ times (once without it): this offer spends one use and the last one closes
+            // it. The Effect is retired when that last offer resolves (BOON in server_card_effects).
+            entry.fired = entry.boonRemaining <= 1;
+            if (entry.boonRemaining > 0) {
+                --entry.boonRemaining;
+            }
             return;
         }
         if (!entry.oneOffTriggers.contains(triggerSvar)) {

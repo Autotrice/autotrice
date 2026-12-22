@@ -340,7 +340,7 @@ inline bool rsame(const PendingResolve &a, const PendingResolve &b)
            a.castChoice == b.castChoice;
 }
 
-/// EffectStatic: every field (42).
+/// EffectStatic: every field (43).
 inline bool rsame(const EffectStatic &a, const EffectStatic &b)
 {
     return rsame(a.controllerId, b.controllerId) && rsame(a.sourcePlayerId, b.sourcePlayerId) &&
@@ -351,10 +351,10 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.exileOnMovedSource, b.exileOnMovedSource) &&
            rsame(a.exileOnMovedSourceZones, b.exileOnMovedSourceZones) &&
            rsame(a.watchedSourceZoneChanges, b.watchedSourceZoneChanges) && rsame(a.boon, b.boon) &&
-           rsame(a.exileOnImprintedMoved, b.exileOnImprintedMoved) && rsame(a.forgetOnCast, b.forgetOnCast) &&
-           rsame(a.castBound, b.castBound) && rsame(a.boundSpell, b.boundSpell) &&
-           rsame(a.forgetCounter, b.forgetCounter) && rsame(a.remembers, b.remembers) &&
-           rsame(a.imprints, b.imprints) && rsame(a.imprinted, b.imprinted) &&
+           rsame(a.boonRemaining, b.boonRemaining) && rsame(a.exileOnImprintedMoved, b.exileOnImprintedMoved) &&
+           rsame(a.forgetOnCast, b.forgetOnCast) && rsame(a.castBound, b.castBound) &&
+           rsame(a.boundSpell, b.boundSpell) && rsame(a.forgetCounter, b.forgetCounter) &&
+           rsame(a.remembers, b.remembers) && rsame(a.imprints, b.imprints) && rsame(a.imprinted, b.imprinted) &&
            rsame(a.rememberedNumber, b.rememberedNumber) && rsame(a.chosenNumber, b.chosenNumber) &&
            rsame(a.chosenPlayerId, b.chosenPlayerId) && rsame(a.remembersPlayer, b.remembersPlayer) &&
            rsame(a.rememberedPlayers, b.rememberedPlayers) && rsame(a.delayed, b.delayed) && rsame(a.armed, b.armed) &&

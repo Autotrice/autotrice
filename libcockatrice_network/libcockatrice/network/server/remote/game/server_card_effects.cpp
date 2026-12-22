@@ -3419,17 +3419,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // ResolvingCheck$ <key> named one expression: only that intervening "if" is judged again, not the whole
             // gate (the other expressions were conditions of triggering). Without a name the whole gate is judged,
             // unless NoResolvingCheck$ True.
+            const Server_Card *triggeredCard = card->getOfferedEvent().cardPtr();
             if (!offeredSpec.resolvingCheckKey.isEmpty() && offeredSpec.supported()) {
-                const rules::Match gate = serverrules::gateConditionHolds(
-                    game, library, offeredSpec.resolvingGate, face,
-                    qobject_cast<Server_Player *>(card->getZone()->getPlayer()), card->getOfferedTriggerSource());
+                const rules::Match gate =
+                    serverrules::gateConditionHolds(game, library, offeredSpec.resolvingGate, face,
+                                                    qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
+                                                    card->getOfferedTriggerSource(), triggeredCard);
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
                 }
             } else if (offeredSpec.gate.conditional && offeredSpec.supported() && !offeredSpec.noResolvingCheck) {
                 const rules::Match gate = serverrules::phaseGateHolds(
                     game, library, offeredSpec, face, qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
-                    card->getOfferedTriggerSource());
+                    card->getOfferedTriggerSource(), triggeredCard);
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
                 }
@@ -5644,6 +5646,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return prompts.refusal;
             }
             card->setOptionalCostPaid(keys.first() == QLatin1String("paid") ? 1 : 0);
+        }
+        // KW-BARGAIN: the bargain additional cost (sacrifice an artifact, enchantment or token) is paid by hand, so
+        // the server asks whether it was as the spell resolves; the links read the answer (Condition$ Bargain,
+        // Count$Bargained).
+        if (!card->isOfferedAbility() && !card->isOfferedTrigger() && !prompts.castProbe &&
+            rules::readsBargainedState(face)) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.text = QStringLiteral("Was the bargain cost of %1 paid?").arg(nameOf(card));
+            spec.options = {{QStringLiteral("paid"), QStringLiteral("Paid")},
+                            {QStringLiteral("unpaid"), QStringLiteral("Not paid")}};
+            QStringList keys;
+            if (!ask(spec, keys)) {
+                return prompts.refusal;
+            }
+            card->setBargained(keys.first() == QLatin1String("paid") ? 1 : 0);
         }
         // GIFT: the promise CostPayer recorded as the spell was cast. The gift happens first, to the promised opponent,
         // and the spell's own links read the answer through their gift gates (rules::giftGateOf).
@@ -10748,12 +10766,13 @@ QString runResolveSegment(SegmentContext &seg,
     for (const Step &redirected : redirectedSteps) {
         steps.append(redirected);
     }
-    // BOON: the one-shot trigger of a boon Effect has resolved; the Effect is used up with it. The step is last, so
-    // undo restores the Effect after the trigger's own steps are taken back.
+    // BOON: the trigger of a boon Effect has resolved; the Effect is used up with its last use (BoonAmount$ N
+    // offers N times, and the offer marks the entry fired when it spends the last one). The step is last, so undo
+    // restores the Effect after the trigger's own steps are taken back.
     if (!pausing && card->isOfferedTrigger() && rules::isEffectTriggerOffer(card->getOfferedTrigger())) {
         const int boonId = rules::effectIdOfOffer(card->getOfferedTrigger());
         for (const EffectStatic &entry : game->getEffectStatics()) {
-            if (entry.id == boonId && entry.boon) {
+            if (entry.id == boonId && entry.boon && entry.fired) {
                 Step retire{Step::Handler, {}, 0};
                 retire.effect = std::make_shared<RetireEffectEffect>(game, boonId);
                 steps.append(retire);

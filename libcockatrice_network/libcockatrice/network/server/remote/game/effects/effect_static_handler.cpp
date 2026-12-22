@@ -723,6 +723,7 @@ public:
         entry.triggers = spec.triggers;
         entry.abilities = spec.effectAbilities;
         entry.boon = spec.boon;
+        entry.boonRemaining = spec.boon ? spec.boonCount : 0;
         // `ExileOnMoved$` with nothing remembered watches the card its lines read as `EffectSource`: the effect ends
         // when that card leaves the named zone. A source that isn't in that zone has nothing to watch, and the
         // effect keeps its ordinary duration.

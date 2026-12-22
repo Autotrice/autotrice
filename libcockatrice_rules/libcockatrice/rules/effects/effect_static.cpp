@@ -1682,6 +1682,16 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 const bool endsEffect = effectTriggerEndsEffect(svars, triggerName);
                 const ScriptAbility trigger = endsEffect ? effectEndsTriggerLine(svars.value(triggerName))
                                                          : effectTriggerLine(svars.value(triggerName), true);
+                // `BoonAmount$ N` on a boon's trigger: the boon offers N times before the Effect is spent. The
+                // count is the boon's; trigger_spec.cpp reads the key centrally (no mode refuses it), and here it is
+                // only kept for the Effect.
+                if (spec.boon) {
+                    bool ok = false;
+                    const int amount = trigger.param(QStringLiteral("BoonAmount")).trimmed().toInt(&ok);
+                    if (ok && amount > 0) {
+                        spec.boonCount = amount;
+                    }
+                }
                 // STATIC-ENDS: "Play1, Play2 > ExileSelf" on the cards a MayPlay permission was given for is a play
                 // limit of one; no trigger runs.
                 if (endsEffect && linkHasMayPlay && !spec.rememberObjects.isEmpty() && !spec.remembersPlayer) {

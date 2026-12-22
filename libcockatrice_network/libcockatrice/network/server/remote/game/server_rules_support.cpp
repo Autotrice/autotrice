@@ -4012,7 +4012,8 @@ rules::Match phaseGateHolds(Server_Game *game,
                             const rules::TriggerSpec &spec,
                             const rules::CardFace &face,
                             const Server_Player *controller,
-                            const Server_Card *source)
+                            const Server_Card *source,
+                            const Server_Card *triggeredCard)
 {
     if (!spec.gate.conditional) {
         return rules::Match::Yes;
@@ -4050,7 +4051,7 @@ rules::Match phaseGateHolds(Server_Game *game,
             return rules::Match::No;
         }
     }
-    return gateConditionHolds(game, library, spec.gate, face, controller, source);
+    return gateConditionHolds(game, library, spec.gate, face, controller, source, triggeredCard);
 }
 
 rules::Match gateConditionHolds(Server_Game *game,
@@ -4058,7 +4059,8 @@ rules::Match gateConditionHolds(Server_Game *game,
                                 const rules::StaticCondition &condition,
                                 const rules::CardFace &face,
                                 const Server_Player *controller,
-                                const Server_Card *source)
+                                const Server_Card *source,
+                                const Server_Card *triggeredCard)
 {
     if (!condition.conditional) {
         return rules::Match::Yes;
@@ -4131,6 +4133,15 @@ rules::Match gateConditionHolds(Server_Game *game,
         if (own.countersKnown) {
             board.sourceCounters = own.counters;
         }
+    }
+    // The card the event was about (the creature that entered), for `Condition$ Evolve`: it compares this card with
+    // the source. A caller that doesn't have it leaves the condition Unknown, never false.
+    if (triggeredCard) {
+        const Server_AbstractPlayer *cardController =
+            triggeredCard->getZone() ? triggeredCard->getZone()->getPlayer() : nullptr;
+        board.triggeredCard = factsOf(library, triggeredCard,
+                                      cardController && cardController->getPlayerId() == controller->getPlayerId(),
+                                      triggeredCard == source);
     }
     // The mana spent to cast the source (`CastSA>Count$Adamant_N`): known only when CostPayer recorded it. A card
     // moved onto the battlefield with nothing recorded may be an uncast put-in or a cast made by hand, and the server

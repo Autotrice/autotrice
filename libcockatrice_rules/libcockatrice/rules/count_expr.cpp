@@ -72,6 +72,7 @@ struct CountExpr::Node
         PromisedGift,
         Kicked,
         OptionalCostPaid,
+        Bargained,       ///< Count$Bargained.A.B: A when the bargain cost was paid, else B
         AltCostPaid,     ///< Count$AltCost.A.B
         Madness,         ///< Count$Madness.A.B: A when the spell was cast for its madness cost, else B
         EachSpentToCast, ///< Count$EachSpentToCast.<colour>: `number` is the colour's index in `manaSpent`
@@ -2703,6 +2704,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = branch(node, *board.optionalCostPaid, board);
             }
             break;
+        case Node::Bargained:
+            if (board.bargained) {
+                value = branch(node, *board.bargained, board);
+            }
+            break;
         case Node::PromisedGift:
             if (board.giftPromised) {
                 value = branch(node, *board.giftPromised, board);
@@ -4238,6 +4244,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return nullptr;
         }
         node->kind = Node::OptionalCostPaid;
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("Bargained.")) && arg.isEmpty()) {
+        // KW-BARGAIN: Count$Bargained.<if bargained>.<if not>
+        if (!parseResults(keyword.mid(10).split(QLatin1Char('.')), "Bargained", svars, depth, reasons, *node)) {
+            return nullptr;
+        }
+        node->kind = Node::Bargained;
         return node;
     }
     if (keyword.startsWith(QLatin1String("Kicked.")) && arg.isEmpty()) {

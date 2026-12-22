@@ -685,6 +685,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_251_spell_and_ability_property_selector_selector_p1_test
   t8_252_spell_and_ability_property_selector_selector_p2_test
   t8_340_replacement_bodies_draw_p2_test
+  t8_380_trigger_parameters_game_long_counter_p2_test
   t8_436_host_tied_durations_test
   taken_card_enters_test
   tap_anynumber_explore_test
@@ -815,6 +816,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_196_combat_history_across_turns_test
   t8_187_chooseevenodd_handler_test
   t8_311_continuous_static_keys_keys_part_2_of_p3_test
+  t8_398_condition_gates_condition_p2_test
   train_t8_339_replacement_bodies_draw_p1_test
   train_t8_341_replacement_bodies_draw_p3_test
   trigger_attacker_dig_test
