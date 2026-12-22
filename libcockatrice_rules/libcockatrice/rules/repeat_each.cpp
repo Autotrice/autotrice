@@ -471,6 +471,39 @@ linkfacts::Reads countReads(const RepeatEachPlan::Amount &amount, bool earlierLi
     return reads;
 }
 
+/// What a count left to the resolver (T8-439) reads. Its text is kept as written, so a count of another zone
+/// (`Count$ValidGraveyard ...`) is that zone's contents too, which countReads() only sees in the rewritten forms.
+linkfacts::Reads deferredCountReads(const RepeatEachPlan::Amount &amount)
+{
+    linkfacts::Reads reads = countReads(amount);
+    const QString head = amount.stat.section(QLatin1Char(' '), 0, 0);
+    if (head == QLatin1String("Count$ValidHand")) {
+        reads.facts.bits |= linkfacts::Hand;
+    } else if (head == QLatin1String("Count$ValidLibrary")) {
+        reads.facts.bits |= linkfacts::Library;
+    } else if (head.startsWith(QLatin1String("Count$Valid")) && head != QLatin1String("Count$Valid") &&
+               head != QLatin1String("Count$ValidBattlefield")) {
+        reads.facts.bits |= linkfacts::Other;
+    }
+    return reads;
+}
+
+/// A count left to the resolver that reads only the pass player's own permanents: every alternative of a plain
+/// `Count$Valid` names `RememberedPlayerCtrl` (not its negation), as iterationScopedCount() asks of a baked count.
+bool deferredScopedCount(const RepeatEachPlan::Amount &amount)
+{
+    if (!amount.stat.startsWith(QLatin1String("Count$Valid "))) {
+        return false;
+    }
+    for (const QString &alternative : countedSelector(amount).split(QLatin1Char(','))) {
+        if (!alternative.contains(QLatin1String("RememberedPlayerCtrl")) ||
+            alternative.contains(QLatin1String("!RememberedPlayerCtrl"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// The links that run before @p link in the same chain, as far as the SVars tell: whatever reaches it through
 /// `SubAbility$`. (The face's own ability line is not among the SVars; the resolver checks the links it really ran.)
 QList<ScriptAbility> linksBefore(const ScriptAbility &link, const QMap<QString, QString> &svars)
@@ -729,6 +762,17 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     // frames each pass with its own card alone, so a chain that does both stays manual.
     QStringList framedCardReads;
     bool cardPassWritesSet = false;
+    // T8-439: the counts left to the resolver. Nothing is baked from them, but the resolver reads each one while it
+    // plans its pass, before any pass runs, so they get the same .after-iteration check as a baked count (below).
+    QList<Amount> deferredCounts;
+    const auto deferCount = [&deferredCounts](int linkIndex, const QString &key, const QString &text) {
+        Amount amount;
+        amount.link = linkIndex;
+        amount.key = key;
+        amount.stat = text.trimmed();
+        amount.count = true;
+        deferredCounts.append(amount);
+    };
     QSet<QString> seen;
     while (!name.isEmpty()) {
         if (seen.contains(name) || plan.chain.size() >= 8) {
@@ -839,6 +883,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     if (!takesCountAmount(sub.api, key) || !parseCardAmount(amountText, amount)) {
                         if (!deferred) {
                             r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                        } else {
+                            deferCount(linkIndex, key, amountText);
                         }
                     } else {
                         amount.link = linkIndex;
@@ -930,8 +976,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // A card set picked from the iteration player's cards (`ValidCards$ Creature.RememberedPlayerCtrl` /
                 // `ChangeType$ ...Player.IsRemembered`): the pass frames its player as the remembered one, and the
                 // handler's selector reads it while the pass runs. A selector the shared reader cannot judge keeps the
-                // link manual here, so its reason is not renamed into a valid: one. PumpAll builds its card facts
-                // without the pass's player, so its ValidCards$ stays manual (#2527).
+                // link manual here, so its reason is not renamed into a valid: one. PumpAll's ValidCards$ stays
+                // manual: a resolve test showed the pass's player never reaches its card facts (#2527).
             } else if (value.contains(QLatin1String("Remembered"))) {
                 r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
             } else if (svars.contains(value.trimmed()) &&
@@ -951,6 +997,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                                           CountExpr::parseAmount(value, svars).isSupported();
                     if (!deferred) {
                         r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                    } else {
+                        deferCount(linkIndex, key, amountText);
                     }
                 } else if (linkIndex != 0 && !amount.count) {
                     // A count is checked against every link of the iteration below (.after-iteration), so it may sit
@@ -1021,17 +1069,31 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     // REPEAT-COUNTS: every iteration's count is read before the first iteration runs, so none may write what it reads.
     // (A Sacrifice writes the board, so its own Amount$ is always refused here: the resolver plans no second one.)
     const bool damageTogether = link.param(QStringLiteral("DamageMap")).trimmed() == QLatin1String("True");
+    // T8-439: a count left to the resolver is read when its pass is planned, before any pass runs. The planner places
+    // the cards earlier links move (#1909) but not their counters, taps, pumps or control, and plans no Sacrifice
+    // after another link changed the board, so a link of the chain that changes what the count reads (an earlier
+    // pass's, or one ahead of it in its own pass) keeps it manual, as for a baked count. Only the pass player's own
+    // permanents may be exempt, and only over players.
+    QList<std::pair<Amount, bool>> counted;
     for (const Amount &amount : plan.amounts) {
+        counted.append({amount, false});
+    }
+    for (const Amount &amount : deferredCounts) {
+        counted.append({amount, true});
+    }
+    for (const auto &[amount, deferredRead] : counted) {
         if (!amount.count) {
             continue;
         }
+        const linkfacts::Reads reads = deferredRead ? deferredCountReads(amount) : countReads(amount);
         linkfacts::Writes iteration;
         linkfacts::Writes beforeAmount;
         // REPEAT-SCOPED: a count of the iteration player's own board survives the pass's own writes when every
         // writing link acts on that same player (each pass is planned before it runs, and another pass touches only
         // the other players' cards). Only links at or after the count's own link qualify: the count is read before
         // the pass runs, so a link ahead of it that writes that player's board leaves it stale.
-        bool scopedWrites = iterationScopedCount(amount);
+        bool scopedWrites = deferredRead ? plan.over == Over::Players && deferredScopedCount(amount)
+                                         : iterationScopedCount(amount);
         for (int i = 0; i < plan.chain.size(); ++i) {
             const ScriptAbility &sub = plan.chain.at(i);
             // `DamageMap$ True` deals all the damage at once, after the last iteration.
@@ -1042,7 +1104,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     one.add(sub);
                     // #2451: a Sacrifice is never exempt. The resolver plans no Sacrifice after another link changed
                     // the board (prompt:after-*), and the next pass's Sacrifice always follows this pass's links.
-                    if (linkfacts::conflicts(countReads(amount), one) &&
+                    if (linkfacts::conflicts(reads, one) &&
                         (i < amount.link || !actsOnIterationPlayer(sub) || sub.api == QLatin1String("Sacrifice"))) {
                         scopedWrites = false;
                     }
@@ -1053,7 +1115,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             }
         }
         const QString where = QStringLiteral("repeat:%1.%2").arg(plan.chain[amount.link].api, amount.key);
-        if (linkfacts::conflicts(countReads(amount), iteration) && !scopedWrites) {
+        if (linkfacts::conflicts(reads, iteration) && !scopedWrites) {
             r << where + QStringLiteral(".after-iteration");
         }
         // A turn-history count is read before the pass runs, so a link before it in this iteration that changes
@@ -1063,7 +1125,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         if (linkfacts::conflicts(history, beforeAmount)) {
             r << where + QStringLiteral(".after-iteration");
         }
-        if (plan.countsDisturbedBy(linksBefore(link, svars))) {
+        // The links before the loop: a count left to the resolver is read after they are planned, as any later
+        // link's amount is, and the resolver's own countsDisturbedBy() check covers baked counts alone, so this
+        // support check does too (refusing it here alone would list as manual what the resolver automates).
+        if (!deferredRead && plan.countsDisturbedBy(linksBefore(link, svars))) {
             r << where + QStringLiteral(".after-effect");
         }
     }

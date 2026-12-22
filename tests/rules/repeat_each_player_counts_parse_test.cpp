@@ -57,19 +57,46 @@ TEST(RepeatEachPlayerCounts, TheValueIsWrittenIntoTheLink)
     EXPECT_EQ(chain.first().param("Defined"), "RepeatEachPlayer:2");
 }
 
+TEST(RepeatEachPlayerCounts, CountsTheResolverReadsPerPassAreLeftAsWritten)
+{
+    // #2545 (T8-439): a count the plan can't bake, but the shared amount reader can, is left in the link and read
+    // while each pass is planned, with the pass player framed as the remembered one. Nothing in the chain changes
+    // what these count, so each pass reads its own player's value.
+    for (const char *x : {
+             "Count$Valid Creature.RememberedPlayerCtrl,Land",        // an alternative about everyone
+             "Count$Valid Card.IsRemembered+RememberedPlayerCtrl",    // remembered cards
+             "Count$Valid Creature.RememberedPlayerCtrl+ChosenColor", // set by another link (Searing Rays)
+             "Count$Valid Creature.RememberedPlayerCtrl$CardPower",   // a sum
+             "Count$ValidGraveyard Card.YouOwn+RememberedPlayerCtrl", // two owners
+             "RememberedLKI$Valid Card.RememberedPlayerCtrl",
+         }) {
+        const auto plan = planFor(kLose, x);
+        ASSERT_TRUE(plan.isSupported()) << x << ": " << plan.reasons.join(",").toStdString();
+        EXPECT_TRUE(plan.amounts.isEmpty()) << x << ": nothing is baked";
+        const auto chain = plan.instantiate(2, [](const QString &) { return 7; });
+        EXPECT_EQ(chain.first().param("LifeAmount"), "X") << x;
+        EXPECT_EQ(chain.first().param("Defined"), "RepeatEachPlayer:2") << x;
+    }
+}
+
+TEST(RepeatEachPlayerCounts, ACountLeftToTheResolverStillWaitsForTheIteration)
+{
+    // The resolver reads a count it was left while it plans each pass, before any pass runs, and plans no Sacrifice
+    // after another link changed the board: a count the passes' own Sacrifice changes stays manual, as a baked one.
+    const auto plan = planFor("DB$ Sacrifice | Defined$ Player.IsRemembered | SacValid$ Creature | Amount$ X",
+                              "Count$Valid Creature.RememberedPlayerCtrl+ChosenColor");
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:Sacrifice.Amount.after-iteration")))
+        << plan.reasons.join(",").toStdString();
+}
+
 TEST(RepeatEachPlayerCounts, OtherCountsAreRefused)
 {
     for (const char *x : {
-             "Count$Valid Creature.RememberedPlayerCtrl,Land",             // an alternative about everyone
-             "Count$Valid Card.IsRemembered+RememberedPlayerCtrl",         // remembered cards
-             "Count$Valid Creature.RememberedPlayerCtrl+ChosenColor",      // set by another link
              "Count$Valid Creature.LastTurnAttacker+RememberedPlayerCtrl", // not a word the selector knows
-             "Count$Valid Creature.RememberedPlayerCtrl$CardPower",        // a sum
              "Count$Valid Creature.RememberedPlayerCtrl/Minus.Y",          // a named operand
              "Count$Valid Creature.RememberedPlayerCtrl/ThirdUp",          // math the server doesn't do
-             "Count$ValidGraveyard Card.YouOwn+RememberedPlayerCtrl",      // two owners
              "Count$ValidHand Creature.RememberedPlayerCtrl",              // a hidden zone: only its size is public
-             "RememberedLKI$Valid Card.RememberedPlayerCtrl",
          }) {
         EXPECT_EQ(countOf(x), "repeat:LoseLife.LifeAmount.expr") << x;
     }

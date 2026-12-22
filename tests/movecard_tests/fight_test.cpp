@@ -278,9 +278,15 @@ TEST_F(FightTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ TriggeredCardLKICopy | ValidTgts$ Creature")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Targeted | ValidTgts$ Creature")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight")), QStringList{}); // A1: reads Defined$ Self
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                                      "SP$ Fight | ValidTgts$ Creature | TargetsWithoutSameCreatureType$ True | TargetMin$ 2 | TargetMax$ 2"))
-                     .isEmpty());
+    // #2542: Rivals' Duel's TargetsWithoutSameCreatureType$ True is checked against the drawn targets; only the True
+    // flag is read.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ Fight | ValidTgts$ Creature | TargetsWithoutSameCreatureType$ True | TargetMin$ 2 | TargetMax$ 2")),
+              QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Fight | ValidTgts$ Creature | "
+                                                      "TargetsWithoutSameCreatureType$ False | TargetMin$ 2 | "
+                                                      "TargetMax$ 2"))
+                    .contains(QStringLiteral("param:Fight.TargetsWithoutSameCreatureType")));
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Fight | ValidTgts$ Any | TargetMin$ 2 | TargetMax$ 2")).isEmpty());
 }
 

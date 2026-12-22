@@ -30,19 +30,32 @@ struct PlayerFacts
     bool controlsRememberedCard = false; ///< `Player.controlsCard.IsRemembered`
 };
 
+/// Which player words a caller's matcher can judge. Base: You / Opponent / any player (and the Active forms when the
+/// caller passes @p active). Event: also the property words a player-subject event fills from PlayerFacts
+/// (`Player.isMonarch`, `Player.EnchantedBy`, `Opponent.EnchantedBy`, `Player.IsRemembered`,
+/// `Player.controlsCard.IsRemembered`). Phase: every word, `Player.EnchantedController` too (only the phase's turn
+/// player is described that far). A mode whose matcher reads only the base words must not accept a property word:
+/// it would match nothing in a real game and still be counted automated.
+enum class PlayerWords
+{
+    Base,
+    Event,
+    Phase
+};
+
 /// Reads a Forge player expression into a filter; false when it names more than the words the filter can judge.
 /// `Player.Other` is every player but the watcher's controller, the same as `Opponent`.
 /// `Player.Active` / `ActivePlayer` / `Opponent.Active` / `+Active` / `+!Active` narrow to (or away from) the turn
 /// player; when @p active is given it records that as 1 / -1 (0 for either), and when it is not the caller cannot
 /// judge the qualifier, so the word is refused as before.
-/// The property words are the ones a trigger-level `ValidPlayer$` shares: `Player.isMonarch`,
-/// `Player.EnchantedBy` / `Opponent.EnchantedBy` / `Player.EnchantedController`, `Player.IsRemembered` and
-/// `Player.controlsCard.IsRemembered`. A `controls<Type>...` qualifier is a permanent the player must control: read
-/// into @p controls when the caller can scan the player's board, refused otherwise.
+/// The property words (@p words above) are read only for a caller whose matcher judges them. A `controls<Type>...`
+/// qualifier is a permanent the player must control: read into @p controls when the caller can scan the player's
+/// board, refused otherwise.
 inline bool playerFilter(const QString &text,
                          TriggerSpec::PlayerFilter &out,
                          int *active = nullptr,
-                         ValidSelector *controls = nullptr)
+                         ValidSelector *controls = nullptr,
+                         PlayerWords words = PlayerWords::Base)
 {
     QStringList parts = text.trimmed().split(QLatin1Char('+'));
     QString base = parts.takeFirst().trimmed();
@@ -85,6 +98,9 @@ inline bool playerFilter(const QString &text,
     } else if (base == QLatin1String("Opponent") || base == QLatin1String("Player.Opponent") ||
                base == QLatin1String("Player.Other")) {
         out = TriggerSpec::PlayerFilter::Opponent;
+    } else if (words == PlayerWords::Base ||
+               (words == PlayerWords::Event && base == QLatin1String("Player.EnchantedController"))) {
+        return false; // a property word this caller's matcher never judges
     } else if (base == QLatin1String("Player.isMonarch")) {
         out = TriggerSpec::PlayerFilter::Monarch;
     } else if (base == QLatin1String("Player.EnchantedBy")) {

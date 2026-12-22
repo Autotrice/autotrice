@@ -49,12 +49,23 @@ TEST(RepeatEachCardAmount, DealDamageReadsToughnessAndManaValueAndClampsAtZero)
     EXPECT_EQ(plan.amounts.first().stat, "CardManaCost");
 }
 
-TEST(RepeatEachCardAmount, UnsupportedExpressionsAndKeysRefuse)
+TEST(RepeatEachCardAmount, OtherCardReadsAreLeftToTheResolver)
 {
-    EXPECT_FALSE(planFor("DB$ LoseLife | Defined$ RememberedController | LifeAmount$ X", "Remembered$CardPower/Plus.1")
-                     .isSupported());
-    EXPECT_FALSE(planFor("DB$ LoseLife | Defined$ RememberedController | LifeAmount$ X", "Remembered$Colors")
-                     .isSupported());
+    // #2545 (T8-439): an amount of the iteration card that the plan can't bake but the shared amount reader can is
+    // left in the link; the resolver reads it while it plans each pass, with that pass's card framed as the
+    // remembered one.
+    for (const char *x : {"Remembered$CardPower/Plus.1", "Remembered$Colors"}) {
+        const auto plan = planFor("DB$ LoseLife | Defined$ RememberedController | LifeAmount$ X", x);
+        ASSERT_TRUE(plan.isSupported()) << x << ": " << plan.reasons.join(",").toStdString();
+        EXPECT_TRUE(plan.amounts.isEmpty()) << x << ": nothing is baked";
+        const auto chain = plan.instantiateCard(3);
+        EXPECT_EQ(valueOf(chain, "LifeAmount"), "X") << x;
+        EXPECT_EQ(valueOf(chain, "Defined"), "RepeatEachPlayer:3") << x;
+    }
+}
+
+TEST(RepeatEachCardAmount, UnsupportedKeysRefuse)
+{
     EXPECT_FALSE(planFor("DB$ Tap | Defined$ RememberedController | Amount$ X", "Remembered$CardPower").isSupported())
         << "a key outside the shared amount table is not read";
 }

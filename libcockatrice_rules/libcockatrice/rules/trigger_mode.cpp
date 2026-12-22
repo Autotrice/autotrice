@@ -470,7 +470,8 @@ void parseProliferate(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(
         trigger, spec, QStringLiteral("Proliferate"),
         {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn", "OpponentTurn"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr, nullptr,
+                                   eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Proliferate.ValidPlayer"));
     }
     eventparams::parseTurnFilter(trigger, spec, QStringLiteral("Proliferate"));
@@ -545,7 +546,8 @@ void parseBecomeMonarch(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::BecomeMonarch;
     eventparams::checkParams(trigger, spec, QStringLiteral("BecomeMonarch"),
                              {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "BeginTurn"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr, nullptr,
+                                   eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.ValidPlayer"));
     }
     if (trigger.has(QStringLiteral("BeginTurn"))) {
@@ -626,7 +628,8 @@ void parseGiveGift(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::GiveGift;
     eventparams::checkParams(trigger, spec, QStringLiteral("GiveGift"),
                              {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr, nullptr,
+                                   eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:GiveGift.ValidPlayer"));
     }
 }
@@ -791,7 +794,7 @@ void parsePlayerSubject(const ScriptAbility &trigger,
     }
     eventparams::checkParams(trigger, spec, mode, known);
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr,
-                                   &spec.playerControls)) {
+                                   &spec.playerControls, eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
     }
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");

@@ -162,7 +162,7 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     // Player.Active: a phase belongs to the active player, so every phase's player already is the active one.
     if (who == QLatin1String("Player.Active")) {
         spec.player = TriggerSpec::PlayerFilter::Any;
-    } else if (!eventparams::playerFilter(who, spec.player)) {
+    } else if (!eventparams::playerFilter(who, spec.player, nullptr, nullptr, eventparams::PlayerWords::Phase)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.ValidPlayer"));
         ready = false;
     }

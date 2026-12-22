@@ -137,14 +137,14 @@ TEST(EffectRememberObjectsA, ValidExileFormsAreDefinedSubjects)
     EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
 }
 
-TEST(EffectRememberObjectsA, CombinedFormWithAPlayerPartStaysManual)
+TEST(EffectRememberObjectsA, CombinedFormWithAPlayerPartIsRead)
 {
-    // T8-331: a `&` value keeps both kinds (the player part and the card part) in the one remembered set, so the form
-    // itself is read. A card-only static over a set holding a player is still refused (static:remembered), so the
-    // effect stays manual instead of silently dropping the player part.
+    // T8-331 / #2544: a `&` value keeps both kinds (the player part and the card part) in the one remembered set, and
+    // the handler gathers each with its own reader. A card static reading `IsRemembered` reads the cards of that set,
+    // which the card part fills, so nothing is refused.
     const EffectStaticSpec spec = rememberCard(QStringLiteral("You & Valid Permanent.OppCtrl"));
-    EXPECT_FALSE(spec.supported());
+    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
     EXPECT_TRUE(spec.remembersPlayer);
     EXPECT_TRUE(spec.remembersCards);
-    EXPECT_EQ(spec.reasons, QStringList{QStringLiteral("static:remembered")}) << spec.reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.reasons.isEmpty()) << spec.reasons.join(",").toStdString();
 }
