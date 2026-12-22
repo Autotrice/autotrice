@@ -132,6 +132,7 @@ TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOnADeferredMemoryLoopIsPlann
         const RepeatEachPlan plan = planOf(pool);
         EXPECT_TRUE(plan.deferred) << pool.toStdString();
         EXPECT_TRUE(plan.clearRemembered) << pool.toStdString();
+        EXPECT_FALSE(plan.clearRememberedBeforePasses) << pool.toStdString();
         EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(',').toStdString();
     }
     // #2586: a loop that picks its cards before they are remembered has nothing to clear, and with UseImprinted$ the
@@ -140,6 +141,7 @@ TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOnADeferredMemoryLoopIsPlann
          {planOf(QStringLiteral("RepeatCards$ Card.IsRemembered+nonLand | Zone$ Exile")),
           planOf(QStringLiteral("DefinedCards$ Remembered"), QStringLiteral(" | UseImprinted$ True"))}) {
         EXPECT_FALSE(plan.clearRemembered);
+        EXPECT_FALSE(plan.clearRememberedBeforePasses);
         EXPECT_TRUE(hasReason(plan.reasons, "param:RepeatEach.ClearRemembered"))
             << plan.reasons.join(',').toStdString();
     }

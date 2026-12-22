@@ -154,6 +154,7 @@ SVar:X:Remembered$CardManaCost
 )");
     EXPECT_FALSE(plan.deferred);
     EXPECT_FALSE(plan.clearRemembered);
+    EXPECT_FALSE(plan.clearRememberedBeforePasses);
     EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.RepeatCards:memory")));
     EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.ClearRemembered")));
 }
@@ -172,6 +173,7 @@ SVar:X:Remembered$CardManaCost
 )");
     EXPECT_FALSE(plan.deferred);
     EXPECT_FALSE(plan.clearRemembered);
+    EXPECT_FALSE(plan.clearRememberedBeforePasses);
     EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.RepeatCards:memory")));
     EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.ClearRemembered")));
 }
@@ -189,6 +191,7 @@ SVar:DBDmg:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 3 | Condit
 SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True
 )");
     EXPECT_FALSE(plan.clearRemembered);
+    EXPECT_FALSE(plan.clearRememberedBeforePasses);
     EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.ClearRemembered")));
 }
 

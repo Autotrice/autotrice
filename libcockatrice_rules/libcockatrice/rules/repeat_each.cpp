@@ -867,8 +867,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         } else if (!overMemory) {
             // A loop that is not over the remembered set: Forge clears the set once before the passes, so the
             // chain's own Remember writes accumulate across them (Starlight Spectacular). Only a plain card loop:
-            // a deferred one takes its subject list from memory the clear would wipe.
-            if (plan.over == Over::Cards && !plan.deferred) {
+            // a deferred one takes its subject list from memory the clear would wipe, and any other pool on the memory
+            // can't be read at all (#2586: Mohiam, The Parting of the Ways).
+            if (plan.over == Over::Cards && !plan.deferred && poolMemoryOf(cards) == PoolMemory::None) {
                 plan.clearRememberedBeforePasses = true;
             } else {
                 r << QStringLiteral("param:RepeatEach.ClearRemembered");
