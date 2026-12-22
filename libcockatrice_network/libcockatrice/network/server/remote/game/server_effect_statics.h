@@ -36,6 +36,10 @@ struct EffectStatic
     QStringList replacements; ///< FX-REPL: the SVars of the source's script that hold the effect's replacement lines
     int id = -1;          ///< FX-S3: assigned by Server_Game::addEffectStatic; offered triggers name their effect by it
     QStringList triggers; ///< FX-S3: the SVars of the source's script that hold the effect's trigger lines
+    /// EFFECT-ABILITIES: the SVars `Abilities$` names, activated abilities the effect object itself has. They are
+    /// offered on @ref emblemCardId, the display card in its controller's command zone, like a permanent's.
+    QStringList abilities;
+    int emblemCardId = -1; ///< the command-zone card carrying @ref abilities, -1 when there is none
     /// How long it lasts (D2 DURATION-EFFECTS). EndOfTurn (the default) lapses with the turn; untilTurnOf(controller)
     /// (`UntilYourNextTurn`) when its controller's next turn begins; permanent() (an emblem, FX-S3) is kept past the
     /// end of the turn; endOfCombat() (`UntilEndOfCombat`) see serverrules::expireEndOfCombatEffects. A delayed trigger
@@ -124,7 +128,7 @@ struct EffectStatic
     {
         return controllerId == o.controllerId && sourcePlayerId == o.sourcePlayerId && sourceCardId == o.sourceCardId &&
                statics == o.statics && replacements == o.replacements && id == o.id && triggers == o.triggers &&
-               isPermanent() == o.isPermanent() &&
+               abilities == o.abilities && isPermanent() == o.isPermanent() &&
                (duration.kind == serverrules::Duration::Kind::UntilPlayerTurn) ==
                    (o.duration.kind == serverrules::Duration::Kind::UntilPlayerTurn);
     }
@@ -299,6 +303,23 @@ Server_Card *findCardInAnyZone(Server_Game *game, int playerId, int cardId);
 /// The game's effect statics whose controller and source card are still there and whose script still has the SVar.
 /// Entries that can't be resolved are skipped (they are pruned by Server_Game::recomputeStatics).
 QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::CardScriptLibrary &library);
+
+/// EFFECT-ABILITIES: one activated ability an Effect carries on its emblem card.
+struct EffectAbilitySource
+{
+    const rules::CardFace *face = nullptr; ///< the source card's face: its SVars hold @ref svar
+    QString svar;                          ///< the `Abilities$` name
+    rules::ScriptAbility line;             ///< the parsed `AB$` line
+    int effectId = -1;                     ///< the EffectStatic that carries it (the activation key names it)
+};
+
+/// The abilities of the Effect whose emblem card is @p emblem, from the source card's script. Empty when @p emblem is
+/// not an effect's card, the effect ended, or its script no longer has the SVar.
+QList<EffectAbilitySource>
+effectAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *emblem);
+
+/// Whether @p card is the emblem card an Effect's carried abilities live on (its @ref EffectStatic::emblemCardId).
+bool isEffectEmblemCard(Server_Game *game, const Server_Card *card);
 
 } // namespace serverrules
 

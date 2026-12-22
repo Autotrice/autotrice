@@ -797,10 +797,6 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (!serverrules::exists(source)) {
         return refused(result, QStringLiteral("%1 is phased out").arg(source->getName()), false);
     }
-    if (!source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
-        return refused(result, QStringLiteral("%1 can only be activated from the battlefield").arg(source->getName()),
-                       false);
-    }
     Server_Game *game = player->getGame();
     GrantedActivatedAbility granted;
     bool found = false;
@@ -813,6 +809,20 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     }
     if (!found) {
         return refused(result, QStringLiteral("%1 does not have that ability right now").arg(source->getName()), false);
+    }
+    // ACTIVATION-ZONE: an Effect's carried ability (key `E:`) lives on its emblem card and reads the line's own
+    // ActivationZone$; every other granted ability is offered from the battlefield only, as before.
+    const QString sourceZone = source->getZone() ? source->getZone()->getName() : QString();
+    const bool effectCarried = granted.key.startsWith(QLatin1String("E:"));
+    if (sourceZone.isEmpty() || (effectCarried ? !activationZoneAllows(granted.line, sourceZone)
+                                               : sourceZone != QLatin1String(ZoneNames::TABLE))) {
+        return refused(
+            result,
+            QStringLiteral("%1 can only be activated from %2")
+                .arg(source->getName(), granted.line.param(QStringLiteral("ActivationZone")).trimmed().isEmpty()
+                                            ? QStringLiteral("the battlefield")
+                                            : granted.line.param(QStringLiteral("ActivationZone")).trimmed().toLower()),
+            false);
     }
     if (const QString refusal = grantedAbilityRefusal(game, library, player->getPlayerId(), source, granted);
         !refusal.isEmpty()) {

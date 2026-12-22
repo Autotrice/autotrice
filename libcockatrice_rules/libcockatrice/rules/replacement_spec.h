@@ -715,6 +715,9 @@ struct ReplacementSpec
         /// six or more quest counters"). The draw gate measures it against the holder's board before the line applies;
         /// an unmeasurable gate keeps the line manual.
         StaticCondition condition;
+        /// D3: the body ended with the self-exile tail (`ChangeZone | Defined$ Self | Origin$ Command | Destination$
+        /// Exile`), which @ref body no longer follows: the Effect that holds the line is used up when the body runs.
+        bool retiresEffect = false;
     };
     std::optional<RunChain> runChain;
 
