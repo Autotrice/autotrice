@@ -149,6 +149,7 @@ struct MayPlayGrant
     serverrules::PlayDuration duration = serverrules::PlayDuration::ThisTurn;
     std::shared_ptr<const serverrules::PlayGate> gate; ///< the static's own condition, judged when it is listed
     const Server_Card *whileControlled = nullptr;      ///< `Duration$ AsLongAsControl`: the source it is tied to
+    const Server_Card *host = nullptr; ///< `Duration$ UntilHostLeavesPlay`: the permanent it lasts with, by identity
 };
 
 class EffectStaticEffect : public PlannedEffect
@@ -371,6 +372,12 @@ private:
                     -1; // outlives its source card (a spell goes to the graveyard): the card's zone is the limit
                 g.sourceZone = QString();
                 g.duration = m.duration;
+                if (m.host) {
+                    // UntilHostLeavesPlay: the host itself, by identity and zone-change count; sourceCardId stays -1
+                    // so the lapse needs no controller and no zone.
+                    g.source = const_cast<Server_Card *>(m.host);
+                    g.sourceZoneChanges = m.host->getZoneChanges();
+                }
                 g.epoch = game->getTurnHistoryEpoch();
                 if (g.duration == serverrules::PlayDuration::UntilYourNextEndStep) {
                     g.lapseEpoch = serverrules::endStepEpochFor(game, g.playerId);
@@ -696,8 +703,13 @@ public:
                              : link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextEndStep")
                                  ? serverrules::PlayDuration::UntilYourNextEndStep
                              : spec.untilNextTurn || spec.untilNextUpkeep ? serverrules::PlayDuration::UntilYourNextTurn
-                             : spec.permanent || spec.whileControlled     ? serverrules::PlayDuration::WhileSource
-                                                                          : serverrules::PlayDuration::ThisTurn;
+                             : spec.permanent || spec.whileControlled ||
+                                     spec.asLongAsInPlay ? serverrules::PlayDuration::WhileSource
+                                                         : serverrules::PlayDuration::ThisTurn;
+            if (spec.asLongAsInPlay) {
+                // UntilHostLeavesPlay: the grant ends with its host, whatever controls it (no controller test).
+                grant.host = ctx.sourcePermanent;
+            }
             if (grant.spec.condition.conditional) {
                 auto gate = std::make_shared<serverrules::PlayGate>();
                 gate->condition = std::make_shared<const rules::StaticCondition>(grant.spec.condition);
