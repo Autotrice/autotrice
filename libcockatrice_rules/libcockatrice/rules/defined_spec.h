@@ -266,10 +266,9 @@ private:
     [[nodiscard]] bool readsSelector() const
     {
         return kind == ValidCards || kind == AllCards || kind == ValidGraveyard || kind == ValidZone ||
-               kind == Remembered ||
-               kind == Targeted || kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker ||
-               kind == TriggeredBlocker || kind == TriggeredTarget || kind == TriggeredSource ||
-               kind == TriggeredSpellAbilityTargets || kind == AttachedTo || kind == Self;
+               kind == Remembered || kind == Targeted || kind == Triggered || kind == TriggeredNew ||
+               kind == TriggeredAttacker || kind == TriggeredBlocker || kind == TriggeredTarget ||
+               kind == TriggeredSource || kind == TriggeredSpellAbilityTargets || kind == AttachedTo || kind == Self;
     }
     [[nodiscard]] bool anyPart(bool (DefinedSpec::*test)() const) const
     {
