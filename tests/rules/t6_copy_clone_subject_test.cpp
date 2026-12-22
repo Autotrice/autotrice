@@ -148,10 +148,10 @@ TEST(CopyCloneSubjectT6, OtherFormsStayManual)
     EXPECT_FALSE(parseReasons("DB$ Clone | Defined$ TopOfLibrary").isEmpty());
     EXPECT_FALSE(parseReasons("DB$ CopyPermanent | Defined$ CounterPutCards").isEmpty());
     EXPECT_FALSE(parseReasons("DB$ CopyPermanent | Defined$ Revealed").isEmpty());
-    // #2381 reads Imprinted.ExiledWithSource as the Imprinted record (Mimic Vat), so the shared reader takes it, but
-    // CopyPermanent's handler plans only the plain `Imprinted` word: the face stays manual.
+    // #2381 reads Imprinted.ExiledWithSource as the Imprinted record (Mimic Vat), and CopyPermanent's handler plans
+    // that record from the resolve's imprinted set.
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Imprinted.ExiledWithSource").isEmpty());
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ Imprinted.ExiledWithSource"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Imprinted.ExiledWithSource"));
 }
 
 // The exact shapes of the two TriggeredCardLKICopy faces still blocked in the coverage dump (The Myriad Pools,
