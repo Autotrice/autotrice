@@ -480,9 +480,10 @@ bool movesRememberedFromLibraryIf(const ScriptAbility &ability)
 /// itself.
 QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {
-        "Origin",           "Destination",   "Defined", "Tapped",  "ConditionDefined", "ConditionPresent",
-        "ConditionCompare", "ForgetChanged", "Shuffle", "Imprint", "Mandatory",        "RememberChanged"};
+    static const QSet<QString> allowed = {"Origin",           "Destination",      "Defined",          "Tapped",
+                                          "ConditionDefined", "ConditionPresent", "ConditionCompare", "ForgetChanged",
+                                          "Shuffle",          "Imprint",          "Mandatory",        "RememberChanged",
+                                          "NoShuffle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Z6: `Mandatory$ True` is the default for a move of known cards (nothing is asked); False would ask.
     if (ability.has(QStringLiteral("Mandatory")) &&
@@ -502,6 +503,13 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
         ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True") &&
         ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False")) {
         reasons.append(QStringLiteral("param:ChangeZone.Shuffle"));
+    }
+    // NO-SHUFFLE: a move of known cards never shuffles, so `NoShuffle$ True` only repeats what happens anyway; it
+    // can't be combined with `Shuffle$ True`, which does shuffle.
+    if (ability.has(QStringLiteral("NoShuffle")) &&
+        (ability.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.NoShuffle"));
     }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Hand") &&

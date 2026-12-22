@@ -175,6 +175,10 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
         // MANA-REFLECT-SELF: the permanent's own colours (Katilda, Dawnhart Prime). The server scans the board for
         // the selector, and `Card.Self` matches only the source, so that is the same set.
         out.reflectValid = ValidSelector::parse(QStringLiteral("Card.Self"));
+    } else if (valid == QLatin1String("Defined.ExiledWith") && out.reflectIs) {
+        // MANA-REFLECT-EXILED-WITH: the colours of the cards the source's own ability exiled with it (Pit of
+        // Offerings), read by the server from the exiled-with records at tap time.
+        out.reflectExiledWith = true;
     } else if (valid.startsWith(QLatin1String("Defined")) || valid.isEmpty()) {
         out.unsupported << QStringLiteral("reflect-valid:%1").arg(valid);
         return;
