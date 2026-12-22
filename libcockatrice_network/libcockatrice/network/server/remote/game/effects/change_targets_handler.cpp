@@ -14,9 +14,13 @@
 // restrictions). The arrow says what kind of thing it points at, and the new target is another public object of that
 // kind (players for a player arrow, battlefield / stack cards for a card arrow). Generic: no card name is looked at.
 //
-// Stays manual: the random / magnet / chooser / unless-cost variants (the support check refuses their parameters), a
+// `DefinedMagnet$` names the new target itself (the source, an Aura's host, ...): the first arrow is changed to it
+// when it is a legal target, with no prompt, and stays otherwise.
+//
+// Stays manual: the chooser / unless-cost variants (the support check refuses their parameters), a
 // `TargetType$ ...IsTargeting...` filter, and a spell whose legal targets the server cannot work out.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_arrow.h"
@@ -36,6 +40,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/change_targets.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -349,6 +354,26 @@ public:
             return {}; // nothing named (it has left the stack): nothing to change
         }
 
+        // DefinedMagnet$: the arrow's new target is this permanent itself, no choice asked. It is changed only when
+        // it is one of the spell's legal targets ("change the target to CARDNAME if able").
+        QList<TargetRef> magnet;
+        if (!spec.definedMagnet.isEmpty()) {
+            QList<EffectTarget> named;
+            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.definedMagnet), ctx,
+                                                                     ZoneNames::TABLE, named);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : named) {
+                if (each.card && each.controller && !(ctx.isLeaving && ctx.isLeaving(each.card))) {
+                    magnet.append({each.controller->getPlayerId(), ZoneNames::TABLE, each.card->getId()});
+                }
+            }
+            if (magnet.isEmpty()) {
+                return {}; // the magnet has left the battlefield: there is nothing to change to
+            }
+        }
+
         for (Server_Card *spell : spells) {
             if (spell == ctx.spell) {
                 return QStringLiteral("%1 can't change its own target").arg(nameOf(spell));
@@ -465,7 +490,16 @@ public:
                 }
                 TargetRef pick;
                 bool picked = false;
-                if (spec.randomTarget) {
+                if (!magnet.isEmpty()) {
+                    // DefinedMagnet$: the named permanent, when it is a legal target; otherwise the arrow stays.
+                    for (const TargetRef &named : magnet) {
+                        if (candidates.contains(named)) {
+                            pick = named;
+                            picked = true;
+                            break;
+                        }
+                    }
+                } else if (spec.randomTarget) {
                     // RandomTarget$ True: the server picks, on its RNG (a test fixes it to the lowest index).
                     pick = candidates.at(static_cast<int>(rng->rand(0, static_cast<int>(candidates.size()) - 1)));
                     picked = true;
@@ -481,9 +515,8 @@ public:
                                                        : PromptSpec::PickPlayer;
                     prompt.min = 0; // CR 115.7: any or all of the targets may stay unchanged
                     prompt.max = 1;
-                    prompt.text =
-                        QStringLiteral("Choose a new target for %1 (%2), or none to leave it unchanged")
-                            .arg(nameOf(spell), labelOf(ctx.game, current));
+                    prompt.text = QStringLiteral("Choose a new target for %1 (%2), or none to leave it unchanged")
+                                      .arg(nameOf(spell), labelOf(ctx.game, current));
                     for (const TargetRef &c : candidates) {
                         PromptOption o;
                         o.key = keyOf(c);

@@ -4213,6 +4213,8 @@ void Server_Game::untapForOtherPlayerStatics()
     QList<std::pair<Server_Player *, Server_Card *>> toUntap;
     {
         serverrules::BoardEvalScope evalScope(this, *library);
+        // GRANT-STATIC: a granted UntapOtherPlayer line (an Aura's "enchanted land has ...") is the holder's own.
+        const StaticGrants grants(this, *library);
         for (Server_Player *source : players) {
             if (source->getPlayerId() == activePlayer) {
                 continue; // "each other player's untap step": not the source controller's own
@@ -4221,43 +4223,45 @@ void Server_Game::untapForOtherPlayerStatics()
             if (!sourceTable) {
                 continue;
             }
+            const auto untapMatching = [&](const rules::UntapOtherStatic &spec, const Server_Card *holder) {
+                for (Server_Player *owner : players) {
+                    const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
+                    if (!table) {
+                        continue;
+                    }
+                    for (Server_Card *card : table->getCards()) {
+                        if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
+                            !serverrules::exists(card)) {
+                            continue;
+                        }
+                        const rules::CardFacts facts =
+                            serverrules::factsOf(*library, card, owner == source, card == holder, false, holder);
+                        if (spec.valid.matches(facts) != rules::Match::Yes) {
+                            continue;
+                        }
+                        const std::pair<Server_Player *, Server_Card *> entry{owner, card};
+                        if (!toUntap.contains(entry)) {
+                            toUntap.append(entry);
+                        }
+                    }
+                }
+            };
             for (const Server_Card *holder : sourceTable->getCards()) {
                 if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
                     continue;
                 }
-                const rules::CardFace *printed = serverrules::printedFaceOf(*library, holder);
-                if (!printed || printed->statics.isEmpty()) {
-                    continue;
-                }
-                const rules::CardFace *face = serverrules::faceOf(*library, holder);
-                if (!face) {
-                    continue;
-                }
-                for (const rules::ScriptAbility &ability : face->statics) {
-                    const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(ability);
-                    if (!spec.isSupported()) {
-                        continue;
+                if (const rules::CardFace *face = serverrules::faceOf(*library, holder)) {
+                    for (const rules::ScriptAbility &ability : face->statics) {
+                        const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(ability);
+                        if (spec.isSupported()) {
+                            untapMatching(spec, holder);
+                        }
                     }
-                    for (Server_Player *owner : players) {
-                        const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
-                        if (!table) {
-                            continue;
-                        }
-                        for (Server_Card *card : table->getCards()) {
-                            if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
-                                !serverrules::exists(card)) {
-                                continue;
-                            }
-                            const rules::CardFacts facts =
-                                serverrules::factsOf(*library, card, owner == source, card == holder, false, holder);
-                            if (spec.valid.matches(facts) != rules::Match::Yes) {
-                                continue;
-                            }
-                            const std::pair<Server_Player *, Server_Card *> entry{owner, card};
-                            if (!toUntap.contains(entry)) {
-                                toUntap.append(entry);
-                            }
-                        }
+                }
+                for (const GrantedStatic &granted : grants.of(holder)) {
+                    const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(granted.ability);
+                    if (spec.isSupported()) {
+                        untapMatching(spec, holder);
                     }
                 }
             }

@@ -163,6 +163,7 @@ add_library(
   game/effects/deal_damage_arm.cpp
   game/server_abilities.cpp
   game/effects/zone_handler.cpp
+  game/effects/balance_handler.cpp
   game/effects/zone_all_handler.cpp
   game/server_abstract_participant.cpp
   game/server_abstract_player.cpp

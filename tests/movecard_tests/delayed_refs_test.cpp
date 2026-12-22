@@ -99,7 +99,7 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"cockatrice", "Name:Cockatrice\n"
+    {"cockatrice", "Name:Test Creature Alpha\n"
                    "ManaCost:3 G G\n"
                    "Types:Creature Cockatrice\n"
                    "PT:2/4\n"
@@ -114,7 +114,7 @@ const char *kScripts[][2] = {
                    " Execute$ TrigDestroy | RememberObjects$ TriggeredBlockerLKICopy\n"
                    "SVar:TrigDestroy:DB$ Destroy | Defined$ DelayTriggerRememberedLKI\n"},
     {"serpentine_basilisk",
-     "Name:Serpentine Basilisk\n"
+     "Name:Test Creature Bravo\n"
      "ManaCost:2 G G\n"
      "Types:Creature Basilisk\n"
      "PT:2/3\n"
@@ -125,7 +125,7 @@ const char *kScripts[][2] = {
      "SVar:TrigDestroy:DB$ Destroy | Defined$ DelayTriggerRememberedLKI\n"
      "K:Morph:1 G G\n"},
     {"tolarian_entrancer",
-     "Name:Tolarian Entrancer\n"
+     "Name:Test Creature Charlie\n"
      "ManaCost:1 U\n"
      "Types:Creature Human Wizard\n"
      "PT:1/1\n"
@@ -134,7 +134,7 @@ const char *kScripts[][2] = {
      "SVar:DelTrig:DB$ DelayedTrigger | Mode$ Phase | Phase$ EndCombat | ValidPlayer$ Player | Execut"
      "e$ TrigGainControl | RememberObjects$ TriggeredBlockerLKICopy\n"
      "SVar:TrigGainControl:DB$ GainControl | Defined$ DelayTriggerRememberedLKI | NewController$ You\n"},
-    {"the_locust_god", "Name:The Locust God\n"
+    {"the_locust_god", "Name:Test Creature Delta\n"
                        "ManaCost:4 U R\n"
                        "Types:Legendary Creature God\n"
                        "PT:4/4\n"
@@ -149,7 +149,7 @@ const char *kScripts[][2] = {
                        "edNewCardLKICopy | Execute$ TrigReturn\n"
                        "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Desti"
                        "nation$ Hand\n"},
-    {"lifeline", "Name:Lifeline\n"
+    {"lifeline", "Name:Test Artifact Echo\n"
                  "ManaCost:5\n"
                  "Types:Artifact\n"
                  "T:Mode$ ChangesZone | ValidCard$ Card.Creature | Origin$ Battlefield | Destination$ Graveyard |"
@@ -159,7 +159,7 @@ const char *kScripts[][2] = {
                  "SVar:TrigLifelineReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard"
                  " | Destination$ Battlefield\n"},
     {"brood_of_cockroaches",
-     "Name:Brood of Cockroaches\n"
+     "Name:Test Creature Foxtrot\n"
      "ManaCost:1 B\n"
      "Types:Creature Insect\n"
      "PT:1/1\n"
@@ -178,8 +178,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Cockatrice", "Serpentine Basilisk", "Tolarian Entrancer", "The Locust God", "Lifeline",
-                             "Brood of Cockroaches", "Test Ogre"}) {
+    for (const char *name : {"Test Creature Alpha", "Test Creature Bravo", "Test Creature Charlie",
+                             "Test Creature Delta", "Test Artifact Echo", "Test Creature Foxtrot", "Test Ogre"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -457,7 +457,7 @@ TEST_F(DelayedRefsTest, CockatriceDestroysItsOwnBlockerAtEndOfCombatOnce)
     startGame();
     Server_Card *blocker = place(players[1], "Test Ogre", ZoneNames::TABLE);
     Server_Card *other = place(players[2], "Test Ogre", ZoneNames::TABLE);
-    blockedAttack("Cockatrice", {blocker});
+    blockedAttack("Test Creature Alpha", {blocker});
     resolveOnly(players[0]);
     ASSERT_EQ(delayedCount(), 1);
     EXPECT_EQ(where(blocker), QString(ZoneNames::TABLE)) << "nothing before the end of combat";
@@ -475,7 +475,7 @@ TEST_F(DelayedRefsTest, CockatriceDestroysItsOwnBlockerAtEndOfCombatOnce)
 TEST_F(DelayedRefsTest, CockatriceBlockingDestroysTheAttackerAndTheTriggerIsTheBlockersControllers)
 {
     startGame();
-    Server_Card *cockatrice = place(players[1], "Cockatrice", ZoneNames::TABLE);
+    Server_Card *cockatrice = place(players[1], "Test Creature Alpha", ZoneNames::TABLE);
     Server_Card *ogre = blockedAttack("Test Ogre", {cockatrice});
     resolveOnly(players[1]);
     // The creature that made it may be gone by then: the trigger still happens (rule 603.7).
@@ -492,7 +492,7 @@ TEST_F(DelayedRefsTest, EachBlockerOfADoubleBlockIsRememberedByItsOwnTrigger)
     startGame();
     Server_Card *ogre = place(players[1], "Test Ogre", ZoneNames::TABLE);
     Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
-    blockedAttack("Cockatrice", {ogre, bear});
+    blockedAttack("Test Creature Alpha", {ogre, bear});
     // G1a: the two blocks' identical triggers share one token; each Resolve takes one member.
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
@@ -515,7 +515,7 @@ TEST_F(DelayedRefsTest, ABlockerThatLeftAndCameBackIsNotDestroyed)
 {
     startGame();
     Server_Card *blocker = place(players[1], "Test Ogre", ZoneNames::TABLE);
-    blockedAttack("Cockatrice", {blocker});
+    blockedAttack("Test Creature Alpha", {blocker});
     resolveOnly(players[0]);
     moveAndOffer(players[1], ZoneNames::TABLE, blocker, players[1], ZoneNames::EXILE);
     moveAndOffer(players[1], ZoneNames::EXILE, blocker, players[1], ZoneNames::TABLE);
@@ -528,7 +528,7 @@ TEST_F(DelayedRefsTest, ABlockerThatLeftForGoodLeavesNothingToDestroy)
 {
     startGame();
     Server_Card *blocker = place(players[1], "Test Ogre", ZoneNames::TABLE);
-    blockedAttack("Cockatrice", {blocker});
+    blockedAttack("Test Creature Alpha", {blocker});
     resolveOnly(players[0]);
     moveAndOffer(players[1], ZoneNames::TABLE, blocker, players[1], ZoneNames::HAND);
     game->setActivePhase(kEndCombat);
@@ -540,7 +540,7 @@ TEST_F(DelayedRefsTest, ABlockerThatLeftBeforeTheTriggerWasMadeIsNotRemembered)
 {
     startGame();
     Server_Card *blocker = place(players[1], "Test Ogre", ZoneNames::TABLE);
-    blockedAttack("Cockatrice", {blocker});
+    blockedAttack("Test Creature Alpha", {blocker});
     moveAndOffer(players[1], ZoneNames::TABLE, blocker, players[1], ZoneNames::EXILE);
     moveAndOffer(players[1], ZoneNames::EXILE, blocker, players[1], ZoneNames::TABLE);
     resolveOnly(players[0]);
@@ -554,7 +554,7 @@ TEST_F(DelayedRefsTest, ABlockerUnderAnotherPlayersControlIsStillDestroyed)
 {
     startGame();
     Server_Card *blocker = place(players[1], "Test Ogre", ZoneNames::TABLE);
-    blockedAttack("Cockatrice", {blocker});
+    blockedAttack("Test Creature Alpha", {blocker});
     resolveOnly(players[0]);
     moveAndOffer(players[1], ZoneNames::TABLE, blocker, players[2], ZoneNames::TABLE);
     game->setActivePhase(kEndCombat);
@@ -566,7 +566,7 @@ TEST_F(DelayedRefsTest, UndoTakesBackTheTriggerAndThenTheDestruction)
 {
     startGame();
     Server_Card *blocker = place(players[1], "Test Ogre", ZoneNames::TABLE);
-    blockedAttack("Cockatrice", {blocker});
+    blockedAttack("Test Creature Alpha", {blocker});
     resolveOnly(players[0]);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(delayedCount(), 0);
@@ -584,7 +584,7 @@ TEST_F(DelayedRefsTest, TolarianEntrancerGainsControlOfItsBlocker)
 {
     startGame();
     Server_Card *blocker = place(players[1], "Test Ogre", ZoneNames::TABLE);
-    blockedAttack("Tolarian Entrancer", {blocker});
+    blockedAttack("Test Creature Charlie", {blocker});
     resolveOnly(players[0]);
     game->setActivePhase(kEndCombat);
     resolveOnly(players[0]);
@@ -597,7 +597,7 @@ TEST_F(DelayedRefsTest, TheDamagedCreatureIsDestroyedAtEndOfCombat)
 {
     startGame();
     Server_Card *blocker = place(players[1], "Test Ogre", ZoneNames::TABLE);
-    Server_Card *basilisk = blockedAttack("Serpentine Basilisk", {blocker});
+    Server_Card *basilisk = blockedAttack("Test Creature Bravo", {blocker});
     basilisk->setPT("2/3"); // a card placed outside a command has no P/T yet
     blocker->setPT("2/9");
     Command_DealCombatDamage cmd;
@@ -617,7 +617,7 @@ TEST_F(DelayedRefsTest, TheDamagedCreatureIsDestroyedAtEndOfCombat)
 TEST_F(DelayedRefsTest, TheLocustGodReturnsToHandAtTheNextEndStep)
 {
     startGame();
-    Server_Card *god = place(players[0], "The Locust God", ZoneNames::TABLE);
+    Server_Card *god = place(players[0], "Test Creature Delta", ZoneNames::TABLE);
     moveAndOffer(players[0], ZoneNames::TABLE, god, players[0], ZoneNames::GRAVE);
     resolveOnly(players[0]);
     ASSERT_EQ(delayedCount(), 1);
@@ -632,7 +632,7 @@ TEST_F(DelayedRefsTest, TheLocustGodReturnsToHandAtTheNextEndStep)
 TEST_F(DelayedRefsTest, ACardThatLeftTheGraveyardAndCameBackStaysThere)
 {
     startGame();
-    Server_Card *god = place(players[0], "The Locust God", ZoneNames::TABLE);
+    Server_Card *god = place(players[0], "Test Creature Delta", ZoneNames::TABLE);
     moveAndOffer(players[0], ZoneNames::TABLE, god, players[0], ZoneNames::GRAVE);
     resolveOnly(players[0]);
     moveAndOffer(players[0], ZoneNames::GRAVE, god, players[0], ZoneNames::EXILE);
@@ -647,7 +647,7 @@ TEST_F(DelayedRefsTest, ACardThatLeftTheGraveyardAndCameBackStaysThere)
 TEST_F(DelayedRefsTest, LifelineReturnsEachPlayersCreatureToItsOwner)
 {
     startGame();
-    place(players[0], "Lifeline", ZoneNames::TABLE);
+    place(players[0], "Test Artifact Echo", ZoneNames::TABLE);
     place(players[0], "Test Ogre", ZoneNames::TABLE); // "if another creature is on the battlefield"
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[2], "Test Bear", ZoneNames::TABLE);
@@ -667,7 +667,7 @@ TEST_F(DelayedRefsTest, LifelineReturnsEachPlayersCreatureToItsOwner)
 TEST_F(DelayedRefsTest, BroodOfCockroachesLosesLifeEvenWhenTheCardMovedOn)
 {
     startGame();
-    Server_Card *brood = place(players[0], "Brood of Cockroaches", ZoneNames::TABLE);
+    Server_Card *brood = place(players[0], "Test Creature Foxtrot", ZoneNames::TABLE);
     const int before = life(players[0]);
     moveAndOffer(players[0], ZoneNames::TABLE, brood, players[0], ZoneNames::GRAVE);
     resolveOnly(players[0]);

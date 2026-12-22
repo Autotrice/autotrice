@@ -100,9 +100,9 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"Temporal Manipulation", "Name:Temporal Manipulation\nManaCost:3 U U\nTypes:Sorcery\nA:SP$ AddTurn | NumTurns$ 1 "
-                              "| SpellDescription$ Take an "
-                              "extra turn after this one.\n"},
+    {"Test Sorcery Alpha", "Name:Test Sorcery Alpha\nManaCost:3 U U\nTypes:Sorcery\nA:SP$ AddTurn | NumTurns$ 1 "
+                           "| SpellDescription$ Take an "
+                           "extra turn after this one.\n"},
     {"Test Skip", "Name:Test Skip\nManaCost:1\nTypes:Sorcery\nA:SP$ SkipTurn | Defined$ You | NumTurns$ 1\n"},
     {"Test Delayed", "Name:Test Delayed\nManaCost:1\nTypes:Sorcery\nA:SP$ AddTurn | NumTurns$ 1 | "
                      "ExtraTurnDelayedTrigger$ DBDelTrig\n"},
@@ -127,7 +127,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Temporal Manipulation", "Test Skip", "Test Delayed", "Test Untap Skip", "Test Main Skip",
+    for (const char *name : {"Test Sorcery Alpha", "Test Skip", "Test Delayed", "Test Untap Skip", "Test Main Skip",
                              "Test Draw Skip", "Test Combat Skip", "Test Savor", "Test Moraug"}) {
         for (int copy = 0; copy < 3; ++copy) {
             deck.addCard(name, "main");
@@ -331,7 +331,7 @@ TEST_F(ExtraTurnTest, ExtraTurnComesNextThenSeatOrderResumes)
     const int first = game->getActivePlayer();
     Server_Player *caster = players[first];
     GameEventStorage ges;
-    ASSERT_EQ(resolve(caster, put(caster, "Temporal Manipulation", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(resolve(caster, put(caster, "Test Sorcery Alpha", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraTurnQueue(), QList<int>{first});
     game->nextTurn();
     EXPECT_EQ(game->getActivePlayer(), first); // the extra turn
@@ -349,7 +349,7 @@ TEST_F(ExtraTurnTest, TurnNumberCountsEveryTurnAndReachesClients)
     const int first = game->getActivePlayer();
     Server_Player *caster = players[first];
     GameEventStorage ges;
-    ASSERT_EQ(resolve(caster, put(caster, "Temporal Manipulation", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(resolve(caster, put(caster, "Test Sorcery Alpha", ZoneNames::STACK), ges), Response::RespOk);
     game->nextTurn(); // the extra turn
     EXPECT_EQ(game->getTurnNumber(), 2);
     game->nextTurn();
@@ -363,9 +363,9 @@ TEST_F(ExtraTurnTest, MostRecentExtraTurnIsTakenFirst)
     const int first = game->getActivePlayer();
     const int other = (first + 1) % 3;
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[first], put(players[first], "Temporal Manipulation", ZoneNames::STACK), ges),
+    ASSERT_EQ(resolve(players[first], put(players[first], "Test Sorcery Alpha", ZoneNames::STACK), ges),
               Response::RespOk);
-    ASSERT_EQ(resolve(players[other], put(players[other], "Temporal Manipulation", ZoneNames::STACK), ges),
+    ASSERT_EQ(resolve(players[other], put(players[other], "Test Sorcery Alpha", ZoneNames::STACK), ges),
               Response::RespOk);
     game->nextTurn();
     EXPECT_EQ(game->getActivePlayer(), other); // added last, taken first (CR 500.7)
@@ -381,7 +381,7 @@ TEST_F(ExtraTurnTest, UndoTakesTheExtraTurnBackUnlessItStarted)
     const int first = game->getActivePlayer();
     Server_Player *caster = players[first];
     GameEventStorage ges;
-    ASSERT_EQ(resolve(caster, put(caster, "Temporal Manipulation", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(resolve(caster, put(caster, "Test Sorcery Alpha", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(undoResolve(caster), Response::RespOk);
     EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
     game->nextTurn();
@@ -499,7 +499,7 @@ TEST_F(ExtraTurnTest, SavorTheMomentStartsTheExtraTurnAtUpkeep)
 
     // A plain extra turn still begins with the untap step.
     const int other = (me + 1) % 3;
-    ASSERT_EQ(resolve(players[other], put(players[other], "Temporal Manipulation", ZoneNames::STACK), ges),
+    ASSERT_EQ(resolve(players[other], put(players[other], "Test Sorcery Alpha", ZoneNames::STACK), ges),
               Response::RespOk);
     game->nextTurn();
     ASSERT_EQ(game->getActivePlayer(), other);
