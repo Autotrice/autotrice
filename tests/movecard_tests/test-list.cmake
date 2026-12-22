@@ -799,6 +799,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_080_static_abilities_small_single_effect_pieces_4_test
   train_t8_267_effect_memory_remembered_and_imprinted_produc_p1_test
   t8_185_balance_handler_test
+  t8_196_combat_history_across_turns_test
   t8_187_chooseevenodd_handler_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
