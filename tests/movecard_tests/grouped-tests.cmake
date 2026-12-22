@@ -421,6 +421,7 @@ set(MOVECARD_GROUPED_TESTS
     ward_costs_test
     wheels_test
     x_paid_test
+    x_paid_undo_redo_test
     zero_amount_looks_test
     zone_all_defined_test
     zone_all_tapped_test
