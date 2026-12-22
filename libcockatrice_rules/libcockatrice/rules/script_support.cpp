@@ -183,7 +183,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "TgtPrompt"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
-          "StackDescription", "PileStep", "Zone", "RememberChosen"}},
+          "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
@@ -2252,12 +2252,14 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (ability.api == QLatin1String("TwoPiles") && allowed.contains(key)) {
-            // MINIGAMES-2: the player words are You and Opponent; the sub-ability SVars are checked as chains.
+            // MINIGAMES-2: the player words are You, Opponent and the RepeatEach iteration player (a pass frames its
+            // player as the remembered one); the sub-ability SVars are checked as chains.
             const QString v = value.trimmed();
-            if (key == QLatin1String("Defined") && v != QLatin1String("You")) {
+            const bool iterationPlayer = isRememberedPlayer(v);
+            if (key == QLatin1String("Defined") && v != QLatin1String("You") && !iterationPlayer) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if ((key == QLatin1String("Separator") || key == QLatin1String("Chooser")) &&
-                       v != QLatin1String("You") && v != QLatin1String("Opponent")) {
+                       v != QLatin1String("You") && v != QLatin1String("Opponent") && !iterationPlayer) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if (key == QLatin1String("DefinedCards")) {
                 // TWOPILES-ZONES: the cards an earlier link remembered, or the battlefield / graveyard cards an earlier
@@ -2288,7 +2290,10 @@ void checkParams(const ScriptAbility &ability,
             } else if (key == QLatin1String("RememberChosen") && v != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:TwoPiles.RememberChosen"));
             }
-            continue;
+            // ValidCards$ is the card set the piles show: it falls through to the shared selector check below.
+            if (key != QLatin1String("ValidCards")) {
+                continue;
+            }
         }
         if (ability.api == QLatin1String("Vote") && key == QLatin1String("Defined")) {
             const PlayerSpec::Kind voters = PlayerSpec::parse(value.trimmed()).kind;
