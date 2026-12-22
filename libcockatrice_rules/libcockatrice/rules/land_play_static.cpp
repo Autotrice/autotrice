@@ -7,6 +7,26 @@
 namespace rules
 {
 
+namespace
+{
+/// Takes `attackedWithCreaturesThisTurn` off a player-term text and says whether it was there. The shared PlayerTerm
+/// reader keeps to the player words (and withMoreLandsThanYou), so the attack restriction is this static's own.
+bool takeAttackedWithCreatures(QString &text)
+{
+    static const QString prop = QStringLiteral("attackedWithCreaturesThisTurn");
+    if (!text.contains(prop)) {
+        return false;
+    }
+    text.remove(prop);
+    text.replace(QStringLiteral("++"), QStringLiteral("+"));
+    text.replace(QStringLiteral(".+"), QStringLiteral("+"));
+    while (text.endsWith(QLatin1Char('.')) || text.endsWith(QLatin1Char('+'))) {
+        text.chop(1);
+    }
+    return true;
+}
+} // namespace
+
 LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
 {
     LandPlayStatic result;
@@ -29,7 +49,8 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
         result.reasons.append(QStringLiteral("zone:CantPlayLand.EffectZone.") + zone);
     }
     // No Player$ names every player ("Players can't play lands.").
-    const QString who = ability.param(QStringLiteral("Player"), QStringLiteral("Player")).trimmed();
+    QString who = ability.param(QStringLiteral("Player"), QStringLiteral("Player")).trimmed();
+    result.attackedWithCreaturesThisTurn = takeAttackedWithCreatures(who);
     if (who == QLatin1String("Player.IsRemembered")) {
         // The players an Effect remembered: everyone at parse time, narrowed by the remembered set when the server
         // counts the plays. A printed static has no such set, so it keeps the reason (forEffect drops it).
@@ -96,7 +117,8 @@ LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)
     } else if (zone != QLatin1String("Battlefield")) {
         result.reasons.append(QStringLiteral("zone:Continuous.EffectZone.") + zone);
     }
-    const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
+    QString affected = ability.param(QStringLiteral("Affected")).trimmed();
+    result.attackedWithCreaturesThisTurn = takeAttackedWithCreatures(affected);
     result.target = ValidSelector::parsePlayerTerm(affected);
     if (!result.target.isSupported()) {
         result.reasons.append(QStringLiteral("valid:") + affected);

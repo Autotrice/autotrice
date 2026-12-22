@@ -80,6 +80,25 @@ TEST(CantplaylandSpecTest, GateIsCarriedAndJudgedLater)
     EXPECT_FALSE(parse("Mode$ CantPlayLand | IsPresent$ Land | PresentZone$ Stack").isSupported());
 }
 
+TEST(CantplaylandSpecTest, AttackedWithCreaturesThisTurnIsRead)
+{
+    const LandPlayStatic spec = parse("Mode$ CantPlayLand | Player$ Opponent.attackedWithCreaturesThisTurn");
+    EXPECT_TRUE(spec.present);
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_TRUE(spec.attackedWithCreaturesThisTurn);
+    EXPECT_TRUE(spec.target.allows(false));
+    EXPECT_FALSE(spec.target.allows(true));
+    EXPECT_FALSE(spec.affects(false)); // did not attack with a creature: restricted
+    EXPECT_TRUE(spec.affects(false, std::nullopt, false, true));
+    // The same property is read from Affected$ of an AdjustLandPlays line.
+    const LandPlayStatic extra =
+        parse("Mode$ Continuous | Affected$ You.attackedWithCreaturesThisTurn | AdjustLandPlays$ 1");
+    EXPECT_TRUE(extra.isSupported());
+    EXPECT_TRUE(extra.attackedWithCreaturesThisTurn);
+    EXPECT_FALSE(extra.affects(true));
+    EXPECT_TRUE(extra.affects(true, std::nullopt, false, true));
+}
+
 TEST(CantplaylandSpecTest, AdjustLandPlaysIsNotAForbid)
 {
     const LandPlayStatic extra = parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ 2");

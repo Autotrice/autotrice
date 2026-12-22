@@ -575,6 +575,8 @@ static void lockBlocksIfAllConfirmed(Server_Game *game, GameEventStorage &ges)
         return;
     }
     state.setBlockersConfirmed(true);
+    // BLOCKED-THIS-TURN: the blocks are settled, so record them in the turn history (they outlive the combat).
+    game->noteBlocksLocked(true);
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     if (library) {
         offerBlockTriggers(game, *library, ges);
@@ -1005,6 +1007,8 @@ static QString confirmBlockers(Server_Game *game,
     if (state.getBlockConfirmedBy().contains(state.defendingPlayers())) {
         // The last defending player confirmed: blocks are locked for everyone.
         state.setBlockersConfirmed(true);
+        // BLOCKED-THIS-TURN: the blocks are settled, so record them in the turn history.
+        game->noteBlocksLocked(true);
         offerBlockTriggers(game, library, ges);
     }
     refreshIssues(game, library);
@@ -1276,9 +1280,6 @@ void offerBlockTriggers(Server_Game *game,
                         const QList<BlockChange> &changes)
 {
     CombatState &state = game->getCombat();
-    // BLOCKED-THIS-TURN: the blockers are settled, so record them for the rest of the turn (also for an effect's
-    // early block events: the record only grows within a combat).
-    game->noteBlocksLocked(true);
     QList<TriggerEvent> events;
     QSet<QPair<int, int>> blockedOffered; // AttackerBlocked once per attacker, however many blockers it gained
     // #2069: an effect's block events raised before the blockers are confirmed are noted, so the confirmation (which

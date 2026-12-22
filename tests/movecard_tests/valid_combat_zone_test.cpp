@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -406,6 +407,30 @@ TEST_F(ValidCombatZoneTest, BlockRecordOutlivesCombat)
     EXPECT_EQ(test(other), rules::Match::No);
     game->noteBlocksLocked(false);
     EXPECT_EQ(test(blocker), rules::Match::No); // blocks unconfirmed
+}
+
+// A real block lock through the confirm command records the blockers, so a lock path that skips the record fails
+// here (the direct noteBlocksLocked call above cannot catch that).
+TEST_F(ValidCombatZoneTest, BlockRecordFromTheConfirmPath)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Giant");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    ASSERT_TRUE(attacker && blocker);
+    setCombat(game, attacker, blocker, /*settled=*/false);
+    game->getCombat().setAttackersConfirmed(true);
+    game->setActivePhase(6);
+    Command_ConfirmCombat cmd;
+    cmd.set_step(Command_ConfirmCombat::BLOCKERS);
+    cmd.set_force(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->cmdConfirmCombat(cmd, rc, ges), Response::RespOk);
+    ASSERT_TRUE(game->getCombat().getBlockersConfirmed());
+    game->getCombat().setAttacks({});
+    EXPECT_EQ(rules::ValidSelector::parse(QStringLiteral("Creature.blockedThisTurn"))
+                  .matches(serverrules::factsOf(server.library, blocker, true)),
+              rules::Match::Yes);
 }
 
 } // namespace
