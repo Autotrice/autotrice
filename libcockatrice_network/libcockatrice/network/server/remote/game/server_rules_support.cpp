@@ -1500,15 +1500,15 @@ void fillCombatRelations(rules::CardFacts &facts,
         facts.blockedBySourceKnown = true;
         facts.blockedBySource = cardAttack && cardAttack->blockers.contains(keyOf(source));
     }
-    // Q1c: `blockedThisTurn` reads the current combat's blockers; the server keeps no block record past the combat, so
-    // outside one it stays unknown.
-    const bool inCombat = !combat.getAttacks().isEmpty();
-    if (inCombat) {
-        facts.blockedThisTurnKnown = true;
-        for (const CombatAttack &attack : combat.getAttacks()) {
-            facts.blockedThisTurn = facts.blockedThisTurn || attack.blockers.contains(keyOf(card));
+    // Q1c: `blockedThisTurn` reads the turn history's block record (buildFacts) and, while the combat is live, its
+    // blockers. OR into the value: a record already made stays.
+    for (const CombatAttack &attack : combat.getAttacks()) {
+        if (attack.blockers.contains(keyOf(card))) {
+            facts.blockedThisTurnKnown = true;
+            facts.blockedThisTurn = true;
         }
     }
+    const bool inCombat = !combat.getAttacks().isEmpty();
     // T6-SEL-COMBAT-REFS: `blockingCreatureYouCtrl` (the attacker the card blocks is controlled by the resolving
     // player) and `blockingEnchanted` / `blockingEquipped` (the attacker is the card the source is attached to).
     // Both stay unknown when there is no combat entry to read, never a guess.
@@ -2076,6 +2076,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()))
                          .isEmpty();
             }
+            // BLOCKED-THIS-TURN: the blockers recorded when the blocks locked, kept past the combat. Unknown only
+            // when there is no history (automation off), never a guess.
+            facts.blockedThisTurnKnown = true;
+            facts.blockedThisTurn = history && history->blocked(qMakePair(quintptr(card), card->getZoneChanges()));
             // ATTACKED-LAST-TURN: it attacked during its controller's own last turn (kept when that turn ended).
             facts.attackedLastTurnKnown = false;
             if (history && !history->attackersLastTurnTruncated) {
