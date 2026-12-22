@@ -202,10 +202,10 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
                                                                        : QStringLiteral("Card"));
     // CanBlock*, AddType, Add{Ability,Trigger}: other readers. Gate keys are StaticCondition's.
     static const QSet<QString> additiveKeys = {
-        "Affected",     "AffectedDefined", "AddPower",          "AddToughness", "AddKeyword",
-        "AffectedZone", "AddType",         "CanBlockAmount",    "CanBlockAny",  "Station",
-        "AddAbility",   "AddTrigger",      "AddSVar",           "EffectZone",   "SetColor",
-        "Goad",         "Secondary",       "TopCardOfLibraryIs"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
+        "Affected", "AffectedDefined", "AddPower", "AddToughness", "AddKeyword", "AffectedZone", "AddType",
+        "CanBlockAmount", "CanBlockAny", "Station", "AddAbility", "AddTrigger", "AddSVar", "EffectZone", "SetColor",
+        // AddColor$ is the colour layer's; a line that changes P/T and colour applies both.
+        "AddColor", "Goad", "Secondary", "TopCardOfLibraryIs"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected",          "SetPower",
                                                "SetToughness",           "SetColor",   "TopCardOfLibraryIs"};
     // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It

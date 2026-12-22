@@ -59,5 +59,10 @@ QString EmailParser::getParsedEmailAddress(const QPair<QString, QString> &emailA
 {
     const auto emailUser = emailAddressIntermediate.first;
     const auto emailDomain = emailAddressIntermediate.second;
+    // No (or unparseable) address stays empty rather than becoming "@": registering without an email must store
+    // an empty column, not a fake address that every other email-less account would share.
+    if (emailUser.isEmpty() && emailDomain.isEmpty()) {
+        return {};
+    }
     return emailUser + "@" + emailDomain;
 }

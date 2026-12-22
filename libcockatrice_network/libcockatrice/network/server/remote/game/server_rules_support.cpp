@@ -763,9 +763,42 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     const bool canCacheResult = cache && onTable && !abilityLossWalkActive();
     QHash<const Server_Card *, QList<TypeGrantStep>> *typeCache =
         canCacheResult ? (keywordWalkActive() ? &cache->typeGrantsPrintedKw : &cache->typeGrants) : nullptr;
+    // COMMAND-TYPES: the command zone is not part of the static index, so its type-grant lines are collected here;
+    // a vanguard, plane or commander static (Karn: "Each noncreature artifact you control is an artifact creature
+    // ...") changes types like a battlefield one, and the line's zone list still decides where it applies.
+    struct CommandSource
+    {
+        const Server_Player *player;
+        const Server_Card *card;
+        const rules::CardFace *face;
+        const rules::ScriptAbility *ability;
+    };
+    QList<CommandSource> commandSources;
+    for (const Server_Player *player : livePlayers(game)) {
+        const Server_CardZone *command = player->getZones().value(ZoneNames::COMMAND, nullptr);
+        if (!command) {
+            continue;
+        }
+        for (const Server_Card *source : command->getCards()) {
+            if (source->getFaceDown() || !exists(source)) {
+                continue;
+            }
+            const rules::CardFace *face = printedFaceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                if (ability.api == QLatin1String("Continuous") && rules::TypeGrant::isOn(ability) &&
+                    ability.has(QStringLiteral("EffectZone")) &&
+                    rules::effectZoneNames(ability, QStringLiteral("Command"))) {
+                    commandSources.append({player, source, face, &ability});
+                }
+            }
+        }
+    }
     if (cache) {
         ensureStaticIndex(*cache);
-        if (cache->typeGrantCards.isEmpty() && effectTypeSources.isEmpty()) {
+        if (cache->typeGrantCards.isEmpty() && effectTypeSources.isEmpty() && commandSources.isEmpty()) {
             return withRing(granted);
         }
         if (typeCache) {
@@ -889,6 +922,9 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             }
         }
     }
+    for (const CommandSource &commandSource : commandSources) {
+        visitAbility(commandSource.player, commandSource.card, commandSource.face, *commandSource.ability, nullptr);
+    }
     for (const EffectStaticSource &effect : effectTypeSources) {
         if (effect.controller && effect.card && effect.face) {
             visitAbility(effect.controller, effect.card, effect.face, effect.ability, &effect);
@@ -959,27 +995,13 @@ AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QM
     if (!ability.isValid() || ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("AddColor"))) {
         return result;
     }
-    static const QSet<QString> forbidden = {QStringLiteral("SetColor"),
-                                            QStringLiteral("CharacteristicDefining"),
-                                            QStringLiteral("AddPower"),
-                                            QStringLiteral("AddToughness"),
-                                            QStringLiteral("SetPower"),
-                                            QStringLiteral("SetToughness"),
-                                            QStringLiteral("AddType"),
-                                            QStringLiteral("AddKeyword"),
-                                            QStringLiteral("AddAbility"),
-                                            QStringLiteral("AddTrigger"),
-                                            QStringLiteral("AddStaticAbility"),
-                                            QStringLiteral("AddSVar"),
-                                            QStringLiteral("Goad"),
-                                            QStringLiteral("CanBlockAmount"),
-                                            QStringLiteral("CanBlockAny"),
-                                            QStringLiteral("GainsAbilitiesOf"),
-                                            QStringLiteral("GainControl"),
-                                            QStringLiteral("AdjustLandPlays")};
+    // Layer 5 is applied on its own: the other keys of the line are read by their own readers (P/T, types, keywords,
+    // grants), so a line that changes several layers still adds its colour. Only a defining colour (layer 5a) or a
+    // second SetColor$ (taken by the branch above) is not this reader's.
+    static const QSet<QString> forbidden = {QStringLiteral("SetColor"), QStringLiteral("CharacteristicDefining")};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
-        if (forbidden.contains(key) || rules::TypeRemoval::isKey(key)) {
+        if (forbidden.contains(key)) {
             return result;
         }
     }
