@@ -94,6 +94,10 @@ struct CopySpec
     int withCountersAmount = 0;
     /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
+    /// CopyPermanent `AtEOTTrig$ Sacrifice|Exile`: the token itself has "At the beginning of the end step,
+    /// sacrifice/exile this". Unlike `atEot` (a one-shot duty bound to the creator) it repeats and follows the
+    /// token's controller. The value as written; `grantedAbility` carries the trigger and the SVar it runs.
+    QString atEotTrig;
     bool removeCardTypes = false; ///< CopyPermanent `RemoveCardTypes$ True`: the copy has none of the copied card types
     bool removeSubTypes = false;  ///< CopyPermanent `RemoveSubTypes$ True`: the copy has none of the copied subtypes
     bool setsCreatureTypes = false; ///< CopyPermanent `SetCreatureTypes$ Zombie`: "except it's a Zombie" (CR 707.9b)
@@ -158,6 +162,14 @@ struct CopySpec
     {
         return api == Api::CopyPermanent && pumpKeywords == QStringList{QStringLiteral("Haste")} &&
                duration == Duration::EndOfTurn && !populate;
+    }
+
+    /// CopyPermanent `PumpKeywords$ Haste` with `PumpDuration$ UntilYourNextTurn`: the token stays permanent, only
+    /// its haste lasts longer than the turn, so it is the same keyword applied as a buff (not a copy exception).
+    [[nodiscard]] bool pumpIsHasteUntilNextTurn() const
+    {
+        return api == Api::CopyPermanent && pumpKeywords == QStringList{QStringLiteral("Haste")} &&
+               duration == Duration::UntilYourNextTurn && !populate;
     }
 
     /// Short reasons for the coverage report, deduplicated, in the order met.
