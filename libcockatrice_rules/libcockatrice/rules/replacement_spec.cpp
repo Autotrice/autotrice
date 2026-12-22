@@ -3221,6 +3221,104 @@ bool ReplacementSpec::parseEffectUntapBlock(const ScriptAbility &line, UntapBloc
     return parseUntapBlock(line, out, true);
 }
 
+/// `Event$ TurnFaceUp | ValidCard$ <selector> | Layer$ CantHappen [| ActiveZones$ Battlefield]
+/// [| PlayerTurn$ True]` on a permanent: the matching permanents can't be turned face up (Karlov Watchdog,
+/// Unable to Scream).
+static bool parseTurnFaceUpBlock(const ScriptAbility &r, ReplacementSpec::TurnFaceUpBlock &out)
+{
+    static const QSet<QString> keys = {"ValidCard", "Layer", "ActiveZones", "Secondary", "PlayerTurn"};
+    const bool keysRead = std::all_of(r.params.cbegin(), r.params.cend(), [](const auto &pair) {
+        return keys.contains(pair.first) || StaticCondition::isGateKey(pair.first) || isIgnoredParam(pair.first);
+    });
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("TurnFaceUp") ||
+        r.has(QStringLiteral("ReplaceWith")) || !keysRead ||
+        r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
+        return false;
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
+    // A remembered or chosen subject needs a set the flip command does not have.
+    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) ||
+        subject.contains(QLatin1String("Chosen"))) {
+        return false;
+    }
+    out.validCard = ValidSelector::parse(subject);
+    if (!out.validCard.isSupported()) {
+        return false;
+    }
+    out.condition = StaticCondition::parseParams(r);
+    // `PlayerTurn$` means the same as `Condition$` here, and only an AB line reads it in parseParams.
+    const QString playerTurn = r.param(QStringLiteral("PlayerTurn")).trimmed();
+    if (!playerTurn.isEmpty()) {
+        if (playerTurn.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+            out.condition.conditional = true;
+            out.condition.named = QStringLiteral("PlayerTurn");
+        } else if (playerTurn.compare(QLatin1String("False"), Qt::CaseInsensitive) == 0) {
+            out.condition.conditional = true;
+            out.condition.named = QStringLiteral("NotPlayerTurn");
+        } else {
+            return false;
+        }
+    }
+    return !out.condition.conditional || out.condition.isSupported();
+}
+
+/// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
+/// CounterType[s]$ T[,T...] | CounterNum$ N> [| ActiveZones$ Battlefield | Secondary$ True]`: the counters a
+/// face-down permanent gets as it is turned face up (Bubble Smuggler, Hooded Hydra, Crowd-Control Warden).
+static bool
+parseTurnFaceUpCounters(const CardFace &face, const ScriptAbility &r, ReplacementSpec::TurnFaceUpCounters &out)
+{
+    static const QSet<QString> lineKeys = {"ValidCard", "ReplaceWith", "ActiveZones", "Secondary"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("TurnFaceUp") || !onlyKeys(r, lineKeys)) {
+        return false;
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+        return false;
+    }
+    const ScriptAbility put = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"Defined", "CounterType", "CounterTypes", "CounterNum"};
+    if (!put.isValid() || put.kind != QLatin1String("DB") || put.api != QLatin1String("PutCounter") ||
+        !onlyKeys(put, bodyKeys) || put.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+        put.has(QStringLiteral("CounterType")) == put.has(QStringLiteral("CounterTypes"))) {
+        return false;
+    }
+    const QString types = put.param(put.has(QStringLiteral("CounterType")) ? QStringLiteral("CounterType")
+                                                                           : QStringLiteral("CounterTypes"))
+                              .trimmed();
+    for (const QString &type : types.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString name = type.trimmed();
+        if (name.isEmpty() || name.startsWith(QLatin1String("EACH"), Qt::CaseInsensitive)) {
+            return false;
+        }
+        out.counterTypes.append(name);
+    }
+    if (out.counterTypes.isEmpty()) {
+        return false;
+    }
+    const QString amount = put.param(QStringLiteral("CounterNum"), QStringLiteral("1")).trimmed();
+    bool ok = false;
+    const int literal = amount.toInt(&ok);
+    if (ok) {
+        if (literal <= 0) {
+            return false;
+        }
+        out.counterNum = literal;
+        return true;
+    }
+    // A computed amount is read at apply time against the permanent being turned up.
+    if (!CountExpr::parseAmount(amount, face.svars).isSupported()) {
+        return false;
+    }
+    out.counterExpr = amount;
+    return true;
+}
+
 namespace
 {
 /// The ManaPool index (0..5 = WUBRGC) of a `ReplaceType$`/`ReplaceColor$`/`ReplaceOnly$` value: a colour letter or a
@@ -3802,6 +3900,16 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseUntapBlock(line, spec.untapBlock)) {
         spec.kind = UntapPrevention;
+        return spec;
+    }
+
+    if (parseTurnFaceUpBlock(line, spec.turnFaceUpBlock)) {
+        spec.kind = TurnFaceUpPrevention;
+        return spec;
+    }
+
+    if (parseTurnFaceUpCounters(face, line, spec.turnFaceUpCounters)) {
+        spec.kind = TurnFaceUpCounterLine;
         return spec;
     }
 

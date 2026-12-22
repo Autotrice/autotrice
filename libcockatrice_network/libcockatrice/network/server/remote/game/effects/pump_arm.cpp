@@ -85,6 +85,8 @@ QString planPumpArm(PlanArmContext &arm,
             QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand"));
     }
     proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
+    // COMBAT-REQS: `CanBlockAny$ True` lifts the one-blocker limit for the turn; blockCapacity reads the buff.
+    proto.canBlockAny = link.param(QStringLiteral("CanBlockAny")).trimmed() == QLatin1String("True");
     if (const QString choice = link.param(QStringLiteral("KWChoice")).trimmed(); !choice.isEmpty()) {
         // PUMP-PARAMS: `KWChoice$ Flying,Deathtouch`: the ability's controller picks one keyword as it resolves, and
         // every subject gains that one. The answer is part of the plan, so undo and a replayed resolve see the same
@@ -123,8 +125,8 @@ QString planPumpArm(PlanArmContext &arm,
     if (link.param(QStringLiteral("LeaveBattlefield")).trimmed() == QLatin1String("Exile")) {
         proto.exileIfLeaves = true;
     }
-    bool hasBuff =
-        proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() || proto.exileIfLeaves;
+    bool hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() ||
+                   proto.exileIfLeaves || proto.canBlockAny;
     proto.sourceName = nameOf(card);
     bool durationOver = false; // PUMP-DURATIONS: a "for as long as" condition already false: nothing is given
     {
@@ -266,7 +268,8 @@ QString planPumpArm(PlanArmContext &arm,
             if (doubleDef) {
                 proto.addToughness = qMax(0, facts.toughness);
             }
-            hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty();
+            hasBuff =
+                proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() || proto.canBlockAny;
         }
         if (hasBuff && !durationOver) {
             step.buffs.append(proto);
