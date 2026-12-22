@@ -2013,6 +2013,8 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
         case rules::TriggerSpec::Event::Attacks: {
             rules::TurnHistory &history = editTurnHistory();
             ++history.attackersDeclared[event.controllerId];
+            // attackedThisCombat: how many creatures this combat declared (one event per confirmed attacker).
+            ++history.attackersByCombat[history.combatsBegun];
             // CreaturesAttackedThisTurn: the attacker as declared, kept for a later count.
             const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
             rules::TurnAttacker attacker;
@@ -3836,6 +3838,8 @@ void Server_Game::setActivePlayer(int _activePlayer)
     // attackedYouTheirLastTurn: the outgoing player's attacks are now their last turn's; every other player keeps
     // what their own last turn left.
     rules->turnHistory->attackedPlayersLastTurn = rules->lastTurnHistory->attackedPlayersLastTurn;
+    // blockedSinceUpkeep: each player's window runs from the end of their own last upkeep, kept across turns.
+    rules->turnHistory->blockedSinceUpkeep = rules->lastTurnHistory->blockedSinceUpkeep;
     // attackedLastTurn: the outgoing player's attackers are now their last turn's; every other player keeps what their
     // own last turn left.
     rules->turnHistory->attackersLastTurnByController = rules->lastTurnHistory->attackersLastTurnByController;
@@ -4474,6 +4478,12 @@ void Server_Game::setActivePhase(int newPhase)
         emptyManaPools(this);
     }
     activePhase = newPhase;
+    // blockedSinceUpkeep: a player's window runs from the end of their last upkeep (the upkeep trigger still reads
+    // it), so their record is dropped as the upkeep step ends.
+    if (gameStarted && newPhase != previousPhase && previousPhase == 1 && newPhase != 1) {
+        editTurnHistory().blockedSinceUpkeep.remove(activePlayer);
+        serverrules::invalidateActiveEvalCache(this);
+    }
     // The draw step's first card (`FirstCardInDrawStep$`): snapshot every player's draw count as it begins, so a draw
     // made earlier in the turn (an upkeep draw) does not hide the step's own first card.
     if (gameStarted && newPhase != previousPhase) {
@@ -7106,8 +7116,38 @@ void Server_Game::noteBlocksLocked(bool locked)
 {
     rules::TurnHistory &history = editTurnHistory();
     const int combat = history.combatsBegun;
+    auto onTable = [this](int playerId, int cardId) -> Server_Card * {
+        Server_AbstractPlayer *owner = getPlayers().value(playerId, nullptr);
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+        return table ? table->getCard(cardId) : nullptr;
+    };
+    // BLOCKED-SINCE-UPKEEP: both parties of a block, each under its own controller.
+    auto eachBlocked = [&](auto &&visit) {
+        for (const CombatAttack &attack : getCombat().getAttacks()) {
+            if (attack.blockers.isEmpty()) {
+                continue;
+            }
+            if (Server_Card *attacker = onTable(attack.attackerPlayerId, attack.attackerCardId)) {
+                visit(attack.attackerPlayerId, qMakePair(quintptr(attacker), attacker->getZoneChanges()));
+            }
+            for (const auto &entry : attack.blockers) {
+                if (Server_Card *blocker = onTable(entry.first, entry.second)) {
+                    visit(entry.first, qMakePair(quintptr(blocker), blocker->getZoneChanges()));
+                }
+            }
+        }
+    };
     if (!locked) {
         history.blockersByCombat.remove(combat);
+        eachBlocked([&history](int playerId, QPair<quintptr, int> key) {
+            auto it = history.blockedSinceUpkeep.find(playerId);
+            if (it != history.blockedSinceUpkeep.end()) {
+                it->remove(key);
+                if (it->isEmpty()) {
+                    history.blockedSinceUpkeep.erase(it);
+                }
+            }
+        });
         serverrules::invalidateActiveEvalCache(this);
         return;
     }
@@ -7115,14 +7155,14 @@ void Server_Game::noteBlocksLocked(bool locked)
     QSet<QPair<quintptr, int>> &blockers = history.blockersByCombat[combat];
     for (const auto &attack : getCombat().getAttacks()) {
         for (const auto &entry : attack.blockers) {
-            Server_AbstractPlayer *owner = getPlayers().value(entry.first, nullptr);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *blocker = table ? table->getCard(entry.second) : nullptr;
-            if (blocker) {
+            if (Server_Card *blocker = onTable(entry.first, entry.second)) {
                 blockers.insert(qMakePair(quintptr(blocker), blocker->getZoneChanges()));
             }
         }
     }
+    eachBlocked([&history](int playerId, QPair<quintptr, int> key) {
+        history.blockedSinceUpkeep[playerId].insert(key);
+    });
     serverrules::invalidateActiveEvalCache(this);
 }
 

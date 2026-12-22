@@ -2105,6 +2105,20 @@ Match enteredUnderMatch(const PlayerSpec &spec, const CardFacts &facts)
     }
 }
 
+/// COMBAT-REFS: `attackedThisCombat <op><n>`: the number of creatures declared as attackers in this combat compared
+/// with @p number. The operand must be a literal; an X/SVar operand does not match and stays refused.
+bool parseAttackedThisCombatCount(const QString &prop, QString &op, int &number)
+{
+    static const QRegularExpression re(QStringLiteral("^attackedThisCombat (GE|GT|EQ|NE|LE|LT)(\\d+)$"));
+    const QRegularExpressionMatch match = re.match(prop);
+    if (!match.hasMatch()) {
+        return false;
+    }
+    op = match.captured(1);
+    number = match.captured(2).toInt();
+    return true;
+}
+
 /// COMBAT-REFS: `attacking <player spec>` / `!attacking <player spec>`: the attacker is attacking a player the spec
 /// names. @p who is the spec text and @p negated is true for the `!` form. The plain `attacking` property is not this
 /// shape and is left to the caller.
@@ -2252,6 +2266,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         "CanEnchantSource", "CanBeEnchantedBy", "CanEnchantEquippedBy", "EquippedByEnchanted", "!EquippedBy",
         "!EnchantedBy", "!AttachedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf", "attacking",
         "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl", "nonToken",
+        "blockedOrBeenBlockedSinceYourLastUpkeep",
         "!token", "token", "kicked", "evoked", "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou",
         "!wasCastFromYourHand", "wasCastFromExile", "wasCastFromGraveyard", "wasCast", "wasCastByYou",
         "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou",
@@ -2431,7 +2446,8 @@ ValidSelector ValidSelector::parse(const QString &text,
                    parseControlledByProp(p, controlledWho, controlledNegated) ||
                    parseEnteredUnderProp(p, enteredUnderWho, enteredUnderNegated) || isColorProp(p) ||
                    typeProps().contains(p) || subtypeProps().contains(p) || p == QLatin1String("equalPT") ||
-                   parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) || parseManaSpentProp(p, o, n) ||
+                   parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) ||
+                   (allowCombatRefs && parseAttackedThisCombatCount(p, o, n)) || parseManaSpentProp(p, o, n) ||
                    isManaCostShapeProp(p) || parseManaCostProp(p, n) || parsePowerVsToughness(p, o) ||
                    parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
                    parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
@@ -3057,6 +3073,8 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         QString chosenMode;
         QString attackingWho;
         bool attackingNegated = false;
+        QString attackedCombatOp;
+        int attackedCombatCount = 0;
         QString controlledWho;
         bool controlledNegated = false;
         QString enteredUnderWho;
@@ -3325,6 +3343,13 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.defenderKnown ? Match::Unknown : card.defenderCtrl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("attacking")) {
             m = card.attacking ? Match::Yes : Match::No;
+        } else if (parseAttackedThisCombatCount(prop, attackedCombatOp, attackedCombatCount)) {
+            // ATTACKED-THIS-COMBAT: a card that is not attacking is not part of the combat; without the history the
+            // count is unknown, never zero.
+            m = !card.attacking                         ? Match::No
+                : card.combat.attackersThisCombat < 0   ? Match::Unknown
+                : compareNumbers(attackedCombatOp, card.combat.attackersThisCombat, attackedCombatCount) ? Match::Yes
+                                                                                                       : Match::No;
         } else if (prop == QLatin1String("attackedThisCombat")) {
             // The combat state still lists the attacker through the end of combat step (before it is reset).
             m = card.attacking ? Match::Yes : Match::No;
@@ -3342,6 +3367,10 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.blockedBySourceKnown ? Match::Unknown : card.blockedBySource ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockedThisTurn")) {
             m = !card.blockedThisTurnKnown ? Match::Unknown : card.blockedThisTurn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockedOrBeenBlockedSinceYourLastUpkeep")) {
+            m = !card.blockedSinceUpkeepKnown            ? Match::Unknown
+                : card.blockedOrBeenBlockedSinceUpkeep ? Match::Yes
+                                                       : Match::No;
         } else if (prop == QLatin1String("blockingRemembered")) {
             m = !card.blockingRememberedKnown ? Match::Unknown : card.blockingRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockedRemembered")) {

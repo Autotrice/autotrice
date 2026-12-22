@@ -114,6 +114,9 @@ struct TriggerContext
     // DamageDone events: `facts` is the damage source; these describe what it hit.
     bool damageToPlayer = false;    ///< the damaged thing is a player (otherwise a card, `damageTarget`)
     bool damageTargetYours = false; ///< damaged player is the watcher's controller
+    /// DamageDone events: the damaged player attacked the watcher's controller during their own last turn
+    /// (`Player.attackedYouTheirLastTurn`).
+    bool damageTargetAttackedYouLastTurn = false;
     CardFacts damageTarget;         ///< damaged card, youControl / isSource set for the watcher
     bool damageCombat = false;      ///< combat damage
     int damageAmount = 0;           ///< how much was dealt (DamageAmount$)
