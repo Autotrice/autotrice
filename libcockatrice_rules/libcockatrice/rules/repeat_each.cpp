@@ -171,9 +171,9 @@ bool readsIterationCard(const QString &key)
 
 bool parseAmount(const QString &text, RepeatEachPlan::Amount &out)
 {
-    static const QRegularExpression shape(QStringLiteral(
-        "^PlayerCountRemembered\\$(LifeTotal|CardsInHand|CardsInLibrary|CardsInGraveyard)"
-        "(?:/(HalfUp|HalfDown|ThirdUp|ThirdDown))?$"));
+    static const QRegularExpression shape(
+        QStringLiteral("^PlayerCountRemembered\\$(LifeTotal|CardsInHand|CardsInLibrary|CardsInGraveyard)"
+                       "(?:/(HalfUp|HalfDown|ThirdUp|ThirdDown))?$"));
     const QRegularExpressionMatch m = shape.match(text.trimmed());
     if (!m.hasMatch()) {
         return false;
@@ -183,7 +183,9 @@ bool parseAmount(const QString &text, RepeatEachPlan::Amount &out)
     return true;
 }
 
-bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, RepeatEachPlan::Amount &out,
+bool parseCountAmount(const QString &text,
+                      const QMap<QString, QString> &svars,
+                      RepeatEachPlan::Amount &out,
                       int depth = 0);
 
 /// The SVars a per-iteration count may name in its math. One that reads the chain's own remembered, targeted or

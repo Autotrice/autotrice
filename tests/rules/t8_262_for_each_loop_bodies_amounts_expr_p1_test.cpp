@@ -12,7 +12,9 @@ using namespace rules;
 namespace
 {
 
-RepeatEachPlan planFor(const QString &sub, const QString &x, QMap<QString, QString> more = {},
+RepeatEachPlan planFor(const QString &sub,
+                       const QString &x,
+                       QMap<QString, QString> more = {},
                        const QString &repeat = QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | "
                                                               "RepeatSubAbility$ DBA"))
 {
@@ -32,9 +34,8 @@ QString statOf(const RepeatEachPlan &plan)
 TEST(T8_262ForEachAmounts, ALibraryCountOfTheIterationPlayerIsItsSize)
 {
     // Doomsday Excruciator: each player exiles all but six cards of their library.
-    const RepeatEachPlan plan =
-        planFor("DB$ Dig | DigNum$ X | Defined$ Player.IsRemembered | DestinationZone$ Exile",
-                "Count$ValidLibrary Card.RememberedPlayerCtrl/Minus.6");
+    const RepeatEachPlan plan = planFor("DB$ Dig | DigNum$ X | Defined$ Player.IsRemembered | DestinationZone$ Exile",
+                                        "Count$ValidLibrary Card.RememberedPlayerCtrl/Minus.6");
     ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     EXPECT_EQ(statOf(plan), "Count$ValidLibrary Card.TargetedPlayerOwn/Minus.6");
 }
@@ -51,16 +52,14 @@ TEST(T8_262ForEachAmounts, TheSpellsChosenColorIsNotChainState)
 TEST(T8_262ForEachAmounts, AThirdRoundedUpIsReadAndRounded)
 {
     // Pox: discard a third of the cards in hand, rounded up.
-    const RepeatEachPlan plan =
-        planFor("DB$ Discard | NumCards$ X | Defined$ Player.IsRemembered",
-                "PlayerCountRemembered$CardsInHand/ThirdUp");
+    const RepeatEachPlan plan = planFor("DB$ Discard | NumCards$ X | Defined$ Player.IsRemembered",
+                                        "PlayerCountRemembered$CardsInHand/ThirdUp");
     ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     ASSERT_EQ(plan.amounts.size(), 1);
     EXPECT_EQ(plan.amounts.first().stat, "CardsInHand");
     EXPECT_EQ(plan.amounts.first().round, "ThirdUp");
-    const QList<ScriptAbility> chain = plan.instantiate(2, [](const QString &name) {
-        return name == QLatin1String("CardsInHand") ? 7 : -1;
-    });
+    const QList<ScriptAbility> chain =
+        plan.instantiate(2, [](const QString &name) { return name == QLatin1String("CardsInHand") ? 7 : -1; });
     EXPECT_EQ(chain.first().param("NumCards"), "3") << "a third of 7, rounded up";
 }
 
