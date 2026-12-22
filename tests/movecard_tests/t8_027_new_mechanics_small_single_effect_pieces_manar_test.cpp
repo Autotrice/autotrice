@@ -18,11 +18,11 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -263,10 +263,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -297,8 +295,8 @@ TEST_F(T8027NewMechanicsSmallSingleEffectPiecesManarTest, DiscoverSupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Discover | Num$ 3")), QStringList{});
     // Defined$ names one player the server reads: the owner of the chain's target, or the player an earlier
     // ChoosePlayer picked.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Discover | Num$ 3 | Defined$ TargetedOwner"), false,
-                               nullptr, {}, true),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Discover | Num$ 3 | Defined$ TargetedOwner"), false, nullptr,
+                               {}, true),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Discover | Num$ 3 | Defined$ ChosenPlayer"), true),
               QStringList{});
