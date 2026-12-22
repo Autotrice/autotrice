@@ -3344,8 +3344,11 @@ Match matchHasAbility(const QString &spec, const CardFacts &card)
     if (spec == QLatin1String("Activated")) {
         return card.hasActivatedAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
     }
-    const Match tap = card.hasTapAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
-    return spec == QLatin1String("Activated.!hasTapCost") ? notType(tap) : tap;
+    // hasTapCost / !hasTapCost each ask for one kind of activated ability: a card with both kinds answers Yes to
+    // both, and a card with no activated ability answers No to both.
+    const bool holds =
+        spec == QLatin1String("Activated.!hasTapCost") ? card.hasNonTapActivatedAbility : card.hasTapAbility;
+    return holds ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
 }
 
 /// `canProduceSameManaTypeWith`: the card can produce one of the mana types the source card can (Forge's

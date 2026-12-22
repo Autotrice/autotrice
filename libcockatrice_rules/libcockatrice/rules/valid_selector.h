@@ -563,6 +563,7 @@ struct CardFacts
     /// the permanent. What is found is certain; a No needs activatedAbilitiesKnown (no grant or loss could add one).
     bool hasActivatedAbility = false;
     bool hasTapAbility = false;
+    bool hasNonTapActivatedAbility = false;
     bool activatedAbilitiesKnown = false;
     /// `IsRenowned`: the creature is renowned (CR 702.111, a designation the server keeps on the card).
     bool renownedKnown = false;

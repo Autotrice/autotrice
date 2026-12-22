@@ -150,6 +150,26 @@ TEST(T8_139ManaAbilityPredicates, HasAbilityTapCostMatchesFromFacts)
     EXPECT_EQ(tap.matches(facts), Match::Unknown);
 }
 
+TEST(T8_139ManaAbilityPredicates, HasAbilityNotTapCostMatchesFromFacts)
+{
+    // Each form asks for its own kind of activated ability, not for the absence of the other kind.
+    const ValidSelector notTap = ValidSelector::parse(QStringLiteral("Creature.hasAbility Activated.!hasTapCost"));
+    const ValidSelector tap = ValidSelector::parse(QStringLiteral("Creature.hasAbility Activated.hasTapCost"));
+    CardFacts facts = cardWith({QStringLiteral("Creature")});
+    facts.activatedAbilitiesKnown = true;
+    EXPECT_EQ(notTap.matches(facts), Match::No); // no activated ability at all
+    EXPECT_EQ(tap.matches(facts), Match::No);
+    facts.hasNonTapActivatedAbility = true;
+    EXPECT_EQ(notTap.matches(facts), Match::Yes);
+    EXPECT_EQ(tap.matches(facts), Match::No);
+    facts.hasTapAbility = true; // one of each kind: both forms hold
+    EXPECT_EQ(notTap.matches(facts), Match::Yes);
+    EXPECT_EQ(tap.matches(facts), Match::Yes);
+    facts.activatedAbilitiesKnown = false;
+    facts.hasNonTapActivatedAbility = false;
+    EXPECT_EQ(notTap.matches(facts), Match::Unknown);
+}
+
 TEST(T8_139ManaAbilityPredicates, CanProduceSameManaTypeWithMatchesFromFacts)
 {
     const ValidSelector sel = ValidSelector::parse(QStringLiteral("Land.canProduceSameManaTypeWith"));

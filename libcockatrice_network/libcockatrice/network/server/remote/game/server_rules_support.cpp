@@ -1889,6 +1889,8 @@ void readManaAbilities(const rules::CardFace &face, const QStringList &types, ru
         facts.hasActivatedAbility = true;
         if (rules::Cost::parse(line.param(QStringLiteral("Cost"))).tap) {
             facts.hasTapAbility = true;
+        } else {
+            facts.hasNonTapActivatedAbility = true;
         }
         if (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected")) {
             ++rawManaLines;
@@ -1904,6 +1906,8 @@ void readManaAbilities(const rules::CardFace &face, const QStringList &types, ru
         facts.hasActivatedAbility = true;
         if (mana.taps) {
             facts.hasTapAbility = true;
+        } else {
+            facts.hasNonTapActivatedAbility = true; // a `Q` (untap) mana ability
         }
         if (mana.source.startsWith(QLatin1String("A:"))) {
             ++parsedManaLines;
@@ -2486,7 +2490,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         if (manaFace && !keywordWalkActive() && !abilityLossWalkActive() && !grantingTypes) {
             readManaAbilities(*manaFace, facts.types, facts);
             if (facts.typesMutable) {
-                facts.manaFactsKnown = false; // a type a static may change could add an intrinsic mana ability
+                // A type a static may change could add an intrinsic mana ability (and with it an activated one), so
+                // none of the three answers is complete.
+                facts.manaFactsKnown = false;
+                facts.producedManaKnown = false;
+                facts.activatedAbilitiesKnown = false;
             }
         }
         // SET-COLOR-STATIC: layer 5 (CDAs first, then non-CDA statics and Animate color changes ordered by timestamp),
