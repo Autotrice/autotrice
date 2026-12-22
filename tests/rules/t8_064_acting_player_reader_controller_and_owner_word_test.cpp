@@ -129,9 +129,10 @@ TEST(T8ActingPlayerReader, NewControllerUnreadFormsStayManual)
     // NewController$ goes through the same player table, but its accepting table (ControlSpec) is another slice's
     // file, so these forms stay manual here with their own reason for a later slice.
     for (const char *who : {"ImprintedController", "RememberedController", "Opponent", "NonsenseController"}) {
-        EXPECT_TRUE(faceReasons(QStringLiteral("A:SP$ GainControl | Defined$ Self | NewController$ %1\n")
-                                    .arg(QString::fromLatin1(who)))
-                        .contains(QStringLiteral("newController:%1").arg(QString::fromLatin1(who))))
+        EXPECT_TRUE(
+            faceReasons(
+                QStringLiteral("A:SP$ GainControl | Defined$ Self | NewController$ %1\n").arg(QString::fromLatin1(who)))
+                .contains(QStringLiteral("newController:%1").arg(QString::fromLatin1(who))))
             << who;
     }
 }
