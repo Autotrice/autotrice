@@ -1244,8 +1244,18 @@ TEST(ValidSelector, MemoryRefsReadTheLinkMemory)
     card.isRemembered = false;
     EXPECT_EQ(remembered.matches(card), Match::No);
 
-    // A reference base with a property that would need to consume it stays unsupported rather than matching wrongly.
-    EXPECT_FALSE(ValidSelector::parse("Remembered.Equipment+Attached").isSupported());
+    // A Remembered base with properties is the remembered set narrowed by them, as ChangeType$ and ValidCards$ write
+    // it (`Remembered.Aura`, `Remembered.Equipment+Attached`).
+    EXPECT_TRUE(ValidSelector::parse("Remembered.Equipment+Attached").isSupported());
+    const ValidSelector rememberedCreature = ValidSelector::parse("Remembered.Creature");
+    EXPECT_TRUE(rememberedCreature.isSupported());
+    card.rememberedKnown = true;
+    card.isRemembered = true;
+    card.typesKnown = true;
+    card.types = {"Creature"};
+    EXPECT_EQ(rememberedCreature.matches(card), Match::Yes);
+    card.types = {"Artifact"};
+    EXPECT_EQ(rememberedCreature.matches(card), Match::No);
 }
 
 TEST(ValidSelector, TriggeredRefsReadTheTriggerScope)
