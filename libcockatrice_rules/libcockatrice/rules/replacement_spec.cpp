@@ -3887,7 +3887,8 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
             // DamageDone names the body API after `.body:` so its chain reader groups on its own; every other
             // event keeps the shorter `.<api>`.
             spec.label = line.api +
-                         ((spec.events & DamageEvent) != 0 ? QStringLiteral(".body:") : QStringLiteral(".")) + failedApi;
+                         ((spec.events & DamageEvent) != 0 ? QStringLiteral(".body:") : QStringLiteral(".")) +
+                         failedApi;
             return spec;
         }
     }
