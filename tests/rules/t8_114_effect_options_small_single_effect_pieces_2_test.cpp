@@ -45,15 +45,15 @@ QStringList linkReasons(const QString &line)
 // first. The order is only a prompt order, so both words are read.
 TEST(T8_114EffectOptions, ChooseCardStartingWithIsRead)
 {
-    const ChooseCardSpec opponent = chooseCard(
-        QStringLiteral("SP$ ChooseCard | Defined$ Player | Choices$ Creature | StartingWith$ Opponent"));
+    const ChooseCardSpec opponent =
+        chooseCard(QStringLiteral("SP$ ChooseCard | Defined$ Player | Choices$ Creature | StartingWith$ Opponent"));
     EXPECT_EQ(opponent.startingWith, "Opponent");
     EXPECT_TRUE(opponent.reasons.isEmpty()) << opponent.reasons.join(',').toStdString();
     EXPECT_EQ(chooseCard(QStringLiteral("SP$ ChooseCard | Defined$ Player | Choices$ Creature | StartingWith$ You"))
                   .startingWith,
               "You");
-    const QStringList opponentReasons = linkReasons(
-        QStringLiteral("SP$ ChooseCard | Defined$ Player | Choices$ Creature | StartingWith$ Opponent"));
+    const QStringList opponentReasons =
+        linkReasons(QStringLiteral("SP$ ChooseCard | Defined$ Player | Choices$ Creature | StartingWith$ Opponent"));
     EXPECT_TRUE(opponentReasons.isEmpty()) << opponentReasons.join(',').toStdString();
     const QStringList youReasons =
         linkReasons(QStringLiteral("SP$ ChooseCard | Defined$ Player | Choices$ Creature | StartingWith$ You"));
@@ -75,8 +75,7 @@ TEST(T8_114EffectOptions, ChooseCardStartingWithAnUnknownWordStaysManual)
 // With no other player choosing there is no order to set: the caster is the only chooser.
 TEST(T8_114EffectOptions, ChooseCardStartingWithNeedsAnotherChooser)
 {
-    const QStringList lone =
-        linkReasons(QStringLiteral("SP$ ChooseCard | Choices$ Creature | StartingWith$ Opponent"));
+    const QStringList lone = linkReasons(QStringLiteral("SP$ ChooseCard | Choices$ Creature | StartingWith$ Opponent"));
     EXPECT_TRUE(lone.contains("param:ChooseCard.StartingWith")) << lone.join(',').toStdString();
 }
 
@@ -86,8 +85,8 @@ TEST(T8_114EffectOptions, ChooseCardStartingWithNeedsAnotherChooser)
 TEST(T8_114EffectOptions, ChangeTextCreatureTypeWordsAreRead)
 {
     for (const char *words : {"ChooseCreatureType Vampire", "ChooseCreatureType ChooseCreatureType"}) {
-        const QString line = QStringLiteral("SP$ ChangeText | ValidTgts$ Creature | ChangeTypeWord$ %1")
-                                 .arg(QLatin1String(words));
+        const QString line =
+            QStringLiteral("SP$ ChangeText | ValidTgts$ Creature | ChangeTypeWord$ %1").arg(QLatin1String(words));
         const QStringList reasons = reasonsOf(spell(line));
         EXPECT_TRUE(reasons.isEmpty()) << words << ": " << reasons.join(',').toStdString();
     }
@@ -100,8 +99,8 @@ TEST(T8_114EffectOptions, ChangeTextCreatureTypeWordsAreRead)
 // A fixed first word would name the type to replace without asking, which the handler does not do.
 TEST(T8_114EffectOptions, ChangeTextFixedFirstTypeWordStaysManual)
 {
-    const QStringList fixedFirst = reasonsOf(spell(
-        QStringLiteral("SP$ ChangeText | ValidTgts$ Creature | ChangeTypeWord$ Vampire ChooseCreatureType")));
+    const QStringList fixedFirst = reasonsOf(
+        spell(QStringLiteral("SP$ ChangeText | ValidTgts$ Creature | ChangeTypeWord$ Vampire ChooseCreatureType")));
     EXPECT_TRUE(fixedFirst.contains("param:ChangeText.ChangeTypeWord")) << fixedFirst.join(',').toStdString();
     // One word is not a replacement.
     const QStringList oneWord =

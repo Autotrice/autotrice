@@ -915,6 +915,21 @@ public:
                     break;
                 }
             }
+            // StartingWith$: the script names who answers first ("starting with you", "starting with the opponent");
+            // the others follow in turn order. It overrides the active-player order above.
+            if (!spec.startingWith.isEmpty() && choosers.size() > 1) {
+                const bool you = spec.startingWith == QLatin1String("You");
+                int start = -1;
+                for (int i = 0; i < choosers.size(); ++i) {
+                    if ((choosers.at(i) == ctx.caster) == you) {
+                        start = i;
+                        break;
+                    }
+                }
+                if (start > 0) {
+                    std::rotate(choosers.begin(), choosers.begin() + start, choosers.end());
+                }
+            }
         } else if (spec.targetedChooser) {
             // "target opponent chooses": the player the caster's arrow names answers.
             if (!ctx.targeted || !ctx.targetPlayer) {
