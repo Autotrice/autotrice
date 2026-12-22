@@ -2628,6 +2628,16 @@ void offerTriggers(Server_Game *game,
             offer->setXPaid(watcher.card->getXPaid());
         }
         offer->setOfferedEvent(recordFor(game, c, event));
+        if (fromEffect) {
+            // SPAWNER-REF: a delayed trigger carries the record of the trigger that made it, so its chain's
+            // `Spawner>` subjects read the original event instead of this offer's own.
+            for (const EffectStatic &entry : game->getEffectStatics()) {
+                if (entry.id == watcher.effectId && entry.spawnerEvent) {
+                    offer->setSpawnerEvent(*entry.spawnerEvent);
+                    break;
+                }
+            }
+        }
         if (limit > 0) {
             if (watcher.card) {
                 watcher.card->addActivation(limitKey, turnEpoch);

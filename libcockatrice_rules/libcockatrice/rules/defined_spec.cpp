@@ -121,6 +121,14 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.parts = parts;
         return spec;
     }
+    if (v.startsWith(QLatin1String("Spawner>"))) {
+        // SPAWNER-REF: the offer carries the spawning trigger's record beside its own, so the inner subject is read
+        // exactly like the bare form; the flag tells the server which record to read it from.
+        DefinedSpec inner = parse(v.mid(8));
+        inner.form = v;
+        inner.spawner = true;
+        return inner;
+    }
     // Zone-scoped Valid forms (`ValidExile <sel>`): the cards of that zone, not the battlefield.
     if (parseZoneForm(spec, v, QStringLiteral("ValidExile "), QStringLiteral("Exile")) ||
         parseZoneForm(spec, v, QStringLiteral("ValidHand "), QStringLiteral("Hand")) ||
@@ -239,6 +247,19 @@ DefinedSpec DefinedSpec::parse(const QString &value)
 
 QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
 {
+    if (spawner) {
+        // SPAWNER-REF: the offer carries the spawning trigger's event record, so a Spawner> form names its Triggered*
+        // objects (or its stack objects); nothing else of the spawner is kept.
+        const bool recordForm =
+            kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker || kind == TriggeredBlocker ||
+            kind == TriggeredTarget || kind == TriggeredSource || kind == TriggeredCards ||
+            kind == TriggeredSpellAbilityTargets ||
+            (kind == StackObject &&
+             (stackRef == StackRef::TriggeredSpellAbility || stackRef == StackRef::TriggeredSourceSA));
+        if (!recordForm) {
+            return {QStringLiteral("defined:%1.%2").arg(api, form)};
+        }
+    }
     if (kind == StackObject) {
         // STACK-OBJECTS: Counter and CopySpellAbility act on a stack object; every other API reads cards in a zone.
         // Parent names the ability that spawned the link, which only a copy follows.

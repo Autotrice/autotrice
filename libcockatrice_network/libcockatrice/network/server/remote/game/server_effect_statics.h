@@ -11,10 +11,12 @@
 #include <QStringList>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <memory>
 
 class Server_Card;
 class Server_Game;
 class Server_Player;
+struct TriggerEventRecord;
 
 namespace rules
 {
@@ -90,6 +92,9 @@ struct EffectStatic
     // that offer to leave the stack. It outlives its source card moving (found by object, never dereferenced unless
     // found).
     bool delayed = false;
+    /// SPAWNER-REF: the event record of the trigger that made this delayed trigger, read by `Spawner>` subjects of
+    /// its chain when the offer resolves. Null for an effect no trigger spawned.
+    std::shared_ptr<const TriggerEventRecord> spawnerEvent;
     bool armed =
         true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
     bool fired = false;  ///< its offer was made; it offers nothing more

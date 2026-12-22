@@ -267,8 +267,14 @@ public:
         // read below, anything else keeps the copy manual.
         const QString controller = link.param(QStringLiteral("Controller")).trimmed();
         const bool controlledByOriginal = controller == QLatin1String("TriggeredCardController");
-        if (controller == QLatin1String("You") || (controlledByOriginal && spec.validTgts.isEmpty() &&
-                                                   spec.defined == QLatin1String("TriggeredSpellAbility"))) {
+        // SPAWNER-REF: the spell that spawned a reflex trigger, read from the spawning trigger's record.
+        const rules::DefinedSpec definedSubject = rules::DefinedSpec::parse(spec.defined);
+        const bool spawnerSubject = definedSubject.spawner &&
+                                    definedSubject.kind == rules::DefinedSpec::StackObject &&
+                                    definedSubject.stackRef == rules::DefinedSpec::StackRef::TriggeredSpellAbility;
+        if (controller == QLatin1String("You") ||
+            (controlledByOriginal && spec.validTgts.isEmpty() &&
+             (spec.defined == QLatin1String("TriggeredSpellAbility") || spawnerSubject))) {
             spec.unsupported.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
         }
         if (!spec.isSupported()) {
@@ -296,10 +302,17 @@ public:
             }
             originals.append(ctx.targetCard);
         } else if (spec.defined == QLatin1String("TriggeredSpellAbility") ||
-                   spec.defined == QLatin1String("TriggeredSourceSA")) {
-            // STACK-OBJECTS: the spell or ability the trigger's event is about.
-            Server_Card *original =
-                spec.defined == QLatin1String("TriggeredSourceSA") ? ctx.triggeredSourceSa : ctx.triggeredSpell;
+                   spec.defined == QLatin1String("TriggeredSourceSA") || spawnerSubject) {
+            // STACK-OBJECTS: the spell or ability the trigger's event is about. A Spawner> form reads the record of
+            // the trigger that spawned this reflex link instead of the reflex's own.
+            Server_Card *original = nullptr;
+            if (spawnerSubject) {
+                original = ctx.spell && ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent().spellPtr()
+                                                                     : nullptr;
+            } else {
+                original = spec.defined == QLatin1String("TriggeredSourceSA") ? ctx.triggeredSourceSa
+                                                                              : ctx.triggeredSpell;
+            }
             if (!original || !original->getZone() ||
                 original->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
                 return QStringLiteral("the spell to copy is no longer on the stack; move this away");

@@ -168,8 +168,13 @@ struct Parser
         const bool validStackForm =
             spec.api == CopySpec::Api::CopySpellAbility && subject.kind == DefinedSpec::StackObject &&
             subject.stackRef == DefinedSpec::StackRef::ValidStack && subject.selectorErrors.isEmpty();
+        // SPAWNER-REF: `Spawner>TriggeredSpellAbility` names the spell that spawned a reflex trigger, read from
+        // the spawning trigger's record the offer carries.
+        const bool spawnerSpell = spec.api == CopySpec::Api::CopySpellAbility && subject.spawner &&
+                                  subject.kind == DefinedSpec::StackObject &&
+                                  subject.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
         const bool ok = spec.api == CopySpec::Api::CopySpellAbility
-                            ? (spell.contains(value) || stack.contains(value) || validStackForm)
+                            ? (spell.contains(value) || stack.contains(value) || validStackForm || spawnerSpell)
                         : spec.api == CopySpec::Api::Clone ? (clone.contains(value) || shared)
                                                            : (permanent.contains(value) || shared);
         if (!ok) {

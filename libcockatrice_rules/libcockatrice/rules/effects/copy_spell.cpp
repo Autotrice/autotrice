@@ -16,6 +16,7 @@
 // several targets, ...) stays manual.
 
 #include "../copy_spec.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -32,11 +33,16 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool, const QMap<QStrin
         return {QStringLiteral("unparsed")};
     }
     QStringList reasons = spec.unsupported;
+    const DefinedSpec definedSubject = DefinedSpec::parse(spec.defined);
+    // SPAWNER-REF: `Spawner>TriggeredSpellAbility` is the spell that spawned a reflex trigger, read from the
+    // spawning trigger's record the offer carries.
+    const bool spawnerStack = definedSubject.spawner && definedSubject.kind == DefinedSpec::StackObject &&
+                              definedSubject.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
     const QString controller = ability.param(QStringLiteral("Controller")).trimmed();
     const bool controllerReadable =
         controller == QLatin1String("You") ||
         (controller == QLatin1String("TriggeredCardController") && spec.validTgts.isEmpty() &&
-         spec.defined == QLatin1String("TriggeredSpellAbility"));
+         (spec.defined == QLatin1String("TriggeredSpellAbility") || spawnerStack));
     if (controllerReadable) {
         reasons.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
     }
@@ -46,7 +52,7 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool, const QMap<QStrin
     static const QSet<QString> stackForms = {"TriggeredSpellAbility", "TriggeredSourceSA", "Parent", "Remembered",
                                              "Targeted"};
     const bool stackDefined =
-        stackForms.contains(spec.defined) || spec.defined.startsWith(QLatin1String("ValidStack "));
+        stackForms.contains(spec.defined) || spec.defined.startsWith(QLatin1String("ValidStack ")) || spawnerStack;
     if (targeted && !spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted")) {
         reasons.append(QStringLiteral("defined:CopySpellAbility.%1").arg(spec.defined));
     }

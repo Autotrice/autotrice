@@ -239,6 +239,15 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         }
         return QString();
     };
+    // SPAWNER-REF: a `Spawner>` subject reads the record of the trigger that spawned this link; the offer keeps it
+    // beside its own event. Without one (a link no trigger spawned) there is nothing to read.
+    const TriggerEventRecord *ownEvent =
+        ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
+    const TriggerEventRecord *event =
+        spec.spawner ? (ctx.spell && ctx.spell->hasSpawnerEvent() ? &ctx.spell->getSpawnerEvent() : nullptr) : ownEvent;
+    if (spec.spawner && !event) {
+        return QStringLiteral("the trigger that spawned this effect is no longer known; resolve it by hand");
+    }
     switch (spec.kind) {
         case Kind::Self: {
             Server_Card *self = ctx.sourcePermanent;
@@ -352,12 +361,12 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         case Kind::Triggered: {
             // DR2a: a discard or sacrifice names the card where it went (the graveyard), the object it became; nothing
             // when it has moved again (CR 400.7), which newCardPtr() reports as null.
-            Server_Card *named = ctx.triggeredCard;
-            if (!named && ctx.spell && ctx.spell->isOfferedTrigger()) {
-                const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
-                if (Server_Card *leaver = event.newCardPtr()) {
+            // SPAWNER-REF: a Spawner> form reads the spawning trigger's record, not this link's event card.
+            Server_Card *named = spec.spawner ? nullptr : ctx.triggeredCard;
+            if (!named && event) {
+                if (Server_Card *leaver = event->newCardPtr()) {
                     named = leaver;
-                } else if (Server_Card *cast = event.spellPtr();
+                } else if (Server_Card *cast = event->spellPtr();
                            cast && cast->getZone() && cast->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
                     // LKI-TRIGGERED: a spell-cast trigger's card is the spell on the stack (an exile-from-stack
                     // ChangeZone reads it; effects that need a permanent refuse it themselves).
@@ -382,13 +391,13 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         case Kind::TriggeredBlocker: {
             // LKI-TRIGGERED: read from the offer token's record. Rule 400.7: a card that moved again since is a new
             // object, and a token that left the battlefield is gone, so both are refused.
-            const TriggerEventRecord *event =
-                ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
+            const TriggerEventRecord *record = event;
             if (spec.plural) {
                 // The plural spelling names every such object of the event, which the record keeps in a list.
                 const QList<Server_Card *> named =
-                    spec.kind == Kind::TriggeredAttacker ? (event ? event->eventAttackerPtrs() : QList<Server_Card *>())
-                    : spec.kind == Kind::TriggeredBlocker ? (event ? event->eventBlockerPtrs() : QList<Server_Card *>())
+                    spec.kind == Kind::TriggeredAttacker
+                        ? (record ? record->eventAttackerPtrs() : QList<Server_Card *>())
+                    : spec.kind == Kind::TriggeredBlocker ? (record ? record->eventBlockerPtrs() : QList<Server_Card *>())
                                                           : QList<Server_Card *>();
                 if (named.isEmpty()) {
                     return QStringLiteral("the cards that set the trigger off have moved since (or do not exist); "
@@ -409,10 +418,10 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return {};
             }
             // This offer's own record: one trigger per blocker, never the last one declared.
-            Server_Card *named = !event                                ? nullptr
-                                 : spec.kind == Kind::TriggeredNew     ? event->newCardPtr()
-                                 : spec.kind == Kind::TriggeredBlocker ? event->blockerPtr()
-                                                                       : event->attackerPtr();
+            Server_Card *named = !record                                   ? nullptr
+                                 : spec.kind == Kind::TriggeredNew     ? record->newCardPtr()
+                                 : spec.kind == Kind::TriggeredBlocker ? record->blockerPtr()
+                                                                       : record->attackerPtr();
             if (!named) {
                 return QStringLiteral("the card that set the trigger off has moved since (or no longer exists); "
                                       "resolve it by hand");
@@ -428,8 +437,6 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         }
         case Kind::TriggeredSource: {
             // The damage source from the offer token's record; one that moved since is a new object (rule 400.7).
-            const TriggerEventRecord *event =
-                ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
             if (spec.plural) {
                 const QList<Server_Card *> named = event ? event->eventSourcePtrs() : QList<Server_Card *>();
                 if (named.isEmpty()) {
@@ -467,8 +474,6 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         case Kind::TriggeredTarget: {
             // TRIGGERED-TARGET-2: the damaged permanent, from the offer token's record. A permanent that moved since is
             // a new object (rule 400.7), and damage to a player names no card; both go to the player by hand.
-            const TriggerEventRecord *event =
-                ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
             if (spec.plural) {
                 const QList<Server_Card *> named = event ? event->eventTargetPtrs() : QList<Server_Card *>();
                 if (named.isEmpty()) {
@@ -507,8 +512,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         case Kind::TriggeredSpellAbilityTargets: {
             // TRIGGERED-SA-TARGETS: the triggering spell's targets, read from the arrows it has while it is still on
             // the stack (the trigger resolves above it).
-            Server_Card *spell =
-                ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().spellPtr() : nullptr;
+            Server_Card *spell = event ? event->spellPtr() : nullptr;
             Server_CardZone *stackZone = spell ? spell->getZone() : nullptr;
             auto *caster = stackZone ? qobject_cast<Server_Player *>(stackZone->getPlayer()) : nullptr;
             if (!spell || !caster) {
@@ -543,8 +547,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         case Kind::TriggeredCards: {
             // COPY-BATCH: a ChangesZoneAll trigger's own matching cards, each still the object it was when the event
             // fired (batchPtrs() drops the ones that moved since).
-            const QList<Server_Card *> cards =
-                ctx.spell ? ctx.spell->getOfferedEvent().batchPtrs() : QList<Server_Card *>();
+            const QList<Server_Card *> cards = event ? event->batchPtrs() : QList<Server_Card *>();
             if (cards.isEmpty()) {
                 return QStringLiteral(
                     "this effect needs the cards of a batch trigger, and there are none; resolve it by hand");

@@ -61,6 +61,9 @@ namespace rules
  *    stack, not a card in a zone (STACK-OBJECTS). Only Counter and CopySpellAbility read these; `Parent` is the
  *    ability that spawned the link, `TriggeredSourceSA` the source spell ability of the trigger's event.
  *
+ *  - `Spawner>A`: the subject @p A names, read from the record of the trigger that spawned this link (a reflexive or
+ *    delayed trigger's parent) instead of this link's own event. The offer carries both records.
+ *
  * Anything else (`ImprintedController`, `You`...) is unsupported, and the reason names the form, so the ability
  * stays manual.
  */
@@ -158,6 +161,10 @@ struct DefinedSpec
     /// LKI-TRIGGERED: the form was written in the plural (`TriggeredAttackers`, `TriggeredBlockers`,
     /// `TriggeredSources`, `TriggeredTargets`): it names every such object the event supplies, not the one.
     bool plural = false;
+    /// SPAWNER-REF: the form was written `Spawner>...`: it names a subject of the trigger that spawned this link (a
+    /// reflexive trigger's or a delayed trigger's parent), whose record the offer carries beside its own. The rest of
+    /// the spec is the inner form's, read from that record.
+    bool spawner = false;
 
     /// A Combined value that names players as well as cards (`You & Valid Permanent.YouCtrl`).
     [[nodiscard]] bool hasPlayerPart() const
@@ -240,6 +247,33 @@ struct DefinedSpec
     [[nodiscard]] bool usesTriggeredCards() const
     {
         return kind == TriggeredCards || anyPart(&DefinedSpec::usesTriggeredCards);
+    }
+    /// SPAWNER-REF: whether some part reads a Triggered* object of the link's own event (written without the
+    /// `Spawner>` qualifier), so that event must supply it. A `Spawner>` part reads the spawning trigger's record,
+    /// which the offer carries beside its own.
+    [[nodiscard]] bool usesOwnTriggered() const
+    {
+        if (!spawner) {
+            switch (kind) {
+                case Triggered:
+                case TriggeredNew:
+                case TriggeredAttacker:
+                case TriggeredBlocker:
+                case TriggeredTarget:
+                case TriggeredSource:
+                case TriggeredCards:
+                case TriggeredSpellAbilityTargets:
+                    return true;
+                default:
+                    break;
+            }
+        }
+        for (const DefinedSpec &part : parts) {
+            if (part.usesOwnTriggered()) {
+                return true;
+            }
+        }
+        return false;
     }
     /// Reads the cards an activated ability's cost sacrificed or an earlier link remembered as sacrificed.
     [[nodiscard]] bool usesSacrificed() const

@@ -116,6 +116,8 @@ struct DelayedTriggerSpec
         bool card = false;                             ///< names cards (the handler gathers them)
         bool player = false;                           ///< names a player (PlayerSpec reads @ref form), not a card
         TriggeredObject event = TriggeredObject::None; ///< a card of the outer trigger's event
+        /// SPAWNER-REF: the part was written `Spawner>...`: @ref event is a card of the spawning trigger's event.
+        bool spawner = false;
     };
     /// `RememberObjects$`, split into its parts: e.g. `Targeted & SacrificedCards` is two card parts,
     /// `TargetedOwner & RememberedLKI` a player part and a card part. Empty when the line has none.

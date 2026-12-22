@@ -561,9 +561,16 @@ Delayed::RememberPart delayedPart(const QString &raw)
     if (part.form == QLatin1String("ThisTargetedCard")) {
         part.form = QStringLiteral("Targeted");
     }
-    if (isDelayedCardForm(part.form)) {
+    QString subject = part.form;
+    if (subject.startsWith(QLatin1String("Spawner>"))) {
+        // SPAWNER-REF: the card or player of the trigger that spawned this delayed trigger. The form stays as
+        // written for the reason text and the player reader (which knows the prefix itself).
+        part.spawner = true;
+        subject = subject.mid(8).trimmed();
+    }
+    if (isDelayedCardForm(subject)) {
         part.card = true;
-        part.event = delayedEventForm(part.form);
+        part.event = delayedEventForm(subject);
         return part;
     }
     if (PlayerSpec::parse(part.form).kind != PlayerSpec::Kind::Unsupported) {
