@@ -16,8 +16,8 @@ namespace
 
 RepeatEachPlan planFor(const QString &header, const QMap<QString, QString> &svars = {})
 {
-    QMap<QString, QString> all{{QStringLiteral("DBA"),
-                               QStringLiteral("DB$ ChooseCard | Choices$ Card.ChosenType | RememberChosen$ True")}};
+    QMap<QString, QString> all{
+        {QStringLiteral("DBA"), QStringLiteral("DB$ ChooseCard | Choices$ Card.ChosenType | RememberChosen$ True")}};
     for (auto it = svars.cbegin(); it != svars.cend(); ++it) {
         all.insert(it.key(), it.value());
     }
@@ -82,8 +82,8 @@ TEST(RepeatTypesFrom, ThisTurnCastPoolStaysManual)
 {
     // Hurkyl: the pool is this turn's cast noncreature spells sharing a type with the chain's remembered cards. That
     // reads both the turn history and the chain's own remembered set, which the loop does not plan yet.
-    const RepeatEachPlan plan = planFor(
-        QStringLiteral("RepeatTypesFrom$ ThisTurnCast_Card.nonCreature+YouCtrl+sharesCardTypeWith Remembered"));
+    const RepeatEachPlan plan =
+        planFor(QStringLiteral("RepeatTypesFrom$ ThisTurnCast_Card.nonCreature+YouCtrl+sharesCardTypeWith Remembered"));
     EXPECT_FALSE(plan.isSupported());
     EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatTypesFrom")))
         << plan.reasons.join(",").toStdString();
@@ -108,11 +108,11 @@ TEST(RepeatTypesFrom, SecondCardTypePassChoicesAreOrdinaryLinks)
 {
     // The type pass frames a type, not a card: the chain's `Remembered` words stay the chain's own set, judged by the
     // ordinary check of each link.
-    const FaceSupport s =
-        supportOf("SP$ RepeatEach | RepeatTypesFrom$ ValidGraveyard Card.OwnedBy TriggeredDefendingPlayer | "
-                  "RepeatSubAbility$ DBChoose | SubAbility$ DBCleanup",
-                  "SVar:DBChoose:DB$ ChooseCard | ChoiceZone$ Graveyard | Choices$ Card.ChosenType | RememberChosen$ True\n"
-                  "SVar:DBCleanup:DB$ Cleanup | ClearChosenCard$ True\n");
+    const FaceSupport s = supportOf(
+        "SP$ RepeatEach | RepeatTypesFrom$ ValidGraveyard Card.OwnedBy TriggeredDefendingPlayer | "
+        "RepeatSubAbility$ DBChoose | SubAbility$ DBCleanup",
+        "SVar:DBChoose:DB$ ChooseCard | ChoiceZone$ Graveyard | Choices$ Card.ChosenType | RememberChosen$ True\n"
+        "SVar:DBCleanup:DB$ Cleanup | ClearChosenCard$ True\n");
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
 }

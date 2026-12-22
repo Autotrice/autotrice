@@ -204,11 +204,10 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
                 out.repeatSub = resolveAbility(face, p(line, "RepeatSubAbility"), r);
             }
             rejectParams(line,
-                         {QStringLiteral("RepeatSpellAbilities"),
-                          QStringLiteral("AmountFromVotes"), QStringLiteral("NextTurnForEachPlayer"),
-                          QStringLiteral("RepeatOptionalForEachPlayer"), QStringLiteral("ChooseOrder"),
-                          QStringLiteral("RepeatTargeted"), QStringLiteral("ClearRememberedBeforeLoop"),
-                          QStringLiteral("XMax")},
+                         {QStringLiteral("RepeatSpellAbilities"), QStringLiteral("AmountFromVotes"),
+                          QStringLiteral("NextTurnForEachPlayer"), QStringLiteral("RepeatOptionalForEachPlayer"),
+                          QStringLiteral("ChooseOrder"), QStringLiteral("RepeatTargeted"),
+                          QStringLiteral("ClearRememberedBeforeLoop"), QStringLiteral("XMax")},
                          line.api, r);
             const QString first = p(line, "StartingWith");
             if (!first.isEmpty() && (out.repeatPlayers.isEmpty() ||

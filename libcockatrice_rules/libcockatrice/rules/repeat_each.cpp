@@ -1121,9 +1121,8 @@ QStringList checkRepeatEach(const ScriptAbility &ability, bool playerChosen, con
     }
     const QList<ScriptAbility> chain = plan.over == RepeatEachPlan::Over::Players
                                            ? plan.instantiate(-1, [](const QString &) { return 1; })
-                                       : plan.over == RepeatEachPlan::Over::Types
-                                           ? plan.chain
-                                           : plan.instantiateCard(-1);
+                                       : plan.over == RepeatEachPlan::Over::Types ? plan.chain
+                                                                                  : plan.instantiateCard(-1);
     bool targeted = false;
     // A pass over players frames its player as the remembered one, so `IsRemembered` reads it.
     TriggerScope scope;
