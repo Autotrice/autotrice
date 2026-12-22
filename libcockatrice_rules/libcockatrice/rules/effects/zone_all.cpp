@@ -233,23 +233,13 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     bool playerTargeted = false;
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-        // Several targets (TargetMin$ / TargetMax$ above 1): each target player's zone is acted on in turn. Only
-        // fixed bounds are read; a computed one (TargetMax$ X) stays manual.
-        // A bound that does not parse, or a minimum above the maximum, stays manual.
-        const auto fixedBound = [&](const char *key, int &value) {
-            if (!ability.has(QLatin1String(key))) {
-                return true;
-            }
-            bool ok = false;
-            value = ability.param(QLatin1String(key)).trimmed().toInt(&ok);
-            return ok;
-        };
-        int minTargets = 0;
-        int maxTargets = 1;
+        // Several targets (TargetMin$ / TargetMax$ above 1): each target player's zone is acted on in turn
+        // (zone_all_handler declares multipleTargets). The shared target planner judges the bounds: a plain
+        // integer, or an amount the server works out at resolve (TargetMax$ MaxTgt from an SVar). An amount it
+        // can't count, or a minimum above the maximum, stays manual.
+        const QMap<QString, QString> noSvars;
         playerTargeted = target.players != TargetSpec::None && !target.hasCards && target.isSupported() &&
-                         fixedBound("TargetMin", minTargets) && fixedBound("TargetMax", maxTargets) &&
-                         (!ability.has(QStringLiteral("TargetMin")) || !ability.has(QStringLiteral("TargetMax")) ||
-                          minTargets <= maxTargets);
+                         targetCountReasons(ability, svars ? *svars : noSvars).isEmpty();
     }
     // A missing ChangeType$ is every card, as the resolver reads it (zone_all_handler.cpp).
     for (const QString &alt :
