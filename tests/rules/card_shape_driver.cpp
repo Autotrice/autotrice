@@ -9,6 +9,7 @@
 //
 //   FORGE_CARDSFOLDER=<cardsfolder> CARD_SHAPES_TSV=shapes.tsv CARD_PICKS_TSV=picks.tsv card_shape_driver
 //
+// Text/AI-only parameters (*Description, *Desc, AI*, IsCurse, *Prompt, *Title) are dropped from the key.
 // Line-shape key = `<kind>:<api>[<sorted param names>]`, one per ability line. Kind is SP/AB/DB (A: lines and the DB$
 // sub-abilities in SVars), T (Mode), S (Mode), R (Event), K (keyword name + number of `:` fields). Parameter values are
 // dropped except this short allowlist of the ones that change the engine path (written `Name=value`):
@@ -84,6 +85,14 @@ QString targetClass(const QString &valid)
     return bases.join(',');
 }
 
+// Parameters that only carry text or AI hints: they never change the engine path, so they stay out of the key.
+bool textOnlyParam(const QString &k)
+{
+    return k.endsWith("Description") || k.endsWith("Desc") || k.startsWith("AI") || k == "IsCurse" ||
+           k == "TgtPrompt" || k.endsWith("Prompt") || k.endsWith("Title") || k == "SpellDescription" ||
+           k == "Flavor" || k == "Image";
+}
+
 QString lineShape(const QString &kind, const ScriptAbility &a)
 {
     QStringList names;
@@ -92,6 +101,8 @@ QString lineShape(const QString &kind, const ScriptAbility &a)
         if (seen.contains(k))
             continue;
         seen.insert(k);
+        if (textOnlyParam(k))
+            continue;
         if (k == "Defined" || k == "Origin" || k == "Destination")
             names << k + "=" + v.trimmed();
         else if (k == "ValidTgts")
