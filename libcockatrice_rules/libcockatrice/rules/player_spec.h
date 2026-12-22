@@ -167,10 +167,33 @@ struct PlayerSpec
     };
     CountCompare countCompare = CountCompare::None;
     int countAmount = 0;
+    /// A count a player form compares with another player's (`Player.OpponentOf TriggeredPlayer+
+    /// withMoreCreaturesThanTriggeredPlayer`): what is counted on each side.
+    enum class CompareCount
+    {
+        None,
+        Creatures,          ///< creatures on the battlefield
+        Lands,              ///< lands on the battlefield
+        Life,               ///< life total
+        CardsInHand,        ///< cards in hand
+        CreatureCardsInYard ///< creature cards in the graveyard
+    };
+    /// The count the form compares, or None.
+    CompareCount compareCount = CompareCount::None;
+    /// True for the `hasFewer...` spelling: the player must have fewer than the reference, not more.
+    bool compareFewer = false;
+    /// The player form the count is compared with (`...ThanTriggeredPlayer` -> `TriggeredPlayer`).
+    QString compareToForm;
     /// Combined: the parts, in the order written.
     QList<PlayerSpec> parts;
 
     static PlayerSpec parse(const QString &value);
+    /// True when the form carries a count comparison. The plain player resolver (definedresolver) ignores it, so
+    /// only the target picker, which enforces it, reads such a form.
+    bool hasPlayerCompare() const
+    {
+        return compareCount != CompareCount::None;
+    }
     /// True for the Triggered* kinds, which read the offered trigger's event record.
     bool usesTriggered() const;
     /// OWNED-BY: true for the forms matchesOwner answers; any other form stays unsupported in `OwnedBy <spec>`.
