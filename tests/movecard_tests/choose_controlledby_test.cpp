@@ -1,6 +1,7 @@
 /** @file choose_controlledby_test.cpp
  *  @brief `ChooseCard | ControlledByPlayer$ Chooser/You`: only the chooser's own permanents are offered, the pick is
- *         remembered for the next link, and undo restores it. Left/Right/Remembered stay by hand. Made-up cards.
+ *         remembered for the next link, and undo restores it. Left/Right name the chooser's neighbour; other
+ *         relative players stay by hand. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -60,6 +61,7 @@
 
 #include <libcockatrice/rules/script_support.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
