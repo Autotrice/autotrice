@@ -43,14 +43,14 @@ TEST(T8_270Memory, ExchangeControlReadsTheRememberedPair)
     EXPECT_FALSE(spec.reasons.contains(QStringLiteral("defined:Remembered")))
         << spec.reasons.join(QLatin1Char(',')).toStdString();
 
-    const QStringList reasons = faceReasons(QStringLiteral(
-        "Name:Test Exchange Remembered\nManaCost:3 U\nTypes:Sorcery\n"
-        "A:SP$ ChooseCard | ValidTgts$ Player | Choices$ Creature | ControlledByPlayer$ Chooser "
-        "| Mandatory$ True | RememberChosen$ True | SubAbility$ DBChooseYou\n"
-        "SVar:DBChooseYou:DB$ ChooseCard | Choices$ Creature.YouCtrl | Mandatory$ True "
-        "| RememberChosen$ True | SubAbility$ DBExchangeCreature\n"
-        "SVar:DBExchangeCreature:DB$ ExchangeControl | Defined$ Remembered | SubAbility$ DBClean\n"
-        "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"));
+    const QStringList reasons = faceReasons(
+        QStringLiteral("Name:Test Exchange Remembered\nManaCost:3 U\nTypes:Sorcery\n"
+                       "A:SP$ ChooseCard | ValidTgts$ Player | Choices$ Creature | ControlledByPlayer$ Chooser "
+                       "| Mandatory$ True | RememberChosen$ True | SubAbility$ DBChooseYou\n"
+                       "SVar:DBChooseYou:DB$ ChooseCard | Choices$ Creature.YouCtrl | Mandatory$ True "
+                       "| RememberChosen$ True | SubAbility$ DBExchangeCreature\n"
+                       "SVar:DBExchangeCreature:DB$ ExchangeControl | Defined$ Remembered | SubAbility$ DBClean\n"
+                       "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"));
     EXPECT_FALSE(reasons.contains(QStringLiteral("defined:Remembered")))
         << reasons.join(QLatin1Char(',')).toStdString();
 }
@@ -75,9 +75,9 @@ TEST(T8_270Memory, SacrificeAllReadsTheDelayedTriggersRememberedCards)
 // its own.
 TEST(T8_270Memory, SacrificeAllDirectRememberedWithoutAProducerStaysManual)
 {
-    const QStringList reasons = faceReasons(QStringLiteral(
-        "Name:Test Lonely Direct Remembered\nManaCost:1 B\nTypes:Sorcery\n"
-        "A:SP$ SacrificeAll | Defined$ DirectRemembered\n"));
+    const QStringList reasons =
+        faceReasons(QStringLiteral("Name:Test Lonely Direct Remembered\nManaCost:1 B\nTypes:Sorcery\n"
+                                   "A:SP$ SacrificeAll | Defined$ DirectRemembered\n"));
     EXPECT_TRUE(reasons.contains(QStringLiteral("defined:SacrificeAll.Remembered-without-producer")))
         << reasons.join(QLatin1Char(',')).toStdString();
 }
@@ -101,13 +101,13 @@ TEST(T8_270Memory, ImmediateTriggerCarriesItsOwnTarget)
 // Without a carried target the target keys stay the reflexive link's own unread shape.
 TEST(T8_270Memory, ImmediateTriggerTargetKeysNeedACarriedTarget)
 {
-    const QStringList reasons = faceReasons(QStringLiteral(
-        "Name:Test Reflex No Carry\nManaCost:6\nTypes:Artifact Creature Robot\nPT:6/6\n"
-        "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self "
-        "| Execute$ TrigImmediateTrig\n"
-        "SVar:TrigImmediateTrig:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy "
-        "| ValidTgts$ Permanent.nonLand | Execute$ TrigDestroy\n"
-        "SVar:TrigDestroy:DB$ Destroy | Defined$ DelayTriggerRememberedLKI\n"));
+    const QStringList reasons = faceReasons(
+        QStringLiteral("Name:Test Reflex No Carry\nManaCost:6\nTypes:Artifact Creature Robot\nPT:6/6\n"
+                       "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self "
+                       "| Execute$ TrigImmediateTrig\n"
+                       "SVar:TrigImmediateTrig:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy "
+                       "| ValidTgts$ Permanent.nonLand | Execute$ TrigDestroy\n"
+                       "SVar:TrigDestroy:DB$ Destroy | Defined$ DelayTriggerRememberedLKI\n"));
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:ImmediateTrigger.ValidTgts")))
         << reasons.join(QLatin1Char(',')).toStdString();
 }
