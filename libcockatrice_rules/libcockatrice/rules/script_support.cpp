@@ -12,6 +12,7 @@
 #include "class_spec.h"
 #include "combat_restriction.h"
 #include "copy_spec.h"
+#include "cost.h"
 #include "cost_modifier.h"
 #include "cost_payment.h"
 #include "count_expr.h"
@@ -6401,6 +6402,14 @@ bool isIgnoredParam(const QString &key)
         "RoomName", "NextRoom"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) || ignored.contains(key);
+}
+
+bool ignoreEffectCostReadable(const QString &text)
+{
+    // The cost is the affected player's option to ignore the static until end of turn; the server never pays it, so
+    // only its shape is judged (a known cost part or mana, no unknown token).
+    const Cost cost = Cost::parse(text.trimmed());
+    return !cost.empty && cost.unknownTokens.isEmpty();
 }
 
 QString attributedParamReason(const QString &api, const QString &reason)

@@ -165,6 +165,11 @@ QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString,
 /// value that mentions Remembered/Imprinted there changes no rule.
 bool isIgnoredParam(const QString &key);
 
+/// COMBINED-STATIC: `IgnoreEffectCost$ <cost>` on a static is the affected player's optional payment to ignore it
+/// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
+/// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
+bool ignoreEffectCostReadable(const QString &text);
+
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
 bool changesTypes(const ScriptAbility &ability);
