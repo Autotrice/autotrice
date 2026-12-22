@@ -3268,9 +3268,8 @@ static bool parseTurnFaceUpBlock(const ScriptAbility &r, ReplacementSpec::TurnFa
 /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
 /// CounterType[s]$ T[,T...] | CounterNum$ N> [| ActiveZones$ Battlefield | Secondary$ True]`: the counters a
 /// face-down permanent gets as it is turned face up (Bubble Smuggler, Hooded Hydra, Crowd-Control Warden).
-static bool parseTurnFaceUpCounters(const CardFace &face,
-                                    const ScriptAbility &r,
-                                    ReplacementSpec::TurnFaceUpCounters &out)
+static bool
+parseTurnFaceUpCounters(const CardFace &face, const ScriptAbility &r, ReplacementSpec::TurnFaceUpCounters &out)
 {
     static const QSet<QString> lineKeys = {"ValidCard", "ReplaceWith", "ActiveZones", "Secondary"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("TurnFaceUp") || !onlyKeys(r, lineKeys)) {
@@ -3289,7 +3288,7 @@ static bool parseTurnFaceUpCounters(const CardFace &face,
         return false;
     }
     const QString types = put.param(put.has(QStringLiteral("CounterType")) ? QStringLiteral("CounterType")
-                                                                         : QStringLiteral("CounterTypes"))
+                                                                           : QStringLiteral("CounterTypes"))
                               .trimmed();
     for (const QString &type : types.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString name = type.trimmed();

@@ -3182,6 +3182,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     if (record.turnedUpRecorded && record.kind == ManaRecord::PayCost && table) {
         // KW-MORPH: the permanent goes back face down, as it was before the payment (its P/T is recomputed as a 2/2).
         if (Server_Card *permanent = table->getCard(record.cardId); permanent && !permanent->getFaceDown()) {
+            // T8-412: the counters its turn-face-up replacement put on go off with the turn-down (one undo unit).
+            effectsupport::undoTurnFaceUpCounters(ges, player->getPlayerId(), table, permanent, record.turnUpCounters);
             if (record.megamorphRecorded) {
                 const QString plusOne = QStringLiteral("+1/+1");
                 const int id = permanent->counterIdForType(plusOne);
