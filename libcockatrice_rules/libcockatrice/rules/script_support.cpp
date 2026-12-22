@@ -326,10 +326,25 @@ bool takesDefinedCards(const QString &api)
 }
 
 /// `Defined$` forms that name exactly this link's own targets: `Targeted` / `ThisTargetedCard` / `TargetedCard` with
-/// no filter and no `ParentTarget`. A handler that reads a link's own arrows as its subject reads these the same, so
-/// they may sit next to `ValidTgts$`; a filtered or parent form would name another set.
+/// no filter and no `ParentTarget`, alone or as the only target-naming part of a Combined value
+/// (`Self & Targeted`). A handler that reads a link's own arrows as its subject reads these the same, so they may
+/// sit next to `ValidTgts$`; a filtered or parent form would name another set.
 bool namesOwnTargetsExactly(const DefinedSpec &defined)
 {
+    if (defined.kind == DefinedSpec::Combined) {
+        bool namesTargets = false;
+        for (const DefinedSpec &part : defined.parts) {
+            if (part.kind == DefinedSpec::Targeted) {
+                if (!namesOwnTargetsExactly(part)) {
+                    return false;
+                }
+                namesTargets = true;
+            } else if (part.needsTarget()) {
+                return false; // a ParentTarget part names the link before this one
+            }
+        }
+        return namesTargets;
+    }
     return defined.kind == DefinedSpec::Targeted && !defined.usesParentTarget() && defined.selector.source.isEmpty();
 }
 
@@ -2283,6 +2298,32 @@ void checkParams(const ScriptAbility &ability,
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
             const DefinedSpec defined = DefinedSpec::parse(value);
             reasons.append(defined.reasons(ability.api, definedAllowsValid(ability.api)));
+            // A zone-scoped `Valid<Zone>` form is read by a pump only where its `PumpZone$` reaches: the same zone
+            // list bounds both readers (the default is the battlefield).
+            if (ability.api == QLatin1String("Pump")) {
+                QStringList pumped;
+                if (ability.has(QStringLiteral("PumpZone"))) {
+                    for (const QString &zone :
+                         ability.param(QStringLiteral("PumpZone")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                        pumped.append(zone.trimmed());
+                    }
+                } else {
+                    pumped.append(QStringLiteral("Battlefield"));
+                }
+                const auto zoneReached = [&](const DefinedSpec &part) {
+                    const QString zone = part.kind != DefinedSpec::ValidZone     ? QString()
+                                         : part.zone == QLatin1String("Library") ? QStringLiteral("Library")
+                                                                                 : part.zone; // Hand, Exile
+                    return zone.isEmpty() || pumped.contains(QLatin1String("All")) || pumped.contains(zone);
+                };
+                bool everyZone = zoneReached(defined);
+                for (const DefinedSpec &part : defined.parts) {
+                    everyZone = everyZone && zoneReached(part);
+                }
+                if (!everyZone) {
+                    reasons.append(QStringLiteral("param:Pump.PumpZone"));
+                }
+            }
             // A target-naming form (`Targeted`, `ParentTarget`, ...) and `ValidTgts$` describe the same arrows, so
             // they combine; a form that names anything else would name two subjects. Only the exact own-target form
             // is read the same by a handler that acts on the link's target.

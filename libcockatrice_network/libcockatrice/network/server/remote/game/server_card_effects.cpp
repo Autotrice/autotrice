@@ -877,12 +877,16 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
         }
     }
     if (spec.notCardOwner && targeting) {
-        // `Player.!CardOwner` (Crown of Doom): another player than the source card's owner.
+        // `Player.!CardOwner` (Crown of Doom): another player than the source card's owner. An offered trigger or
+        // activated ability is a token on the stack: it carries neither the owner nor the annotation, so the owner
+        // is read from the permanent it came from.
+        const Server_Card *ownerSource =
+            targeting->getOfferedTriggerSource() ? targeting->getOfferedTriggerSource() : targeting;
         Server_Player *holder =
-            targeting->getZone() ? qobject_cast<Server_Player *>(targeting->getZone()->getPlayer()) : nullptr;
+            ownerSource->getZone() ? qobject_cast<Server_Player *>(ownerSource->getZone()->getPlayer()) : nullptr;
         Server_Player *owner = nullptr;
         if (holder && player->getGame()) {
-            effectsupport::findOwner(player->getGame(), targeting, holder, owner);
+            effectsupport::findOwner(player->getGame(), ownerSource, holder, owner);
         }
         if (!owner) {
             reason = QStringLiteral("can't tell who owns the source card; resolve it by hand");
@@ -895,12 +899,17 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
     }
     if (spec.notEnchantedBy) {
         // `Player.!EnchantedBy` (Curse of Surveillance): another player than the one the source Aura enchants
-        // ("target players other than that player"), not every player some Aura is attached to.
+        // ("target players other than that player"), not every player some Aura is attached to. The Aura a token
+        // came from carries the attachment; the token itself does not.
         if (!targeting) {
             reason = QStringLiteral("can't tell which player the source Aura enchants; resolve it by hand");
             return Legality::Unknown;
         }
-        if (targeting->getEnchantedPlayerId() == player->getPlayerId()) {
+        const Server_Card *aura = targeting;
+        if (aura->getEnchantedPlayerId() < 0 && aura->getOfferedTriggerSource()) {
+            aura = aura->getOfferedTriggerSource();
+        }
+        if (aura->getEnchantedPlayerId() == player->getPlayerId()) {
             reason = QStringLiteral("this spell targets a player other than the enchanted one");
             return Legality::Illegal;
         }

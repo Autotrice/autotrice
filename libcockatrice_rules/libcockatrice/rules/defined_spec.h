@@ -123,8 +123,8 @@ struct DefinedSpec
         /// resolves. Only `ChangeZone | Origin$ Graveyard` reads it (reasons() refuses it for every other API).
         ValidGraveyard,
         /// `ValidExile` / `ValidHand` / `ValidLibrary <selector>`: every card in that zone matching the selector
-        /// when the link resolves; `zone` names which. ChangeZone out of that zone reads them (reasons() refuses
-        /// the rest).
+        /// when the link resolves; `zone` names which. ChangeZone out of that zone reads them, as do CopyPermanent
+        /// and a Pump whose `PumpZone$` reaches it (reasons() refuses the rest).
         ValidZone,
         /// COST-PAID-LKI: `DiscardedCards`: the cards the activated ability's discard cost paid, as the objects they
         /// became. Only ChangeZone reads it (reasons() refuses it for every other API).
