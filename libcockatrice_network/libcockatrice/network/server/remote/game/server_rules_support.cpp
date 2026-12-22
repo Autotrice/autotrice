@@ -1864,6 +1864,71 @@ QStringList selfHiddenKeywordsInZone(const rules::CardScriptLibrary &library,
     return out;
 }
 
+/// MANA-ABILITY-PROPS: what @p face's mana abilities can produce (letters in WUBRGC order) and whether it has any,
+/// read from the printed script and @p types (which include granted basic land types). The facts are one-sided: a
+/// found ability and a listed type are certain, while producedManaKnown is false when one ability's output can't be
+/// enumerated (a reflected, chosen or commander-identity source).
+void readManaAbilities(const rules::CardFace &face, const QStringList &types, rules::CardFacts &facts)
+{
+    const auto addProduced = [&facts](const QString &letters) {
+        for (const QChar letter : letters) {
+            const QString one(letter);
+            if (!facts.producedMana.contains(one)) {
+                facts.producedMana.append(one);
+            }
+        }
+    };
+    facts.manaFactsKnown = true;
+    facts.producedManaKnown = true;
+    facts.activatedAbilitiesKnown = true;
+    int rawManaLines = 0;
+    for (const rules::ScriptAbility &line : face.abilities) {
+        if (line.kind != QLatin1String("AB")) {
+            continue;
+        }
+        facts.hasActivatedAbility = true;
+        if (rules::Cost::parse(line.param(QStringLiteral("Cost"))).tap) {
+            facts.hasTapAbility = true;
+        } else {
+            facts.hasNonTapActivatedAbility = true;
+        }
+        if (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected")) {
+            ++rawManaLines;
+            facts.hasManaAbility = true;
+        }
+    }
+    if (!rules::manaBonuses(face).isEmpty()) {
+        facts.hasManaAbility = true; // a triggered mana ability counts (Forge's CardState.hasManaAbility)
+    }
+    int parsedManaLines = 0;
+    for (const rules::ManaAbility &mana : rules::manaAbilities(face, types)) {
+        facts.hasManaAbility = true;
+        facts.hasActivatedAbility = true;
+        if (mana.taps) {
+            facts.hasTapAbility = true;
+        } else {
+            facts.hasNonTapActivatedAbility = true; // a `Q` (untap) mana ability
+        }
+        if (mana.source.startsWith(QLatin1String("A:"))) {
+            ++parsedManaLines;
+        }
+        addProduced(mana.fixed);
+        if (mana.choose) {
+            if (mana.options.isEmpty() || mana.commanderIdentity || mana.chosenColor) {
+                facts.producedManaKnown = false;
+            } else {
+                addProduced(mana.options);
+            }
+        }
+        if (mana.reflected || mana.eachColor || mana.doublePool || !mana.unsupported.isEmpty()) {
+            facts.producedManaKnown = false;
+        }
+    }
+    if (rawManaLines != parsedManaLines) {
+        facts.producedManaKnown = false; // a mana line whose cost the mana path cannot shape: its output is unread
+    }
+}
+
 /// readHost is false when the facts are those of an attachment's host: a host's own host is never read, so a pair of
 /// permanents attached to each other can't loop.
 rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
@@ -2251,6 +2316,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.copiedSpell = spellZone->getName() == ZoneNames::STACK && facts.isToken &&
                                 !card->isOfferedAbility() && !card->isOfferedTrigger();
         }
+        // The script of the face read below, kept for the mana-ability facts (which need the final types).
+        const rules::CardFace *manaFace = nullptr;
         if (card->getFaceDown()) {
             facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
             facts.types = {QStringLiteral("Creature")};
@@ -2285,6 +2352,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.colors = {QStringLiteral("Green")};
             }
         } else if (const rules::CardFace *face = printedFaceOf(library, card)) {
+            manaFace = face;
             facts.typesKnown = true;
             // CHOSEN-STATE: printed colours, for `ChosenColor`.
             facts.colorsKnown = rules::faceColors(face->colors, face->manaCost, facts.colors);
@@ -2414,6 +2482,19 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 if (!card->getFaceDown() && creatureNow && game->eotAllCreatureTypesOf(playerId, card->getId())) {
                     facts.changeling = true; // CONT-GRANTS-4: AddAllCreatureTypes$ (is every creature type)
                 }
+            }
+        }
+        // MANA-ABILITY-PROPS: the card's own mana and activated abilities, from its script and final types (a
+        // granted land type adds its intrinsic mana ability). Granted and lost abilities are not applied here: these
+        // are cached base facts, and the one-sided Known flags keep an unread board from answering No.
+        if (manaFace && !keywordWalkActive() && !abilityLossWalkActive() && !grantingTypes) {
+            readManaAbilities(*manaFace, facts.types, facts);
+            if (facts.typesMutable) {
+                // A type a static may change could add an intrinsic mana ability (and with it an activated one), so
+                // none of the three answers is complete.
+                facts.manaFactsKnown = false;
+                facts.producedManaKnown = false;
+                facts.activatedAbilitiesKnown = false;
             }
         }
         // SET-COLOR-STATIC: layer 5 (CDAs first, then non-CDA statics and Animate color changes ordered by timestamp),
@@ -3353,6 +3434,16 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
     rules::CardFacts facts =
         buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
+    // MANA-ABILITY-PROPS: the source's producible mana, for `canProduceSameManaTypeWith` (Forge compares the card
+    // with the ability's source). Printed types only: a granted land type is not read here.
+    if (source && !grantingTypes && !keywordWalkActive() && !abilityLossWalkActive()) {
+        if (const rules::CardFace *sourceFace = printedFaceOf(library, source)) {
+            rules::CardFacts sourceMana;
+            readManaAbilities(*sourceFace, sourceFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts), sourceMana);
+            facts.sourceProducedMana = sourceMana.producedMana;
+            facts.sourceProducedManaKnown = sourceMana.producedManaKnown;
+        }
+    }
     attachNestedFacts(library, facts, card, source, youControl);
     fillStackTargetFacts(library, facts, card, youControl);
     attachPowerExtremes(library, facts, card);
