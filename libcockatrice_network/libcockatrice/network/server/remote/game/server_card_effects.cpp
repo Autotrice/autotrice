@@ -8542,6 +8542,25 @@ QString runResolveSegment(SegmentContext &seg,
                     planDraw(drawPlan.draws);
                 }
                 for (const effectsupport::DrawOutcome &outcome : drawPlan.outcomes) {
+                    if (outcome.skipInstead) {
+                        // t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): the controller chooses
+                        // whether to skip this draw; "no" draws it normally.
+                        PromptSpec may;
+                        may.kind = PromptSpec::Confirm;
+                        may.responderId = outcome.bodyController ? outcome.bodyController->getPlayerId()
+                                                                 : p->getPlayerId();
+                        may.text = QStringLiteral("Skip this draw instead (%1)?").arg(nameOf(outcome.body));
+                        may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                       {QStringLiteral("no"), QStringLiteral("No")}};
+                        QStringList mayKeys;
+                        if (!handlerContext.ask(may, mayKeys)) {
+                            return prompts.refusal;
+                        }
+                        if (mayKeys.value(0) != QLatin1String("yes")) {
+                            planDrawBy(p, std::max(1, outcome.replacedDraws));
+                        }
+                        continue;
+                    }
                     if (!outcome.body) {
                         // C1-9: a replacing body can make another player draw.
                         Server_Player *drawerOfOutcome = p;
