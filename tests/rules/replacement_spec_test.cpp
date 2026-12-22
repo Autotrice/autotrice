@@ -728,8 +728,9 @@ TEST(ReplacementRunChain, OptionalAndDrawCardsAndEmptyLibraryTriple)
 
 TEST(ReplacementRunChain, UnlistedParameterLeavesFieldEmpty)
 {
-    for (const char *extra : {"NotFirstCardInDrawStep$ False", "CheckSVar$ X", "ValidCard$ Card.Self",
-                              "Secondary$ True", "ReplacementResult$ Updated"}) {
+    // #2512 lists Secondary$ (a text marker), so it no longer belongs here.
+    for (const char *extra :
+         {"NotFirstCardInDrawStep$ False", "CheckSVar$ X", "ValidCard$ Card.Self", "ReplacementResult$ Updated"}) {
         const ReplacementSpec s = parse(drawFace(
             QStringLiteral("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body | ") + QString::fromLatin1(extra)));
         EXPECT_FALSE(s.runChain.has_value()) << extra;

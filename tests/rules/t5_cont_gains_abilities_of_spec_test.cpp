@@ -86,7 +86,6 @@ TEST(T5ContGainsAbilitiesOfTest, EveryOtherFormStaysManual)
           "GainsAbilitiesOf$ Creature | GainsValidAbilities$ Activated.Something",
           "GainsAbilitiesOf$ Creature | GainsValidAbilities$ Activated.",
           "GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1",
-          "GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature",
           "GainsAbilitiesOf$ Creature | GainTextOf$ TopOfGraveyard.Creature",
           "GainsAbilitiesOf$ Creature | GainTextOf$ TopOfGraveyard.Creature | GainTextAbilities$ X",
           "GainsAbilitiesOfDefined$ RememberedLKI", "GainsAbilitiesOfDefined$ ExiledWith",
@@ -102,6 +101,14 @@ TEST(T5ContGainsAbilitiesOfTest, EveryOtherFormStaysManual)
                                 }))
             << rest << " -> " << reasons.join(',').toStdString();
     }
+}
+
+TEST(T5ContGainsAbilitiesOfTest, GainsTriggerAbsOfIsRead)
+{
+    // #2494 reads the trigger half of the gain; its selector is judged like GainsAbilitiesOf$.
+    const QStringList reasons =
+        reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
 TEST(T5ContGainsAbilitiesOfTest, AFilterDoesNotRescueAnotherUnreadKey)

@@ -671,15 +671,14 @@ TEST(DefinedSpecTest, CopyPermanentValidSelectorSupportCheck)
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.Bogus$Prop"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent"));
-    // #2305: ValidExile is a zone subject the CopyPermanent handler doesn't copy, so it stays manual with a
-    // defined:CopyPermanent reason. Clone's Valid subject is read since #2222.
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
+    // #2508: the CopyPermanent handler copies the zone-scoped subjects too. Clone's Valid subject is read since #2222.
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidSideboard Creature"));
     // t8-183: the handler plans the host of the source's attachment.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Enchanted"));
-    // #2415 made Defined$ Imprinted supported (the handler copies the imprinted cards); Sacrificed is still not
-    // copied.
+    // #2415 made Defined$ Imprinted supported (the handler copies the imprinted cards), and #2508 Sacrificed.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Imprinted"));
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ Sacrificed"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Sacrificed"));
     EXPECT_TRUE(supported("Clone | Defined$ Valid Creature.YouCtrl"));
 }
