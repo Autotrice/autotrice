@@ -342,6 +342,36 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         case Kind::AttachedTo:
         case Kind::Enchanted:
         case Kind::Equipped: {
+            if (spec.kind == Kind::AttachedTo && !spec.parts.isEmpty()) {
+                // `AttachedTo <defined>.<selector>`: the cards attached to the object <defined> names, kept when they
+                // match the selector. The host need not stay: a link after a destroy reads what was attached when
+                // the chain was planned.
+                EffectPlanContext hostCtx = ctx;
+                hostCtx.isLeaving = {};
+                QList<EffectTarget> hosts;
+                if (const QString reason = resolveCardsIn(spec.parts.first(), hostCtx, zoneName, anywhere, hosts);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                for (const EffectTarget &each : hosts) {
+                    if (!each.card) {
+                        continue;
+                    }
+                    for (Server_Card *attached : each.card->getAttachedCards()) {
+                        const std::optional<QString> kept = keep(attached);
+                        if (!kept) {
+                            continue;
+                        }
+                        if (!kept->isEmpty()) {
+                            return *kept;
+                        }
+                        if (const QString reason = add(attached); !reason.isEmpty()) {
+                            return reason;
+                        }
+                    }
+                }
+                return {};
+            }
             // The permanent the source is attached to. `AttachedTo <selector>` keeps it only when it matches.
             Server_Card *host = ctx.sourcePermanent ? ctx.sourcePermanent->getParentCard() : nullptr;
             if (!host) {

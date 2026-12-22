@@ -151,12 +151,23 @@ DefinedSpec DefinedSpec::parse(const QString &value)
     } else if (v == QLatin1String("Equipped")) {
         spec.kind = Equipped;
     } else if (v == QLatin1String("AttachedTo") || v.startsWith(QLatin1String("AttachedTo "))) {
-        // The host the source is attached to; a trailing selector (`AttachedTo Targeted.Aura`) filters the host.
+        // The host the source is attached to, or the cards attached to a named object
+        // (`AttachedTo Targeted.Equipment`): a trailing selector keeps only the matching ones.
         spec.kind = AttachedTo;
         const QString rest = v.mid(10).trimmed(); // past "AttachedTo"
         if (!rest.isEmpty()) {
-            spec.selector = ValidSelector::parse(rest);
-            spec.selectorErrors = spec.selector.unsupported;
+            const int dot = rest.indexOf(QLatin1Char('.'));
+            const DefinedSpec host = parse(dot < 0 ? rest : rest.left(dot));
+            if (host.isSupported()) {
+                // `AttachedTo <defined>.<selector>`: read the attachments of what <defined> names.
+                spec.parts = {host};
+                if (dot >= 0) {
+                    parseFilter(spec, QStringLiteral("h.") + rest.mid(dot + 1));
+                }
+            } else {
+                spec.selector = ValidSelector::parse(rest);
+                spec.selectorErrors = spec.selector.unsupported;
+            }
         }
     } else if (v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard") ||
                v == QLatin1String("RememberedLKI") || v == QLatin1String("DelayTriggerRemembered") ||

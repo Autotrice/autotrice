@@ -23,8 +23,9 @@ namespace rules
  *    `Targeted.<selector>` / `ThisTargetedCard.<selector>` keep only the ones matching the selector.
  *  - `ParentTarget`: the targets of the targeted link just before this one (`parent`); `ParentTarget.<selector>`
  *    filters them.
- *  - `Enchanted`, `Equipped`, `AttachedTo`: the permanent the source is attached to. `AttachedTo <selector>`
- *    keeps it only when the host matches the selector.
+ *  - `Enchanted`, `Equipped`, `AttachedTo`: the permanent the source is attached to. `AttachedTo <defined>.<selector>`
+ *    names the cards attached to the object `<defined>` names (`AttachedTo Targeted.Equipment`: the Equipment attached
+ *    to the target), kept only when they match the selector.
  *  - `Remembered`, `RememberedCard`, `RememberedLKI`, `DelayTriggerRemembered` / `DelayTriggerRememberedLKI`,
  *    `Remembered.<selector>`: the cards an earlier link of the same resolve remembered (the selector filters them);
  *    the `LKI` spellings read the same set, a remembered object whose card has left the battlefield included.
@@ -72,7 +73,8 @@ struct DefinedSpec
         Enchanted,
         Equipped,
         /// `AttachedTo` / `AttachedTo <selector>`: the permanent the source is attached to, kept only when the
-        /// selector (if any) matches it.
+        /// selector (if any) matches it. `AttachedTo <defined>.<selector>`: the cards attached to the object the
+        /// nested `<defined>` names (kept in `parts`), filtered by the selector.
         AttachedTo,
         Remembered,
         ValidCards,
@@ -145,7 +147,7 @@ struct DefinedSpec
     ValidSelector selector;     ///< for ValidCards, ValidGraveyard, ValidZone and the filtered forms
     QStringList selectorErrors; ///< what ValidSelector could not read, for ValidCards and the filtered forms
     QString zone;               ///< for ValidZone: the zone the form names (Exile, Hand, Library)
-    QList<DefinedSpec> parts;   ///< for Combined: the supported parts, in order
+    QList<DefinedSpec> parts;   ///< for Combined: the supported parts, in order; for AttachedTo with a named host: it
     PlayerSpec player;          ///< for PlayerPart
     /// `ParentTarget`: the target of the targeted link just before this one, not this link's own target.
     bool parent = false;
