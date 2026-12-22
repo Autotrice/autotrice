@@ -7062,6 +7062,30 @@ void Server_Game::noteAttackedPlayer(QPair<quintptr, int> source, int playerId, 
     }
 }
 
+void Server_Game::noteBlocksLocked(bool locked)
+{
+    rules::TurnHistory &history = editTurnHistory();
+    const int combat = history.combatsBegun;
+    if (!locked) {
+        history.blockersByCombat.remove(combat);
+        serverrules::invalidateActiveEvalCache(this);
+        return;
+    }
+    // Union, never shrink: a blocker that leaves combat still blocked this turn (rule 509.1h).
+    QSet<QPair<quintptr, int>> &blockers = history.blockersByCombat[combat];
+    for (const auto &attack : getCombat().getAttacks()) {
+        for (const auto &entry : attack.blockers) {
+            Server_AbstractPlayer *owner = getPlayers().value(entry.first, nullptr);
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *blocker = table ? table->getCard(entry.second) : nullptr;
+            if (blocker) {
+                blockers.insert(qMakePair(quintptr(blocker), blocker->getZoneChanges()));
+            }
+        }
+    }
+    serverrules::invalidateActiveEvalCache(this);
+}
+
 int Server_Game::getTurnHistoryEpoch() const
 {
     return rules->turnHistoryEpoch;
