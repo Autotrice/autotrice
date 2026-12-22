@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_TARGET_SPEC_H
 #define COCKATRICE_RULES_TARGET_SPEC_H
 
@@ -41,7 +43,19 @@ struct TargetSpec
     QStringList unsupported;
 
     /// @p allowCombatRefs: see ValidSelector::parse; a caller may pass it only when it fills the combat relations.
-    static TargetSpec parse(const QString &text, bool allowX = false, bool allowCombatRefs = false);
+    /// @p allowY / @p allowNamedVar: see ValidSelector::parse; a caller may pass them only when it binds the SVar the
+    /// selector names (`cmcLEY`, `cmcLEFoo`) at resolve.
+    static TargetSpec parse(const QString &text,
+                            bool allowX = false,
+                            bool allowCombatRefs = false,
+                            bool allowY = false,
+                            bool allowNamedVar = false);
+
+    /// parse() with X, Y and named SVar tests enabled, for a caller that binds the selector's variable from
+    /// @p svars at resolve. A stat test against an SVar that is missing or unreadable is reported as unsupported,
+    /// so the link stays manual instead of being accepted with an unbound value.
+    static TargetSpec
+    parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs = false);
 
     [[nodiscard]] bool isSupported() const
     {

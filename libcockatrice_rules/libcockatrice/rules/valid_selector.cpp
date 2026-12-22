@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "valid_selector.h"
 
 #include "animate_spec.h"
@@ -922,6 +924,38 @@ enum class SharesKind
     SharesCMC,
 };
 
+/// The reference words every shares-with test reads: the card sets the facts carry for a name and a type test
+/// alike. A kind adds only the words it alone can answer.
+const QSet<QString> &sharedShareRefs()
+{
+    static const QSet<QString> refs = {QStringLiteral("Self"),
+                                       QStringLiteral("Enchanted"),
+                                       QStringLiteral("Equipped"),
+                                       QStringLiteral("ChosenCard"),
+                                       QStringLiteral("Imprinted"),
+                                       QStringLiteral("Targeted"),
+                                       QStringLiteral("TriggeredCard"),
+                                       QStringLiteral("TriggeredCardLKICopy"),
+                                       QStringLiteral("TriggeredAttacker"),
+                                       QStringLiteral("TriggeredAttackerLKICopy"),
+                                       QStringLiteral("TriggeredCards"),
+                                       QStringLiteral("Remembered"),
+                                       QStringLiteral("Sacrificed"),
+                                       QStringLiteral("Exiled"),
+                                       QStringLiteral("Discarded")};
+    return refs;
+}
+
+/// The references only a name test answers: whole zones and sets of permanents, whose names the facts keep but
+/// whose types they do not.
+const QSet<QString> &nameOnlyShareRefs()
+{
+    static const QSet<QString> refs = {QStringLiteral("YourGraveyard"),        QStringLiteral("Graveyard"),
+                                       QStringLiteral("Battlefield"),          QStringLiteral("NonToken"),
+                                       QStringLiteral("OtherYourBattlefield"), QStringLiteral("Room.YouCtrl")};
+    return refs;
+}
+
 bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
 {
     // MEMORY-REFS: `Imprinted.ExiledWithSource` names the imprinted cards still in exile, the record `Imprinted`
@@ -930,42 +964,13 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
         QString(rawProp).replace(QLatin1String(" Imprinted.ExiledWithSource"), QLatin1String(" Imprinted"));
     kind = SharesKind::None;
     ref.clear();
-    static const QSet<QString> nameRefs = {"Self",
-                                           "Enchanted",
-                                           "Equipped",
-                                           "YourGraveyard",
-                                           "Graveyard",
-                                           "Battlefield",
-                                           "NonToken",
-                                           "OtherYourBattlefield",
-                                           "Room.YouCtrl",
-                                           "ChosenCard",
-                                           "Imprinted",
-                                           "Targeted",
-                                           "TriggeredCard",
-                                           "TriggeredCardLKICopy",
-                                           "TriggeredAttacker",
-                                           "TriggeredAttackerLKICopy",
-                                           "TriggeredCards",
-                                           "Remembered",
-                                           "Sacrificed",
-                                           "Exiled",
-                                           "Discarded"};
-    static const QSet<QString> typeRefs = {"Self",
-                                           "Enchanted",
-                                           "Equipped",
-                                           "ChosenCard",
-                                           "Imprinted",
-                                           "Targeted",
-                                           "TriggeredCard",
-                                           "TriggeredCardLKICopy",
-                                           "TriggeredAttacker",
-                                           "TriggeredAttackerLKICopy",
-                                           "TriggeredCards",
-                                           "Remembered",
-                                           "Sacrificed",
-                                           "Exiled",
-                                           "Discarded"};
+    // SHARES-REFS: one shared reference set for every shares-with test; the name test also reads the zone sets.
+    static const QSet<QString> nameRefs = [] {
+        QSet<QString> refs = sharedShareRefs();
+        refs.unite(nameOnlyShareRefs());
+        return refs;
+    }();
+    const QSet<QString> &typeRefs = sharedShareRefs();
     // `sameName` is the card having the same name as the source: the bare `sharesNameWith` (Self) test.
     if (prop == QLatin1String("sharesNameWith") || prop == QLatin1String("sameName")) {
         kind = SharesKind::SharesName;
@@ -1047,22 +1052,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     if (prop.startsWith(QLatin1String("SharesCMCWith")) || prop.startsWith(QLatin1String("sharesCMCWith"))) {
         const QString refText = prop.mid(13).trimmed();
         ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
-        static const QSet<QString> cmcRefs = {"Self",
-                                              "Enchanted",
-                                              "Equipped",
-                                              "ChosenCard",
-                                              "Imprinted",
-                                              "Targeted",
-                                              "TriggeredCard",
-                                              "TriggeredCardLKICopy",
-                                              "TriggeredAttacker",
-                                              "TriggeredAttackerLKICopy",
-                                              "TriggeredCards",
-                                              "Remembered",
-                                              "Sacrificed",
-                                              "Exiled",
-                                              "Discarded"};
-        if (!cmcRefs.contains(ref)) {
+        if (!typeRefs.contains(ref)) {
             return false;
         }
         kind = SharesKind::SharesCMC;

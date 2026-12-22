@@ -148,7 +148,14 @@ public:
         }
         QList<Server_Card *> toRemember;
         const QString valid = link.param(QStringLiteral("ValidCards"));
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        // SELX: the selector's X, Y or named-value stat test is bound from this resolve's SVars before matching.
+        rules::ValidSelector selector = rules::ValidSelector::parseWithSVars(valid, ctx.svars, true);
+        if (!selector.isSupported()) {
+            return QStringLiteral("this selector can't be read; resolve it by hand");
+        }
+        if (const QString bad = effectsupport::bindSelectorX(selector, valid, ctx); !bad.isEmpty()) {
+            return bad;
+        }
         QList<TapAllEffect::Entry> entries;
         int omitted = 0;
         for (Server_Player *p : ctx.players) {

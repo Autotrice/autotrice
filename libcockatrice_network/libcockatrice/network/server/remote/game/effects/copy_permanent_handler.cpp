@@ -872,13 +872,14 @@ QStringList copyTargetZones(const rules::ScriptAbility &link)
     return zones;
 }
 
-/// Why a plain card in a public non-battlefield zone (a graveyard or exile) can't be copied by the server, or an empty
+/// Why a plain card in a non-battlefield zone the resolve can name (a graveyard, exile, or a card an effect named in
+/// a library, such as a revealed card a loop imprinted and now copies) can't be copied by the server, or an empty
 /// string. Its copiable values are its own script's, not a live permanent's.
 QString publicZoneCopyBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     const QString zone = card->getZone() ? card->getZone()->getName() : QString();
-    if (zone != ZoneNames::GRAVE && zone != ZoneNames::EXILE) {
-        return QStringLiteral("%1 is not on the battlefield, in a graveyard or exile; copy it by hand")
+    if (zone != ZoneNames::GRAVE && zone != ZoneNames::EXILE && zone != ZoneNames::DECK) {
+        return QStringLiteral("%1 is not on the battlefield, in a graveyard, exile or a library; copy it by hand")
             .arg(nameOf(card));
     }
     if (card->getFaceDown() || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() ||
@@ -968,6 +969,25 @@ QString planRememberedCopy(const rules::CopySpec &spec, const EffectPlanContext 
         return QStringLiteral("the server doesn't know which cards were remembered; copy them by hand");
     }
     return planCopiesOfCards(spec, ctx, out, ctx.remembered->cards, true);
+}
+
+/// Defined$ Imprinted: one copy of each card an earlier link of this resolve imprinted (a RepeatEach pass
+/// imprints its subject), wherever the card is now.
+QString planImprintedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    QList<EffectTarget> named;
+    if (const QString reason =
+            definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(spec.defined), ctx, named);
+        !reason.isEmpty()) {
+        return reason;
+    }
+    QList<Server_Card *> cards;
+    for (const EffectTarget &each : named) {
+        if (each.card && !cards.contains(each.card)) {
+            cards.append(each.card);
+        }
+    }
+    return planCopiesOfCards(spec, ctx, out, cards, true);
 }
 
 QString planCopiesOfCards(const rules::CopySpec &spec,
@@ -1512,6 +1532,9 @@ public:
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Remembered")) {
             return planRememberedCopy(spec, ctx, out);
+        }
+        if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Imprinted")) {
+            return planImprintedCopy(spec, ctx, out);
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined.startsWith(QLatin1String("Valid "))) {
             return planValidCopy(spec, ctx, out);

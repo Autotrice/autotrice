@@ -191,6 +191,7 @@ set(MOVECARD_STANDARD_TESTS
   game_state_snapshot_test
   grant_static_abilities_test
   graveyard_keyword_grant_test
+  hand_size_hold_test
   hiddenkeyword_test
   host_identity_test
   changezone_facedown_test
@@ -459,6 +460,7 @@ set(MOVECARD_STANDARD_TESTS
   may_play_live_limit_test
   minigames2_test
   morph_test
+  multi_target_slots_test
   multi_targets_test
   multiply_counter_test
   must_attack_bars_test
@@ -671,6 +673,8 @@ set(MOVECARD_STANDARD_TESTS
   t6u_mech_mutate_test
   t6u_param_other_a_test
   t6u_static_granted_c_test
+  t8_056_zone_moves_small_single_effect_pieces_option_test
+  t8_005_selector_terms_x_binding_combat_groups_shares_test
   t8_060_effect_options_small_single_effect_pieces_4_test
   taken_card_enters_test
   tap_anynumber_explore_test
@@ -787,6 +791,7 @@ set(MOVECARD_STANDARD_TESTS
   t6u_changezone_test
   t6u_choice_apis_b_test
   t8_008_zone_move_options_smaller_keys_part_1_test
+  t8_279_static_abilities_small_single_effect_pieces_1_p1_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

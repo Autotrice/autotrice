@@ -1,5 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "zone_move_spec.h"
 
+#include "player_spec.h"
 #include "script_support.h"
 
 #include <QSet>
@@ -245,18 +248,29 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.rememberLki);
         } else if (key == QLatin1String("Tapped")) {
             isTrue(key, value, spec.tapped);
-        } else if (key == QLatin1String("Shuffle") && !spec.all) {
+        } else if (key == QLatin1String("Shuffle")) {
+            // ZONE-MOVE-OPTIONS: every variant reads it (ChangeZoneAll shuffles after the batch too).
             isTrue(key, value, spec.shuffle);
-        } else if (key == QLatin1String("ShuffleNonMandatory") && !spec.all) {
+        } else if (key == QLatin1String("ShuffleNonMandatory")) {
             isTrue(key, value, spec.shuffleNonMandatory);
         } else if (key == QLatin1String("DifferentNames") && !spec.all) {
             isTrue(key, value, spec.differentNames);
-        } else if (key == QLatin1String("NoShuffle") && !spec.all) {
+        } else if (key == QLatin1String("NoShuffle")) {
+            // Only a library search has anything to not shuffle (checked below, with its origin).
             isTrue(key, value, spec.noShuffle);
         } else if (key == QLatin1String("Attacking")) {
             isTrue(key, value, spec.attacking);
         } else if (key == QLatin1String("GainControl")) {
-            isTrue(key, value, spec.gainControl);
+            // ZONE-MOVE-OPTIONS: the value names who controls the moved card; it is carried here and judged by
+            // gainControlReasons() in each shape's reader.
+            if (value == QLatin1String("True") || value == QLatin1String("You")) {
+                spec.gainControl = true;
+                spec.gainControlWho = value;
+            } else if (value != QLatin1String("False") && !value.isEmpty()) {
+                spec.gainControlWho = value;
+            } else if (value.isEmpty()) {
+                refuse(QStringLiteral("zone-param:GainControl"));
+            }
         } else if (key == QLatin1String("AttachedTo") && !spec.all && !value.isEmpty()) {
             spec.attachedTo = value;
         } else if (key == QLatin1String("AttachedToPlayer") && !spec.all && !value.isEmpty()) {
@@ -334,9 +348,10 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.targetsWithSameCreatureType);
         } else if (key == QLatin1String("TargetsWithDifferentNames") && !spec.all) {
             isTrue(key, value, spec.targetsWithDifferentNames);
-        } else if (key == QLatin1String("WithCountersType") && !spec.all) {
+        } else if (key == QLatin1String("WithCountersType")) {
+            // ZONE-MOVE-OPTIONS: every variant reads the counters the moved cards land with (ChangeZoneAll too).
             spec.withCountersType = value.toUpper();
-        } else if (key == QLatin1String("WithCountersAmount") && !spec.all) {
+        } else if (key == QLatin1String("WithCountersAmount")) {
             bool ok = false;
             const int n = value.toInt(&ok);
             if (ok && n >= 1) {
@@ -457,6 +472,70 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         refuse(QStringLiteral("param:%1.ExileFaceDown").arg(ability.api));
     }
     return spec;
+}
+
+/// GainControl: true when @p spec names exactly one player (the server's named-taker path takes one).
+static bool namesOnePlayer(const PlayerSpec &spec)
+{
+    using K = PlayerSpec::Kind;
+    switch (spec.kind) {
+        case K::Unsupported:
+        case K::Each:
+        case K::Opponents:
+        case K::RememberedPlayers:
+        case K::TargetedAndYou:
+        case K::ChosenAndYou:
+        case K::TriggeredCardOpponent:
+        case K::NonTriggeredCardController:
+        case K::NonTriggeredCardOwner:
+        case K::TriggeredTargets:
+        case K::OppNonTriggeredTarget:
+        case K::IsRemembered:
+        case K::IsCorrupted:
+        case K::AtMaxSpeed:
+        case K::NotAtMaxSpeed:
+        case K::ControlsCreature:
+        case K::ControlsPermanent:
+        case K::MostOfType:
+        case K::MostCardsInHand:
+        case K::HandCount:
+        case K::LostLifeThisTurn:
+        case K::LifeEquals:
+        case K::HighestLife:
+        case K::OpponentOf:
+        case K::Combined:
+            return false;
+        default:
+            return true;
+    }
+}
+
+QStringList
+gainControlReasons(const ScriptAbility &ability, const QString &destination, const QString &api, GainControlForms forms)
+{
+    if (!ability.has(QStringLiteral("GainControl"))) {
+        return {};
+    }
+    const QString who = ability.param(QStringLiteral("GainControl")).trimmed();
+    const PlayerSpec player = PlayerSpec::parse(who);
+    bool ok = destination == QLatin1String("Battlefield") && !who.isEmpty() && who != QLatin1String("False");
+    switch (forms) {
+        case GainControlForms::TrueOnly:
+            ok = ok && who == QLatin1String("True");
+            break;
+        case GainControlForms::Caster:
+            ok = ok && (who == QLatin1String("True") || who == QLatin1String("You"));
+            break;
+        case GainControlForms::Triggered:
+            ok = ok && (who == QLatin1String("True") || who == QLatin1String("You") ||
+                        who == QLatin1String("ParentTarget") || player.usesTriggered());
+            break;
+        case GainControlForms::NamedTaker:
+            ok = ok && (who == QLatin1String("True") || who == QLatin1String("You") ||
+                        who == QLatin1String("ParentTarget") || player.usesTriggered() || namesOnePlayer(player));
+            break;
+    }
+    return ok ? QStringList() : QStringList{QStringLiteral("param:%1.GainControl").arg(api)};
 }
 
 QStringList checkVisibilityParams(const ScriptAbility &ability)

@@ -604,6 +604,7 @@ public:
     /// @p _faceDown (FACEDOWN): the card enters face down (CR 708.2a); @p _hasFaceDownPT, when set, gives it a custom
     /// P/T instead of the usual 2/2 (`FaceDownPower$`/`FaceDownToughness$`).
     /// @p _enterFace, when set, is the back face the card enters with (`Transformed$ True`).
+    /// @p _attachPlayer, when set, is the player the card enters attached to (`AttachedToPlayer$`).
     LeaveGraveyardEffect(Server_Game *_game,
                          Server_Card *_card,
                          Server_Player *_owner,
@@ -619,11 +620,13 @@ public:
                          int _faceDownToughness = 0,
                          QString _enterFace = QString(),
                          Server_Card *_attachHost = nullptr,
-                         Server_Player *_hostController = nullptr)
+                         Server_Player *_hostController = nullptr,
+                         Server_Player *_attachPlayer = nullptr)
         : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), taker(_taker),
           counterType(std::move(_counterType)), counterAmount(_counterAmount), tapped(_tapped), faceDown(_faceDown),
           hasFaceDownPT(_hasFaceDownPT), faceDownPower(_faceDownPower), faceDownToughness(_faceDownToughness),
-          enterFace(std::move(_enterFace)), attachHost(_attachHost), hostController(_hostController)
+          enterFace(std::move(_enterFace)), attachHost(_attachHost), hostController(_hostController),
+          attachPlayer(_attachPlayer)
     {
     }
 
@@ -704,6 +707,21 @@ public:
         if (attachHost && destination == QLatin1String(ZoneNames::TABLE)) {
             effecthandlers::attachEnteredCard(ges, enterer, owner, card, attachHost, hostController);
         }
+        if (attachPlayer && destination == QLatin1String(ZoneNames::TABLE)) {
+            // CHANGEZONE-HOST `AttachedToPlayer$`: the returned Aura enchants the player the link named.
+            card->setEnchantedPlayerId(attachPlayer->getPlayerId());
+            Event_AttachCard attached;
+            attached.set_start_zone(ZoneNames::TABLE);
+            attached.set_card_id(card->getId());
+            attached.set_target_player_id(attachPlayer->getPlayerId());
+            ges.enqueueGameEvent(attached, owner->getPlayerId());
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
+            notice.set_card_id(card->getId());
+            notice.set_card_name(nameOf(card).toStdString());
+            notice.set_reason(attachPlayer->getPlayerName().toStdString());
+            ges.enqueueGameEvent(notice, owner->getPlayerId());
+        }
 
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::GRAVEYARD_CARD_MOVED);
@@ -731,6 +749,7 @@ private:
     QString enterFace;
     Server_Card *attachHost;       ///< `AttachedTo$`: the permanent the card enters attached to, or null
     Server_Player *hostController; ///< whose battlefield attachHost is on
+    Server_Player *attachPlayer;   ///< `AttachedToPlayer$`: the player the card enters attached to, or null
 };
 
 /// A card leaves the caster's hand for the battlefield or the library. Undo records the destination and the card's
@@ -2191,8 +2210,15 @@ public:
             spec.transformed && origin == QLatin1String(ZoneNames::GRAVE) &&
             destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown && !spec.attacking && !spec.imprint &&
             !spec.shuffle && spec.staticEffect.isEmpty();
+        // CHANGEZONE-HOST: or for the card's own return from a graveyard transformed, attached to the parent link's
+        // target player (a double-faced Curse that died transformed back: Radiant Grace).
+        const bool attachedSelfTransform =
+            !ctx.targeted && spec.defined == QLatin1String("Self") && spec.transformed &&
+            origin == QLatin1String(ZoneNames::GRAVE) && destination == QLatin1String(ZoneNames::TABLE) &&
+            !spec.faceDown && !spec.attacking && !spec.imprint && !spec.shuffle && spec.staticEffect.isEmpty();
         if (!attachedSearch && !attachedSelfReturn && !attachedTargetedReturn && !attachedRememberedTransform &&
-            !attachedTriggeredTransform && (!spec.attachedTo.isEmpty() || !spec.attachedToPlayer.isEmpty())) {
+            !attachedTriggeredTransform && !attachedSelfTransform &&
+            (!spec.attachedTo.isEmpty() || !spec.attachedToPlayer.isEmpty())) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // Q6b: a pool bounded by the cards a Defined$ value names (or the source's exiled-with cards) can be picked at
@@ -2320,6 +2346,10 @@ public:
             !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
             destination == QLatin1String(ZoneNames::TABLE) &&
             (definedKind == rules::DefinedSpec::Targeted || definedKind == rules::DefinedSpec::ValidGraveyard);
+        // A card an earlier link chose returns from a graveyard with counters (Drana, the Last Bloodchief).
+        const bool chosenGraveCounters = !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
+                                         destination == QLatin1String(ZoneNames::TABLE) &&
+                                         definedKind == rules::DefinedSpec::ChosenCard;
         const bool hasCounters = spec.withCountersAmount > 0 || !spec.withCountersAmountExpr.isEmpty();
         int counterAmount = 0;
         if (hasCounters && !counterAmountOf(spec, ctx, counterAmount)) {
@@ -2329,9 +2359,10 @@ public:
         const bool targetedExileCounters =
             ctx.targeted && destination == QLatin1String(ZoneNames::EXILE) &&
             (origin == QLatin1String(ZoneNames::TABLE) || origin == QLatin1String(ZoneNames::STACK));
-        if (hasCounters && (!(handSelf || graveCounters || definedCounters || definedGraveCounters ||
-                              triggeredGraveCounters || selfGraveCounters || pickCounters || targetedExileCounters) ||
-                            spec.withCountersType.isEmpty())) {
+        if (hasCounters &&
+            (!(handSelf || graveCounters || definedCounters || definedGraveCounters || chosenGraveCounters ||
+               triggeredGraveCounters || selfGraveCounters || pickCounters || targetedExileCounters) ||
+             spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
@@ -2848,6 +2879,12 @@ public:
                 return QStringLiteral("the permanent to attach to is gone or can't be told; resolve it by hand");
             }
         }
+        // CHANGEZONE-HOST: the player `AttachedToPlayer$` names, found while the card is still in the graveyard. A
+        // search attached to a player is planned elsewhere; here only the return of the card itself reads it.
+        Server_Player *attachPlayer = nullptr;
+        if (spec.attachedToPlayer == QLatin1String("ParentTarget") && ctx.parentTargets.size() == 1) {
+            attachPlayer = ctx.parentTargets.first().player;
+        }
         forgetOthers(spec, ctx);
         QList<Server_Player *> positionOwners;
         QList<PreMoveEnterItem> enterItems;
@@ -2939,10 +2976,11 @@ public:
                         each.card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE))) {
                 // DEFINED-ANYWHERE: the named card was found in a graveyard, planned like an explicit graveyard origin.
                 QString enterFace;
-                if (const QString reason = planFromGraveyard(
-                        ctx, each.card, each.controller, destination, x, out, taker, spec.withCountersType,
-                        counterAmount, spec.tapped, spec.faceDown, spec.hasFaceDownPower, spec.faceDownPower,
-                        spec.faceDownToughness, spec.transformed, attachHost, attachController, &enterFace);
+                if (const QString reason =
+                        planFromGraveyard(ctx, each.card, each.controller, destination, x, out, taker,
+                                          spec.withCountersType, counterAmount, spec.tapped, spec.faceDown,
+                                          spec.hasFaceDownPower, spec.faceDownPower, spec.faceDownToughness,
+                                          spec.transformed, attachHost, attachController, attachPlayer, &enterFace);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -4836,6 +4874,7 @@ private:
                                      bool transformed = false,
                                      Server_Card *attachHost = nullptr,
                                      Server_Player *hostController = nullptr,
+                                     Server_Player *attachPlayer = nullptr,
                                      QString *enterFaceOut = nullptr)
     {
         Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
@@ -4892,7 +4931,7 @@ private:
         }
         out.effects.append(std::make_shared<LeaveGraveyardEffect>(
             ctx.game, card, owner, destination, x, taker, counterType, counterAmount, tapped, faceDown, hasFaceDownPT,
-            faceDownPower, faceDownToughness, enterFace, attachHost, hostController));
+            faceDownPower, faceDownToughness, enterFace, attachHost, hostController, attachPlayer));
         if (!manualEnterReason.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
             out.effects.append(std::make_shared<ManualEnterNoticeEffect>(card, entererOf(owner, taker, destination),
                                                                          manualEnterReason));

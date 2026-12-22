@@ -19,6 +19,7 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -508,7 +509,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     rules::ScriptAbility ability;
     rules::AttachSpec::activatedAbility(face, abilityIndex, ability);
-    const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(ability);
+    const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(ability, &face.svars);
     if (ability.has(QStringLiteral("ActivationGameTypes")) && !player->getGame()->getCommanderRules()) {
         // FORMAT-ACTIVATION: the line is legal only in Commander (the one format the server models).
         return refused(result, QStringLiteral("%1 can only be activated in a Commander game").arg(source->getName()),
@@ -575,12 +576,30 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                        false);
     }
     const int epoch = player->getGame()->getTurnEpoch();
-    if (restriction.limit > 0 && source->getActivationCount(abilityIndex, epoch) >= restriction.limit) {
+    int activationLimit = restriction.limit;
+    if (!restriction.limitText.isEmpty()) {
+        // ACTIVATION-LIMIT: a count limit is worked out against the board as it is now.
+        const QList<Server_Player *> players = serverrules::livePlayers(player->getGame());
+        rules::BoardView board = serverrules::buildBoard(players, library, player, source,
+                                                         serverrules::anyTypeChangingStatic(players, library));
+        const std::optional<int> computed =
+            rules::CountExpr::parseAmount(restriction.limitText, face.svars).evaluate(board);
+        if (!computed) {
+            return refused(result,
+                           QStringLiteral("%1 can only be activated by hand: its activation limit can't be counted "
+                                          "now")
+                               .arg(source->getName()),
+                           false);
+        }
+        activationLimit = qMax(0, *computed);
+    }
+    if ((activationLimit > 0 || !restriction.limitText.isEmpty()) &&
+        source->getActivationCount(abilityIndex, epoch) >= activationLimit) {
         // ACTIVATION-LIMIT: refused like the loyalty limit; the counters are not touched, and play by hand still works.
         return refused(result,
                        QStringLiteral("%1 can only activate this ability %2 time(s) each turn")
                            .arg(source->getName())
-                           .arg(restriction.limit),
+                           .arg(activationLimit),
                        false);
     }
     const QString exhaustKey = QStringLiteral("A:%1").arg(abilityIndex);
@@ -666,7 +685,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     token->setActiveFace(source->getActiveFace());
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
-    if (restriction.limit > 0 || restriction.boast) {
+    if (restriction.limit > 0 || !restriction.limitText.isEmpty() || restriction.boast) {
         source->addActivation(abilityIndex, epoch);
         token->setActivationCounted(true,
                                     epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)

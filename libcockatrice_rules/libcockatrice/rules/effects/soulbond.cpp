@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Soulbond (CR 702.95): the support side. The resolve side is game/effects/soulbond_handler.cpp in the network
 // library. CardScript::parse writes `K:Soulbond` as two triggers running `DB$ Soulbond`: `Pair$ Pick` when this
 // creature enters (its controller picks an unpaired creature they control) and `Pair$ Entering` when another creature

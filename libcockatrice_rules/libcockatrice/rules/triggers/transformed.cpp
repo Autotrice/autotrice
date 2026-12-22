@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Transformed: a double-faced permanent on a battlefield turned over to its other face (a transform effect, or
 // the player flipping its face by hand). ValidCard$ is judged against the permanent as it is after the turn. A
 // permanent that enters already transformed does not fire it (the server notes only a change of face on a permanent

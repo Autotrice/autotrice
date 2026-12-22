@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ AttackersDeclared: the attackers were confirmed, once per declaration however many creatures attack.
 // Mode$ AttackersDeclaredOneTarget: the same, once per attacked player or planeswalker (per attacking player). The
 // effect reads that target (Defined$ / TokenAttacking$ TriggeredAttackedTarget) and the attacker's controller

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Manifest, ManifestDread and Incubate: the support side. The resolve side is game/effects/manifest_handler.cpp in
 // the network library.
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // PreventDamage: the support side. The resolve side is game/effects/prevent_damage_handler.cpp in the network
 // library. A prevention shield ("prevent the next N damage that would be dealt to target creature this turn") on the
 // ability's own permanent, one targeted permanent or one targeted player (keyed with card id -1). The amount is an
@@ -19,7 +21,8 @@ namespace
 
 QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Amount", "DividedAsYouChoose"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin",          "TargetMax",
+                                          "Amount",    "DividedAsYouChoose", "InstantSpeed"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("Amount");
@@ -74,6 +77,12 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, 
         if (bad && !reasons.contains(reason)) {
             reasons.append(reason);
         }
+    }
+    if (ability.has(QStringLiteral("InstantSpeed")) &&
+        ability.param(QStringLiteral("InstantSpeed")).trimmed() != QLatin1String("True")) {
+        // CHOOSE-TYPE-SPELLS: InstantSpeed$ is a timing hint; the activation gate already lets an activated ability
+        // be used at instant speed, so only the True form says anything the server reads.
+        reasons.append(QStringLiteral("param:PreventDamage.InstantSpeed"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         if (ability.has(QStringLiteral("Defined"))) {

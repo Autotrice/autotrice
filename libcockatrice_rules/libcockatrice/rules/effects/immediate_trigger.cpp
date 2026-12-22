@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // ImmediateTrigger: the support side. The resolve side is game/effects/immediate_trigger_handler.cpp in the network
 // library. When its optional Remembered condition holds, it puts a reflexive trigger token on the controller's stack
 // that resolves Execute$ on its own (letting the controller choose targets after the first half of the ability ran).

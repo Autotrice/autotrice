@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ BecomesTarget: a permanent became the target of a spell or ability on a stack (an arrow from a stack card).
 // Mode$ BecomesTargetOnce: the same event, offered once per command however many targets matched
 // (TriggerSpec::BatchScope::Watcher).

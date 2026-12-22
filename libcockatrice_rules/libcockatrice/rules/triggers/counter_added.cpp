@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ CounterAdded: one trigger for each counter put on a permanent on a battlefield (Mode$ CounterAddedOnce is the
 // batched form). The server notes one event per counter, so a permanent that gets three counters in one go is offered
 // the trigger three times. ValidCard$ is judged against the permanent, CounterType$ against the kind, and

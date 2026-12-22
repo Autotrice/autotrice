@@ -531,11 +531,12 @@ struct RuleFields
     }
     static auto turn(auto &r)
     {
-        return std::tie(r.turnChange, r.pendingSkippedSeats, r.endStepHandled, r.offeredPhasesThisTurn, r.phaseStops,
-                        r.stopsNotifiedThisTurn, r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld,
-                        r.turnStartPending, r.untapHolds, r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer,
-                        r.startingExtraTurn, r.startingExtraTurnSkipUntap, r.extraPhaseQueue, r.nextExtraPhaseId,
-                        r.extraPhasesDirty, r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId);
+        return std::tie(r.turnChange, r.pendingSkippedSeats, r.endStepHandled, r.handSizeHold, r.handSizeHoldLimit,
+                        r.offeredPhasesThisTurn, r.phaseStops, r.stopsNotifiedThisTurn, r.heldHopPhase, r.heldHopEpoch,
+                        r.autoDrawTurn, r.beginChainHeld, r.turnStartPending, r.untapHolds, r.extraTurnQueue,
+                        r.turnsToSkip, r.lastRegularTurnPlayer, r.startingExtraTurn, r.startingExtraTurnSkipUntap,
+                        r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty, r.startingExtraPhase, r.phaseSkips,
+                        r.nextPhaseSkipId);
     }
     static auto effects(auto &r)
     {

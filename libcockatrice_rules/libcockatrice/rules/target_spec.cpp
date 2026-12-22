@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "target_spec.h"
 
 #include "count_expr.h"
@@ -62,7 +64,17 @@ bool readPlayerTerm(const QString &part, TargetSpec &spec, bool &anyTurnPlayerTe
 
 } // namespace
 
-TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatRefs)
+namespace
+{
+
+/// The shared body of TargetSpec::parse / parseWithSVars: @p svars, when given, is the face's SVar map the selector's
+/// X, Y or named-value stat test is read against (ValidSelector::parseWithSVars).
+TargetSpec parseTargets(const QString &text,
+                        bool allowX,
+                        bool allowCombatRefs,
+                        bool allowY,
+                        bool allowNamedVar,
+                        const QMap<QString, QString> *svars)
 {
     TargetSpec spec;
     QStringList cardParts;
@@ -71,26 +83,26 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
         if (part == QLatin1String("Player")) {
-            spec.players = Any;
+            spec.players = TargetSpec::Any;
             anyTurnPlayerTerm = true;
             anyPlainPlayerTerm = true;
         } else if (part == QLatin1String("Opponent") || part == QLatin1String("Player.Opponent") ||
                    part == QLatin1String("Player.Other")) {
             anyTurnPlayerTerm = true;
             anyPlainPlayerTerm = true;
-            if (spec.players == None) {
-                spec.players = OpponentsOnly;
+            if (spec.players == TargetSpec::None) {
+                spec.players = TargetSpec::OpponentsOnly;
             }
         } else if (part == QLatin1String("Player.Opponent+Active")) {
             spec.activeOnly = true;
             anyPlainPlayerTerm = true;
-            if (spec.players == None) {
-                spec.players = OpponentsOnly;
+            if (spec.players == TargetSpec::None) {
+                spec.players = TargetSpec::OpponentsOnly;
             }
         } else if (part == QLatin1String("Any")) {
             anyTurnPlayerTerm = true;
             anyPlainPlayerTerm = true;
-            spec.players = Any;
+            spec.players = TargetSpec::Any;
             spec.cardTerms.append(part);
             cardParts << QStringLiteral("Creature") << QStringLiteral("Planeswalker") << QStringLiteral("Battle");
         } else if (part.startsWith(QLatin1String("Any."))) {
@@ -103,7 +115,7 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
                 continue;
             }
             anyTurnPlayerTerm = true;
-            spec.players = Any;
+            spec.players = TargetSpec::Any;
             spec.cardTerms.append(part);
             for (const char *type : {"Creature", "Planeswalker", "Battle"}) {
                 cardParts << QString::fromLatin1(type) + QLatin1Char('.') + part.mid(4);
@@ -126,8 +138,9 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
         // T5A-SEL-SPELL-BASE: a `ValidTgts$` names what a link may target, and a link's target may be a spell or
         // an ability on the stack (a counterspell, a copy effect, a ChangeZone from the stack): read the stack
         // bases here, where the API's own target list says the stack is what it targets.
-        spec.cards =
-            ValidSelector::parse(cardParts.join(QLatin1Char(',')), allowX, false, allowCombatRefs, false, true, true);
+        const QString cardText = cardParts.join(QLatin1Char(','));
+        spec.cards = svars ? ValidSelector::parseWithSVars(cardText, svars, allowCombatRefs)
+                           : ValidSelector::parse(cardText, allowX, allowY, allowCombatRefs, allowNamedVar, true, true);
         // T6-SEL-SPELL-BASE: name the parameter that sent the selector, like the player forms above, so a bare tag
         // (`Unreadable`, `hasManaAbility`) groups with every other `ValidTgts$` row instead of hiding in `(bare)`.
         for (const QString &reason : spec.cards.unsupported) {
@@ -137,6 +150,18 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
         }
     }
     return spec;
+}
+
+} // namespace
+
+TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatRefs, bool allowY, bool allowNamedVar)
+{
+    return parseTargets(text, allowX, allowCombatRefs, allowY, allowNamedVar, nullptr);
+}
+
+TargetSpec TargetSpec::parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
+{
+    return parseTargets(text, true, allowCombatRefs, true, true, svars);
 }
 
 CounterKinds CounterKinds::parse(const QString &text)

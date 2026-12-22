@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "animate_spec.h"
 
 #include "ability_grant.h"
@@ -803,7 +805,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             }
         } else if (key == QLatin1String("AtEOT")) {
             // The end-step duty left on the animated permanent, shared with Token/CopyPermanent/ChangeZone: the
-            // actions Server_Game's EndStepDuty runs. Hand, Library, ... stay manual.
+            // actions Server_Game's EndStepDuty runs. Library, ... stay manual.
             spec.atEot = TokenEffect::endStepFromName(value);
             if (spec.atEot == TokenEffect::EndStep::None) {
                 refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
@@ -896,11 +898,6 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     // A bonus needs a base to add to: the animation sets both sides (a land has none of its own).
     if (spec.addsPtStatic && !(spec.hasPower && spec.hasToughness)) {
         refuse(spec, QStringLiteral("grants:staticAbilities"));
-    }
-
-    if (spec.atEot != TokenEffect::EndStep::None && isAnimateAll) {
-        // Each animated permanent would need its own duty; AnimateAll names no single permanent.
-        refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:AtEOT")));
     }
 
     if (isAnimateAll && spec.staticsNameSvars) {

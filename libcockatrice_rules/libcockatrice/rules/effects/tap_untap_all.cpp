@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // TapAll, UntapAll and TapOrUntapAll: the support side. The resolve side is
 // game/effects/tap_untap_all_handler.cpp in the network library.
 
@@ -21,13 +23,16 @@ bool isTapOrUntapAll(const QString &api)
 /// this link changed (not those already tapped or untapped). TapOrUntapAll asks the caster whether to tap or untap
 /// when it resolves, so it remembers nothing. ValidMessage$ is only the client's stack text and is ignored; anything
 /// else the script says (Defined$...) keeps the link manual.
-QStringList checkTapUntapAll(const ScriptAbility &ability, bool playerChosen)
+QStringList
+checkTapUntapAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
     const bool tapOrUntapAll = isTapOrUntapAll(ability.api);
     static const QSet<QString> tapAllowed = {"ValidCards", "ValidTgts", "RememberTapped", "RememberUntapped",
                                              "ControllerUntaps"};
     static const QSet<QString> tapOrUntapAllowed = {"ValidCards", "ValidTgts", "ValidMessage"};
-    QStringList reasons = checkLinkParams(ability, tapOrUntapAll ? tapOrUntapAllowed : tapAllowed, playerChosen);
+    // SELX: @p svars is the face's SVar map, so a `cmcLEX` / `powerLTY` stat test in ValidCards$ is judged like the
+    // built-in table's Valid group (the handler binds the variable before matching).
+    QStringList reasons = checkLinkParams(ability, tapOrUntapAll ? tapOrUntapAllowed : tapAllowed, playerChosen, svars);
     if (ability.has(QStringLiteral("ControllerUntaps"))) {
         // T6u: "target player untaps all basic lands they control": a player target already limits the sweep to
         // that player's permanents (tap_untap_all_handler), so the flag changes nothing. Anything else stays manual.
@@ -52,7 +57,7 @@ QStringList checkTapUntapAll(const ScriptAbility &ability, bool playerChosen)
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         // "Tap all creatures target player controls": the target is a player; a card target stays manual.
-        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        const TargetSpec spec = TargetSpec::parseWithSVars(ability.param(QStringLiteral("ValidTgts")), svars);
         if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() || spec.activeOnly || !spec.isSupported()) {
             reasons.append(QStringLiteral("targets:%1").arg(ability.api));
         }
@@ -65,7 +70,11 @@ QStringList checkTapUntapAll(const ScriptAbility &ability, bool playerChosen)
 void registerTapUntapAllChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkTapUntapAll;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkTapUntapAll(ability, playerChosen, nullptr);
+    };
+    // SELX: the face's SVars reach the check, so a stat test against X, Y or a named value is judged when readable.
+    check.checkWithSvars = checkTapUntapAll;
     check.changesBoard = true;
     registry.add(QStringLiteral("TapAll"), check);
     registry.add(QStringLiteral("UntapAll"), check);
