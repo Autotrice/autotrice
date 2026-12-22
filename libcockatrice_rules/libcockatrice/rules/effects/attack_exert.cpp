@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // AttackExert: the support side. The resolve side is game/effects/attack_exert_handler.cpp in the network library.
 // A synthetic link the server builds for an OptionalAttackCost offer (see optional_attack_cost.h): exert Self.
 

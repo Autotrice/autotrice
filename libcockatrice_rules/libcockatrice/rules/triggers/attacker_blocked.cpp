@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ AttackerBlocked: an attacker became blocked, once however many creatures block it.
 // ValidCard$ is judged against the attacker and ValidBlocker$ against any one of its blockers;
 // ValidBlockerAmount$ compares how many of the blockers pass ValidBlocker$.

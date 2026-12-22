@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // MultiplyCounter ("double the number of each kind of counter on target permanent"): the support side. The resolve
 // side is game/effects/multiply_counter_handler.cpp in the network library.
 //

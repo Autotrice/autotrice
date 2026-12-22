@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Protection (gain protection from a colour until end of turn): the support side. The resolve side is
 // game/effects/protection_handler.cpp in the network library.
 

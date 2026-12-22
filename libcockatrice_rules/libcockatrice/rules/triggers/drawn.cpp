@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Drawn: a player drew a card. The card is never named (it is hidden), so ValidCard$ is read only for whose
 // card it is. Number$ N ("your second card each turn") is the Nth card its drawer drew this turn: the server counts
 // draws per player in the turn history and stamps each Drawn event with its ordinal. FirstCardInDrawStep$ True / False

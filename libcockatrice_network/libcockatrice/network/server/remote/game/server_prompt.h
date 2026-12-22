@@ -195,6 +195,12 @@ public:
         return next >= answers.size();
     }
 
+    /// The stored answer the next question would take, without taking it; null when none is stored.
+    [[nodiscard]] const QStringList *peekNext() const
+    {
+        return next < answers.size() ? &answers.at(next) : nullptr;
+    }
+
     /// True when buffered answers remain unused after an effect finished planning.
     bool hasUnusedAnswers() const
     {

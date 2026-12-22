@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Venture: the support side. The resolve side is game/effects/venture_handler.cpp in the network library.
 //
 // "Venture into the dungeon" takes no parameters beyond `Defined$`: You, or one player the server resolves from the

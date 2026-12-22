@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // MakeCard: the support side. The resolve side is game/effects/make_card_handler.cpp in the network library.
 // The caster conjures Amount (default 1) copies of the card `Name$` names into their hand, graveyard, exile or
 // battlefield. The name is a literal (the server needs its script to know the card exists). `DefinedName$` (a chosen or
