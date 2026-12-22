@@ -49,10 +49,10 @@ TEST(T8_124KeyDurationParamAcross4Effects, ChangeTextWithoutDurationIsPermanent)
 {
     // The three cards that raised param:ChangeText.Duration name no Duration$; Forge's default is Permanent and the
     // server keeps the text change on the card indefinitely.
-    EXPECT_TRUE(supported("SP", (QString::fromLatin1(kChangeTextTarget) +
-                                 QStringLiteral("ChangeColorWord$ Choose Choose"))
-                                    .toLatin1()
-                                    .constData()));
+    EXPECT_TRUE(
+        supported("SP", (QString::fromLatin1(kChangeTextTarget) + QStringLiteral("ChangeColorWord$ Choose Choose"))
+                            .toLatin1()
+                            .constData()));
     EXPECT_TRUE(supported("SP", (QString::fromLatin1(kChangeTextTarget) +
                                  QStringLiteral("ChangeTypeWord$ ChooseBasicLandType ChooseBasicLandType"))
                                     .toLatin1()
@@ -69,8 +69,8 @@ TEST(T8_124KeyDurationParamAcross4Effects, ChangeTextOtherDurationsStayManual)
                                   QStringLiteral("Duration$ UntilEndOfTurn | ChangeColorWord$ Choose Choose"))
                                      .toLatin1()
                                      .constData()));
-    const QStringList reasons = reasonsOf(
-        "SP", "ChangeText | ValidTgts$ Card | Duration$ UntilEndOfTurn | ChangeColorWord$ Choose Choose");
+    const QStringList reasons =
+        reasonsOf("SP", "ChangeText | ValidTgts$ Card | Duration$ UntilEndOfTurn | ChangeColorWord$ Choose Choose");
     EXPECT_TRUE(has(reasons, "param:ChangeText.Duration")) << reasons.join(',').toStdString();
 }
 
