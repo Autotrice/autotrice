@@ -25,10 +25,11 @@ jobs:
   server-tests:
     name: Headless server tests
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # A cold build (empty ccache) runs past 45 minutes; 120 leaves room for it and the tests.
+    timeout-minutes: 120
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 600M
+      CCACHE_MAXSIZE: 2G
       CCACHE_COMPRESS: "1"
       CCACHE_SLOPPINESS: "pch_defines,time_macros,include_file_mtime,include_file_ctime"
 
@@ -62,14 +63,22 @@ jobs:
             qt6-websockets-dev \
             zlib1g-dev
 
+      # Restore and save are separate steps so the cache is saved after the build even when a later
+      # step (tests, sim gate) fails or the job times out; the combined actions/cache only saves on
+      # success. The key is unique per run (caches are immutable); restore falls back to the newest
+      # cache from this ref, then from any ref (PR runs can read develop's cache).
       - name: "Restore ccache"
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: .ccache
-          key: ccache-server-tests-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'vcpkg.json') }}-${{ github.sha }}
+          key: ccache-server-tests-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
           restore-keys: |
-            ccache-server-tests-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'vcpkg.json') }}-
+            ccache-server-tests-${{ runner.os }}-${{ github.ref_name }}-
             ccache-server-tests-${{ runner.os }}-
+
+      - name: "Zero ccache stats"
+        shell: bash
+        run: ccache -z || true
 
       - name: "Configure"
         shell: bash
@@ -88,6 +97,14 @@ jobs:
           # exists, scenario_runner.
           cmake --build build
           ccache -s || true
+
+      - name: "Save ccache"
+        # always(): save whatever was compiled, even if the build failed or was cut short.
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-server-tests-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
 
       - name: "Build scenario_runner (if the target exists)"
         shell: bash

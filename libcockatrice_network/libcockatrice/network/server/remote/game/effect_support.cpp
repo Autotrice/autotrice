@@ -2489,6 +2489,11 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false);
             facts.ownerKnown = affectedOwner != nullptr;
             facts.youOwn = affectedOwner == p;
+            if (validCard.readsDamagedBy()) {
+                // DAMAGED-BY: this turn's damage history, with the line's holder as `Self` and the remembered
+                // cards (an Effect-held line) read by `Remembered`.
+                serverrules::fillDamagedByFacts(facts, library, p->getGame(), affected, -1, holder, -1, remembered);
+            }
             if (fromEffect) {
                 // EFFECT-REMEMBERED: `ValidCard$ <Type>.IsRemembered` is judged against the effect's own set.
                 facts.rememberedKnown = true;
@@ -2500,35 +2505,6 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                 return true;
             }
             if (match == rules::Match::No) {
-                return false;
-            }
-        }
-        // T5B: `DamagedBy` / `DamagedBy Remembered` is judged against this turn's damage record.
-        const rules::ReplacementSpec::DamagedByFilter &damagedBy =
-            graveyard ? spec.redirect.damagedBy : spec.moveBody.damagedBy;
-        if (damagedBy.present) {
-            Server_Game *game = players.isEmpty() ? nullptr : players.first()->getGame();
-            const auto history = game ? game->getTurnHistory() : nullptr;
-            if (!affected || !history || history->damageTruncated) {
-                verdict.blocker = holder; // the damage record is incomplete: can't tell
-                return true;
-            }
-            const QList<QPair<quintptr, int>> sources =
-                history->damagedBy.value(qMakePair(quintptr(affected), affected->getZoneChanges()));
-            bool matched = false;
-            if (damagedBy.byHolder) {
-                matched = sources.contains(qMakePair(quintptr(holder), holder->getZoneChanges()));
-            }
-            if (!matched && damagedBy.byRemembered) {
-                if (!remembered) {
-                    verdict.blocker = holder;
-                    return true;
-                }
-                for (const Server_Card *each : *remembered) {
-                    matched = matched || sources.contains(qMakePair(quintptr(each), each->getZoneChanges()));
-                }
-            }
-            if (!matched) {
                 return false;
             }
         }
