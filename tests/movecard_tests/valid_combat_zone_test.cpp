@@ -384,4 +384,28 @@ TEST_F(ValidCombatZoneTest, RememberedCombatFactsAndZoneFacts)
     EXPECT_EQ(test("Card.inZoneHand", serverrules::factsOf(server.library, blocker, true)), rules::Match::No);
 }
 
+// BLOCKED-THIS-TURN: the block record outlives the combat, so the selector still answers after the attacks are
+// cleared, answers No for a bystander, and is dropped when the blocks are unconfirmed.
+TEST_F(ValidCombatZoneTest, BlockRecordOutlivesCombat)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Giant");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    Server_Card *other = put(players[1], "Test Bear");
+    ASSERT_TRUE(attacker && blocker && other);
+    setCombat(game, attacker, blocker);
+    auto test = [&](Server_Card *card) {
+        rules::CardFacts facts = serverrules::factsOf(server.library, card, true);
+        serverrules::fillCombatRelations(facts, card, nullptr, nullptr, game->getCombat(), nullptr);
+        return rules::ValidSelector::parse(QStringLiteral("Creature.blockedThisTurn")).matches(facts);
+    };
+    EXPECT_EQ(test(blocker), rules::Match::Yes); // live combat
+    game->noteBlocksLocked(true);
+    game->getCombat().setAttacks({});
+    EXPECT_EQ(test(blocker), rules::Match::Yes); // past the combat
+    EXPECT_EQ(test(other), rules::Match::No);
+    game->noteBlocksLocked(false);
+    EXPECT_EQ(test(blocker), rules::Match::No); // blocks unconfirmed
+}
+
 } // namespace

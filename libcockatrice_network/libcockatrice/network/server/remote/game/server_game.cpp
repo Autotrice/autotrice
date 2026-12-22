@@ -7075,9 +7075,9 @@ void Server_Game::noteBlocksLocked(bool locked)
     QSet<QPair<quintptr, int>> &blockers = history.blockersByCombat[combat];
     for (const auto &attack : getCombat().getAttacks()) {
         for (const auto &entry : attack.blockers) {
-            const Server_AbstractPlayer *owner = getPlayers().value(entry.first, nullptr);
-            const Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            const Server_Card *blocker = table ? table->getCard(entry.second) : nullptr;
+            Server_AbstractPlayer *owner = getPlayers().value(entry.first, nullptr);
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *blocker = table ? table->getCard(entry.second) : nullptr;
             if (blocker) {
                 blockers.insert(qMakePair(quintptr(blocker), blocker->getZoneChanges()));
             }
