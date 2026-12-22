@@ -10,6 +10,7 @@
 #include <QSet>
 #include <QString>
 #include <functional>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -740,6 +741,11 @@ struct DrawOutcome
     /// t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): the resolver asks bodyController whether to
     /// skip the draw; "yes" draws nothing and runs no body, "no" draws replacedDraws cards.
     bool skipInstead = false;
+    /// D3: with a body held by an Effect: the EffectStatic that holds the line (retired once the body ran, -1 for a
+    /// permanent's own line), the held line (it is not in the face's replacements) and what the Effect remembers.
+    int effectId = -1;
+    rules::ScriptAbility line;
+    QList<const Server_Card *> remembered;
 };
 
 struct DrawReplacementPlan
