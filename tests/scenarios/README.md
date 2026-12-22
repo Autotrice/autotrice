@@ -46,3 +46,7 @@ card?, zone?}}`, `set_counter {card, counter, value}`, `snapshot {name}`; `activ
 stands for that card's id), `pay_cost`, `x`; `pay_cost` takes `payment {w,u,b,r,g,c}` and `x`. Expectations added: `accepted`
 (not refused, no RESOLVE_REFUSED notice), `invariants` (sim_runner's invariants 2 and 3, shared in `tests/sim/game_invariants.h`),
 `matches_snapshot "<name>"` (the board equals the earlier snapshot: undo restores state). Invariant 4 is `assert_reconnect_parity`.
+
+Emitted scenarios are shrunk (`sim_runner --no-shrink` turns it off): setup entries, steps and unused `cards` are removed one at a
+time, by spawning `scenario_runner` (`--scenario-runner <exe>`, default `../scenarios/scenario_runner.exe` beside sim_runner), and a
+removal stays only if the failing verb and the normalized error are unchanged (at most 200 runs). `shrunk_from` holds the counts before.

@@ -26,6 +26,7 @@
 #include "server_response_containers.h"
 #include "server_room.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -35,6 +36,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSet>
@@ -114,6 +116,8 @@ QString g_transcripts; // --transcripts
 QString g_telemetry;   // --telemetry <file>: one JSON line appended per game
 QString g_ledger;      // --ledger <file.jsonl>: issue ledger of the card probe (one entry per signature)
 QString g_emitDir;     // --emit-scenario <dir>: write an xfail scenario_runner file for each new signature
+QString g_scenarioRunner; // --scenario-runner <exe>: the scenario_runner that shrinking spawns (default: next to the tests/ build tree)
+bool g_noShrink = false;  // --no-shrink: write the emitted scenario as recorded
 QString g_shapes;      // --shapes <tsv>: CARD_SHAPES_TSV of card_shape_driver, to fill the ledger's shape keys
 bool g_probeUndo = false;
 QString g_policy = "normal";
@@ -2897,6 +2901,120 @@ QString slug(const QString &s)
     return out.replace(QRegularExpression("-+"), "-").remove(QRegularExpression("^-|-$"));
 }
 
+// ----- shrinking an emitted scenario ------------------------------------------------------------------------------------
+
+/// Plays @p scenario through scenario_runner (which reports XFAIL with the failing step's error). Returns the failure key
+/// ("(verb): normalized error", without the step number) or "" when it passes or cannot be run.
+QString failureKey(const QJsonObject &scenario, const QString &card)
+{
+    static const QString dir = QDir::temp().filePath("sim_shrink_" + QString::number(QCoreApplication::applicationPid()));
+    QDir().mkpath(dir);
+    QFile f(dir + "/cand.json");
+    if (!f.open(QIODevice::WriteOnly)) {
+        return {};
+    }
+    QJsonObject o = scenario;
+    o["xfail"] = "shrink"; // XFAIL reports the error; a pass is "remove xfail"
+    f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    f.close();
+    QProcess p;
+    p.start(g_scenarioRunner, {"--dir", dir, "--cards", g_cards});
+    if (!p.waitForFinished(60000)) {
+        p.kill();
+        return {};
+    }
+    const QString out = QString::fromLocal8Bit(p.readAllStandardOutput());
+    const QRegularExpressionMatch m = QRegularExpression("\\[  XFAIL   \\] [^:]*: step \\d+ (\\([^\\n]*)").match(out);
+    return m.hasMatch() ? normalizeDetail(m.captured(1), card) : QString();
+}
+
+QJsonObject sizesOf(const QJsonObject &o)
+{
+    int entries = 0;
+    for (const QString &seat : {"A", "B"}) {
+        const QJsonObject zones = o["setup"].toObject()[seat].toObject();
+        for (auto it = zones.begin(); it != zones.end(); ++it) {
+            entries += it.value().toArray().size();
+        }
+    }
+    return {{"cards", o["cards"].toArray().size()}, {"setup", entries}, {"steps", o["steps"].toArray().size()}};
+}
+
+/// Removes, one at a time, setup entries (opponent first, then your own, from the end of each zone), steps and unused card
+/// names, keeping a removal only when the scenario still fails with the same key. At most @p cap scenario_runner runs.
+/// Returns false when the unshrunk scenario does not reproduce (nothing changed then).
+bool shrinkScenario(QJsonObject &o, const QString &card, int cap, int *attempts)
+{
+    const QString want = failureKey(o, card);
+    *attempts = 1;
+    if (want.isEmpty()) {
+        return false;
+    }
+    const QJsonObject before = sizesOf(o);
+    bool changed = true;
+    while (changed && *attempts < cap) {
+        changed = false;
+        // setup entries
+        for (const QString &seat : {"B", "A"}) {
+            QJsonObject setup = o["setup"].toObject();
+            QJsonObject zones = setup[seat].toObject();
+            for (const QString &zone : zones.keys()) {
+                for (int i = zones[zone].toArray().size() - 1; i >= 0 && *attempts < cap; --i) {
+                    QJsonArray arr = zones[zone].toArray();
+                    const QJsonValue v = arr[i];
+                    if (zone == "hand" && (v.isString() ? v.toString() : v.toObject()["name"].toString()) == card) {
+                        continue; // the card under test
+                    }
+                    arr.removeAt(i);
+                    QJsonObject z2 = zones;
+                    z2[zone] = arr;
+                    QJsonObject s2 = setup;
+                    s2[seat] = z2;
+                    QJsonObject cand = o;
+                    cand["setup"] = s2;
+                    ++*attempts;
+                    if (failureKey(cand, card) == want) {
+                        o = cand;
+                        setup = s2;
+                        zones = z2;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        // steps
+        for (int i = o["steps"].toArray().size() - 1; i >= 0 && *attempts < cap; --i) {
+            QJsonArray steps = o["steps"].toArray();
+            steps.removeAt(i);
+            QJsonObject cand = o;
+            cand["steps"] = steps;
+            ++*attempts;
+            if (failureKey(cand, card) == want) {
+                o = cand;
+                changed = true;
+            }
+        }
+    }
+    // card names no setup entry or step mentions any more
+    const QString text = QString::fromUtf8(QJsonDocument(QJsonObject{{"setup", o["setup"]}, {"steps", o["steps"]}}).toJson(QJsonDocument::Compact));
+    QJsonArray cards;
+    for (const QJsonValue &c : o["cards"].toArray()) {
+        if (c.isString() ? text.contains("\"" + c.toString() + "\"") || text.contains("\"" + c.toString() + "#") : true) {
+            cards << c;
+        }
+    }
+    if (cards.size() < o["cards"].toArray().size() && *attempts < cap) {
+        QJsonObject cand = o;
+        cand["cards"] = cards;
+        ++*attempts;
+        if (failureKey(cand, card) == want) {
+            o = cand;
+        }
+    }
+    o["shrunk_from"] = before;
+    return true;
+}
+
 /// Writes the scenario for @p is into @p dir unless a file for the signature exists. Returns its path, or "" with @p why.
 QString emitScenario(const Options &opt, const Result &r, const QString &policy, const Issue &is, const QString &dir, QString *why)
 {
@@ -2964,6 +3082,14 @@ QString emitScenario(const Options &opt, const Result &r, const QString &policy,
     o["steps"] = stepArray;
     if (!r.probeSkipped.isEmpty()) {
         o["skipped_commands"] = QJsonArray::fromStringList(r.probeSkipped);
+    }
+    if (!g_noShrink) {
+        int attempts = 0;
+        if (!shrinkScenario(o, opt.probeCard, 200, &attempts)) {
+            *why = "the emitted scenario does not reproduce under scenario_runner (" + g_scenarioRunner + ")";
+            return {};
+        }
+        std::cerr << "shrunk " << name.toStdString() << " in " << attempts << " runs" << std::endl;
     }
     QDir().mkpath(dir);
     const QString path = d.filePath(name + ".json");
@@ -3154,6 +3280,7 @@ INSTANTIATE_TEST_SUITE_P(Seeds, PodTest, ::testing::Values(quint64(1), quint64(2
 int main(int argc, char **argv)
 {
     g_cards = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    g_scenarioRunner = QFileInfo(QString::fromLocal8Bit(argv[0])).absolutePath() + "/../scenarios/scenario_runner.exe";
     Options cli;
     bool single = false;
     std::vector<char *> rest;
@@ -3191,6 +3318,10 @@ int main(int argc, char **argv)
             g_ledger = next();
         } else if (arg == "--emit-scenario") {
             g_emitDir = next();
+        } else if (arg == "--no-shrink") {
+            g_noShrink = true;
+        } else if (arg == "--scenario-runner") {
+            g_scenarioRunner = next();
         } else if (arg == "--shapes") {
             g_shapes = next();
         } else if (arg == "--telemetry") {

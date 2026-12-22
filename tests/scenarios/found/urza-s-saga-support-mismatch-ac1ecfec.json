@@ -1,39 +1,12 @@
 {
     "cards": [
-        "Grizzly Bears",
-        "Swamp",
-        "Island",
-        "Plains",
-        "Mountain",
-        "Urza's Saga",
-        "Forest"
+        "Urza's Saga"
     ],
     "name": "urza-s-saga-support-mismatch-ac1ecfec",
     "origin": "found by sim_runner --probe-card \"Urza's Saga\" --policy first --seed 1 --probe-lore 2: support_mismatch (ability 0 \"2 T\" (granted): the cost {T} was not paid by the server (tap it by hand), though support says automated)",
     "setup": {
         "A": {
             "battlefield": [
-                "Plains",
-                "Plains",
-                "Plains",
-                "Plains",
-                "Island",
-                "Island",
-                "Island",
-                "Island",
-                "Swamp",
-                "Swamp",
-                "Swamp",
-                "Swamp",
-                "Mountain",
-                "Mountain",
-                "Mountain",
-                "Mountain",
-                "Forest",
-                "Forest",
-                "Forest",
-                "Forest",
-                "Grizzly Bears"
             ],
             "hand": [
                 "Urza's Saga"
@@ -41,21 +14,17 @@
         },
         "B": {
             "battlefield": [
-                "Grizzly Bears",
-                "Grizzly Bears"
             ],
             "hand": [
-                "Mountain",
-                "Island",
-                "Forest",
-                "Swamp",
-                "Forest",
-                "Swamp",
-                "Island"
             ]
         },
         "active": "A",
         "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 31,
+        "steps": 11
     },
     "steps": [
         {
@@ -93,16 +62,6 @@
         {
             "do": "resolve_offer",
             "source": "Urza's Saga"
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
         },
         {
             "card": "Urza's Saga",
