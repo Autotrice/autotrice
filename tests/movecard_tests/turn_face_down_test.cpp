@@ -4,6 +4,8 @@
  *  @ingroup Tests
  */
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -160,7 +162,7 @@ const char *kScripts[][2] = {
     {"hide", "Name:Test Hide\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceDown\n"},
     {"custom", "Name:Test Custom\nManaCost:1 U\nTypes:Instant\n"
-               "A:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceDown | FaceDownPower$ 2 | FaceDownToughness$ 2\n"},
+               "A:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceDown | FaceDownPower$ 4 | FaceDownToughness$ 4\n"},
     {"brute", "Name:Test Brute\nManaCost:4 G\nTypes:Creature Beast\nPT:5/5\nK:Morph:G\n"},
     {"villager", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
@@ -489,7 +491,7 @@ TEST_F(TurnFaceDownTest, RefusalsChangeNothing)
     EXPECT_NE(castAt(p, "Test Hide", villager), Response::RespOk); // double-faced
     EXPECT_FALSE(villager->getFaceDown());
     Server_Card *brute = put(p, "Test Brute");
-    EXPECT_NE(castAt(p, "Test Custom", brute), Response::RespOk); // FaceDownPower$
+    EXPECT_NE(castAt(p, "Test Custom", brute), Response::RespOk); // FaceDownPower$ 4: only the 2/2 default is read
     EXPECT_FALSE(brute->getFaceDown());
     Server_Card *copy = put(p, "Test Brute");
     copy->setCopyOf("Test Wall");

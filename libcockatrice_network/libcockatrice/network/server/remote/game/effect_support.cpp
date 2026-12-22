@@ -822,10 +822,17 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         const Server_Card *cast = ctx.spell->getOfferedEventSpell();
         if (cast && !cast->getManaSpent().isEmpty()) {
             int total = 0;
-            for (const int spent : cast->getManaSpent()) {
-                total += spent;
+            int colors = 0;
+            const QList<int> spent = cast->getManaSpent();
+            for (int i = 0; i < spent.size(); ++i) {
+                total += spent.at(i);
+                // Converge counts the colours (W U B R G, the first five), as ManaSpentColors does.
+                if (i < 5 && spent.at(i) > 0) {
+                    ++colors;
+                }
             }
             board.triggeredSpellManaSpent = total;
+            board.triggeredSpellManaColors = colors;
         }
     }
     // TRIG-CTX-c: the attacking creature, and the permanent an Aura or Equipment source is attached to, read live.

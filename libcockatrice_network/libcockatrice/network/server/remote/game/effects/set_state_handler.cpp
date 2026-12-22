@@ -11,6 +11,7 @@
 #include "../effect_support.h"
 #include "../server_cant_actions.h"
 #include "../server_card.h"
+#include "../server_card_effects.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
 #include "../server_effect_statics.h"
@@ -57,6 +58,17 @@ const QString kMeldFollowed = QStringLiteral("meldFollowed");
 const QString kUnlockDoors = QStringLiteral("unlockDoors");
 const QString kDoorFaceBefore = QStringLiteral("doorFaceBefore");
 const QString kDoorFaceAfter = QStringLiteral("doorFaceAfter");
+
+/// `FaceDownSetType$` beyond the face-down "Creature": the types the set-types buff adds (empty when there are none).
+QStringList faceDownSetTypes(const rules::SetStateSpec &spec)
+{
+    for (const QString &type : spec.faceDownSetType) {
+        if (type != QLatin1String("Creature")) {
+            return spec.faceDownSetType;
+        }
+    }
+    return {};
+}
 
 /// Shows the other face of the permanent. The face is worked out when this runs, so two links that name the same
 /// permanent turn it twice. Undo restores the face that was up, and is refused once the face has changed again.
@@ -107,11 +119,16 @@ private:
 };
 
 /// Turns a face-up permanent face down (CR 708.2a: a 2/2 creature with no text). Counters, attachments, damage and
-/// combat stay. A permanent that is face down by the time this runs is left alone.
+/// combat stay. A permanent that is face down by the time this runs is left alone. `FaceDownSetType$` gives the
+/// face-down permanent extra types as a permanent buff (like ChangeZone's), dropped again by undo.
 class TurnFaceDownEffect : public PlannedEffect
 {
 public:
-    TurnFaceDownEffect(Server_AbstractPlayer *_controller, Server_Card *_card) : controller(_controller), card(_card)
+    TurnFaceDownEffect(Server_AbstractPlayer *_controller,
+                       Server_Card *_card,
+                       QStringList _setTypes = {},
+                       QString _sourceName = {})
+        : controller(_controller), card(_card), setTypes(std::move(_setTypes)), sourceName(std::move(_sourceName))
     {
     }
 
@@ -142,12 +159,39 @@ public:
             // A P/T the player typed belonged to the face that is now hidden: the P/T is recomputed as a 2/2.
             card->setPtOverride(false);
             undoSteps.append(undoStep);
+            addSetTypes(undoSteps);
         }
     }
 
 private:
+    /// The extra types `FaceDownSetType$` names, as the permanent animation ChangeZone uses for the same option:
+    /// kept until the permanent leaves the battlefield, and undone by the Animate handler.
+    void addSetTypes(QList<ResolveUndoStep> &undoSteps)
+    {
+        if (setTypes.isEmpty() || !controller->getGame()) {
+            return;
+        }
+        EndOfTurnBuff buff;
+        buff.targetPlayerId = controller->getPlayerId();
+        buff.targetCardId = card->getId();
+        buff.addTypes = setTypes;
+        buff.duration = serverrules::Duration::permanent();
+        buff.sourceName = sourceName;
+        const QList<EndOfTurnBuff> buffs{buff};
+        controller->getGame()->addEotBuffs(buffs);
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = QStringLiteral("Animate");
+        undoStep.playerId = buff.targetPlayerId;
+        undoStep.cardId = buff.targetCardId;
+        undoStep.addedBuffs = buffs;
+        undoSteps.append(undoStep);
+    }
+
     Server_AbstractPlayer *controller;
     Server_Card *card;
+    QStringList setTypes;
+    QString sourceName;
 };
 
 /// Turns a face-down permanent face up for no cost (the ordinary Command_FlipCard, so TurnFaceUp triggers fire). A
@@ -563,7 +607,8 @@ public:
                 if (lookup.script->faces.size() != 1) {
                     return QStringLiteral("%1 has more than one face; do it by hand").arg(nameOf(card));
                 }
-                planned.append(std::make_shared<TurnFaceDownEffect>(controller, card));
+                planned.append(std::make_shared<TurnFaceDownEffect>(controller, card, faceDownSetTypes(spec),
+                                                                    ctx.spell ? nameOf(ctx.spell) : QString()));
                 continue;
             }
             const bool flip = spec.mode == rules::SetStateSpec::Flip;
