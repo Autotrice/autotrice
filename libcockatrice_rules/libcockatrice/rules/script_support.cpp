@@ -201,9 +201,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
           "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards"}},
-        // LIFE-MANA-SMALL (#2059) APIs Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
+        // LIFE-MANA-SMALL (#2059) APIs BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
         // ExchangePower are not listed: no server handler resolves them yet, so their cards stay manual (#2286).
-        // checkLifeManaSmallParam keeps their parameter readers for when the handlers land.
+        // checkLifeManaSmallParam keeps their parameter readers for when the handlers land. Balance is judged by its
+        // own family (effects/balance.cpp).
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
         {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
@@ -1542,7 +1543,7 @@ QStringList discardDefinedReasons(const ScriptAbility &ability)
     return reasons;
 }
 
-/// LIFE-MANA-SMALL: the parameters of the long-tail APIs Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana,
+/// LIFE-MANA-SMALL: the parameters of the long-tail APIs BidLife, ChangeX, ChooseEvenOdd, DrainMana,
 /// ExchangeLifeVariant and ExchangePower. Unused until those APIs have handlers and rejoin the allowed set (#2286).
 /// Returns true when it judged @p key, adding a reason when the value is not one the effect reads.
 bool checkLifeManaSmallParam(const ScriptAbility &ability,
@@ -1553,21 +1554,6 @@ bool checkLifeManaSmallParam(const ScriptAbility &ability,
                              const TriggerScope &triggerScope)
 {
     const QString api = ability.api;
-    if (api == QLatin1String("Balance")) {
-        if (key == QLatin1String("Valid")) {
-            for (const QString &part : ValidSelector::parse(value).unsupported) {
-                reasons.append(QStringLiteral("valid:") + part);
-            }
-        } else if (key == QLatin1String("Zone")) {
-            const QString zone = value.trimmed();
-            if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Hand")) {
-                reasons.append(QStringLiteral("param:Balance.Zone"));
-            }
-        } else {
-            return false;
-        }
-        return true;
-    }
     if (api == QLatin1String("BidLife")) {
         if (key == QLatin1String("StartBidding")) {
             bool ok = false;

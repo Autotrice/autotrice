@@ -253,11 +253,12 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     }
     // A type change whose AffectedZone$ names other zones is applied there by the server's cross-zone reader.
     const bool crossZoneType = TypeGrant::isOn(ability) && TypeGrant::parse(ability, face.svars, true).supported();
-    const bool standaloneAddColor =
-        hasAddColor && !color.present && pt.kind == PtStatic::None && !grant.present && !typeGrant.present &&
-        !abilityGrant.present && !block.present && !goad.present && !gainsRun && !controlRuns &&
-        !ability.has(QStringLiteral("CharacteristicDefining")) && !ability.has(QStringLiteral("AdjustLandPlays"));
-    const AddColorSpec addColor = standaloneAddColor ? parseAddColor(ability, face.svars) : AddColorSpec{};
+    // CONT-MIXED-LAYERS: AddColor$ is read on its own terms even when the line also changes P/T, types or
+    // keywords: each layer applies independently ("gets -1/-1 and is a black Zombie"). A characteristic-defining
+    // or land-play line is not a colour change of this kind.
+    const bool addColorRead = hasAddColor && !color.present && !ability.has(QStringLiteral("CharacteristicDefining")) &&
+                              !ability.has(QStringLiteral("AdjustLandPlays"));
+    const AddColorSpec addColor = addColorRead ? parseAddColor(ability, face.svars) : AddColorSpec{};
     const bool addColorOk = addColor.supported();
     // GATE-OWNERSHIP: the gate parameters (Condition$, CheckSVar$/SVarCompare$, IsPresent$/PresentCompare$/
     // PresentZone$) belong to StaticCondition. A reader that applies the line also evaluates its gate, so when the
@@ -381,7 +382,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         } else if (gainsRun) {
             continue; // GainedAbilities has read the whole line; the reasons above are the Affected$ selector's
-        } else if (key == QLatin1String("AddColor") && standaloneAddColor) {
+        } else if (key == QLatin1String("AddColor") && addColor.present) {
             if (!addColorOk) {
                 for (const QString &why : addColor.unsupported) {
                     if (!why.startsWith(QLatin1String("zone:Continuous.AffectedZone.")) &&

@@ -125,6 +125,9 @@ const char *kScripts[][2] = {
     {"magnet",
      "Name:Test Magnet\nManaCost:U U\nTypes:Instant\n"
      "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self | ChangeSingleTarget$ True\n"},
+    {"magnetizer", "Name:Test Magnetizer\nManaCost:1 U\nTypes:Creature Human Wizard\nPT:1/1\n"
+                   "A:AB$ ChangeTargets | Cost$ T | TargetType$ Spell,Activated,Triggered | ValidTgts$ Card | "
+                   "DefinedMagnet$ Self\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"pest", "Name:Test Pest\nManaCost:X X G\nTypes:Sorcery\n"
              "A:SP$ Destroy | TargetMin$ 0 | TargetMax$ X | ValidTgts$ Artifact,Enchantment | TgtPrompt$ x\n"
@@ -159,10 +162,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bolt", "Test Deflect", "Test Redirect", "Test Magnet", "Test Bear", "Test Rebound", "Test Pest",
-          "Test Relic", "Test Relic", "Test Relic", "Test Swat", "Test Swat", "Test Pinger", "Test Flametongue",
-          "Test Bounce", "Test Chef", "Test Meddle", "Test Wild Magic", "Test Narrow"}) {
+    for (const char *name : {"Test Bolt",   "Test Deflect", "Test Redirect", "Test Magnet",     "Test Magnetizer",
+                             "Test Bear",   "Test Rebound", "Test Pest",     "Test Relic",      "Test Relic",
+                             "Test Relic",  "Test Swat",    "Test Swat",     "Test Pinger",     "Test Flametongue",
+                             "Test Bounce", "Test Chef",    "Test Meddle",   "Test Wild Magic", "Test Narrow"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -443,9 +446,19 @@ TEST(ChangeTargetsSpecTest, ParsesTheSupportedShapesAndRefusesTheRest)
     ASSERT_TRUE(ChangeTargetsSpec::parse(rules::ScriptAbility::parse("DB$ ChangeTargets | Defined$ Remembered"), spec));
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_EQ(spec.defined, QStringLiteral("Remembered"));
+    ASSERT_TRUE(ChangeTargetsSpec::parse(
+        rules::ScriptAbility::parse("SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self"),
+        spec));
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_EQ(spec.definedMagnet, QStringLiteral("Self"));
+    ASSERT_TRUE(ChangeTargetsSpec::parse(
+        rules::ScriptAbility::parse(
+            "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Enchanted"),
+        spec));
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_EQ(spec.definedMagnet, QStringLiteral("Enchanted"));
     for (const char *text :
-         {"SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self",
-          "DB$ ChangeTargets | Defined$ SourceFirstSpell | Optional$ True",
+         {"DB$ ChangeTargets | Defined$ SourceFirstSpell | Optional$ True",
           "SP$ ChangeTargets | TargetType$ Spell.numTargets EQ2 | ValidTgts$ Card",
           "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature.cmcLEX",
           "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetRestriction$ Creature.cmcLEX",
@@ -753,6 +766,34 @@ TEST_F(ChangeTargetsTest, MagnetVariantStaysManual)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[1]);
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(magnet)) << "refused, so it stays on the stack";
+}
+
+TEST_F(ChangeTargetsTest, MagnetOnAPermanentRetargetsASpellToItAndUndoRestores)
+{
+    startGame();
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *magnetizer = place(players[0], "Test Magnetizer", ZoneNames::TABLE);
+    ASSERT_TRUE(bolt && magnetizer);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(activateCmd(players[0], magnetizer), Response::RespOk);
+    Server_Card *abilityToken = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedAbility()) {
+            abilityToken = c;
+            break;
+        }
+    }
+    ASSERT_NE(abilityToken, nullptr);
+    ASSERT_EQ(arrowTo(players[0], abilityToken, players[0], bolt), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], abilityToken), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "DefinedMagnet$ decides, so there is no prompt";
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), magnetizer);
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[1]);
 }
 
 TEST_F(ChangeTargetsTest, ReboundRedirectsAPlayerTargetToAPlayerAndUndoRestoresIt)

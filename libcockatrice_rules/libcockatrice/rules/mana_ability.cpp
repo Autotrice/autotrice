@@ -1080,6 +1080,8 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         "Secondary", "Affected", "AffectedDefined", "AddType", "AffectedZone", "EffectZone", "AddKeyword", "AddPower",
         "AddToughness", "SetPower", "SetToughness", "Station", "AddAbility", "AddTrigger", "AddSVar", "SetColor",
         "AddAllCreatureTypes", "RemoveAllAbilities",
+        // The colour layer reads AddColor$ beside the type change ("is a black Zombie").
+        "AddColor",
         // CDA-TYPE: the flag is a marker (AffectedZones reads a CDA as every zone); the type grant is the same.
         "CharacteristicDefining"};
     for (const auto &param : ability.params) {
@@ -1098,8 +1100,11 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
             result.unsupported.append(result.condition.unmeasurable(svars));
         }
     }
+    // EffectZone$ Battlefield is the default; Command is where a vanguard, plane or commander static is hosted
+    // (recomputePtStatics and the server's type-grant walk read those too). Any other zone is not evaluated.
     if (ability.has(QStringLiteral("EffectZone")) &&
-        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield") &&
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Command")) {
         result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:EffectZone")));
     }
     if (ability.has(QStringLiteral("Station"))) {
