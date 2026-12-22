@@ -430,15 +430,37 @@ QString planPumpArm(PlanArmContext &arm,
             addPlayerBuff(holder);
         }
     } else if (api == QLatin1String("Pump")) {
-        if (!target.card || !target.controller) {
-            return QStringLiteral("this spell targets a player, not a card");
-        }
+        // THIS-DEFINED: `ThisDefinedAndTgts$ Self` makes the source permanent one more subject of the pump beside
+        // the arrows (Ballroom Brawlers: "CARDNAME and up to one other target creature both gain ..."). With no
+        // arrow (TargetMin$ 0) only the source is pumped, so an empty target list is not a refusal then.
+        const bool thisDefined =
+            link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed() == QLatin1String("Self");
         for (const Target &each : allTargets) {
             if (!each.card || !each.controller) {
                 return QStringLiteral("this spell targets a player, not a card");
             }
             aim(each.card, each.controller);
             addSubject();
+        }
+        if (allTargets.isEmpty() && !thisDefined) {
+            return QStringLiteral("this spell targets a player, not a card");
+        }
+        if (thisDefined) {
+            Server_CardZone *table = sourcePermanent ? sourcePermanent->getZone() : nullptr;
+            bool already = false;
+            for (const Target &each : allTargets) {
+                already = already || each.card == sourcePermanent;
+            }
+            Server_Player *holder = nullptr;
+            for (Server_Player *p : players) {
+                if (table && p && p->getPlayerId() == table->getPlayer()->getPlayerId()) {
+                    holder = p;
+                }
+            }
+            if (table && table->getName() == QLatin1String(ZoneNames::TABLE) && holder && !already) {
+                aim(sourcePermanent, holder);
+                addSubject();
+            }
         }
     } else {
         const QString valid = link.param(QStringLiteral("ValidCards"));
