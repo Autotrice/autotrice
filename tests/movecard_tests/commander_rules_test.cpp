@@ -513,8 +513,8 @@ TEST_F(CommanderRulesTest, SideboardLegendsAreTheCommandersWhenScriptsSayWhichCa
     server.hasLibrary = true;
     server.library.addScript("atraxa",
                              QString("Name:%1\nTypes:Legendary Creature Phyrexian Angel Horror\n").arg(COMMANDER_A));
-    server.library.addScript("belief", "Name:Resurgent Belief\nTypes:Sorcery\n");
-    playerADeck = sideboardDeck({COMMANDER_A, "Resurgent Belief"});
+    server.library.addScript("belief", "Name:Test Sorcery Alpha\nTypes:Sorcery\n");
+    playerADeck = sideboardDeck({COMMANDER_A, "Test Sorcery Alpha"});
     startGame(true);
 
     Server_CardZone *command = zone(playerA, ZoneNames::COMMAND);
@@ -526,7 +526,7 @@ TEST_F(CommanderRulesTest, SideboardLegendsAreTheCommandersWhenScriptsSayWhichCa
 TEST_F(CommanderRulesTest, AmbiguousSideboardStaysManual)
 {
     // Two names and no scripts to tell them apart: nothing is guessed.
-    playerADeck = sideboardDeck({COMMANDER_A, "Resurgent Belief"});
+    playerADeck = sideboardDeck({COMMANDER_A, "Test Sorcery Alpha"});
     startGame(true);
     EXPECT_TRUE(zone(playerA, ZoneNames::COMMAND)->getCards().isEmpty());
     EXPECT_EQ(zone(playerA, ZoneNames::SIDEBOARD)->getCards().size(), 2);
