@@ -211,11 +211,11 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
                                    !mod.validSpellSelector.namesSpecialAction();
         const bool specialOnly = mod.validSpellSelector.namesSpecialAction() && !mod.validSpellSelector.namesSpell() &&
                                  !mod.validSpellSelector.namesActivated();
+        const bool xCost =
+            mod.validSpell.contains(QLatin1String(".XCost")) || mod.validSpell.contains(QLatin1String("+XCost"));
         if (activatedOnly && mod.applies == Applies::Ability) {
             // An activated-ability filter: the pricing seam reads it, and vetoes when it can't.
-        } else if (spellOnly && mod.validSpellSelector.isSupported() &&
-                   !mod.validSpell.contains(QLatin1String(".XCost")) &&
-                   !mod.validSpell.contains(QLatin1String("+XCost"))) {
+        } else if (spellOnly && mod.validSpellSelector.isSupported() && !xCost) {
             // (`Spell.XCost<op><n>` stays manual, #2533: the X isn't known where a cost is priced.)
             // A `Spell.<prop>` filter prices spells; the pricing seam matches it against the spell being priced.
             mod.applies = Applies::Spell;
@@ -223,6 +223,10 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             // `Static.MorphUp`: a special action's cost, not a spell's or an ability's. The turn-face-up payment
             // matches it; ordinary spell pricing skips it.
             mod.applies = Applies::SpecialAction;
+        } else if (!spellOnly && !activatedOnly && !specialOnly && mod.applies == Applies::Any &&
+                   mod.validSpellSelector.isSupported() && !xCost) {
+            // A union of a spell and an ability filter (`Spell,Activated.!ManaAbility`): the pricing seam judges it
+            // against the spell being priced, and vetoes an ability whose kind it cannot tell (paid by hand).
         } else {
             // A filter the server can't test, or a union of a spell and an ability filter, would price every
             // spell or ability: the static stays manual.
