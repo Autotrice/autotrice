@@ -20,6 +20,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -271,4 +272,11 @@ TEST_F(ForEachLoopLeftoversTest, ClearRememberedLetsThePumpAmountGrowAcrossPasse
     EXPECT_EQ(first->getPT(), "2/2") << "nothing was chosen before it";
     EXPECT_EQ(second->getPT(), "3/3") << "one creature chosen before it";
     EXPECT_EQ(third->getPT(), "4/4") << "two creatures chosen before it";
+    // The whole loop is one undoable unit: undoing the resolve takes every buff back.
+    Command_UndoResolve undo;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, recompute), Response::RespOk);
+    game->recomputeStatics(recompute);
+    EXPECT_EQ(first->getPT(), "2/2");
+    EXPECT_EQ(second->getPT(), "2/2");
+    EXPECT_EQ(third->getPT(), "2/2");
 }
