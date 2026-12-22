@@ -4445,6 +4445,19 @@ private:
         const QString manual = QStringLiteral("this ChangeZone is not resolved by the server yet");
         // CHANGEZONE-V5: with DefinedPlayer$ the named player picks among the permanents they control.
         Server_Player *chooser = who ? who : ctx.caster;
+        // W21-9 ZONE-CHOOSER: a Chooser$ naming one player the trigger already carries (`Chooser$
+        // TriggeredTarget`) makes that player the picker. The other Chooser$ forms keep their own reader.
+        const QString chooserWord = link.param(QStringLiteral("Chooser")).trimmed();
+        if (chooser &&
+            rules::PlayerSpec::parse(chooserWord == QLatin1String("DefendingPlayer")
+                                         ? QStringLiteral("TriggeredDefendingPlayer")
+                                         : chooserWord)
+                .usesTriggered()) {
+            if (const QString reason = effecthandlers::chooserFor(link, ctx, chooser, chooser); !reason.isEmpty()) {
+                return reason;
+            }
+            who = chooser;
+        }
         // Q6b: `RememberChanged$ True` keeps the picked permanents for the later links of the resolve.
         if (!spec.hidden || !chooser || spec.transformed || spec.tapped ||
             (destination != QLatin1String(ZoneNames::HAND) && destination != QLatin1String(ZoneNames::GRAVE) &&
@@ -4480,6 +4493,9 @@ private:
                     *ctx.library, card, p == chooser, ctx.sourcePermanent && card == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
                 fillOwnedByIds(facts, ctx);
+                // W21-9 ZONE-CHOOSER: the trigger's players, so a ChangeType$ naming them (ControlledBy
+                // TriggeredTarget / TriggeredCardController) can be read from the permanents.
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, p->getPlayerId());
                 facts.xValue = selectorX;
                 effectsupport::applySpellChosenType(facts, ctx.remembered);
                 const rules::Match m = selector.matches(facts);

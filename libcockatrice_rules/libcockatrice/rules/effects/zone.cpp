@@ -1226,11 +1226,6 @@ checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChos
         reasons.append(QStringLiteral("targets:none")); // B1: without ValidTgts$ the pick is hidden by default
     }
     reasons.append(checkChangeType(ability, svars));
-    // W21-9 ZONE-CHOOSER: a filter naming a trigger's player (`ControlledBy TriggeredTarget`) can't be read from the
-    // permanents alone, so the pick stays manual.
-    if (ability.param(QStringLiteral("ChangeType")).contains(QStringLiteral("ControlledBy Triggered"))) {
-        reasons.append(QStringLiteral("param:ChangeZone.ChangeType"));
-    }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     static const QSet<QString> destinations = {"Hand", "Graveyard", "Exile", "Library"};
     if (!destinations.contains(destination)) {

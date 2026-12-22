@@ -121,6 +121,7 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "ChangeNum",
                                           "NoReveal",
                                           "ChangeValid",
+                                          "ChangeType",
                                           "DestinationZone",
                                           "DestinationZone2",
                                           "LibraryPosition",
@@ -219,6 +220,20 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         for (const QString &part :
              ValidSelector::unsupportedWithSVars(ability.param(QStringLiteral("ChangeValid")), svars)) {
             reasons.append(QStringLiteral("valid:") + part);
+        }
+    }
+    if (ability.has(QStringLiteral("ChangeType"))) {
+        // ChangeType$ is the older spelling of the same pick filter (Chrome Courier). One filter only: a Dig that
+        // names both and disagrees with itself stays manual.
+        const QString changeType = ability.param(QStringLiteral("ChangeType")).trimmed();
+        if (changeType.isEmpty() ||
+            (!ability.param(QStringLiteral("ChangeValid")).trimmed().isEmpty() &&
+             ability.param(QStringLiteral("ChangeValid")).trimmed() != changeType)) {
+            reasons.append(QStringLiteral("param:Dig.ChangeType"));
+        } else {
+            for (const QString &part : ValidSelector::unsupportedWithSVars(changeType, svars)) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
         }
     }
     // Without NoReveal$ the picked cards are shown to everyone: the notice names them (a Dig that says nothing about
