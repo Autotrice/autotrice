@@ -447,6 +447,9 @@ struct CardRulesState
     /// them. Recorded after the cost moved them. Z, R, U: as paidSacrificed.
     QList<RememberedObject> paidSacrificedObjects;
     QList<RememberedObject> paidDiscardedObjects;
+    /// The cards an ExileFromGrave / Exile cost exiled, as objects, so `Defined$ Exiled` names them (Forge's
+    /// spelling of the cost-exiled card). Z, R, U: as paidSacrificed.
+    QList<RememberedObject> paidExiledObjects;
     /// PW-LOYALTY, server-only: the game's turn epoch when a loyalty cost was last paid (-1: never). Z: when the
     /// permanent enters the battlefield (resetOnEnterBattlefield, automated games only); R: no; U: yes.
     int loyaltyPaidEpoch = -1;
@@ -1183,13 +1186,15 @@ public:
                       std::optional<QList<rules::CardFacts>> discarded,
                       QList<RememberedObject> sacrificedObjects = {},
                       QList<RememberedObject> discardedObjects = {},
-                      std::optional<QList<rules::CardFacts>> exiled = std::nullopt)
+                      std::optional<QList<rules::CardFacts>> exiled = std::nullopt,
+                      QList<RememberedObject> exiledObjects = {})
     {
         rules.paidSacrificed = std::move(sacrificed);
         rules.paidDiscarded = std::move(discarded);
         rules.paidExiled = std::move(exiled);
         rules.paidSacrificedObjects = std::move(sacrificedObjects);
         rules.paidDiscardedObjects = std::move(discardedObjects);
+        rules.paidExiledObjects = std::move(exiledObjects);
     }
     const QList<RememberedObject> &getPaidSacrificedObjects() const
     {
@@ -1198,6 +1203,10 @@ public:
     const QList<RememberedObject> &getPaidDiscardedObjects() const
     {
         return rules.paidDiscardedObjects;
+    }
+    const QList<RememberedObject> &getPaidExiledObjects() const
+    {
+        return rules.paidExiledObjects;
     }
     std::optional<int> getRolledResult(int rollNumber) const
     {
