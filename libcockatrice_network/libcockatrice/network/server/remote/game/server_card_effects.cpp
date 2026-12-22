@@ -10246,6 +10246,16 @@ QString runResolveSegment(SegmentContext &seg,
                         definedresolver::resolvePartsBesideTargets(link, handlerContext, ZoneNames::TABLE, besides);
                 }
                 for (int i = 0; i < besides.size() && reason.isEmpty(); ++i) {
+                    if (!besides[i].card) {
+                        reason = QStringLiteral("this spell targets a player, not a card");
+                        break;
+                    }
+                    // A card named twice is acted on once (Forge's defined list is a set): the source of
+                    // `Self & Targeted` that is also a target already got its counters above.
+                    if (std::any_of(allTargets.cbegin(), allTargets.cend(),
+                                    [&](const Target &each) { return each.card == besides[i].card; })) {
+                        continue;
+                    }
                     reason = addCounters(besides[i].card, besides[i].controller);
                 }
             } else if (const QString who = link.param(QStringLiteral("Defined")).trimmed();

@@ -36,6 +36,8 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every movecard test links it).
+
 namespace
 {
 
@@ -410,6 +412,22 @@ TEST_F(DealDamageDefinedTest, SelfAndTargetEachGetTheCounter)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(totalCounters(mole), 0);
     EXPECT_EQ(totalCounters(bear), 0);
+}
+
+/// Defined$ Self & Targeted names a card once when the source is also the target (Forge's defined list is a set):
+/// the source gets one counter, not two.
+TEST_F(DealDamageDefinedTest, SelfTargetedByItselfGetsOneCounter)
+{
+    startGame();
+    Server_Card *mole = put(players[0], "Test Mole", ZoneNames::TABLE);
+    ASSERT_NE(mole, nullptr);
+    Server_Card *token = activate(players[0], mole, 0);
+    ASSERT_EQ(aim(players[0], token, mole), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(totalCounters(mole), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(totalCounters(mole), 0);
 }
 
 TEST_F(DealDamageDefinedTest, SelfAndTargetBothPhaseOut)
