@@ -99,6 +99,14 @@
             }
         },
         {
+            "card": "Twisted Fates",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "player": "A"
+            }
+        },
+        {
             "card": "Plains",
             "do": "tap_for_mana",
             "index": 0

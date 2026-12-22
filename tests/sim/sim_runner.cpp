@@ -2480,23 +2480,66 @@ private:
             q->set_zone(ZoneNames::STACK);
             send(me, query, "query targets " + name);
             const auto *re = dynamic_cast<Response_ValidTargets *>(lastRc->getResponseExtension());
-            int targetPlayer = -1;
-            int targetCard = -1;
-            QString targetZone;
+            // One arrow per targeting link, in link order (slot 0 mirrors the top-level lists).
+            struct Cand { int player; int card; QString zone; };
+            struct Slot { QList<int> players; QList<Cand> cards; bool unique; int minT; };
+            QList<Slot> tgtSlots;
             if (re && re->status() == Response_ValidTargets::OK) {
-                if (adversarial()) {
-                    // Odd target: any legal player (self included) or card, chosen at random.
-                    struct Cand { int player; int card; QString zone; };
-                    QList<Cand> cands;
-                    for (int pid : re->legal_player_ids()) {
-                        const int seat = seatByPlayerId(pid);
-                        if (seat >= 0 && !players[seat]->getConceded()) {
-                            cands.append({pid, -1, QString()});
+                auto addSlot = [&](const auto &pids, const auto &cardRefs, int minT, bool unique) {
+                    Slot sl{{}, {}, unique, minT};
+                    for (int pid : pids) {
+                        sl.players.append(pid);
+                    }
+                    for (const auto &lc : cardRefs) {
+                        sl.cards.append({int(lc.player_id()), int(lc.card_id()), QString::fromStdString(lc.zone())});
+                    }
+                    tgtSlots.append(sl);
+                };
+                if (re->target_slots_size() > 0) {
+                    for (const auto &ts : re->target_slots()) {
+                        addSlot(ts.legal_player_ids(), ts.legal_cards(), ts.min_targets(), ts.target_unique());
+                    }
+                } else {
+                    addSlot(re->legal_player_ids(), re->legal_cards(), re->min_targets(), false);
+                }
+            }
+            QList<Cand> chosen;
+            for (int si = 0; si < tgtSlots.size(); ++si) {
+                const Slot &sl = tgtSlots[si];
+                int targetPlayer = -1;
+                int targetCard = -1;
+                QString targetZone;
+                auto taken = [&](const Cand &c) {
+                    if (!sl.unique || c.card < 0) {
+                        return false;
+                    }
+                    for (const Cand &o : chosen) {
+                        if (o.card == c.card && o.player == c.player && o.zone == c.zone) {
+                            return true;
                         }
                     }
-                    for (const auto &lc : re->legal_cards()) {
-                        cands.append({int(lc.player_id()), int(lc.card_id()), QString::fromStdString(lc.zone())});
+                    return false;
+                };
+                QList<int> pids;
+                for (int pid : sl.players) {
+                    const int seat = seatByPlayerId(pid);
+                    if (seat >= 0 && !players[seat]->getConceded()) {
+                        pids.append(pid);
                     }
+                }
+                QList<Cand> cards;
+                for (const Cand &c : sl.cards) {
+                    if (!taken(c)) {
+                        cards.append(c);
+                    }
+                }
+                if (adversarial()) {
+                    // Odd target: any legal player (self included) or card, chosen at random.
+                    QList<Cand> cands;
+                    for (int pid : pids) {
+                        cands.append({pid, -1, QString()});
+                    }
+                    cands.append(cards);
                     if (!cands.isEmpty()) {
                         const Cand pick = cands[pickIndex(int(cands.size()))];
                         targetPlayer = pick.player;
@@ -2504,39 +2547,57 @@ private:
                         targetZone = pick.zone;
                     }
                 } else {
-                    // First legal opponent player, else the first legal card, else the first legal player.
-                    for (int pid : re->legal_player_ids()) {
-                        if (pid != players[me]->getPlayerId() && targetPlayer < 0) {
-                            const int seat = seatByPlayerId(pid);
-                            if (seat >= 0 && !players[seat]->getConceded()) {
-                                targetPlayer = pid;
-                            }
+                    // A later link's player: the controller of an earlier link's card (the two links interact there).
+                    for (const Cand &o : chosen) {
+                        if (si > 0 && o.card >= 0 && targetPlayer < 0 && pids.contains(o.player)) {
+                            targetPlayer = o.player;
                         }
                     }
-                    if (targetPlayer < 0 && re->legal_cards_size() > 0) {
-                        targetPlayer = re->legal_cards(0).player_id();
-                        targetCard = re->legal_cards(0).card_id();
-                        targetZone = QString::fromStdString(re->legal_cards(0).zone());
+                    // First legal opponent player, else the first legal card, else the first legal player.
+                    for (int pid : pids) {
+                        if (pid != players[me]->getPlayerId() && targetPlayer < 0) {
+                            targetPlayer = pid;
+                        }
+                    }
+                    if (targetPlayer < 0 && !cards.isEmpty()) {
+                        targetPlayer = cards[0].player;
+                        targetCard = cards[0].card;
+                        targetZone = cards[0].zone;
+                    }
+                    if (targetPlayer < 0 && !pids.isEmpty()) {
+                        targetPlayer = pids[0];
                     }
                 }
+                if (targetPlayer < 0) {
+                    if (si == 0) {
+                        send(me, moveCmd(me, ZoneNames::STACK, ZoneNames::HAND, cardId), "no legal target, take back " + name);
+                        castWhy = "no_target";
+                        return false;
+                    }
+                    if (sl.minT == 0) {
+                        continue;
+                    }
+                    break; // a later link has nothing legal: the server's refusal is the finding
+                }
+                chosen.append({targetPlayer, targetCard, targetZone});
+                GameCommand arrow;
+                auto *a = arrow.MutableExtension(Command_CreateArrow::ext);
+                a->set_start_player_id(players[me]->getPlayerId());
+                a->set_start_zone(ZoneNames::STACK);
+                a->set_start_card_id(cardId);
+                a->set_target_player_id(targetPlayer);
+                if (targetCard >= 0) {
+                    a->set_target_zone(targetZone.toStdString());
+                    a->set_target_card_id(targetCard);
+                }
+                a->mutable_arrow_color()->set_r(255);
+                send(me, arrow, "arrow for " + name);
             }
-            if (targetPlayer < 0) {
+            if (tgtSlots.isEmpty()) {
                 send(me, moveCmd(me, ZoneNames::STACK, ZoneNames::HAND, cardId), "no legal target, take back " + name);
                 castWhy = "no_target";
                 return false;
             }
-            GameCommand arrow;
-            auto *a = arrow.MutableExtension(Command_CreateArrow::ext);
-            a->set_start_player_id(players[me]->getPlayerId());
-            a->set_start_zone(ZoneNames::STACK);
-            a->set_start_card_id(cardId);
-            a->set_target_player_id(targetPlayer);
-            if (targetCard >= 0) {
-                a->set_target_zone(targetZone.toStdString());
-                a->set_target_card_id(targetCard);
-            }
-            a->mutable_arrow_color()->set_r(255);
-            send(me, arrow, "arrow for " + name);
         }
 
         // Strict mana: tap each source with Command_TapForMana, then pay with Command_PayCost.
