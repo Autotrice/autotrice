@@ -736,6 +736,10 @@ QString grantedAbilityRefusal(Server_Game *game,
     if (restriction.exhaust && source->isExhausted(granted.key)) {
         return QStringLiteral("%1 already used that exhaust ability").arg(source->getName());
     }
+    if (restriction.oncePerGame && source->isExhausted(QStringLiteral("G:%1").arg(granted.key))) {
+        // ONCE-PER-GAME: "Activate only once" on a granted ability is once per receiving permanent, like Exhaust.
+        return QStringLiteral("%1 can only activate this ability once").arg(source->getName());
+    }
     if (restriction.blessing && !game->hasCitysBlessing(activatorId)) {
         return QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName());
     }
@@ -839,6 +843,9 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (restriction.exhaust) {
         source->exhaust(key, token);
         player->getGame()->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
+    }
+    if (restriction.oncePerGame) {
+        source->exhaust(QStringLiteral("G:%1").arg(key), token);
     }
     noteActivation(player, library, source, token, granted.line, restriction);
     if (loyaltyAbility || restriction.sorcerySpeed) {
