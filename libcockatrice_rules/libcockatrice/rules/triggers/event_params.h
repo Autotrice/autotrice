@@ -146,9 +146,8 @@ inline bool playerAccepts(TriggerSpec::PlayerFilter filter, int active, bool isC
 
 /// Whether @p spec's player filter accepts a player @p facts describes. A `controls<Type>...` qualifier is judged
 /// against @p controlled (the player's permanents as facts); an event that did not list them accepts nothing.
-inline bool playerFilterAccepts(const TriggerSpec &spec,
-                                const PlayerFacts &facts,
-                                const QList<CardFacts> &controlled = {})
+inline bool
+playerFilterAccepts(const TriggerSpec &spec, const PlayerFacts &facts, const QList<CardFacts> &controlled = {})
 {
     if (!spec.playerControls.source.isEmpty()) {
         bool found = false;

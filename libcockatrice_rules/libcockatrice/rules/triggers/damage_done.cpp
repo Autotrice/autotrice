@@ -212,9 +212,9 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     spec.all = trigger.api == QLatin1String("DamageAll");
     const QString prefix = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.');
 
-    static const QSet<QString> known = {"Execute",      "TriggerZones", "ValidSource",
-                                        "ValidTarget",  "CombatDamage",      "PlayerTurn",   "OpponentTurn",
-                                        "DamageAmount", "TriggerController", "ActiveZones"};
+    static const QSet<QString> known = {"Execute",           "TriggerZones", "ValidSource",  "ValidTarget",
+                                        "CombatDamage",      "PlayerTurn",   "OpponentTurn", "DamageAmount",
+                                        "TriggerController", "ActiveZones"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
