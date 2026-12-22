@@ -9,6 +9,7 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
@@ -444,6 +445,10 @@ public:
             }
             if (!controller || (ctx.isLeaving && ctx.isLeaving(card))) {
                 return QStringLiteral("%1 is leaving the battlefield; turn it over by hand").arg(nameOf(card));
+            }
+            // A `Mode$ ...CantTransform` static keeps the permanent on the face it shows.
+            if (spec.mode == rules::SetStateSpec::Transform && !serverrules::canTransform(card)) {
+                continue;
             }
             if ((card->getFaceDown() && !turnUp) || card->getDestroyOnZoneChange() ||
                 !card->getTokenScript().isEmpty() || card->isOfferedTrigger()) {

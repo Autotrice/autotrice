@@ -2098,10 +2098,26 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()))
                          .isEmpty();
             }
+            // ATTACKED-THIS-COMBAT: how many creatures the combat now going on has declared (`attackersByCombat`).
+            facts.combat.attackersThisCombat = history && !history->attackersTruncated
+                                                   ? history->attackersByCombat.value(history->combatsBegun, 0)
+                                                   : -1;
             // BLOCKED-THIS-TURN: the blockers recorded when the blocks locked, kept past the combat. Unknown only
             // when there is no history (automation off), never a guess.
             facts.blockedThisTurnKnown = true;
             facts.blockedThisTurn = history && history->blocked(qMakePair(quintptr(card), card->getZoneChanges()));
+            // BLOCKED-SINCE-UPKEEP: it blocked or was blocked since the end of some player's last upkeep (each
+            // player's window is kept in its own set).
+            facts.blockedSinceUpkeepKnown = true;
+            if (history) {
+                const auto blockedKey = qMakePair(quintptr(card), card->getZoneChanges());
+                for (const QSet<QPair<quintptr, int>> &blocked : history->blockedSinceUpkeep) {
+                    if (blocked.contains(blockedKey)) {
+                        facts.blockedOrBeenBlockedSinceUpkeep = true;
+                        break;
+                    }
+                }
+            }
             // ATTACKED-LAST-TURN: it attacked during its controller's own last turn (kept when that turn ended).
             facts.attackedLastTurnKnown = false;
             if (history && !history->attackersLastTurnTruncated) {
