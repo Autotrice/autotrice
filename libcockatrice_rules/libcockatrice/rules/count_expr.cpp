@@ -56,7 +56,7 @@ struct CountExpr::Node
         SourceToughness,
         YourLife,
         YourSpeed,
-        UnlockedDoors, ///< Count$UnlockedDoors: the unlocked doors of the Rooms you control
+        UnlockedDoors,  ///< Count$UnlockedDoors: the unlocked doors of the Rooms you control
         YourTurns,      ///< Count$YourTurns
         StartingPlayer, ///< Count$StartingPlayer.A.B
         Night,          ///< Count$Night.A.B

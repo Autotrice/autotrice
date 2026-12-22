@@ -38,9 +38,9 @@ TEST(T8_312ContinuousStaticKeysPart2, LivingConundrumsLibraryGateIsRead)
 {
     // Living Conundrum: "as long as there are no cards in your library, CARDNAME has base P/T 10/10 and
     // flying and vigilance". The library gate is now measured, so the P/T and keyword layers are read too.
-    const QString line = QStringLiteral(
-        "Mode$ Continuous | AffectedDefined$ Self | IsPresent$ Card.YouOwn | PresentZone$ Library | "
-        "PresentCompare$ EQ0 | SetPower$ 10 | SetToughness$ 10 | AddKeyword$ Flying & Vigilance");
+    const QString line =
+        QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | IsPresent$ Card.YouOwn | PresentZone$ Library | "
+                       "PresentCompare$ EQ0 | SetPower$ 10 | SetToughness$ 10 | AddKeyword$ Flying & Vigilance");
     const QStringList veto = vetoOf(line);
     EXPECT_TRUE(veto.isEmpty()) << veto.join(',').toStdString();
     EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line), {}).kind, PtStatic::Set);
@@ -77,8 +77,8 @@ TEST(T8_312ContinuousStaticKeysPart2, ABareCardLibraryGateCountsEveryPlayersLibr
 TEST(T8_312ContinuousStaticKeysPart2, ALibraryGateOnATypedSelectorStaysManual)
 {
     // A library is hidden: only the selector forms whose match is decided by ownership/control are counted.
-    const StaticCondition gate = gateOf(
-        QStringLiteral("Mode$ Continuous | Affected$ Card.Self | IsPresent$ Creature | PresentZone$ Library"));
+    const StaticCondition gate =
+        gateOf(QStringLiteral("Mode$ Continuous | Affected$ Card.Self | IsPresent$ Creature | PresentZone$ Library"));
     EXPECT_FALSE(gate.isSupported());
     EXPECT_TRUE(gate.reasons.contains(QStringLiteral("zone:Library"))) << gate.reasons.join(',').toStdString();
 }

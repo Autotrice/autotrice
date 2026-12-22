@@ -77,7 +77,8 @@ struct StaticCondition
     ConditionCompare thirdSvarCompare;
     bool hasPresence = false;
     ValidSelector presentSelector;
-    QString presentZone = QStringLiteral("Battlefield"); ///< a zone list: Battlefield, Graveyard, Hand, Library or Exile
+    QString presentZone =
+        QStringLiteral("Battlefield"); ///< a zone list: Battlefield, Graveyard, Hand, Library or Exile
     QString presentPlayer;        ///< PresentPlayer$ You or Opponent; empty counts every player's
     bool presentSelfOnly = false; ///< PresentDefined$ Self
     /// PresentDefined$ as written: "Self" (the source only) or "Remembered" (the cards the source remembers).
