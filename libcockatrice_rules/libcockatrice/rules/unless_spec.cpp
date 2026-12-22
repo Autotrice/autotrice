@@ -80,11 +80,64 @@ QString normalizedCostSelector(const QString &selector)
     return selector;
 }
 
+/// t8-038: one kind of non-mana cost part, and the piece still missing when the server cannot pay its shape yet.
+/// `unless:cost`, `trigger-cost` and `mana-cost` all read parts through this one table, so a later slice of the
+/// mechanism adds a form by changing an entry here (and its payment in linkOf/textOf), never by branching in a caller.
+struct CostPartKind
+{
+    const char *kind;
+    const char *missing; ///< why the shape is not paid yet; empty when payablePart reads it
+};
+
+const CostPartKind kCostPartKinds[] = {
+    // Paid through paymentLink(): each shape is judged in payablePart.
+    {"Sac", ""},
+    {"Discard", ""},
+    {"PayLife", ""},
+    {"PayEnergy", ""},
+    {"DamageYou", ""},
+    {"Blight", ""},
+    {"ExileAnyGrave", ""},
+    {"ExiledMoveToGrave", ""},
+    {"ExileFromHand", ""},
+    {"PutCardToLibFromGrave", ""},
+    {"PutCardToLibFromHand", ""},
+    {"RemoveAnyCounter", ""},
+    {"Draw", ""},
+    {"Mill", ""},
+    {"Reveal", ""},
+    {"tapXType", ""},
+    {"SubCounter", ""},
+    {"AddCounter", ""},
+    {"Return", ""},
+    {"ExileFromGrave", ""},
+    {"Mana", ""}, // added to the mana cost; a `\\<count>` repeat needs its count at pay time
+    // Known shapes nothing pays yet. The missing piece is what a later slice of this mechanism adds.
+    {"Forage", "the choice of two payments (sacrifice a Food, or exile three cards from the graveyard)"},
+    {"CollectEvidence", "a graveyard pick whose cards' mana values total the amount"},
+    {"Behold", "the choice to reveal a matching card from hand or choose a matching permanent you control"},
+    {"Exile", "a pick of the remembered card from the battlefield"},
+};
+
+const CostPartKind *costPartKind(const QString &kind)
+{
+    for (const CostPartKind &each : kCostPartKinds) {
+        if (kind == QLatin1String(each.kind)) {
+            return &each;
+        }
+    }
+    return nullptr;
+}
+
 /// UNLESS-COSTS: a non-mana part the resolver can pay through an effect link: a literal amount of at least one, and
 /// for Discard and Sac a card type the server can read (Discard also takes `Hand` and `Random`). UNLESS-W24-6 adds
 /// SubCounter and AddCounter on the source, and Return and ExileFromGrave of that many own cards of a type.
 bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nullptr)
 {
+    // The shared table's unpaid kinds are refused here, before any shape is read: nothing pays them yet.
+    if (const CostPartKind *known = costPartKind(part.kind); known && *known->missing) {
+        return false;
+    }
     // t5b-cost-trigger: `Discard<0/Hand>` discards the whole hand, so its number is not a count to check (or pay).
     if (part.kind == QLatin1String("Discard") && part.selector == QLatin1String("Hand")) {
         return true;
@@ -308,6 +361,41 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         }
     } else {
         spec.cost = Cost::parse(costText);
+    }
+    // t8-038: `Mana<...>` is mana, not an effect link: its shards are added to the mana part. A `\<count>` repeat is
+    // multiplied out when the count is a literal; one named by an SVar (a CountExpr) needs the count at payment
+    // time, which the mana path does not read yet, so that part stays and the whole cost stays manual.
+    {
+        QList<CostPart> kept;
+        for (const CostPart &each : spec.cost.parts) {
+            if (each.kind != QLatin1String("Mana")) {
+                kept.append(each);
+                continue;
+            }
+            const int open = each.raw.indexOf(QLatin1Char('<'));
+            QString text = open > 0 ? each.raw.mid(open + 1, each.raw.size() - open - 2) : QString();
+            int repeat = 1;
+            const int separator = text.indexOf(QLatin1Char('\\'));
+            if (separator >= 0) {
+                const QString countName = text.mid(separator + 1).trimmed();
+                text = text.left(separator);
+                bool literal = false;
+                repeat = svars && svars->contains(countName) ? svars->value(countName).trimmed().toInt(&literal) : 0;
+                if (!literal) {
+                    kept.append(each); // the count is an SVar the parse can't turn into a number
+                    continue;
+                }
+            }
+            const ManaCost mana = ManaCost::parse(text);
+            if (mana.shards.isEmpty() || !mana.valid) {
+                kept.append(each);
+                continue;
+            }
+            for (int i = 0; i < repeat; ++i) {
+                spec.cost.mana.shards.append(mana.shards);
+            }
+        }
+        spec.cost.parts = kept;
     }
     // UNLESS-COSTS: or one non-mana part and nothing else, paid through paymentLink(). G9b: a trigger's own
     // `Mandatory <part>` is the same part, paid without a question when the payer can.

@@ -1,0 +1,158 @@
+// t8-038: the shared cost-part reader. `Mana<...>` is mana and joins the mana cost (a `\NumTimes` repeat is
+// multiplied out only when its count is a literal); the kinds nothing pays yet stay manual with the trigger-cost
+// reason instead of running free. Scripts are made-up cards.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
+
+using namespace rules;
+
+namespace
+{
+const char *kEnters = "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | "
+                      "Execute$ TrigX | TriggerDescription$ x\n";
+const char *kAttacks = "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigX | TriggerDescription$ x\n";
+
+QStringList reasonsOf(const char *trigger, const char *execute, const char *extra = "")
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Test\nPT:1/1\n") +
+                         QString::fromLatin1(trigger) + QStringLiteral("SVar:TrigX:") + QString::fromLatin1(execute) +
+                         QLatin1Char('\n') + QString::fromLatin1(extra);
+    const CardFace face = CardScript::parse(text).faces[0];
+    return face.triggers.isEmpty() ? QStringList{QStringLiteral("(no trigger)")}
+                                   : checkTriggerLine(face, face.triggers[0]);
+}
+
+bool triggerSupported(const char *trigger, const char *execute, const char *extra = "")
+{
+    return reasonsOf(trigger, execute, extra).isEmpty();
+}
+
+UnlessSpec specOf(const char *cost, const char *extra = "")
+{
+    QMap<QString, QString> svars = {
+        {QStringLiteral("X"), QStringLiteral("Count$Valid Artifact.YouCtrl")},
+        {QStringLiteral("NumTimes"), QStringLiteral("Count$Valid Artifact.YouCtrl")}};
+    // The SVar lines of the script override the defaults, so a test can name a different count.
+    for (const QString &line :
+         QString::fromLatin1(extra).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        if (!line.startsWith(QLatin1String("SVar:"))) {
+            continue;
+        }
+        const QString body = line.mid(5);
+        const int colon = body.indexOf(QLatin1Char(':'));
+        if (colon > 0) {
+            svars.insert(body.left(colon), body.mid(colon + 1));
+        }
+    }
+    const ScriptAbility link = UnlessSpec::fromTriggerCost(
+        ScriptAbility::parse(QStringLiteral("AB$ Draw | Cost$ %1").arg(QString::fromLatin1(cost))));
+    return UnlessSpec::parse(link, &svars);
+}
+
+/// A trigger whose cost stays manual: it names the whole cost, so the trigger never runs for free.
+void expectManual(const char *trigger, const char *cost, const char *extra = "")
+{
+    const QByteArray execute =
+        QByteArrayLiteral("AB$ Draw | NumCards$ 1 | Cost$ ") + QByteArray(cost) + QByteArray(extra);
+    const QStringList reasons = reasonsOf(trigger, execute.constData());
+    EXPECT_TRUE(reasons.join(QLatin1Char(' ')).contains(QStringLiteral("trigger-cost:") + QString::fromLatin1(cost)))
+        << cost << " -> " << reasons.join(QLatin1Char(',')).toStdString();
+    EXPECT_FALSE(specOf(cost, extra).isSupported()) << cost;
+}
+} // namespace
+
+TEST(T8CostPartsTriggerCost, LiteralManaPartJoinsTheManaCost)
+{
+    // `Mana<1 G>` is the mana cost 1 G, paid from the pool like the same cost written `1 G`.
+    const UnlessSpec spec = specOf("Mana<1 G>");
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
+    EXPECT_FALSE(spec.hasPart);
+    EXPECT_EQ(spec.cost.mana.manaValue(), 2);
+    EXPECT_EQ(spec.cost.mana.coloredCount(QLatin1Char('G')), 1);
+    EXPECT_TRUE(spec.paymentLinks().isEmpty());
+    EXPECT_TRUE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ Mana<1 G>"));
+    EXPECT_TRUE(triggerSupported(kAttacks, "AB$ Draw | NumCards$ 1 | Cost$ Mana<2 R>"));
+}
+
+TEST(T8CostPartsTriggerCost, ManaPartWithALiteralRepeatIsMultiplied)
+{
+    // `Mana<1 G\NumTimes>` with NumTimes a literal 2 is 1 G twice.
+    const UnlessSpec spec = specOf("Mana<1 G\\NumTimes>", "SVar:NumTimes:2\n");
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
+    EXPECT_EQ(spec.cost.mana.manaValue(), 4);
+    EXPECT_EQ(spec.cost.mana.coloredCount(QLatin1Char('G')), 2);
+    EXPECT_TRUE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ Mana<1 G\\NumTimes>",
+                                 "SVar:NumTimes:2\n"));
+}
+
+TEST(T8CostPartsTriggerCost, ManaPartRepeatFromAnSVarStaysManual)
+{
+    // A count the parse can't turn into a number needs the count at payment time, which the mana path does not read.
+    expectManual(kEnters, "Mana<1 G\\NumTimes>", "SVar:NumTimes:Count$Valid Artifact.YouCtrl\n");
+    expectManual(kEnters, "Mana<G\\NumTimes>", "SVar:NumTimes:Count$Valid Artifact.YouCtrl\n");
+}
+
+TEST(T8CostPartsTriggerCost, AnnouncedXThroughAManaPart)
+{
+    // `Mana<X R>` has the X shard the trigger's own `SVar:X:Count$xPaid` prices, like `Cost$ X R`.
+    const UnlessSpec paid = specOf("Mana<X R>", "SVar:X:Count$xPaid\n");
+    EXPECT_TRUE(paid.isSupported()) << paid.unsupported.join(',').toStdString();
+    EXPECT_TRUE(paid.manaX);
+    // An X read from elsewhere (the card's power) is not announced, so it stays manual.
+    expectManual(kEnters, "Mana<X R>", "SVar:X:Count$CardPower\n");
+}
+
+TEST(T8CostPartsTriggerCost, ChoiceOfTwoPaymentsStaysManual)
+{
+    // Forage and Behold are each a choice between two payments: the reader names the missing choice.
+    expectManual(kAttacks, "Forage");
+    expectManual(kEnters, "Behold<1/Dragon>");
+}
+
+TEST(T8CostPartsTriggerCost, GraveyardTotalAndRememberedPicksStayManual)
+{
+    expectManual(kEnters, "CollectEvidence<3>");
+    expectManual(kEnters, "CollectEvidence<4>");
+    expectManual(kEnters, "CollectEvidence<X>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
+    expectManual(kEnters, "Exile<X/Creature.IsRemembered/Tetravite>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
+    expectManual(kEnters,
+                 "ExiledMoveToGrave<1/Card.ExiledWithSource/card exiled with CARDNAME>");
+    // One supported part followed by an unread one is refused as a whole, naming the whole cost.
+    expectManual(kEnters, "ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<4>");
+}
+
+TEST(T8CostPartsTriggerCost, CounterAndCombatSelectorShapesStayManual)
+{
+    expectManual(kAttacks, "RemoveAnyCounter<3/QUEST/Permanent/permanents>");
+    expectManual(kAttacks, "Sac<1/Permanent.Other+NotDefinedTriggeredAttacker/permanent other than the triggered "
+                           "attacker or CARDNAME>");
+}
+
+TEST(T8CostPartsTriggerCost, DrawAmountFromTriggeredPlayersStaysManual)
+{
+    // `SVar:X:TriggeredPlayersTargets$Amount` has no CountExpr form yet.
+    expectManual(kEnters, "Draw<X/You>", "SVar:X:TriggeredPlayersTargets$Amount\n");
+}
+
+TEST(T8CostPartsTriggerCost, TheFormsAlreadyPaidStillAre)
+{
+    // The shared table keeps every earlier form: a part paid through its payment link, and an SVar amount.
+    const QList<QPair<QString, QString>> paid = {
+        {QStringLiteral("Sac<1/Creature/creature>"), QString()},
+        {QStringLiteral("Discard<1/Card>"), QString()},
+        {QStringLiteral("PayLife<2>"), QString()},
+        {QStringLiteral("Draw<1/You>"), QString()},
+        {QStringLiteral("RemoveAnyCounter<1/Any/CARDNAME/this creature>"), QString()},
+        {QStringLiteral("ExileAnyGrave<1/Card.TriggeredNewCard>"), QString()},
+    };
+    for (const auto &each : paid) {
+        const QByteArray extra = each.second.toLatin1();
+        const UnlessSpec spec = specOf(each.first.toLatin1().constData(), extra.constData());
+        EXPECT_TRUE(spec.isSupported()) << each.first.toStdString() << " -> "
+                                        << spec.unsupported.join(',').toStdString();
+    }
+}
