@@ -109,3 +109,28 @@ TEST(T8_107CardValuedReferencesChoices, ChoiceTitleAloneIsTextOnly)
         checkFace(QStringLiteral("SetState | ChoiceTitle$ Choose something | Mode$ TurnFaceUp"));
     EXPECT_TRUE(supported(s)) << reasonsOf(s).toStdString();
 }
+
+// Curious Herd: "Target opponent ... `TargetOnly | ValidTgts$ Opponent | Choices$ Player`". The target is already
+// the player and TargetOnly acts on nothing, so the Choices word changes no rule.
+TEST(T8_107CardValuedReferencesChoices, TargetOnlyAcceptsPlayerChoicesWithAPlayerTarget)
+{
+    const FaceSupport s = checkFace(QStringLiteral("TargetOnly | ValidTgts$ Opponent | Choices$ Player"));
+    EXPECT_TRUE(supported(s)) << reasonsOf(s).toStdString();
+    EXPECT_FALSE(hasReason(s, QStringLiteral("param:TargetOnly.Choices")));
+}
+
+// A card Choices next to a player target names a pick nothing here makes.
+TEST(T8_107CardValuedReferencesChoices, TargetOnlyKeepsACardChoicesManual)
+{
+    const FaceSupport s = checkFace(QStringLiteral("TargetOnly | ValidTgts$ Opponent | Choices$ Creature"));
+    EXPECT_FALSE(supported(s));
+    EXPECT_TRUE(hasReason(s, QStringLiteral("param:TargetOnly.Choices"))) << reasonsOf(s).toStdString();
+}
+
+// `Choices$ Player` without a player target has no player to name.
+TEST(T8_107CardValuedReferencesChoices, TargetOnlyKeepsPlayerChoicesWithoutAPlayerTargetManual)
+{
+    const FaceSupport s = checkFace(QStringLiteral("TargetOnly | ValidTgts$ Creature | Choices$ Player"));
+    EXPECT_FALSE(supported(s));
+    EXPECT_TRUE(hasReason(s, QStringLiteral("param:TargetOnly.Choices"))) << reasonsOf(s).toStdString();
+}
