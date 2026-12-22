@@ -1,5 +1,6 @@
 #include "server_rules_support.h"
 
+#include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
@@ -2662,6 +2663,26 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             cachedBase.isImprinted = false;
             baseMap->insert(card, std::move(cachedBase));
         }
+        // `Above`: the card is above the source in the same graveyard. The server keeps the top card first, so a
+        // lower index is above. Read after the base-facts caches: it is relative to the source of this read.
+        if (source && card->getZone() && source->getZone() == card->getZone() &&
+            card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE)) {
+            const QList<Server_Card *> &zoneCards = card->getZone()->getCards();
+            int selfIndex = -1;
+            int sourceIndex = -1;
+            for (int i = 0; i < zoneCards.size(); ++i) {
+                if (zoneCards.at(i) == card) {
+                    selfIndex = i;
+                }
+                if (zoneCards.at(i) == source) {
+                    sourceIndex = i;
+                }
+            }
+            if (selfIndex >= 0 && sourceIndex >= 0) {
+                facts.aboveSourceKnown = true;
+                facts.aboveSource = selfIndex < sourceIndex;
+            }
+        }
         const bool cardOffTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
         std::optional<bool> tableMutable;
         auto isTableMutable = [&]() {
@@ -3261,6 +3282,36 @@ void attachNestedFacts(const rules::CardScriptLibrary &library,
         facts.sourceFacts = std::move(sourceFacts);
     }
 }
+
+/// `Spell.IsTargeting <sel>`: the targets of a stack object, from the arrows its caster drew from it. Done in
+/// factsOf, outside buildFacts, so the base-facts caches never carry one card's targets.
+void fillStackTargetFacts(const rules::CardScriptLibrary &library,
+                          rules::CardFacts &facts,
+                          const Server_Card *card,
+                          bool youControl)
+{
+    if (!facts.onStackZone || !card->getZone()) {
+        return;
+    }
+    const auto *caster = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+    if (!caster) {
+        return;
+    }
+    facts.stackTargetsKnown = true;
+    facts.stackCasterId = caster->getPlayerId();
+    const int youId = youPlayerIdOf(facts, youControl);
+    for (const Server_Arrow *arrow : caster->getArrows()) {
+        if (!arrow || arrow->getStartCard() != card) {
+            continue;
+        }
+        if (const auto *target = dynamic_cast<const Server_Card *>(arrow->getTargetItem())) {
+            facts.targetCardFacts.append(
+                std::make_shared<rules::CardFacts>(relatedFacts(library, target, youId, false, false)));
+        } else if (const auto *player = dynamic_cast<const Server_Player *>(arrow->getTargetItem())) {
+            facts.targetPlayerIds.append(player->getPlayerId());
+        }
+    }
+}
 } // namespace
 
 void rebaseNestedYou(rules::CardFacts &facts, int youId)
@@ -3304,6 +3355,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     rules::CardFacts facts =
         buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
     attachNestedFacts(library, facts, card, source, youControl);
+    fillStackTargetFacts(library, facts, card, youControl);
     attachPowerExtremes(library, facts, card);
     return facts;
 }
@@ -3551,7 +3603,7 @@ bool selectorDependsOnSource(const QString &sourceText)
         QStringLiteral("Parent"),    QStringLiteral("Source"),   QStringLiteral("Same"),
         QStringLiteral("Attacking"), QStringLiteral("Blocked"),  QStringLiteral("Blocking"),
         QStringLiteral("Triggered"), QStringLiteral("Chosen"),   QStringLiteral("Targeted"),
-        QStringLiteral("Paired")};
+        QStringLiteral("Paired"),    QStringLiteral("Above")};
     for (const QString &token : sourceTokens) {
         if (sourceText.contains(token, Qt::CaseInsensitive)) {
             return true;

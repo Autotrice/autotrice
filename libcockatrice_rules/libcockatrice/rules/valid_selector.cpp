@@ -295,6 +295,39 @@ bool attachmentSelectorSupported(const QString &text,
            ValidSelector::parse(text, allowX, allowY, allowCombatRefs, allowNamedVar, allowSpellBase).isSupported();
 }
 
+/// `Spell.IsTargeting <selector>`: the stack object targets a card or player the nested selector names. The
+/// property's own text is the whole word (it holds a space), so it is taken before the ordinary property readers.
+bool parseIsTargetingProp(const QString &prop, QString &nested)
+{
+    static const QString prefix = QStringLiteral("IsTargeting ");
+    if (!prop.startsWith(prefix)) {
+        return false;
+    }
+    nested = prop.mid(prefix.size()).trimmed();
+    return !nested.isEmpty();
+}
+
+/// The nested selector as the card selector reads it: Forge writes a leading `Valid ` (`IsTargeting Valid
+/// Permanent.YouCtrl`) and `~` for a further property (`Permanent.YouCtrl~Other`, which the cards mean as
+/// `+Other`).
+QString isTargetingNestedText(const QString &nested)
+{
+    QString text = nested;
+    if (text.startsWith(QLatin1String("Valid "))) {
+        text = text.mid(6).trimmed();
+    }
+    return text.replace(QLatin1Char('~'), QLatin1Char('+'));
+}
+
+/// The player forms an IsTargeting can judge: any player, you, or an opponent. The target facts carry only the
+/// targeted player ids and the caster, so a narrower player property stays unsupported.
+bool isTargetingPlayerForm(const QString &nested)
+{
+    const PlayerSpec spec = PlayerSpec::parse(nested);
+    return spec.kind == PlayerSpec::Kind::Each || spec.kind == PlayerSpec::Kind::You ||
+           spec.kind == PlayerSpec::Kind::Opponents;
+}
+
 /// Whether the type line @p types has @p word. A subtype may be several words ("Time Lord"), which the
 /// type line stores as separate words.
 bool typesContainWord(const QStringList &types, const QString &word)
@@ -509,6 +542,44 @@ Match matchEquippedByEnchanted(const CardFacts &card)
         }
     }
     return result;
+}
+
+/// `Spell.IsTargeting <selector>`: one of the stack object's targets is a card or player the nested selector
+/// matches. Unanswerable when the targets were not read (the property never guesses "targets nothing").
+Match matchIsTargeting(const QString &nested, const CardFacts &card)
+{
+    if (!card.stackTargetsKnown) {
+        return Match::Unknown;
+    }
+    Match found = Match::No;
+    const auto take = [&found](Match one) {
+        if (one == Match::Yes) {
+            found = Match::Yes;
+        } else if (one == Match::Unknown && found != Match::Yes) {
+            found = Match::Unknown;
+        }
+    };
+    if (isTargetingPlayerForm(nested)) {
+        const PlayerSpec spec = PlayerSpec::parse(nested);
+        for (const int id : card.targetPlayerIds) {
+            if (spec.kind == PlayerSpec::Kind::Each || card.stackCasterId < 0) {
+                take(spec.kind == PlayerSpec::Kind::Each ? Match::Yes : Match::Unknown);
+            } else if (spec.kind == PlayerSpec::Kind::You) {
+                take(id == card.stackCasterId ? Match::Yes : Match::No);
+            } else {
+                take(id != card.stackCasterId ? Match::Yes : Match::No);
+            }
+        }
+        return found;
+    }
+    const ValidSelector nestedSelector = ValidSelector::parse(isTargetingNestedText(nested));
+    if (!nestedSelector.isSupported()) {
+        return Match::Unknown;
+    }
+    for (const std::shared_ptr<const CardFacts> &target : card.targetCardFacts) {
+        take(target ? nestedSelector.matches(*target) : Match::Unknown);
+    }
+    return found;
 }
 
 /// The attach restriction of @p attacher (an Aura's Enchant or an Equipment's Equip keyword) against @p host. Every
@@ -2408,7 +2479,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         "ExiledWithSourceLKI", "!ExiledWithSourceLKI", "ExiledWithEffectSource", "!ExiledWithEffectSource",
         "StrictlyOther", "inZoneStack", "hasABasicLandType", "hasANonBasicLandType", "Historic", "Outlaw", "nonOutlaw",
         "Permanent", "nonPermanent", "NotDefinedTargeted", "targetedBy", "modified", "!modified", "IsMonstrous",
-        "Paired", "PairedWith"};
+        "Paired", "PairedWith", "Above"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {
         "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast", "SecondSpellCastThisTurn", "prowled", "sneaked",
@@ -2565,6 +2636,7 @@ ValidSelector ValidSelector::parse(const QString &text,
             int manaFromFact = 0;
             int manaFromAtLeast = 0;
             int kickCount = 0;
+            QString isTargetingNested;
             return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
                    parseMostProminentCreatureTypeProp(p, mode) || stateProps.contains(p) ||
                    parseBottomTypeProp(p, bottomZone, bottomType) ||
@@ -2573,6 +2645,9 @@ ValidSelector ValidSelector::parse(const QString &text,
                    triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
                    !altCostKindWord(p).isEmpty() || parseKickedCountProp(p, kickCount) ||
                    parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
+                   (parseIsTargetingProp(p, isTargetingNested) &&
+                    (isTargetingPlayerForm(isTargetingNested) ||
+                     ValidSelector::parse(isTargetingNestedText(isTargetingNested)).isSupported())) ||
                    (parseDamagedByProp(p, damagedNested) &&
                     ValidSelector::parse(damagedByNested(damagedNested), xOk).isSupported()) ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
@@ -3220,7 +3295,11 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         bool enteredUnderNegated = false;
         QString damagedNested;
         // Games here have no teams: your team is you (Forge's `YourTeamCtrl`).
-        if (parseDamagedByProp(prop, damagedNested)) {
+        QString isTargetingNested;
+        if (parseIsTargetingProp(prop, isTargetingNested)) {
+            // IsTargeting <sel>: the stack object's own targets, read from the arrows drawn from it.
+            m = matchIsTargeting(isTargetingNested, card);
+        } else if (parseDamagedByProp(prop, damagedNested)) {
             // DAMAGED-BY: this turn's damage history, filled on the facts by the caller.
             m = matchDamagedBy(damagedNested, card);
         } else if (prop.startsWith(QLatin1String("greatestPower"))) {
@@ -3321,6 +3400,9 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = enteredUnderNegated ? notType(enteredUnder) : enteredUnder;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
             m = card.isSource ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("Above")) {
+            // The card is above the source in the same ordered zone (a graveyard): unknown without a source there.
+            m = !card.aboveSourceKnown ? Match::Unknown : card.aboveSource ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("otherAbility")) {
             // STACK-OBJECTS: another ability than the one resolving.
             m = card.isSource ? Match::No : Match::Yes;
