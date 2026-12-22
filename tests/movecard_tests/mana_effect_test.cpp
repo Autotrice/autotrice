@@ -409,8 +409,8 @@ TEST_F(ManaEffectTest, CounterPlannedEarlierIsCountedByTheManaAmount)
 }
 } // namespace
 
-/// #2596: the amount is read with the +1/+1 counter the link before it puts on.
-TEST_F(ManaEffectTest, ManaEqualToPowerCountsTheCounterPutByTheSameAbility)
+/// #2596: the amount is counted before the +1/+1 counter is on, so the server must not add that mana itself.
+TEST_F(ManaEffectTest, ManaEqualToPowerAfterACounterFromTheSameAbilityIsLeftToThePlayer)
 {
     startGame();
     Server_Card *maestro = put(players[0], "Test Maestro", ZoneNames::TABLE);
@@ -423,10 +423,9 @@ TEST_F(ManaEffectTest, ManaEqualToPowerCountsTheCounterPutByTheSameAbility)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdActivateAbility(act, rc, ges), Response::RespOk);
     Server_Card *token = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
-    ASSERT_EQ(resolve(players[0], token), Response::RespOk);
-    EXPECT_EQ(pool(players[0], "r"), 3);
-    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(resolve(players[0], token), Response::RespContextError);
     EXPECT_EQ(pool(players[0], "r"), 0);
+    EXPECT_TRUE(maestro->getCounters().isEmpty());
 }
 
 TEST_F(ManaEffectTest, RestrictedManaIsAddedAsALot)
