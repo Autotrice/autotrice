@@ -41,7 +41,6 @@
 #include <libcockatrice/utility/zone_names.h>
 // The global RNG_Abstract *rng these tests set is defined once in movecard_rng.cpp (grouped target).
 
-
 namespace
 {
 
@@ -377,16 +376,16 @@ TEST_F(PumpParamsTest, SupportCheck)
                              "SP$ PumpAll | ValidCards$ Creature | NumAtt$ +1 | Duration$ EndOfTurn"}) {
         EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(line), false, nullptr).isEmpty()) << line;
     }
-    // A choice with a keyword the server can't grant names that keyword.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Suspend"),
+    // A choice with a keyword the server can't grant names that keyword (Suspend is grantable since PUMP-COST-KW).
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Echo:2"),
                                  false, nullptr)
-                    .contains("pump-param:KW.Suspend"));
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | KWChoice$ Flying,Suspend"),
+                    .contains("pump-param:KW.Echo:2"));
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | KWChoice$ Flying,Echo:2"),
                                   false, nullptr)
                      .isEmpty());
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | Duration$ UntilNextEndStep"), false, nullptr)
-            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | Duration$ UntilNextEndStep"),
+                                  false, nullptr)
+                     .isEmpty());
 }
 
 TEST_F(PumpParamsTest, GrantedShroudStopsEveryTargeterUntilEndOfTurnAndUndoRemovesIt)

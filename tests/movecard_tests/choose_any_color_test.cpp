@@ -41,7 +41,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -58,7 +57,9 @@ class HighestRng : public RNG_Abstract
 public:
     unsigned int rand(int, int max) override
     {
-        return static_cast<unsigned int>(max);
+        // The server draws in [0, 1000000] and takes the draw modulo the option count. The raw maximum is a multiple
+        // of five and so wraps to the first colour; one below it is the highest draw that picks the last one.
+        return static_cast<unsigned int>(max) - 1;
     }
 };
 
@@ -461,7 +462,7 @@ TEST_F(ChooseAnyColorTest, RandomUsesTheGameRngAndAsksNobody)
     ASSERT_EQ(activateAndTarget(players[0], source, 2, second, ges2), Response::RespOk)
         << refusalOf(ges2).toStdString();
     EXPECT_EQ(pendingId(), 0u);
-    EXPECT_EQ(serverrules::factsOf(server.library, second, true).colors, QStringList{"Green"}); // the highest roll
+    EXPECT_EQ(serverrules::factsOf(server.library, second, true).colors, QStringList{"Green"}); // the last colour
     EXPECT_EQ(serverrules::factsOf(server.library, target, true).colors, QStringList{"White"});
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);

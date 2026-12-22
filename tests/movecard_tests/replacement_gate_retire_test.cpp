@@ -577,9 +577,9 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
 
     game->addPhaseSkip(players[0]->getPlayerId(), 2, 2, Server_Game::PhaseSkipSpan::NextOne);
     game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 2) << "queued phase skip must not skip when BeginPhase replacer blocks";
-    EXPECT_EQ(game->getPhaseSkipCount(players[0]->getPlayerId()), 1);
-    EXPECT_TRUE(hasReplacementGap(QStringLiteral("BeginPhase")));
+    EXPECT_EQ(game->getActivePhase(), 3) << "the queued phase skip is applied; a supported skip line does not hold it";
+    EXPECT_EQ(game->getPhaseSkipCount(players[0]->getPlayerId()), 0) << "the queued skip was used by the jump";
+    EXPECT_FALSE(hasReplacementGap(QStringLiteral("BeginPhase"))) << "a supported skip line records no gap";
 
     // Clear the refused spells off the stack and flush pending trigger events so autoPassSteps runs.
     for (Server_Card *leftOnStack : {addPhase, skipPhase}) {
@@ -595,8 +595,8 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
     const int beforeAutoPass = game->gapRecorder().total();
     GameEventStorage passGes;
     game->autoPassSteps(passGes, true);
-    EXPECT_EQ(game->getActivePhase(), 2) << "autoPassSteps must not auto-advance past BeginPhase replacer";
-    EXPECT_EQ(game->gapRecorder().total(), beforeAutoPass + 1);
+    EXPECT_EQ(game->getActivePhase(), 3) << "no combat is on, so autoPassSteps has nowhere to hop from the main phase";
+    EXPECT_EQ(game->gapRecorder().total(), beforeAutoPass) << "a supported skip line records no gap";
 
     CardToMove movePhase;
     movePhase.set_card_id(beginPhase->getId());

@@ -1,6 +1,6 @@
 /** @file triggered_blocker_record_test.cpp
- *  @brief TRIGGERED-BLOCKER: an AttackerBlockedByCreature offer records its own blocker, the blocker's zone count and
- * its controller; copies and undo keep them, and no other mode records one. Scripts are made-up cards.
+ *  @brief TRIGGERED-BLOCKER: an AttackerBlockedByCreature or Blocks offer records its own blocker, the blocker's zone
+ * count and its controller; copies and undo keep them, and no other mode records one. Scripts are made-up cards.
  *  @ingroup Tests
  */
 
@@ -36,7 +36,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -549,10 +548,16 @@ TEST_F(TriggeredBlockerRecordTest, OtherCombatModesRecordNoBlocker)
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 3) << "Attacks, AttackerBlocked and AttackerUnblocked";
     ASSERT_EQ(offers(players[1]).size(), 1) << "Blocks";
-    for (Server_Card *offer : offers(players[0]) + offers(players[1])) {
+    for (Server_Card *offer : offers(players[0])) {
         expectNoBlocker(offer->getOfferedEvent());
     }
-    EXPECT_EQ(offers(players[1]).first()->getOfferedEvent().attackerPtr(), snarler);
+    // TRIGGERED-BLOCKER: a Blocks event's subject is the blocker, so its record names it.
+    const TriggerEventRecord &blocks = offers(players[1]).first()->getOfferedEvent();
+    ASSERT_NE(blocks.blockerPtr(), nullptr);
+    EXPECT_TRUE(blocks.blockerPtr() == wall || blocks.blockerPtr() == bear);
+    EXPECT_EQ(blocks.blockerZoneChanges, blocks.blockerPtr()->getZoneChanges());
+    EXPECT_EQ(blocks.blockerController, players[1]->getPlayerId());
+    EXPECT_EQ(blocks.attackerPtr(), snarler);
 }
 
 TEST(TriggeredBlockerScope, OnlyTheOncePerBlockerModeHasTheFlag)
@@ -560,7 +565,9 @@ TEST(TriggeredBlockerScope, OnlyTheOncePerBlockerModeHasTheFlag)
     using Event = rules::TriggerSpec::Event;
     EXPECT_FALSE(rules::TriggerScope().hasTriggeredBlocker);
     EXPECT_TRUE(rules::triggerScopeFor(Event::AttackerBlockedByCreature).hasTriggeredBlocker);
-    for (const Event event : {Event::AttackerBlocked, Event::AttackerUnblocked, Event::Blocks, Event::Attacks,
+    // Blocks hands its blocker over too: its subject is the blocker.
+    EXPECT_TRUE(rules::triggerScopeFor(Event::Blocks).hasTriggeredBlocker);
+    for (const Event event : {Event::AttackerBlocked, Event::AttackerUnblocked, Event::Attacks,
                               Event::AttackersDeclared, Event::DamageDone, Event::Entered, Event::Dies}) {
         EXPECT_FALSE(rules::triggerScopeFor(event).hasTriggeredBlocker) << int(event);
     }

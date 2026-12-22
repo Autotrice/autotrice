@@ -41,7 +41,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -128,8 +127,7 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Three Drop", "Test Five Drop", "Test Keeper", "Test Perm Keeper", "Test Two Drop"}) {
+    for (const char *name : {"Test Three Drop", "Test Five Drop", "Test Keeper", "Test Perm Keeper", "Test Two Drop"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -355,7 +353,8 @@ TEST(PlayValidExiledSupport, ExiledWithSourcePoolIsAutomatedOnlyFromExile)
     EXPECT_FALSE(supported("Valid$ Card.ExiledWithSource | ValidZone$ Hand"));
     EXPECT_FALSE(supported("Valid$ Card.ExiledWithSource | ValidZone$ Exile,Hand"));
     EXPECT_FALSE(supported("Valid$ Card.Bogus+ExiledWithSource | ValidZone$ Exile"));
-    EXPECT_FALSE(supported("Valid$ Card.Colorless | ValidZone$ Exile"));
+    // An exile-only pool needs no ownership term (exile is public), so a plain selector is automated there.
+    EXPECT_TRUE(supported("Valid$ Card.Colorless | ValidZone$ Exile"));
     EXPECT_TRUE(supported("Valid$ Permanent.ExiledWithSource | ValidZone$ Exile"));
     EXPECT_FALSE(supported("Valid$ Card.!ExiledWithSource | ValidZone$ Exile"));
     EXPECT_FALSE(supported("Valid$ Card.YouOwn+!ExiledWithSource | ValidZone$ Exile"));

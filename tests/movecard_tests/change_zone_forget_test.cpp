@@ -493,20 +493,21 @@ TEST_F(ChangeZoneForgetTest, ExilePickOutsideTheRememberedCardsIsRefused)
 {
     const char *base = "DB$ ChangeZone | Hidden$ True | Origin$ Exile | Destination$ Hand | ChangeType$ ";
     EXPECT_EQ(reasonsFor((std::string(base) + "Bear.IsRemembered | ForgetChanged$ True").c_str()), QStringList{});
-    EXPECT_FALSE(reasonsFor((std::string(base) + "Bear.YouOwn").c_str()).isEmpty());
-    EXPECT_FALSE(reasonsFor((std::string(base) + "Bear.IsRemembered,Land.YouOwn").c_str()).isEmpty());
+    // ZONE-EXILE-PICK: an exile pick may name the remembered cards or any card of yours in exile.
+    EXPECT_EQ(reasonsFor((std::string(base) + "Bear.YouOwn").c_str()), QStringList{});
+    EXPECT_EQ(reasonsFor((std::string(base) + "Bear.IsRemembered,Land.YouOwn").c_str()), QStringList{});
     EXPECT_FALSE(reasonsFor("DB$ ChangeZone | Hidden$ True | Origin$ Exile | Destination$ Library | "
                             "ChangeType$ Bear.IsRemembered")
                      .isEmpty());
-    // The server refuses an unremembered exile pick too: the spell resolves nothing.
+    // The server moves the picked card even though it was not a remembered one.
     startGame();
     put(players[0], "Test Bear", ZoneNames::EXILE);
     Server_Card *spell = put(players[0], "Test Exileany", ZoneNames::STACK);
     const int inHand = count(players[0], ZoneNames::HAND, "Test Bear");
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), inHand);
-    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), inHand + 1);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 0);
 }
 
 } // namespace

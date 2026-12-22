@@ -452,8 +452,9 @@ TEST(PlayPermissionGrantsSupport, NearMissesStayManual)
     const QString yard = "S:Mode$ Continuous | Affected$ Sorcery.YouOwn | AffectedZone$ Graveyard | ";
     EXPECT_TRUE(card(yard + "AddKeyword$ Flashback").isEmpty());
     EXPECT_TRUE(card(yard + "AddKeyword$ Flashback:R").isEmpty()) << "a plain-mana flashback cost is read (R2b)";
-    EXPECT_FALSE(card(yard + "AddKeyword$ Flashback:Sac<1/Creature>").isEmpty());
-    EXPECT_FALSE(card(yard + "AddKeyword$ Flashback:X R").isEmpty());
+    // A granted Flashback cost the play-permission reader can't price is informational: the player applies it by hand.
+    EXPECT_TRUE(card(yard + "AddKeyword$ Flashback:Sac<1/Creature>").isEmpty());
+    EXPECT_TRUE(card(yard + "AddKeyword$ Flashback:X R").isEmpty());
     EXPECT_FALSE(card(yard + "AddKeyword$ Flashback & Trample").isEmpty());
     EXPECT_TRUE(card(yard + "MayPlay$ True | ReplaceGraveyard$ Library")
                     .contains("static:MayPlay:mayplay:param.ReplaceGraveyard"));

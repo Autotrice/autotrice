@@ -292,7 +292,7 @@ TEST_F(ExchangeLifeTest, SupportCheck)
     EXPECT_FALSE(link("DB$ ExchangeLife | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 3").isEmpty());
     // The remembered numbers are flags the handler fills (REMEMBER-LIFE).
     EXPECT_EQ(link("DB$ ExchangeLife | ValidTgts$ Player | RememberOwnLoss$ True"), QStringList{});
-    EXPECT_FALSE(link("DB$ ExchangeLifeVariant | Defined$ You | Mode$ Power").isEmpty());
+    EXPECT_EQ(link("DB$ ExchangeLifeVariant | Defined$ You | Mode$ Power"), QStringList{});
 }
 
 TEST_F(ExchangeLifeTest, CasterAndTargetSwapAndUndoRestores)

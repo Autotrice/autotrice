@@ -57,7 +57,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -389,5 +388,6 @@ TEST(AuraAttackersSpecTest, OnlyTheDeclaredBatchFormWithoutACountIsRead)
     EXPECT_FALSE(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature.EnchantedBy Aura.YouCtrl | "
                          "ValidAttackersAmount$ GE2")
                      .isEmpty());
-    EXPECT_FALSE(reasons("Mode$ Attacks | ValidCard$ Creature.EnchantedBy Aura.YouCtrl").isEmpty());
+    // The per-attacker form has the attacking creature's live facts, so the general EnchantedBy selector is read.
+    EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Creature.EnchantedBy Aura.YouCtrl").isEmpty());
 }
