@@ -459,12 +459,26 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             facts.targetedOrControllerKnown = ctx.targetPlayer != nullptr || ctx.targetController != nullptr;
             facts.controlledByTargetedOrController =
                 (ctx.targetPlayer ? ctx.targetPlayer : ctx.targetController) == player;
+            // A RepeatEach pass frames its player as the remembered one, so a selector's RememberedPlayerCtrl /
+            // RememberedPlayerOwn reads that player's cards.
+            if (ctx.remembered && ctx.remembered->playersProduced) {
+                facts.rememberedPlayerKnown = true;
+                for (Server_Player *remembered : ctx.remembered->players) {
+                    if (remembered == player) {
+                        facts.controlledByRememberedPlayer = true;
+                    }
+                    if (remembered) {
+                        facts.rememberedPlayerIds.append(remembered->getPlayerId());
+                    }
+                }
+            }
             applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
             if (ctx.game) {
                 serverrules::fillCombatRelations(
                     facts, card, source,
                     ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().attackerPtr() : nullptr,
-                    ctx.game->getCombat());
+                    ctx.game->getCombat(), nullptr,
+                    ctx.remembered && ctx.remembered->produced ? &ctx.remembered->cards : nullptr);
             }
             board.battlefield.append(facts);
             board.battlefieldControllers.append(player->getPlayerId());
