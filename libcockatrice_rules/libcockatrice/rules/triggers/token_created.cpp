@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ TokenCreated / Mode$ TokenCreatedOnce: one or more token permanents were created on a battlefield.
 // TokenCreated fires once per created token; TokenCreatedOnce fires once per batch of tokens created together by one
 // player (`Once::PerTokenBatch`), with optional `OnlyFirst$ You / Opponent` restricting to the player's first token

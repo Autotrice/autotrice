@@ -1650,10 +1650,12 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
         return Response::RespContextError;
     }
 
-    const QList<QPair<int, int>> offers = game->takeLastDrawOffers(playerId);
+    const int undrawnId = lastDrawList.takeLast();
+    // Only the offers of the card being moved back go with this undo (CR 603.2).
+    const QList<QPair<int, int>> offers = game->takeDrawOffers(playerId, undrawnId);
     Response::ResponseCode retVal;
     auto *cardToMove = new CardToMove;
-    cardToMove->set_card_id(lastDrawList.takeLast());
+    cardToMove->set_card_id(undrawnId);
     if (const Server_Card *undrawn = zones.value(ZoneNames::HAND)->getCard(cardToMove->card_id())) {
         game->noteCardDrawn(undrawn, true);
     }

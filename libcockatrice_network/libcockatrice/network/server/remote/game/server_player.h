@@ -240,6 +240,11 @@ public:
     /// not.
     bool undoLastPaymentFor(int spellId, GameEventStorage &ges);
     void forgetDrawnCard(int cardId);
+    /// The cards an undo draw can move back, the most recently drawn last.
+    const QList<int> &getLastDrawList() const
+    {
+        return lastDrawList;
+    }
     /// Adds @p delta to the life counter, with the same events and loss checks as a manual change.
     void changeLife(int delta, GameEventStorage &ges);
     /// Adds @p delta to the counter with the same events and checks as a manual change (commander damage

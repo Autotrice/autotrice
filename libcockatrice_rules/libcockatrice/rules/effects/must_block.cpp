@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // MustBlock: the support side. The resolve side is game/effects/must_block_handler.cpp in the network library.
 //
 // "Target creature blocks this creature this turn if able" (COMBAT-REQS). The blockers are one targeted creature or

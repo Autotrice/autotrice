@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Repeat: the support side. The resolve side is effectsupport::repeatPasses (game/effects/repeat_expand.cpp in
 // the network library), which the resolver's expand step calls.
 //

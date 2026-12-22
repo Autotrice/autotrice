@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ AttackerUnblocked: an attacker was left unblocked once the blockers were confirmed.
 // ValidCard$ is judged against the attacker and ValidDefender$ against the player or planeswalker it attacked.
 // Mode$ AttackerUnblockedOnce: the batch form: one offer per watcher when one or more attackers pass, however many

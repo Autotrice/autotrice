@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Scry and Mode$ Surveil: a player scried or surveilled (one event per resolved Scry or Surveil, however many
 // cards it looked at). ValidPlayer$ is who did it. The amount looked at, ToBottom$ and FirstTime$ are not tracked, so a
 // trigger that reads them stays manual.

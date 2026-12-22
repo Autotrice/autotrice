@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ AbilityCast: a player activated an ability. ValidActivatingPlayer$ is who activated it.
 //
 // `ValidSA$ Activated.Exhaust` listens for its own event, which exhaust mana abilities raise too.
