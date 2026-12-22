@@ -366,7 +366,7 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.timestamp, b.timestamp);
 }
 
-/// EndOfTurnBuff: every field (63).
+/// EndOfTurnBuff: every field (64).
 inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
 {
     return rsame(a.targetPlayerId, b.targetPlayerId) && rsame(a.targetCardId, b.targetCardId) &&
@@ -382,7 +382,8 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.mustBlockAttackerCard, b.mustBlockAttackerCard) &&
            rsame(a.mustBlockAttackerZoneChanges, b.mustBlockAttackerZoneChanges) &&
            rsame(a.recordedAttackerPlayerId, b.recordedAttackerPlayerId) &&
-           rsame(a.recordedAttackerCardId, b.recordedAttackerCardId) && rsame(a.combatFog, b.combatFog) &&
+           rsame(a.recordedAttackerCardId, b.recordedAttackerCardId) && rsame(a.canBlockAny, b.canBlockAny) &&
+           rsame(a.combatFog, b.combatFog) &&
            rsame(a.sourceName, b.sourceName) && rsame(a.preventAmount, b.preventAmount) &&
            rsame(a.preventSourcePlayerId, b.preventSourcePlayerId) &&
            rsame(a.preventSourceCardId, b.preventSourceCardId) &&

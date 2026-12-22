@@ -142,7 +142,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Pump",
          {"ValidTgts", "ValidCard", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration",
           "KWChoice", "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped",
-          "ThisDefinedAndTgts"}},
+          "ThisDefinedAndTgts",
+          // COMBAT-REQS: "can block any number of creatures this turn" (blockCapacity reads the buff).
+          "CanBlockAny"}},
         {"PumpAll",
          {"ValidCards", "ValidTgts", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice",
           "RememberPumped"}},
@@ -2775,6 +2777,14 @@ void checkParams(const ScriptAbility &ability,
                                                "Perpetual",   "UntilHostLeavesPlayOrEOT", "UntilYourNextUpkeep"};
             if (!runs.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:%1.Duration").arg(ability.api));
+            }
+            continue;
+        }
+        if (key == QLatin1String("CanBlockAny") && allowed.contains(key)) {
+            // COMBAT-REQS: `CanBlockAny$ True` lifts the one-blocker limit for the turn; the server reads the buff
+            // when blockers are declared. Any other value is not a form it reads.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.CanBlockAny").arg(ability.api));
             }
             continue;
         }
