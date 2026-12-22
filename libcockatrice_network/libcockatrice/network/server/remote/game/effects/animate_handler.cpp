@@ -243,7 +243,9 @@ public:
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         const rules::AnimateSpec spec = rules::AnimateSpec::parse(link, svars ? *svars : none);
-        if (!spec.isSupported() || spec.targetPtUnavailable()) {
+        // The chain's earlier target is the latest target here (an untargeted link keeps it), so a power or
+        // toughness expression may count it.
+        if (!spec.isSupported() || spec.targetPtUnavailable(ctx.targetCard != nullptr)) {
             return QStringLiteral("this Animate is applied by hand");
         }
         // The permanents to animate: (controller, card).
