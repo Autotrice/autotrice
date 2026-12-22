@@ -503,6 +503,10 @@ bool isSinglePlayerRef(const QString &value)
         case PlayerSpec::Kind::MostCardsInHand:
         case PlayerSpec::Kind::LifeEquals:
             return true;
+        // `NewController$ Opponent` names the only opponent in a two-player game; with several the handler
+        // refuses at resolve (like a tie for the most life), never picking one by itself.
+        case PlayerSpec::Kind::Opponents:
+            return true;
         default:
             return false;
     }

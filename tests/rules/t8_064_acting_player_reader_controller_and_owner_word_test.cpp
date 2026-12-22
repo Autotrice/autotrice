@@ -116,6 +116,14 @@ TEST(T8ActingPlayerReader, TokenOwnerTargetedOrControllerNeedsATarget)
                     .contains(QStringLiteral("token-owner:TargetedOrController")));
 }
 
+TEST(T8ActingPlayerReader, ControlsAlternativesAreAnOrOfProperties)
+{
+    // `controlsEnchantment,controlsArtifact`: each part starts from the shared `controls` head.
+    const PlayerSpec spec = PlayerSpec::parse(QStringLiteral("Player.controlsEnchantment,controlsArtifact"));
+    EXPECT_EQ(spec.kind, PlayerSpec::Kind::ControlsPermanent);
+    EXPECT_TRUE(spec.selector.isSupported()) << spec.selector.unsupported.join(',').toStdString();
+}
+
 TEST(T8ActingPlayerReader, GainControlTakesTheSharedReaderForms)
 {
     // NewController goes through the same player table, so the imprinted / remembered controller is read.
@@ -123,6 +131,8 @@ TEST(T8ActingPlayerReader, GainControlTakesTheSharedReaderForms)
               QString());
     EXPECT_EQ(joined(faceReasons("A:SP$ GainControl | Defined$ Self | NewController$ RememberedController\n")),
               QString());
+    // Opponent is the only opponent in a two-player game; several refuse at resolve, never picking one.
+    EXPECT_EQ(joined(faceReasons("A:SP$ GainControl | Defined$ Self | NewController$ Opponent\n")), QString());
     // A word the table does not know stays manual.
     EXPECT_TRUE(faceReasons("A:SP$ GainControl | Defined$ Self | NewController$ NonsenseController\n")
                     .contains(QStringLiteral("newController:NonsenseController")));

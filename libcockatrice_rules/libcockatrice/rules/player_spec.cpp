@@ -235,9 +235,18 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         }
     } else if (prop.startsWith(QLatin1String("controls")) && prop.size() > 8) {
         // `controls<Type>`: any other permanent word (`controlsElf`, `controlsLegendary.Creature`, a bare
-        // `controlsCreature` left by a count suffix) is the controls scan over that selector.
+        // `controlsCreature` left by a count suffix) is the controls scan over that selector. Comma
+        // alternatives are an OR of the properties (`controlsEnchantment,controlsArtifact`): each part starts
+        // from the shared `controls` head, so the selectors are joined with a comma.
+        QStringList words = prop.mid(8).split(QLatin1Char(','));
+        for (QString &word : words) {
+            word = word.trimmed();
+            if (word.startsWith(QLatin1String("controls")) && word.size() > 8) {
+                word = word.mid(8);
+            }
+        }
         spec.kind = K::ControlsPermanent;
-        spec.selector = ValidSelector::parse(prop.mid(8));
+        spec.selector = ValidSelector::parse(words.join(QLatin1Char(',')));
     } else if (prop.startsWith(QLatin1String("HasCardsInHand"))) {
         // `HasCardsInHand_Card` / `HasCardsInHand.Creature`: the player's hand counted over that selector.
         QString handSelector = prop.mid(15);
