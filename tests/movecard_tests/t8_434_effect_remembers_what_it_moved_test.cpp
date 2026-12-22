@@ -97,10 +97,9 @@ const char *kScripts[][2] = {
      "SVar:DBLose:DB$ Draw | Defined$ Remembered | NumCards$ 2\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     // Only the True flag is read.
-    {"clashbadremember",
-     "Name:Test Clash Bad Remember\nManaCost:B\nTypes:Sorcery\n"
-     "A:SP$ Clash | RememberClasher$ Maybe | WinSubAbility$ DBWin\n"
-     "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"},
+    {"clashbadremember", "Name:Test Clash Bad Remember\nManaCost:B\nTypes:Sorcery\n"
+                         "A:SP$ Clash | RememberClasher$ Maybe | WinSubAbility$ DBWin\n"
+                         "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"},
 };
 
 std::string makeDeck()
@@ -206,7 +205,8 @@ protected:
         return player->getZones().value(name, nullptr);
     }
 
-    /// Moves the first card called @p name from hand or library to @p to (index 0: the top of a library) and returns it.
+    /// Moves the first card called @p name from hand or library to @p to (index 0: the top of a library) and returns
+    /// it.
     static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
@@ -219,8 +219,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (!before.contains(moved)) {
                         return moved;
@@ -237,8 +236,7 @@ protected:
         CardToMove cardToMove;
         cardToMove.set_card_id(card->getId());
         GameEventStorage ges;
-        ASSERT_EQ(player->moveCard(ges, zone(player, from), {&cardToMove}, zone(player, to), 0, 0),
-                  Response::RespOk);
+        ASSERT_EQ(player->moveCard(ges, zone(player, from), {&cardToMove}, zone(player, to), 0, 0), Response::RespOk);
     }
 
     /// Moves @p name to the top of @p player's library (the card a clash reveals).
@@ -325,7 +323,7 @@ TEST_F(RememberMovedTest, RememberClasherKeepsTheWinBranchWorking)
 {
     startGame();
     putOnTop(players[0], QStringLiteral("Test Bear")); // 2
-    putOnTop(players[1], QStringLiteral("Forest"));     // 0
+    putOnTop(players[1], QStringLiteral("Forest"));    // 0
     Server_Card *spell = put(players[0], QStringLiteral("Test Clash Remember"), ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     GameEventStorage asked;
@@ -370,16 +368,16 @@ TEST_F(RememberMovedTest, SupportCheckReadsRememberClasherAndTheRememberedContro
                                "A:SP$ GainControl | Defined$ Enchanted | NewController$ Remembered\n")
                     .contains(QStringLiteral("newController:Remembered")));
     // Captivating Glance's own script (the card this reason is measured on).
-    EXPECT_EQ(supportReasons(
-                  "Name:Captivating Glance\nManaCost:2 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
-                  "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ "
-                  "CaptiveClash | TriggerDescription$ At the beginning of your end step, clash with an opponent.\n"
-                  "SVar:CaptiveClash:DB$ Clash | WinSubAbility$ YouControl | OtherwiseSubAbility$ OppControl | "
-                  "RememberClasher$ True | SubAbility$ DBCleanup\n"
-                  "SVar:YouControl:DB$ GainControl | Defined$ Enchanted | NewController$ You\n"
-                  "SVar:OppControl:DB$ GainControl | Defined$ Enchanted | NewController$ Remembered\n"
-                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"),
-              QStringList{});
+    EXPECT_EQ(
+        supportReasons("Name:Captivating Glance\nManaCost:2 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                       "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ "
+                       "CaptiveClash | TriggerDescription$ At the beginning of your end step, clash with an opponent.\n"
+                       "SVar:CaptiveClash:DB$ Clash | WinSubAbility$ YouControl | OtherwiseSubAbility$ OppControl | "
+                       "RememberClasher$ True | SubAbility$ DBCleanup\n"
+                       "SVar:YouControl:DB$ GainControl | Defined$ Enchanted | NewController$ You\n"
+                       "SVar:OppControl:DB$ GainControl | Defined$ Enchanted | NewController$ Remembered\n"
+                       "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"),
+        QStringList{});
     // A Draw of Remembered after a clash that does not remember its clasher has no producer either.
     EXPECT_TRUE(supportReasons("Name:Test\nManaCost:B\nTypes:Sorcery\n"
                                "A:SP$ Clash | OtherwiseSubAbility$ DBLose\n"
