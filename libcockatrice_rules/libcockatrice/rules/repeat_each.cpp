@@ -215,10 +215,8 @@ bool namesChainState(const QString &selector)
     static const QRegularExpression chainState(
         QStringLiteral("Remember|Target|Trigger|Chosen|Imprint|Defend|Source|AttachedBy|EquippedBy|EnchantedBy"));
     QString rest = selector;
-    // Every `TargetedPlayer*` word is the rewrite of the iteration player itself, and `ChosenColor` is the spell's
-    // chosen colour (a ChooseColor link), not an object of the chain.
+    // Every `TargetedPlayer*` word is the rewrite of the iteration player itself.
     rest.remove(QRegularExpression(QStringLiteral("!?TargetedPlayer[A-Za-z]*")));
-    rest.remove(QRegularExpression(QStringLiteral("!?ChosenColor")));
     return chainState.match(rest).hasMatch();
 }
 

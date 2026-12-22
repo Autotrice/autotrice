@@ -1,6 +1,6 @@
 // T8-262 (part 1): the amount planner behind the `repeat:<api>.<key>.expr` tags. A per-iteration amount may name
-// the iteration player, the spell's chosen colour and a library, may round a third, and its math may name another
-// per-iteration count. Scripts are made-up card shapes, not card names.
+// the iteration player and a library, may round a third, and its math may name another per-iteration count. Scripts
+// are made-up card shapes, not card names.
 
 #include <QMap>
 #include <gtest/gtest.h>
@@ -40,13 +40,13 @@ TEST(T8_262ForEachAmounts, ALibraryCountOfTheIterationPlayerIsItsSize)
     EXPECT_EQ(statOf(plan), "Count$ValidLibrary Card.TargetedPlayerOwn/Minus.6");
 }
 
-TEST(T8_262ForEachAmounts, TheSpellsChosenColorIsNotChainState)
+TEST(T8_262ForEachAmounts, TheSpellsChosenColorStaysManual)
 {
-    // Searing Rays: damage equal to the creatures of the chosen colour the player controls.
-    const RepeatEachPlan plan = planFor("DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ X",
-                                        "Count$Valid Creature.RememberedPlayerCtrl+ChosenColor");
-    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
-    EXPECT_EQ(statOf(plan), "Count$Valid Creature.TargetedPlayerCtrl+ChosenColor");
+    // Searing Rays: the colour is chosen by an earlier ChooseColor link while the chain runs, after the RepeatEach
+    // amounts are planned, so the per-pass count can't be worked out yet.
+    EXPECT_EQ(statOf(planFor("DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ X",
+                             "Count$Valid Creature.RememberedPlayerCtrl+ChosenColor")),
+              "repeat:DealDamage.NumDmg.expr");
 }
 
 TEST(T8_262ForEachAmounts, AThirdRoundedUpIsReadAndRounded)
