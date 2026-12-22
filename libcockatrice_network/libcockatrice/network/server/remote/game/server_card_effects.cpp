@@ -9355,11 +9355,10 @@ QString runResolveSegment(SegmentContext &seg,
                     effectsupport::applyRememberedPlayers(facts, &remembered, p);
                     serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr, game->getCombat(),
                                                      caster, &remembered.cards);
-                    if (!remembered.pendingTokenGroups.isEmpty()) {
-                        // W16-REMEMBER-TOKENS: the remembered tokens aren't made yet, so nothing here is one of them.
-                        facts.rememberedKnown = true;
-                        facts.isRemembered = remembered.cards.contains(permanent);
-                    }
+                    // W16-REMEMBER-TOKENS: a token the plan will make is not on the battlefield yet, so it can't be
+                    // @p permanent; the remembered set answers IsRemembered for every card that is here now.
+                    facts.rememberedKnown = true;
+                    facts.isRemembered = remembered.cards.contains(permanent);
                     const rules::Match m = selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
