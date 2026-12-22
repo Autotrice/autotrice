@@ -20,6 +20,7 @@
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
+#include "../server_prompt.h"
 #include "../server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -374,6 +375,72 @@ private:
     QStringList after;
 };
 
+/// SETSTATE-CHOICES: the permanent a turn-up link's `Choices$` selector lists, picked by the caster instead of
+/// targeted (Bustle, Ugin's Mastery). One candidate is taken without asking, unless the link is optional: its "may"
+/// is the pick, so it always asks. None does nothing. @p picked stays empty while a question is open.
+QString planChoicesTurnUp(const rules::ScriptAbility &link,
+                          const rules::SetStateSpec &spec,
+                          const EffectPlanContext &ctx,
+                          EffectTarget &picked)
+{
+    if (!ctx.library || !ctx.caster) {
+        return QStringLiteral("can't read the cards to choose from; turn it over by hand");
+    }
+    PromptSpec prompt;
+    prompt.kind = PromptSpec::PickCards;
+    prompt.responderId = ctx.caster->getPlayerId();
+    prompt.min = spec.optional ? 0 : 1;
+    prompt.max = 1;
+    const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
+    prompt.text = title.isEmpty() ? QStringLiteral("Choose a permanent to turn face up") : title;
+    QMap<QString, EffectTarget> byKey;
+    for (Server_Player *p : ctx.players) {
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+                continue;
+            }
+            rules::CardFacts facts = serverrules::factsOf(
+                *ctx.library, card, p == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
+                ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+            const rules::Match m = spec.choicesSelector.matches(facts);
+            if (m == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 is %2; choose it by hand").arg(nameOf(card), spec.choices);
+            }
+            if (m != rules::Match::Yes) {
+                continue;
+            }
+            PromptOption o;
+            o.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(card->getId());
+            o.label = nameOf(card);
+            o.playerId = p->getPlayerId();
+            o.zoneName = ZoneNames::TABLE;
+            o.cardId = card->getId();
+            prompt.options.append(o);
+            byKey.insert(o.key, {nullptr, card, p});
+        }
+    }
+    if (prompt.options.isEmpty()) {
+        return {};
+    }
+    QStringList keys;
+    if (prompt.options.size() > 1 || spec.optional) {
+        if (!ctx.ask || !ctx.ask(prompt, keys)) {
+            return {}; // asked: the resolver reports the question
+        }
+        if (keys.isEmpty()) {
+            return {}; // declined: the "may" was answered no
+        }
+    } else {
+        keys.append(prompt.options.first().key);
+    }
+    if (!byKey.contains(keys.first())) {
+        return QStringLiteral("the chosen permanent is no longer there; turn it over by hand");
+    }
+    picked = byKey.value(keys.first());
+    return {};
+}
+
 class SetStateHandler : public EffectHandler
 {
 public:
@@ -408,7 +475,17 @@ public:
             return QStringLiteral("this change of state is done by hand");
         }
         QList<EffectTarget> subjects;
-        if (spec.target == rules::SetStateSpec::Other ||
+        if (!spec.choices.isEmpty()) {
+            // SETSTATE-CHOICES: the caster picks the face-down permanent; the turn-up checks below still apply.
+            EffectTarget picked;
+            if (const QString reason = planChoicesTurnUp(link, spec, ctx, picked); !reason.isEmpty()) {
+                return reason;
+            }
+            if (!picked.card) {
+                return {}; // nothing matched, or the question is out / was declined
+            }
+            subjects.append(picked);
+        } else if (spec.target == rules::SetStateSpec::Other ||
             (spec.target == rules::SetStateSpec::Targeted && spec.validTgts.isEmpty())) {
             // TARGETS-NONE-2: Defined$ Targeted / Enchanted / Equipped / Remembered, read by the shared resolver.
             if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
