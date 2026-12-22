@@ -462,8 +462,10 @@ TEST_F(T5ApiCombatSmallTest, SupportCheck)
     EXPECT_FALSE(supported("DB$ Block | DefinedAttacker$ ChosenCard"));
     EXPECT_FALSE(supported("AB$ SwitchBlock | TargetMin$ 2 | TargetMax$ 2 | ValidTgts$ Creature.blocking | "
                            "DefinedAttacker$ Targeted | DefinedBlocker$ Targeted"));
-    // AssignGroup (friend or foe) is not automated by this slice.
-    EXPECT_FALSE(supported("SP$ AssignGroup | Defined$ Player | Choices$ FriendRepeat,FoeRepeat"));
+    // AssignGroup (friend or foe) is read when it groups every player (#2589); other subjects and options stay manual.
+    EXPECT_TRUE(supported("SP$ AssignGroup | Defined$ Player | Choices$ FriendRepeat,FoeRepeat"));
+    EXPECT_FALSE(supported("SP$ AssignGroup | Defined$ Opponent | Choices$ FriendRepeat,FoeRepeat"));
+    EXPECT_FALSE(supported("SP$ AssignGroup | Defined$ Player | Choices$ FriendRepeat,FoeRepeat | Bogus$ True"));
 }
 
 TEST_F(T5ApiCombatSmallTest, BecomesBlockedMarksTheAttackersAndUndoRestores)
