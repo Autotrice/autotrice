@@ -657,8 +657,9 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const Q
 {
     CombatRestriction result = parse(ability);
     const QString var = ability.param(QStringLiteral("Cost")).trimmed();
-    if ((result.kind != AttackCost && result.kind != BlockCost) ||
-        (var != QLatin1String("X") && var != QLatin1String("Y") && var != QLatin1String("Z"))) {
+    // COST-VAR: `Cost$ X/Y/Z` (War Cadence) and any named SVar the card defines as a count (Whipgrass Entangler's
+    // `Cost$ WhipgrassClericNum`). The server prices it from the same SVar when the attack is declared.
+    if ((result.kind != AttackCost && result.kind != BlockCost) || var.isEmpty() || !svars.contains(var)) {
         return result;
     }
     // Counts of the board, the hand size (public; what is in the hand is not) or the source's own counters; an
