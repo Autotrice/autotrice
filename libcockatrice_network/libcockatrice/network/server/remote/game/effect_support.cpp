@@ -4355,6 +4355,8 @@ struct DrawLine
     QString kind;
     const Server_Card *holder = nullptr;
     bool prevent = false; ///< t5b: `Prevent$ True`: the draw is skipped
+    bool optional = false; ///< t8-339: `Prevent$ True | Optional$ True`: the controller is asked first
+    const Server_Player *controller = nullptr; ///< who answers an optional line
 };
 
 enum class DrawOrderFailure
@@ -4716,7 +4718,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                                           .arg(da.loseLife)
                                           .arg(da.notFirstInDrawStep ? 1 : 0)
                                           .arg(da.hellbent ? 1 : 0),
-                                      permanent, da.prevent});
+                                      permanent, da.prevent, da.optional, holder});
                     }
                 } else {
                     int conditionHolds = 1;
@@ -4945,6 +4947,20 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                                                    "draw by hand")
                                         .arg(lines.first().holder->getName());
                 return out;
+            }
+            const DrawLine &preventor = lines.first();
+            if (preventor.optional) {
+                // t8-339: "you may skip that draw" (Obstinate Familiar): one question per card, asked by the
+                // resolver; "no" draws the card normally.
+                for (int i = 0; i < count; ++i) {
+                    DrawOutcome outcome;
+                    outcome.body = preventor.holder;
+                    outcome.bodyController = preventor.controller;
+                    outcome.optional = true;
+                    outcome.skipInstead = true;
+                    outcome.replacedDraws = 1;
+                    out.outcomes.append(outcome);
+                }
             }
             out.draws = 0;
             return out;

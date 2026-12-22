@@ -360,7 +360,12 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
     if (who == QLatin1String("ReplacedPlayer") || who == QLatin1String("ReplacedTarget")) {
         return scope.replacementBody; // C1-5: only inside a replacement body; ReplacedTarget is the damaged player
     }
-    switch (PlayerSpec::parse(who).kind) {
+    const PlayerSpec parsed = PlayerSpec::parse(who);
+    if (parsed.hasPlayerCompare()) {
+        // A count comparison is enforced by the target picker; the plain player resolver would drop it.
+        return false;
+    }
+    switch (parsed.kind) {
         case PlayerSpec::Kind::Promised:
             return scope.hasGift;
         case PlayerSpec::Kind::TriggeredPlayer:
@@ -469,6 +474,9 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
 bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
 {
     const PlayerSpec spec = PlayerSpec::parse(who);
+    if (spec.hasPlayerCompare()) {
+        return false; // the target picker enforces the comparison; a Choices$ list would drop it
+    }
     switch (spec.kind) {
         case PlayerSpec::Kind::You:
         case PlayerSpec::Kind::Each:
