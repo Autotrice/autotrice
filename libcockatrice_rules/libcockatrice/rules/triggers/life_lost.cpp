@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ LifeLost: a player's life total went down. Optional PlayerTurn$ / OpponentTurn$ checks whose turn it is;
 // conditions on the amount, cause or limits keep the trigger manual.
 // Mode$ LifeLostAll: one or more players lost life in one command; offered once (TriggerSpec::BatchScope::Watcher)

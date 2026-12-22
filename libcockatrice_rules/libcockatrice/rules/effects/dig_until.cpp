@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // DigUntil: the support side. The resolve side is game/effects/dig_until_handler.cpp in the network library.
 // The caster, each player or each opponent (`Defined$`) reveals cards from the top of their own library until one
 // matches `Valid$`; that card goes to the hand, the battlefield (tapped with `Tapped$ True`), exile, the graveyard or

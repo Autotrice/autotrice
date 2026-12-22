@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Discover N: the support side. The resolve side is game/effects/discover_handler.cpp in the network library.
 // The caster exiles cards from the top of their own library until they exile a nonland card with mana value N or
 // less, then casts it without paying its mana cost or puts it into their hand; the other exiled cards go to the bottom

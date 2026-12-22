@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Discarded: a card was discarded from a hand. ValidCard$ is judged against the discarded card (with its owner
 // known), ValidPlayer$ against whoever discarded. ValidCause$ is read for the spell or ability that made them discard
 // (`SpellAbility[.YouCtrl|.OppCtrl]`), whose controller an effect's discard records; any other cause keeps it manual.

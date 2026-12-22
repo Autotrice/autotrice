@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // DayTime: the support side. The resolve side is game/effects/day_time_handler.cpp in the network library.
 //
 // "It becomes day" / "it becomes night" (CR 730): `Value$ Day` or `Night` sets that state, `Value$ Switch` flips it

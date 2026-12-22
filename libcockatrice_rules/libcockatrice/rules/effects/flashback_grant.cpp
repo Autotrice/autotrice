@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // FLASHBACK-GRANT: Pump and PumpAll that give cards in a graveyard Flashback until end of turn (`PumpZone$ Graveyard |
 // KW$ Flashback`): the support side. The resolve side is FlashbackGrantHandler in
 // game/effects/effect_static_handler.cpp: the cards become castable from their graveyard, like the play permissions of
