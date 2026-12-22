@@ -65,6 +65,16 @@ struct TriggerContext
     /// Drawn events: the player it happened to is the one the watcher (an Aura) enchants (`Card.OwnedBy
     /// Player.EnchantedBy`).
     bool subjectIsEnchantedPlayer = false;
+    /// Drawn / LifeGained / LosesGame events: the player it happened to holds the monarch designation
+    /// (`Player.isMonarch`).
+    bool subjectIsMonarch = false;
+    /// ... is a player an Effect remembered (`Player.IsRemembered`), read for an effect's own watcher.
+    bool subjectIsRemembered = false;
+    /// ... controls a card the Effect remembered (`Player.controlsCard.IsRemembered`).
+    bool subjectControlsRemembered = false;
+    /// ... controls a permanent matching the trigger's `controls<Type>...` qualifier, as facts. Left empty unless a
+    /// spec of that watcher asks for it (the scan is the board walk).
+    QList<CardFacts> subjectControlled;
     int drawNumber = -1; ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown
     /// Drawn events: 1 for the first card its drawer drew in the current draw step, 0 for another card of that step,
     /// -1 outside a draw step (or unknown).
@@ -135,7 +145,6 @@ struct TriggerContext
     CardFacts damageTarget;       ///< damaged card, youControl / isSource set for the watcher
     bool damageCombat = false;    ///< combat damage
     int damageAmount = 0;         ///< how much was dealt (DamageAmount$)
-    bool damagedBySource = false; ///< Dies events: the watcher dealt damage to the dead card this turn
     bool destroyed = false;       ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
     int counterTotal = 0;         ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it

@@ -78,6 +78,23 @@ struct TargetSpec
 };
 
 /**
+ * `TargetsWithControllerProperty$`: a property the controller of a link's target must have, on top of the
+ * `ValidTgts$` selector. `cmcLEcardsInGraveyard` (Forge's `cmcLECardsInGraveyard`) means the target's mana value is
+ * at most the number of cards in its controller's graveyard (Drown in the Loch). Anything else is unsupported, so the
+ * link stays manual rather than dropping the restriction.
+ */
+enum class ControllerProperty
+{
+    None,
+    ManaValueAtMostGraveyard, ///< `cmcLECardsInGraveyard`
+};
+
+ControllerProperty parseControllerProperty(const QString &text);
+
+/// Whether @p manaValue satisfies @p property for a controller with @p graveyardSize cards in their graveyard.
+bool controllerPropertyMatches(ControllerProperty property, int manaValue, int graveyardSize);
+
+/**
  * `TargetType$` of a stack-object link, shared by Counter, ChangeTargets and CopySpellAbility: which stack objects
  * the link may target, written as a comma list of alternatives (CR 701.6a). Each alternative is a base (`Spell`,
  * `Activated`, `Triggered`, and with the option `SpellAbility` = all three), dotted limits (`YouCtrl` / `YouDontCtrl`

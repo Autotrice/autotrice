@@ -12,6 +12,7 @@
 #include "class_spec.h"
 #include "combat_restriction.h"
 #include "copy_spec.h"
+#include "cost.h"
 #include "cost_modifier.h"
 #include "cost_payment.h"
 #include "count_expr.h"
@@ -127,9 +128,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "RememberCountered", "RememberCounteredSA", "RememberForCounter", "RememberCounteredCMC", "RememberTargets",
           "Defined"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
+        // ValidCards$ is not a subject Forge's PutCounter reads (CountersPutEffect), so the ValidCards group below
+        // only takes it when it repeats the link's default subject.
         {"PutCounter",
-         {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose",
-          "Subtract"}},
+         {"CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
+          "DividedAsYouChoose", "Subtract"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
@@ -138,7 +141,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "ValidCard", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration",
-          "KWChoice", "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped"}},
+          "KWChoice", "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped",
+          "ThisDefinedAndTgts"}},
         {"PumpAll",
          {"ValidCards", "ValidTgts", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice",
           "RememberPumped"}},
@@ -168,10 +172,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secretly$ True hides the votes so far.
         // VoteMessage$ is the prompt's text. EachVote$ True runs a choice once per vote for it, the voter remembered.
-        // VoteSubAbility$ is spliced in after the vote's branches. Card and player votes stay manual.
+        // VoteSubAbility$ is spliced in after the vote's branches. A vote may name the spell it votes on
+        // (`ValidTgts$ Instant,Sorcery | TgtZone$ Stack | TargetType$ Spell`): its arrow is read like any other
+        // link's, in the zones the shared TgtZone$ reader routes for Vote. Card and player votes stay manual.
         {"Vote",
          {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
-          "VoteSubAbility"}},
+          "VoteSubAbility", "ValidTgts", "TargetType"}},
         // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); Defined$
         // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
@@ -614,10 +620,15 @@ bool chainTargetPlayerSupported(const ScriptAbility &ability, const QString &who
 
 /// `ParentTarget`: the target of the latest targeted link before this one, read as a player. It is certain only
 /// when that link took one target, and never beside this link's own ValidTgts$ (that target is then the latest).
+/// `ParentTargetedController` names that parent target's controller explicitly, so it is read beside an own
+/// ValidTgts$ too, as long as the parent took one target.
 /// @p loneParentTarget defaults to true for callers outside a chain walk: they know no parent, and ParentTarget
 /// has always stood for them when the chain carried a target at all.
 bool parentTargetPlayerSupported(const QString &who, bool hasTarget, bool ownTarget, bool loneParentTarget)
 {
+    if (who == QLatin1String("ParentTargetedController")) {
+        return hasTarget && loneParentTarget;
+    }
     return who == QLatin1String("ParentTarget") && hasTarget && !ownTarget && loneParentTarget;
 }
 
@@ -657,7 +668,26 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
         }
         const QString who = ability.param(key).trimmed();
         return definedPlayerSupported(who, triggerScope) || chainTargetPlayerSupported(ability, who, hasTarget) ||
-               parentTargetPlayerSupported(who, hasTarget, true, loneParentTarget);
+               parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")), loneParentTarget);
+    }
+    if (key == QLatin1String("TargetsWithControllerProperty")) {
+        // T5-TARGET-KEYS: the target's controller must have a property the server can judge (Drown in the Loch:
+        // the target's mana value is at most the cards in its controller's graveyard). The property is read once
+        // by the shared reader; the server checks it on every arrow and offered target.
+        if (!ability.has(QStringLiteral("ValidTgts"))) {
+            shared = false;
+            return false;
+        }
+        return parseControllerProperty(ability.param(key)) != ControllerProperty::None;
+    }
+    if (key == QLatin1String("TargetsWithoutSameCreatureType")) {
+        // T5-TARGET-KEYS: no two arrows of a several-target link may name creatures that share a creature type
+        // (Rivals' Duel). The server checks the drawn targets against each other (server_card_effects).
+        if (!ability.has(QStringLiteral("ValidTgts")) || !takesSeveralTargets(ability.api)) {
+            shared = false;
+            return false;
+        }
+        return trueFlag;
     }
     if (key == QLatin1String("TargetsForEachPlayer") || key == QLatin1String("TargetsWithSameController") ||
         key == QLatin1String("TargetsWithDifferentControllers")) {
@@ -921,6 +951,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredTarget = true;
             scope.hasTriggeredTargetCard = true;
             scope.hasTriggeredSourceController = true;
+            // The damaged player, or the controller of the damaged planeswalker: the offer records it as the
+            // event's defending player, so `TriggeredDefendingPlayer` reads it (Storm the Citadel).
+            scope.hasTriggeredDefendingPlayer = true;
             // LKI-TRIGGERED: the offer's record keeps every source and every damaged thing of a merged batch.
             scope.hasTriggeredSources = true;
             scope.hasTriggeredTargets = true;
@@ -1017,6 +1050,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         event == TriggerSpec::Event::DiscardedAll; // the discarded cards that matched, as a batch counts them
     // Defined$ TriggeredCards reads a batch: the discarded cards are one too (a DelayedTrigger can read them).
     scope.hasTriggeredCards = scope.hasTriggeredCards || event == TriggerSpec::Event::DiscardedAll;
+    // LKI-TRIGGERED: a Fight event is noted once per fighting creature, with it as the subject, so the event card
+    // is the fighter (`TriggeredFighterLKICopy` of a delayed trigger read it).
+    scope.hasTriggeredCard =
+        scope.hasTriggeredCard || event == TriggerSpec::Event::Fight || event == TriggerSpec::Event::FightOnce;
     // LKI-TRIGGERED: the card in its new zone. For an entering permanent that is the permanent itself; for a card
     // leaving the battlefield (or another zone) it is the object it became where it went, one zone change later.
     // A discarded or sacrificed card is in its owner's graveyard by the time the trigger is offered (DR2a).
@@ -2546,6 +2583,18 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("ValidCards") && ability.api == QLatin1String("PutCounter")) {
+            // COUNTERS-PUT-VALID: Forge's PutCounter never reads ValidCards$ (CountersPutEffect), so its subject is the
+            // target, the Defined$ set, a Choices$ pick or the source itself. `Self` is exactly the source, which is
+            // the subject when the link names none of the others (parse() fills the implicit Defined$ Self): the line
+            // asks for nothing new. Any other set would be dropped silently, so it stays manual.
+            const QString subject = ability.param(QStringLiteral("Defined")).trimmed();
+            if (value.trimmed() != QLatin1String("Self") || (!subject.isEmpty() && subject != QLatin1String("Self")) ||
+                ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Choices"))) {
+                reasons.append(QStringLiteral("param:PutCounter.ValidCards"));
+            }
+            continue;
+        }
         if ((key == QLatin1String("ValidCards") || key == QLatin1String("ValidCards2") ||
              key == QLatin1String("DiscardValid") || key == QLatin1String("SacValid") ||
              (key == QLatin1String("ValidCard") && ability.api == QLatin1String("Sacrifice"))) &&
@@ -2646,6 +2695,14 @@ void checkParams(const ScriptAbility &ability,
                     reasons.append(QStringLiteral("param:%1.PumpZone").arg(ability.api));
                     break;
                 }
+            }
+            continue;
+        }
+        if (key == QLatin1String("ThisDefinedAndTgts") && allowed.contains(key)) {
+            // THIS-DEFINED: the effect acts on its source as well as on its targets. Only `Self` is read, and only
+            // beside a ValidTgts$ the source can join (the handler appends the source permanent).
+            if (value.trimmed() != QLatin1String("Self") || !ability.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
         }
@@ -3660,9 +3717,9 @@ void checkChain(const CardFace &face,
             const bool disturbed = linkfacts::conflicts(gate.reads, flow.writes);
             const bool afterBoard = disturbed && !flow.board.isEmpty() &&
                                     (gate.reads.facts.bits & (linkfacts::Members | linkfacts::Control)) != 0;
-            const bool xMayChange =
-                gate.selector.usesX() && !flow.earlier.isEmpty() &&
-                !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar), flow.earlierNotMove.isEmpty());
+            const bool xMayChange = gate.selector.usesX() && !flow.earlier.isEmpty() &&
+                                    !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar),
+                                                            flow.earlierNotMove.isEmpty(), flow.writes);
             const bool remembered = !gate.onBattlefield && gate.defined.needsRemembered();
             // H6/T5b: a gate on the cards an earlier link remembered: the guard reads the planned set when the step
             // is reached (RememberedCards in game/effect_handler.h), so any producer that plans its cards works;
@@ -4021,7 +4078,9 @@ void checkChain(const CardFace &face,
             if (choiceLink.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("param:Vote.targetedChoice"));
             }
-            int choiceTargeted = 0;
+            // The vote's own arrow is available to its choices as `Defined$ Targeted` (the resolver keeps the
+            // chain's targets), so a choice is checked with it counted.
+            int choiceTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool choiceChosen = playerChosen;
             ChainFlow choiceFlow = flowAfterLink(oneChoice ? before : flow, ability);
             choiceFlow.plain = plainHere; // T6: the voted choice is spliced into the chain
@@ -4049,7 +4108,7 @@ void checkChain(const CardFace &face,
             if (!face.svars.contains(name)) {
                 reasons.append(QStringLiteral("svar-missing:") + name);
             } else {
-                int subTargeted = 0;
+                int subTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
                 bool subChosen = playerChosen;
                 ChainFlow subFlow = flowAfterLink(flow, ability);
                 subFlow.plain = plainHere;
@@ -5006,8 +5065,11 @@ void checkTrigger(const CardFace &face,
     // (phaseGateHolds); elsewhere a TriggeredPlayer$ count would read as unknown, so it stays unmeasurable.
     if (spec.gate.conditional) {
         const bool phaseGate = spec.event == TriggerSpec::Event::Phase;
-        const QStringList causes =
+        QStringList causes =
             spec.gate.isSupported() ? spec.gate.unmeasurable(face.svars, phaseGate) : spec.gate.reasons;
+        // A trigger gate may look inside its controller's own library: the server lists it for that offer
+        // (serverrules::gateConditionHolds), and only the count leaves. So a library count is measurable here.
+        causes.removeAll(QStringLiteral("count:ValidLibrary"));
         // BLOCKER-ATTRIBUTION: an unreadable CountExpr or selector is that value's gap, not the gate's, so name it
         // instead of the parameter hiding it. An event-level unknown (TriggeredPlayer$ outside a phase, the library
         // the board never lists) stays with the gate.
@@ -6376,6 +6438,14 @@ bool isIgnoredParam(const QString &key)
         "RoomName", "NextRoom"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) || ignored.contains(key);
+}
+
+bool ignoreEffectCostReadable(const QString &text)
+{
+    // The cost is the affected player's option to ignore the static until end of turn; the server never pays it, so
+    // only its shape is judged (a known cost part or mana, no unknown token).
+    const Cost cost = Cost::parse(text.trimmed());
+    return !cost.empty && cost.unknownTokens.isEmpty();
 }
 
 QString attributedParamReason(const QString &api, const QString &reason)

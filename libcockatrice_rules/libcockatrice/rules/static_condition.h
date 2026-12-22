@@ -101,6 +101,10 @@ struct StaticCondition
     /// Whether @p key is a gate parameter this type reads, so a static's reader may leave it to condition.
     static bool isGateKey(const QString &key);
 
+    /// `Kicked <n>` (`n` >= 1): how many times the spell must have been kicked for the condition to hold; 0 when
+    /// @p name is not that form. A cast flag: the kick count is fixed when the spell is cast.
+    static int kickedCount(const QString &name);
+
     /// Parses the condition of a Continuous static. A static without condition parameters (or any other
     /// line) gives conditional == false, which evaluates to Yes.
     static StaticCondition parse(const ScriptAbility &ability);

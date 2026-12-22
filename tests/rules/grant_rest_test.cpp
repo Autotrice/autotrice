@@ -56,7 +56,6 @@ TEST(GainedAbilitiesParse, EveryOtherFormStaysManual)
         {"GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1",
          "static-param:Continuous.GainsAbilitiesLimitPerTurn"},
         {"GainsAbilitiesOf$ Creature | ManaConversion$ AnyType->AnyColor", "static-param:Continuous.ManaConversion"},
-        {"GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature", "static-param:Continuous.GainsTriggerAbsOf"},
         {"GainsAbilitiesOfDefined$ RememberedLKI", "param:Continuous.GainsAbilitiesOfDefined"},
     };
     for (const auto &[rest, expected] : cases) {
@@ -66,6 +65,11 @@ TEST(GainedAbilitiesParse, EveryOtherFormStaysManual)
     // The ChosenCard selector reads the source's chosen cards, and P/T beside a gain is its own reader: both run.
     EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Card.ChosenCard | GainsAbilitiesOfZones$ Exile"), "");
     EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Creature | AddPower$ 1"), "");
+    // #2494: GainsTriggerAbsOf$ is the gain's trigger half, judged like GainsAbilitiesOf$.
+    EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature"), "");
+    EXPECT_NE(reasonsOf(kGains + "GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature.ExiledWithSource")
+                  .find("valid:Creature.ExiledWithSource"),
+              std::string::npos);
     // A static hosted in a graveyard is walked like one on the battlefield.
     EXPECT_EQ(reasonsOf("S:Mode$ Continuous | AffectedDefined$ Self | EffectZone$ Graveyard | GainsAbilitiesOf$ Land"),
               "");
