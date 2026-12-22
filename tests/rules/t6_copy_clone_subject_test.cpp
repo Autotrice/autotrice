@@ -68,8 +68,8 @@ TEST(CopyCloneSubjectT6, EquippedIsASubject)
 {
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Equipped").isEmpty());
     EXPECT_TRUE(parseReasons("DB$ Clone | Defined$ Equipped").isEmpty());
-    // #2348: the CopyPermanent handler doesn't plan Equipped yet, so the support check keeps it manual.
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ Equipped"));
+    // #2508: the CopyPermanent handler plans Equipped like Enchanted (the host of the source's attachment).
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Equipped"));
     EXPECT_TRUE(supported("Clone | Defined$ Equipped | CloneTarget$ Self"));
     EXPECT_TRUE(supported("Clone | Defined$ ChosenCard | CloneTarget$ Equipped"));
 }
@@ -131,9 +131,11 @@ TEST(CopyCloneSubjectT6, ValidZoneFormsAreSubjects)
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ ValidExile Card").isEmpty());
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ ValidExile Card.ExiledWithSource").isEmpty());
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ ValidGraveyard Creature").isEmpty());
-    // #2348: CopyPermanent's handler copies battlefield Valid selectors only, so the zone-scoped forms stay manual.
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidExile Card"));
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
+    // #2508: CopyPermanent's handler copies the zone-scoped forms' cards as public-zone cards; an unreadable
+    // selector still keeps it manual.
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidGraveyard Creature.NoSuchProperty"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature"));
     // An unreadable Valid selector part is still reported.
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Valid Creature.NoSuchProperty")
