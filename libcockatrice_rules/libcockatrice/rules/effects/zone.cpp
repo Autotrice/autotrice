@@ -755,13 +755,8 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
     reasons.append(counterShapeReasons(ability, {fromSideboard ? QStringLiteral("Sideboard") : QStringLiteral("Hand")},
                                        counterDestination, svars));
     // Q2d: "put a creature card from that player's hand onto the battlefield under your control" (Treacherous Urge).
-    if (ability.has(QStringLiteral("GainControl"))) {
-        const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
-        if ((gain != QLatin1String("True") && gain != QLatin1String("You")) ||
-            ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
-            reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
-        }
-    }
+    // The pick is not planned through the named-taker path, so only the caster is read.
+    reasons.append(gainControlReasons(ability, ability.param(QStringLiteral("Destination")).trimmed()));
     reasons.append(shuffleReasons(ability, true));
     reasons.append(atRandomReasons(ability));
     reasons.append(reorderReasons(ability));
@@ -902,11 +897,9 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
             reasons.append(QStringLiteral("param:ChangeZone.Optional"));
         }
     }
-    if (ability.has(QStringLiteral("GainControl")) &&
-        (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
-         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield"))) {
-        reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
-    }
+    // W15-GAINCONTROL: the caster (`True` / `You`) gets a card picked from a graveyard onto the battlefield. The pick
+    // is not a targeted or Defined$ move, so a named taker is not planned here.
+    reasons.append(gainControlReasons(ability, ability.param(QStringLiteral("Destination")).trimmed()));
     // B1: Forge reads a move with no ValidTgts$ and no Defined$ as a hidden pick even when Hidden$ is left out; the
     // server does the same. Only a link that has an arrow (a player target) without Hidden$ names its card by it.
     if (ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True") &&
@@ -1134,9 +1127,10 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
     // J4d: `GainControl$ True` takes the cards exiled with the source (any player's exile) onto the battlefield under
     // the caster's control; the server reads no other exile pick with it.
     if (ability.has(QStringLiteral("GainControl")) &&
-        (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
+        (!gainControlReasons(ability, ability.param(QStringLiteral("Destination")).trimmed(),
+                             QStringLiteral("ChangeZone"), GainControlForms::TrueOnly)
+              .isEmpty() ||
          ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Exile") ||
-         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
          ability.has(QStringLiteral("ForgetChanged")) ||
          !ability.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
@@ -1370,9 +1364,11 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     }
     // BLINK: `GainControl$ True` on a move to the battlefield puts the card under the caster's control ("return it
     // under your control"); without it a returned card stays under its owner's control, whichever player runs it.
-    if (ability.has(QStringLiteral("GainControl")) &&
-        (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
-         destination != QLatin1String("Battlefield") || origin == QLatin1String("Hand"))) {
+    // A hand pick is judged by its own reader, which reads the caster.
+    if (origin != QLatin1String("Hand")) {
+        reasons.append(
+            gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::TrueOnly));
+    } else if (ability.has(QStringLiteral("GainControl"))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
     reasons.append(attackingReasons(ability)); // param:ChangeZone.Attacking (non-KW-NINJUTSU)
@@ -1441,13 +1437,14 @@ QStringList checkChangeZoneExiledWith(const ScriptAbility &ability, bool playerC
     }
     // W13-COUNTERS: "return the exiled cards ... with a counter on it" to the battlefield.
     reasons.append(counterShapeReasons(ability, {QStringLiteral("Exile")}, QStringLiteral("Battlefield")));
-    for (const char *key : {"Tapped", "GainControl", "Attacking"}) {
+    for (const char *key : {"Tapped", "Attacking"}) {
         const QString name = QLatin1String(key);
         if (ability.has(name) &&
             (ability.param(name).trimmed() != QLatin1String("True") || destination != QLatin1String("Battlefield"))) {
             reasons.append(QStringLiteral("param:ChangeZone.") + name);
         }
     }
+    reasons.append(gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::TrueOnly));
     return reasons;
 }
 
@@ -1785,10 +1782,19 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     reasons.append(forgetOtherReasons(ability));
     reasons.append(faceDownReasons(ability, origin, destination)); // FACEDOWN
     // "Return it under your control": from a graveyard (or wherever a TriggeredNew card went) onto the battlefield,
-    // as for a targeted move.
-    if (ability.has(QStringLiteral("GainControl")) &&
-        (!gainControlForm(ability.param(QStringLiteral("GainControl")).trimmed()) ||
-         (origin != QLatin1String("Graveyard") && !originFromDefined) || destination != QLatin1String("Battlefield"))) {
+    // as for a targeted move. A graveyard move goes through the server's named-taker path, so it reads every
+    // single-player form the defined resolver names; a TriggeredNew card reads the caster forms, and a library search
+    // or hand move onto the battlefield only the caster itself.
+    if (origin == QLatin1String("Graveyard")) {
+        reasons.append(
+            gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
+    } else if (originFromDefined) {
+        reasons.append(
+            gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::Triggered));
+    } else if (origin == QLatin1String("Library") || origin == QLatin1String("Hand")) {
+        reasons.append(
+            gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::TrueOnly));
+    } else if (ability.has(QStringLiteral("GainControl"))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
     // T6: a card named by the trigger returns transformed from a graveyard and enters attached to the parent link's
@@ -2239,15 +2245,17 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.append(QStringLiteral("param:ChangeZone.RememberLKI"));
     }
     // BLINK: `RememberTargets$ True` remembers the targeted cards for the later links of the resolve (a flicker's
-    // return); `GainControl$ True` puts a card from a graveyard onto the battlefield under the caster's control.
+    // return); `GainControl$ True` puts a card from a graveyard onto the battlefield under the caster's control. The
+    // targeted card leaves a graveyard, which the server plans through its named-taker path, so it reads every
+    // single-player form the defined resolver names.
     if (ability.has(QStringLiteral("RememberTargets")) &&
         ability.param(QStringLiteral("RememberTargets")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.RememberTargets"));
     }
-    if (ability.has(QStringLiteral("GainControl")) &&
-        (!gainControlForm(ability.param(QStringLiteral("GainControl")).trimmed()) ||
-         ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Graveyard") ||
-         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield"))) {
+    if (ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard")) {
+        reasons.append(gainControlReasons(ability, ability.param(QStringLiteral("Destination")).trimmed(),
+                                          QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
+    } else if (ability.has(QStringLiteral("GainControl"))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
     // TGTZONE: `TgtZone$` names the zone the target is chosen in. It is the origin zone for the zones the targeting

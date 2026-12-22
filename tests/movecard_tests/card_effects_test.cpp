@@ -6478,7 +6478,7 @@ TEST_F(CardEffectsTest, QueryReportsUnsupportedTargets)
 {
     startGame();
     put(players[1], "Test Bear", ZoneNames::TABLE);
-    for (const char *name : {"Test Cheap Smite", "Test Modal", "Test Twice", "Test Ember // Test Frost"}) {
+    for (const char *name : {"Test Cheap Smite", "Test Modal", "Test Ember // Test Frost"}) {
         Server_Card *spell = put(players[0], name, ZoneNames::STACK);
         ASSERT_NE(spell, nullptr) << name;
         Response_ValidTargets r;
