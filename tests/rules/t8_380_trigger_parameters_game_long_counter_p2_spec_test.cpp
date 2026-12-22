@@ -21,8 +21,8 @@ QString joined(const QStringList &reasons)
 /// The Effect link `DB$ Effect | ...` with @p extra, parsed against a face holding @p svars.
 EffectStaticSpec parseEffect(const char *extra, const QMap<QString, QString> &svars)
 {
-    return EffectStaticSpec::parse(
-        ScriptAbility::parse(QStringLiteral("DB$ Effect | ") + QString::fromLatin1(extra)), svars);
+    return EffectStaticSpec::parse(ScriptAbility::parse(QStringLiteral("DB$ Effect | ") + QString::fromLatin1(extra)),
+                                   svars);
 }
 
 const QString kHeal = QStringLiteral("DB$ GainLife | LifeAmount$ 1");
@@ -35,10 +35,9 @@ TEST(T8380TriggerParametersGameLongCounterP2SpecTest, ChangesZoneAllBoonAmountIs
 {
     const QMap<QString, QString> svars = {
         {QStringLiteral("T1"), QStringLiteral("Mode$ ChangesZoneAll | ValidCards$ Creature.YouCtrl | Destination$ "
-                                             "Battlefield | TriggerZones$ Command | BoonAmount$ 3 | Execute$ Act")},
+                                              "Battlefield | TriggerZones$ Command | BoonAmount$ 3 | Execute$ Act")},
         {QStringLiteral("Act"), kHeal}};
-    const EffectStaticSpec spec =
-        parseEffect("Boon$ True | Duration$ Permanent | Triggers$ T1", svars);
+    const EffectStaticSpec spec = parseEffect("Boon$ True | Duration$ Permanent | Triggers$ T1", svars);
     EXPECT_FALSE(spec.reasons.contains(QStringLiteral("trigger-param:ChangesZoneAll.BoonAmount")))
         << joined(spec.reasons).toStdString();
     EXPECT_TRUE(spec.reasons.isEmpty()) << joined(spec.reasons).toStdString();
@@ -49,11 +48,11 @@ TEST(T8380TriggerParametersGameLongCounterP2SpecTest, ChangesZoneAllBoonAmountIs
 TEST(T8380TriggerParametersGameLongCounterP2SpecTest, ChangesZoneBoonAmountIsRead)
 {
     const QMap<QString, QString> svars = {
-        {QStringLiteral("T1"), QStringLiteral("Mode$ ChangesZone | ValidCard$ Creature.YouCtrl | Destination$ "
-                                             "Battlefield | TriggerZones$ Battlefield | BoonAmount$ 12 | Execute$ Act")},
+        {QStringLiteral("T1"),
+         QStringLiteral("Mode$ ChangesZone | ValidCard$ Creature.YouCtrl | Destination$ "
+                        "Battlefield | TriggerZones$ Battlefield | BoonAmount$ 12 | Execute$ Act")},
         {QStringLiteral("Act"), kHeal}};
-    const EffectStaticSpec spec =
-        parseEffect("Boon$ True | Duration$ Permanent | Triggers$ T1", svars);
+    const EffectStaticSpec spec = parseEffect("Boon$ True | Duration$ Permanent | Triggers$ T1", svars);
     EXPECT_FALSE(spec.reasons.contains(QStringLiteral("trigger-param:ChangesZone.BoonAmount")))
         << joined(spec.reasons).toStdString();
     EXPECT_EQ(spec.boonCount, 12);
@@ -75,8 +74,9 @@ TEST(T8380TriggerParametersGameLongCounterP2SpecTest, TriggerReaderReadsBoonAmou
 TEST(T8380TriggerParametersGameLongCounterP2SpecTest, BoonAmountWithoutABoonIsNotABoonCount)
 {
     const QMap<QString, QString> svars = {
-        {QStringLiteral("T1"), QStringLiteral("Mode$ ChangesZone | ValidCard$ Creature.YouCtrl | Destination$ "
-                                             "Battlefield | TriggerZones$ Battlefield | BoonAmount$ 3 | Execute$ Act")},
+        {QStringLiteral("T1"),
+         QStringLiteral("Mode$ ChangesZone | ValidCard$ Creature.YouCtrl | Destination$ "
+                        "Battlefield | TriggerZones$ Battlefield | BoonAmount$ 3 | Execute$ Act")},
         {QStringLiteral("Act"), kHeal}};
     const EffectStaticSpec spec = parseEffect("Triggers$ T1", svars);
     EXPECT_EQ(spec.boonCount, 1);
@@ -88,11 +88,11 @@ TEST(T8380TriggerParametersGameLongCounterP2SpecTest, BoonAmountWithoutABoonIsNo
 TEST(T8380TriggerParametersGameLongCounterP2SpecTest, NonNumericBoonAmountStaysManual)
 {
     const QMap<QString, QString> svars = {
-        {QStringLiteral("T1"), QStringLiteral("Mode$ ChangesZone | ValidCard$ Creature.YouCtrl | Destination$ "
-                                             "Battlefield | TriggerZones$ Battlefield | BoonAmount$ X | Execute$ Act")},
+        {QStringLiteral("T1"),
+         QStringLiteral("Mode$ ChangesZone | ValidCard$ Creature.YouCtrl | Destination$ "
+                        "Battlefield | TriggerZones$ Battlefield | BoonAmount$ X | Execute$ Act")},
         {QStringLiteral("Act"), kHeal}};
-    const EffectStaticSpec spec =
-        parseEffect("Boon$ True | Duration$ Permanent | Triggers$ T1", svars);
+    const EffectStaticSpec spec = parseEffect("Boon$ True | Duration$ Permanent | Triggers$ T1", svars);
     EXPECT_TRUE(spec.reasons.contains(QStringLiteral("trigger-param:ChangesZone.BoonAmount")))
         << joined(spec.reasons).toStdString();
     EXPECT_EQ(spec.boonCount, 1);
@@ -104,8 +104,7 @@ TEST(T8380TriggerParametersGameLongCounterP2SpecTest, BoonWithoutAmountIsOneUse)
     const QMap<QString, QString> svars = {
         {QStringLiteral("T1"), QStringLiteral("Mode$ Phase | Phase$ Upkeep | Execute$ Act")},
         {QStringLiteral("Act"), kHeal}};
-    const EffectStaticSpec spec =
-        parseEffect("Boon$ True | Duration$ Permanent | Triggers$ T1", svars);
+    const EffectStaticSpec spec = parseEffect("Boon$ True | Duration$ Permanent | Triggers$ T1", svars);
     EXPECT_TRUE(spec.reasons.isEmpty()) << joined(spec.reasons).toStdString();
     EXPECT_EQ(spec.boonCount, 1);
 }
@@ -115,8 +114,8 @@ TEST(T8380TriggerParametersGameLongCounterP2SpecTest, SupportGateReadsABoonAmoun
 {
     CardFace face;
     face.name = "Three-Time Boon";
-    face.abilities.append(ScriptAbility::parse(
-        QStringLiteral("SP$ Effect | Boon$ True | Duration$ Permanent | Triggers$ T1")));
+    face.abilities.append(
+        ScriptAbility::parse(QStringLiteral("SP$ Effect | Boon$ True | Duration$ Permanent | Triggers$ T1")));
     face.svars.insert(QStringLiteral("T1"),
                       QStringLiteral("Mode$ ChangesZoneAll | ValidCards$ Creature.YouCtrl | Destination$ Battlefield | "
                                      "TriggerZones$ Command | BoonAmount$ 3 | Execute$ Act"));
