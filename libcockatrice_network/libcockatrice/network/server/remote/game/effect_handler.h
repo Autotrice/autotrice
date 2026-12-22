@@ -92,6 +92,8 @@ struct RememberedCards
     QList<int> pendingTokenGroups;
     /// CHOOSE-DIRECTION: what a ChooseDirection link of this resolve picked (true: right); empty when none ran.
     std::optional<bool> chosenRight;
+    /// CHOOSE-EVEN-ODD: what a ChooseEvenOdd link of this resolve picked (true: even); empty when none ran.
+    std::optional<bool> chosenEvenOdd;
     /// W19-14: the number a ChooseNumber link of this resolve picked (`Count$ChosenNumber`); empty when none ran.
     std::optional<int> chosenNumber;
     /// CHOOSE-TYPE-SPELLS: the creature type a ChooseType link of this resolve chose for an instant or sorcery
@@ -480,6 +482,8 @@ std::shared_ptr<const EffectHandler> makeChooseCardHandler();
 std::shared_ptr<const EffectHandler> makeChooseSourceHandler();
 /// CHOOSE-DIRECTION: ChooseDirection, picking left or right for a later link of the same resolve.
 std::shared_ptr<const EffectHandler> makeChooseDirectionHandler();
+/// CHOOSE-EVEN-ODD: ChooseEvenOdd, picking odd or even for a later link of the same resolve.
+std::shared_ptr<const EffectHandler> makeChooseEvenOddHandler();
 /// F3-3: how makeRememberEffect changes what a permanent remembers.
 enum class RememberMode
 {

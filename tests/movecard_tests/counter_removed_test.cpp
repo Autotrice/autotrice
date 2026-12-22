@@ -560,8 +560,12 @@ TEST_F(CounterRemovedTest, UnreadParamsStayManualAndRealCardsParse)
         const auto script = rules::CardScript::parse(QString("Name:N\nTypes:Creature\n%1\n").arg(line));
         return rules::TriggerSpec::parse(script.faces[0].triggers[0]).unsupported;
     };
-    EXPECT_FALSE(unsupported("T:Mode$ CounterRemoved | ValidCard$ Card.Self | CounterType$ TIME | ValidPlayer$ You | "
-                             "Execute$ X")
+    // #2209 reads ValidPlayer$ You from the counter actor; a player word the filter can't judge stays manual.
+    EXPECT_TRUE(unsupported("T:Mode$ CounterRemoved | ValidCard$ Card.Self | CounterType$ TIME | ValidPlayer$ You | "
+                            "Execute$ X")
+                    .isEmpty());
+    EXPECT_FALSE(unsupported("T:Mode$ CounterRemoved | ValidCard$ Card.Self | CounterType$ TIME | "
+                             "ValidPlayer$ Player.IsRemembered | Execute$ X")
                      .isEmpty());
     EXPECT_FALSE(
         unsupported("T:Mode$ CounterRemovedOnce | ValidCard$ Card.Self | CounterType$ Any | Execute$ X").isEmpty());

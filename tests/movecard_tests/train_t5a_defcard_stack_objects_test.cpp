@@ -496,10 +496,12 @@ TEST_F(T5DefcardStackObjectsMoveTest, CounterOfValidStackCountersAnActivatedAbil
         }
     }
     ASSERT_NE(ability, nullptr);
+    // A countered ability token ceases to exist (the pointer dangles), so it is looked up by id afterwards.
+    const int abilityId = ability->getId();
     ASSERT_EQ(offers(players[0]).size(), 1);
     // ValidStack Activated names the ability token: the counter takes it, not only spells.
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
-    EXPECT_FALSE(onStack(players[1], ability)) << "the activated ability is countered";
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCard(abilityId), nullptr) << "the activated ability is countered";
 }
 
 } // namespace

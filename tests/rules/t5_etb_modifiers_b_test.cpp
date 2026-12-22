@@ -101,8 +101,10 @@ TEST(EtbModifiersB, GrantedTriggerIsNotDuplicated)
         {QStringLiteral("TrigEnter"), QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
                                                      "ValidCard$ Card.Self | Execute$ TrigEnterBis")},
         {QStringLiteral("TrigEnterBis"), QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1")}};
-    const CopySpec spec =
-        parseLine("DB$ CopyPermanent | Defined$ Self | AddTriggers$ TrigEnter | AddSVars$ TrigEnter,TrigEnter", svars);
+    // #2252: a granted trigger must also carry the SVar it executes (TrigEnterBis), or it is refused.
+    const CopySpec spec = parseLine("DB$ CopyPermanent | Defined$ Self | AddTriggers$ TrigEnter | "
+                                    "AddSVars$ TrigEnter,TrigEnter,TrigEnterBis",
+                                    svars);
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_EQ(spec.grantedAbility.count(QStringLiteral("T:Mode$ ChangesZone")), 1) << spec.grantedAbility.toStdString();
     EXPECT_EQ(spec.grantedAbility.count(QStringLiteral("SVar:TrigEnter:")), 1) << spec.grantedAbility.toStdString();

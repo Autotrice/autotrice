@@ -107,9 +107,15 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
     EXPECT_TRUE(reasonsOf("Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ DB",
                           "SVar:DB:DB$ Sacrifice | SacValid$ Creature | Optional$ True\n")
                     .contains(QStringLiteral("prompt:after-token")));
-    // Non-plain branch/choice before a pick remains manual
+    // Non-plain branch/choice before a pick remains manual: the server's pausableChain can't pause inside a mode.
+    // #2199 made the support check accept this; that is the bug in #2443, so this expectation fails until it is fixed.
     EXPECT_TRUE(reasonsOf("Charm | CharmNum$ 1 | Choices$ T",
                           "SVar:T:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ S\n"
+                          "SVar:S:DB$ Sacrifice | SacValid$ Creature\n")
+                    .contains(QStringLiteral("prompt:after-token")));
+    // A pick on a link after the choice stays manual too.
+    EXPECT_TRUE(reasonsOf("Charm | CharmNum$ 1 | Choices$ T | SubAbility$ S",
+                          "SVar:T:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1\n"
                           "SVar:S:DB$ Sacrifice | SacValid$ Creature\n")
                     .contains(QStringLiteral("prompt:after-token")));
     // P1a: a gate on the target that moved off the battlefield is measured when the pause is planned, before the
@@ -135,11 +141,13 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
                           "SVar:DB2:DB$ Surveil | Amount$ 1 | ConditionDefined$ Targeted | ConditionPresent$ "
                           "Card.tapped\n")
                     .contains(QStringLiteral("condition:after-changezone")));
-    // ConditionDefined$ Targeted on a pausing link after Draw/GainLife/LoseLife reads the target when the pause is
-    // planned too. Mill writes more than the table lists for a tapped test, so it stays manual.
+    // ConditionDefined$ Targeted on a pausing link after Draw/GainLife/LoseLife/Mill reads the target when the pause
+    // is planned too (#2239 gave Mill write facts: library and graveyard only). A Destroy may change the tapped test
+    // (a regenerated creature taps), so it stays manual.
     for (const char *earlier : {"Draw | Defined$ You | NumCards$ 1", "GainLife | Defined$ You | LifeAmount$ 1",
-                                "LoseLife | Defined$ You | LifeAmount$ 1", "Mill | Defined$ You | NumCards$ 1"}) {
-        const bool milled = QString::fromLatin1(earlier).startsWith(QLatin1String("Mill"));
+                                "LoseLife | Defined$ You | LifeAmount$ 1", "Mill | Defined$ You | NumCards$ 1",
+                                "DestroyAll | ValidCards$ Artifact"}) {
+        const bool destroysFirst = QString::fromLatin1(earlier).startsWith(QLatin1String("DestroyAll"));
         const QString first = QStringLiteral("TargetOnly | ValidTgts$ Creature | SubAbility$ DBMid");
         const QString extra = QStringLiteral("SVar:DBMid:DB$ %1 | SubAbility$ DBScry\n"
                                              "SVar:DBScry:DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | "
@@ -147,10 +155,10 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
                                   .arg(QString::fromLatin1(earlier));
         const QByteArray firstUtf8 = first.toUtf8();
         const QByteArray extraUtf8 = extra.toUtf8();
-        EXPECT_EQ(supported(firstUtf8.constData(), extraUtf8.constData()), !milled) << earlier;
-        if (milled) {
+        EXPECT_EQ(supported(firstUtf8.constData(), extraUtf8.constData()), !destroysFirst) << earlier;
+        if (destroysFirst) {
             EXPECT_TRUE(reasonsOf(firstUtf8.constData(), extraUtf8.constData())
-                            .contains(QStringLiteral("condition:after-mill")));
+                            .contains(QStringLiteral("condition:after-destroyall")));
         }
     }
 }

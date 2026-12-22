@@ -676,6 +676,9 @@ TEST(DefinedSpecTest, CopyPermanentValidSelectorSupportCheck)
     EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Enchanted"));
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ Imprinted"));
+    // #2415 made Defined$ Imprinted supported (the handler copies the imprinted cards); Sacrificed is still not
+    // copied.
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Imprinted"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Sacrificed"));
     EXPECT_TRUE(supported("Clone | Defined$ Valid Creature.YouCtrl"));
 }

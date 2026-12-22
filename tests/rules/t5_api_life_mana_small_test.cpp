@@ -1,7 +1,7 @@
 // LIFE-MANA-SMALL: the long-tail Forge APIs BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
-// ExchangePower. ChangeX, DrainMana, ExchangeLifeVariant and ExchangePower have handlers now; BidLife and
-// ChooseEvenOdd stay manual (#2286) even in the shapes their parameter readers accept. Balance has its own family
-// now (effects/balance.cpp). Scripts are made-up cards.
+// ExchangePower. ChangeX, DrainMana, ExchangeLifeVariant, ExchangePower and ChooseEvenOdd have handlers now;
+// BidLife stays manual (#2286) even in the shapes its parameter reader accepts. Balance has its own family now
+// (effects/balance.cpp). Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -29,7 +29,6 @@ TEST(LifeManaSmall, ApisWithoutAHandlerStayManual)
         const char *extra;
     } cases[] = {
         {"BidLife", "BidLife | StartBidding$ 0 | BidSubAbility$ DBLose", "SVar:DBLose:DB$ LoseLife | LifeAmount$ 1\n"},
-        {"ChooseEvenOdd", "ChooseEvenOdd | Defined$ You", ""},
     };
     for (const auto &c : cases) {
         const AbilitySupport support = abilitySupport(c.ability, c.extra);
@@ -37,6 +36,23 @@ TEST(LifeManaSmall, ApisWithoutAHandlerStayManual)
         EXPECT_TRUE(support.reasons.contains(QStringLiteral("api:") + QLatin1String(c.api)))
             << c.ability << ": " << support.reasons.join(QLatin1String(", ")).toStdString();
     }
+}
+
+TEST(LifeManaSmall, ChooseEvenOddIsSupportedForTheCasterOnly)
+{
+    // CHOOSE-EVEN-ODD: the caster picks odd or even for the later links of the resolve. Another player choosing
+    // stays manual.
+    EXPECT_TRUE(abilitySupport("ChooseEvenOdd").supported);
+    const AbilitySupport withSub = abilitySupport("ChooseEvenOdd | SubAbility$ DBNext", "SVar:DBNext:DB$ Cleanup\n");
+    EXPECT_TRUE(withSub.supported) << withSub.reasons.join(QLatin1String(", ")).toStdString();
+    const AbilitySupport definedYou =
+        abilitySupport("ChooseEvenOdd | Defined$ You | SubAbility$ DBNext", "SVar:DBNext:DB$ Cleanup\n");
+    EXPECT_TRUE(definedYou.supported) << definedYou.reasons.join(QLatin1String(", ")).toStdString();
+    const AbilitySupport other =
+        abilitySupport("ChooseEvenOdd | Defined$ Player | SubAbility$ DBNext", "SVar:DBNext:DB$ Cleanup\n");
+    EXPECT_FALSE(other.supported);
+    EXPECT_TRUE(other.reasons.contains(QStringLiteral("param:ChooseEvenOdd.Defined")))
+        << other.reasons.join(QLatin1String(", ")).toStdString();
 }
 
 TEST(LifeManaSmall, ExchangeShapesWithAHandlerAreSupported)
@@ -117,7 +133,7 @@ TEST(LifeManaSmall, ChainedApisWithoutAHandlerStayManual)
 {
     // The API can sit behind an otherwise supported parent: the whole card is manual too, so the removal from the
     // whitelist must hold for every link of a chain (#2286).
-    for (const char *api : {"BidLife", "ChooseEvenOdd"}) {
+    for (const char *api : {"BidLife"}) {
         const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\n"
                                             "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBTest\n"
                                             "SVar:DBTest:DB$ %1\n")

@@ -7,6 +7,7 @@
 #include "keyword_grant.h"
 #include "pt_static.h"
 #include "script_support.h"
+#include "triggers/event_params.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -1199,7 +1200,8 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         static const QSet<QString> allowed = {"ValidCard",    "Activator", "Execute",
                                               "TriggerZones", "Static",    "Produced"};
         for (const auto &param : trigger.params) {
-            if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+            if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
+                !StaticCondition::isGateKey(param.first) && param.first != QLatin1String("CheckDefinedPlayer")) {
                 bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:") + param.first);
             }
         }
@@ -1226,6 +1228,23 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             trigger.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Battlefield")) {
             bonus.unsupported << attributedParamReason(
                 trigger.api, QStringLiteral("param:TriggerZones")); // an Effect object in the command zone
+        }
+        // The intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$, ...) is re-read here: the bonus applies
+        // only while it holds, and the server judges it on the board at tap time.
+        bonus.gate = StaticCondition::parseParams(trigger);
+        if (!bonus.gate.isSupported()) {
+            bonus.unsupported += bonus.gate.reasons;
+        } else if (bonus.gate.conditional) {
+            bonus.unsupported += bonus.gate.unmeasurable(face.svars);
+        }
+        if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
+            const QString text = trigger.param(QStringLiteral("CheckDefinedPlayer")).trimmed();
+            TriggerSpec::DesignationCondition designation = TriggerSpec::DesignationCondition::None;
+            if (eventparams::designationCondition(text, designation)) {
+                bonus.checkDefinedPlayer = text;
+            } else {
+                bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:CheckDefinedPlayer"));
+            }
         }
         bonus.valid = ValidSelector::parse(trigger.param(QStringLiteral("ValidCard")));
         for (const QString &part : bonus.valid.unsupported) {
@@ -1274,6 +1293,10 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             if (anyColors) {
                 bonus.anyColor = true;
                 bonus.anyColorAmount = parsed.amount;
+            } else if (parsed.counted && !parsed.choose && !parsed.fixed.isEmpty()) {
+                // `Produced$ G | Amount$ X`: the server repeats the fixed letters X times, counted at tap time.
+                bonus.counted = true;
+                bonus.count = parsed.count;
             } else if (parsed.choose || parsed.counted || parsed.fixed.isEmpty()) {
                 bonus.unsupported << QStringLiteral("produced:%1").arg(effect.param(QStringLiteral("Produced")));
             }

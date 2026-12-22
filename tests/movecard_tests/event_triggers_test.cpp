@@ -1683,6 +1683,9 @@ TEST_F(EventTriggersTest, EffectTriggerActivationLimitCapsOfferKeepsUseOnDecline
     ASSERT_EQ(triggerOffers(players[0]).size(), 1);
     ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
     EXPECT_EQ(triggerOffers(players[0]).size(), 1);
+    // #2131: the capped draw is an undo entry of its own; undoing it leaves the cantrip's offer.
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(triggerOffers(players[0]).size(), 1);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_TRUE(triggerOffers(players[0]).isEmpty());
 

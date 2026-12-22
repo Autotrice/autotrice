@@ -399,8 +399,12 @@ TEST_F(ZoneChooserNamedTest, SupportCheck)
     // picked).
     EXPECT_FALSE(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ Opponent")
                      .contains(QStringLiteral("param:ChangeZone.Chooser")));
-    // DefendingPlayer only means something next to a defending-player owner.
-    EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ DefendingPlayer | "
+    // #2189 reads DefendingPlayer as Forge's short spelling of TriggeredDefendingPlayer, so the link alone is read
+    // like the other trigger player words; a chosen player with no earlier ChoosePlayer link still names nobody.
+    EXPECT_FALSE(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ DefendingPlayer | "
+                         "ChangeType$ Card | Hidden$ True")
+                     .contains(QStringLiteral("param:ChangeZone.Chooser")));
+    EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ ChosenPlayer | "
                         "ChangeType$ Card | Hidden$ True")
                     .contains(QStringLiteral("param:ChangeZone.Chooser")));
     // Several players (every opponent) can't choose as one.
