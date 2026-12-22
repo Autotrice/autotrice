@@ -17,6 +17,8 @@
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/rules/ability_facts.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -1867,69 +1869,379 @@ QStringList selfHiddenKeywordsInZone(const rules::CardScriptLibrary &library,
     return out;
 }
 
-/// MANA-ABILITY-PROPS: what @p face's mana abilities can produce (letters in WUBRGC order) and whether it has any,
-/// read from the printed script and @p types (which include granted basic land types). The facts are one-sided: a
-/// found ability and a listed type are certain, while producedManaKnown is false when one ability's output can't be
-/// enumerated (a reflected, chosen or commander-identity source).
-void readManaAbilities(const rules::CardFace &face, const QStringList &types, rules::CardFacts &facts)
+/// MANA-ABILITY-PROPS: one static on the board that can give or take an activated or mana ability.
+struct AbilityChange
 {
-    const auto addProduced = [&facts](const QString &letters) {
-        for (const QChar letter : letters) {
-            const QString one(letter);
-            if (!facts.producedMana.contains(one)) {
-                facts.producedMana.append(one);
+    const Server_Player *player = nullptr;
+    const Server_Card *source = nullptr;
+    const rules::CardFace *face = nullptr;
+    rules::ScriptAbility ability;
+    std::shared_ptr<const EffectStaticSource> effect; ///< set when the line is an Effect's
+    bool uncertain = false;
+    quint64 timestamp = 0;
+
+    rules::AffectedZones zones;
+    rules::ValidSelector affected;
+    rules::StaticCondition condition;
+    bool readable = true; ///< the selector, the gate and every other key that could narrow the line are read
+    bool needKeywords = false;
+    QStringList abilities;  ///< AddAbility$
+    QStringList keywords;   ///< the AddKeyword$ entries that are (or may be) activated abilities
+    bool gains = false;     ///< GainsAbilitiesOf$
+    bool landTypes = false; ///< changes land types: typeGrantsOf applies the ones it can decide
+    bool nested = false;    ///< grants a static that itself changes abilities, for cards this line doesn't name
+};
+
+struct AbilityChanges
+{
+    QList<AbilityChange> lines;
+};
+
+/// Set while a grant's selector or gate is being judged for these facts. The facts read meanwhile answer Unknown to
+/// the ability predicates when anything on the board changes abilities, so the read can't loop.
+thread_local bool judgingAbilityChanges = false;
+
+struct AbilityChangesGuard
+{
+    AbilityChangesGuard()
+    {
+        judgingAbilityChanges = true;
+    }
+    ~AbilityChangesGuard()
+    {
+        judgingAbilityChanges = false;
+    }
+    AbilityChangesGuard(const AbilityChangesGuard &) = delete;
+    AbilityChangesGuard &operator=(const AbilityChangesGuard &) = delete;
+};
+
+bool hasParamReason(const QStringList &reasons)
+{
+    return std::any_of(reasons.cbegin(), reasons.cend(),
+                       [](const QString &reason) { return reason.startsWith(QLatin1String("param:")); });
+}
+
+AbilityChange abilityChangeOf(const ContinuousStatic &line)
+{
+    AbilityChange change;
+    change.player = line.player;
+    change.source = line.source;
+    change.face = line.face;
+    change.ability = *line.ability;
+    if (line.effect) {
+        change.effect = std::make_shared<EffectStaticSource>(*line.effect);
+    }
+    change.uncertain = line.uncertain;
+    change.timestamp = line.timestamp;
+
+    const rules::ScriptAbility &ability = change.ability;
+    const QMap<QString, QString> &svars = line.face->svars;
+    change.zones = rules::AffectedZones::parse(ability);
+    QStringList why;
+    change.affected = rules::ValidSelector::parse(rules::continuousAffectedSelector(ability, why));
+    change.condition = rules::StaticCondition::parse(ability);
+    change.readable = why.isEmpty() && change.affected.isSupported() &&
+                      (!change.condition.conditional ||
+                       (change.condition.isSupported() && change.condition.unmeasurable(svars).isEmpty()));
+    change.needKeywords = !change.affected.keywordsRead().isEmpty();
+    change.gains =
+        ability.has(QStringLiteral("GainsAbilitiesOf")) || ability.has(QStringLiteral("GainsAbilitiesOfDefined"));
+    change.nested = rules::grantsAbilityChangingStatic(*line.face, ability);
+    if (ability.has(QStringLiteral("AddAbility"))) {
+        // The reader keeps battlefield lines only; which zones the line names is judged apart here.
+        rules::ScriptAbility anyZone = ability;
+        anyZone.params.removeIf([](const auto &param) { return param.first == QLatin1String("AffectedZone"); });
+        const rules::AbilityGrant grant = rules::AbilityGrant::parse(anyZone, *line.face);
+        change.abilities = grant.abilities;
+        // The other reasons are about running the granted line, not about whether the permanent has it.
+        change.readable = change.readable && grant.present && !hasParamReason(grant.unsupported);
+    }
+    if (ability.has(QStringLiteral("AddKeyword"))) {
+        const rules::KeywordGrant grant = rules::KeywordGrant::parse(ability, svars, true, true);
+        for (const QString &keyword : grant.keywords) {
+            if (rules::keywordAbility(keyword) != rules::KeywordAbility::None) {
+                change.keywords.append(keyword);
             }
         }
-    };
-    facts.manaFactsKnown = true;
-    facts.producedManaKnown = true;
-    facts.activatedAbilitiesKnown = true;
-    int rawManaLines = 0;
-    for (const rules::ScriptAbility &line : face.abilities) {
-        if (line.kind != QLatin1String("AB")) {
+        if (!change.keywords.isEmpty()) {
+            change.readable = change.readable && grant.present && !grant.hasTopCard && !grant.shared &&
+                              !hasParamReason(grant.unsupported);
+        }
+    }
+    if (rules::changesLandTypes(ability)) {
+        change.landTypes = true;
+        bool removesLandTypes = false;
+        const rules::TypeGrant grant = typeGrantOf(ability, svars, &removesLandTypes);
+        // typeGrantsOf applied the line when it is supported and holds; then the final types already show it.
+        change.readable = change.readable && (grant.supported() || removesLandTypes);
+    }
+    return change;
+}
+
+/// The lines on the board that change abilities, parsed once per BoardEvalScope.
+std::shared_ptr<const AbilityChanges>
+abilityChangesOn(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache && cache->parsedAbilityChanges) {
+        return std::static_pointer_cast<const AbilityChanges>(cache->parsedAbilityChanges);
+    }
+    auto built = std::make_shared<AbilityChanges>();
+    ContinuousWalk(game, library, card).forEach([&](const ContinuousStatic &line) {
+        if (line.effect && line.effect->scopedTo) {
+            return; // bound to one spell on the stack, so not a line to share between cards
+        }
+        if (line.ability->api == QLatin1String("Continuous") && rules::changesAbilityFacts(*line.face, *line.ability)) {
+            built->lines.append(abilityChangeOf(line));
+        }
+    });
+    if (cache) {
+        cache->parsedAbilityChanges = built;
+    }
+    return built;
+}
+
+/// Whether @p change reaches @p card now: Unknown when its selector, its gate or its source can't be decided.
+rules::Match abilityChangeReaches(const AbilityChange &change,
+                                  ContinuousWalk &walk,
+                                  const rules::CardScriptLibrary &library,
+                                  const Server_Card *card,
+                                  const Server_CardZone *zone)
+{
+    const bool youControl = zone->getPlayer() == change.player;
+    rules::CardFacts facts = factsOf(library, card, youControl, change.source == card,
+                                     change.source->getParentCard() == card, change.source, change.needKeywords);
+    if (zone->getName() != ZoneNames::TABLE) {
+        facts.offBattlefield = true;
+        if (zone->getName() != ZoneNames::STACK) {
+            facts.ownerKnown = true; // it is in its owner's zone
+            facts.youOwn = youControl;
+        }
+    }
+    if (change.effect) {
+        markRemembered(facts, *change.effect, card);
+    }
+    rules::Match reaches = change.affected.matches(facts);
+    if (reaches == rules::Match::No) {
+        return change.affected.isSupported() ? rules::Match::No : rules::Match::Unknown;
+    }
+    if (change.condition.conditional && change.condition.isSupported()) {
+        const rules::Match gate = walk.gate({change.player, change.source, change.face, &change.ability,
+                                             change.effect.get(), change.uncertain, change.timestamp},
+                                            change.condition);
+        if (gate == rules::Match::No) {
+            return rules::Match::No;
+        }
+        if (gate == rules::Match::Unknown) {
+            reaches = rules::Match::Unknown;
+        }
+    }
+    return change.readable && !change.uncertain ? reaches : rules::Match::Unknown;
+}
+
+/// Whether an Animate made @p card a basic land type in place of its land types: it lost the abilities its text gave
+/// it (CR 305.7), as losesIntrinsicAbilities says of a static.
+bool buffSetsBasicLandType(const EndOfTurnBuff &buff)
+{
+    static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
+                                       QStringLiteral("Mountain"), QStringLiteral("Forest")};
+    return buff.removeLandTypes && std::any_of(basics.cbegin(), basics.cend(),
+                                               [&buff](const QString &basic) { return buff.addTypes.contains(basic); });
+}
+
+/// The abilities @p card has now: @p facts holds what it prints plus its land types' intrinsic abilities, and this
+/// adds what the board gives and takes. What can't be decided leaves the matching answer unknown.
+rules::AbilityFacts currentAbilityFacts(Server_Game *game,
+                                        const rules::CardScriptLibrary &library,
+                                        const Server_Card *card,
+                                        const QStringList &types,
+                                        rules::AbilityFacts facts)
+{
+    const Server_CardZone *zone = card->getZone();
+    const bool onTable = zone->getName() == ZoneNames::TABLE;
+    const int playerId = zone->getPlayer()->getPlayerId();
+    const QString zoneWord = affectedZoneWordOf(zone->getName());
+    const AbilityLoss loss = abilityLossOf(game, library, card);
+
+    bool textLost = losesIntrinsicAbilities(library, card);
+    bool uncertain = loss.kind == AbilityLossKind::Unknown;
+    QList<const EndOfTurnBuff *> ownBuffs;
+    bool nestedGrant = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        const auto lookup =
+            buff.addStatics.isEmpty() ? rules::CardScriptLibrary::Lookup{} : library.find(buff.sourceName);
+        if (lookup) {
+            const int index = lookup.script->faceIndex(buff.sourceName);
+            const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
+            for (const QString &name : buff.addStatics) {
+                nestedGrant = nestedGrant || rules::changesAbilityFacts(face, rules::grantedAbilityLine(face, name));
+            }
+        }
+        if (!onTable || buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
             continue;
         }
-        facts.hasActivatedAbility = true;
-        if (rules::Cost::parse(line.param(QStringLiteral("Cost"))).tap) {
-            facts.hasTapAbility = true;
-        } else {
-            facts.hasNonTapActivatedAbility = true;
-        }
-        if (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected")) {
-            ++rawManaLines;
-            facts.hasManaAbility = true;
-        }
+        ownBuffs.append(&buff);
+        textLost = textLost || buffSetsBasicLandType(buff);
+        // RemoveThisAbility$ or a Debuff may have taken one of the abilities found on the card.
+        uncertain = uncertain || buff.removedAbilityIndex >= 0 ||
+                    std::any_of(buff.removeKeywords.cbegin(), buff.removeKeywords.cend(), [](const QString &keyword) {
+                        return rules::keywordAbility(keyword) != rules::KeywordAbility::None;
+                    });
     }
-    if (!rules::manaBonuses(face).isEmpty()) {
-        facts.hasManaAbility = true; // a triggered mana ability counts (Forge's CardState.hasManaAbility)
+    if (loss.kind == AbilityLossKind::Lost) {
+        facts = rules::AbilityFacts::none();
+    } else if (textLost) {
+        facts = rules::AbilityFacts::none();
+        facts.addLandTypes(types);
     }
-    int parsedManaLines = 0;
-    for (const rules::ManaAbility &mana : rules::manaAbilities(face, types)) {
-        facts.hasManaAbility = true;
-        facts.hasActivatedAbility = true;
-        if (mana.taps) {
-            facts.hasTapAbility = true;
-        } else {
-            facts.hasNonTapActivatedAbility = true; // a `Q` (untap) mana ability
+
+    // Judged before anything is granted: an undecided type change can take the card's own abilities away.
+    struct Reached
+    {
+        const AbilityChange *change;
+        rules::Match match;
+    };
+    QList<Reached> reached;
+    ContinuousWalk walk(game, library, card);
+    const std::shared_ptr<const AbilityChanges> changes = abilityChangesOn(game, library, card);
+    for (const AbilityChange &change : changes->lines) {
+        nestedGrant = nestedGrant || change.nested;
+        if (!change.zones.names(zoneWord)) {
+            continue;
         }
-        if (mana.source.startsWith(QLatin1String("A:"))) {
-            ++parsedManaLines;
+        GrantedSurvival survival = GrantedSurvival::Survives;
+        if (onTable) {
+            const bool sameLine = !change.effect && change.ability.has(QStringLiteral("RemoveAllAbilities"));
+            survival = grantedSurvives(loss, change.timestamp, sameLine);
         }
-        addProduced(mana.fixed);
-        if (mana.choose) {
-            if (mana.options.isEmpty() || mana.commanderIdentity || mana.chosenColor) {
-                facts.producedManaKnown = false;
-            } else {
-                addProduced(mana.options);
+        if (survival == GrantedSurvival::Lost && !change.landTypes) {
+            continue;
+        }
+        rules::Match match = abilityChangeReaches(change, walk, library, card, zone);
+        if (match == rules::Match::No) {
+            continue;
+        }
+        uncertain = uncertain || (change.landTypes && match == rules::Match::Unknown);
+        if (survival == GrantedSurvival::Lost) {
+            continue;
+        }
+        if (survival == GrantedSurvival::Unknown) {
+            match = rules::Match::Unknown;
+        }
+        reached.append({&change, match});
+    }
+    if (uncertain) {
+        facts = rules::AbilityFacts{};
+    }
+    if (nestedGrant) {
+        facts.addUnread();
+    }
+
+    bool gains = false;
+    for (const Reached &entry : reached) {
+        const bool certain = entry.match == rules::Match::Yes;
+        for (const QString &name : entry.change->abilities) {
+            facts.addLine(*entry.change->face, rules::grantedAbilityLine(*entry.change->face, name), certain);
+        }
+        for (const QString &keyword : entry.change->keywords) {
+            facts.addKeyword(keyword, certain);
+        }
+        gains = gains || entry.change->gains;
+    }
+    if (gains) {
+        // gainedAbilitiesOf lists the ones it is sure of and says nothing about the rest.
+        facts.addUnread();
+        if (loss.kind == AbilityLossKind::None) {
+            for (const GainedAbility &gained : gainedAbilitiesOf(game, library, card)) {
+                facts.addLine(*gained.face, gained.line);
             }
         }
-        if (mana.reflected || mana.eachColor || mana.doublePool || !mana.unsupported.isEmpty()) {
-            facts.producedManaKnown = false;
+    }
+    for (const EndOfTurnBuff *buff : ownBuffs) {
+        const GrantedSurvival survival = grantedSurvives(loss, buff->timestamp, buff->removeAllAbilities);
+        if (survival == GrantedSurvival::Lost) {
+            continue;
+        }
+        const bool certain = survival == GrantedSurvival::Survives;
+        for (const QString &keyword : buff->addKeywords) {
+            facts.addKeyword(keyword, certain);
+        }
+        if (buff->addAbilities.isEmpty()) {
+            continue;
+        }
+        const auto lookup = library.find(buff->sourceName);
+        if (!lookup) {
+            facts.addUnread();
+            continue;
+        }
+        const int index = lookup.script->faceIndex(buff->sourceName);
+        const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
+        for (const QString &name : buff->addAbilities) {
+            facts.addLine(face, rules::grantedAbilityLine(face, name), certain);
         }
     }
-    if (rawManaLines != parsedManaLines) {
-        facts.producedManaKnown = false; // a mana line whose cost the mana path cannot shape: its output is unread
+    return facts;
+}
+
+void setAbilityFacts(rules::CardFacts &facts, const rules::AbilityFacts &abilities)
+{
+    facts.hasManaAbility = abilities.hasMana;
+    facts.manaFactsKnown = abilities.manaKnown;
+    facts.producedMana = abilities.produced;
+    facts.producedManaKnown = abilities.producedKnown;
+    facts.hasActivatedAbility = abilities.hasActivated;
+    facts.hasTapAbility = abilities.hasTap;
+    facts.hasNonTapActivatedAbility = abilities.hasNonTap;
+    facts.activatedAbilitiesKnown = abilities.activatedKnown;
+}
+
+rules::AbilityFacts abilityFactsIn(const rules::CardFacts &facts)
+{
+    rules::AbilityFacts abilities;
+    abilities.hasMana = facts.hasManaAbility;
+    abilities.manaKnown = facts.manaFactsKnown;
+    abilities.produced = facts.producedMana;
+    abilities.producedKnown = facts.producedManaKnown;
+    abilities.hasActivated = facts.hasActivatedAbility;
+    abilities.hasTap = facts.hasTapAbility;
+    abilities.hasNonTap = facts.hasNonTapActivatedAbility;
+    abilities.activatedKnown = facts.activatedAbilitiesKnown;
+    return abilities;
+}
+
+/// Turns the printed ability facts in @p facts into the current ones. Kept out of the base-facts caches, which hold
+/// what the card prints: this answer has its own cache, and none is kept while a walk is judging a selector.
+void applyAbilityChanges(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
+{
+    const Server_CardZone *zone = card->getZone();
+    Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
+    if (!game || !game->getAutomateCardEffects() || card->isOfferedTrigger() || card->getFaceDown()) {
+        return;
     }
+    BoardEvalScope evalScope(game, library);
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache) {
+        ensureStaticIndex(*cache);
+        if (!cache->anyAbilityChange && !cache->anyRemoveAllAbilities) {
+            return; // the usual board: what the card prints is what it has
+        }
+    }
+    if (grantingTypes || judgingAbilityChanges || keywordWalkActive() || abilityLossWalkActive()) {
+        setAbilityFacts(facts, {});
+        return;
+    }
+    if (cache) {
+        if (const auto it = cache->abilityFacts.constFind(card); it != cache->abilityFacts.cend()) {
+            setAbilityFacts(facts, *it);
+            return;
+        }
+    }
+    const AbilityChangesGuard guard;
+    const rules::AbilityFacts current = currentAbilityFacts(game, library, card, facts.types, abilityFactsIn(facts));
+    if (cache) {
+        cache->abilityFacts.insert(card, current);
+    }
+    setAbilityFacts(facts, current);
 }
 
 /// readHost is false when the facts are those of an attachment's host: a host's own host is never read, so a pair of
@@ -1946,11 +2258,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             bool youControlKnown = true)
 {
     rules::CardFacts facts;
-    BoardEvalCache *noHostCache =
-        (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes && !keywordWalkActive() &&
-         !abilityLossWalkActive() && !RefCardsScope::current() && !TriggeredObjectsScope::current())
-            ? activeEvalCache(library, card)
-            : nullptr;
+    BoardEvalCache *noHostCache = (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes &&
+                                   !judgingAbilityChanges && !keywordWalkActive() && !abilityLossWalkActive() &&
+                                   !RefCardsScope::current() && !TriggeredObjectsScope::current())
+                                      ? activeEvalCache(library, card)
+                                      : nullptr;
     if (noHostCache) {
         if (const auto it = noHostCache->sourceFactsNoHost.constFind(card);
             it != noHostCache->sourceFactsNoHost.cend()) {
@@ -2487,18 +2799,15 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 }
             }
         }
-        // MANA-ABILITY-PROPS: the card's own mana and activated abilities, from its script and final types (a
-        // granted land type adds its intrinsic mana ability). Granted and lost abilities are not applied here: these
-        // are cached base facts, and the one-sided Known flags keep an unread board from answering No.
-        if (manaFace && !keywordWalkActive() && !abilityLossWalkActive() && !grantingTypes) {
-            readManaAbilities(*manaFace, facts.types, facts);
-            if (facts.typesMutable) {
-                // A type a static may change could add an intrinsic mana ability (and with it an activated one), so
-                // none of the three answers is complete.
-                facts.manaFactsKnown = false;
-                facts.producedManaKnown = false;
-                facts.activatedAbilitiesKnown = false;
+        // MANA-ABILITY-PROPS: the abilities the card prints and those of its final land types. These are cached base
+        // facts, shared by every reader; what the board gives and takes is applied below (applyAbilityChanges).
+        if (manaFace) {
+            rules::AbilityFacts printed = rules::cachedAbilityFacts(*manaFace);
+            for (const QString &keyword : card->getCopyMods().addKeywords) {
+                printed.addKeyword(keyword);
             }
+            printed.addLandTypes(facts.types);
+            setAbilityFacts(facts, printed);
         }
         // SET-COLOR-STATIC: layer 5 (CDAs first, then non-CDA statics and Animate color changes ordered by timestamp),
         // in the zones each line names.
@@ -3111,6 +3420,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
     }
+    applyAbilityChanges(library, card, facts);
     // `foretold`: kept here, after the base-facts caches, because whether the resolving player may know it depends
     // on who is asking: a face-down exiled card's foretold state is hidden from the other players.
     facts.foretoldKnown = !card->getFaceDown() || youControl;
@@ -3437,16 +3747,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
     rules::CardFacts facts =
         buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
-    // MANA-ABILITY-PROPS: the source's producible mana, for `canProduceSameManaTypeWith` (Forge compares the card
-    // with the ability's source). Printed types only: a granted land type is not read here.
-    if (source && !grantingTypes && !keywordWalkActive() && !abilityLossWalkActive()) {
-        if (const rules::CardFace *sourceFace = printedFaceOf(library, source)) {
-            rules::CardFacts sourceMana;
-            readManaAbilities(*sourceFace, sourceFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts), sourceMana);
-            facts.sourceProducedMana = sourceMana.producedMana;
-            facts.sourceProducedManaKnown = sourceMana.producedManaKnown;
-        }
-    }
+    // `canProduceSameManaTypeWith` compares with the card the event is about (Mana Web: the land that was tapped), not
+    // with this source, so sourceProducedMana is left unread and the selector stays manual.
     attachNestedFacts(library, facts, card, source, youControl);
     fillStackTargetFacts(library, facts, card, youControl);
     attachPowerExtremes(library, facts, card);
@@ -3986,7 +4288,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     const bool canCache = cache && players.size() == livePlayers(game).size() && !TriggeredObjectsScope::current();
     if (canCache) {
         const int walkFlags = (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) |
-                              (grantingTypes ? 4 : 0) | (includeKeywords ? 0 : 8);
+                              (grantingTypes ? 4 : 0) | (includeKeywords ? 0 : 8) | (judgingAbilityChanges ? 16 : 0);
         cacheKey = {controller, source, typesMutable, walkFlags};
         if (const auto it = cache->boardViews.constFind(cacheKey); it != cache->boardViews.cend()) {
             return *it;

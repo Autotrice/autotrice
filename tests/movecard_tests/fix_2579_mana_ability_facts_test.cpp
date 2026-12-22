@@ -1,0 +1,599 @@
+/** @file fix_2579_mana_ability_facts_test.cpp
+ *  @brief #2579: the mana-ability predicates (hasManaAbility, canProduceManaColor, hasAbility Activated[.hasTapCost])
+ *  see mana made by a SubAbility$, activated abilities that come from keywords, and what the board grants or takes
+ *  away. Each scenario resolves a targeting spell or ability, or reads a static's result. Made-up scripts, each the
+ *  shape of the Forge card its comment names.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_eval_cache.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "game/server_rules_support.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class QuietRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"wall", "Name:Test Wall\nManaCost:2\nTypes:Artifact\n"},
+    // Nyx Lotus
+    {"lotus", "Name:Test Lotus\nManaCost:4\nTypes:Artifact\n"
+              "A:AB$ ChooseColor | Cost$ T | SubAbility$ DBMana\n"
+              "SVar:DBMana:DB$ Mana | Produced$ Chosen | Amount$ X | SubAbility$ DBCleanup\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearChosenColor$ True\nSVar:X:Count$Devotion.Chosen\n"},
+    // Victory Chimes
+    {"chimes", "Name:Test Chimes\nManaCost:3\nTypes:Artifact\n"
+               "A:AB$ ChoosePlayer | Cost$ T | Defined$ You | Choices$ Player | SubAbility$ DBMana\n"
+               "SVar:DBMana:DB$ Mana | Produced$ C | Defined$ ChosenPlayer\n"},
+    // Mana Screw
+    {"coin", "Name:Test Coin\nManaCost:1\nTypes:Artifact\n"
+             "A:AB$ FlipCoin | Cost$ 1 | WinSubAbility$ DBMana\nSVar:DBMana:DB$ Mana | Produced$ C | Amount$ 2\n"},
+    // The Warring Triad: it targets, so it is no mana ability (CR 605.1a)
+    {"gift", "Name:Test Gift\nManaCost:2\nTypes:Artifact\n"
+             "A:AB$ Mana | Cost$ T | Defined$ Targeted | ValidTgts$ Player | Produced$ G\n"},
+    // Herald of Anafenza
+    {"outlaster", "Name:Test Outlaster\nManaCost:W\nTypes:Creature Human\nPT:1/2\nK:Outlast:2 W\n"},
+    {"sword", "Name:Test Sword\nManaCost:2\nTypes:Artifact Equipment\nK:Equip:2\n"},
+    {"crewed", "Name:Test Wagon\nManaCost:2\nTypes:Artifact Vehicle\nPT:3/3\nK:Crew:2\n"},
+    {"flyer", "Name:Test Flyer\nManaCost:2\nTypes:Creature Bird\nPT:1/1\nK:Flying\nK:Ward:2\n"},
+    // Cryptolith Rite
+    {"rite", "Name:Test Rite\nManaCost:1 G\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ AnyMana\n"
+             "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"},
+    // Galazeth Prismari
+    {"galazeth", "Name:Test Galazeth\nManaCost:2 U R\nTypes:Creature Dragon\nPT:3/4\n"
+                 "S:Mode$ Continuous | Affected$ Artifact.YouCtrl | AddAbility$ AnyMana\n"
+                 "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"},
+    // A selector no reader knows: it may reach any card.
+    {"riddle", "Name:Test Riddle\nManaCost:2\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Artifact.bogusProperty | AddAbility$ AnyMana\n"
+               "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"},
+    // An activated ability that isn't mana, for artifacts
+    {"drill", "Name:Test Drill\nManaCost:2\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Ping\n"
+              "SVar:Ping:AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1\n"},
+    // Raggadragga, Goreguts Boss
+    {"boss", "Name:Test Boss\nManaCost:2 R G\nTypes:Creature Boar\nPT:4/4\n"
+             "S:Mode$ Continuous | Affected$ Creature.YouCtrl+hasManaAbility | AddPower$ 2 | AddToughness$ 2\n"},
+    // Humility for creatures, the size kept
+    {"hush", "Name:Test Hush\nManaCost:2 W\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True\n"},
+    {"dork", "Name:Test Dork\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
+    // Ancient Tomb, Blood Moon
+    {"tomb", "Name:Test Tomb\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ 2\n"},
+    {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Land.nonBasic | AddType$ Mountain | RemoveLandTypes$ True\n"},
+    // A keyword lord, so that keyword walks read every creature's facts
+    {"banner", "Name:Test Banner\nManaCost:3\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Haste\n"},
+    // Magewright's Stone
+    {"stone", "Name:Test Stone\nManaCost:2\nTypes:Artifact\n"
+              "A:AB$ Untap | Cost$ 1 T | ValidTgts$ Creature.hasAbility Activated.hasTapCost\n"},
+    // Midnight Arsonist's effect, Break the Ice
+    {"arson", "Name:Test Arson\nManaCost:3 R\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Artifact.!hasManaAbility\n"},
+    {"thaw", "Name:Test Thaw\nManaCost:B B\nTypes:Sorcery\n"
+             "A:SP$ Destroy | ValidTgts$ Land.Snow,Land.canProduceManaColor Colorless\n"},
+    {"awaken", "Name:Test Awaken\nManaCost:G\nTypes:Sorcery\n"
+               "A:SP$ Animate | ValidTgts$ Creature | Abilities$ ABMana | Duration$ UntilEndOfTurn\n"
+               "SVar:ABMana:AB$ Mana | Cost$ T | Produced$ G\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const auto &[path, text] : kScripts) {
+        const QString name = QString::fromUtf8(text).section(QLatin1Char('\n'), 0, 0).mid(5);
+        for (int i = 0; i < 3; ++i) {
+            deck.addCard(name, "main");
+        }
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class ManaAbilityFactsTest : public ::testing::Test
+{
+protected:
+    QuietRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+    ResponseContainer rc{0};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 20,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    rules::Match match(const rules::ValidSelector &selector, const Server_Card *card, bool youControl = true)
+    {
+        return selector.matches(serverrules::factsOf(server.library, card, youControl));
+    }
+
+    Response::ResponseCode send(Server_Player *player, const GameCommand &command)
+    {
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode tapCmd(Server_Player *player, Server_Card *card, bool tapped)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_attribute(AttrTapped);
+        cmd->set_attr_value(tapped ? "1" : "0");
+        return send(player, command);
+    }
+
+    Response::ResponseCode resolveCmd(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ResolveCard::ext);
+        cmd->set_card_id(card->getId());
+        return send(player, command);
+    }
+
+    Response::ResponseCode arrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(from->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(source->getId());
+        cmd->set_target_player_id(to->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_target_card_id(target->getId());
+        return send(from, command);
+    }
+
+    /// @p caster's @p name spell, aimed at @p target (a permanent of @p owner) and resolved.
+    Response::ResponseCode castAt(Server_Player *caster, const QString &name, Server_Player *owner, Server_Card *target)
+    {
+        Server_Card *spell = put(caster, name, ZoneNames::STACK);
+        if (!spell) {
+            return Response::RespInternalError;
+        }
+        if (const auto aimed = arrowCmd(caster, spell, owner, target); aimed != Response::RespOk) {
+            return aimed;
+        }
+        return resolveCmd(caster, spell);
+    }
+
+    /// The first ability of @p source aimed at @p target (a permanent of @p owner) and resolved.
+    Response::ResponseCode
+    activateAt(Server_Player *player, Server_Card *source, Server_Player *owner, Server_Card *target)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_ability_index(0);
+        cmd.set_pay_cost(false);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedAbility()) {
+                if (const auto aimed = arrowCmd(player, card, owner, target); aimed != Response::RespOk) {
+                    return aimed;
+                }
+                return resolveCmd(player, card);
+            }
+        }
+        ADD_FAILURE() << "no ability on the stack";
+        return Response::RespInternalError;
+    }
+
+    static bool onTable(Server_Player *player, const Server_Card *card)
+    {
+        return zone(player, ZoneNames::TABLE)->getCards().contains(const_cast<Server_Card *>(card));
+    }
+
+    void recompute()
+    {
+        GameEventStorage ges;
+        game->recomputeStatics(ges);
+    }
+
+    rules::Match is(const char *selector, const Server_Card *card)
+    {
+        const rules::ValidSelector parsed = rules::ValidSelector::parse(QString::fromLatin1(selector));
+        EXPECT_TRUE(parsed.isSupported()) << selector;
+        return match(parsed, card);
+    }
+};
+
+// Nyx Lotus and Victory Chimes make their mana in a SubAbility$: Midnight Arsonist can't destroy them.
+TEST_F(ManaAbilityFactsTest, SubAbilityManaIsAManaAbility)
+{
+    startGame();
+    for (const char *name : {"Test Lotus", "Test Chimes", "Test Coin"}) {
+        Server_Card *rock = put(players[1], name);
+        ASSERT_NE(rock, nullptr);
+        EXPECT_EQ(is("Artifact.hasManaAbility", rock), rules::Match::Yes) << name;
+        EXPECT_NE(castAt(players[0], "Test Arson", players[1], rock), Response::RespOk) << name;
+        EXPECT_TRUE(onTable(players[1], rock)) << name;
+    }
+}
+
+TEST_F(ManaAbilityFactsTest, ArtifactWithoutManaIsStillDestroyed)
+{
+    startGame();
+    for (const char *name : {"Test Wall", "Test Sword", "Test Gift"}) {
+        Server_Card *artifact = put(players[1], name);
+        ASSERT_NE(artifact, nullptr);
+        EXPECT_EQ(castAt(players[0], "Test Arson", players[1], artifact), Response::RespOk) << name;
+        EXPECT_FALSE(onTable(players[1], artifact)) << name;
+    }
+}
+
+TEST_F(ManaAbilityFactsTest, SubAbilityManaListsWhatItCanName)
+{
+    startGame();
+    Server_Card *lotus = put(players[0], "Test Lotus");
+    Server_Card *chimes = put(players[0], "Test Chimes");
+    EXPECT_EQ(is("Card.canProduceManaColor Colorless", chimes), rules::Match::Yes);
+    EXPECT_EQ(is("Card.canProduceManaColor Green", chimes), rules::Match::No);
+    EXPECT_EQ(is("Card.canProduceManaColor Green", lotus), rules::Match::Unknown); // a chosen colour
+}
+
+// Magewright's Stone untaps a creature whose only {T} ability is its Outlast keyword.
+TEST_F(ManaAbilityFactsTest, OutlastIsATapAbility)
+{
+    startGame();
+    Server_Card *stone = put(players[0], "Test Stone");
+    Server_Card *outlaster = put(players[0], "Test Outlaster");
+    ASSERT_EQ(tapCmd(players[0], outlaster, true), Response::RespOk);
+    ASSERT_TRUE(outlaster->getTapped());
+    EXPECT_EQ(activateAt(players[0], stone, players[0], outlaster), Response::RespOk);
+    EXPECT_FALSE(outlaster->getTapped());
+}
+
+TEST_F(ManaAbilityFactsTest, CreatureWithNoTapAbilityIsRefused)
+{
+    startGame();
+    Server_Card *stone = put(players[0], "Test Stone");
+    Server_Card *flyer = put(players[0], "Test Flyer");
+    ASSERT_EQ(tapCmd(players[0], flyer, true), Response::RespOk);
+    EXPECT_NE(activateAt(players[0], stone, players[0], flyer), Response::RespOk);
+    EXPECT_TRUE(flyer->getTapped());
+}
+
+TEST_F(ManaAbilityFactsTest, EquipAndCrewAreActivatedAbilities)
+{
+    startGame();
+    for (const char *name : {"Test Sword", "Test Wagon"}) {
+        Server_Card *card = put(players[0], name);
+        EXPECT_EQ(is("Card.hasAbility Activated", card), rules::Match::Yes) << name;
+        EXPECT_EQ(is("Card.hasAbility Activated.hasTapCost", card), rules::Match::No) << name;
+        EXPECT_EQ(is("Card.hasManaAbility", card), rules::Match::No) << name;
+    }
+    EXPECT_EQ(is("Card.hasAbility Activated", put(players[0], "Test Flyer")), rules::Match::No);
+}
+
+// Cryptolith Rite and Raggadragga: each creature you control has a mana ability, so each gets +2/+2.
+TEST_F(ManaAbilityFactsTest, GrantedManaAbilityFeedsAStatic)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *boss = put(players[0], "Test Boss");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    recompute();
+    EXPECT_EQ(bear->getPT(), "2/2");
+    Server_Card *rite = put(players[0], "Test Rite");
+    recompute();
+    EXPECT_EQ(bear->getPT(), "4/4");
+    EXPECT_EQ(boss->getPT(), "6/6");
+    EXPECT_EQ(theirs->getPT(), "2/2");
+    CardToMove move;
+    move.set_card_id(rite->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    recompute();
+    EXPECT_EQ(bear->getPT(), "2/2"); // the ability went with the Rite
+}
+
+// Galazeth Prismari and Midnight Arsonist: the grant covers its controller's artifacts only.
+TEST_F(ManaAbilityFactsTest, GrantedManaAbilityProtectsFromArson)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Test Galazeth"), nullptr);
+    Server_Card *covered = put(players[1], "Test Wall");
+    Server_Card *open = put(players[2], "Test Wall");
+    EXPECT_NE(castAt(players[0], "Test Arson", players[1], covered), Response::RespOk);
+    EXPECT_TRUE(onTable(players[1], covered));
+    EXPECT_EQ(castAt(players[0], "Test Arson", players[2], open), Response::RespOk);
+    EXPECT_FALSE(onTable(players[2], open));
+}
+
+// Cryptolith Rite and Magewright's Stone.
+TEST_F(ManaAbilityFactsTest, GrantedTapAbilityIsALegalTarget)
+{
+    startGame();
+    Server_Card *stone = put(players[0], "Test Stone");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(put(players[0], "Test Rite"), nullptr);
+    ASSERT_EQ(tapCmd(players[0], bear, true), Response::RespOk);
+    EXPECT_EQ(activateAt(players[0], stone, players[0], bear), Response::RespOk);
+    EXPECT_FALSE(bear->getTapped());
+}
+
+// A grant whose selector can't be read leaves the artifact undecided: nothing is destroyed on a guess.
+TEST_F(ManaAbilityFactsTest, UnreadableGrantStaysManual)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Test Riddle"), nullptr);
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *chimes = put(players[1], "Test Chimes");
+    EXPECT_EQ(is("Artifact.hasManaAbility", wall), rules::Match::Unknown);
+    EXPECT_EQ(is("Artifact.hasManaAbility", chimes), rules::Match::Yes);
+    EXPECT_NE(castAt(players[0], "Test Arson", players[1], wall), Response::RespOk);
+    EXPECT_TRUE(onTable(players[1], wall));
+}
+
+TEST_F(ManaAbilityFactsTest, GrantedNonManaAbilityIsNoManaAbility)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Drill"), nullptr);
+    Server_Card *bear = put(players[0], "Test Bear");
+    EXPECT_EQ(is("Creature.hasAbility Activated.hasTapCost", bear), rules::Match::Yes);
+    EXPECT_EQ(is("Creature.hasManaAbility", bear), rules::Match::No);
+}
+
+// An Animate's Abilities$ is a grant too, for as long as it lasts.
+TEST_F(ManaAbilityFactsTest, AnimateGrantIsRead)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(put(players[0], "Test Boss"), nullptr);
+    ASSERT_EQ(is("Creature.hasManaAbility", bear), rules::Match::No);
+    ASSERT_EQ(castAt(players[0], "Test Awaken", players[0], bear), Response::RespOk);
+    EXPECT_EQ(is("Creature.hasManaAbility", bear), rules::Match::Yes);
+    recompute();
+    EXPECT_EQ(bear->getPT(), "4/4");
+}
+
+// A creature that lost its abilities has no mana ability; a grant newer than the loss still counts (CR 613.7).
+TEST_F(ManaAbilityFactsTest, LostAbilitiesAreNotCounted)
+{
+    startGame();
+    Server_Card *dork = put(players[0], "Test Dork");
+    EXPECT_EQ(is("Creature.hasManaAbility", dork), rules::Match::Yes);
+    ASSERT_NE(put(players[1], "Test Hush"), nullptr);
+    EXPECT_EQ(is("Creature.hasManaAbility", dork), rules::Match::No);
+    EXPECT_EQ(is("Creature.hasAbility Activated", dork), rules::Match::No);
+    ASSERT_NE(put(players[0], "Test Rite"), nullptr);
+    EXPECT_EQ(is("Creature.hasManaAbility", dork), rules::Match::Yes);
+}
+
+// Blood Moon and Break the Ice: Ancient Tomb is a Mountain that makes only {R}.
+TEST_F(ManaAbilityFactsTest, BloodMoonTakesThePrintedManaAbility)
+{
+    startGame();
+    Server_Card *first = put(players[1], "Test Tomb");
+    Server_Card *second = put(players[1], "Test Tomb");
+    EXPECT_EQ(castAt(players[0], "Test Thaw", players[1], first), Response::RespOk);
+    EXPECT_FALSE(onTable(players[1], first));
+    ASSERT_NE(put(players[1], "Test Moon"), nullptr);
+    EXPECT_EQ(is("Land.canProduceManaColor Red", second), rules::Match::Yes);
+    EXPECT_EQ(is("Land.canProduceManaColor Colorless", second), rules::Match::No);
+    EXPECT_NE(castAt(players[0], "Test Thaw", players[1], second), Response::RespOk);
+    EXPECT_TRUE(onTable(players[1], second));
+}
+
+// The answer doesn't depend on the cache, nor on a keyword walk reading the same card first.
+TEST_F(ManaAbilityFactsTest, CachedAndUncachedAgree)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Banner"), nullptr);
+    ASSERT_NE(put(players[0], "Test Rite"), nullptr);
+    ASSERT_NE(put(players[1], "Test Riddle"), nullptr);
+    ASSERT_NE(put(players[1], "Test Moon"), nullptr);
+    QList<Server_Card *> cards;
+    for (Server_Player *player : {players[0], players[1]}) {
+        for (const char *name : {"Test Bear", "Test Dork", "Test Outlaster", "Test Wall", "Test Lotus", "Test Tomb"}) {
+            cards.append(put(player, name));
+        }
+    }
+    const auto answers = [&](bool keywordsFirst) {
+        QList<rules::Match> out;
+        for (Server_Card *card : cards) {
+            const bool mine = card->getZone()->getPlayer() == players[0];
+            if (keywordsFirst) {
+                serverrules::factsOf(server.library, card, mine);
+            }
+            for (const char *selector : {"Card.hasManaAbility", "Card.!hasManaAbility", "Card.canProduceManaColor Red",
+                                         "Card.hasAbility Activated", "Card.hasAbility Activated.hasTapCost"}) {
+                out.append(
+                    rules::ValidSelector::parse(QString::fromLatin1(selector))
+                        .matches(serverrules::factsOf(server.library, card, mine, false, false, nullptr, false)));
+            }
+        }
+        return out;
+    };
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    serverrules::setEvalCacheEnabledForTest(false);
+    const QList<rules::Match> uncached = answers(false);
+    serverrules::setEvalCacheEnabledForTest(true);
+    EXPECT_EQ(answers(false), uncached); // a cache per read
+    {
+        serverrules::BoardEvalScope scope(game, server.library);
+        EXPECT_EQ(answers(true), uncached);
+        EXPECT_EQ(answers(false), uncached);
+    }
+    EXPECT_EQ(uncached.first(), rules::Match::Yes); // the bear under the Rite
+}
+
+} // namespace

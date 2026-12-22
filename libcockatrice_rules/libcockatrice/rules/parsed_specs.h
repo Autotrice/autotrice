@@ -3,6 +3,7 @@
 #ifndef COCKATRICE_RULES_PARSED_SPECS_H
 #define COCKATRICE_RULES_PARSED_SPECS_H
 
+#include "ability_facts.h"
 #include "card_script.h"
 #include "keyword_grant.h"
 #include "lose_abilities.h"
@@ -32,6 +33,9 @@ struct ParsedSpecs
     QList<KeywordGrant> keywordGrantsPlain;
     QList<KeywordGrant> keywordGrantsBattlefield;
     QList<LoseAbilitiesStatic> loseAbilities;
+    AbilityFacts abilityFacts;  ///< AbilityFacts::ofFace
+    qsizetype abilityCount = 0; ///< CardFace::abilities and keywords when it was read
+    qsizetype keywordCount = 0;
 };
 
 /// The parsed lines of @p face. The reference stays valid while @p face does. Safe from several game threads.
@@ -49,6 +53,9 @@ PtStatic cachedPtStatic(const CardFace &face, const ScriptAbility &line);
 ColorStatic cachedColorStatic(const CardFace &face, const ScriptAbility &line);
 KeywordGrant cachedKeywordGrant(const CardFace &face, const ScriptAbility &line, bool battlefieldStatic = false);
 LoseAbilitiesStatic cachedLoseAbilitiesStatic(const CardFace &face, const ScriptAbility &line);
+
+/// AbilityFacts::ofFace(@p face), served from the cache.
+AbilityFacts cachedAbilityFacts(const CardFace &face);
 
 } // namespace rules
 

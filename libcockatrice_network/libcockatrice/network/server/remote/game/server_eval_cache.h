@@ -11,6 +11,7 @@
 #include <QPair>
 #include <QSet>
 #include <QStringList>
+#include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
@@ -126,6 +127,9 @@ struct BoardEvalCache
     bool anyColorEffectOrBuff = false;
     bool anyTriggerGrant = false;
     bool anyGainedAbilities = false;
+    /// MANA-ABILITY-PROPS: something on the board can change which activated or mana abilities a card has
+    /// (rules::changesAbilityFacts, or an Animate's); RemoveAllAbilities$ is anyRemoveAllAbilities.
+    bool anyAbilityChange = false;
 
     bool replacementIndexBuilt = false;
     QList<ReplacementRef> cardsWithReplacements;
@@ -144,6 +148,8 @@ struct BoardEvalCache
     QHash<const Server_Card *, rules::CardFacts> baseFactsNoTypeGrantsPrintedKw;
     std::shared_ptr<const void> parsedRemovers;
     std::shared_ptr<const void> parsedKeywordGrants;
+    std::shared_ptr<const void> parsedAbilityChanges;
+    QHash<const Server_Card *, rules::AbilityFacts> abilityFacts;
     QHash<QPair<const rules::CardFace *, bool>, QString> ptFaceUntrusted;
 
     /// ControllerControls: the permanents each player controls by printed type word, from one board pass. Built

@@ -21,7 +21,8 @@ QReadWriteLock &cacheLock()
 bool specsMatchFace(const std::shared_ptr<const ParsedSpecs> &slot, const CardFace &face)
 {
     return slot && slot->triggers.size() == face.triggers.size() &&
-           slot->replacements.size() == face.replacements.size() && slot->typeGrants.size() == face.statics.size();
+           slot->replacements.size() == face.replacements.size() && slot->typeGrants.size() == face.statics.size() &&
+           slot->abilityCount == face.abilities.size() && slot->keywordCount == face.keywords.size();
 }
 
 /// Index of @p line within @p list when it is one of its elements (same address), else -1.
@@ -101,6 +102,9 @@ std::shared_ptr<const ParsedSpecs> parsedSpecsPtr(const CardFace &face)
                 }
             }
         }
+        fresh->abilityFacts = AbilityFacts::ofFace(face);
+        fresh->abilityCount = face.abilities.size();
+        fresh->keywordCount = face.keywords.size();
         slot = std::move(fresh);
     }
     return slot;
@@ -156,6 +160,11 @@ LoseAbilitiesStatic cachedLoseAbilitiesStatic(const CardFace &face, const Script
 {
     const int index = indexInOrEqual(face.statics, line);
     return index >= 0 ? parsedSpecsPtr(face)->loseAbilities.at(index) : LoseAbilitiesStatic::parse(line, face.svars);
+}
+
+AbilityFacts cachedAbilityFacts(const CardFace &face)
+{
+    return parsedSpecsPtr(face)->abilityFacts;
 }
 
 } // namespace rules
