@@ -722,6 +722,34 @@ enum class Legality
     Unknown, ///< the server can't tell; resolve refuses and the query leaves the card unmarked
 };
 
+/// The count comparison a `ValidTgts$` player term carries (`Player.OpponentOf TriggeredPlayer+
+/// withMoreCreaturesThanTriggeredPlayer`), or a spec with CompareCount::None. The first comma term that carries one
+/// wins: the alternatives are separate target lists, and the picker filters each candidate with it.
+rules::PlayerSpec comparedPlayerOf(const QString &valid)
+{
+    for (const QString &part : valid.split(QLatin1Char(','))) {
+        const rules::PlayerSpec who = rules::PlayerSpec::parse(part.trimmed());
+        if (who.hasPlayerCompare()) {
+            return who;
+        }
+    }
+    return {};
+}
+
+/// The player a trigger's event is about (TriggeredPlayer), when @p targeting is that offered trigger.
+const Server_Player *triggeredPlayerOf(const Server_Card *targeting)
+{
+    if (!targeting || !targeting->isOfferedTrigger() || !targeting->getZone() || !targeting->getZone()->getPlayer()) {
+        return nullptr;
+    }
+    Server_Game *game = targeting->getZone()->getPlayer()->getGame();
+    const int id = targeting->getOfferedEvent().player;
+    if (!game || id < 0) {
+        return nullptr;
+    }
+    return dynamic_cast<Server_Player *>(game->getPlayers().value(id, nullptr));
+}
+
 /// Whether @p player can be targeted by a spell with @p spec (written as @p valid). Fills @p reason when not.
 Legality playerTargetLegality(const rules::TargetSpec &spec,
                               const QString &valid,
@@ -759,6 +787,36 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
         }
         if (!*more) {
             reason = QStringLiteral("%1 does not control more lands than you")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Illegal;
+        }
+    }
+    const rules::PlayerSpec compared = comparedPlayerOf(valid);
+    if (compared.hasPlayerCompare()) {
+        // The base is OpponentOf <reference> and the property compares a count with that reference. Only the
+        // reference the picker can resolve (the offered trigger's player) is accepted by the parser.
+        const Server_Player *reference = triggeredPlayerOf(targeting);
+        if (!reference) {
+            reason = QStringLiteral("can't tell which player the trigger is about; resolve it by hand");
+            return Legality::Unknown;
+        }
+        if (compared.opponentsOnly && player == reference) {
+            reason = QStringLiteral("this spell targets an opponent of the triggered player, not that player");
+            return Legality::Illegal;
+        }
+        if (!library) {
+            reason = QStringLiteral("can't read the counts this target compares; resolve it by hand");
+            return Legality::Unknown;
+        }
+        const std::optional<bool> holds =
+            serverrules::playerCompareHolds(*library, compared.compareCount, compared.compareFewer, player, reference);
+        if (!holds) {
+            reason = QStringLiteral("can't read the counts of %1 and the triggered player; resolve it by hand")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Unknown;
+        }
+        if (!*holds) {
+            reason = QStringLiteral("%1 does not have the permanents, life, hand or graveyard the target requires")
                          .arg(QString::fromStdString(player->getUserInfo()->name()));
             return Legality::Illegal;
         }
@@ -8555,6 +8613,25 @@ QString runResolveSegment(SegmentContext &seg,
                     planDraw(drawPlan.draws);
                 }
                 for (const effectsupport::DrawOutcome &outcome : drawPlan.outcomes) {
+                    if (outcome.skipInstead) {
+                        // t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): the controller chooses
+                        // whether to skip this draw; "no" draws it normally.
+                        PromptSpec may;
+                        may.kind = PromptSpec::Confirm;
+                        may.responderId =
+                            outcome.bodyController ? outcome.bodyController->getPlayerId() : p->getPlayerId();
+                        may.text = QStringLiteral("Skip this draw instead (%1)?").arg(nameOf(outcome.body));
+                        may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                       {QStringLiteral("no"), QStringLiteral("No")}};
+                        QStringList mayKeys;
+                        if (!handlerContext.ask(may, mayKeys)) {
+                            return prompts.refusal;
+                        }
+                        if (mayKeys.value(0) != QLatin1String("yes")) {
+                            planDrawBy(p, std::max(1, outcome.replacedDraws));
+                        }
+                        continue;
+                    }
                     if (!outcome.body) {
                         // C1-9: a replacing body can make another player draw.
                         Server_Player *drawerOfOutcome = p;

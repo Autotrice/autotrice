@@ -4146,6 +4146,13 @@ void applyAltPicks(Server_Game *game,
                 record.turnHistoryEpoch = game->getTurnHistoryEpoch();
             }
             effectsupport::moveCards(ges, player, hand, {card}, exile, 0);
+            if (!discard && paidObjects) {
+                // The card a cost exiled, as an object: Forge's `Defined$ Exiled` names it (the facts above are
+                // for `Exiled$Card*` counts).
+                if (Server_Card *gone = exile->getCard(id)) {
+                    paidObjects->append(recordObject(gone));
+                }
+            }
             if (discard) { // exiled instead, it was still discarded
                 if (Server_Card *gone = exile->getCard(id)) {
                     if (madness) { // B6: asked once the payment is recorded (Server_Player::recordPayment)
@@ -4243,9 +4250,11 @@ void applyAltPicks(Server_Game *game,
         effectsupport::moveCards(ges, owner, ownerTable, {card}, to, 0);
         if (sacrifice) {
             game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
-            if (paidObjects) { // DR2j: the card as it is now, for RememberObjects$ Sacrificed
-                paidObjects->append(recordObject(card));
-            }
+        }
+        if ((sacrifice || exileFromTable) && paidObjects) {
+            // The card as it is now: RememberObjects$ Sacrificed (DR2j), or Forge's `Defined$ Exiled` for a card
+            // exiled from the battlefield to pay a cost.
+            paidObjects->append(recordObject(card));
         }
         if (!step.leftBattlefield.last().wasToken) {
             step.leftBattlefield.last().movedCardId = card->getId();
@@ -5895,9 +5904,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             const bool exiled = altPickSpec->kind == rules::AltCostPick::ExileFromGrave;
             spell->setPaidCards(discard || exiled ? std::nullopt : std::optional<QList<rules::CardFacts>>(paidFacts),
                                 discard ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt,
-                                discard ? QList<RememberedObject>{} : paidObjects,
+                                discard || exiled ? QList<RememberedObject>{} : paidObjects,
                                 discard ? paidObjects : QList<RememberedObject>{},
-                                exiled ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt);
+                                exiled ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt,
+                                exiled ? paidObjects : QList<RememberedObject>{});
             record.paidRecorded = true;
         }
     }

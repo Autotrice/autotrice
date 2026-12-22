@@ -675,7 +675,8 @@ TEST(DefinedSpecTest, CopyPermanentValidSelectorSupportCheck)
     // defined:CopyPermanent reason. Clone's Valid subject is read since #2222.
     EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ Enchanted"));
+    // t8-183: the handler plans the host of the source's attachment.
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Enchanted"));
     // #2415 made Defined$ Imprinted supported (the handler copies the imprinted cards); Sacrificed is still not
     // copied.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Imprinted"));

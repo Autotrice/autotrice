@@ -2333,7 +2333,8 @@ static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, Replac
 }
 
 /// t5b: a permanent's `Event$ Draw | ... | Prevent$ True` line: that draw is skipped. Only the keys the draw gate
-/// reads; an optional skip (asked of the controller) and a condition it can't measure stay manual.
+/// reads; a condition it can't measure stays manual. t8-339: `Optional$ True` (Obstinate Familiar) is kept: the
+/// server asks the controller whether to skip, so the line is not applied silently.
 static bool parseDrawPrevent(const ScriptAbility &r, ReplacementSpec::DrawAmount &out)
 {
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Draw") ||
@@ -2341,8 +2342,12 @@ static bool parseDrawPrevent(const ScriptAbility &r, ReplacementSpec::DrawAmount
         return false;
     }
     static const QSet<QString> keys = {"Event",       "Prevent",        "ActiveZones", "ValidPlayer", "IsPresent",
-                                       "PresentZone", "PresentCompare", "Description", "Secondary"};
-    if (!onlyKeys(r, keys) || r.has(QStringLiteral("Optional"))) {
+                                       "PresentZone", "PresentCompare", "Description", "Secondary",   "Optional"};
+    if (!onlyKeys(r, keys)) {
+        return false;
+    }
+    const QString optional = r.param(QStringLiteral("Optional")).trimmed();
+    if (!optional.isEmpty() && optional != QLatin1String("True") && optional != QLatin1String("False")) {
         return false;
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
@@ -2358,6 +2363,7 @@ static bool parseDrawPrevent(const ScriptAbility &r, ReplacementSpec::DrawAmount
         }
     }
     out.prevent = true;
+    out.optional = optional == QLatin1String("True");
     out.numCards = 0;
     return true;
 }

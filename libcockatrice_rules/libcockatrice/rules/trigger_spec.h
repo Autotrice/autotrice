@@ -146,6 +146,13 @@ struct TriggerSpec
                                ///< controls a card the effect remembered
     };
 
+    /// A player a trigger-level key names (`OptionalDecider$`, `TriggerController$`).
+    enum class TriggerPlayer
+    {
+        Watcher,                ///< the watcher's controller (the default, and `You`)
+        TriggeredCardController ///< the controller of the card the event is about
+    };
+
     /// Once/All batch variants (AttackerBlockedOnce, TapAll, MilledAll, ...): several events of one command are one
     /// offer, either per watcher or per player the events happened to.
     enum class BatchScope
@@ -253,7 +260,8 @@ struct TriggerSpec
         None,
         YouAreMonarch,
         OpponentIsMonarch,
-        YouHaveInitiative
+        YouHaveInitiative,
+        YouHaveMostLife ///< `You.withMostLife`: no other player has more life
     };
     DesignationCondition designation = DesignationCondition::None;
     /// Phase: `Revolt$ True`, an intervening "if" that a permanent you controlled left the battlefield this turn;
@@ -407,6 +415,13 @@ struct TriggerSpec
     /// SpellCast triggers: `SnowSpentForCardsColor$ True`, snow mana of one of the spell's colours was spent.
     bool snowSpentForCardsColor = false;
     bool optional = false;        ///< SpellCast triggers: `OptionalDecider$ You`
+    /// Every mode: who decides an optional trigger (`OptionalDecider$`): the watcher's controller (the default) or
+    /// the controller of the card the event is about (`TriggeredCardController`). Read by
+    /// eventparams::readOptionalDecider; a mode that does not read the key keeps its reason.
+    TriggerPlayer optionalDecider = TriggerPlayer::Watcher;
+    /// Every mode: who controls the trigger (`TriggerController$`): the watcher's controller (the default) or the
+    /// controller of the card the event is about (`TriggeredCardController`), whose stack the offer belongs on.
+    TriggerPlayer triggerController = TriggerPlayer::Watcher;
     QString execute;              ///< SpellCast triggers: the `Execute$` SVar name
     ScriptAbility executeAbility; ///< SpellCast triggers: that SVar parsed, set by parseSpellCastTrigger
     QString mode;                 ///< the Mode$ value, or "(unparsed)"
