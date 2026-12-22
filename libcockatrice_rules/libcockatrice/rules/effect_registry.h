@@ -99,6 +99,16 @@ QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability,
                                        bool playerChosen,
                                        const QMap<QString, QString> *svars = nullptr);
 
+/// ZONE-MOVE-OPTIONS: why the `WithCountersType$` / `WithCountersAmount$` of a zone move can't be automated
+/// (effects/zone.cpp). @p origins are the origins the shape grants counters from, @p destination the single
+/// destination it grants them on, and @p api the effect the reason is reported under (ChangeZone by default;
+/// ChangeZoneAll shares this reader). Empty when the link has neither parameter or the shape is one the server runs.
+QStringList counterShapeReasons(const ScriptAbility &ability,
+                                const QSet<QString> &origins,
+                                const QString &destination,
+                                const QMap<QString, QString> *svars = nullptr,
+                                const QString &api = QStringLiteral("ChangeZone"));
+
 /// The reasons the `ChangeNum$` of a hidden-zone ChangeZone can't be read (ZONE-S3): an integer of at least 1, or an X
 /// / `Count$` amount the server works out when the effect resolves (needs the face's @p svars). Empty when it can.
 QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QString> *svars);
