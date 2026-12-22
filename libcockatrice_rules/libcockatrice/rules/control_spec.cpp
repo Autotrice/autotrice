@@ -492,6 +492,11 @@ bool isSinglePlayerRef(const QString &value)
         case PlayerSpec::Kind::EnchantedOwner:
         case PlayerSpec::Kind::EquippedController:
         case PlayerSpec::Kind::EquippedOwner:
+        // The controller of the cards the source imprinted (t8-064): one player unless several imprinted cards
+        // disagree, and the handler refuses several.
+        case PlayerSpec::Kind::ImprintedController:
+        // The controller of the cards an earlier link remembered: one player unless the cards disagree.
+        case PlayerSpec::Kind::RememberedController:
         // The most of a type, or of a hand size, and an exact life total: one player unless tied, and the handler
         // refuses a tie.
         case PlayerSpec::Kind::MostOfType:

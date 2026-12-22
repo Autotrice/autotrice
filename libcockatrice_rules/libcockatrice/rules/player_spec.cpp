@@ -155,6 +155,9 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::ActivePlayer;
     } else if (prop == QLatin1String("SourceController")) {
         spec.kind = K::SourceController;
+    } else if (prop == QLatin1String("CardController")) {
+        // The controller of the card the effect is on (a spell: its caster), the same player as SourceController.
+        spec.kind = K::SourceController;
     } else if (prop == QLatin1String("CardOwner")) {
         spec.kind = K::CardOwner;
     } else if (prop == QLatin1String("NextPlayerToYourRight")) {
@@ -360,6 +363,18 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::ChosenAndYou;
     } else if (f == QLatin1String("TargetedOrController")) {
         spec.kind = K::TargetedOrController;
+    } else if (f == QLatin1String("ParentTargetedController")) {
+        // The controller of the parent link's target. The chain checks keep it to a link behind a lone parent
+        // target (parentTargetPlayerSupported), as they do ParentTarget.
+        spec.kind = K::ParentTargetedController;
+    } else if (f == QLatin1String("ImprintedController")) {
+        spec.kind = K::ImprintedController;
+    } else if (f == QLatin1String("ImprintedOwner")) {
+        spec.kind = K::ImprintedOwner;
+    } else if (f == QLatin1String("ChosenCardController")) {
+        spec.kind = K::ChosenCardController;
+    } else if (f == QLatin1String("OriginalHostController")) {
+        spec.kind = K::OriginalHostController;
     } else if (f == QLatin1String("RememberedOwner")) {
         spec.kind = K::RememberedOwner;
     } else if (f == QLatin1String("RememberedController")) {

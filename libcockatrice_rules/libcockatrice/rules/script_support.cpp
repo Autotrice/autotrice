@@ -404,6 +404,14 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::IsRemembered:
         case PlayerSpec::Kind::RememberedOwner:
         case PlayerSpec::Kind::RememberedController:
+        // The imprinted cards: what an earlier link of this resolve imprinted, or what the permanent kept.
+        // checkChain keeps them to chains with an imprint producer (or stored memory).
+        case PlayerSpec::Kind::ImprintedController:
+        case PlayerSpec::Kind::ImprintedOwner:
+        // The chosen card of an earlier ChooseCard link: checkChain wants that producer (or stored memory).
+        case PlayerSpec::Kind::ChosenCardController:
+        // The granting card's controller (the source's for a printed ability): the resolver always knows it.
+        case PlayerSpec::Kind::OriginalHostController:
         // `Player.Other`, the one spelling of the opponents not already in supportedDefinedPlayers().
         case PlayerSpec::Kind::Opponents:
             return true;
@@ -589,7 +597,10 @@ bool chainTargetPlayerSupported(const ScriptAbility &ability, const QString &who
 /// has always stood for them when the chain carried a target at all.
 bool parentTargetPlayerSupported(const QString &who, bool hasTarget, bool ownTarget, bool loneParentTarget)
 {
-    return who == QLatin1String("ParentTarget") && hasTarget && !ownTarget && loneParentTarget;
+    // ParentTargetedController names the controller of that same parent target: a card's controller or the
+    // targeted player itself (definedresolver::resolvePlayers).
+    const bool parentForm = who == QLatin1String("ParentTarget") || who == QLatin1String("ParentTargetedController");
+    return parentForm && hasTarget && !ownTarget && loneParentTarget;
 }
 
 /// T5-TARGET-KEYS: the target keys the shared target reader judges for every API, so no effect's own parameter
@@ -1670,6 +1681,11 @@ void checkParams(const ScriptAbility &ability,
         } else if (token.owner.kind == PlayerSpec::Kind::TargetedController) {
             if (!hasTarget) {
                 reasons.append(QStringLiteral("token-owner:TargetedController"));
+            }
+        } else if (token.owner.kind == PlayerSpec::Kind::TargetedOrController) {
+            // The targeted player, or the targeted card's controller: either needs a target.
+            if (!hasTarget) {
+                reasons.append(QStringLiteral("token-owner:TargetedOrController"));
             }
         } else if (token.owner.kind == PlayerSpec::Kind::ChosenPlayer) {
             if (!playerChosen) {
@@ -3211,6 +3227,9 @@ struct ChainFlow
     bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
     bool parentLoneTarget = false; ///< ... and that latest targeted link took one target
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
+    /// an earlier link of the chain imprints cards (`Imprint$ True`, `ImprintChosen$`, ...), which
+    /// `ImprintedController` / `ImprintedOwner` read.
+    bool imprints = false;
     bool remembersPlayers =
         false;              ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
     bool choseCard = false; ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
@@ -4298,6 +4317,15 @@ void checkChain(const CardFace &face,
             !flow.remembers && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
         }
+        if ((remembered.kind == PlayerSpec::Kind::ImprintedController ||
+             remembered.kind == PlayerSpec::Kind::ImprintedOwner) &&
+            !flow.imprints && !readsStoredMemory(face)) {
+            reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
+        }
+        if (remembered.kind == PlayerSpec::Kind::ChosenCardController && !flow.choseCard &&
+            !readsStoredMemory(face)) {
+            reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
+        }
     }
     // DAMAGE-DEFINED: DealDamage is not in takesDefinedCards (its Defined$ also names players), so its own
     // Remembered-without-producer check sits here instead.
@@ -4312,6 +4340,9 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("valid:IsRemembered-without-producer"));
     }
     for (const auto &[key, value] : ability.params) {
+        if (key.startsWith(QLatin1String("Imprint")) && value.trimmed() != QLatin1String("False")) {
+            flow.imprints = true; // an earlier link imprints cards a later ImprintedController names
+        }
         if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False")) {
             flow.remembers = true;
             if (key == QLatin1String("RememberSacrificed")) {

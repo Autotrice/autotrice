@@ -953,6 +953,27 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             // of the targeted card.
             one(ctx.targetPlayer ? ctx.targetPlayer : ctx.targetedController);
             return {};
+        case Kind::ParentTargetedController: {
+            // The controller of the parent link's single target: a card's controller, or the targeted player
+            // itself. The support check keeps the form to a lone parent target.
+            QSet<Server_Player *> named;
+            for (const EffectTarget &each : ctx.parentTargets) {
+                Server_Player *who = each.card ? each.controller : each.player;
+                if (who && !who->getConceded()) {
+                    named.insert(who);
+                }
+            }
+            if (named.isEmpty() && ctx.parentTargetController) {
+                named.insert(ctx.parentTargetController);
+            }
+            if (named.size() != 1) {
+                return QStringLiteral("Defined$ %1 needs one target of the link before it, and there is none (or "
+                                      "several); resolve it by hand")
+                    .arg(spec.form);
+            }
+            out.append(*named.begin());
+            return {};
+        }
         // PLAYER-SUBJECTS S2: each name reads its own record field. A mode that doesn't fill it leaves -1, and the
         // support check (TriggerScope) keeps such a script manual, so an unfilled field names nobody here.
         case Kind::TriggeredPlayer:
@@ -1179,6 +1200,84 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 }
                 out.append(p);
             }
+            return {};
+        }
+        case Kind::ImprintedController:
+        case Kind::ImprintedOwner: {
+            // The controller (or owner) of the cards the source imprinted: what an earlier link of this resolve
+            // imprinted, what the permanent kept, or what it had imprinted as it left.
+            const bool owner = spec.kind == Kind::ImprintedOwner;
+            QList<Server_Card *> cards;
+            if (ctx.sourcePermanent) {
+                cards = ctx.sourcePermanent->getImprintedCards();
+            }
+            if (ctx.remembered) {
+                for (Server_Card *card : ctx.remembered->imprinted) {
+                    if (!cards.contains(card)) {
+                        cards.append(card);
+                    }
+                }
+            }
+            if (cards.isEmpty()) {
+                if (const auto departed = departedMemoryOf(ctx); departed && !departed->imprinted.isEmpty()) {
+                    cards = departed->imprinted;
+                }
+            }
+            if (cards.isEmpty()) {
+                return QStringLiteral("Defined$ %1 needs the cards the source imprinted, and it has none; resolve "
+                                      "it by hand")
+                    .arg(spec.form);
+            }
+            QSet<Server_Player *> named;
+            for (Server_Card *card : cards) {
+                Server_CardZone *zone = card ? card->getZone() : nullptr;
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (!holder) {
+                    continue;
+                }
+                named.insert(owner ? effectsupport::cardOwner(ctx.game, card, holder) : holder);
+            }
+            if (named.size() != 1) {
+                return QStringLiteral("the cards the source imprinted have more than one %1; resolve it by hand")
+                    .arg(owner ? QStringLiteral("owner") : QStringLiteral("controller"));
+            }
+            one(*named.begin());
+            return {};
+        }
+        case Kind::ChosenCardController: {
+            // The controller of the card an earlier ChooseCard link chose, else of the cards kept on the source.
+            QList<Server_Card *> cards;
+            if (ctx.remembered && ctx.remembered->chosenProduced) {
+                cards = ctx.remembered->chosen;
+            } else if (ctx.sourcePermanent) {
+                cards = ctx.sourcePermanent->getChosenCards();
+            }
+            QSet<Server_Player *> named;
+            for (Server_Card *card : cards) {
+                if (Server_Player *who = controllerOf(card)) {
+                    named.insert(who);
+                }
+            }
+            if (named.size() != 1) {
+                return QStringLiteral("Defined$ %1 needs one card chosen earlier, and there is none (or several); "
+                                      "resolve it by hand")
+                    .arg(spec.form);
+            }
+            one(*named.begin());
+            return {};
+        }
+        case Kind::OriginalHostController: {
+            // The controller of the card that granted the ability (its original host), or of the source for a
+            // printed one: the same host the card-valued OriginalHost names.
+            Server_Card *host = ctx.spell ? ctx.spell->getOriginalHost() : nullptr;
+            if (!host) {
+                host = ctx.sourcePermanent;
+            }
+            if (!host && ctx.spell && !ctx.spell->isOfferedTrigger()) {
+                host = ctx.spell;
+            }
+            Server_Player *who = controllerOf(host);
+            one(who ? who : ctx.caster);
             return {};
         }
         case Kind::IsRemembered: {
