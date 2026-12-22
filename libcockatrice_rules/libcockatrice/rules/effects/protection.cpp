@@ -60,6 +60,12 @@ QStringList checkProtection(const ScriptAbility &ability, bool playerChosen, con
     } else if (gains == QLatin1String("ChosenColor")) {
         // The colour chosen for the ability's source (Floating Shield): the handler reads it from the stack token,
         // which keeps the source's choice even when the cost sacrifices it.
+        // #2505: a spell's own line has no source permanent and no earlier ChooseColor link, so nothing was chosen
+        // and the handler refuses at resolve ("no color was chosen"). Only an ability of a permanent (AB$) or a
+        // sub-ability after a choice (DB$) is read.
+        if (ability.kind == QLatin1String("SP")) {
+            reasons.append(QStringLiteral("param:Protection.Gains"));
+        }
     } else if (gains.startsWith(QLatin1String("Defined "))) {
         // The triggered card of the event: the handler reads its colours (Opal Titan).
         const DefinedSpec spec = DefinedSpec::parse(gains.mid(int(gains.indexOf(QLatin1Char(' '))) + 1));

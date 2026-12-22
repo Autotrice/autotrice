@@ -420,6 +420,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.battlefield.append(facts);
         }
     }
+    // E1 (#1694): `ControlledBy TargetedController` with one targeted player counts that player's permanents. Only
+    // this selector reads the player; Defined$ TargetedController names a targeted card's controller alone (#2449).
+    const Server_Player *controlledByTargeted = ctx.targetedController;
+    if (!controlledByTargeted && ctx.targetPlayer && !ctx.targetCard && ctx.targets.size() == 1) {
+        controlledByTargeted = ctx.targetPlayer;
+    }
     for (const Server_Player *player : ctx.players) {
         const bool mine = player == ctx.caster;
         if (!mine) {
@@ -445,8 +451,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
             facts.controlledByTarget = ctx.targetPlayer == player;
-            facts.targetedControllerKnown = ctx.targetedController != nullptr;
-            facts.controlledByTargetedController = ctx.targetedController == player;
+            // #2452: the targeted player's id, for the relations that name a player (`attacking TargetedPlayer`, the
+            // rewrite of a RepeatEach count's `attacking RememberedPlayer`), as the zone and play handlers fill it.
+            facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+            facts.targetedControllerKnown = controlledByTargeted != nullptr;
+            facts.controlledByTargetedController = controlledByTargeted == player;
             facts.chosenPlayerKnown = ctx.chosenPlayer != nullptr;
             facts.controlledByChosenPlayer = ctx.chosenPlayer == player;
             facts.parentTargetKnown = ctx.parentTargetController != nullptr;
@@ -2485,10 +2494,15 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                     return false; // "another creature": never the line's own permanent
                 }
             }
-            // A global line: the card is judged as the line's controller sees it.
-            rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false);
+            // A global line: the card is judged as the line's controller sees it, with the line's holder as the
+            // source its source-relative words name (`OwnedBy Player.EnchantedBy`: the player the holder enchants).
+            rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false, false,
+                                                          fromEffect ? nullptr : holder);
             facts.ownerKnown = affectedOwner != nullptr;
             facts.youOwn = affectedOwner == p;
+            if (affectedOwner) {
+                facts.ownerId = affectedOwner->getPlayerId();
+            }
             if (validCard.readsDamagedBy()) {
                 // DAMAGED-BY: this turn's damage history, with the line's holder as `Self` and the remembered
                 // cards (an Effect-held line) read by `Remembered`.
@@ -4348,7 +4362,7 @@ struct DrawLine
     int rankClass = 0;
     QString kind;
     const Server_Card *holder = nullptr;
-    bool prevent = false; ///< t5b: `Prevent$ True`: the draw is skipped
+    bool prevent = false;  ///< t5b: `Prevent$ True`: the draw is skipped
     bool optional = false; ///< t8-339: `Prevent$ True | Optional$ True`: the controller is asked first
     const Server_Player *controller = nullptr; ///< who answers an optional line
 };

@@ -3621,7 +3621,15 @@ void considerCostStatic(CostChanges &out,
             if (cast.casterId != caster->getPlayerId()) {
                 continue;
             }
-            const rules::Match m = mod.validCard.matches(cast.spell.card);
+            rules::Match m = mod.validCard.matches(cast.spell.card);
+            // #2533: `ValidSpell$` filters the earlier casts too (Melek: "your first instant or sorcery spell").
+            if (m != rules::Match::No && !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
+                rules::SpellAbilityFacts castFacts;
+                castFacts.isSpell = true;
+                castFacts.spell = cast.spell.card;
+                const rules::Match held = mod.validSpellSelector.matches(castFacts);
+                m = held == rules::Match::Yes ? m : held;
+            }
             earlier += m == rules::Match::Yes ? 1 : 0;
             unknown = unknown || m == rules::Match::Unknown;
         }

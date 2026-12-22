@@ -61,7 +61,6 @@ TEST(RepeatEachPlayerCounts, OtherCountsAreRefused)
 {
     for (const char *x : {
              "Count$Valid Creature.RememberedPlayerCtrl,Land",             // an alternative about everyone
-             "Count$Valid Creature.attacking RememberedPlayer",            // combat
              "Count$Valid Card.IsRemembered+RememberedPlayerCtrl",         // remembered cards
              "Count$Valid Creature.RememberedPlayerCtrl+ChosenColor",      // set by another link
              "Count$Valid Creature.LastTurnAttacker+RememberedPlayerCtrl", // not a word the selector knows
@@ -78,6 +77,10 @@ TEST(RepeatEachPlayerCounts, OtherCountsAreRefused)
     // public.
     EXPECT_EQ(countOf("Count$Valid Creature.!RememberedPlayerCtrl"), "Count$Valid Creature.!TargetedPlayerCtrl");
     EXPECT_EQ(countOf("Count$ValidHand Card.RememberedPlayerCtrl"), "Count$ValidHand Card.TargetedPlayerOwn");
+    // #2452: creatures attacking the iteration player (Within Range) are counted with that player as the targeted
+    // one; the count's board carries the targeted player's id, so the resolver can judge the attack.
+    EXPECT_EQ(countOf("Count$Valid Creature.attacking RememberedPlayer"),
+              "Count$Valid Creature.attacking TargetedPlayer");
     // #2200 measures a ConditionCheckSVar$ count per iteration too; a key outside the amount table is still refused.
     EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl",
                       "DB$ LoseLife | Defined$ Remembered | LifeAmount$ 1 | ConditionCheckSVar$ X"),

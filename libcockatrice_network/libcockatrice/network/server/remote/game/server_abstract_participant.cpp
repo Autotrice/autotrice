@@ -1058,7 +1058,10 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     // UNDO-S3: a command that pushes no record of its own is undone from the difference it made. An undo, a mana tap
     // and the mana undo have their own stacks.
     std::optional<undoentries::Scope> undoScope;
-    if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA) {
+    // #2445: chat changes nothing on the board; an entry for its post-command recompute would make Undo take back the
+    // chat instead of the last action.
+    if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA &&
+        type != GameCommand::GAME_SAY) {
         bool labelHidden = false;
         undoentries::CardIdentity card;
         const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden, &card);

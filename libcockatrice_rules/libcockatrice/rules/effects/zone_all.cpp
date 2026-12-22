@@ -161,7 +161,10 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                  spec.usesTriggered();
         if (ability.has(QStringLiteral("ValidTgts")) || (!namedPlayer && !chainPlayer)) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.Defined"));
-        } else {
+        } else if (namedPlayer) {
+            // #2456: a target or trigger player form keeps its `defined:` reason here; the chain check
+            // (settleRegisteredReasons) clears it only where an earlier target or the trigger's event supplies the
+            // player, so a lone `Defined$ TargetedPlayer` is not counted as automated and then refused at resolve.
             reasons.removeAll(QStringLiteral("defined:ChangeZoneAll.") + who);
         }
     }

@@ -65,17 +65,19 @@ CarriedReads carriedReads(const QString &execute, const QMap<QString, QString> &
                 static const QSet<QString> cardFacts = {
                     "Amount",    "CardPower",         "CardToughness",         "CardNumColors",       "CardTypes",
                     "CardSumPT", "GreatestCardPower", "GreatestCardToughness", "GreatestCardManaCost"};
-                if (const int at = rest.indexOf(QLatin1String("TriggerRemembered$")); at >= 0) {
-                    const QString marker = QStringLiteral("TriggerRemembered$");
-                    const QString expr = rest.mid(at + marker.size()).trimmed();
-                    const QString head = expr.section(QLatin1Char('.'), 0, 0).section(QLatin1Char(','), 0, 0).trimmed();
-                    if (expr.startsWith(QLatin1String("Valid ")) || cardFacts.contains(head)) {
+                // The property is the word right after the marker; what follows it (`/Times.2`, `.P1P1`) is
+                // arithmetic or the property's own argument. Every read in the text is judged.
+                static const QRegularExpression triggerRemembered(
+                    QStringLiteral("TriggerRemembered\\$(Valid [^|]*|[A-Za-z]*)"));
+                for (QRegularExpressionMatchIterator it = triggerRemembered.globalMatch(rest); it.hasNext();) {
+                    const QString prop = it.next().captured(1);
+                    if (prop.startsWith(QLatin1String("Valid ")) || cardFacts.contains(prop)) {
                         out.cards = true;
                     } else {
                         out.unsupported = true; // a fact the carried objects don't supply
                     }
-                    rest.truncate(at);
                 }
+                rest.remove(triggerRemembered);
                 if (rest.contains(QLatin1String("IsRemembered"))) {
                     out.unsupported = true; // a selector property over the carried objects
                 } else if (rest.contains(QLatin1String("DelayTriggerRemembered"))) {

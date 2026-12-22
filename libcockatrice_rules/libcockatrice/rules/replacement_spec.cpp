@@ -4078,6 +4078,12 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
         if (!drawEvent) {
             return false;
         }
+        // #2301: the draw planner reads `Number$` only as GE2, and a body that parseDrawBody reads is drawn without a
+        // "may" prompt; a line that is optional or has another `Number$` stays manual on this path too.
+        if (runChain->optional || !runChain->optionalDecider.isEmpty() ||
+            !(runChain->number.isEmpty() || runChain->number == QLatin1String("GE2"))) {
+            return false;
+        }
         return drawChainOk(face, runChain->body);
     }
     // C1-5: WinsGame. The handler never ends the game: it offers each other player a concede.

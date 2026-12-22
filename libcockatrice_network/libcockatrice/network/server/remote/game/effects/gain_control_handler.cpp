@@ -469,11 +469,19 @@ public:
         }
         // #2306: when `NewController$` names the player this effect targeted (`TargetedPlayer`, and the same form
         // written `Targeted` or `ParentTarget`), every match goes to that player, not to the caster. Any other
-        // NewController$ keeps the caster.
+        // single-player NewController$ (ChosenPlayer, SourceController, a Triggered* player ...) is read like the
+        // single-card take reads it; one that names nobody here refuses instead of handing the cards to the caster.
         const bool takesToTarget = targetedPlayer && (spec.newController == QLatin1String("TargetedPlayer") ||
                                                       spec.newController == QLatin1String("Targeted") ||
                                                       spec.newController == QLatin1String("ParentTarget"));
         Server_Player *massTaker = takesToTarget ? targetedPlayer : ctx.caster;
+        if (massTake && !takesToTarget && spec.newController != QLatin1String("You")) {
+            QString why;
+            massTaker = newControllerOf(spec, ctx, why);
+            if (!massTaker) {
+                return why;
+            }
+        }
         if (!massTake && !spec.toOwner && (!ctx.remembered || !ctx.remembered->chosenRight)) {
             return QStringLiteral("no direction was chosen here; change control by hand");
         }

@@ -92,12 +92,16 @@ const char *kScripts[][2] = {
     {"tax",
      "Name:Test Tax\nManaCost:1\nTypes:Enchantment\n"
      "S:Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | Type$ Spell | OnlyFirstSpell$ True | Amount$ 1\n"},
+    // Melek's shape (#2533): the first spell is named by ValidSpell$, with no ValidCard$.
+    {"lens", "Name:Test Lens\nManaCost:1\nTypes:Enchantment\n"
+             "S:Mode$ ReduceCost | Activator$ You | Type$ Spell | OnlyFirstSpell$ True | ValidSpell$ Spell.Artifact | "
+             "Amount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Gem", "Test Idol", "Test Tax"}) {
+    for (const char *name : {"Test Bear", "Test Gem", "Test Idol", "Test Tax", "Test Lens"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -242,6 +246,16 @@ TEST_F(ReducecostFirstSpellTest, OnlyEarlierSpellsThatMatchValidCardCount)
     put(p, "Test Idol");
     put(p, "Test Bear", ZoneNames::STACK); // not an artifact: doesn't use up the first artifact spell
     EXPECT_EQ(priced(p, put(p, "Test Gem", ZoneNames::STACK)), "1");
+}
+
+TEST_F(ReducecostFirstSpellTest, OnlyEarlierSpellsThatMatchValidSpellCount)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Lens");
+    put(p, "Test Bear", ZoneNames::STACK); // a creature spell: ValidSpell$ Spell.Artifact doesn't count it
+    EXPECT_EQ(priced(p, put(p, "Test Gem", ZoneNames::STACK)), "1");
+    EXPECT_EQ(priced(p, put(p, "Test Gem", ZoneNames::STACK)), "2");
 }
 
 TEST_F(ReducecostFirstSpellTest, OtherPlayersCastsDoNotCount)

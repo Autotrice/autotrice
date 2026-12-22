@@ -61,6 +61,11 @@ TEST(CountExprDamage, Adamant)
     EXPECT_EQ(amount("Count$Adamant.Any.4.3", {}, board), 4);
     board.manaSpent = QList<int>{1, 1, 1, 2, 0, 0};
     EXPECT_EQ(amount("Count$Adamant.Any.4.3", {}, board), 3);
+    // Colourless is not a colour: three colourless mana is not adamant.
+    board.manaSpent = QList<int>{0, 0, 0, 0, 0, 3};
+    EXPECT_EQ(amount("Count$Adamant.Any.4.3", {}, board), 3);
+    board.manaSpent = QList<int>{0, 0, 0, 0, 3, 3};
+    EXPECT_EQ(amount("Count$Adamant.Any.4.3", {}, board), 4);
     EXPECT_FALSE(CountExpr::parseAmount("Count$Adamant.Plaid.4.3", {}).isSupported());
 }
 

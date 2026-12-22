@@ -195,9 +195,15 @@ QStringList parseParty(const QString &text, DamageParty &out, bool allowAttacked
         out.selfOnly = joined == QLatin1String("Card.Self");
         // A damage source may be a spell on the stack (`Spell.Instant+YouCtrl`): the Spell base reads the stack flag
         // the facts carry, and matches nothing off the stack. COMBAT-REFS: the source is also a card in play, so
-        // its combat-reference forms (goaded, had-to-attack, blocking, ...) are read; an unanswerable one is Unknown.
+        // its combat-reference forms (blocking, ...) are read; one no server fact fills yet (goaded, enlisted,
+        // had-to-attack) keeps its reason, as on every trigger selector (#2426).
         out.card = ValidSelector::parse(joined, false, false, true, false, true);
         unreadable.append(out.card.unsupported);
+        for (const QString &prop : eventparams::unfilledCombatProps(out.card)) {
+            if (!unreadable.contains(prop)) {
+                unreadable.append(prop);
+            }
+        }
     }
     return unreadable;
 }

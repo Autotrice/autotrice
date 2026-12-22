@@ -160,8 +160,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         eventparams::parseZones(origin, QStringLiteral("Origin"), spec.originZones, spec);
         eventparams::parseZones(destination, QStringLiteral("Destination"), spec.destinationZones, spec);
     }
-    const QString valid =
-        TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState);
+    const QString valid = TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState);
     // The mana spent is read off the permanent as it enters; a leaver no longer carries it.
     if (spec.movedManaSpentColor >= 0 && spec.event != TriggerSpec::Event::Entered) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaSpent"));
@@ -187,12 +186,11 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     spec.selfOnly = valid == QLatin1String("Card.Self");
     // COMBAT-REFS: a card that changes zone is judged with the combat-reference forms the facts can answer
-    // (goaded, blocked this turn, ...); one no fact fills matches Unknown and the trigger is not offered.
+    // (blocked this turn, ...); a form no server fact fills yet (goaded, enlisted, had to attack) keeps its reason
+    // through appendSelectorReasons, which adds nothing for any other readable selector (#2426).
     spec.validCard = ValidSelector::parse(valid, false, false, true);
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
-    if (valid.isEmpty() || !spec.validCard.isSupported()) {
-        eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
-    }
+    eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
     // Watchers sit on the battlefield, in a graveyard or in the command zone (TriggerSpec::watchZones).
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
     if (!eventparams::watchZonesSupported(zones)) {
@@ -215,6 +213,16 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     for (const QString &alt : valid.split(QLatin1Char(','))) {
         const QStringList tokens = alt.trimmed().split(QRegularExpression(QStringLiteral("[.+]")));
         youCtrlOnly = youCtrlOnly && tokens.contains(QStringLiteral("YouCtrl"));
+    }
+    // OptionalDecider$ TriggeredCardController: the moved card's controller makes the "may" choice, but the offer
+    // (accept or decline) goes to the watcher's controller. They are the same player only for the watcher itself or
+    // a card every alternative pins to the watcher's controller (`YouCtrl`); for any other card (Fecundity,
+    // Pandemonium) the wrong player would decide, so the line stays manual (#2503). With `TriggerController$
+    // TriggeredCardController` the offer itself goes to the moved card's controller, who is then also the decider.
+    if (spec.optionalDecider == TriggerSpec::TriggerPlayer::TriggeredCardController && !spec.selfOnly && !youCtrlOnly &&
+        spec.triggerController != TriggerSpec::TriggerPlayer::TriggeredCardController &&
+        !spec.unsupported.contains(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"))) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
     }
     if (spec.staticCleanup && spec.triggerController == TriggerSpec::TriggerPlayer::TriggeredCardController) {
         spec.triggerControllerIsCard = !(spec.selfOnly || youCtrlOnly);

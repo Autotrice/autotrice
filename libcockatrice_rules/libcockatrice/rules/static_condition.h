@@ -108,7 +108,11 @@ struct StaticCondition
     /// and rejects other condition keys) of any ScriptAbility (e.g. a Continuous static or an AB$ Mana ability).
     /// An `AB$` line also reads `PlayerTurn$ True`, `OpponentTurn$ True` and `Activation$ Threshold|Delirium|Hellbent|
     /// Metalcraft` as the matching named condition (a second, different one is a reason).
-    static StaticCondition parseParams(const ScriptAbility &ability);
+    /// @p triggerGate: the line is a trigger's intervening-if, judged by phaseGateHolds, which fills the source's
+    /// remembered cards and offers the trigger unless the gate is provably No. Only there are `PresentDefined$
+    /// Remembered` and a battlefield owner property (`YouOwn`, `YouDontOwn`, `OppOwn`) read; a static needs a Yes it
+    /// can't get for them, so it keeps them as reasons (#2446, #2448).
+    static StaticCondition parseParams(const ScriptAbility &ability, bool triggerGate = false);
 
     /// Why the counts can't be measured from @p svars (`svar-missing:X`, `count:...`); empty when they can.
     [[nodiscard]] QStringList unmeasurable(const QMap<QString, QString> &svars,

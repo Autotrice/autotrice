@@ -296,15 +296,46 @@ TEST(T6RepeateachRememberedValuesA, InnerSelectorLinksReadTheIterationPlayer)
     EXPECT_TRUE(supported(kIsRememberedScript)) << reasonsOf(kIsRememberedScript).toStdString();
 }
 
-TEST(T6RepeateachRememberedValuesA, ValidCardsAndChangeTypeStayManual)
+TEST(T6RepeateachRememberedValuesA, ValidCardsAndChangeTypeReadTheIterationPlayer)
 {
-    // These handlers build their own card facts without the pass's remembered player: a separate seam.
-    EXPECT_FALSE(supported(kPumpScript));
-    EXPECT_TRUE(reasonsOf(kPumpScript).contains(QLatin1String("repeat:PumpAll.ValidCards")))
-        << reasonsOf(kPumpScript).toStdString();
-    EXPECT_FALSE(supported(kChangeScript));
-    EXPECT_TRUE(reasonsOf(kChangeScript).contains(QLatin1String("repeat:ChangeZone.ChangeType")))
-        << reasonsOf(kChangeScript).toStdString();
+    // #2501 / #2527: the PumpAll and ChangeZone handlers read the pass's framed player into their card facts.
+    EXPECT_TRUE(supported(kPumpScript)) << reasonsOf(kPumpScript).toStdString();
+    EXPECT_TRUE(supported(kChangeScript)) << reasonsOf(kChangeScript).toStdString();
+}
+
+TEST_F(T6RepeateachRememberedValuesATest, PumpAllPumpsOnlyTheIterationPlayersCreatures)
+{
+    startGame();
+    Server_Card *mine = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *theirs = put(players[1], QStringLiteral("Test Bear"));
+    Server_Card *third = put(players[2], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(mine && theirs && third);
+    const QString before = mine->getPT();
+    Server_Card *spell = put(players[0], QStringLiteral("Test Repeat Pump"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(theirs->getPT(), QStringLiteral("3/3"));
+    EXPECT_EQ(third->getPT(), QStringLiteral("3/3"));
+    EXPECT_EQ(mine->getPT(), before) << "the caster is not an opponent, so its creature is not pumped";
+}
+
+TEST_F(T6RepeateachRememberedValuesATest, ChangeZonePicksFromEachIterationPlayersGraveyard)
+{
+    startGame();
+    Server_Card *bears[3] = {};
+    for (int i = 0; i < 3; ++i) {
+        bears[i] = put(players[i], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+        ASSERT_NE(bears[i], nullptr);
+    }
+    Server_Card *spell = put(players[0], QStringLiteral("Test Repeat Change"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_TRUE(zone(players[i], ZoneNames::HAND)->getCards().contains(bears[i]))
+            << "player " << i << "'s only graveyard card is the forced pick";
+    }
 }
 
 TEST(T6RepeateachRememberedValuesA, ChooseCardChoicesReadTheIterationPlayer)

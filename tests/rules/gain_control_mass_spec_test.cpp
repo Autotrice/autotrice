@@ -47,6 +47,15 @@ TEST(GainControlMass, OtherShapesStayManual)
     // Another controller, another duration, a remembered result, a target or a Defined$ beside it, a player named by a
     // target, and a selector the engine cannot test.
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | NewController$ Targeted").isEmpty());
+    // #2306: a player read from a target needs this link's own player target; a player target owns no card.
+    EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | NewController$ TargetedPlayer")
+                    .contains("newController:TargetedPlayer"));
+    EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | NewController$ ParentTarget")
+                    .contains("newController:ParentTarget"));
+    EXPECT_TRUE(reasons("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature | NewController$ TargetedOwner")
+                    .contains("newController:TargetedOwner"));
+    EXPECT_TRUE(reasons("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature | NewController$ TargetedPlayer")
+                    .isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | LoseControl$ LeavesPlay").isEmpty());
     // RememberControlled$ is read: the permanent taken is the chain's Remembered card.
     EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | RememberControlled$ True").isEmpty());

@@ -2935,8 +2935,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
     };
-    // CONT-ADDABILITY: a granted ability's line and chain are SVars of the grantor's face, not of the token's own. It is
-    // read before the token's script: an Effect's ability is carried by a card with no script of its own.
+    // CONT-ADDABILITY: a granted ability's line and chain are SVars of the grantor's face, not of the token's own. It
+    // is read before the token's script: an Effect's ability is carried by a card with no script of its own.
     GrantedAbilityLine grantedLine;
     if (card->isOfferedAbility() && card->getOfferedAbility() == rules::kGrantedAbilityOffer) {
         grantedLine = grantedAbilityLineOf(library, card);
@@ -4707,55 +4707,54 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                    minigames::expand(
                        link, face, library, caster, players, chain, ask,
                        [&](const auto &b) { self(self, b, depth + 1); }, definedPlayers, halted, prompts.refusal)) {
-        } else if (voteexpand::splice(
-                       link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); },
-                       [&](const QList<voteexpand::VotePass> &passes) {
-                           // EachVote$: each vote's choice is planned as a RepeatEach iteration over its voter, so
-                           // `Remembered` (Defined$, RememberedPlayerOwn / Ctrl choices) names the voter, and the pass is
-                           // framed with the voter as the remembered player while it runs.
-                           // The counts are read before anything runs, so they are judged against the chain
-                           // before the vote, as a RepeatEach judges them before its first pass.
-                           const QList<rules::ScriptAbility> beforeVote = chain;
-                           // StoreVoteNum$: `VoteNum` is inlined per pass below; the plan reads it as a number, as
-                           // the support check does.
-                           QMap<QString, QString> votedSvars = face.svars;
-                           if (!votedSvars.contains(QStringLiteral("VoteNum"))) {
-                               votedSvars.insert(QStringLiteral("VoteNum"), QStringLiteral("Number$0"));
-                           }
-                           const int group = repeatGroups++;
-                           int pass = 0;
-                           for (const voteexpand::VotePass &vote : passes) {
-                               const rules::RepeatEachPlan plan =
-                                   voteexpand::eachVotePlan(vote.key, vote.votes >= 0 ? votedSvars : face.svars);
-                               if (!plan.isSupported() || plan.over != rules::RepeatEachPlan::Over::Players ||
-                                   plan.deferred) {
-                                   halted = true;
-                                   prompts.refusal =
-                                       QStringLiteral("this vote's choice can't be run for each vote; resolve it by hand");
-                                   return;
-                               }
-                               if (plan.countsDisturbedBy(beforeVote)) {
-                                   halted = true;
-                                   prompts.refusal = QStringLiteral(
-                                       "this counts cards an earlier part of the effect may change; resolve it by hand");
-                                   return;
-                               }
-                               const int passFrom = int(chain.size());
-                               for (const rules::ScriptAbility &voted :
-                                    plan.instantiate(vote.voter->getPlayerId(), [&](const QString &name) {
-                                        return repeatPlayerStat(vote.voter, name);
-                                    })) {
-                                   self(self, vote.votes >= 0 ? voteexpand::withVoteNum(voted, vote.votes) : voted,
-                                        depth + 1);
-                                   if (halted) {
-                                       return;
-                                   }
-                               }
-                               tagPass(passFrom, int(chain.size()), group, pass++);
-                               repeatPassPlayers[group].append(vote.voter);
-                           }
-                       },
-                       halted, prompts.refusal)) {
+        } else if (
+            voteexpand::splice(
+                link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); },
+                [&](const QList<voteexpand::VotePass> &passes) {
+                    // EachVote$: each vote's choice is planned as a RepeatEach iteration over its voter, so
+                    // `Remembered` (Defined$, RememberedPlayerOwn / Ctrl choices) names the voter, and the pass is
+                    // framed with the voter as the remembered player while it runs.
+                    // The counts are read before anything runs, so they are judged against the chain
+                    // before the vote, as a RepeatEach judges them before its first pass.
+                    const QList<rules::ScriptAbility> beforeVote = chain;
+                    // StoreVoteNum$: `VoteNum` is inlined per pass below; the plan reads it as a number, as
+                    // the support check does.
+                    QMap<QString, QString> votedSvars = face.svars;
+                    if (!votedSvars.contains(QStringLiteral("VoteNum"))) {
+                        votedSvars.insert(QStringLiteral("VoteNum"), QStringLiteral("Number$0"));
+                    }
+                    const int group = repeatGroups++;
+                    int pass = 0;
+                    for (const voteexpand::VotePass &vote : passes) {
+                        const rules::RepeatEachPlan plan =
+                            voteexpand::eachVotePlan(vote.key, vote.votes >= 0 ? votedSvars : face.svars);
+                        if (!plan.isSupported() || plan.over != rules::RepeatEachPlan::Over::Players || plan.deferred) {
+                            halted = true;
+                            prompts.refusal =
+                                QStringLiteral("this vote's choice can't be run for each vote; resolve it by hand");
+                            return;
+                        }
+                        if (plan.countsDisturbedBy(beforeVote)) {
+                            halted = true;
+                            prompts.refusal = QStringLiteral(
+                                "this counts cards an earlier part of the effect may change; resolve it by hand");
+                            return;
+                        }
+                        const int passFrom = int(chain.size());
+                        for (const rules::ScriptAbility &voted :
+                             plan.instantiate(vote.voter->getPlayerId(), [&](const QString &name) {
+                                 return repeatPlayerStat(vote.voter, name);
+                             })) {
+                            self(self, vote.votes >= 0 ? voteexpand::withVoteNum(voted, vote.votes) : voted, depth + 1);
+                            if (halted) {
+                                return;
+                            }
+                        }
+                        tagPass(passFrom, int(chain.size()), group, pass++);
+                        repeatPassPlayers[group].append(vote.voter);
+                    }
+                },
+                halted, prompts.refusal)) {
         } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickPlayer;
@@ -5888,17 +5887,24 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     {
                         QList<bool> seen;
                         std::function<bool(int)> augment = [&](int arrowIndex) {
+                            // #2455: a fitting link with room comes first, in link order, so an arrow keeps its
+                            // drawn-order link when two links accept the same objects; an earlier arrow is
+                            // re-routed only when no fitting link has room.
+                            for (int r = 0; r < ranges.size(); ++r) {
+                                if (!seen.at(r) && matchedTo.at(r).size() < capacity.at(r) &&
+                                    arrowFits(supportedLinks.at(ranges.at(r).index), arrows.at(arrowIndex),
+                                              ranges.at(r).otherZones)) {
+                                    matchedTo[r].append(arrowIndex);
+                                    arrowMatched[arrowIndex] = true;
+                                    return true;
+                                }
+                            }
                             for (int r = 0; r < ranges.size(); ++r) {
                                 if (seen.at(r) || !arrowFits(supportedLinks.at(ranges.at(r).index),
                                                              arrows.at(arrowIndex), ranges.at(r).otherZones)) {
                                     continue;
                                 }
                                 seen[r] = true;
-                                if (matchedTo.at(r).size() < capacity.at(r)) {
-                                    matchedTo[r].append(arrowIndex);
-                                    arrowMatched[arrowIndex] = true;
-                                    return true;
-                                }
                                 for (int k = 0; k < matchedTo.at(r).size(); ++k) {
                                     const int existing = matchedTo.at(r).at(k);
                                     if (augment(existing)) {
@@ -7922,8 +7928,9 @@ QString runResolveSegment(SegmentContext &seg,
             parentTargets = latestTargets;
             latestTargets = allTargets;
             target = allTargets.isEmpty() ? Target() : allTargets.first();
-            targetedController =
-                allTargets.size() == 1 ? (target.controller ? target.controller : target.player) : nullptr;
+            // #2449: only a targeted card has a controller (Forge TargetedController); a targeted player is not
+            // its own. `ControlledBy TargetedController` reads the player in boardFor (#1694).
+            targetedController = allTargets.size() == 1 ? target.controller : nullptr;
             handlerContext.targetedController = targetedController;
             // The owner is read now, before an earlier link moves the card (a permanent shuffled into its owner's
             // library).
@@ -11939,9 +11946,9 @@ static void collectTargetedLinksFromStep(const rules::CardFace &face,
         if (step.api == QLatin1String("Charm") && spell && spell->getCastModesChosen() && !spell->isOfferedAbility() &&
             !spell->isOfferedTrigger()) {
             const QStringList modes = step.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
-            const bool canRepeat =
-                step.param(QStringLiteral("CanRepeatModes")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
-                0;
+            const bool canRepeat = step.param(QStringLiteral("CanRepeatModes"))
+                                       .trimmed()
+                                       .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
             QStringList chosen;
             if (canRepeat) {
                 for (const QString &mode : spell->getCastModes()) {
@@ -11959,7 +11966,8 @@ static void collectTargetedLinksFromStep(const rules::CardFace &face,
             }
             for (const QString &key : chosen) {
                 const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(key));
-                collectTargetedLinksFromStep(face, step.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed,
+                collectTargetedLinksFromStep(face,
+                                             step.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed,
                                              spell, links, depth + 1);
             }
         } else if (step.has(QStringLiteral("ValidTgts"))) {
@@ -12023,9 +12031,8 @@ static bool targetedLinks(const rules::CardFace &face,
     return targetedLinksInChain(face, face.abilities[spellIdx], spell, links, status, reason);
 }
 
-static void copyResponseToSlot(const Response_ValidTargets &src,
-                               bool targetUnique,
-                               Response_ValidTargets::TargetSlot &dst)
+static void
+copyResponseToSlot(const Response_ValidTargets &src, bool targetUnique, Response_ValidTargets::TargetSlot &dst)
 {
     dst.mutable_legal_cards()->CopyFrom(src.legal_cards());
     dst.mutable_unknown_cards()->CopyFrom(src.unknown_cards());
@@ -12268,8 +12275,8 @@ static QString synthesizeTargetPrompt(const rules::ScriptAbility &link,
             subjects.append(plural ? QStringLiteral("players") : QStringLiteral("player"));
         }
     }
-    const QString subject = subjects.isEmpty() ? (plural ? QStringLiteral("targets") : QStringLiteral("target"))
-                                               : joinOrList(subjects);
+    const QString subject =
+        subjects.isEmpty() ? (plural ? QStringLiteral("targets") : QStringLiteral("target")) : joinOrList(subjects);
     QString zoneSuffix;
     if (!targetZones.isEmpty() && !targetZones.contains(QLatin1String(ZoneNames::TABLE))) {
         QStringList zonePhrases;
@@ -12557,7 +12564,8 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         }
 
         if (link.api == QLatin1String("Counter")) {
-            const rules::CounterKinds counterKinds = rules::CounterKinds::parse(link.param(QStringLiteral("TargetType")));
+            const rules::CounterKinds counterKinds =
+                rules::CounterKinds::parse(link.param(QStringLiteral("TargetType")));
             if (!counterKinds.isSupported()) {
                 refuseSlot(Response_ValidTargets::UNSUPPORTED,
                            QStringLiteral("this kind of counter target is resolved by hand"));
@@ -12611,7 +12619,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
             if (!otherZones.isEmpty() && !otherZones.contains(QLatin1String(ZoneNames::TABLE))) {
                 table = nullptr; // the link picks its target in another zone only
             }
-            for (const Server_Card *card : spec.hasCards && table ? table->getCards() : QList<Server_Card *>()) {
+            for (const Server_Card *card : spec.hasCards &&table ? table->getCards() : QList<Server_Card *>()) {
                 Server_Player *controller = nullptr;
                 const Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller, ignored,
                                                              nullptr, otherZones, spell, targetX);

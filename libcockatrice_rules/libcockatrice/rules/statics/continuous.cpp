@@ -95,8 +95,12 @@ AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QSt
         // The standalone AddColor reader works on the battlefield; the AffectedZone loop reports other zones.
         result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") + zones.text());
     }
-    if (!effectZonesWalked(ability)) {
-        result.unsupported.append(QStringLiteral("static-param:Continuous.EffectZone"));
+    // #2302: the server's colour walk (applyColorStatics / parseAddColorStatic) hosts AddColor$ from the battlefield
+    // only; a line hosted anywhere else would be reported automated and change nothing.
+    if (ability.has(QStringLiteral("EffectZone")) &&
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        result.unsupported.append(QStringLiteral("zone:Continuous.EffectZone.") +
+                                  ability.param(QStringLiteral("EffectZone")).trimmed());
     }
     if (ability.has(QStringLiteral("AffectedDefined"))) {
         continuousAffectedSelector(ability, result.unsupported);

@@ -261,16 +261,42 @@ checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode
     readDesignation(trigger, spec);
 }
 
+/// The combat-reference properties a trigger selector may name but no server path fills a fact for yet (goad,
+/// enlist, the attack requirement: CardFacts::combat goadedKnown / enlistedKnown / hadToAttackKnown). The matcher
+/// answers them Unknown in every real game, so a trigger reading one would be counted automated and never offered:
+/// it keeps a reason until the facts are filled (#2426).
+inline QStringList unfilledCombatProps(const ValidSelector &selector)
+{
+    static const QSet<QString> unfilled = {QStringLiteral("IsGoaded"), QStringLiteral("enlisted"),
+                                           QStringLiteral("enlistedThisCombat"),
+                                           QStringLiteral("hadToAttackThisCombat")};
+    static const QRegularExpression separators(QStringLiteral("[,.+]"));
+    QStringList out;
+    for (const QString &raw : selector.source.split(separators, Qt::SkipEmptyParts)) {
+        QString token = raw.trimmed();
+        if (token.startsWith(QLatin1Char('!'))) {
+            token = token.mid(1); // the negation of an Unknown answer is Unknown too
+        }
+        if (unfilled.contains(token) && !out.contains(token)) {
+            out.append(token);
+        }
+    }
+    return out;
+}
+
 /// Appends the reasons for a card selector to @p out, in the same `valid:<prop>` shape the effect parsers emit: one
 /// per failing property, so a property that blocks several parameters groups under one tag. An empty selector names
-/// no property: it gets its own `valid:(none)` tag.
+/// no property: it gets its own `valid:(none)` tag. A combat-reference property no fact fills (unfilledCombatProps)
+/// is named too, after the unreadable ones.
 inline void appendSelectorReasons(const ValidSelector &selector, QStringList &out)
 {
     if (selector.source.isEmpty()) {
         out.append(QStringLiteral("valid:(none)"));
         return;
     }
-    for (const QString &part : selector.unsupported) {
+    QStringList parts = selector.unsupported;
+    parts.append(unfilledCombatProps(selector));
+    for (const QString &part : parts) {
         const QString reason = QStringLiteral("valid:") + part;
         if (!out.contains(reason)) {
             out.append(reason);
@@ -282,9 +308,9 @@ inline void appendSelectorReasons(const ValidSelector &selector, QStringList &ou
 inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const QString &key)
 {
     Q_UNUSED(key); // the failing property is what the reason names now; naming the parameter is its own slice
-    // COMBAT-REFS: a trigger's card selector reads the combat-reference forms the facts can answer (IsGoaded,
-    // enlistedThisCombat, hadToAttackThisCombat, gotBlockedThisTurn, blockingSource, ...). A form no fact fills
-    // matches Unknown, so the trigger is simply not offered rather than guessed.
+    // COMBAT-REFS: a trigger's card selector reads the combat-reference forms the facts can answer
+    // (gotBlockedThisTurn, blockingSource, ...). A form no server fact fills yet (IsGoaded, enlisted,
+    // hadToAttackThisCombat) keeps its reason through appendSelectorReasons, so the trigger is reported manual.
     const ValidSelector selector = ValidSelector::parse(text.trimmed(), false, false, true);
     appendSelectorReasons(selector, spec.unsupported);
     return selector;

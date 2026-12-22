@@ -391,9 +391,12 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
         }
         result.affected = ValidSelector::parse(QStringLiteral("Card.Self"));
     } else {
-        // The host-zone walk reads Battlefield, Graveyard, Exile, Command, Stack and All; only a zone it never walks
-        // (Hand, Library) stays manual.
-        if (!effectZonesWalked(ability)) {
+        // #2302: the server's colour walk (applyColorStatics) hosts a non-defining colour static from the battlefield
+        // only; any other EffectZone$ would be reported automated and change nothing.
+        // Command stays read: Effect- and emblem-hosted colour statics are walked from there (effectStaticSources).
+        if (ability.has(QStringLiteral("EffectZone")) &&
+            ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield") &&
+            ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Command")) {
             result.unsupported.append(QStringLiteral("zone:Continuous.EffectZone.") +
                                       ability.param(QStringLiteral("EffectZone")).trimmed());
         }

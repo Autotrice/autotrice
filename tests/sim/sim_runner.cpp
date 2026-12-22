@@ -103,7 +103,11 @@ constexpr int COMBAT_DAMAGE = 7;
 constexpr int MAIN2 = 9;
 constexpr int END_STEP = 10;
 
+#ifdef COCKATRICE_SOURCE_DIR
+QString g_sourceDir = QString::fromUtf8(COCKATRICE_SOURCE_DIR) + QStringLiteral("/tests/sim"); // set by CMake
+#else
 QString g_sourceDir = QFileInfo(__FILE__).absolutePath();
+#endif
 QString g_cards;       // --cards / FORGE_CARDSFOLDER
 QString g_transcripts; // --transcripts
 QString g_telemetry;   // --telemetry <file>: one JSON line appended per game

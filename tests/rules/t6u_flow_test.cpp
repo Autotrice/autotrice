@@ -22,24 +22,29 @@ QString reasonsOf(const rules::RepeatEachPlan &plan)
 
 } // namespace
 
-TEST(T6uFlow, ScopedBattlefieldCountSurvivesThePassesOwnSacrifice)
+TEST(T6uFlow, ScopedBattlefieldCountWithThePassesOwnSacrificeStaysManual)
 {
-    // Zodiark, Umbral God: each player sacrifices half the non-God creatures they control.
+    // Zodiark, Umbral God: each player sacrifices half the non-God creatures they control. #2451: the next pass's
+    // Sacrifice comes after this pass's, which the resolver can't plan (prompt:after-sacrifice), so it stays manual.
     const QMap<QString, QString> svars{
         {"DBSacrifice", "DB$ Sacrifice | Amount$ Y | SacValid$ Creature.nonGod | Defined$ Remembered"},
         {"Y", "Count$Valid Creature.nonGod+RememberedPlayerCtrl/HalfDown"}};
     const auto plan = planFor("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBSacrifice", svars);
-    EXPECT_TRUE(plan.isSupported()) << reasonsOf(plan).toStdString();
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(reasonsOf(plan).contains(QLatin1String("repeat:Sacrifice.Amount.after-iteration")))
+        << reasonsOf(plan).toStdString();
 }
 
-TEST(T6uFlow, PlayerCountRememberedFormSurvivesThePassesOwnSacrifice)
+TEST(T6uFlow, PlayerCountRememberedFormWithThePassesOwnSacrificeStaysManual)
 {
-    // Pox Plague: Defined$ Player.IsRemembered names the pass player; the count is that player's permanents.
+    // Pox Plague: Defined$ Player.IsRemembered names the pass player; the count is that player's permanents (#2451).
     const QMap<QString, QString> svars{
         {"DBSac", "DB$ Sacrifice | SacValid$ Permanent | Amount$ Z | Defined$ Player.IsRemembered"},
         {"Z", "PlayerCountRemembered$Valid Permanent.RememberedPlayerCtrl/HalfDown"}};
     const auto plan = planFor("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBSac", svars);
-    EXPECT_TRUE(plan.isSupported()) << reasonsOf(plan).toStdString();
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(reasonsOf(plan).contains(QLatin1String("repeat:Sacrifice.Amount.after-iteration")))
+        << reasonsOf(plan).toStdString();
 }
 
 TEST(T6uFlow, ACountOtherPlayersBoardStillRefusesAfterThePass)

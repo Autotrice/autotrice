@@ -58,18 +58,25 @@ TEST(T8_226TriggerPlayers, TriggerControllerOtherWordsStayManual)
 
 // ---------------------------------------------------------------- OptionalDecider (Death Match, Fecundity, Lost
 // Auramancers, Pandemonium)
-// The decider is recorded (spec.optionalDecider) for the controller of the moved card. The may-prompt itself is not
-// implemented for any decider yet, You included (PR Still manual).
+// The decider is recorded (spec.optionalDecider) for the controller of the moved card. The offer's accept/decline is
+// the may, and it goes to the watcher's controller, so the line is supported only when the moved card is provably
+// theirs (`Card.Self`, `YouCtrl`); for any creature another player decides and it stays manual (#2503).
 
 TEST(T8_226TriggerPlayers, OptionalDeciderReadsTheMovedCardsController)
 {
     const QString line = QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
-                                        "ValidCard$ Creature | Execute$ TrigDraw | "
+                                        "ValidCard$ Creature.YouCtrl | Execute$ TrigDraw | "
                                         "OptionalDecider$ TriggeredCardController");
     EXPECT_TRUE(supported(line)) << joined(reasonsOf(line));
     const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
     EXPECT_EQ(spec.optionalDecider, TriggerSpec::TriggerPlayer::TriggeredCardController);
     EXPECT_TRUE(spec.optional);
+
+    // Fecundity / Pandemonium: any creature's controller decides, but the watcher's controller gets the offer.
+    const QString anyCreature = QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                               "ValidCard$ Creature | Execute$ TrigDraw | "
+                                               "OptionalDecider$ TriggeredCardController");
+    EXPECT_EQ(reasonsOf(anyCreature), QStringList{"trigger-param:ChangesZone.OptionalDecider"});
 }
 
 TEST(T8_226TriggerPlayers, OptionalDeciderOtherPlayersStayManual)

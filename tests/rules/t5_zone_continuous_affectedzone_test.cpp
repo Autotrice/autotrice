@@ -112,15 +112,14 @@ TEST(T5ZoneContinuousAffectedZoneTest, AllWithPtOutsideTheBattlefieldStaysManual
     EXPECT_TRUE(vetoOf(line).contains(zoneReason("All"))) << vetoOf(line).join(',').toStdString();
 }
 
-TEST(T5ZoneContinuousAffectedZoneTest, EffectZoneAllIsAWalkedHostZone)
+TEST(T5ZoneContinuousAffectedZoneTest, EffectZoneAllColourStaticStaysManual)
 {
-    // The host-zone walk reads Battlefield, Graveyard, Exile, Command, Stack and All; a colour static hosted in any
-    // zone works from there.
+    // #2302: the server's colour walk (applyColorStatics) reads non-defining colour statics from the battlefield
+    // only, so one hosted in every zone would do nothing from a graveyard or exile: it names its host zone.
     const QString line = QStringLiteral(
         "Mode$ Continuous | Affected$ Card.Self | CharacteristicDefining$ False | EffectZone$ All | SetColor$ All");
     const QStringList veto = vetoOf(line);
-    EXPECT_FALSE(veto.contains(QStringLiteral("zone:Continuous.EffectZone.All"))) << veto.join(',').toStdString();
-    EXPECT_FALSE(veto.contains(QStringLiteral("static-param:Continuous.EffectZone"))) << veto.join(',').toStdString();
+    EXPECT_TRUE(veto.contains(QStringLiteral("zone:Continuous.EffectZone.All"))) << veto.join(',').toStdString();
 }
 
 TEST(T5ZoneContinuousAffectedZoneTest, AllColourLinesAreReadInEveryZone)

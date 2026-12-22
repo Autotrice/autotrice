@@ -986,12 +986,25 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
         }
     }
-    if (link.has(QStringLiteral("ValidTgts")) && carriesTarget) {
-        for (const QString &part : TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).unsupported) {
+    // #2462: a DB$ link's trigger line (`link`) has its target keys stripped, but they are the link's own: read them
+    // from the line as written, as before #2346. An A: line's ValidTgts$ belongs to the ability and its SubAbility
+    // chain, so it stays out of this check.
+    const bool chainLink = line.kind == QLatin1String("DB");
+    const ScriptAbility &targetLine = chainLink ? line : link;
+    if (chainLink && !carriesTarget) {
+        for (const char *key : {"ValidTgts", "TgtPrompt", "TargetMin", "TargetMax"}) {
+            const QString name = QString::fromLatin1(key);
+            if (line.has(name) && !isIgnoredParam(name)) {
+                r << QStringLiteral("param:DelayedTrigger.") + name;
+            }
+        }
+    }
+    if (targetLine.has(QStringLiteral("ValidTgts")) && carriesTarget) {
+        for (const QString &part : TargetSpec::parse(targetLine.param(QStringLiteral("ValidTgts"))).unsupported) {
             r << QStringLiteral("valid:") + part;
         }
-        const QString minText = link.param(QStringLiteral("TargetMin")).trimmed();
-        const QString maxText = link.param(QStringLiteral("TargetMax")).trimmed();
+        const QString minText = targetLine.param(QStringLiteral("TargetMin")).trimmed();
+        const QString maxText = targetLine.param(QStringLiteral("TargetMax")).trimmed();
         // One arrow: the trigger's execute reads the one remembered target.
         if ((!minText.isEmpty() && minText != QLatin1String("0") && minText != QLatin1String("1")) ||
             (!maxText.isEmpty() && maxText != QLatin1String("1"))) {

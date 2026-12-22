@@ -177,6 +177,13 @@ void releaseChain(Server_Game *game, State &state)
     state.lastId = -1;
 }
 
+/// The command made a resolve record of its own: that record is what undo takes back, so the chain pushes no Snapshot
+/// entry beside it.
+bool madeOwnRecord(Server_Game *game, const State &state)
+{
+    return game->getResolvesRecorded() != state.chainResolves;
+}
+
 /// Ends the chain's current segment as an entry when it moved or changed something (or @p force: the command's own
 /// first segment, which is an entry even when only the phase moved). Otherwise it stays open, for the step boundary.
 void closeChainSegment(Server_Game *game,
@@ -211,7 +218,9 @@ void closeChainSegment(Server_Game *game,
 /// The command's own work, before the server's steps start, is an entry of the command's label.
 void flushCommandWork(Server_Game *game, State &state)
 {
-    if (game->getResolvesRecorded() != state.chainResolves) {
+    // A resolve waiting on a prompt is not done: the record its answer makes is what undo takes back, so opening the
+    // prompt is no entry of its own (the command's finish discards it too).
+    if (madeOwnRecord(game, state) || game->getPendingResolve() != nullptr) {
         return;
     }
     const bool force = !state.commandFlushed && state.outerKind == ScopeKind::Command;
@@ -270,13 +279,13 @@ void Scope::finish(bool keep)
     open = false;
     State &state = game->undoState();
     if (child) {
-        if (keep && game->getResolvesRecorded() == state.chainResolves) {
+        if (keep && !madeOwnRecord(game, state)) {
             closeChainSegment(game, state, label, actorId, false);
         }
         return;
     }
     state.scopeDepth = 0;
-    if (keep && game->getResolvesRecorded() == resolvesBefore) {
+    if (keep && !madeOwnRecord(game, state)) {
         closeChainSegment(game, state, label, actorId, !state.commandFlushed && kind == ScopeKind::Command, labelHidden,
                           card);
     }
@@ -295,7 +304,7 @@ void closeSegment(Server_Game *game)
 void closeStep(Server_Game *game, const QString &label)
 {
     State &state = game->undoState();
-    if (state.scopeDepth == 0 || !state.cursor || game->getResolvesRecorded() != state.chainResolves) {
+    if (state.scopeDepth == 0 || !state.cursor || madeOwnRecord(game, state)) {
         return;
     }
     flushCommandWork(game, state);
@@ -336,6 +345,23 @@ bool needsApprovalFrom(const ResolveRecord &entry, int playerId)
 int newGroupId(Server_Game *game)
 {
     return game->undoState().nextGroupId++;
+}
+
+void rebaseAfterJoin(Server_Game *game)
+{
+    State &state = game->undoState();
+    if (state.scopeDepth == 0 || !state.cursor) {
+        return;
+    }
+    // The work so far now rides on an earlier record (Server_Game::addToResolve): the chain's segment restarts from
+    // the board as it is, so only what the command does after this is diffed into an entry of its own (#2458).
+    auto now = std::make_shared<gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
+    if (state.cursor != state.lastBefore) {
+        game->snapshotRegistry().release(state.cursor.get());
+    }
+    game->snapshotRegistry().hold(now.get(), now->referencedCards());
+    state.cursor = std::move(now);
+    state.commandFlushed = true;
 }
 
 // ---- keyframes ---------------------------------------------------------------------------------------------------

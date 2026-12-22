@@ -191,6 +191,23 @@ bool parseLiteralCompare(const QString &text, ConditionCompare &out)
     return ok;
 }
 
+/// An alternative-cost kind of the cast (`Spell.Warp` on a ValidSA$, `CastSa Spell.Mayhem`, `prowled`, ...). The
+/// cast path records no such kind yet (CardFacts::altCostKind is never filled), so the selector would answer Unknown
+/// for every cast and the trigger would never be offered: the prop stays unsupported until it is recorded (#2447).
+bool readsUnrecordedAltCostKind(const QString &raw)
+{
+    static const QSet<QString> words = {"Mayhem",  "Warp",    "Prowl",   "Sneak",    "Spectacle",
+                                        "Madness", "prowled", "sneaked", "spectacle"};
+    QString prop = raw.trimmed();
+    if (prop.startsWith(QLatin1Char('!'))) {
+        prop = prop.mid(1);
+    }
+    if (prop.startsWith(QLatin1String("CastSa Spell."))) {
+        prop = prop.mid(13);
+    }
+    return words.contains(prop);
+}
+
 } // namespace
 
 SpellFilter SpellFilter::parse(const QString &text)
@@ -203,6 +220,9 @@ SpellFilter SpellFilter::parse(const QString &text)
         QStringList rest;
         if (dot >= 0) {
             for (const QString &prop : part.mid(dot + 1).split(QLatin1Char('+'))) {
+                if (readsUnrecordedAltCostKind(prop)) {
+                    filter.unsupported.append(prop);
+                }
                 if (isSourceProp(prop)) {
                     alt.throughSource = true;
                 } else {

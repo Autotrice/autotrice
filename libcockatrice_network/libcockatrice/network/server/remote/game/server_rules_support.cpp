@@ -1534,7 +1534,8 @@ void fillCombatRelations(rules::CardFacts &facts,
     const bool inCombat = !combat.getAttacks().isEmpty();
     // T6-SEL-COMBAT-REFS: `blockingCreatureYouCtrl` (the attacker the card blocks is controlled by the resolving
     // player) and `blockingEnchanted` / `blockingEquipped` (the attacker is the card the source is attached to).
-    // Both stay unknown when there is no combat entry to read, never a guess.
+    // Both stay unknown outside combat, never a guess. In combat, a host on the battlefield with no attack entry is
+    // blocked by nothing, so the card is a firm no (#2463).
     if (youPlayer && inCombat) {
         facts.combat.blockingYouCtrlKnown = true;
         for (const CombatAttack &attack : combat.getAttacks()) {
@@ -1546,10 +1547,9 @@ void fillCombatRelations(rules::CardFacts &facts,
     }
     if (inCombat && onBattlefield(source)) {
         if (const Server_Card *host = source->getParentCard(); onBattlefield(host)) {
-            if (const CombatAttack *hostAttack = combat.findAttack(keyOf(host).first, keyOf(host).second)) {
-                facts.combat.blockingAttachedSourceKnown = true;
-                facts.combat.blockingAttachedSource = hostAttack->blockers.contains(keyOf(card));
-            }
+            const CombatAttack *hostAttack = combat.findAttack(keyOf(host).first, keyOf(host).second);
+            facts.combat.blockingAttachedSourceKnown = true;
+            facts.combat.blockingAttachedSource = hostAttack && hostAttack->blockers.contains(keyOf(card));
         }
     }
     // Q1c: the combat forms that name the cards an Effect remembered. A match is settled at once; a "no" needs every
@@ -2528,8 +2528,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // graveyard, so this is read in every zone, not only on the battlefield.
         if (auto *controller = qobject_cast<Server_Player *>(zone->getPlayer())) {
             facts.controllerIsCorruptedKnown = true;
-            const Server_Counter *poison =
-                controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
+            const Server_Counter *poison = controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
             facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
         }
         const QString &zoneName = zone->getName();
@@ -3345,7 +3344,7 @@ void fillDamagedByFacts(rules::CardFacts &facts,
         if (remembered) {
             nested->rememberedKnown = true;
             nested->isRemembered = std::any_of(remembered->cbegin(), remembered->cend(),
-                                              [damager](const Server_Card *each) { return each == damager; });
+                                               [damager](const Server_Card *each) { return each == damager; });
         }
         facts.damagedBySources.append(std::move(nested));
     }
