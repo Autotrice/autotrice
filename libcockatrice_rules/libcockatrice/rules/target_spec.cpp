@@ -120,6 +120,19 @@ TargetSpec parseTargets(const QString &text,
             for (const char *type : {"Creature", "Planeswalker", "Battle"}) {
                 cardParts << QString::fromLatin1(type) + QLatin1Char('.') + part.mid(4);
             }
+        } else if (part == QLatin1String("Player.attackedWithCreaturesThisTurn") ||
+                   part == QLatin1String("Opponent.attackedWithCreaturesThisTurn")) {
+            // The targeted player must have attacked with a creature this turn. Like withMoreLandsThanYou, a plain
+            // player term in the same list lifts the restriction.
+            spec.attackedWithCreaturesThisTurn = true;
+            anyTurnPlayerTerm = true;
+            if (part.startsWith(QLatin1String("Opponent"))) {
+                if (spec.players == TargetSpec::None) {
+                    spec.players = TargetSpec::OpponentsOnly;
+                }
+            } else {
+                spec.players = TargetSpec::Any;
+            }
         } else if (part.startsWith(QLatin1String("Player")) || part.startsWith(QLatin1String("Opponent"))) {
             if (!readPlayerTerm(part, spec, anyTurnPlayerTerm, anyPlainPlayerTerm)) {
                 spec.unsupported.append(QStringLiteral("ValidTgts.") + part);
@@ -133,6 +146,7 @@ TargetSpec parseTargets(const QString &text,
     // `Player,Opponent.withMoreLandsThanYou` allows any player, lands or not.
     spec.activeOnly = spec.activeOnly && !anyTurnPlayerTerm;
     spec.moreLandsThanYou = spec.moreLandsThanYou && !anyPlainPlayerTerm;
+    spec.attackedWithCreaturesThisTurn = spec.attackedWithCreaturesThisTurn && !anyPlainPlayerTerm;
     if (!cardParts.isEmpty()) {
         spec.hasCards = true;
         // T5A-SEL-SPELL-BASE: a `ValidTgts$` names what a link may target, and a link's target may be a spell or
