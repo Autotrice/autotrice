@@ -268,8 +268,8 @@ QString planPumpArm(PlanArmContext &arm,
             if (doubleDef) {
                 proto.addToughness = qMax(0, facts.toughness);
             }
-            hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() ||
-                      proto.canBlockAny;
+            hasBuff =
+                proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() || proto.canBlockAny;
         }
         if (hasBuff && !durationOver) {
             step.buffs.append(proto);

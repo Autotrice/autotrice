@@ -268,11 +268,11 @@ struct EndOfTurnBuff
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
                removeAllAbilities == o.removeAllAbilities && goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
                sameAttackerAs(o) && canBlockAny == o.canBlockAny && combatFog == o.combatFog &&
-               sourceName == o.sourceName &&
-               regenShield == o.regenShield && exileIfDies == o.exileIfDies && exileIfLeaves == o.exileIfLeaves &&
-               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
-               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
-               preventOnce == o.preventOnce && preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
+               exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount &&
+               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
+               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
+               preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
