@@ -33,5 +33,6 @@ TEST(CopyPumpKeywords, WithoutAtEotStaysManual)
     EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste | AtEOT$ Sacrifice")
                     .contains(QStringLiteral("copy:exceptions")));
     // Haste until end of turn is no exception for a populate (pumpIsHasteUntilEot is false there), so it stays manual.
-    EXPECT_FALSE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste | PumpDuration$ EOT").isEmpty());
+    EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste | PumpDuration$ EOT")
+                    .contains(QStringLiteral("copy:exceptions")));
 }

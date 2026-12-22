@@ -108,7 +108,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     }
     // `PumpKeywords$` on tokens that leave at the next end step is applied as keywords on the token (a token made
     // this turn only outlives the pump by an end step it doesn't survive); otherwise it stays manual. A populate
-    // copies with no exceptions (copy_permanent_handler.cpp modsOf), so its pump is never applied as keywords.
+    // copies with no exceptions (copy_permanent_handler.cpp modsOf), so its pump is never applied as keywords and
+    // the end-of-turn haste allowance never applies to it (pumpIsHasteUntilEot is false for a populate).
     const bool pumpAsKeywords = spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
                                 (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot()) &&
                                 !spec.populate;
