@@ -272,6 +272,8 @@ struct EffectStaticSpec
     QString rememberValid;
     /// True when @ref rememberObjects is `TriggeredPlayer`: the link remembers a player, not a card.
     bool remembersPlayer = false;
+    /// True when @ref rememberObjects carries cards (a card part beside a player one, e.g. `ChosenPlayer & Targeted`).
+    bool remembersCards = false;
     /// `RememberObjects$ TriggeredCard`: the link remembers the spell (or permanent) the trigger it is chained from was
     /// about. The server reads it from the offered trigger's event; the support check only lets it stand in the
     /// `Execute$` chain of a SpellCast trigger (where the event supplies that spell).
