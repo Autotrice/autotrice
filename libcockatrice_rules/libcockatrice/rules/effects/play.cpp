@@ -436,7 +436,8 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
             const bool namesPlayer =
                 namesTerm(valid, QStringLiteral("Self")) || namesTerm(valid, QStringLiteral("TargetedPlayerCtrl")) ||
                 namesTerm(valid, QStringLiteral("TargetedPlayerOwn")) ||
-                valid.contains(QLatin1String("ControlledBy ")) || valid.contains(QLatin1String("Targeted."));
+                valid.contains(QLatin1String("ControlledBy ")) || valid.contains(QLatin1String("OwnedBy ")) ||
+                valid.contains(QLatin1String("Targeted."));
             bool own = exiledWith || namesPlayer || exileOnly || valid.contains(QLatin1String("YouOwn")) ||
                        valid.contains(QLatin1String("YouCtrl"));
             if (!own && !sa.isEmpty()) {
@@ -445,7 +446,13 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                     own = own && (part.contains(QLatin1String("YouOwn")) || part.contains(QLatin1String("YouCtrl")));
                 }
             }
-            if (!own || !zonesOk || (mentionsExiledWith && !exiledWith)) {
+            // PLAY-POOL-OWNER: a selector that names nobody searches the caster's own zones ("cast a spell with
+            // suspend from your hand"); the handler stops at the caster for such a pool. A ValidSA$ pool keeps
+            // naming you through its alternatives above.
+            const bool unqualified = !exiledWith && !namesPlayer && sa.isEmpty() &&
+                                     !valid.contains(QLatin1String("YouOwn")) &&
+                                     !valid.contains(QLatin1String("YouCtrl"));
+            if ((!own && !unqualified) || !zonesOk || (mentionsExiledWith && !exiledWith)) {
                 reasons.append(QStringLiteral("param:Play.Valid"));
             }
         }
