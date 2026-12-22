@@ -824,6 +824,18 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         }
         spec.chooserCards = chooser || you;
     }
+    // StartingWith$ orders the choosers ("each player chooses, starting with you"); with no other chooser there is
+    // no order to set. The words are RepeatEach's over players: You or Opponent (the next opponent).
+    if (link.has(QStringLiteral("StartingWith"))) {
+        const QString first = link.param(QStringLiteral("StartingWith")).trimmed();
+        if (spec.chooserDefined.isEmpty()) {
+            spec.reasons.append(QStringLiteral("param:ChooseCard.StartingWith"));
+        } else if (first == QLatin1String("You") || first == QLatin1String("Opponent")) {
+            spec.startingWith = first;
+        } else {
+            spec.reasons.append(QStringLiteral("param:ChooseCard.StartingWith"));
+        }
+    }
     spec.greatest = link.param(QStringLiteral("ChoiceGreatest")).trimmed();
     // The zones the pool is read from. `ChoiceZone$` may name several (`Hand,Graveyard`) and the default is the
     // battlefield; an unknown zone is refused by name. The hand is the chooser's own, the library the caster's (see
@@ -1034,7 +1046,8 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, con
                                        "ChoiceGreatest",   // written by RepeatEachPlan
                                        "AILogic",          "ForgetOtherRemembered",
                                        "ForgetChosen",     "ControlledByPlayer",
-                                       "AtRandom",         "Secretly"};
+                                       "AtRandom",         "Secretly",
+                                       "StartingWith"};
     const ChooseCardSpec spec = ChooseCardSpec::parse(ability, svars);
     QSet<QString> allowed = keys;
     if (!spec.definedCards.isEmpty()) {
