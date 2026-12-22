@@ -357,8 +357,12 @@ private:
 class RememberedDrawEffect : public PlannedEffect
 {
 public:
-    RememberedDrawEffect(QList<Server_Player *> _players, QList<int> _amounts, QList<int> _lifeLosses)
-        : players(std::move(_players)), amounts(std::move(_amounts)), lifeLosses(std::move(_lifeLosses))
+    RememberedDrawEffect(QList<Server_Player *> _players,
+                         QList<int> _amounts,
+                         QList<int> _lifeLosses,
+                         bool _reveal = false)
+        : players(std::move(_players)), amounts(std::move(_amounts)), lifeLosses(std::move(_lifeLosses)),
+          reveal(_reveal)
     {
     }
 
@@ -389,6 +393,9 @@ public:
                 if (!step.drawnCardIds.isEmpty()) {
                     undoSteps.append(step);
                     p->noteDrawEvents(step.drawnCardIds.size());
+                    if (reveal) {
+                        effectsupport::noteRevealedDraw(ges, p, step.drawnCardIds);
+                    }
                 }
             }
             if (loseLife > 0) {
@@ -405,6 +412,7 @@ private:
     QList<Server_Player *> players;
     QList<int> amounts;
     QList<int> lifeLosses;
+    bool reveal = false; ///< DRAW-REVEAL: the drawn cards are shown to everyone
 };
 
 class LifeEndHandler : public EffectHandler
@@ -709,6 +717,7 @@ private:
                                      const QList<effectsupport::DrawReplacementPlan> &drawPlans)
     {
         const bool remember = ctx.remembered && link.has(QStringLiteral("RememberDrawn"));
+        const bool reveal = link.has(QStringLiteral("Reveal")); // DRAW-REVEAL
         QHash<const Server_Player *, int> taken; // cards each library has given up, as planned
         QSet<const Server_Player *> touched;     // libraries a planned body may have changed
         bool touchedAll = false;
@@ -740,7 +749,7 @@ private:
                     rememberDrawn(p, drawPlan.draws);
                 }
                 out.effects.append(std::make_shared<RememberedDrawEffect>(
-                    QList<Server_Player *>{p}, QList<int>{drawPlan.draws}, QList<int>{drawPlan.loseLife}));
+                    QList<Server_Player *>{p}, QList<int>{drawPlan.draws}, QList<int>{drawPlan.loseLife}, reveal));
                 continue;
             }
             // Questions the body asks are answered in plan order: stop at the first one still open.
@@ -776,9 +785,9 @@ private:
             }
             if (const QString reason = effecthandlers::planDrawOutcomes(
                     drawCtx, p, drawPlan,
-                    [](Server_Player *who, int count) -> std::shared_ptr<PlannedEffect> {
+                    [reveal](Server_Player *who, int count) -> std::shared_ptr<PlannedEffect> {
                         return std::make_shared<RememberedDrawEffect>(QList<Server_Player *>{who}, QList<int>{count},
-                                                                      QList<int>{0});
+                                                                      QList<int>{0}, reveal);
                     },
                     out.effects);
                 !reason.isEmpty()) {
@@ -790,7 +799,7 @@ private:
             }
             if (drawPlan.loseLife > 0) {
                 out.effects.append(std::make_shared<RememberedDrawEffect>(QList<Server_Player *>{p}, QList<int>{0},
-                                                                          QList<int>{drawPlan.loseLife}));
+                                                                          QList<int>{drawPlan.loseLife}, reveal));
             }
         }
         if (remember) {
@@ -809,6 +818,7 @@ private:
             return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
         }
         amount = qMax(0, amount); // "A minus B" below zero draws nothing
+        const bool reveal = link.has(QStringLiteral("Reveal")); // DRAW-REVEAL
         QList<int> drawCounts;
         QList<int> lifeLosses;
         QList<effectsupport::DrawReplacementPlan> drawPlans;
@@ -878,7 +888,7 @@ private:
             }
         }
         out.effects.append(
-            std::make_shared<RememberedDrawEffect>(drawersNow, std::move(drawCounts), std::move(lifeLosses)));
+            std::make_shared<RememberedDrawEffect>(drawersNow, std::move(drawCounts), std::move(lifeLosses), reveal));
         return {};
     }
 
