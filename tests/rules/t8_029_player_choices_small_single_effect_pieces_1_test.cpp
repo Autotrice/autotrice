@@ -58,23 +58,24 @@ TEST(T8_029PlayerChoices, DealDamageRandomStaysManual)
 }
 
 // choose:defined: another player making the type/colour/name choice (Conundrum Sphinx, Gollum, Scheming
-// Guide, Hall of Gemstone, Harsh Mercy, Patriarch's Bidding, Sphinx Ambassador). The handler prompts the
-// source's controller and stores the answer on the source.
+// Guide, Hall of Gemstone, Sphinx Ambassador). The handler prompts the source's controller and stores the
+// answer on the source. A RepeatEach pass player is read instead (t8-201): the prompt goes to them.
 TEST(T8_029PlayerChoices, ChooseTypeByAnotherPlayerStaysManual)
 {
-    for (const char *defined : {"Opponent", "Targeted", "Player.IsRemembered", "TriggeredPlayer"}) {
+    for (const char *defined : {"Opponent", "Targeted", "TriggeredPlayer"}) {
         const QString link =
             QStringLiteral("DB$ ChooseType | Type$ Creature | Defined$ %1").arg(QLatin1String(defined));
         EXPECT_TRUE(linkReasons(link.toLatin1().constData()).contains("choose:defined")) << defined;
     }
+    EXPECT_TRUE(linkReasons("DB$ ChooseType | Type$ Creature | Defined$ Player.IsRemembered").isEmpty());
 }
 
 // choosenumber:defined (Alliance of Arms, Collective Voyage, Errant Minion, Expert-Level Safe, Goblin
 // Game, ...): the number is chosen by the player Defined$ names, but the handler only prompts the caster.
+// A RepeatEach pass player is read instead (t8-201): the prompt goes to them.
 TEST(T8_029PlayerChoices, ChooseNumberByAnotherPlayerStaysManual)
 {
-    EXPECT_TRUE(numberReasons("DB$ ChooseNumber | Defined$ Player.IsRemembered | Min$ 0 | Max$ 5")
-                    .contains("choosenumber:defined"));
+    EXPECT_TRUE(numberReasons("DB$ ChooseNumber | Defined$ Player.IsRemembered | Min$ 0 | Max$ 5").isEmpty());
     EXPECT_TRUE(
         numberReasons("DB$ ChooseNumber | Defined$ Opponent | Min$ 1 | Max$ 3").contains("choosenumber:defined"));
     EXPECT_TRUE(

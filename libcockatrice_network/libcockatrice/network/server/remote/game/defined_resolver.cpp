@@ -907,6 +907,10 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, card, player == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card, ctx.sourcePermanent);
+                // CHOOSE-TYPE-SPELLS: an earlier ChooseType/ChooseColor/NameCard link of this resolve chose a type,
+                // colour or name; a selector over these cards reads it (`Bookkeeping | RememberAll$ Creature.ChosenType`),
+                // the same way counts over the board read it (effectsupport::buildBoardShared).
+                effectsupport::applySpellChosenType(facts, ctx.remembered);
                 if (battlefield) {
                     // COMBAT-SELECTOR-PROPS: `blockedBySource` and kin read the current combat and the
                     // remembered cards.
