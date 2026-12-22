@@ -3808,7 +3808,19 @@ rules::Match phaseGateHolds(Server_Game *game,
     if (!spec.selfZone.isEmpty() && source && source->getZone() && source->getZone()->getName() != spec.selfZone) {
         return rules::Match::No;
     }
-    if (spec.designation != rules::TriggerSpec::DesignationCondition::None) {
+    if (spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveMostLife) {
+        // "the player with the most life or tied for most": no other player has more than you.
+        const auto lifeOf = [](const Server_Player *player) {
+            const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr);
+            return life ? life->getCount() : 0;
+        };
+        const int mine = lifeOf(controller);
+        for (const Server_Player *other : livePlayers(game)) {
+            if (other != controller && lifeOf(other) > mine) {
+                return rules::Match::No;
+            }
+        }
+    } else if (spec.designation != rules::TriggerSpec::DesignationCondition::None) {
         const bool initiative = spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
         const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE
                                                                  : Command_SetDesignation::MONARCH);
