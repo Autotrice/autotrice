@@ -1300,9 +1300,8 @@ TEST_F(SagaChaptersTest, AnUrzaStyleChapterTwoGrantsATokenAbilityThatActivatesPa
         }
     }
     ASSERT_NE(ability, nullptr);
-    // pay_cost pays the mana part only (command_activate_ability.proto): CostPayer leaves {T} to the player and says
-    // "the cost includes {T}; tap it by hand", as for every activated ability.
-    EXPECT_FALSE(saga->getTapped()) << "{T} is left to the player";
+    // pay_cost pays a granted ability's {T} too, not only its mana (#2737).
+    EXPECT_TRUE(saga->getTapped()) << "{T} is paid";
     EXPECT_EQ(manaOf(players[0], QLatin1Char('C')), 0) << "{2} is paid";
 
     const QString constructName = QStringLiteral("Construct Token");

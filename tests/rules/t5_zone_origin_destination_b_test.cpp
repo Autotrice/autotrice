@@ -63,13 +63,15 @@ TEST(T5ZoneOriginDestinationB, ChangeZoneAllOtherDestinationsStillRead)
     EXPECT_TRUE(supported("ChangeZoneAll | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature"));
 }
 
-TEST(T5ZoneOriginDestinationB, ChangeZoneBattlefieldToCommandStaysManual)
+TEST(T5ZoneOriginDestinationB, ChangeZoneToCommandIsReadFromTheBattlefieldOnly)
 {
-    // Hellkite Courser returns the commander to the command zone; a battlefield permanent leaving for the command zone
-    // is not resolved yet.
-    EXPECT_FALSE(
-        supported("ChangeZone | Origin$ Battlefield | Destination$ Command | Defined$ DelayTriggerRememberedLKI"));
-    EXPECT_TRUE(
-        reasonsOf("ChangeZone | Origin$ Battlefield | Destination$ Command | Defined$ DelayTriggerRememberedLKI")
-            .contains(QStringLiteral("zone:ChangeZone.Destination.Command")));
+    // Hellkite Courser (#2731): the commander returns from the battlefield to the command zone, so the destination is
+    // no longer a reason.
+    const QStringList courser =
+        reasonsOf("ChangeZone | Origin$ Battlefield | Destination$ Command | Defined$ DelayTriggerRememberedLKI");
+    EXPECT_FALSE(courser.contains(QStringLiteral("zone:ChangeZone.Destination.Command")))
+        << courser.join(',').toStdString();
+    // From the graveyard it is not resolved yet.
+    const QStringList grave = reasonsOf("ChangeZone | Origin$ Graveyard | Destination$ Command | Defined$ Self");
+    EXPECT_TRUE(grave.contains(QStringLiteral("zone:ChangeZone.Destination.Command"))) << grave.join(',').toStdString();
 }

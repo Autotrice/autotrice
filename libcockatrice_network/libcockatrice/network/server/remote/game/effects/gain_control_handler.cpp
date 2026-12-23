@@ -546,6 +546,7 @@ public:
                 const bool attachedTo = source && source->getParentCard() == card;
                 rules::CardFacts facts =
                     serverrules::factsOf(*ctx.library, card, holder == ctx.caster, card == source, attachedTo, source);
+                effectsupport::applySpellChosenType(facts, ctx.remembered); // the type this spell chose
                 if (targetedPlayer) {
                     facts.targetPlayerKnown = true;
                     facts.controlledByTarget = holder == targetedPlayer;

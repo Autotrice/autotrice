@@ -103,7 +103,10 @@ void readTargetCounts(const ScriptAbility &line, ControlSpec &s)
     }
 }
 
-void readValidTgts(const ScriptAbility &line, ControlSpec &s, bool allowX = false)
+void readValidTgts(const ScriptAbility &line,
+                   ControlSpec &s,
+                   bool allowX = false,
+                   const QMap<QString, QString> *svars = nullptr)
 {
     s.validTgts = line.param(QStringLiteral("ValidTgts")).trimmed();
     if (s.validTgts.isEmpty()) {
@@ -127,7 +130,10 @@ void readValidTgts(const ScriptAbility &line, ControlSpec &s, bool allowX = fals
     // resolve, so it keeps the old refusal (the same guard as script_support's ValidTgts check).
     const QString cost = line.param(QStringLiteral("Cost"));
     const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
-    s.tgts = ValidSelector::parse(s.validTgts, allowX, false, !sacSource);
+    // SELX: with the face's SVars, X, Y and named-value stat tests are read like the target picker reads them
+    // (`Creature.powerLTZ` with `Z:Count$CardPower`); without them the plain parse keeps only X.
+    s.tgts = svars ? ValidSelector::parseWithSVars(s.validTgts, svars, !sacSource)
+                   : ValidSelector::parse(s.validTgts, allowX, false, !sacSource);
     for (const QString &u : s.tgts.unsupported) {
         addReason(s, QStringLiteral("valid:") + u);
     }
@@ -206,8 +212,10 @@ void flagUnknownParams(const ScriptAbility &line, const QStringList &known, Cont
     }
 }
 
-ControlSpec
-parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = ControlSpec::Api::GainControl)
+ControlSpec parseGainControl(const ScriptAbility &line,
+                             bool allowX,
+                             const QMap<QString, QString> *svars,
+                             ControlSpec::Api api = ControlSpec::Api::GainControl)
 {
     ControlSpec s;
     s.api = api;
@@ -220,7 +228,7 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
                        // The arrow reader takes one target per player (readLinkTargets).
                        QStringLiteral("TargetsForEachPlayer")},
                       s);
-    readValidTgts(line, s, allowX);
+    readValidTgts(line, s, allowX, svars);
     if (s.targetsPlayer && line.has(QStringLiteral("TargetingPlayer"))) {
         // S1a2: another player picking a target player is a different choice; the server reads card targets only.
         addReason(s, QStringLiteral("shape:playerTargetWithTargetingPlayer"));
@@ -550,7 +558,7 @@ bool isSinglePlayerRef(const QString &value)
     }
 }
 
-ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
+ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX, const QMap<QString, QString> *svars)
 {
     if (!line.isValid()) {
         return {};
@@ -568,7 +576,7 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
         if (line.has(QStringLiteral("AllValid")) && !line.has(QStringLiteral("Defined"))) {
             return parseGainControlMassTake(line);
         }
-        return parseGainControl(line, allowX);
+        return parseGainControl(line, allowX, svars);
     }
     if (line.api == QLatin1String("GainControlVariant")) {
         const QString change = line.param(QStringLiteral("ChangeController")).trimmed();
@@ -576,7 +584,7 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
             (change == QLatin1String("NextPlayerInChosenDirection") || change == QLatin1String("CardOwner"))) {
             return parseGainControlAll(line);
         }
-        return parseGainControl(line, allowX, ControlSpec::Api::GainControlVariant);
+        return parseGainControl(line, allowX, svars, ControlSpec::Api::GainControlVariant);
     }
     if (line.api == QLatin1String("ExchangeControl")) {
         return parseExchangeControl(line);
@@ -590,8 +598,8 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
 QList<ControlSpec> ControlSpec::parseFace(const CardFace &face)
 {
     QList<ControlSpec> out;
-    const auto take = [&out](const ScriptAbility &line) {
-        const ControlSpec s = parse(line);
+    const auto take = [&out, &face](const ScriptAbility &line) {
+        const ControlSpec s = parse(line, false, &face.svars);
         if (s.api != Api::None) {
             out.append(s);
         }

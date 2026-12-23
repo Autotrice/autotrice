@@ -82,10 +82,21 @@ TEST(SacrificedGate, TheRootLinkOfAnActivatedAbilityIsRead)
         "ConditionPresent$ Card.Red"))));
 }
 
-TEST(SacrificedGate, SpellKeepsTheReason)
+TEST(SacrificedGate, SpellWithOneSacrificeIsRead)
 {
-    EXPECT_TRUE(refusedAsSacrificed(withAbility(
+    EXPECT_FALSE(refusedAsSacrificed(withAbility(
         QStringLiteral("SP$ GainLife | Cost$ 1 B Sac<1/Creature> | LifeAmount$ 1 | SubAbility$ DBGain"), kSub)));
+}
+
+TEST(SacrificedGate, SpellCostThatIsNotRecordedKeepsTheReason)
+{
+    for (const char *cost : {"1 B Sac<1/Creature> Sac<1/Land>", "1 B Discard<1/Card>", "1 B"}) {
+        EXPECT_TRUE(refusedAsSacrificed(
+            withAbility(QStringLiteral("SP$ GainLife | Cost$ %1 | LifeAmount$ 1 | SubAbility$ DBGain")
+                            .arg(QString::fromLatin1(cost)),
+                        kSub)))
+            << cost;
+    }
 }
 
 TEST(SacrificedGate, CostThatIsNotRecordedKeepsTheReason)
