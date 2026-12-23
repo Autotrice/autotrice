@@ -307,6 +307,8 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("Play") ||
            // t5b-api-combat-small: each arrow is one attacker that becomes blocked, or one of the two blockers.
            api == QLatin1String("BecomesBlocked") || api == QLatin1String("SwitchBlock") ||
+           // t8-518: ChangeCombatants reselects each arrowed attacker's defender, one question per target.
+           api == QLatin1String("ChangeCombatants") ||
            // t8-474: SetState turns each arrowed permanent over ("turn any number of target creatures face down"),
            // and PeekAndReveal reveals the top card of each arrowed player's library.
            api == QLatin1String("SetState") || api == QLatin1String("PeekAndReveal");
@@ -3030,9 +3032,12 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("ThisDefinedAndTgts") && allowed.contains(key)) {
-            // THIS-DEFINED: the effect acts on its source as well as on its targets. Only `Self` is read, and only
-            // beside a ValidTgts$ the source can join (the handler appends the source permanent).
-            if (value.trimmed() != QLatin1String("Self") || !ability.has(QStringLiteral("ValidTgts"))) {
+            // THIS-DEFINED: the effect acts on its source as well as on its targets. `Self` is read beside a
+            // ValidTgts$ the source can join (the handler appends the source permanent); ChangeZone also reads
+            // `ParentTarget`, which moves the parent link's target instead (Don & Leo).
+            const QString form = value.trimmed();
+            const bool parentForm = ability.api == QLatin1String("ChangeZone") && form == QLatin1String("ParentTarget");
+            if ((form != QLatin1String("Self") && !parentForm) || !ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
@@ -3746,7 +3751,10 @@ struct ChainFlow
     /// changes nothing by itself. A draw at the head of such a branch is planned from the library as it stands.
     bool branchRoot = false;
     linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
-    bool targetMoved = false; ///< an earlier link does more than pump or add counters, so the target may have left
+    /// The first earlier link that may move cards the planning board doesn't follow (linkfacts::movesCardsOffBoard).
+    QString movedOffBoard;
+    bool handRevealed = false; ///< an earlier link revealed a whole hand (RevealHand), so a count may look inside it
+    bool targetMoved = false;  ///< an earlier link does more than pump or add counters, so the target may have left
     /// H6/T5b: an earlier rememberer plans the cards themselves (the resolver's RememberedCards), so a later
     /// `ConditionDefined$ Remembered` gate reads the same set when its step is reached.
     bool rememberedPlanned = false;
@@ -4096,6 +4104,24 @@ ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
     return base;
 }
 
+/// True when @p ability and every link after it run straight through, so the resolver may pause before @p ability
+/// (pausableChain in server_card_effects.cpp, which reads the whole chain).
+static bool runsStraight(const CardFace &face, const ScriptAbility &ability)
+{
+    ScriptAbility link = ability;
+    for (int depth = 0; depth < 16; ++depth) {
+        if (!link.isValid() || !plainBeforePause(link.api)) {
+            return false;
+        }
+        const QString sub = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (sub.isEmpty()) {
+            return true;
+        }
+        link = ScriptAbility::parse(face.svars.value(sub));
+    }
+    return false;
+}
+
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
 /// links with targets; arrows can only supply one.
 void checkChain(const CardFace &face,
@@ -4378,6 +4404,23 @@ void checkChain(const CardFace &face,
             reasons.append(QStringLiteral("condition:Optional"));
         }
     }
+    // A count of remembered cards in a zone, behind a link that moves them: the resolver pauses and reads it once the
+    // cards are where they go. A chain it can't pause would count them where they were, so that stays manual.
+    if (!flow.movedOffBoard.isEmpty() && linkfacts::countsRememberedInZone(ability, chainSvars)) {
+        if (flow.plain && !ability.has(QStringLiteral("Optional")) && runsStraight(face, ability)) {
+            flow.paused = true;
+        } else {
+            reasons.append(QStringLiteral("amount:after-") + flow.movedOffBoard);
+        }
+    }
+    if (!flow.handRevealed &&
+        linkfacts::anyAmount(ability, chainSvars, [](const CountExpr &expr) { return expr.usesRevealedHand(); })) {
+        reasons.append(QStringLiteral("count:ValidHand")); // the cards of a hand nobody revealed are hidden
+    }
+    if (flow.movedOffBoard.isEmpty() && linkfacts::movesCardsOffBoard(ability)) {
+        flow.movedOffBoard = ability.api.toLower();
+    }
+    flow.handRevealed = flow.handRevealed || ability.api == QLatin1String("RevealHand");
     if (ability.api == QLatin1String("ChoosePlayer")) {
         playerChosen = true;
     }
@@ -7191,16 +7234,16 @@ QString attributedParamReason(const QString &api, const QString &reason)
 }
 
 /// KW-COMBAT-TEXT: the `K:` families whose line is combat text rather than a parameter the server resolves: the
-/// numbered families (`K:Bushido:<N|X>`, `K:Bloodthirst:<N>`, `K:Annihilator:<N|X>`, `K:Firebending:<N>`,
-/// `K:Soulshift:<N>`, `K:Toxic:<N>`), the `MustBeBlockedBy <ValidCard>` restriction and the sentence forms
-/// (`Living Weapon`, `Umbra armor`, `Prevent all ... damage ... CARDNAME.`). True when the line belongs to one of
-/// them; @p reason names a shape the parser cannot read. `X` is an amount only when the script defines it.
+/// numbered families (`K:Bloodthirst:<N>`, `K:Annihilator:<N|X>`, `K:Firebending:<N>`, `K:Soulshift:<N>`,
+/// `K:Toxic:<N>`), the `MustBeBlockedBy <ValidCard>` restriction and the sentence forms (`Living Weapon`,
+/// `Umbra armor`, `Prevent all ... damage ... CARDNAME.`). True when the line belongs to one of them; @p reason names
+/// a shape the parser cannot read. `X` is an amount only when the script defines it. Bushido is expanded
+/// (`CardScript::parse`), so its unexpanded shapes are reported by checkKeywords instead.
 static bool combatTextKeyword(const CardFace &face, const QString &line, QString &reason)
 {
     const QString text = line.trimmed();
     const QString family = text.section(QLatin1Char(':'), 0, 0).trimmed();
-    static const QSet<QString> numbered = {"Annihilator", "Bloodthirst", "Bushido",
-                                           "Firebending", "Soulshift",   "Toxic"};
+    static const QSet<QString> numbered = {"Annihilator", "Bloodthirst", "Firebending", "Soulshift", "Toxic"};
     if (numbered.contains(family)) {
         const QStringList parts = text.split(QLatin1Char(':'));
         const QString amount = parts.size() == 2 ? parts[1].trimmed() : QString();
@@ -7534,6 +7577,41 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the
             // `T:` checks judge like any other trigger.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Exalted")) {
+            // KW-EXALTED: CardScript::parse expands the plain keyword into an Attacks trigger (Alone$ True) running
+            // a Pump, which the `T:` and effect checks judge. Any parameter is another shape.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Exalted")) {
+                entry.reasons.append(QStringLiteral("keyword:Exalted.shape"));
+            }
+        } else if (entry.family == QLatin1String("Bushido")) {
+            // KW-BUSHIDO: CardScript::parse expands Bushido:<N> (a plain positive integer) into Blocks and
+            // AttackerBlocked triggers sharing one Pump SVar, which the `T:` and effect checks judge. X or any
+            // other shape is not expanded and stays manual by name.
+            entry.recognised = true;
+            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (!ok || amount < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Bushido.amount"));
+            }
+        } else if (entry.family == QLatin1String("Rampage")) {
+            // KW-RAMPAGE: CardScript::parse expands Rampage:<N> (a plain positive integer) into an AttackerBlocked
+            // trigger whose Pump counts the blockers beyond the first. X or another shape stays manual by name.
+            entry.recognised = true;
+            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (!ok || amount < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Rampage.amount"));
+            }
+        } else if (entry.family == QLatin1String("Flanking")) {
+            // KW-FLANKING: CardScript::parse expands the plain keyword into an AttackerBlockedByCreature trigger
+            // running a Pump on the blocker, which the `T:` and effect checks judge. Any parameter is another shape.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Flanking")) {
+                entry.reasons.append(QStringLiteral("keyword:Flanking.shape"));
+            }
         } else if (line.trimmed() == QLatin1String("Start your engines")) {
             // SPEED: the server gives the controller speed 1 when the permanent enters and they have none
             // (Server_AbstractPlayer::moveCard); the speed rises in Server_Player::noteLifeLost.

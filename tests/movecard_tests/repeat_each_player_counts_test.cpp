@@ -497,10 +497,25 @@ TEST_F(RepeatEachPlayerCountsTest, UnsupportedCountsStayManual)
     startGame();
     put(players[1], "Test Bear");
     put(players[1], "Test Bear", ZoneNames::GRAVE);
-    for (const char *name : {"Test Turn", "Test Cull", "Test Sac Grave"}) {
+    for (const char *name : {"Test Turn", "Test Sac Grave"}) {
         EXPECT_NE(cast(name), Response::RespOk) << name;
         expectLife(40, 40, 40);
         EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1) << name;
+    }
+}
+
+// T8-513: a Sacrifice whose amount counts the pass player's own creatures is planned for every pass (the passes
+// act on different players, so one pass's sacrifice doesn't make the next pass's count stale).
+TEST_F(RepeatEachPlayerCountsTest, ASacrificeShareOfEachPlayersCreaturesResolves)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[i], "Test Bear");
+    }
+    ASSERT_EQ(cast("Test Cull"), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "one candidate for one sacrifice asks nothing";
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(count(players[i], ZoneNames::TABLE), 0) << "player " << i;
     }
 }
 

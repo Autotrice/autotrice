@@ -180,6 +180,9 @@ struct BoardView
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
     /// `CardToughness`, `CardManaCost`); unset when the trigger has none or it has since left.
     std::optional<CardFacts> triggeredCard;
+    /// The identity of that card (only compared), for the damage record counts that read it after it left
+    /// (`TriggeredCard$TotalDamageThisTurn`); unset when the event carried no card.
+    std::optional<quintptr> triggeredCardIdentity;
     /// TRIG-CTX-c: the attacking creature of an attack or block trigger, read live while it is still on a
     /// battlefield (`TriggeredAttacker$CardPower`, `CardToughness`, `CardManaCost`; TriggerEventRecord::attackerPtr());
     /// unset when the trigger has none or it has since left.
@@ -501,6 +504,12 @@ public:
     /// The expression looks inside the caster's library (`Count$ValidLibrary <selector>`, `Count$TopOfLibraryCMC`), so
     /// the board needs it listed.
     [[nodiscard]] bool usesLibraryCards() const;
+    /// The expression counts the remembered cards found in some zone (`Count$ValidGraveyard Land.IsRemembered`), so its
+    /// answer changes when a remembered card moves. `Remembered$Amount` reads the list itself and is not one of these.
+    [[nodiscard]] bool countsRememberedInZone() const;
+    /// The expression looks inside the targeted player's hand, which only an earlier link that revealed it makes
+    /// readable (`Count$ValidHand Mountain.TargetedPlayerCtrl`).
+    [[nodiscard]] bool usesRevealedHand() const;
     /// The expression reads the cards exiled with the source (`ExiledWith$...`), so the server has to gather them.
     [[nodiscard]] bool usesExiledWith() const;
 
