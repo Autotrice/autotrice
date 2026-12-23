@@ -742,6 +742,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_512_after_the_shuffle_pause_test
   t8_513_loops_that_change_a_different_player_each_test
   t8_494_take_control_of_a_spell_on_the_test
+  train_t8_493_four_small_combat_additions_test
   train_t8_496_what_happened_this_turn_activations_land_plays_test
   train_t8_498_choices_inside_mana_ability_costs_test
   t8_500_cleanup_step_waits_for_a_trigger_test
