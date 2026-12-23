@@ -1623,7 +1623,7 @@ void filterHandledStackTargets(const rules::ScriptAbility &link,
             QString ignored;
             const bool drop =
                 (targeting && targetValidTargetingLegality(*ctx.library, ctx.caster, link, card, controller, ignored) ==
-                                 Legality::Illegal) ||
+                                  Legality::Illegal) ||
                 (controllerType && !changeZoneStackTypeReason(link, ctx.caster, card, controller).isEmpty());
             if (drop) {
                 refs->DeleteSubrange(i, 1);
@@ -4963,11 +4963,6 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                   QStringLiteral("resolve"));
                 prompts.refusal = reason;
             };
-            // A coin flipped Amount$ times (or until a loss) announces and runs the branch of each flip; dice roll
-            // together, add Modifier$ and run the branch of the total.
-            const int rounds = dice.isCoin ? dice.amount : 1;
-            // FlipUntilYouLose$ is capped so a bad RNG can't loop forever; running out of flips is recorded as a gap.
-            const int maxFlips = dice.untilLose ? 100 : rounds;
             // Amount$ and Modifier$ may be counts (`X`, `Count$...`), worked out as the dice are rolled.
             EffectPlanContext rollContext;
             rollContext.game = game;
@@ -4993,6 +4988,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 refuseRoll(QStringLiteral("this roll's dice count or modifier is out of range; resolve it by hand"));
                 return;
             }
+            // A coin flipped Amount$ times (or until a loss) announces and runs the branch of each flip; dice roll
+            // together, add Modifier$ and run the branch of the total. The amount may be a count, so this comes
+            // after it is worked out.
+            const int rounds = dice.isCoin ? diceCount : 1;
+            // FlipUntilYouLose$ is capped so a bad RNG can't loop forever; running out of flips is recorded as a gap.
+            const int maxFlips = dice.untilLose ? 100 : rounds;
             // Grant an Advantage: each such line on the roller's battlefield adds one die and ignores the lowest.
             int extraDice = 0;
             if (!dice.isCoin && diceCount > 0) {
