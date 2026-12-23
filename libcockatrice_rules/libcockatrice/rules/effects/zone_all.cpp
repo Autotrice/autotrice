@@ -471,12 +471,27 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
     if (ability.has(QStringLiteral("Controller"))) {
         const QString controller = ability.param(QStringLiteral("Controller")).trimmed();
         // OriginalHostController is the controller of the card Defined$ OriginalHost names: the same player the
-        // sacrifice below takes the card from (its own controller), so it asks for nothing more. Any other
-        // Controller$ form is not read.
+        // sacrifice below takes the card from (its own controller), so it asks for nothing more.
         const bool hostController =
             controller == QLatin1String("OriginalHostController") && hasDefined && !hasValid &&
             DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::OriginalHost;
-        if (controller != QLatin1String("You") && !hostController) {
+        // The player whose permanents are sacrificed, through the shared player reader: the caster (`You`) or one
+        // player it resolves (the trigger's player, the player an earlier choice picked, ...). The server resolves
+        // it with definedresolver::resolvePlayers and keeps only that player's permanents.
+        const PlayerSpec who = PlayerSpec::parse(controller);
+        bool resolvedPlayer = who.kind != PlayerSpec::Kind::Unsupported && who.namesOnePlayer();
+        if (who.kind == PlayerSpec::Kind::OriginalHostController) {
+            // It names the controller of the card Defined$ OriginalHost reads; without that card there is nobody.
+            resolvedPlayer = hostController;
+        } else if (who.kind == PlayerSpec::Kind::TargetedController ||
+                   who.kind == PlayerSpec::Kind::TargetedOwner || who.kind == PlayerSpec::Kind::TargetedPlayer ||
+                   who.kind == PlayerSpec::Kind::TargetedOrController) {
+            // The server reads these from this link's target, or from one an earlier link took (Defined$ Targeted).
+            resolvedPlayer =
+                hasValid || (hasDefined && DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind ==
+                                              DefinedSpec::Targeted);
+        }
+        if (controller != QLatin1String("You") && !resolvedPlayer) {
             reasons.append(QStringLiteral("param:SacrificeAll.Controller"));
         }
     }
