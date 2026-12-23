@@ -5134,6 +5134,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             libraryZone = true;
         } else if (zone == QLatin1String("Command")) {
             commandZone = true;
+        } else if (zone == QLatin1String("All")) {
+            // VALID-ALL: Forge's ValidAll names every matching card of the game, whichever zone it is in (a
+            // commander may sit in the command zone, a graveyard or a library). The resolving board lists every
+            // zone; hand and library are listed for the caster only, which the guard below keeps.
+            battlefieldZone = graveyardZone = exileZone = stackZone = handZone = libraryZone = commandZone = true;
         } else {
             zonesKnown = false; // a zone the board does not carry (Sideboard, ...)
         }
@@ -5174,9 +5179,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->greatest = arg.mid(greatestAt + 9).trimmed();
         selectorText = arg.left(greatestAt).trimmed();
         static const QStringList stats = {"CardPower", "CardToughness", "CardManaCost"};
-        // The greatest value is read over any zone the board lists (battlefield, graveyard, exile together);
-        // the stack, hand and library keep their own counts manual.
-        if (!stats.contains(node->greatest) || selectorText.isEmpty() || stackZone || handZone || libraryZone) {
+        // The greatest value is read over any zone the board lists (battlefield, graveyard, exile, command and
+        // the stack together); the caster's hand and library only for a selector kept to the caster's own cards
+        // (VALID-ALL lists them too), so another player's cards there can't be missed.
+        const bool unlistedZone = (handZone || libraryZone) && !selectorLimitedToCaster(selectorText);
+        if (!stats.contains(node->greatest) || selectorText.isEmpty() || unlistedZone) {
             reasons.append(QStringLiteral("valid:") + arg.mid(greatestAt));
             return nullptr;
         }

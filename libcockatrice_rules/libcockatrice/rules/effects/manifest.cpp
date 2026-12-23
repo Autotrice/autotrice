@@ -78,13 +78,14 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     if (cloak && ability.has(QStringLiteral("RememberManifested"))) {
         reasons.append(QStringLiteral("param:Cloak.RememberManifested"));
     }
-    // MANIFEST-PLAYER: `DefinedPlayer$` is the caster (You), the opponents or every player, or the controller of an
-    // earlier link's single target (TargetedController; the chain check in script_support.cpp insists that target
-    // exists). Others stay manual.
+    // MANIFEST-PLAYER: `DefinedPlayer$` is the caster (You), the opponents or every player, the controller of an
+    // earlier link's single target (TargetedController), or this link's own player targets (Targeted; the chain
+    // check in script_support.cpp insists that target exists). Others stay manual.
     if (ability.has(QStringLiteral("DefinedPlayer"))) {
         const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
         static const QSet<QString> players = {"You", "Opponent", "Player", "Player.Opponent"};
-        if (ability.api == QLatin1String("Incubate") || !players.contains(who)) {
+        if (ability.api == QLatin1String("Incubate") ||
+            !(players.contains(who) || who == QLatin1String("Targeted"))) {
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
     }
@@ -93,14 +94,16 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     if (ability.has(QStringLiteral("RememberManifested")) && ability.api == QLatin1String("Incubate")) {
         reasons.append(QStringLiteral("param:Incubate.RememberManifested"));
     }
-    // MANIFEST-TARGETS: `ValidTgts$ Player` (or Opponent): each target player manifests the top of their own library.
-    // Only Manifest, fixed bounds (TargetMin$ / TargetMax$ numbers, min not above max) and no DefinedPlayer$. Dread,
-    // Incubate, card targets and computed bounds stay manual.
+    // MANIFEST-TARGETS: `ValidTgts$ Player` (or Opponent): each target player manifests from their own library.
+    // Only Manifest, fixed bounds (TargetMin$ / TargetMax$ numbers, min not above max) and a DefinedPlayer$ that is
+    // the targets themselves (Targeted) or absent. Dread, Incubate, card targets and computed bounds stay manual.
     bool targetsOk = true;
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        const QString definedPlayer = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
         targetsOk = ability.api == QLatin1String("Manifest") && target.players != TargetSpec::None &&
-                    !target.hasCards && target.isSupported() && !ability.has(QStringLiteral("DefinedPlayer"));
+                    !target.hasCards && target.isSupported() &&
+                    (definedPlayer.isEmpty() || definedPlayer == QLatin1String("Targeted"));
         int bounds[2] = {0, 1};
         int i = 0;
         for (const char *key : {"TargetMin", "TargetMax"}) {
