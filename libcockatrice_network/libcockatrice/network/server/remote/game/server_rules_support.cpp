@@ -83,6 +83,38 @@ QList<Server_Card *> permanentsOf(const Server_Player *player)
     return out;
 }
 
+QString nameInEffect(const Server_Card *card)
+{
+    if (!card || card->getFaceDown()) {
+        return {}; // CR 708.2: a face-down card has no name, so no effect gives it one either
+    }
+    const Server_CardZone *zone = card->getZone();
+    Server_AbstractPlayer *player = zone ? zone->getPlayer() : nullptr;
+    Server_Game *game = player ? player->getGame() : nullptr;
+    // Only a permanent on a battlefield has the name an Animate gives it: the buff names it by (player, card id) there.
+    if (game && zone->getName() == QLatin1String(ZoneNames::TABLE)) {
+        const int playerId = player->getPlayerId();
+        const QString *latest = nullptr;
+        quint64 latestTimestamp = 0;
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.targetPlayerId != playerId || buff.targetCardId != card->getId() || buff.newName.isEmpty()) {
+                continue;
+            }
+            // CR 613.7: the latest name-setting effect wins.
+            if (!latest || (buff.timestamp == 0 ? latestTimestamp == 0 : buff.timestamp >= latestTimestamp)) {
+                latest = &buff.newName;
+                latestTimestamp = buff.timestamp;
+            }
+        }
+        if (latest) {
+            return *latest;
+        }
+    }
+    // A copy exception (CR 707.9b) keeps its stated name; a copy with none stays unnamed here, as its name is not
+    // tracked (getName() is the script key, not the copied name).
+    return card->getCopyMods().newName;
+}
+
 QList<Server_Card *> tableCardsOf(const Server_Player *player)
 {
     const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
@@ -2626,30 +2658,40 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.suspended = facts.zoneName == QLatin1String(ZoneNames::EXILE) && !card->getFaceDown() &&
                               card->getCounter(card->counterIdForType(QStringLiteral("time"))) > 0;
         }
-        // CARDFACTS-NAME-MANACOST: a face-down card has no name, and a copy's name isn't tracked here.
+        // CARDFACTS-NAME-MANACOST: a face-down card has no name. A name an effect gives it (NAME-IN-EFFECT: an
+        // Animate's Name$ or a copy's NewName$) is read first; without one a copy's name isn't tracked here.
         facts.nameless = card->getFaceDown(); // CR 708.2: a face-down card has no name, so it is named nothing
-        if (!card->getFaceDown() && card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
-            facts.nameKnown = true;
-            facts.name = card->getName();
-            facts.nameBothHalves = splitAwayFromStack(library, card) != nullptr;
-            // `AdventureCard`: the card has an Adventure half. The library indexes the whole script, so its alternate
-            // mode answers it; a card with no script stays Unknown.
-            const rules::CardScriptLibrary::Lookup lookup = library.find(card->getName());
-            if (lookup.script) {
-                facts.adventureCardKnown = true;
-                facts.adventureCard = lookup.script->alternateMode == QLatin1String("Adventure");
-                // DoubleFaced: a transform, modal or flip card (the faces have their own names). Adventure, split and
-                // prepare cards have two faces too, but are not double-faced cards.
-                const QString &mode = lookup.script->alternateMode;
-                const bool dfcMode = mode == QLatin1String("DoubleFaced") || mode == QLatin1String("Modal") ||
-                                     mode == QLatin1String("Flip");
-                facts.doubleFacedKnown = true;
-                facts.doubleFaced = lookup.script->faces.size() > 1 && dfcMode;
-                // Transformed: the permanent shows a face other than its front one (the active face is the current
-                // face's name).
-                facts.transformedKnown = true;
-                facts.transformed = facts.doubleFaced && !card->getActiveFace().isEmpty() &&
-                                    card->getActiveFace() != lookup.script->faces[0].name;
+        if (!card->getFaceDown()) {
+            const QString effectName = nameInEffect(card);
+            if (!effectName.isEmpty()) {
+                facts.nameKnown = true;
+                facts.name = effectName;
+            } else if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
+                facts.nameKnown = true;
+                facts.name = card->getName();
+                facts.nameBothHalves = splitAwayFromStack(library, card) != nullptr;
+            }
+            // The script facts are those of the card's own script: the name an effect gives it is never looked up.
+            if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
+                // `AdventureCard`: the card has an Adventure half. The library indexes the whole script, so its
+                // alternate mode answers it; a card with no script stays Unknown.
+                const rules::CardScriptLibrary::Lookup lookup = library.find(card->getName());
+                if (lookup.script) {
+                    facts.adventureCardKnown = true;
+                    facts.adventureCard = lookup.script->alternateMode == QLatin1String("Adventure");
+                    // DoubleFaced: a transform, modal or flip card (the faces have their own names). Adventure, split
+                    // and prepare cards have two faces too, but are not double-faced cards.
+                    const QString &mode = lookup.script->alternateMode;
+                    const bool dfcMode = mode == QLatin1String("DoubleFaced") || mode == QLatin1String("Modal") ||
+                                         mode == QLatin1String("Flip");
+                    facts.doubleFacedKnown = true;
+                    facts.doubleFaced = lookup.script->faces.size() > 1 && dfcMode;
+                    // Transformed: the permanent shows a face other than its front one (the active face is the
+                    // current face's name).
+                    facts.transformedKnown = true;
+                    facts.transformed = facts.doubleFaced && !card->getActiveFace().isEmpty() &&
+                                        card->getActiveFace() != lookup.script->faces[0].name;
+                }
             }
         }
         facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined

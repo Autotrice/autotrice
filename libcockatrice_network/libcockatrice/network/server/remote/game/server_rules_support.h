@@ -266,6 +266,11 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *source = nullptr,
                          bool needKeywords = true);
 
+/// NAME-IN-EFFECT: the name @p card has in the game right now because an effect changed it, or empty when none does:
+/// the latest Animate `Name$` buff on it (by timestamp), else a copy exception's `NewName$`. Name checks (factsOf) and
+/// the legend rule read this; script lookups keep Server_Card::getName().
+QString nameInEffect(const Server_Card *card);
+
 /// DAMAGED-BY: fills `DamagedBy <selector>` on @p facts from this turn's damage history. Each card that damaged
 /// @p card (keyed by @p zoneChanges, or the card's own when negative) becomes a nested source fact, with @p source
 /// marked `Self`, the card @p source is attached to marked for `Equipped` / `Enchanted`, and the cards in

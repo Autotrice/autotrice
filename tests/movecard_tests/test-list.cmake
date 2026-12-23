@@ -740,6 +740,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_498_choices_inside_mana_ability_costs_test
   t8_525_provoke_test
   train_t8_501_mana_abilities_that_target_test
+  train_t8_508_new_names_from_effects_plus_the_copy_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
