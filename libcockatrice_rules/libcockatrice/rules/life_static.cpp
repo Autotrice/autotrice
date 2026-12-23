@@ -73,6 +73,10 @@ LifeStatic LifeStatic::parse(const ScriptAbility &ability)
         out.players = Opponents;
     } else if (who == QLatin1String("Player")) {
         out.players = Everyone;
+    } else if (who == QLatin1String("Player.EnchantedBy")) {
+        // The player the source enchants: the server reads the source's enchanted player when the life changes.
+        out.players = Everyone;
+        out.enchantedBy = true;
     } else {
         out.reasons.append(QStringLiteral("player:") + who);
     }
