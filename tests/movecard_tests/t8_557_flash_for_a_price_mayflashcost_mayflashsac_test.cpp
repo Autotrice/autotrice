@@ -104,6 +104,8 @@ const char *kScripts[][2] = {
     {"reflex", "Name:Test Reflexes\nManaCost:1\nTypes:Creature Human\nPT:1/1\nK:MayFlashCost:2\n"},
     // Flash already allows the cast, so the may-flash price is not charged.
     {"flashreflex", "Name:Test Flash Reflexes\nManaCost:1\nTypes:Creature Human\nPT:1/1\nK:Flash\nK:MayFlashCost:2\n"},
+    // An instant never needs flash either.
+    {"instreflex", "Name:Test Instant Reflexes\nManaCost:1\nTypes:Instant\nK:MayFlashCost:2\n"},
     // MayFlashSac: cast as though it had flash, sacrificed at the next cleanup.
     {"sacreflex", "Name:Test Sac Reflexes\nManaCost:1\nTypes:Creature Human\nPT:1/1\nK:MayFlashSac\n"},
     // A cost the server cannot read keeps the keyword manual.
@@ -113,8 +115,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Reflexes", "Test Flash Reflexes", "Test Sac Reflexes", "Test Odd Reflexes"}) {
+    for (const char *name : {"Test Bear", "Test Reflexes", "Test Flash Reflexes", "Test Instant Reflexes",
+                             "Test Sac Reflexes", "Test Odd Reflexes"}) {
         for (int i = 0; i < 5; ++i) {
             deck.addCard(name, "main");
         }
@@ -363,6 +365,15 @@ TEST_F(T8557FlashForAPriceMayflashcostMayflashsacTest, MayFlashCostIsNotChargedW
     ASSERT_EQ(cast.code, Response::RespOk);
     ASSERT_TRUE(cast.hasResponse);
     EXPECT_EQ(cast.response.cost(), "1");
+
+    // An instant has flash timing of its own, so the may-flash price is not charged for it either.
+    Server_Card *instant = put(p, "Test Instant Reflexes", ZoneNames::HAND);
+    ASSERT_NE(instant, nullptr);
+    move(p, instant, ZoneNames::HAND, ZoneNames::STACK);
+    const Paid instantCast = pay(p, instant, ges);
+    ASSERT_EQ(instantCast.code, Response::RespOk);
+    ASSERT_TRUE(instantCast.hasResponse);
+    EXPECT_EQ(instantCast.response.cost(), "1");
 }
 
 // The permission is the card's own: a card without the keyword is still refused at instant speed.

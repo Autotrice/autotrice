@@ -595,7 +595,8 @@ bool mayFlashKeywordIsUsed(Server_Game *game,
                            const rules::CardScriptLibrary &library,
                            int casterId,
                            const Server_Card *spell,
-                           int xValue)
+                           int xValue,
+                           bool payingAltCost)
 {
     const rules::CardFace *face = serverrules::printedFaceOf(library, spell);
     if (!face) {
@@ -607,7 +608,22 @@ bool mayFlashKeywordIsUsed(Server_Game *game,
         rules::CostModifier::fromMayFlashKeyword(keyword, true, &isMayFlash);
         hasMayFlash |= isMayFlash;
     }
-    if (!hasMayFlash || !castNeedsFlash(game, casterId, spell)) {
+    if (!hasMayFlash) {
+        return false;
+    }
+    // An instant needs no flash, and neither does a Sneak cast in the declare blockers window (KW-SNEAK).
+    const QStringList types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (types.contains(QLatin1String("Instant"))) {
+        return false;
+    }
+    if (payingAltCost && game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+        for (const QString &keyword : face->keywords) {
+            if (rules::AltCastSpec::parse(keyword).kind == rules::AltCastSpec::Sneak) {
+                return false;
+            }
+        }
+    }
+    if (!castNeedsFlash(game, casterId, spell)) {
         return false;
     }
     return !flashPermission(game, library, casterId, spell, *face, xValue);

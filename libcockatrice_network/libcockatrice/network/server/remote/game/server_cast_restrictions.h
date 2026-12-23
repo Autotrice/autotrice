@@ -66,14 +66,16 @@ QString castTimingRefusal(Server_Game *game,
 /// holds something else (the spell itself and its own cast triggers don't count).
 bool castNeedsFlash(Server_Game *game, int casterId, const Server_Card *spell);
 
-/// FLASH-FOR-A-PRICE: whether @p spell may be cast now only because of a MayFlashCost/MayFlashSac keyword: the cast
-/// needs flash and no other permission (printed or granted Flash, a CastWithFlash static, a play permission) gives
-/// it. @p xValue as in castTimingRefusal.
+/// FLASH-FOR-A-PRICE: whether @p spell may be cast now only because of a MayFlashCost/MayFlashSac keyword: it is no
+/// instant, the cast needs flash, and no other permission (printed or granted Flash, a CastWithFlash static, a play
+/// permission) gives it. @p xValue and @p payingAltCost as in castTimingRefusal (a Sneak cast at declare blockers
+/// needs no flash either).
 bool mayFlashKeywordIsUsed(Server_Game *game,
                            const rules::CardScriptLibrary &library,
                            int casterId,
                            const Server_Card *spell,
-                           int xValue = -1);
+                           int xValue = -1,
+                           bool payingAltCost = false);
 
 } // namespace serverrules
 
