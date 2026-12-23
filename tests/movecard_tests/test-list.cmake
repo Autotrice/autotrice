@@ -738,6 +738,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_512_after_the_shuffle_pause_test
   t8_513_loops_that_change_a_different_player_each_test
   train_t8_498_choices_inside_mana_ability_costs_test
+  train_t8_505_attach_to_where_a_sacrificed_aura_was_test
   t8_525_provoke_test
   train_t8_501_mana_abilities_that_target_test
   t8_545_living_metal_creature_during_your_turn_test

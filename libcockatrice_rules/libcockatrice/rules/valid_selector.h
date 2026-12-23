@@ -707,12 +707,13 @@ struct CardFacts
         NameRef names;
         CreatureTypeRef types;
     };
-    CardSetRef rememberedRef;        ///< `Remembered` (cards an earlier link of this resolve remembered)
-    CardSetRef sacrificedRef;        ///< `Sacrificed` (cards the ability's own cost sacrificed)
-    CardSetRef exiledRef;            ///< `Exiled` (cards an earlier link of this resolve exiled)
-    CardSetRef discardedRef;         ///< `Discarded` (cards the ability's own cost discarded)
-    CardSetRef triggeredCardsRef;    ///< `TriggeredCards` (every object of the offered trigger)
-    CardSetRef triggeredAttackerRef; ///< `TriggeredAttacker` / `TriggeredAttackerLKICopy`
+    CardSetRef rememberedRef;                    ///< `Remembered` (cards an earlier link of this resolve remembered)
+    CardSetRef sacrificedRef;                    ///< `Sacrificed` (cards the ability's own cost sacrificed)
+    CreatureTypeRef attachedBySacrificedTypeRef; ///< `AttachedBy Sacrificed` (the host a sacrificed Aura was on)
+    CardSetRef exiledRef;                        ///< `Exiled` (cards an earlier link of this resolve exiled)
+    CardSetRef discardedRef;                     ///< `Discarded` (cards the ability's own cost discarded)
+    CardSetRef triggeredCardsRef;                ///< `TriggeredCards` (every object of the offered trigger)
+    CardSetRef triggeredAttackerRef;             ///< `TriggeredAttacker` / `TriggeredAttackerLKICopy`
     /// `SharesColorWith` references: bare / `Self`, `Enchanted` / `Equipped`, `ChosenCard`, `Imprinted`, `Targeted`
     /// and `TriggeredCard` / `TriggeredCardLKICopy`.
     ColorRef sourceColorRef;

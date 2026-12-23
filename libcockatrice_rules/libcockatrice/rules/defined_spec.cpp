@@ -192,8 +192,9 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         }
     } else if (v.startsWith(QLatin1String("AttachedBy "))) {
         // ATTACHED-BY-LKI: `AttachedBy <card>` is the permanent that card was attached to (Forge's spelling; the
-        // continuous `AffectedDefined$ AttachedBy Self` is read by the static path, not here). Only the
-        // trigger-subject forms are read: the offer's record keeps the host of the card that set it off, as it left.
+        // continuous `AffectedDefined$ AttachedBy Self` is read by the static path, not here). The trigger-subject
+        // forms read the offer's record of the host of the card that set it off, as it left; `Sacrificed` reads the
+        // host a cost's sacrificed Aura was on (kept when it left the battlefield).
         const DefinedSpec inner = parse(v.mid(11).trimmed()); // past "AttachedBy "
         switch (inner.kind) {
             case Triggered:
@@ -202,6 +203,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             case TriggeredBlocker:
             case TriggeredTarget:
             case TriggeredSource:
+            // CONNECT: the host of a sacrificed Aura, read from what the cost left behind (the Crown cycle).
+            case Sacrificed:
                 if (inner.selectorErrors.isEmpty()) {
                     spec.kind = AttachedBy;
                     spec.parts = {inner};
