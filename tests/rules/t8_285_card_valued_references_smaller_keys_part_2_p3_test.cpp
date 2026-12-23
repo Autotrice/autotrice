@@ -36,16 +36,15 @@ QString reasonsOf(const FaceSupport &support, int index = 0)
 // resolves the exact ParentTarget form, so each land is animated.
 TEST(T8_285CardValuedReferencesPart2P3, AnimateReadsEveryParentTarget)
 {
-    const FaceSupport support = checkCard(
-        QStringLiteral(
-            "A:SP$ PutCounter | TargetMin$ X | TargetMax$ X | ValidTgts$ Land.YouCtrl | CounterType$ P1P1 | "
-            "CounterNum$ 2 | SubAbility$ DBAnimate\n"
-            "SVar:DBAnimate:DB$ Animate | Defined$ ParentTarget | Power$ 0 | Toughness$ 0 | "
-            "Types$ Creature,Elemental | Keywords$ Haste & Reach | Duration$ Permanent | Triggers$ DiesTrig\n"
-            "SVar:DiesTrig:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
-            "Execute$ TrigConjure\n"
-            "SVar:TrigConjure:DB$ MakeCard | Conjure$ True | Name$ Forest | Zone$ Battlefield | Tapped$ True\n"
-            "SVar:X:Count$xPaid"));
+    const FaceSupport support = checkCard(QStringLiteral(
+        "A:SP$ PutCounter | TargetMin$ X | TargetMax$ X | ValidTgts$ Land.YouCtrl | CounterType$ P1P1 | "
+        "CounterNum$ 2 | SubAbility$ DBAnimate\n"
+        "SVar:DBAnimate:DB$ Animate | Defined$ ParentTarget | Power$ 0 | Toughness$ 0 | "
+        "Types$ Creature,Elemental | Keywords$ Haste & Reach | Duration$ Permanent | Triggers$ DiesTrig\n"
+        "SVar:DiesTrig:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
+        "Execute$ TrigConjure\n"
+        "SVar:TrigConjure:DB$ MakeCard | Conjure$ True | Name$ Forest | Zone$ Battlefield | Tapped$ True\n"
+        "SVar:X:Count$xPaid"));
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
 }
@@ -84,6 +83,7 @@ TEST(T8_285CardValuedReferencesPart2P3, AnimateParentTargetNeedsATargetedParent)
         QStringLiteral("A:SP$ Animate | Defined$ ParentTarget | Power$ 1 | Toughness$ 1 | Duration$ Permanent"));
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_FALSE(support.abilities[0].supported);
-    EXPECT_TRUE(support.abilities[0].reasons.join(QLatin1Char(',')).contains(QLatin1String("defined:Animate.ParentTarget")))
+    EXPECT_TRUE(
+        support.abilities[0].reasons.join(QLatin1Char(',')).contains(QLatin1String("defined:Animate.ParentTarget")))
         << reasonsOf(support).toStdString();
 }
