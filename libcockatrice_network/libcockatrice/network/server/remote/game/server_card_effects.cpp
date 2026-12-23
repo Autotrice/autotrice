@@ -1071,7 +1071,15 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         // J5c: `blockingSource` / `blockedBySource` read the source's combat entry; unknown until blocks are settled.
         // TGT-SAC-SOURCE: the attacking forms read the caster, so they stay answerable after a cost sacrificed the
         // source (fillCombatRelations leaves the source-relative facts unknown without it).
-        serverrules::fillCombatRelations(facts, card, source, nullptr, caster->getGame()->getCombat(), caster);
+        // COMBAT-SAC-SOURCE: the block relations copied onto the ability before its cost was paid stand in for the
+        // source's entry once it is gone.
+        const CombatBlockSnapshot *snapshot = nullptr;
+        if (targeting) {
+            const std::optional<CombatBlockSnapshot> &stored = targeting->getCombatBlockSnapshot();
+            snapshot = stored ? &*stored : nullptr;
+        }
+        serverrules::fillCombatRelations(facts, card, source, nullptr, caster->getGame()->getCombat(), caster,
+                                         nullptr, snapshot);
     }
     const rules::Match m = spec.cards.matches(facts);
     if (m == rules::Match::No) {

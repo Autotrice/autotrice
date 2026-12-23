@@ -19,6 +19,7 @@ class CombatState;
 class Server_Card;
 class Server_Game;
 class Server_Player;
+struct CombatBlockSnapshot;
 
 namespace rules
 {
@@ -293,15 +294,22 @@ imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *sourc
 /// (from @p triggerAttacker, the attacker of an offered attack or block trigger) on the facts of battlefield card
 /// @p card. Each stays unknown unless its reference is a permanent on a battlefield, has a combat entry (the attacker)
 /// and the blocks are settled. @p remembered (the cards an Effect remembered) fills `blockingRemembered`,
-/// `blockedRemembered` and `blockedByRemembered`; `blockedThisTurn` reads the current combat. Only boards built for
-/// ValidSelector::parse(..., allowCombatRefs) call it.
+/// `blockedRemembered` and `blockedByRemembered`; `blockedThisTurn` reads the current combat. @p snapshot (copied by
+/// snapshotCombatRelations before a cost sacrificed the source) answers the two source-relative forms while the
+/// source is gone. Only boards built for ValidSelector::parse(..., allowCombatRefs) call it.
 void fillCombatRelations(rules::CardFacts &facts,
                          const Server_Card *card,
                          const Server_Card *source,
                          const Server_Card *triggerAttacker,
                          const CombatState &combat,
                          const Server_Player *you = nullptr,
-                         const QList<Server_Card *> *remembered = nullptr);
+                         const QList<Server_Card *> *remembered = nullptr,
+                         const CombatBlockSnapshot *snapshot = nullptr);
+
+/// COMBAT-SAC-SOURCE: copies @p source's block relations onto @p token, the ability being put on the stack, before
+/// its cost is paid. The target check and the resolve read them back through fillCombatRelations when the cost has
+/// sacrificed the source. Blocks still being chosen are not copied (nothing is settled yet).
+void snapshotCombatRelations(Server_Card *token, const Server_Card *source, Server_Game *game);
 
 /// What a `Mode$ SpellCast` trigger sees of @p card just cast: factsOf plus its colours (the script's `Colors:` line,
 /// else those of its mana cost; a `Colors:colorless` card has none). Colours are unknown for a card with no script.
