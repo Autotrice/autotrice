@@ -7,6 +7,7 @@
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
+#include "../player_spec.h"
 #include "../script_support.h"
 #include "../static_condition.h"
 #include "../valid_selector.h"
@@ -143,6 +144,8 @@ CarriedObjects carriedObjects(const QString &value)
 QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Execute", "ConditionDefined", "ConditionPresent", "ConditionCompare",
+                                          "ConditionZone", "IsPresent", "PresentCompare", "PresentZone",
+                                          "PresentDefined",
                                           "RememberObjects", "RememberDiscarded", "TriggerAmount", "RememberSVarAmount",
                                           // REMEMBER-EACH: one "when you do" trigger per remembered object; the
                                           // handler builds one offer per carried object.
@@ -203,7 +206,8 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
     const bool hasCondDef = ability.has(QStringLiteral("ConditionDefined"));
     const bool hasCondPres = ability.has(QStringLiteral("ConditionPresent"));
     const bool hasCondCmp = ability.has(QStringLiteral("ConditionCompare"));
-    if (hasCondDef || hasCondPres || hasCondCmp) {
+    const bool hasCondZone = ability.has(QStringLiteral("ConditionZone"));
+    if (hasCondDef || hasCondPres || hasCondCmp || hasCondZone) {
         const QString defined = ability.param(QStringLiteral("ConditionDefined")).trimmed();
         // F3-11: RememberedLKI reads the same cards, when the selector reads nothing a departed card loses.
         const bool lki = defined == QLatin1String("RememberedLKI") &&
@@ -219,11 +223,59 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
         }
         const QString present = ability.param(QStringLiteral("ConditionPresent")).trimmed();
         const ValidSelector sel = ValidSelector::parse(present);
-        if (present.isEmpty() || !sel.isSupported()) {
+        // A player word beside ConditionDefined$ Remembered counts the remembered players (the shared
+        // LinkCondition's rememberedPlayerForm): the handler matches the same base words.
+        bool rememberedPlayer = false;
+        if (defined == QLatin1String("Remembered") && !sel.isSupported()) {
+            const PlayerSpec who = PlayerSpec::parse(present);
+            rememberedPlayer = who.kind == PlayerSpec::Kind::Each || who.kind == PlayerSpec::Kind::Opponents ||
+                               who.kind == PlayerSpec::Kind::You;
+        }
+        if (present.isEmpty() || (!sel.isSupported() && !rememberedPlayer)) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionPresent"));
         }
         if (hasCondCmp && !validLiteralCompare(ability.param(QStringLiteral("ConditionCompare")))) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionCompare"));
+        }
+        if (hasCondZone) {
+            // The shared LinkCondition reads ConditionZone$ beside ConditionPresent$ (a zone the handler counts,
+            // ignored when ConditionDefined$ names the objects).
+            const LinkCondition condition = LinkCondition::parse(ability);
+            reasons.append(condition.reasons);
+            if (condition.isSupported() && !condition.present) {
+                reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionPresent"));
+            }
+        }
+    }
+    if (ability.has(QStringLiteral("IsPresent")) || ability.has(QStringLiteral("PresentCompare")) ||
+        ability.has(QStringLiteral("PresentZone")) || ability.has(QStringLiteral("PresentDefined"))) {
+        // Forge's own presence spelling on the reflexive trigger: the handler counts it like ConditionPresent$.
+        // A compare, zone or defined form without the count names nothing.
+        if (!ability.has(QStringLiteral("IsPresent"))) {
+            reasons.append(QStringLiteral("param:ImmediateTrigger.IsPresent"));
+        } else {
+            const QString present = ability.param(QStringLiteral("IsPresent")).trimmed();
+            const ValidSelector sel = ValidSelector::parse(present);
+            if (present.isEmpty() || !sel.isSupported()) {
+                reasons.append(QStringLiteral("param:ImmediateTrigger.IsPresent"));
+            }
+            if (ability.has(QStringLiteral("PresentCompare"))) {
+                ConditionCompare compare;
+                if (!ConditionCompare::parse(ability.param(QStringLiteral("PresentCompare")), compare)) {
+                    reasons.append(QStringLiteral("param:ImmediateTrigger.PresentCompare"));
+                }
+            }
+            for (const QString &raw : ability.param(QStringLiteral("PresentZone")).split(QLatin1Char(','))) {
+                const QString zone = raw.trimmed();
+                static const QStringList zones = {"Battlefield", "Graveyard", "Exile", "Stack", "Hand", "Library"};
+                if (!zone.isEmpty() && !zones.contains(zone)) {
+                    reasons.append(QStringLiteral("param:ImmediateTrigger.PresentZone"));
+                }
+            }
+            if (ability.has(QStringLiteral("PresentDefined")) &&
+                !LinkGate::definedForm(ability.param(QStringLiteral("PresentDefined")).trimmed())) {
+                reasons.append(QStringLiteral("param:ImmediateTrigger.PresentDefined"));
+            }
         }
     }
 

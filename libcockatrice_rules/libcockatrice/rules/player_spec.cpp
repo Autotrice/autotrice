@@ -251,6 +251,9 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::AtMaxSpeed;
     } else if (prop == QLatin1String("!MaxSpeed")) {
         spec.kind = K::NotAtMaxSpeed;
+    } else if (prop == QLatin1String("isMonarch")) {
+        // `Player.isMonarch`: M'Baku's "if that player is the monarch" (ConditionPlayerContains$).
+        spec.kind = K::IsMonarch;
     } else if (prop == QLatin1String("EnchantedBy")) {
         spec.kind = K::EnchantedPlayer;
     } else if (prop == QLatin1String("!EnchantedBy")) {
