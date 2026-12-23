@@ -7,6 +7,7 @@
 
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -220,6 +221,28 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    /// Moves @p card from @p player's battlefield to the graveyard.
+    static void bury(Server_Player *player, Server_Card *card)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, zone(player, ZoneNames::TABLE), {&move}, zone(player, ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+
+    /// Gives @p card on @p player's battlefield +@p amount/+@p amount until end of turn.
+    void grow(Server_Player *player, const Server_Card *card, int amount)
+    {
+        EndOfTurnBuff buff;
+        buff.targetPlayerId = player->getPlayerId();
+        buff.targetCardId = card->getId();
+        buff.addPower = amount;
+        buff.addToughness = amount;
+        game->addEotBuffs({buff});
+        recompute();
     }
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
@@ -481,6 +504,141 @@ TEST_F(AttackTriggers522Test, TrainingCountersWhenAnotherAttackerIsBigger)
     EXPECT_EQ(countOf(giant, "+1/+1"), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(trainee, "+1/+1"), 0);
+}
+
+// CR 702.149a: the bigger attacker is part of what sets the trigger off, not an "if" that is tested again.
+TEST_F(AttackTriggers522Test, TrainingStillCountersWhenTheBiggerAttackerIsGone)
+{
+    startGame();
+    Server_Card *trainee = put(players[0], "Test Trainee");
+    Server_Card *giant = put(players[0], "Test Giant");
+    ASSERT_TRUE(trainee && giant);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], trainee, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], giant, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_NO_FATAL_FAILURE(bury(players[0], giant));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk);
+    EXPECT_EQ(countOf(trainee, "+1/+1"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(trainee, "+1/+1"), 0);
+}
+
+TEST_F(AttackTriggers522Test, TrainingStillCountersWhenItGrewPastTheOtherAttacker)
+{
+    startGame();
+    Server_Card *trainee = put(players[0], "Test Trainee");
+    Server_Card *giant = put(players[0], "Test Giant");
+    ASSERT_TRUE(trainee && giant);
+    recompute();
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], trainee, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], giant, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    grow(players[0], trainee, 5);
+    ASSERT_EQ(trainee->getPT(), QStringLiteral("7/7"));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk);
+    EXPECT_EQ(countOf(trainee, "+1/+1"), 1);
+}
+
+TEST_F(AttackTriggers522Test, MentorChecksItsTargetsPowerAsItResolves)
+{
+    startGame();
+    Server_Card *mentor = put(players[0], "Test Mentor");
+    Server_Card *grown = put(players[0], "Test Bear");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(mentor && grown && bear);
+    recompute();
+    game->setActivePhase(kDeclareAttackers);
+    for (Server_Card *card : {mentor, grown, bear}) {
+        ASSERT_EQ(declare(players[0], card, players[1]->getPlayerId()), Response::RespOk);
+    }
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    grow(players[0], grown, 5);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().options_size(), 1) << "the bear that outgrew the mentor is no longer a legal target";
+    EXPECT_EQ(ask.prompt().options(0).card().id(), bear->getId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 1);
+    EXPECT_EQ(countOf(grown, "+1/+1"), 0);
+}
+
+TEST_F(AttackTriggers522Test, MentorDoesNothingWhenItsOnlyTargetIsGone)
+{
+    startGame();
+    Server_Card *mentor = put(players[0], "Test Mentor");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(mentor && bear);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], mentor, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_NO_FATAL_FAILURE(bury(players[0], bear));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(countOf(mentor, "+1/+1"), 0);
+}
+
+TEST_F(AttackTriggers522Test, BattleCryStillPumpsWhenItsSourceIsGone)
+{
+    startGame();
+    Server_Card *crier = put(players[0], "Test Battle Crier");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(crier && bear);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], crier, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_NO_FATAL_FAILURE(bury(players[0], crier));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    recompute();
+    EXPECT_EQ(bear->getPT(), QStringLiteral("3/2"));
+}
+
+TEST_F(AttackTriggers522Test, AfflictStillLosesLifeWhenBothCreaturesAreGone)
+{
+    startGame();
+    Server_Card *afflicter = put(players[0], "Test Afflicter");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_TRUE(afflicter && bear);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], afflicter, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(block(players[1], bear, afflicter), Response::RespOk);
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_NO_FATAL_FAILURE(bury(players[1], bear));
+    ASSERT_NO_FATAL_FAILURE(bury(players[0], afflicter));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+}
+
+TEST_F(AttackTriggers522Test, AnnihilatorWithNothingToSacrificeIsDone)
+{
+    startGame();
+    Server_Card *eater = put(players[0], "Test World Eater");
+    ASSERT_NE(eater, nullptr);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], eater, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 TEST_F(AttackTriggers522Test, TrainingDoesNotTriggerAloneOrWithAnEqualAttacker)

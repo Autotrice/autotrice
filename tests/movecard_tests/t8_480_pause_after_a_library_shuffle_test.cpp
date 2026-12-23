@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -113,6 +114,50 @@ const char *kScripts[][2] = {
                  "SVar:DBMove:DB$ ChangeZoneAll | ChangeType$ Card.YouOwn | Origin$ Graveyard | Destination$ Library | "
                  "Shuffle$ True | SubAbility$ DBMill2\n"
                  "SVar:DBMill2:DB$ Mill | Defined$ You | NumCards$ 3\n"},
+    // #2790: spells that move themselves in a link behind the pause.
+    // Time Reversal's lines.
+    {"reversal", "Name:Test Reversal\nManaCost:3 U U\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard | Destination$ Library | "
+                 "Shuffle$ True | UseAllOriginZones$ True | SubAbility$ DBDraw\n"
+                 "SVar:DBDraw:DB$ Draw | NumCards$ 7 | Defined$ Player | SubAbility$ DBChange\n"
+                 "SVar:DBChange:DB$ ChangeZone | Origin$ Stack | Destination$ Exile\n"},
+    // Green Sun's Zenith's lines, without the X.
+    {"zenith", "Name:Test Zenith\nManaCost:1 G\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1 | "
+               "SubAbility$ DBShuffle\n"
+               "SVar:DBShuffle:DB$ ChangeZone | Origin$ Stack | Destination$ Library | Shuffle$ True | "
+               "Defined$ Parent\n"},
+    {"tuck", "Name:Test Tuck\nManaCost:1 U\nTypes:Sorcery\n"
+             "A:SP$ ChangeZoneAll | ChangeType$ Card.YouOwn | Origin$ Graveyard | Destination$ Library | "
+             "Shuffle$ True | SubAbility$ DBMill\n"
+             "SVar:DBMill:DB$ Mill | Defined$ You | NumCards$ 2 | SubAbility$ DBShuffle\n"
+             "SVar:DBShuffle:DB$ ChangeZone | Origin$ Stack | Destination$ Library | Shuffle$ True | "
+             "Defined$ Parent\n"},
+    // The pause asks for a discard, then the spell exiles itself with counters.
+    {"choice", "Name:Test Choice\nManaCost:1 U\nTypes:Sorcery\n"
+               "A:SP$ GainLife | LifeAmount$ 2 | SubAbility$ DBDiscard\n"
+               "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SubAbility$ DBExile\n"
+               "SVar:DBExile:DB$ ChangeZone | Origin$ Stack | Destination$ Exile | WithCountersType$ TIME | "
+               "WithCountersAmount$ 3\n"},
+    // The same, but the spell returns to its owner's hand.
+    {"pulse", "Name:Test Pulse\nManaCost:1 U\nTypes:Sorcery\n"
+              "A:SP$ GainLife | LifeAmount$ 2 | SubAbility$ DBDiscard\n"
+              "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SubAbility$ DBReturn\n"
+              "SVar:DBReturn:DB$ ChangeZone | Defined$ Parent | Origin$ Stack | Destination$ Hand\n"},
+    // The pause waits for a token a later link reads.
+    {"tokens", "Name:Test Tokens\nManaCost:1 G\nTypes:Sorcery\n"
+               "A:SP$ Token | TokenScript$ g_1_1_snake_test | TokenAmount$ 1 | TokenOwner$ You | "
+               "RememberTokens$ True | SubAbility$ DBCounter\n"
+               "SVar:DBCounter:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1 | "
+               "SubAbility$ DBShuffle\n"
+               "SVar:DBShuffle:DB$ ChangeZone | Origin$ Stack | Destination$ Library | Shuffle$ True | "
+               "Defined$ Parent\n"},
+    // The pause waits for remembered cards to reach the graveyard (#2776).
+    {"counted", "Name:Test Counted\nManaCost:1 U\nTypes:Sorcery\n"
+                "A:SP$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True | SubAbility$ DBDraw\n"
+                "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBExile\n"
+                "SVar:DBExile:DB$ ChangeZone | Origin$ Stack | Destination$ Exile\n"
+                "SVar:X:Remembered$Valid Card.inZoneGraveyard\n"},
 };
 
 std::string makeDeck()
@@ -122,6 +167,10 @@ std::string makeDeck()
         for (int i = 0; i < 8; ++i) {
             deck.addCard(name, "main");
         }
+    }
+    for (const char *name :
+         {"Test Reversal", "Test Zenith", "Test Tuck", "Test Choice", "Test Pulse", "Test Tokens", "Test Counted"}) {
+        deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
@@ -146,6 +195,8 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript(
+            "g_1_1_snake_test", "Name:Snake Token\nManaCost:no cost\nTypes:Creature Snake\nPT:1/1\nColors:green\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -229,6 +280,28 @@ protected:
         return nullptr;
     }
 
+    /// Puts @p name on the stack from the first player's hand (a spell cast from elsewhere can't always move itself),
+    /// with two more cards left in that hand and one in the next player's.
+    Server_Card *castFromHand(const QString &name)
+    {
+        put(players[0], name, ZoneNames::HAND);
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        for (Server_Player *player : {players[0], players[0], players[1]}) {
+            takeFromLibrary(player);
+        }
+        return spell;
+    }
+
+    /// Moves the top card of @p player's library to their hand.
+    static void takeFromLibrary(Server_Player *player)
+    {
+        CardToMove move;
+        move.set_card_id(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -285,6 +358,78 @@ protected:
         return out;
     }
 
+    /// Answers the open question with its first option.
+    Response::ResponseCode answerFirst(Server_Player *player)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        if (!pending || pending->spec.options.isEmpty()) {
+            ADD_FAILURE() << "no question is open";
+            return Response::RespContextError;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(pending->promptId);
+        cmd->add_option(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->processGameCommand(command, rc, ges);
+    }
+
+    /// Where every player's cards are: libraries in order, hands and graveyards as sets. By card, not by id: a card
+    /// that goes through a library may come back with a new one.
+    struct Cards
+    {
+        QList<QList<Server_Card *>> libraries;
+        QList<QSet<Server_Card *>> hands;
+        QList<QSet<Server_Card *>> graves;
+        bool operator==(const Cards &) const = default;
+    };
+
+    Cards cardsNow() const
+    {
+        const auto asSet = [](const QList<Server_Card *> &list) {
+            return QSet<Server_Card *>(list.cbegin(), list.cend());
+        };
+        Cards out;
+        for (Server_Player *player : players) {
+            out.libraries.append(zone(player, ZoneNames::DECK)->getCards());
+            out.hands.append(asSet(zone(player, ZoneNames::HAND)->getCards()));
+            out.graves.append(asSet(zone(player, ZoneNames::GRAVE)->getCards()));
+        }
+        return out;
+    }
+
+    static bool holds(Server_Player *player, const char *zoneName, Server_Card *card)
+    {
+        return zone(player, zoneName)->getCards().contains(card);
+    }
+
+    /// Undoes the last resolve and checks that @p spell is on the stack again and every card is back where it was.
+    void expectUndoRestores(const Cards &before, Server_Card *spell)
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk) << undoRefusal(ges).toStdString();
+        EXPECT_TRUE(holds(players[0], ZoneNames::STACK, spell)) << "the spell is back on the stack";
+        const Cards after = cardsNow();
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_TRUE(after.libraries[i] == before.libraries[i]) << "library of player " << i;
+            EXPECT_TRUE(after.hands[i] == before.hands[i]) << "hand of player " << i;
+            EXPECT_TRUE(after.graves[i] == before.graves[i]) << "graveyard of player " << i;
+        }
+        EXPECT_FALSE(game->hasResolveHistory()) << "the whole spell was one undo unit";
+    }
+
+    /// Why an undo was refused, from whichever notice says so.
+    static QString undoRefusal(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+                return QString::fromStdString(item->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
+    }
+
     static QString refusal(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -301,7 +446,7 @@ protected:
 };
 
 // The support side: a ChangeZoneAll that shuffles the library may be followed by a Mill (the resolver pauses, so
-// the Mill is planned on the shuffled library), but not by the other library readers.
+// the Mill is planned on the shuffled library), but not by every other library reader (t8_512 covers the Digs).
 TEST_F(T8480PauseAfterALibraryShuffleTest, ShuffleBeforeMillIsSupported)
 {
     const QString text =
@@ -325,8 +470,7 @@ TEST_F(T8480PauseAfterALibraryShuffleTest, ShuffleBeforeOtherLibraryReadersStays
         const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
         return s.abilities.size() == 1 && s.abilities[0].supported;
     };
-    EXPECT_FALSE(supported("DB$ Dig | DigNum$ 2")) << "the pause does not accept Dig yet";
-    EXPECT_FALSE(supported("DB$ DigUntil | Valid$ Card.Land")) << "the pause does not accept DigUntil yet";
+    EXPECT_FALSE(supported("DB$ Scry | ScryNum$ 2")) << "the pause does not accept Scry yet";
     EXPECT_FALSE(supported("DB$ Play | Defined$ You")) << "the pause does not accept Play yet";
 }
 
@@ -373,26 +517,24 @@ TEST_F(T8480PauseAfterALibraryShuffleTest, SecondMillAfterTheShuffleStartsAtTheN
 {
     startGame();
     Server_Card *spell = put(players[0], "Test Mill Wave", ZoneNames::STACK);
-    const int spellId = spell->getId();
-    const QList<int> libraryBefore = ids(players[0], ZoneNames::DECK);
-    ASSERT_GE(libraryBefore.size(), 6);
-    // The first mill takes the top three; the ChangeZoneAll then shuffles what is left (the graveyard is planned as
-    // empty: the mill has not run when the plan is made).
-    const QList<int> expected = shuffledOrder(libraryBefore.mid(3));
+    const Cards before = cardsNow();
+    const QList<Server_Card *> library = before.libraries[0];
+    ASSERT_GE(library.size(), 6);
+    const QSet<Server_Card *> first(library.cbegin(), library.cbegin() + 3);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
-    bool shuffled = false;
-    for (const auto *item : ges.getGameEventList()) {
-        shuffled = shuffled || item->getGameEvent().HasExtension(Event_Shuffle::ext);
-    }
-    EXPECT_TRUE(shuffled) << "the ChangeZoneAll shuffled";
-    QList<int> grave = ids(players[0], ZoneNames::GRAVE);
-    grave.removeAll(spellId);
-    QSet<int> milled(grave.cbegin(), grave.cend());
-    const QSet<int> first = QSet<int>(libraryBefore.cbegin(), libraryBefore.cbegin() + 3);
-    const QSet<int> second = QSet<int>(expected.cbegin(), expected.cbegin() + 3);
-    EXPECT_EQ(milled, first | second) << "the second mill starts at the top the shuffle left, not three cards into it";
-    EXPECT_EQ(ids(players[0], ZoneNames::DECK), expected.mid(3));
+    // The three milled cards are in the graveyard by the time it is shuffled in, so they go back on top of the library
+    // before the shuffle. QuietRng's shuffle then moves the top card to the bottom and every other card up by one: the
+    // second mill takes two of those three and the fourth card.
+    QSet<Server_Card *> grave = cardsNow().graves[0];
+    EXPECT_TRUE(grave.remove(spell)) << "the spell is in the graveyard";
+    EXPECT_EQ(grave.size(), 3) << "the first three milled cards were shuffled in, and three more were milled";
+    EXPECT_TRUE(grave.contains(library[3]));
+    EXPECT_EQ((grave & first).size(), 2);
+    const QList<Server_Card *> left = zone(players[0], ZoneNames::DECK)->getCards();
+    EXPECT_EQ(left.size(), library.size() - 3);
+    EXPECT_TRUE(first.contains(left.last())) << "the third of them is still in the library";
+    expectUndoRestores(before, spell);
 }
 
 TEST_F(T8480PauseAfterALibraryShuffleTest, EmptyGraveyardMillsZero)
@@ -425,6 +567,135 @@ TEST_F(T8480PauseAfterALibraryShuffleTest, UndoAcrossThePauseTakesBackTheWholeSp
     EXPECT_EQ(ids(players[0], ZoneNames::GRAVE), graveBefore);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "the spell is back on the stack";
     EXPECT_FALSE(game->hasResolveHistory()) << "both segments were one undo unit";
+}
+
+// #2790: Time Reversal exiles itself in a link behind the pause.
+TEST_F(T8480PauseAfterALibraryShuffleTest, SelfExileBehindTheShufflePauseExilesTheSpell)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = castFromHand("Test Reversal");
+    const Cards before = cardsNow();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
+    EXPECT_TRUE(holds(players[0], ZoneNames::EXILE, spell)) << "the spell exiles itself";
+    for (Server_Player *player : players) {
+        EXPECT_EQ(zone(player, ZoneNames::HAND)->getCards().size(), 7);
+        EXPECT_TRUE(zone(player, ZoneNames::GRAVE)->getCards().isEmpty());
+    }
+    expectUndoRestores(before, spell);
+    EXPECT_FALSE(holds(players[0], ZoneNames::EXILE, spell));
+}
+
+// #2790: Green Sun's Zenith shuffles itself into the library after the search shuffled it.
+TEST_F(T8480PauseAfterALibraryShuffleTest, SpellThatShufflesItselfInAfterASearchCanBeUndone)
+{
+    startGame();
+    Server_Card *spell = castFromHand("Test Zenith");
+    const Cards before = cardsNow();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
+    ASSERT_EQ(answerFirst(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1) << "the creature was found";
+    EXPECT_TRUE(holds(players[0], ZoneNames::DECK, spell));
+    expectUndoRestores(before, spell);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+}
+
+// The spell is placed by the resumed part here: the mill has to wait for the first shuffle.
+TEST_F(T8480PauseAfterALibraryShuffleTest, SpellThatShufflesItselfInBehindThePauseCanBeUndone)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = castFromHand("Test Tuck");
+    const Cards before = cardsNow();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
+    EXPECT_TRUE(holds(players[0], ZoneNames::DECK, spell));
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 2);
+    expectUndoRestores(before, spell);
+}
+
+// An undo that can't find the spell in the library any more is still refused, and changes nothing.
+TEST_F(T8480PauseAfterALibraryShuffleTest, UndoIsRefusedOnceTheShuffledInSpellHasLeftTheLibrary)
+{
+    startGame();
+    Server_Card *spell = castFromHand("Test Tuck");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
+    const int at = int(zone(players[0], ZoneNames::DECK)->getCards().indexOf(spell));
+    ASSERT_GE(at, 0);
+    CardToMove move;
+    move.set_card_id(at);
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[0]->moveCard(moveGes, zone(players[0], ZoneNames::DECK), {&move},
+                                   zone(players[0], ZoneNames::HAND), 0, 0),
+              Response::RespOk);
+    const Cards before = cardsNow();
+    GameEventStorage undoGes;
+    EXPECT_NE(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(cardsNow() == before);
+}
+
+// The same two moves behind the older pauses: a choice, a token, and cards counted where they landed.
+TEST_F(T8480PauseAfterALibraryShuffleTest, SelfExileBehindAChoiceKeepsItsCounters)
+{
+    startGame();
+    Server_Card *spell = castFromHand("Test Choice");
+    const Cards before = cardsNow();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
+    ASSERT_EQ(answerFirst(players[0]), Response::RespOk);
+    ASSERT_TRUE(holds(players[0], ZoneNames::EXILE, spell));
+    int counters = 0;
+    for (int value : spell->getCounters()) {
+        counters += value;
+    }
+    EXPECT_EQ(counters, 3) << "it is exiled with three time counters";
+    expectUndoRestores(before, spell);
+}
+
+TEST_F(T8480PauseAfterALibraryShuffleTest, ReturnToHandBehindAChoiceCanBeUndone)
+{
+    startGame();
+    Server_Card *spell = castFromHand("Test Pulse");
+    const Cards before = cardsNow();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
+    ASSERT_EQ(answerFirst(players[0]), Response::RespOk);
+    EXPECT_TRUE(holds(players[0], ZoneNames::HAND, spell));
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1) << "only the discarded card";
+    expectUndoRestores(before, spell);
+}
+
+TEST_F(T8480PauseAfterALibraryShuffleTest, SpellThatShufflesItselfInBehindATokenPauseCanBeUndone)
+{
+    startGame();
+    Server_Card *spell = castFromHand("Test Tokens");
+    const Cards before = cardsNow();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
+    const QList<Server_Card *> table = zone(players[0], ZoneNames::TABLE)->getCards();
+    ASSERT_EQ(table.size(), 1);
+    EXPECT_FALSE(table.first()->getCounters().isEmpty()) << "the later link found the token";
+    EXPECT_TRUE(holds(players[0], ZoneNames::DECK, spell));
+    expectUndoRestores(before, spell);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+}
+
+TEST_F(T8480PauseAfterALibraryShuffleTest, SelfExileBehindACountOfRememberedCardsExilesTheSpell)
+{
+    startGame();
+    Server_Card *spell = castFromHand("Test Counted");
+    const Cards before = cardsNow();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 3) << "only the milled cards";
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), before.hands[0].size() + 3);
+    EXPECT_TRUE(holds(players[0], ZoneNames::EXILE, spell));
+    expectUndoRestores(before, spell);
 }
 
 } // namespace
