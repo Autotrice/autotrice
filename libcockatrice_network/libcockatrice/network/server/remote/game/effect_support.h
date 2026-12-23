@@ -197,10 +197,6 @@ void repeatPasses(const rules::ScriptAbility &link,
 /// pass and the resolver keeps the link as a marker; at the marker repeatVerdict measures the planned state.
 bool hasRepeatStop(const rules::ScriptAbility &link);
 
-/// #2900: `RepeatOptional$ True`: after each pass the caster is asked whether to run another. repeatPasses plans the
-/// first pass and the marker pauses the resolve (resolve_pause.h), so the question comes after the pass has run.
-bool isOptionalRepeat(const rules::ScriptAbility &link);
-
 /// The most passes an optional Repeat runs, one more than a Commander library has cards. The passes made stay.
 constexpr int kMaxOptionalPasses = 100;
 

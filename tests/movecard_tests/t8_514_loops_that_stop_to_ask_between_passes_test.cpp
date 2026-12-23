@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -106,6 +107,14 @@ const char *kScripts[][2] = {
              "A:SP$ Repeat | RepeatSubAbility$ DBGain | RepeatOptional$ True | SubAbility$ DBTail\n"
              "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"
              "SVar:DBTail:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 7\n"},
+    {"madman", "Name:Test Madman\nManaCost:3 B\nTypes:Creature Imp\nPT:2/2\nK:Madness:B\n"},
+    {"rest", "Name:Test Rest\nManaCost:2\nTypes:Enchantment\n"
+             "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
+             "ReplaceWith$ Exiled\n"
+             "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"aimed", "Name:Test Aimed\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ Repeat | ValidTgts$ Creature | RepeatSubAbility$ DBGrow | RepeatOptional$ True\n"
+              "SVar:DBGrow:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:2 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"wall", "Name:Test Wall\nManaCost:2\nTypes:Creature Wall\nPT:0/12\n"},
     {"nauseam", "Name:Test Nauseam\nManaCost:2 B\nTypes:Sorcery\n"
@@ -142,12 +151,14 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Nauseam", "Test Kindle", "Test Max Two", "Test Asked", "Test Stop Ask", "Test Gain"}) {
+         {"Test Nauseam", "Test Kindle", "Test Max Two", "Test Asked", "Test Stop Ask", "Test Gain", "Test Aimed"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
     }
     deck.addCard("Test Giant", "main");
+    deck.addCard("Test Madman", "main");
+    deck.addCard("Test Rest", "main");
     deck.addCard("Test Trinket", "main");
     deck.addCard("Test Bear", "main");
     deck.addCard("Test Wall", "main");
@@ -496,6 +507,81 @@ TEST_F(T8_514LoopsTest, KindleShowsTheDiscardAndDamageBeforeAsking)
     EXPECT_EQ(handSize(players[0]), 2);
     EXPECT_EQ(wall->getDamage(), 0);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(T8_514LoopsTest, AMadnessCardIsAskedAboutAfterTheLoop)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Kindle", ZoneNames::STACK);
+    setHand(players[0], {"Test Madman"});
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(game->getPendingResolve()->madness) << "the resolve isn't over yet";
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Madman"), 1);
+    answerRepeat(players[0], false);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Kindle"), 1);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(game->getPendingResolve()->madness);
+}
+
+TEST_F(T8_514LoopsTest, UndoWhileAskedReturnsAMadnessCard)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Kindle", ZoneNames::STACK);
+    setHand(players[0], {"Test Madman"});
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Madman"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Kindle"), 1);
+}
+
+TEST_F(T8_514LoopsTest, EveryPassFollowsAGraveyardReplacement)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Wall");
+    put(players[1], "Test Rest");
+    Server_Card *spell = put(players[0], "Test Kindle", ZoneNames::STACK);
+    setHand(players[0], {"Test Giant", "Test Trinket"});
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    answerRepeat(players[0], true);
+    answerRepeat(players[0], false);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Giant"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Trinket"), 1);
+    EXPECT_EQ(wall->getDamage(), 8);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), 2);
+    EXPECT_EQ(wall->getDamage(), 0);
+}
+
+TEST_F(T8_514LoopsTest, TheLoopsOwnTargetHoldsForEveryPass)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Aimed", ZoneNames::STACK);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[0]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(bear->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const auto counters = [&] { return bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))); };
+    EXPECT_EQ(counters(), 1);
+    answerRepeat(players[0], true);
+    EXPECT_EQ(counters(), 2);
+    answerRepeat(players[0], false);
+    EXPECT_EQ(counters(), 2);
 }
 
 TEST_F(T8_514LoopsTest, AnEmptyLibraryStillLetsThePlayerStop)

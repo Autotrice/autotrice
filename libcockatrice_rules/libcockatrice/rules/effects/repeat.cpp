@@ -424,8 +424,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
                            ability.has(QStringLiteral("RepeatDefined")) || ability.has(QStringLiteral("RepeatPresent"));
     // T8-514: RepeatOptional$ is a pass, then a yes/no question, asked at the marker the stop forms are measured at.
     const QString optional = ability.param(QStringLiteral("RepeatOptional")).trimmed();
-    const bool repeatOptional = optional == QLatin1String("True") &&
-                                ability.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True");
+    const bool repeatOptional = isOptionalRepeat(ability);
     if (ability.has(QStringLiteral("RepeatOptional")) && optional != QLatin1String("True")) {
         reasons << QStringLiteral("param:Repeat.RepeatOptional:%1").arg(optional);
     }

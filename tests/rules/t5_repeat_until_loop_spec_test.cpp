@@ -129,3 +129,12 @@ TEST(RepeatUntilLoopSpec, RepeatOptionalInsideAChoiceStaysManual)
                                              "DestinationZone$ Exile\n"));
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
 }
+
+TEST(RepeatUntilLoopSpec, RepeatOptionalBeforeACoinFlipAndMoreStaysManual)
+{
+    // The resolver only pauses in a chain that runs straight through, the links after the loop included.
+    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBLose | RepeatOptional$ True | SubAbility$ DBFlip",
+                                    kLosePass + QStringLiteral("SVar:DBFlip:DB$ FlipCoin | SubAbility$ DBDraw\n"
+                                                               "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"));
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
+}

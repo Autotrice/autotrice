@@ -2549,7 +2549,7 @@ bool pausableChain(const rules::CardFace &face,
     }
     rules::ScriptAbility step = first;
     for (int i = 0; i < links.size(); ++i) {
-        if (effectsupport::isOptionalRepeat(step)) {
+        if (rules::isOptionalRepeat(step)) {
             // #2900: its own targets, one pass as written, then the marker that asks for the next pass
             if (step.has(QStringLiteral("ValidTgts")) && links.at(i++).api != QLatin1String("TargetOnly")) {
                 return false;
@@ -4719,7 +4719,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     return;
                 }
                 rules::ScriptAbility marker = link;
-                if (effectsupport::isOptionalRepeat(link) && link.has(QStringLiteral("MaxRepeat"))) {
+                if (rules::isOptionalRepeat(link) && link.has(QStringLiteral("MaxRepeat"))) {
                     // #2900: the count is worked out once, before any pass has changed what it counts
                     repeatContext.players = players;
                     int most = 0;
@@ -8481,6 +8481,7 @@ QString runResolveSegment(SegmentContext &seg,
         chainUse = armSnapshot->chainUse;
     };
     int pausedAtLink = -1;
+    bool optionalRepeatSeen = false;  // #2900: this segment holds a pass of an optional Repeat
     bool repeatLimitHit = false;      // #2900: an optional Repeat stopped at kMaxOptionalPasses
     bool gateMeasuredAtPause = false; // P1a: the paused link's gate was read when the pause was planned
     QString pauseApiName;
@@ -8744,7 +8745,8 @@ QString runResolveSegment(SegmentContext &seg,
             const int links = markerLink.param(QStringLiteral("__RepeatLinks")).toInt();
             QString why;
             effectsupport::RepeatVerdict verdict = effectsupport::RepeatVerdict::Refuse;
-            const bool optional = effectsupport::isOptionalRepeat(markerLink);
+            const bool optional = rules::isOptionalRepeat(markerLink);
+            optionalRepeatSeen = optionalRepeatSeen || optional;
             if (markerLink.has(QStringLiteral("__RepeatAsk"))) {
                 verdict = effectsupport::RepeatVerdict::Again; // measured before the pause; the answer is due now
             } else if (passes > 0) {
@@ -11932,8 +11934,8 @@ QString runResolveSegment(SegmentContext &seg,
     const bool pausing = pausedAtLink >= 0;
     seg.pausedOut = pausing;
 
-    if (seg.isResume || seg.planOnly) {
-        for (const Step &step : steps) {
+    if (seg.isResume || seg.planOnly || optionalRepeatSeen) {
+        for (Step &step : steps) {
             if (step.kind != Step::Discard || step.players.isEmpty()) {
                 continue;
             }
@@ -11945,6 +11947,16 @@ QString runResolveSegment(SegmentContext &seg,
                 const effectsupport::MoveVerdict verdict = moveVerdict(
                     library, players, c, picker, picker, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
                 const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
+                if (optionalRepeatSeen && !verdict.blocker && verdict.redirector && !madness &&
+                    verdict.zone == QLatin1String(ZoneNames::EXILE)) {
+                    // #2900: every pass of the loop follows a plain "exile it instead" (Rest in Peace), so the loop
+                    // isn't left half done after its first pass.
+                    resolvearms::DiscardRedirect redirect;
+                    redirect.zone = verdict.zone;
+                    redirect.madness = false;
+                    step.discardRedirects.insert(c->getId(), redirect);
+                    continue;
+                }
                 if (verdict.blocker || (verdict.redirector && !madness)) {
                     if (seg.paused) {
                         seg.paused->redirected = true;
@@ -12671,6 +12683,7 @@ QString runResolveSegment(SegmentContext &seg,
                     fromIds.append(c->getId());
                 }
                 const int before = int(record.steps.size());
+                step.holdMadness = pausing; // the resolve asks first; finishPausedResolve opens the madness question
                 resolvearms::executeDiscardStep(game, step, ges, record.steps);
                 if (record.steps.size() == before + 1 && record.steps.last().kind == ResolveUndoStep::Discard &&
                     record.steps.last().discardedCardIds.size() == fromIds.size()) {
@@ -13117,6 +13130,10 @@ QString runResolveSegment(SegmentContext &seg,
         resume->remembered.chosenEvenOdd = remembered.chosenEvenOdd;
         resume->remembered.chosenNumber = remembered.chosenNumber;
         resume->remembered.svars = remembered.svars;
+        resume->remembered.playersProduced = remembered.playersProduced;
+        for (const Server_Player *each : std::as_const(remembered.players)) {
+            resume->remembered.playerIds.append(each->getPlayerId());
+        }
         for (const PreCardSnap &pre : preRememberedCards) {
             const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
             if (ref.cardId >= 0) {
@@ -13331,6 +13348,12 @@ QString resumeSegment(Server_Game *game,
     seg.remembered.chosenEvenOdd = st.remembered.chosenEvenOdd;
     seg.remembered.chosenNumber = st.remembered.chosenNumber;
     seg.remembered.svars = st.remembered.svars;
+    seg.remembered.playersProduced = st.remembered.playersProduced;
+    for (const int id : st.remembered.playerIds) {
+        if (Server_Player *each = findLivePlayer(game, id)) {
+            seg.remembered.players.append(each);
+        }
+    }
     for (const SavedCardRef &ref : st.remembered.cards) {
         if (Server_Card *c = findCardByRef(game, ref)) {
             seg.remembered.cards.append(c);

@@ -2744,7 +2744,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     if (opened && opened->promptId == promptBefore) {
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
         // F2-5: a discard the owner just picked a madness result for was queued while this answer was still open
-        if (!cursor.needed.valid) {
+        if (!cursor.needed.valid && !cursor.paused) { // a paused resolve asks its own question first
             askNextMadness(ges);
         }
     }

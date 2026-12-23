@@ -11,6 +11,7 @@
 #include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/planned_set_zones.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -30,7 +31,7 @@ void repeatPasses(const rules::ScriptAbility &link,
     ctx.players = players;
     // #2900: an optional Repeat ("you may repeat this process") plans its first pass only, like a stop form. The
     // resolver runs it and asks at the marker, once the players have seen what the pass did.
-    const bool optional = isOptionalRepeat(link);
+    const bool optional = rules::isOptionalRepeat(link);
     const bool stops = optional || hasRepeatStop(link);
     if (lazy) {
         *lazy = stops;
@@ -75,12 +76,6 @@ void repeatPasses(const rules::ScriptAbility &link,
     for (int i = 0; i < times && !*halted; ++i) {
         pass(first);
     }
-}
-
-bool isOptionalRepeat(const rules::ScriptAbility &link)
-{
-    return link.param(QStringLiteral("RepeatOptional")).trimmed() == QLatin1String("True") &&
-           link.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True");
 }
 
 bool hasRepeatStop(const rules::ScriptAbility &link)

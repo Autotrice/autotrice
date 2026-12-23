@@ -69,6 +69,8 @@ struct Step
     int causeControllerId = -1;
     /// Discard: F2-5: the owner's answer for a card two replacement lines treat differently, by card id
     QMap<int, DiscardRedirect> discardRedirects = {};
+    /// Discard: the resolve pauses after this step, so the question for a madness card waits until it has finished
+    bool holdMadness = false;
     /// NamedCounter: the counter's name (Forge's or ours) and, in amount, the signed change to make
     QString counterType = {};
     /// LeaveBattlefield: cards keyed by (battlefield they are on, owner whose zone they go to)

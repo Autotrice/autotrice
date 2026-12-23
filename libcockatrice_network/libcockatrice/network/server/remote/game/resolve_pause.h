@@ -68,6 +68,8 @@ struct SavedRemembered
     std::optional<bool> chosenRight;
     std::optional<bool> chosenEvenOdd;
     std::optional<int> chosenNumber;
+    QList<int> playerIds;         ///< the remembered players
+    bool playersProduced = false; ///< an earlier link remembered players, even if none
     QMap<QString, QString> svars; ///< EXCESS-DAMAGE: computed SVars (ExcessSVar$) the later links read
 };
 

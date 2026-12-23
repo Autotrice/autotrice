@@ -73,7 +73,7 @@ struct RememberedCards
     bool cleared = false; // F3-4: a `ClearRemembered$ True` Cleanup ran earlier in this chain
     /// W23-6: the players who really discarded at least one card in a `RememberDiscardingPlayers$ True` Discard of
     /// this resolve (`Draw | Defined$ Remembered`). playersProduced says such a Discard ran, even if nobody discarded.
-    /// Planning-time only, like the cards: not kept across a pause (a later segment refuses instead).
+    /// Planning-time only, like the cards; a pause saves their ids.
     QList<Server_Player *> players;
     bool playersProduced = false;
     /// The hands an earlier RevealHand of this resolve showed to the caster (every card they held then), by player.

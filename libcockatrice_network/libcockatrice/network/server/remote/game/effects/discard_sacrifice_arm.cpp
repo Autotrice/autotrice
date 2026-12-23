@@ -830,7 +830,7 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
             game->noteDiscard(gone, p->getPlayerId(), step.causeControllerId);
         }
     }
-    if (!madnessCards.isEmpty()) {
+    if (!madnessCards.isEmpty() && !step.holdMadness) {
         p->askNextMadness(ges);
     }
     if (!undoStep.discardedCardIds.isEmpty() || !topNames.isEmpty()) {
