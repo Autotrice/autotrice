@@ -167,6 +167,12 @@ function(cockatrice_add_test)
     ${ARG_NAME} ${ARG_LIBS} Threads::Threads ${GTEST_BOTH_LIBRARIES} ${TEST_QT_MODULES} ${ARG_EXTRA_LIBS}
   )
 
+  # Debug builds keep far deeper frames than Release (CostPayer::pay alone asks for more than 1 MB), which the
+  # default 1 MB stack cannot hold. Give every test process room for them.
+  if(MSVC)
+    target_link_options(${ARG_NAME} PRIVATE /STACK:16777216)
+  endif()
+
   # Only needed when gtest was downloaded and add_subdirectory'd above. An imported gtest
   # target already carries its own dependency, so this must stay conditional.
   if(NOT GTEST_FOUND)
