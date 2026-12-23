@@ -48,8 +48,8 @@ bool aimAtCard(EndOfTurnBuff &one, Server_Card *card, Server_AbstractPlayer *hol
         return false;
     }
     const bool onTable = zone->getName() == QLatin1String(ZoneNames::TABLE);
-    if (!onTable && (zone->getName() != QLatin1String(ZoneNames::EXILE) || card->getFaceDown() ||
-                     !serverrules::exists(card))) {
+    if (!onTable &&
+        (zone->getName() != QLatin1String(ZoneNames::EXILE) || card->getFaceDown() || !serverrules::exists(card))) {
         return false; // only a card kept in exile holds a buff off the battlefield
     }
     one.targetPlayerId = holder->getPlayerId();

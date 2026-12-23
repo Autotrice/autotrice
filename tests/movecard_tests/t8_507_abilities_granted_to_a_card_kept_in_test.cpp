@@ -433,11 +433,10 @@ TEST(T8_507Support, AnimateGrantingATriggerThatWatchesFromExileIsSupported)
                  QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Exile | Execute$ "
                                 "Gain"));
     svars.insert(QStringLiteral("Gain"), QStringLiteral("DB$ GainLife | LifeAmount$ 1"));
-    const QStringList reasons =
-        rules::checkAbilityLink(rules::ScriptAbility::parse(
-                                    QStringLiteral("DB$ Animate | Defined$ Self | Triggers$ Upkeep | Duration$ "
+    const QStringList reasons = rules::checkAbilityLink(
+        rules::ScriptAbility::parse(QStringLiteral("DB$ Animate | Defined$ Self | Triggers$ Upkeep | Duration$ "
                                                    "Permanent")),
-                                false, &svars);
+        false, &svars);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
@@ -446,19 +445,17 @@ TEST(T8_507Support, AnimateGrantingAnAbilityUsableFromExileIsSupported)
     QMap<QString, QString> svars;
     svars.insert(QStringLiteral("Act"),
                  QStringLiteral("AB$ GainLife | Cost$ 1 | ActivationZone$ Exile | LifeAmount$ 2"));
-    const QStringList reasons =
-        rules::checkAbilityLink(rules::ScriptAbility::parse(
-                                    QStringLiteral("DB$ Animate | Defined$ Self | Abilities$ Act | Duration$ "
+    const QStringList reasons = rules::checkAbilityLink(
+        rules::ScriptAbility::parse(QStringLiteral("DB$ Animate | Defined$ Self | Abilities$ Act | Duration$ "
                                                    "Permanent")),
-                                false, &svars);
+        false, &svars);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
     // A zone the server can never activate from still refuses.
     svars.insert(QStringLiteral("Act"), QStringLiteral("AB$ GainLife | Cost$ 1 | ActivationZone$ Library"));
-    const QStringList bad =
-        rules::checkAbilityLink(rules::ScriptAbility::parse(
-                                    QStringLiteral("DB$ Animate | Defined$ Self | Abilities$ Act | Duration$ "
+    const QStringList bad = rules::checkAbilityLink(
+        rules::ScriptAbility::parse(QStringLiteral("DB$ Animate | Defined$ Self | Abilities$ Act | Duration$ "
                                                    "Permanent")),
-                                false, &svars);
+        false, &svars);
     EXPECT_TRUE(bad.contains(QStringLiteral("grants:Abilities.restricted"))) << bad.join(',').toStdString();
 }
 

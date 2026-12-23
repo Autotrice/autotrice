@@ -178,8 +178,7 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
 bool activationZoneReadable(const QString &value)
 {
     static const QStringList zones = {QStringLiteral("Battlefield"), QStringLiteral("Hand"),
-                                      QStringLiteral("Graveyard"), QStringLiteral("Exile"),
-                                      QStringLiteral("Command")};
+                                      QStringLiteral("Graveyard"), QStringLiteral("Exile"), QStringLiteral("Command")};
     for (const QString &raw : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString part = raw.trimmed();
         bool known = false;
