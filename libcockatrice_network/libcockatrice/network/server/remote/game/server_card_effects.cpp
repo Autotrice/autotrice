@@ -10649,8 +10649,8 @@ QString runResolveSegment(SegmentContext &seg,
             if (!tokenPlan.counterType.isEmpty() && tokenPlan.counterAmount > 0) {
                 // TOKEN-COUNTERS: the counters land as the token is made; a counter line the server can't read
                 // could apply to it, so refuse rather than put the wrong number (as the copy handler does).
-                if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                        library, players, rules::ReplacementSpec::AddCounterEvent)) {
+                if (const Server_Card *replacer =
+                        effectsupport::blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent)) {
                     return QStringLiteral("%1 changes how counters are put on permanents; create the tokens by hand")
                         .arg(nameOf(replacer));
                 }
@@ -11764,11 +11764,11 @@ QString runResolveSegment(SegmentContext &seg,
                         // removes them with the token.
                         if (!step.tokenCounterType.isEmpty() && step.tokenCounterAmount > 0) {
                             const int counters = effectsupport::replacedCounterCount(
-                                library, players, token, owner, step.tokenCounterType, step.tokenCounterAmount,
-                                owner, enteringWith(game, token));
+                                library, players, token, owner, step.tokenCounterType, step.tokenCounterAmount, owner,
+                                enteringWith(game, token));
                             if (counters > 0) {
                                 (void)mutators::setCardCounterByType(ges, owner->getPlayerId(), table, token,
-                                                                    step.tokenCounterType, counters);
+                                                                     step.tokenCounterType, counters);
                             }
                         }
                         undoStep.createdTokenIds.append(token->getId());

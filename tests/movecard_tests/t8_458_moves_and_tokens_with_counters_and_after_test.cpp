@@ -277,8 +277,8 @@ TEST_F(MovesAndTokensWithCountersTest, ParserAcceptsTokenCounters)
 
 TEST_F(MovesAndTokensWithCountersTest, ParserRefusesAnAmountWithoutATypeOrOneItCannotRead)
 {
-    EXPECT_TRUE(reasonsOf(server.library, "Test Ooze No Type")
-                    .contains(QStringLiteral("token-param:Token.WithCountersAmount")))
+    EXPECT_TRUE(
+        reasonsOf(server.library, "Test Ooze No Type").contains(QStringLiteral("token-param:Token.WithCountersAmount")))
         << reasonsOf(server.library, "Test Ooze No Type").join(' ').toStdString();
     EXPECT_TRUE(reasonsOf(server.library, "Test Ooze Unreadable")
                     .contains(QStringLiteral("token-param:Token.WithCountersAmount")))
