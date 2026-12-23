@@ -1030,6 +1030,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         plan.who = Who::Players;
     } else if (players == QLatin1String("Opponent") || players == QLatin1String("Player.Opponent")) {
         plan.who = Who::Opponents;
+    } else if (players == QLatin1String("OppNonDefendingPlayer")) {
+        // Myriad: every opponent but the one the attacker is attacking. The resolver reads that player from the
+        // trigger event (server_card_effects.cpp); the support check only has to know the form.
+        plan.who = Who::OpponentsExceptDefender;
     } else {
         r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1")
                  .arg(players.isEmpty() ? QStringLiteral("missing") : players);
@@ -1360,11 +1364,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                        PlayerSpec::parse(value).kind == PlayerSpec::Kind::IsRemembered) {
                 // A remembered player kept to a base (`Player.Opponent+IsRemembered`): the pass frames its player
                 // as a remembered one, so the resolver's IsRemembered read names them, filtered by the base.
-            } else if (sub.api == QLatin1String("Token") && key == QLatin1String("TokenAttacking") &&
+            } else if ((sub.api == QLatin1String("Token") || sub.api == QLatin1String("CopyPermanent")) &&
+                       key == QLatin1String("TokenAttacking") &&
                        (value.trimmed() == QLatin1String("Remembered") ||
                         value.trimmed().startsWith(QLatin1String("RememberedPlayer")))) {
-                // Tokens that enter attacking the player this iteration is on (and, when written so, their
-                // planeswalkers).
+                // Tokens (or token copies, Myriad) that enter attacking the player this iteration is on (and, when
+                // written so, their planeswalkers).
                 value = QString::fromLatin1(kRememberedPlayer) +
                         (value.contains(QLatin1String("Planeswalker")) ? QStringLiteral("&PW") : QString());
             } else if (rememberedReads && value.trimmed() == QLatin1String("True") &&

@@ -731,6 +731,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_337_effect_memory_remembered_and_imprinted_produc_p3_test
   t8_236_selector_terms_x_binding_combat_groups_shares_p3_test
   t8_386_acting_player_reader_defined_p1_test
+  t8_348_condition_gates_smaller_keys_p2_test
   train_t8_481_names_a_permanent_has_already_chosen_test
   t8_485_damage_becomes_counters_test
   train_t8_484_damage_removes_counters_then_something_happens_test
@@ -748,6 +749,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_512_after_the_shuffle_pause_test
   t8_513_loops_that_change_a_different_player_each_test
   t8_494_take_control_of_a_spell_on_the_test
+  train_t8_492_combat_facts_we_already_have_plus_the_test
   train_t8_493_four_small_combat_additions_test
   train_t8_496_what_happened_this_turn_activations_land_plays_test
   train_t8_498_choices_inside_mana_ability_costs_test
@@ -757,9 +759,12 @@ set(MOVECARD_STANDARD_TESTS
   t8_521_melee_test
   t8_524_mana_until_end_of_combat_firebending_test
   t8_511_choices_while_turning_face_up_test
+  t8_526_myriad_test
   t8_527_enlist_test
   train_t8_517_three_small_value_readers_test
+  t8_507_abilities_granted_to_a_card_kept_in_test
   train_t8_529_evolve_job_select_and_for_mirrodin_test
+  t8_532_hideaway_test
   train_t8_542_infect_and_wither_combat_damage_to_creatures_test
   t8_543_infect_and_wither_on_noncombat_damage_test
   train_t8_544_printed_prevent_all_cardname_sentences_test
@@ -930,6 +935,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_339_replacement_bodies_draw_p1_test
   train_t8_341_replacement_bodies_draw_p3_test
   t8_367_card_valued_references_choosecard_forms_p1_test
+  t8_368_card_valued_references_choosecard_forms_p2_test
   t8_407_damage_prevention_filters_test
   t8_417_zone_moves_that_leave_a_static_effect_test
   t8_412_turn_face_up_replacements_test

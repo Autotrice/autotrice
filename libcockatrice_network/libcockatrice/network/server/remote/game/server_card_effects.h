@@ -112,6 +112,11 @@ struct EndOfTurnBuff
     /// battlefield the same object is on now, or ends it when the object is gone or changed zones (CR 400.7).
     QPointer<QObject> targetCard;
     int targetZoneChanges = -1;
+    /// KEPT-IN-EXILE (t8-507): a buff on a card kept outside the battlefield (exile) holds the card's zone-change
+    /// count here, and @ref targetCard holds the card itself; Server_Game::recomputeStatics keeps the buff while it is
+    /// the same object and ends it when it next changes zones (CR 400.7). -1: the buff is not kept that way (a
+    /// battlefield or perpetual one).
+    int keptOnZoneChanges = -1;
     /// S5-1: where the permanent was before it first changed hands under this buff, which is how the undo step of the
     /// effect names it (-1: it never did).
     int recordedPlayerId = -1;
@@ -306,7 +311,8 @@ struct EndOfTurnBuff
                removeTypes == o.removeTypes && allCreatureTypes == o.allCreatureTypes &&
                removedAbilityIndex == o.removedAbilityIndex && revertCost == o.revertCost &&
                enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
-               overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName;
+               overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName &&
+               keptOnZoneChanges == o.keptOnZoneChanges;
     }
 };
 

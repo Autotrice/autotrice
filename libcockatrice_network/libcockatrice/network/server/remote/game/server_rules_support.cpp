@@ -1592,16 +1592,25 @@ void fillCombatRelations(rules::CardFacts &facts,
             : (source && source->getZone() ? source->getZone()->getPlayer() : nullptr); // the resolving controller
     if (youPlayer) {
         const CombatAttack *attack = combat.findAttack(keyOf(card).first, keyOf(card).second);
-        facts.attackingYouKnown = true;
-        facts.attackingYou = attack && attack->defenderPlayerId == youPlayer->getPlayerId();
+        bool attackingYou = attack && attack->defenderPlayerId == youPlayer->getPlayerId();
+        bool attackingYouKnown = true;
         // COMBAT-REFS: `attackedYouThisTurn` from the turn history's attack record (the key factsOf reads too).
         if (Server_Game *game = youPlayer->getGame(); game && game->getTurnHistory()) {
+            const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+            const QSet<int> attacked =
+                history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()));
             facts.combat.attackedYouThisTurnKnown = true;
-            facts.combat.attackedYouThisTurn =
-                game->getTurnHistory()
-                    ->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()))
-                    .contains(youPlayer->getPlayerId());
+            facts.combat.attackedYouThisTurn = attacked.contains(youPlayer->getPlayerId());
+            if (!attack) {
+                // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
+                // history kept the declaration (`attackingYouOrYourPWLKI`). A truncated history may have lost it:
+                // refuse rather than answer No.
+                attackingYou = attacked.contains(youPlayer->getPlayerId());
+                attackingYouKnown = !history->attackersTruncated || !attacked.isEmpty();
+            }
         }
+        facts.attackingYouKnown = attackingYouKnown;
+        facts.attackingYou = attackingYou;
     }
     if (!combat.getBlockersConfirmed() && !combat.getAttacks().isEmpty()) {
         return; // blockers are still being chosen
@@ -2748,8 +2757,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.renowned = card->isRenowned();
         facts.faceDownKnown = true; // FACEDOWN-SELECTOR
         facts.faceDown = card->getFaceDown();
-        // `firstTurnControlled`: a permanent is summoning sick until its controller's turn begins (CR 302.6), so one
-        // that is not has been controlled since that turn began. Read only for a battlefield card.
+        // `firstTurnControlled`: a permanent is summoning sick until its controller's turn begins (CR 302.6), so
+        // one that is sick came under its controller's control this turn. Read only for a battlefield card.
         if (card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
             facts.controlledSinceTurnKnown = true;
             facts.controlledSinceTurnStart = !card->getSummoningSick();
