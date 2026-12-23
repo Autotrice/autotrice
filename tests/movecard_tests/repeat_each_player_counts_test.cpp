@@ -127,6 +127,10 @@ const char *kScripts[][2] = {
                   "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
                   "SVar:DBA:DB$ Sacrifice | Defined$ Remembered | Amount$ X | SacValid$ "
                   "Creature\nSVar:X:Count$ValidGraveyard Card.RememberedPlayerCtrl\n"},
+    {"tithe", "Name:Test Tithe\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
+              "SVar:DBA:DB$ Sacrifice | Defined$ You | Amount$ X | SacValid$ Creature\nSVar:X:Count$Valid "
+              "Creature.RememberedPlayerCtrl\n"},
     {"owner loop", "Name:Test Owner Loop\nManaCost:B\nTypes:Sorcery\n"
                    "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
                    "SVar:DBA:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | "
@@ -156,7 +160,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Creatures", "Test Graves", "Test Burn", "Test Less", "Test Cull", "Test Turn",
                              "Test Wrath", "Test Gain", "Test Sac Grave", "Test Owner Loop", "Test Owner Card",
-                             "Test Blim", "Test Ravager", "Test Excruciator"}) {
+                             "Test Blim", "Test Ravager", "Test Excruciator", "Test Tithe"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -501,6 +505,20 @@ TEST_F(RepeatEachPlayerCountsTest, UnsupportedCountsStayManual)
         EXPECT_NE(cast(name), Response::RespOk) << name;
         expectLife(40, 40, 40);
         EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1) << name;
+    }
+}
+
+// #2916: the caster sacrifices for every player's creatures, so one pass may change the caster's own count for another.
+TEST_F(RepeatEachPlayerCountsTest, ASacrificeByTheCasterForEachPlayersCreaturesStaysManual)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[i], "Test Bear");
+    }
+    EXPECT_NE(cast("Test Tithe"), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(count(players[i], ZoneNames::TABLE), 1) << "nothing ran, player " << i;
     }
 }
 

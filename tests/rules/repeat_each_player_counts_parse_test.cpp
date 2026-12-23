@@ -148,6 +148,36 @@ TEST(RepeatEachPlayerCounts, AnEarlierIterationMayNotChangeTheCount)
     EXPECT_TRUE(planFor(burn, flyers, {}, kRepeat + " | DamageMap$ True").isSupported());
 }
 
+// #2916: the amount's own link is checked too, since every pass is counted before the first one runs.
+TEST(RepeatEachPlayerCounts, TheCountsOwnLinkMayNotChangeALaterPassesCount)
+{
+    const QString creatures = "Count$Valid Creature.RememberedPlayerCtrl";
+    const QString graves = "Count$ValidGraveyard Card.RememberedPlayerCtrl";
+    const QString token = "DB$ Token | TokenAmount$ X | TokenScript$ c_1_1_g_cat | TokenOwner$ ";
+    EXPECT_EQ(countOf(creatures, token + "You"), "repeat:Token.TokenAmount.after-iteration")
+        << "the caster's own pass may come later";
+    EXPECT_EQ(countOf(creatures, token + "Remembered"), "Count$Valid Creature.TargetedPlayerCtrl");
+    EXPECT_EQ(countOf(graves, "DB$ Discard | Defined$ You | NumCards$ X | Mode$ TgtChoose"),
+              "repeat:Discard.NumCards.after-iteration");
+    // Over cards, several iteration cards may have the same controller.
+    const auto cards = planFor("DB$ Sacrifice | Defined$ RememberedController | SacValid$ Creature | Amount$ X",
+                               creatures, {}, "DB$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBA");
+    EXPECT_FALSE(cards.isSupported());
+}
+
+TEST(RepeatEachPlayerCounts, AChosenNumbersBoundIsNotChangedByTheChoice)
+{
+    const QString choose = "DB$ ChooseNumber | Defined$ Player.IsRemembered | Min$ 0 | Max$ X";
+    const QString graves = "Count$ValidGraveyard Card.RememberedPlayerCtrl";
+    EXPECT_EQ(countOf(graves, choose), "TargetedPlayer$ValidGraveyard Card.YouOwn");
+    EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl", choose), "Count$Valid Creature.TargetedPlayerCtrl");
+    // Another link of the pass may still fill the next player's graveyard.
+    const auto plan = planFor(choose + " | SubAbility$ DBB", graves,
+                              {{"DBB", "DB$ Sacrifice | Defined$ Remembered | Amount$ 1 | SacValid$ Creature"}});
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:ChooseNumber.Max.after-iteration")))
+        << plan.reasons.join(",").toStdString();
+}
+
 TEST(RepeatEachPlayerCounts, AnEarlierLinkMayNotChangeTheCount)
 {
     const QString creatures = "Count$Valid Creature.RememberedPlayerCtrl";

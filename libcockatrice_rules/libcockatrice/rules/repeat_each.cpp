@@ -1554,12 +1554,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         bool scopedWrites =
             deferredRead ? plan.over == Over::Players && deferredScopedCount(amount) : iterationScopedCount(amount);
         for (int i = 0; i < plan.chain.size(); ++i) {
-            // The amount is a parameter of its own link: it is read when that link is planned, before the link
-            // runs, so the link's own effect can never make it stale.
-            if (i == amount.link) {
+            const ScriptAbility &sub = plan.chain.at(i);
+            // #2916: every pass is counted before the first one runs, so the amount's own link can make the next
+            // pass's count stale and is checked like the others. A ChooseNumber bound is the exception: picking a
+            // number changes no card.
+            if (i == amount.link && !deferredRead && sub.api == QLatin1String("ChooseNumber")) {
                 continue;
             }
-            const ScriptAbility &sub = plan.chain.at(i);
             // `DamageMap$ True` deals all the damage at once, after the last iteration.
             if ((!damageTogether || sub.api != QLatin1String("DealDamage")) && !leavesGraveyardAlone(amount, sub)) {
                 iteration.add(sub);
