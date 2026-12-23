@@ -449,18 +449,25 @@ bool isSelfExileTail(const QString &svarValue)
 
 namespace
 {
-/// RX2: whether @p svarName is `DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ <self-exile tail>` with X the
-/// prevented damage (`ReplaceCount$DamageAmount`): "you gain life equal to the damage prevented this way".
-bool isGainLifeThenTail(const QString &svarName, const QMap<QString, QString> &svars)
+/// RX2: whether @p svarName is `DB$ GainLife | Defined$ You | LifeAmount$ X [| SubAbility$ <self-exile tail>]` with X
+/// the prevented damage (`ReplaceCount$DamageAmount`): "you gain life equal to the damage prevented this way".
+/// t8-487: the tail is optional (Chant of Vitu-Ghazi's shield lasts the turn); @p retires says whether it is there.
+bool isGainLifeBody(const QString &svarName, const QMap<QString, QString> &svars, bool &retires)
 {
+    retires = false;
     const ScriptAbility body = ScriptAbility::parse(svars.value(svarName.trimmed()));
     if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("GainLife") ||
-        body.params.size() != 3 || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You") ||
+        body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You") ||
         svars.value(body.param(QStringLiteral("LifeAmount")).trimmed()).trimmed() !=
             QLatin1String("ReplaceCount$DamageAmount")) {
         return false;
     }
-    return isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+    const QString tail = body.param(QStringLiteral("SubAbility")).trimmed();
+    if (tail.isEmpty()) {
+        return body.params.size() == 2;
+    }
+    retires = isSelfExileTail(svars.value(tail));
+    return retires && body.params.size() == 3;
 }
 } // namespace
 
@@ -479,18 +486,22 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
 {
     EffectReplacementLine out;
     out.line = ScriptAbility::parse(svarValue);
-    // RX2: "prevent that damage. You gain life equal to the damage prevented this way", then the self-exile tail.
+    // RX2: "prevent that damage. You gain life equal to the damage prevented this way"; the self-exile tail is
+    // optional (t8-487: without it the shield lasts the turn, as Chant of Vitu-Ghazi's does).
+    bool retires = false;
     if (out.line.api == QLatin1String("DamageDone") &&
         out.line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True") &&
         !out.line.has(QStringLiteral("Prevent")) && out.line.has(QStringLiteral("ReplaceWith")) &&
-        isGainLifeThenTail(out.line.param(QStringLiteral("ReplaceWith")), svars)) {
+        isGainLifeBody(out.line.param(QStringLiteral("ReplaceWith")), svars, retires)) {
         out.line.params.removeIf([](const QPair<QString, QString> &pair) {
             return pair.first == QLatin1String("ReplaceWith") || pair.first == QLatin1String("PreventionEffect");
         });
         out.line.params.append({QStringLiteral("Prevent"), QStringLiteral("True")});
-        out.line.params.append({QStringLiteral("RetiresEffect"), QStringLiteral("True")});
         out.line.params.append({QStringLiteral("GainsLife"), QStringLiteral("True")});
-        out.retiresEffect = true;
+        if (retires) {
+            out.line.params.append({QStringLiteral("RetiresEffect"), QStringLiteral("True")});
+            out.retiresEffect = true;
+        }
         out.gainsLife = true;
     }
     // RX3: "the next time ... that damage is dealt to <player> instead", then the self-exile tail. The line is judged
@@ -537,6 +548,27 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
             ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
         if (body.isValid() && isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
             out.retiresEffect = true;
+        }
+    }
+    // t8-487: Soltari Guerrillas: "the next time CARDNAME would deal combat damage to an opponent, it deals that
+    // damage to target creature instead". The line filters on the imprinted card and the body deals that damage to
+    // the remembered card from the same imprinted source: read it as the Redirect Remembered body damageBody plans.
+    if (out.line.api == QLatin1String("DamageDone") && out.line.has(QStringLiteral("ReplaceWith"))) {
+        const ScriptAbility body =
+            ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
+        if (out.line.param(QStringLiteral("ValidSource")).contains(QLatin1String("IsImprinted")) && body.isValid() &&
+            body.kind == QLatin1String("DB") && body.api == QLatin1String("DealDamage") && body.params.size() == 4 &&
+            body.param(QStringLiteral("CombatDamage")).trimmed() == QLatin1String("True") &&
+            body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+            body.param(QStringLiteral("DamageSource")).trimmed() == QLatin1String("Imprinted") &&
+            svars.value(body.param(QStringLiteral("NumDmg")).trimmed()).trimmed() ==
+                QLatin1String("ReplaceCount$DamageAmount")) {
+            for (auto &[key, value] : out.line.params) {
+                if (key == QLatin1String("ReplaceWith")) {
+                    value =
+                        QStringLiteral("DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Card");
+                }
+            }
         }
     }
     // S5b: any DamageDone line may read the held sets in its source / target selector, with or without a body; the
@@ -1977,7 +2009,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 const bool readCardKey = read.cardRemembered && (pair.first == QLatin1String("ValidCard") ||
                                                                  pair.first == QLatin1String("ValidLKI") ||
                                                                  pair.first == QLatin1String("ValidLKICard"));
-                return pair.first != QLatin1String("Description") && !readCardKey &&
+                // t8-487: a body rewritten into the Redirect Remembered form names the set there; the server plans it.
+                const bool readBodyKey = rememberedRedirect && pair.first == QLatin1String("ReplaceWith");
+                return pair.first != QLatin1String("Description") && !readCardKey && !readBodyKey &&
                        !(redirectsToRemembered && pair.first == QLatin1String("DamageTarget")) &&
                        !(rememberedPlayerStep && pair.first == QLatin1String("ValidStepTurnToController")) &&
                        pair.second.contains(QLatin1String("Remembered"));

@@ -186,10 +186,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // (`ValidTgts$ Instant,Sorcery | TgtZone$ Stack | TargetType$ Spell`): its arrow is read like any other
         // link's, in the zones the shared TgtZone$ reader routes for Vote.
         // CARD-VOTE: VoteCard$ is a ValidSelector pool instead of Choices$: each player votes for one card of it,
-        // judged as that voter sees it, and the cards with the most votes are remembered for VoteSubAbility$.
+        // judged as the effect's controller sees it ("you" is the controller, CR 701.38), and the cards with the most
+        // votes are remembered for VoteSubAbility$. Zone$ is where that pool is read: the battlefield (the default)
+        // or a graveyard.
         {"Vote",
          {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
-          "VoteSubAbility", "ValidTgts", "TargetType", "VoteCard"}},
+          "VoteSubAbility", "ValidTgts", "TargetType", "VoteCard", "Zone"}},
         // ASSIGN-GROUP: the caster puts every player in one of the two Choices$ groups (friend / foe), then each
         // choice runs once per player of its group, that player remembered (DefinedPlayer$ Remembered).
         {"AssignGroup", {"Defined", "Choices"}},
@@ -205,7 +207,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"Defined", "WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog", "ClashResults", "ValidTgts",
           "TgtPrompt", "RememberClasher"}},
         {"TwoPiles",
-         {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
+         {"Defined", "DefinedCards", "FaceDown", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
           "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
@@ -301,7 +303,10 @@ bool takesSeveralTargets(const QString &api)
            // t8-023: play_handler plans one play per arrowed card (TargetMax$ OneEach over several graveyards).
            api == QLatin1String("Play") ||
            // t5b-api-combat-small: each arrow is one attacker that becomes blocked, or one of the two blockers.
-           api == QLatin1String("BecomesBlocked") || api == QLatin1String("SwitchBlock");
+           api == QLatin1String("BecomesBlocked") || api == QLatin1String("SwitchBlock") ||
+           // t8-474: SetState turns each arrowed permanent over ("turn any number of target creatures face down"),
+           // and PeekAndReveal reveals the top card of each arrowed player's library.
+           api == QLatin1String("SetState") || api == QLatin1String("PeekAndReveal");
 }
 
 /// A4: the player effects that act on each of several target players, one arrow per player ("two target players each
@@ -916,6 +921,7 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggeredSpell() || abilityCost || scope.hasTriggeredSpell) &&
            (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer) &&
            (!expr.usesTriggeredPlayerNamed() || scope.hasTriggeredPlayer) &&
+           (!expr.usesTriggeredSpellAbilityTargets() || scope.hasTriggeredSpellAbilityTargets) &&
            (!expr.usesTriggeredTargetPlayer() || scope.hasTriggeredTarget);
 }
 
@@ -2564,6 +2570,13 @@ void checkParams(const ScriptAbility &ability,
                 }
             } else if (key == QLatin1String("RememberChosen") && v != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:TwoPiles.RememberChosen"));
+            } else if (key == QLatin1String("FaceDown")) {
+                // t8-476: One hides pile 1, True hides both; the handler shows a hidden pile by its size only.
+                // False (or an empty value) hides nothing. Any other word is not read, so keep the card manual.
+                if (!v.isEmpty() && v != QLatin1String("One") && v != QLatin1String("True") &&
+                    v != QLatin1String("False")) {
+                    reasons.append(QStringLiteral("param:TwoPiles.FaceDown"));
+                }
             }
             // ValidCards$ is the card set the piles show: it falls through to the shared selector check below.
             if (key != QLatin1String("ValidCards")) {
@@ -2616,6 +2629,16 @@ void checkParams(const ScriptAbility &ability,
             // CARD-VOTE: the cards to vote for, one ValidSelector (comma alternatives), judged like ValidTgts$.
             for (const QString &part : ValidSelector::unsupportedWithSVars(value, svars)) {
                 reasons.append(QStringLiteral("valid:") + part);
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("Zone")) {
+            // CARD-VOTE: where the card vote reads its pool. Only a card vote reads it, and the server reads the
+            // battlefield (the default) and a graveyard.
+            const QString zone = value.trimmed();
+            if (!ability.has(QStringLiteral("VoteCard")) ||
+                (zone != QLatin1String("Battlefield") && zone != QLatin1String("Graveyard"))) {
+                reasons.append(QStringLiteral("param:Vote.Zone"));
             }
             continue;
         }

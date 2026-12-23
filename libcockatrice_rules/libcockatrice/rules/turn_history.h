@@ -115,6 +115,9 @@ struct TurnHistory
 
     QHash<int, int> lifeGained; ///< by player id
     QHash<int, int> lifeLost;
+    /// Each player's life total as this turn began, for `TriggeredPlayer$LifeStartedThisTurnWith` (kept even after a
+    /// player leaves the game, so a "when another player loses" trigger can still read it).
+    QHash<int, int> lifeStarted;
     QHash<int, int> diceRolled; ///< dice each player rolled this turn (RolledDie Number$: the Nth one)
     QHash<int, int> drawn;
     /// Each player's `drawn` count as the current draw step began: the first card drawn in the step is the next one

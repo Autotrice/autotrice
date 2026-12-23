@@ -93,6 +93,9 @@ struct RepeatEachPlan
         /// The amount is a `ConditionCheckSVar$` gate: instantiate() writes the number it read, as `Number$N`, so
         /// the link's own check runs on the per-iteration value.
         bool condition = false;
+        /// The amount reads a remembered last-known list (`RememberedLKI$...`): the list is materialized when the
+        /// pass is planned, so links of the pass changing the cards themselves don't change what it records.
+        bool lastKnownList = false;
     };
 
     /// What the RepeatEach iterates (REPEAT-CARDS / REPEAT-TYPES): players, the cards `RepeatCards$` matches,

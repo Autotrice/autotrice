@@ -5,6 +5,7 @@
 #include "defined_spec.h"
 #include "script_support.h"
 #include "static_condition.h"
+#include "target_spec.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -191,7 +192,14 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
         } else if (key == QLatin1String("Secondary")) {
             out.meldSecondary = value;
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
-            if (value != QLatin1String("1") && !(key == QLatin1String("TargetMin") && value == QLatin1String("0"))) {
+            // TGT-COUNT-BOUNDS: SetState turns every arrowed permanent over, so several arrows are read. The shared
+            // reader judges the bounds: an integer pair must make sense, and an amount (`X`, `Count$...`) must be
+            // one the face's SVars can count. Without a face the SVars are unknown (the resolve side already has
+            // the chosen arrows); the audit judges them with the face.
+            if (face) {
+                out.reasons.append(targetCountReasons(line, face->svars));
+            } else if (isMeld && value != QLatin1String("1") &&
+                       !(key == QLatin1String("TargetMin") && value == QLatin1String("0"))) {
                 out.reasons.append(QStringLiteral("targets:many"));
             }
         } else if (key == QLatin1String("Choices")) {
