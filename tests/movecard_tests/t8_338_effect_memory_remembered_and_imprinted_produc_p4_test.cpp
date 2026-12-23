@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -96,12 +97,19 @@ const char *kScripts[][2] = {
                  "SubAbility$ DBImm\n"
                  "SVar:DBImm:DB$ ImmediateTrigger | RememberDiscarded$ True | Execute$ TrigBack\n"
                  "SVar:TrigBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand\n"},
+    // The investigating player is remembered for the later links of the same resolve.
+    {"prober", "Name:Test Prober\n"
+               "ManaCost:U\n"
+               "Types:Sorcery\n"
+               "A:SP$ Investigate | RememberInvestigatingPlayers$ True | SubAbility$ DBDraw\n"
+               "SVar:DBDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Exploder", "main");
+    deck.addCard("Test Prober", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -122,6 +130,8 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
+        server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n"
+                                                       "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
@@ -251,6 +261,22 @@ protected:
         ResponseContainer rc(0);
         return player->cmdUndoResolve(cmd, rc, ges);
     }
+
+    /// The reason the resolver logged for a refused resolve (empty when it ran).
+    static QString refusalReason(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (!event.HasExtension(Event_GameLogNotice::ext)) {
+                continue;
+            }
+            const Event_GameLogNotice notice = event.GetExtension(Event_GameLogNotice::ext);
+            if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(notice.reason());
+            }
+        }
+        return {};
+    }
 };
 
 TEST_F(T8338EffectMemoryRememberedAndImprintedProducP4Test, SupportCheckAcceptsRememberDiscarded)
@@ -293,6 +319,41 @@ TEST_F(T8338EffectMemoryRememberedAndImprintedProducP4Test, ReflexiveTriggerCarr
     GameEventStorage ges2;
     ASSERT_EQ(resolve(p0, reflex, ges2), Response::RespOk);
     EXPECT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::HAND));
+}
+
+TEST_F(T8338EffectMemoryRememberedAndImprintedProducP4Test, SupportCheckAcceptsRememberInvestigatingPlayers)
+{
+    const auto reasons = [](const char *line, const QMap<QString, QString> &svars) {
+        return rules::checkAbilityLink(rules::ScriptAbility::parse(line), false, &svars);
+    };
+    const QString key = QStringLiteral("param:Investigate.RememberInvestigatingPlayers");
+    const QMap<QString, QString> draws{{"Go", "DB$ Draw | Defined$ Remembered | NumCards$ 1"}};
+    EXPECT_FALSE(
+        reasons("DB$ Investigate | RememberInvestigatingPlayers$ True | SubAbility$ Go", draws).contains(key));
+    // A value that is not a flag stays manual.
+    EXPECT_TRUE(
+        reasons("DB$ Investigate | RememberInvestigatingPlayers$ Targeted | SubAbility$ Go", draws).contains(key));
+}
+
+TEST_F(T8338EffectMemoryRememberedAndImprintedProducP4Test, InvestigateRemembersWhoInvestigated)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    Server_Card *prober = moveFromDeck(p0, QStringLiteral("Test Prober"), ZoneNames::HAND);
+    ASSERT_NE(prober, nullptr);
+    Server_Card *spell = castFromHand(p0, prober);
+    ASSERT_NE(spell, nullptr);
+
+    const int handBefore = p0->getZones().value(ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p0, spell, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    int clues = 0;
+    for (const Server_Card *card : p0->getZones().value(ZoneNames::TABLE)->getCards()) {
+        clues += card->getTokenScript() == QLatin1String("c_a_clue_draw") ? 1 : 0;
+    }
+    EXPECT_EQ(clues, 1);
+    // The Draw link read `Defined$ Remembered` as the investigating player: one card drawn.
+    EXPECT_EQ(p0->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore + 1);
 }
 
 } // namespace
