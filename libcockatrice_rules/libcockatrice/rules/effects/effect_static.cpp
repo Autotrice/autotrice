@@ -28,6 +28,7 @@
 #include "../keyword_grant.h"
 #include "../land_play_static.h"
 #include "../life_static.h"
+#include "../link_condition.h"
 #include "../lose_abilities.h"
 #include "../mana_ability.h"
 #include "../mana_convert_spec.h"
@@ -1165,7 +1166,13 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         const bool zoneOk = zone.isEmpty() || zones.contains(zone);
         // The compared set must exist: with neither `ConditionDefined$` nor `RememberObjects$` the compare measures
         // two empty sets and the trigger silently never happens.
-        if (present.isEmpty() || !(sameSet || chainOnly || zoneOnly) || !compareOk || !zoneOk ||
+        // The same carried set also when the two spellings differ only by an LKI suffix (TriggeredCard against
+        // TriggeredCardLKICopy): the one Defined form names the same cards.
+        const bool sameKind =
+            !conditionDefined.isEmpty() && !spec.rememberObjects.isEmpty() &&
+            LinkGate::definedForm(conditionDefined) && LinkGate::definedForm(spec.rememberObjects) &&
+            DefinedSpec::parse(conditionDefined).kind == DefinedSpec::parse(spec.rememberObjects).kind;
+        if (present.isEmpty() || !(sameSet || sameKind || chainOnly || zoneOnly) || !compareOk || !zoneOk ||
             (present != QLatin1String("Card") && !selector.isSupported())) {
             r << QStringLiteral("delayed:Condition");
         } else if (present != QLatin1String("Card")) {
