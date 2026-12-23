@@ -123,6 +123,15 @@ const char *kScripts[][2] = {
                   "Creatures you control have T: Add one mana of any of this creature's colours.\n"
                   "SVar:ReflectMana:AB$ ManaReflected | Cost$ T | Valid$ Defined.Self | ColorOrType$ Color | "
                   "ReflectProperty$ Is\n"},
+    // Tazri, Stalwart Survivor
+    {"survivor", "Name:Test Survivor\nManaCost:2 W\nTypes:Creature Human Warrior\nPT:3/3\n"
+                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Mana | Description$ Each creature you "
+                 "control has T: Add one mana of any of this creature's colors.\n"
+                 "SVar:Mana:AB$ ManaReflected | Cost$ T | Valid$ Defined.Self | ColorOrType$ Color | ReflectProperty$ "
+                 "Is | IsPresent$ Card.Self+hasAbility Activated.otherAbility\n"
+                 "A:AB$ Draw | Cost$ 5 | NumCards$ 1\n"},
+    {"prodder", "Name:Test Prodder\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\nA:AB$ Draw | Cost$ 5 | NumCards$ 1\n"},
+    {"outlaster", "Name:Test Outlaster\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\nK:Outlast:2 G\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"mule", "Name:Test Mule\nManaCost:2\nTypes:Creature Beast\nPT:1/1\nK:Flash\n"
              "A:AB$ Mana | Cost$ T | Produced$ C\n"},
@@ -157,9 +166,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lord", "Test Patron", "Test Rider", "Test Reflect Lord", "Test Bear", "Test Mule",
-                             "Test Glory", "Test Bandit", "Test Sprawl", "Test Gauntlet", "Test War Room", "Test Imp",
-                             "Test Rune", "Test Dawn", "Test Costly", "Test Bandit", "Test Scorch"}) {
+    for (const char *name : {"Test Lord",     "Test Patron", "Test Rider",    "Test Reflect Lord", "Test Bear",
+                             "Test Mule",     "Test Glory",  "Test Bandit",   "Test Sprawl",       "Test Gauntlet",
+                             "Test War Room", "Test Imp",    "Test Rune",     "Test Dawn",         "Test Costly",
+                             "Test Bandit",   "Test Scorch", "Test Survivor", "Test Prodder",      "Test Outlaster"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -487,6 +497,28 @@ TEST_F(GrantedManaTest, AGrantedReflectedManaAbilityAddsTheReceiversOwnColours)
     EXPECT_EQ(done.code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 1);
     EXPECT_TRUE(bear->getTapped());
+}
+
+// Tazri, Stalwart Survivor: "Activate only if this creature has another activated ability." The granted ability itself
+// is not another one, so a vanilla creature can't tap; a creature with its own ability, printed or a keyword's, can.
+TEST_F(GrantedManaTest, AGateOnAnotherAbilityDoesNotCountTheGrantedOne)
+{
+    startGame();
+    Server_Card *survivor = put(players[0], "Test Survivor");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(survivor && bear);
+    const QString key = keyOf(survivor, "Mana");
+    GameEventStorage ges;
+    EXPECT_NE(tap(players[0], bear, ges, 0, {}, key).code, Response::RespOk);
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 0);
+    for (const char *name : {"Test Prodder", "Test Outlaster"}) {
+        Server_Card *creature = put(players[0], name);
+        ASSERT_NE(creature, nullptr);
+        EXPECT_EQ(tap(players[0], creature, ges, 0, {}, key).code, Response::RespOk) << name;
+        EXPECT_TRUE(creature->getTapped()) << name;
+    }
+    EXPECT_EQ(pool(players[0], "g"), 2);
 }
 
 TEST_F(GrantedManaTest, TheAbilityEndsWhenTheGrantorLeaves)

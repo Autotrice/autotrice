@@ -409,6 +409,7 @@ void AbilityFacts::addLandTypes(const QStringList &types)
         }
         hasMana = true;
         hasActivated = true;
+        hasOther = true;
         hasTap = true;
         if (const QString letter(letters[i]); !produced.contains(letter)) {
             produced.append(letter);
@@ -435,6 +436,11 @@ void AbilityFacts::addLine(const CardFace &face, const ScriptAbility &line, bool
         return;
     }
     hasActivated = true;
+    const bool asks = std::any_of(line.params.cbegin(), line.params.cend(), [](const auto &param) {
+        return param.second.contains(QLatin1String("Activated.otherAbility"));
+    });
+    askingLines += asks ? 1 : 0;
+    hasOther = hasOther || !asks || askingLines > 1;
     if (Cost::parse(line.param(QStringLiteral("Cost"))).tap) {
         hasTap = true;
     } else {
@@ -477,6 +483,7 @@ void AbilityFacts::addKeyword(const QString &keyword, bool certain)
         activatedKnown = false; // no listed keyword makes mana
     } else {
         hasActivated = true;
+        hasOther = true;
         hasTap = hasTap || ability == KeywordAbility::ActivatedTap;
         hasNonTap = hasNonTap || ability == KeywordAbility::Activated;
     }
@@ -488,6 +495,8 @@ void AbilityFacts::dropActivated()
         return; // none to lose
     }
     hasActivated = false;
+    hasOther = false;
+    askingLines = 0;
     hasTap = false;
     hasNonTap = false;
     activatedKnown = false;

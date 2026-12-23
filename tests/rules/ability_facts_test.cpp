@@ -144,6 +144,28 @@ TEST(AbilityFacts, StaticsThatChangeAbilitiesAreFound)
     EXPECT_FALSE(changes("Mode$ Continuous | Affected$ Creature | AddType$ Angel"));
 }
 
+// Tazri, Stalwart Survivor's granted line asks for another activated ability: it doesn't count itself.
+TEST(AbilityFacts, AskingLineIsNotItsOwnOtherAbility)
+{
+    const CardFace face =
+        faceOf("SVar:Ask:AB$ Mana | Cost$ T | Produced$ G | IsPresent$ Card.Self+hasAbility "
+               "Activated.otherAbility\nSVar:Ping:AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1\n");
+    const ScriptAbility ask = ScriptAbility::parse(face.svars.value("Ask"));
+    AbilityFacts facts = AbilityFacts::none();
+    facts.addLine(face, ask);
+    EXPECT_TRUE(facts.hasActivated);
+    EXPECT_FALSE(facts.hasOther);
+    EXPECT_TRUE(facts.activatedKnown);
+    AbilityFacts twice = facts;
+    twice.addLine(face, ask); // each of two is the other's "another"
+    EXPECT_TRUE(twice.hasOther);
+    AbilityFacts keyword = facts;
+    keyword.addKeyword("Outlast:1 W");
+    EXPECT_TRUE(keyword.hasOther);
+    facts.addLine(face, ScriptAbility::parse(face.svars.value("Ping")));
+    EXPECT_TRUE(facts.hasOther);
+}
+
 // Caged Sun: CR 605.1b counts a trigger on mana being added.
 TEST(AbilityFacts, ManaAddedTriggerIsAManaAbility)
 {

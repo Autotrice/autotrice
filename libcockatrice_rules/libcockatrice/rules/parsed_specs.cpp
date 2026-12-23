@@ -84,7 +84,9 @@ std::shared_ptr<const ParsedSpecs> parsedSpecsPtr(const CardFace &face)
             fresh->keywordGrantsPlain.reserve(staticCount);
             fresh->keywordGrantsBattlefield.reserve(staticCount);
             fresh->loseAbilities.reserve(staticCount);
+            fresh->abilityChanges.reserve(staticCount);
             for (const ScriptAbility &s : face.statics) {
+                fresh->abilityChanges.append(AbilityChangeSpec::of(face, s));
                 if (s.kind == QLatin1String("Mode") && s.api == QLatin1String("Continuous")) {
                     fresh->typeGrants.append(TypeGrant::parse(s, face.svars));
                     fresh->ptStatics.append(PtStatic::parse(s, face.svars));
@@ -160,6 +162,12 @@ LoseAbilitiesStatic cachedLoseAbilitiesStatic(const CardFace &face, const Script
 {
     const int index = indexInOrEqual(face.statics, line);
     return index >= 0 ? parsedSpecsPtr(face)->loseAbilities.at(index) : LoseAbilitiesStatic::parse(line, face.svars);
+}
+
+std::shared_ptr<const AbilityChangeSpec> cachedAbilityChange(const CardFace &face, const ScriptAbility &line)
+{
+    const int index = indexInOrEqual(face.statics, line);
+    return index >= 0 ? parsedSpecsPtr(face)->abilityChanges.at(index) : AbilityChangeSpec::of(face, line);
 }
 
 AbilityFacts cachedAbilityFacts(const CardFace &face)

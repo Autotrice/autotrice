@@ -35,6 +35,9 @@ struct AbilityFacts
     QStringList produced; ///< letters of WUBRGC
     bool producedKnown = false;
     bool hasActivated = false;
+    /// `Activated.otherAbility`: one besides a line whose own gate asks that (Tazri, Stalwart Survivor's granted {T}).
+    bool hasOther = false;
+    int askingLines = 0; ///< lines with such a gate: to each of two, the other one counts
     bool hasTap = false;
     bool hasNonTap = false;
     bool activatedKnown = false;

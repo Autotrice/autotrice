@@ -562,6 +562,8 @@ struct CardFacts
     /// ACTIVATED-ABILITY-PROPS: `hasAbility Activated[.hasTapCost]`: an activated ability, and one whose cost taps
     /// the permanent. What is found is certain; a No needs activatedAbilitiesKnown (no grant or loss could add one).
     bool hasActivatedAbility = false;
+    /// `Activated.otherAbility`: an activated ability besides the one whose gate asks.
+    bool hasOtherActivatedAbility = false;
     bool hasTapAbility = false;
     bool hasNonTapActivatedAbility = false;
     bool activatedAbilitiesKnown = false;

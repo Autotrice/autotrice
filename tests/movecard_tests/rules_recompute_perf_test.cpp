@@ -1144,33 +1144,43 @@ TEST_F(RulesRecomputePerfTest, AbilityFactsParityAndLatency)
     for (Server_Player *player : players) {
         cards.append(zone(player, ZoneNames::TABLE)->getCards());
     }
-    using Row = std::tuple<bool, bool, QStringList, bool, bool, bool, bool, bool>;
-    const auto read = [&](bool backwards) {
+    using Row = std::tuple<bool, bool, QStringList, bool, bool, bool, bool, bool, bool>;
+    // Reads without a shared cache are slow, so they take a sample: every tenth card and the ones named below.
+    QList<Server_Card *> sample = {flyers.first(), flyers.last(), lands.first()};
+    for (qsizetype i = 0; i < cards.size(); i += 10) {
+        sample.append(cards[i]);
+    }
+    const auto read = [&](const QList<Server_Card *> &from, bool backwards) {
         QHash<const Server_Card *, Row> rows;
-        for (qsizetype i = 0; i < cards.size(); ++i) {
-            const Server_Card *card = cards[backwards ? cards.size() - 1 - i : i];
+        for (qsizetype i = 0; i < from.size(); ++i) {
+            const Server_Card *card = from[backwards ? from.size() - 1 - i : i];
             const rules::CardFacts f = serverrules::factsOf(server.library, card, true);
             rows.insert(card, Row{f.hasManaAbility, f.manaFactsKnown, f.producedMana, f.producedManaKnown,
                                   f.hasActivatedAbility, f.hasTapAbility, f.hasNonTapActivatedAbility,
-                                  f.activatedAbilitiesKnown});
+                                  f.activatedAbilitiesKnown, f.hasOtherActivatedAbility});
         }
         return rows;
     };
     const auto check = [&] {
         serverrules::setEvalCacheEnabledForTest(false);
-        const auto uncached = read(false);
+        const auto uncached = read(sample, false);
         serverrules::setEvalCacheEnabledForTest(true);
         const auto unscopedStart = std::chrono::steady_clock::now();
-        EXPECT_EQ(read(false), uncached); // each read outside a scope
-        std::cout << "[PERF] the same outside a scope: "
-                  << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - unscopedStart).count()
+        const auto unscoped = read(sample, false); // each read outside a scope
+        const double unscopedMs =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - unscopedStart).count();
+        std::cout << "[PERF] ability facts of " << sample.size() << " permanents outside a scope: " << unscopedMs
                   << " ms\n";
+        EXPECT_EQ(unscoped, uncached);
+        EXPECT_LT(unscopedMs, 3000.0); // Debug build margin
         serverrules::BoardEvalScope scope(game, server.library);
         const auto start = std::chrono::steady_clock::now();
-        const auto cached = read(true);
+        const auto cached = read(cards, true);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         std::cout << "[PERF] ability facts of " << cards.size() << " permanents: " << ms << " ms\n";
-        EXPECT_EQ(cached, uncached);
+        for (const Server_Card *card : sample) {
+            EXPECT_EQ(cached.value(card), uncached.value(card)) << card->getName().toStdString();
+        }
         EXPECT_LT(ms, 500.0);
         return cached;
     };

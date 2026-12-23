@@ -205,7 +205,7 @@ void ensureStaticIndex(BoardEvalCache &cache)
                     ability.has(QStringLiteral("AddReplacementEffects"))) {
                     cache.anyReplacementGrantor = true;
                 }
-                if (!cache.anyAbilityChange && rules::changesAbilityFacts(*printed, ability)) {
+                if (!cache.anyAbilityChange && rules::cachedAbilityChange(*printed, ability)) {
                     cache.anyAbilityChange = true;
                 }
                 if (ability.api == QLatin1String("CantTarget")) {
@@ -261,7 +261,7 @@ void ensureStaticIndex(BoardEvalCache &cache)
                         if (ability.has(QStringLiteral("RemoveAllAbilities"))) {
                             cache.anyRemoveAllAbilities = true;
                         }
-                        if (!cache.anyAbilityChange && rules::changesAbilityFacts(*printed, ability)) {
+                        if (!cache.anyAbilityChange && rules::cachedAbilityChange(*printed, ability)) {
                             cache.anyAbilityChange = true;
                         }
                         if (ability.has(QStringLiteral("RemoveKeyword"))) {

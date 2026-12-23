@@ -17,6 +17,7 @@
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/rules/ability_change.h>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/animate_spec.h>
@@ -1875,36 +1876,14 @@ QStringList selfHiddenKeywordsInZone(const rules::CardScriptLibrary &library,
 /// MANA-ABILITY-PROPS: one static on the board that can give or take an activated or mana ability.
 struct AbilityChange
 {
-    /// The one permanent a line is about, when its text pins it down: checked before any facts are built.
-    enum Pointer
-    {
-        AnyCard,
-        Source, ///< the permanent with the line
-        Host,   ///< what that permanent is attached to
-    };
-    Pointer pointer = AnyCard;
-    /// The card types `Affected$` starts its parts with (Land, Creature), when each part names one: a card with none
-    /// of them is out before any facts are built. Empty: no such shortcut.
-    QStringList cardTypes;
     const Server_Player *player = nullptr;
     const Server_Card *source = nullptr;
     const rules::CardFace *face = nullptr;
     rules::ScriptAbility ability;
-    std::shared_ptr<const EffectStaticSource> effect; ///< set when the line is an Effect's
-    bool uncertain = false;
+    std::shared_ptr<const rules::AbilityChangeSpec> spec; ///< the line as parsed; never null
+    std::shared_ptr<const EffectStaticSource> effect;     ///< set when the line is an Effect's
+    bool uncertain = false; ///< the source, the line or a choice it needs can't be decided
     quint64 timestamp = 0;
-
-    rules::AffectedZones zones;
-    rules::ValidSelector affected;
-    rules::StaticCondition condition;
-    bool readable = true; ///< the selector, the gate and every other key that could narrow the line are read
-    bool needKeywords = false;
-    QStringList abilities;     ///< AddAbility$
-    QStringList keywords;      ///< the AddKeyword$ entries that are (or may be) activated abilities
-    bool gains = false;        ///< GainsAbilitiesOf$
-    bool dropsNonMana = false; ///< RemoveNonManaAbilities$
-    bool landTypes = false;    ///< changes land types: typeGrantsOf applies the ones it can decide
-    bool nested = false;       ///< grants a static that itself changes abilities, for cards this line doesn't name
 };
 
 struct AbilityChanges
@@ -1930,129 +1909,35 @@ struct AbilityChangesGuard
     AbilityChangesGuard &operator=(const AbilityChangesGuard &) = delete;
 };
 
-bool hasParamReason(const QStringList &reasons)
-{
-    return std::any_of(reasons.cbegin(), reasons.cend(),
-                       [](const QString &reason) { return reason.startsWith(QLatin1String("param:")); });
-}
-
-AbilityChange::Pointer pointerOf(const rules::ScriptAbility &line)
-{
-    const QString defined = line.param(QStringLiteral("AffectedDefined")).trimmed();
-    if (defined == QLatin1String("Self")) {
-        return AbilityChange::Source;
-    }
-    if (defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) {
-        return AbilityChange::Host;
-    }
-    const QString affected = line.param(QStringLiteral("Affected"));
-    if (affected.contains(QLatin1Char(','))) {
-        return AbilityChange::AnyCard;
-    }
-    // Every property of `Type.A+B` has to hold, so one that names a single permanent is enough.
-    const QStringList props = affected.section(QLatin1Char('.'), 1).split(QLatin1Char('+'));
-    if (props.contains(QLatin1String("Self"))) {
-        return AbilityChange::Source;
-    }
-    if (props.contains(QLatin1String("EnchantedBy")) || props.contains(QLatin1String("EquippedBy")) ||
-        props.contains(QLatin1String("AttachedBy"))) {
-        return AbilityChange::Host;
-    }
-    return AbilityChange::AnyCard;
-}
-
-QStringList affectedCardTypes(const rules::ScriptAbility &line)
-{
-    static const QStringList cardTypes = {QStringLiteral("Artifact"),     QStringLiteral("Battle"),
-                                          QStringLiteral("Creature"),     QStringLiteral("Enchantment"),
-                                          QStringLiteral("Planeswalker"), QStringLiteral("Land")};
-    QStringList types;
-    for (const QString &part : line.param(QStringLiteral("Affected")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString type = part.section(QLatin1Char('.'), 0, 0).trimmed();
-        if (!cardTypes.contains(type)) {
-            return {};
-        }
-        types.append(type);
-    }
-    return types;
-}
-
 /// False when the line's text alone keeps it off @p card, whose current facts are @p facts.
 bool mayReach(const AbilityChange &change, const Server_Card *card, const rules::CardFacts &facts)
 {
-    if (change.pointer == AbilityChange::Source) {
+    if (!change.effect && change.spec->pointer == rules::AbilityChangeSpec::Source) {
         return change.source == card;
     }
-    if (change.pointer == AbilityChange::Host) {
+    if (!change.effect && change.spec->pointer == rules::AbilityChangeSpec::Host) {
         return change.source->getParentCard() == card;
     }
     // A line that changes types may be why the card has no such type any more.
-    return change.landTypes || change.cardTypes.isEmpty() || !facts.typesKnown || facts.typesMutable ||
-           std::any_of(change.cardTypes.cbegin(), change.cardTypes.cend(),
+    return change.spec->landTypes || change.spec->cardTypes.isEmpty() || !facts.typesKnown || facts.typesMutable ||
+           std::any_of(change.spec->cardTypes.cbegin(), change.spec->cardTypes.cend(),
                        [&facts](const QString &type) { return facts.types.contains(type); });
 }
 
-AbilityChange abilityChangeOf(const ContinuousStatic &line)
+AbilityChange abilityChangeOf(const ContinuousStatic &line, std::shared_ptr<const rules::AbilityChangeSpec> spec)
 {
     AbilityChange change;
     change.player = line.player;
     change.source = line.source;
     change.face = line.face;
     change.ability = *line.ability;
+    change.spec = std::move(spec);
     if (line.effect) {
         change.effect = std::make_shared<EffectStaticSource>(*line.effect);
     }
-    change.uncertain = line.uncertain;
+    // A type was chosen as the source entered, but the server doesn't know which.
+    change.uncertain = line.uncertain || (change.spec->chosenLandType && line.source->getChosenType().isEmpty());
     change.timestamp = line.timestamp;
-
-    const rules::ScriptAbility &ability = change.ability;
-    const QMap<QString, QString> &svars = line.face->svars;
-    change.pointer = line.effect ? AbilityChange::AnyCard : pointerOf(ability);
-    change.cardTypes = affectedCardTypes(ability);
-    change.dropsNonMana = ability.has(QStringLiteral("RemoveNonManaAbilities"));
-    change.zones = rules::AffectedZones::parse(ability);
-    QStringList why;
-    change.affected = rules::ValidSelector::parse(rules::continuousAffectedSelector(ability, why));
-    change.condition = rules::StaticCondition::parse(ability);
-    change.readable = why.isEmpty() && change.affected.isSupported() &&
-                      (!change.condition.conditional ||
-                       (change.condition.isSupported() && change.condition.unmeasurable(svars).isEmpty()));
-    change.needKeywords = !change.affected.keywordsRead().isEmpty();
-    change.gains =
-        ability.has(QStringLiteral("GainsAbilitiesOf")) || ability.has(QStringLiteral("GainsAbilitiesOfDefined"));
-    change.nested = rules::grantsAbilityChangingStatic(*line.face, ability);
-    if (ability.has(QStringLiteral("AddAbility"))) {
-        // The reader keeps battlefield lines only; which zones the line names is judged apart here.
-        rules::ScriptAbility anyZone = ability;
-        anyZone.params.removeIf([](const auto &param) { return param.first == QLatin1String("AffectedZone"); });
-        const rules::AbilityGrant grant = rules::AbilityGrant::parse(anyZone, *line.face);
-        change.abilities = grant.abilities;
-        // The other reasons are about running the granted line, not about whether the permanent has it.
-        change.readable = change.readable && grant.present && !hasParamReason(grant.unsupported);
-    }
-    if (ability.has(QStringLiteral("AddKeyword"))) {
-        const rules::KeywordGrant grant = rules::KeywordGrant::parse(ability, svars, true, true);
-        for (const QString &keyword : grant.keywords) {
-            if (rules::keywordAbility(keyword) != rules::KeywordAbility::None) {
-                change.keywords.append(keyword);
-            }
-        }
-        if (!change.keywords.isEmpty()) {
-            change.readable = change.readable && grant.present && !grant.hasTopCard && !grant.shared &&
-                              !hasParamReason(grant.unsupported);
-        }
-    }
-    if (rules::changesLandTypes(ability)) {
-        change.landTypes = true;
-        bool removesLandTypes = false;
-        const rules::TypeGrant grant = typeGrantOf(ability, svars, &removesLandTypes);
-        // typeGrantsOf applied the line when it is supported and holds; then the final types already show it.
-        change.readable = change.readable && (grant.supported() || removesLandTypes);
-        if (ability.param(QStringLiteral("AddType")).contains(QLatin1String("Chosen")) &&
-            line.source->getChosenType().isEmpty()) {
-            change.readable = false; // a type was chosen as it entered, but the server doesn't know which
-        }
-    }
     return change;
 }
 
@@ -2071,12 +1956,12 @@ bool buffSetsBasicLandType(const EndOfTurnBuff &buff)
 /// the lands it names undecided. So does a land that may have lost its statics to a RemoveNonManaAbilities$.
 void judgeSources(Server_Game *game, const rules::CardScriptLibrary &library, QList<AbilityChange> &lines)
 {
-    const auto any = [&lines](bool AbilityChange::*flag) {
-        return std::any_of(lines.cbegin(), lines.cend(), [flag](const auto &line) { return line.*flag; });
+    const auto any = [&lines](bool rules::AbilityChangeSpec::*flag) {
+        return std::any_of(lines.cbegin(), lines.cend(), [flag](const auto &line) { return (*line.spec).*flag; });
     };
     const QList<EndOfTurnBuff> buffs = game->getEotBuffs();
-    const bool drops = any(&AbilityChange::dropsNonMana);
-    if (!drops && !any(&AbilityChange::landTypes) &&
+    const bool drops = any(&rules::AbilityChangeSpec::dropsNonMana);
+    if (!drops && !any(&rules::AbilityChangeSpec::landTypes) &&
         std::none_of(buffs.cbegin(), buffs.cend(), buffSetsBasicLandType)) {
         return;
     }
@@ -2094,8 +1979,8 @@ void judgeSources(Server_Game *game, const rules::CardScriptLibrary &library, QL
                        buffSetsBasicLandType(buff);
             })) {
             lost.insert(line.source);
-            typesInDoubt = typesInDoubt || line.landTypes;
-        } else if (drops && !line.dropsNonMana &&
+            typesInDoubt = typesInDoubt || line.spec->landTypes;
+        } else if (drops && !line.spec->dropsNonMana &&
                    factsOf(library, line.source, false).types.contains(QLatin1String("Land"))) {
             line.uncertain = true;
         }
@@ -2123,8 +2008,8 @@ abilityChangesOn(Server_Game *game, const rules::CardScriptLibrary &library, con
         if (line.effect && line.effect->scopedTo) {
             return; // bound to one spell on the stack, so not a line to share between cards
         }
-        if (line.ability->api == QLatin1String("Continuous") && rules::changesAbilityFacts(*line.face, *line.ability)) {
-            built->lines.append(abilityChangeOf(line));
+        if (auto spec = rules::cachedAbilityChange(*line.face, *line.ability)) {
+            built->lines.append(abilityChangeOf(line, std::move(spec)));
         }
     });
     judgeSources(game, library, built->lines);
@@ -2143,7 +2028,7 @@ rules::Match abilityChangeReaches(const AbilityChange &change,
 {
     const bool youControl = zone->getPlayer() == change.player;
     rules::CardFacts facts = factsOf(library, card, youControl, change.source == card,
-                                     change.source->getParentCard() == card, change.source, change.needKeywords);
+                                     change.source->getParentCard() == card, change.source, change.spec->needKeywords);
     if (zone->getName() != ZoneNames::TABLE) {
         facts.offBattlefield = true;
         if (zone->getName() != ZoneNames::STACK) {
@@ -2154,14 +2039,14 @@ rules::Match abilityChangeReaches(const AbilityChange &change,
     if (change.effect) {
         markRemembered(facts, *change.effect, card);
     }
-    rules::Match reaches = change.affected.matches(facts);
+    rules::Match reaches = change.spec->affected.matches(facts);
     if (reaches == rules::Match::No) {
-        return change.affected.isSupported() ? rules::Match::No : rules::Match::Unknown;
+        return change.spec->affected.isSupported() ? rules::Match::No : rules::Match::Unknown;
     }
-    if (change.condition.conditional && change.condition.isSupported()) {
+    if (change.spec->condition.conditional && change.spec->condition.isSupported()) {
         const rules::Match gate = walk.gate({change.player, change.source, change.face, &change.ability,
                                              change.effect.get(), change.uncertain, change.timestamp},
-                                            change.condition);
+                                            change.spec->condition);
         if (gate == rules::Match::No) {
             return rules::Match::No;
         }
@@ -2169,7 +2054,7 @@ rules::Match abilityChangeReaches(const AbilityChange &change,
             reaches = rules::Match::Unknown;
         }
     }
-    return change.readable && !change.uncertain ? reaches : rules::Match::Unknown;
+    return change.spec->readable && !change.uncertain ? reaches : rules::Match::Unknown;
 }
 
 rules::AbilityFacts abilityFactsIn(const rules::CardFacts &facts)
@@ -2180,6 +2065,8 @@ rules::AbilityFacts abilityFactsIn(const rules::CardFacts &facts)
     abilities.produced = facts.producedMana;
     abilities.producedKnown = facts.producedManaKnown;
     abilities.hasActivated = facts.hasActivatedAbility;
+    abilities.hasOther = facts.hasOtherActivatedAbility;
+    abilities.askingLines = facts.hasActivatedAbility && !facts.hasOtherActivatedAbility ? 1 : 0;
     abilities.hasTap = facts.hasTapAbility;
     abilities.hasNonTap = facts.hasNonTapActivatedAbility;
     abilities.activatedKnown = facts.activatedAbilitiesKnown;
@@ -2255,8 +2142,8 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
     ContinuousWalk walk(game, library, card);
     const std::shared_ptr<const AbilityChanges> changes = abilityChangesOn(game, library, card);
     for (const AbilityChange &change : changes->lines) {
-        nestedGrant = nestedGrant || change.nested;
-        if (!change.zones.names(zoneWord) || !mayReach(change, card, printed)) {
+        nestedGrant = nestedGrant || change.spec->nested;
+        if (!change.spec->zones.names(zoneWord) || !mayReach(change, card, printed)) {
             continue;
         }
         GrantedSurvival survival = GrantedSurvival::Survives;
@@ -2264,14 +2151,14 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
             const bool sameLine = !change.effect && change.ability.has(QStringLiteral("RemoveAllAbilities"));
             survival = grantedSurvives(loss, change.timestamp, sameLine);
         }
-        if (survival == GrantedSurvival::Lost && !change.landTypes) {
+        if (survival == GrantedSurvival::Lost && !change.spec->landTypes) {
             continue;
         }
         rules::Match match = abilityChangeReaches(change, walk, library, card, zone);
         if (match == rules::Match::No) {
             continue;
         }
-        if (change.landTypes) {
+        if (change.spec->landTypes) {
             uncertain = uncertain || match == rules::Match::Unknown;
             ++landLines;
             lineTakes = lineTakes || rules::takesLandTypes(change.ability);
@@ -2296,14 +2183,14 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
     bool dropsNonMana = false;
     for (const Reached &entry : reached) {
         const bool certain = entry.match == rules::Match::Yes;
-        for (const QString &name : entry.change->abilities) {
+        for (const QString &name : entry.change->spec->abilities) {
             facts.addLine(*entry.change->face, rules::grantedAbilityLine(*entry.change->face, name), certain);
         }
-        for (const QString &keyword : entry.change->keywords) {
+        for (const QString &keyword : entry.change->spec->keywords) {
             facts.addKeyword(keyword, certain);
         }
-        gains = gains || entry.change->gains;
-        dropsNonMana = dropsNonMana || entry.change->dropsNonMana;
+        gains = gains || entry.change->spec->gains;
+        dropsNonMana = dropsNonMana || entry.change->spec->dropsNonMana;
     }
     if (gains) {
         // gainedAbilitiesOf lists the ones it is sure of and says nothing about the rest.
@@ -2425,6 +2312,7 @@ void setAbilityFacts(rules::CardFacts &facts, const rules::AbilityFacts &abiliti
     facts.producedMana = abilities.produced;
     facts.producedManaKnown = abilities.producedKnown;
     facts.hasActivatedAbility = abilities.hasActivated;
+    facts.hasOtherActivatedAbility = abilities.hasOther;
     facts.hasTapAbility = abilities.hasTap;
     facts.hasNonTapActivatedAbility = abilities.hasNonTap;
     facts.activatedAbilitiesKnown = abilities.activatedKnown;
@@ -2469,8 +2357,9 @@ void applyGrantsAndLosses(Server_Game *game,
     const AbilityChangesGuard guard;
     if (cache && game->getEotBuffs().isEmpty() && abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
         const std::shared_ptr<const AbilityChanges> changes = abilityChangesOn(game, library, card);
-        if (std::none_of(changes->lines.cbegin(), changes->lines.cend(),
-                         [&](const AbilityChange &change) { return change.nested || mayReach(change, card, facts); })) {
+        if (std::none_of(changes->lines.cbegin(), changes->lines.cend(), [&](const AbilityChange &change) {
+                return change.spec->nested || mayReach(change, card, facts);
+            })) {
             return; // every such line is about other cards
         }
     }
