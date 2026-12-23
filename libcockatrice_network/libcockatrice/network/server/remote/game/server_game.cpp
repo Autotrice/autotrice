@@ -5148,7 +5148,6 @@ int Server_Game::handSizeLimit(Server_Player *player)
     return unlimitedHandSize ? -1 : maxHandSize;
 }
 
-
 bool Server_Game::announceHandSize(Server_Player *player, GameEventStorage &ges)
 {
     const int maxHandSize = handSizeLimit(player);
