@@ -615,6 +615,15 @@ public:
                 }
             }
         }
+        // A leaver trigger (the card died or left the battlefield) has no source permanent: its offer records the
+        // card in the zone it moved to, and that card's script holds the lines.
+        if (!source && ctx.spell && ctx.spell->isOfferedTrigger()) {
+            const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+            source = qobject_cast<Server_Card *>(event.newCard.data());
+            if (!source) {
+                source = qobject_cast<Server_Card *>(event.card.data());
+            }
+        }
         if (!source || !source->getZone() || !source->getZone()->getPlayer()) {
             return QStringLiteral("the source of this effect has left; apply it by hand");
         }
@@ -960,11 +969,24 @@ public:
                 // The spell the SpellCast trigger was about, while it is still on the stack.
                 Server_Card *spell =
                     ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEventSpell() : nullptr;
-                if (!spell || !spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+                if (spell) {
+                    if (!spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+                        return QStringLiteral(
+                            "the spell this effect remembers is no longer on the stack; apply it by hand");
+                    }
+                    cards.append(spell);
+                } else if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+                    // A ChangesZone trigger on the card itself: the event card in the zone it moved to. An earlier
+                    // link of this chain may move it again (Lucius the Eternal exiles itself), so the card is kept
+                    // by identity; EffectStaticEffect only remembers it if it ends in the watched zone, which
+                    // remembers nothing when it never reached exile.
+                    if (auto *moved = qobject_cast<Server_Card *>(ctx.spell->getOfferedEvent().newCard.data())) {
+                        cards.append(moved);
+                    }
+                } else {
                     return QStringLiteral(
                         "the spell this effect remembers is no longer on the stack; apply it by hand");
                 }
-                cards.append(spell);
             } else if (forRemember && spec.remembersTriggeredAttacker) {
                 // The creature the attack trigger was about, while it is still on the battlefield.
                 Server_Card *attacker =

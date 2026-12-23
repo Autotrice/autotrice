@@ -1055,6 +1055,33 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::ChosenPlayer:
             one(ctx.chosenPlayer);
             return {};
+        case Kind::ChosenCardController: {
+            // The controller of the card an earlier ChooseCard link of this resolve chose. Read when this step is
+            // reached, never while the chain is expanded: the earlier link has run by now.
+            if (!ctx.remembered || !ctx.remembered->chosenProduced) {
+                return QStringLiteral("Defined$ ChosenCardController needs a card an earlier link chose, and this "
+                                      "resolve has none; resolve it by hand");
+            }
+            for (Server_Card *card : ctx.remembered->chosen) {
+                Server_CardZone *zone = card ? card->getZone() : nullptr;
+                if (!zone) {
+                    continue;
+                }
+                auto *holder = qobject_cast<Server_Player *>(zone->getPlayer());
+                if (zone->getName() == QLatin1String(ZoneNames::GRAVE)) {
+                    // A card in a graveyard has an owner, not a controller: read "controller" as its owner there.
+                    Server_Player *owner = nullptr;
+                    if (const QString reason = effectsupport::findOwner(ctx.game, card, holder, owner);
+                        !reason.isEmpty()) {
+                        return reason;
+                    }
+                    one(owner);
+                } else {
+                    one(holder);
+                }
+            }
+            return {};
+        }
         case Kind::Promised:
             if (ctx.spell && ctx.spell->getGiftPromisedTo() >= 0) {
                 byId(ctx.spell->getGiftPromisedTo()); // GIFT: the opponent the caster promised the gift to

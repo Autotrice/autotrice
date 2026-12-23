@@ -541,6 +541,9 @@ bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::Each:
         case PlayerSpec::Kind::Opponents:
         case PlayerSpec::Kind::ChosenPlayer:
+        // The card an earlier ChooseCard link chose is known when this link is reached, and the server reads
+        // Choices then (not while the chain is expanded), so its controller can be offered.
+        case PlayerSpec::Kind::ChosenCardController:
         case PlayerSpec::Kind::MoreLandsThanYou:
         case PlayerSpec::Kind::HighestLife:
         case PlayerSpec::Kind::ActivePlayer:
@@ -3567,6 +3570,9 @@ struct ChainFlow
     bool choseCard = false;  ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
     bool choseColor = false; ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
     bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
+    /// The chain is the Execute$ of a ChangesZone trigger on the card itself (`ValidCard$ Card.Self`): the event
+    /// card is known, so a link may remember it after an earlier link moved it.
+    bool insideSelfChangesZone = false;
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
     bool discardRecorded = false;      ///< an activated ability whose cost records the card it discards (Discarded)
@@ -4223,11 +4229,12 @@ void checkChain(const CardFace &face,
         const QString &api = ability.api;
         const QString name = api.toLower();
         const EffectCheck *registered = EffectRegistry::instance().find(api);
-        // `RememberObjects$ TriggeredCard` on an Effect remembers the spell a SpellCast trigger is about; any other
-        // chain has no such spell for the server to remember.
+        // `RememberObjects$ TriggeredCard` on an Effect remembers the spell a SpellCast trigger is about, or the
+        // event card of a ChangesZone trigger on the card itself (Lucius the Eternal exiles itself, then remembers
+        // the exile object); any other chain has no such card for the server to remember.
         if (api == QLatin1String("Effect") &&
             ability.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("TriggeredCard") &&
-            !flow.insideSpellCast) {
+            !flow.insideSpellCast && !flow.insideSelfChangesZone) {
             reasons.append(QStringLiteral("param:Effect.RememberObjects.TriggeredCard"));
         }
         // F1-6 / F1-7: chosen picks (and Scry/Surveil) may pause after plain earlier effects and resume later links.
@@ -5566,6 +5573,9 @@ void checkTrigger(const CardFace &face,
     // exactly (TriggerScope::hasRememberedPlayer) and refuses when no player was carried.
     flow.remembersPlayers = remembers || remembersPlayers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
+    // Mode$ ChangesZone on the card itself, leaving the battlefield (Dies) or moving elsewhere (ZoneChanged).
+    flow.insideSelfChangesZone =
+        (spec.event == TriggerSpec::Event::Dies || spec.event == TriggerSpec::Event::ZoneChanged) && spec.selfOnly;
     // P3b: the Effect exiling itself is a retirement the server plans, so the chain is judged without that link.
     CardFace chainFace = face;
     if (effectHosted) {

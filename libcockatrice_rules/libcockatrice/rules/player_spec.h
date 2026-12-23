@@ -24,6 +24,9 @@ struct PlayerSpec
         Each,               ///< `Player`
         Opponents,          ///< `Opponent`, `Player.Opponent`, `Player.Other`: every player but the caster
         ChosenPlayer,       ///< the player an earlier ChoosePlayer picked
+        /// `ChosenCardController`: the controller of the card an earlier ChooseCard link of this resolve chose.
+        /// A card in a graveyard has no controller there: its owner is the player it names.
+        ChosenCardController,
         Promised,           ///< `Promised`: the opponent the caster promised the gift to (gift_spec.h)
         RememberedPlayer,   ///< the player this RepeatEach iteration is on (repeat_each.h)
         RememberedPlayers,  ///< `Remembered`: players a RememberDiscardingPlayers$ Discard saw discard (Draw)

@@ -433,6 +433,9 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::Opponents;
     } else if (f == QLatin1String("ChosenPlayer") || f == QLatin1String("Player.Chosen")) {
         spec.kind = K::ChosenPlayer;
+    } else if (f == QLatin1String("ChosenCardController")) {
+        // The controller of the card an earlier ChooseCard link chose (its owner when it sits in a graveyard).
+        spec.kind = K::ChosenCardController;
     } else if (f == QLatin1String("Promised")) {
         spec.kind = K::Promised;
     } else if (f == QLatin1String("TargetedController")) {
