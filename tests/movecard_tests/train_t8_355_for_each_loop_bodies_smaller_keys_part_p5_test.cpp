@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -345,6 +346,13 @@ protected:
         ResponseContainer rc(0);
         return player->cmdPromptResponse(cmd, rc, ges);
     }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
 };
 
 // Each pass offers that player's own untapped creatures, and the answer taps the ones picked.
@@ -375,6 +383,14 @@ TEST_F(ForEachSmallerKeysResolveTest, TapAnyNumberOffersEachIterationPlayersPool
         }
     }
     EXPECT_EQ(tapped, 3) << "two of A's and one of B's";
+    // The whole loop is one undoable unit: undoing the resolve untaps everything it tapped.
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    for (Server_Player *p : players) {
+        for (Server_Card *card : zone(p, ZoneNames::TABLE)->getCards()) {
+            EXPECT_FALSE(card->getTapped()) << card->getName().toStdString();
+        }
+    }
 }
 
 } // namespace
