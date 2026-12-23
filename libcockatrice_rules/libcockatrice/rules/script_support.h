@@ -245,6 +245,13 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);
 /// trigger (#2459). @p svars resolves `X` and a `ReduceCost$` amount.
 bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars = {});
 
+/// ACTIVATION-GATES: the server phase numbers an `ActivationPhases$` list names (`Upkeep->BeginCombat`,
+/// `Declare Attackers`, comma separated); empty when any name is unknown or a range runs backwards. Forge's Cleanup
+/// follows the end step and the server has no phase of its own for it, so it shares the end-of-turn phase. The
+/// activated-ability gate (ActivationRestriction::parse) and the mana path (ManaAbility::activationPhases) both
+/// read through this one table.
+QSet<int> activationPhaseNumbers(const QString &text);
+
 /// PLAYER-PROTECTION: the keyword a player-subject Pump gives the player.
 inline constexpr const char *kPlayerProtectionKeyword = "Protection from everything";
 /// True for `DB$ Pump | Defined$ You | KW$ Protection from everything`: the caster gains protection from everything
