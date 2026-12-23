@@ -4092,9 +4092,15 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
+    // PREVENT-TOKEN: read here so a run chain below doesn't take a line only an Effect holds (Inkshield): the server
+    // makes the tokens from `prevention`, and runs no chain an Effect holds.
+    const Prevention preventionTokens = parsePreventionTokens(face, line);
+    const bool effectTokens = preventionTokens.present && preventionTokens.supported() &&
+                              line.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield");
+
     // t5b: an ordinary run chain on a DamageDone line (the specialized damage bodies above did not take it).
     spec.damageBody = {};
-    if (parseDamageChain(face, line, spec.damageBody)) {
+    if (!effectTokens && parseDamageChain(face, line, spec.damageBody)) {
         spec.kind = DamageBodyLine;
         const QString with = line.param(QStringLiteral("ReplaceWith")).trimmed();
         spec.runChain = ReplacementSpec::RunChain{with, ScriptAbility::parse(face.svars.value(with)), false};
@@ -4141,8 +4147,8 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
 
     // PREVENT-TOKEN: applied only when an Effect holds the line; the kind stays Unsupported for a permanent's own.
-    if (const Prevention tokens = parsePreventionTokens(face, line); tokens.present) {
-        spec.prevention = tokens;
+    if (preventionTokens.present) {
+        spec.prevention = preventionTokens;
     }
 
     // A supported redirect is applied by the server's replacement layer; the others stay Unsupported.

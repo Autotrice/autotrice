@@ -1437,6 +1437,12 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
                 }
                 return false;
             }
+            // t8-483: an Effect-held run chain the damage chain planner can run is planned like a permanent's
+            // (Soul Echo's "remove an echo counter instead").
+            if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Chain && spec.bodySupported(*entry.face)) {
+                effectRedirect = true;
+                continue;
+            }
             if (!effectRead) {
                 return false;
             }
