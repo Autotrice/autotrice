@@ -1186,9 +1186,6 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
 /// is made for the caster. Nothing matching is a refusal (the effect has nothing to copy).
 QString planChoicesCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
 {
-    if (spec.attacking) {
-        return QStringLiteral("attacking token copies are made by hand");
-    }
     QList<Server_Card *> candidates;
     for (Server_Player *player : ctx.players) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
