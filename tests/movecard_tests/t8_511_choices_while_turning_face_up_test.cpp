@@ -108,7 +108,8 @@ const char *kScripts[][2] = {
                     "SVar:DBAttach:DB$ Attach | Choices$ Creature | ChoiceTitle$ Choose a creature | Object$ Self | "
                     "Optional$ True | AILogic$ Pump\n"},
     // Vesuvan Shapeshifter: as it turns up, it may copy another creature until it is turned face down.
-    {"morphcopy",     "Name:Test Morph Copy\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\nK:Morph:1 U\n"
+    {"morphcopy",
+     "Name:Test Morph Copy\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\nK:Morph:1 U\n"
      "R:Event$ TurnFaceUp | ValidCard$ Card.Self | Optional$ True | ReplaceWith$ DBCopy | "
      "ActiveZones$ Battlefield | Secondary$ True | ReplacementResult$ Updated | Description$ As CARDNAME is "
      "turned face up, you may choose another creature on the battlefield. If you do, until CARDNAME is turned face "
@@ -120,11 +121,10 @@ const char *kScripts[][2] = {
      "turn CARDNAME face down.\n"
      "SVar:VesShapeTurn:DB$ SetState | Defined$ Self | Mode$ TurnFaceDown\n"},
     // A watcher: its trigger must be offered only once the turn-up (and its choice) has happened.
-    {"upwatcher",
-     "Name:Test Up Watcher\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
-     "T:Mode$ TurnFaceUp | ValidCard$ Permanent | Execute$ TrigGain | TriggerZones$ Battlefield | "
-     "TriggerDescription$ whenever a permanent is turned face up, you gain 1 life.\n"
-     "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
+    {"upwatcher", "Name:Test Up Watcher\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
+                  "T:Mode$ TurnFaceUp | ValidCard$ Permanent | Execute$ TrigGain | TriggerZones$ Battlefield | "
+                  "TriggerDescription$ whenever a permanent is turned face up, you gain 1 life.\n"
+                  "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()

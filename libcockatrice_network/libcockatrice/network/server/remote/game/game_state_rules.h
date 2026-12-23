@@ -335,10 +335,9 @@ inline bool rsame(const PendingResolve &a, const PendingResolve &b)
            a.paused.get() == b.paused.get() && a.enterCopy == b.enterCopy && a.enterChoice == b.enterChoice &&
            a.turnUpChoice == b.turnUpChoice && a.enterDevour == b.enterDevour && a.enterBackup == b.enterBackup &&
            a.enterAttachHost == b.enterAttachHost && a.enterTapUnlessLife == b.enterTapUnlessLife &&
-           a.enterTapUnlessReveal == b.enterTapUnlessReveal &&
-           a.altCostRequest.get() == b.altCostRequest.get() && a.madness == b.madness && a.miracle == b.miracle &&
-           a.miracleKeyword == b.miracleKeyword && a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId &&
-           a.castChoice == b.castChoice;
+           a.enterTapUnlessReveal == b.enterTapUnlessReveal && a.altCostRequest.get() == b.altCostRequest.get() &&
+           a.madness == b.madness && a.miracle == b.miracle && a.miracleKeyword == b.miracleKeyword &&
+           a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId && a.castChoice == b.castChoice;
 }
 
 /// EffectStatic: every field (43).
