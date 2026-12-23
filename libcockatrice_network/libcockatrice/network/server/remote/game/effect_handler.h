@@ -76,6 +76,10 @@ struct RememberedCards
     /// Planning-time only, like the cards: not kept across a pause (a later segment refuses instead).
     QList<Server_Player *> players;
     bool playersProduced = false;
+    /// The UnlessCost$ of a `RememberDamaged$ True` link was paid, so that link damaged (and remembered) nobody. A
+    /// `ConditionPlayerDefined$ Remembered` gate then reads "no player" instead of an unknown memory. Planning-time
+    /// only, like the players.
+    bool damageSkipped = false;
     /// RAMP-SEARCH: cards an earlier link of this plan already takes out of the library. The library still holds them
     /// while the later links are planned, so each library pick leaves these out.
     QSet<const Server_Card *> movedFromLibrary;

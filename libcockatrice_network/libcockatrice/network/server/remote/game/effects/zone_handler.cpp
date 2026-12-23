@@ -2185,6 +2185,8 @@ public:
         const bool stackLink = ctx.targeted && spec.origins.contains(rules::ZoneMoveSpec::Zone::Stack);
         if (stackLink) {
             unsupported.removeAll(QStringLiteral("zone-param:TargetType")); // the support check allows `Spell` only
+            // Judged on the drawn arrow before this link is planned (readTarget).
+            unsupported.removeAll(QStringLiteral("zone-param:TargetValidTargeting"));
         }
         // DEFINED-ANYWHERE: a move that names its card with `Defined$ TriggeredNewCardLKICopy` and gives no `Origin$`
         // ("when enchanted creature dies, return that card to the battlefield under your control") moves it from
