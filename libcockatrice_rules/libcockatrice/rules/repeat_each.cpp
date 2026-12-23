@@ -716,7 +716,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     static const QSet<QString> allowed = {
         "RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap", "ChangeZoneTable", "Cost", "RepeatCards",
         "RepeatTypesFrom", "DefinedCards", "Zone", "ChooseOrder", "Planeswalker", "Ultimate", "StartingWith",
-        "UseImprinted", "ClearRemembered",
+        "UseImprinted", "ClearRemembered", "RepeatOptionalForEachPlayer",
         // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
         "IsCurse", "PrecostDesc"};
     for (const auto &[key, value] : link.params) {
@@ -823,10 +823,6 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                      .arg(use == QLatin1String("True") ? QString() : ":" + use);
         }
     }
-    if (plan.deferred && link.has(QStringLiteral("ChooseOrder")) &&
-        link.param(QStringLiteral("ChooseOrder")).trimmed() != QLatin1String("False")) {
-        r << QStringLiteral("param:RepeatEach.ChooseOrder:targeted"); // ordering the targets: separate feature
-    }
     if (link.has(QStringLiteral("ChooseOrder"))) {
         const QString order = link.param(QStringLiteral("ChooseOrder")).trimmed();
         if (plan.over == Over::Players || plan.over == Over::Types) {
@@ -834,11 +830,28 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         } else if (order == QLatin1String("True")) {
             if (plan.zones.size() > 1) {
                 r << QStringLiteral("param:RepeatEach.ChooseOrder:zones"); // the prompt shows one zone per card
+            } else if (plan.deferred && defined != QLatin1String("Targeted")) {
+                // Only the targeted splice orders once the targets are read; the remembered / chosen-card
+                // loops are expanded later in the planning loop, where no order prompt is asked.
+                r << QStringLiteral("param:RepeatEach.ChooseOrder:targeted");
             } else {
                 plan.chooseOrder = true;
             }
         } else if (order != QLatin1String("False")) {
             r << QStringLiteral("param:RepeatEach.ChooseOrder:%1").arg(order);
+        }
+    }
+    if (link.has(QStringLiteral("RepeatOptionalForEachPlayer"))) {
+        const QString optional = link.param(QStringLiteral("RepeatOptionalForEachPlayer")).trimmed();
+        if (optional == QLatin1String("False")) {
+            // Forge's default: every pass runs.
+        } else if (optional != QLatin1String("True")) {
+            r << QStringLiteral("param:RepeatEach.RepeatOptionalForEachPlayer:%1").arg(optional);
+        } else if (plan.over != Over::Players) {
+            // Only a loop over players asks each of them: a card loop has no per-player pass.
+            r << QStringLiteral("param:RepeatEach.RepeatOptionalForEachPlayer");
+        } else {
+            plan.optionalForEachPlayer = true;
         }
     }
     if (link.has(QStringLiteral("StartingWith"))) {

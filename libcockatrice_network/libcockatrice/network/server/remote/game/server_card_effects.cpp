@@ -4078,6 +4078,25 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 const int repeatGroup = repeatGroups++;
                 int pass = 0;
                 for (Server_Player *p : each) {
+                    if (plan.optionalForEachPlayer) {
+                        // REPEAT-OPTIONAL: each player of the loop may decline their pass. The pass player
+                        // answers, and a declined pass is simply not planned (its counter stays as it was).
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::Confirm;
+                        const QString text = link.param(QStringLiteral("RepeatOptionalMessage")).trimmed();
+                        spec.text =
+                            text.isEmpty() ? QStringLiteral("Do you want this effect to happen for you?") : text;
+                        spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                        {QStringLiteral("no"), QStringLiteral("No")}};
+                        spec.responderId = p->getPlayerId();
+                        QStringList keys;
+                        if (!ask(spec, keys)) {
+                            return;
+                        }
+                        if (keys.value(0) != QLatin1String("yes")) {
+                            continue;
+                        }
+                    }
                     const int passFrom = int(chain.size());
                     const auto stat = [&](const QString &name) { return repeatPlayerStat(p, name); };
                     for (const rules::ScriptAbility &each_link : plan.instantiate(p->getPlayerId(), stat)) {
@@ -6476,15 +6495,52 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const rules::ScriptAbility &producerLink = supportedLinks.at(producer);
         const QList<Target> found = linkTargets.value(producer);
-        QList<rules::ScriptAbility> spliced;
-        QList<std::pair<int, int>> passOf; // for each spliced link, its pass
-        int pass = 0;
         for (const Target &each : found) {
             if (!each.card || !each.controller) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.target-not-card"),
                                     QStringLiteral("this effect repeats for cards, but a target isn't one; resolve it "
                                                    "by hand"));
             }
+        }
+        QList<Target> subjects = found;
+        if (plan.chooseOrder && found.size() > 1) {
+            // ChooseOrder$ True: the caster orders the targets before the passes are planned (the same
+            // question a RepeatCards loop asks when its subject list is known).
+            PromptSpec spec;
+            spec.kind = PromptSpec::OrderCards;
+            spec.min = int(found.size());
+            spec.max = int(found.size());
+            spec.text = QStringLiteral("Choose the order to repeat the effect for these cards (first happens first)");
+            for (const Target &each : found) {
+                PromptOption o;
+                o.key = QStringLiteral("c%1_%2").arg(each.controller->getPlayerId()).arg(each.card->getId());
+                o.label = nameOf(each.card);
+                o.playerId = each.controller->getPlayerId();
+                o.zoneName = each.zone.isEmpty() ? QString(ZoneNames::TABLE) : each.zone;
+                o.cardId = each.card->getId();
+                spec.options.append(o);
+            }
+            QStringList order;
+            if (!ask(spec, order)) {
+                return QString();
+            }
+            subjects.clear();
+            for (const QString &key : order) {
+                for (const Target &each : found) {
+                    if (key == QStringLiteral("c%1_%2").arg(each.controller->getPlayerId()).arg(each.card->getId())) {
+                        subjects.append(each);
+                    }
+                }
+            }
+            if (subjects.size() != found.size()) {
+                return refuseRepeat(QStringLiteral("repeat:RepeatEach.order"),
+                                    QStringLiteral("the order given doesn't cover every card; resolve it by hand"));
+            }
+        }
+        QList<rules::ScriptAbility> spliced;
+        QList<std::pair<int, int>> passOf; // for each spliced link, its pass
+        int pass = 0;
+        for (const Target &each : subjects) {
             for (const rules::ScriptAbility &eachLink : plan.instantiateCard(each.controller->getPlayerId())) {
                 const QStringList reasons =
                     rules::checkAbilityLink(eachLink, playerWasChosen, &face.svars, triggerScope, true);
