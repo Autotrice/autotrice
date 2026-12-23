@@ -635,6 +635,14 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                     "this effect needs the cards of a batch trigger, and there are none; resolve it by hand");
             }
             for (Server_Card *card : cards) {
+                // A filtered batch (`TriggeredCards.Artifact,Creature`): keep only the matching cards.
+                const std::optional<QString> kept = keep(card);
+                if (!kept) {
+                    continue;
+                }
+                if (!kept->isEmpty()) {
+                    return *kept;
+                }
                 if (const QString reason = add(card); !reason.isEmpty()) {
                     return reason;
                 }
