@@ -1856,7 +1856,8 @@ bool preventsIntoCounters(const rules::ReplacementSpec &spec, const rules::Scrip
 {
     return spec.kind == rules::ReplacementSpec::DamageAmountLine &&
            spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
-           line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True");
+           (line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True") ||
+            line.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True"));
 }
 
 /// UNPREVENTABLE-EFFECTS: a "prevent that damage and put that many counters" line (`AlwaysReplace$ True`) puts them
@@ -3575,6 +3576,8 @@ int replacedDamageAmount(Server_Game *game,
     int preventN = 0;
     QString by;
     QString toCounters;
+    int countersFixed = 0; // a `CounterNum$ <n>` line (Ironscale Hydra); 0 is "that many"
+    int counterLines = 0;
     QString countersBy;
     bool countersKeepDamage = false; // the line prevents nothing here, but its counters still come (CR 615.12)
     // One DamageAmount line's steps, read against its holder's side of the table. An undecidable gate or count leaves
@@ -3633,8 +3636,10 @@ int replacedDamageAmount(Server_Game *game,
                 by = holder->getName();
                 break;
             case rules::ReplacementSpec::DamageAmount::ToCounters:
+                ++counterLines;
                 if (toCounters.isEmpty()) {
                     toCounters = spec.damageAmount.counterType;
+                    countersFixed = spec.damageAmount.counterAmount;
                     countersBy = holder->getName();
                     countersKeepDamage = unpreventable && preventsIntoCounters(spec, line);
                 }
@@ -3680,8 +3685,11 @@ int replacedDamageAmount(Server_Game *game,
                     const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                     if (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
                         spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
-                        (!counters || holder != victimCard)) {
-                        continue; // only the victim's own line, and only for a caller that puts the counters
+                        (!counters || !victimCard || (spec.damageAmount.countersOnHolder && holder != victimCard) ||
+                         (spec.damageAmount.filter.anyTarget && holder != victimCard))) {
+                        // The counters go on the damaged card (or on the holder when it is the damaged one); only a
+                        // caller that puts them takes these lines.
+                        continue;
                     }
                     if (unpreventable &&
                         ((preventsIntoCounters(spec, line) && !countersEvenIfUnpreventable(line)) ||
@@ -3709,7 +3717,9 @@ int replacedDamageAmount(Server_Game *game,
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
-                spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters ||
+                (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
+                 (!counters || !victimCard || (spec.damageAmount.countersOnHolder && entry.card != victimCard) ||
+                  (spec.damageAmount.filter.anyTarget && entry.card != victimCard))) ||
                 (unpreventable && (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN ||
                                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
                                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfDown ||
@@ -3722,6 +3732,17 @@ int replacedDamageAmount(Server_Game *game,
             }
             applyLine(*entry.face, entry.card, entry.controller, entry.lines[i], spec);
         }
+    }
+    if (!toCounters.isEmpty() && (counterLines > 1 || !chain.isEmpty() || preventN > 0)) {
+        // Two lines turn this damage into counters, or one does while another changes its amount: the damaged
+        // player picks the order (CR 616.1), so the automation refuses and the damage is dealt as usual.
+        gaplog::recordGap(game, QStringLiteral("refused:damage-counters"),
+                          victimCard ? victimCard->getName() : QString(), {}, QStringLiteral("DamageDone"),
+                          QStringLiteral("several replacement effects change this damage into counters or its "
+                                         "amount; the damaged player picks the order"),
+                          QStringLiteral("resolve"));
+        toCounters.clear();
+        countersKeepDamage = false;
     }
     // The affected player orders the replacements (CR 616.1), so the server takes the order that deals the least
     // (then the one that uses the least shield). Minus, halving, multiplying and raising do not commute, so every
@@ -3808,13 +3829,13 @@ int replacedDamageAmount(Server_Game *game,
     if (!toCounters.isEmpty() && result > 0 && countersKeepDamage) {
         // UNPREVENTABLE-EFFECTS: nothing is prevented, the damage is dealt in full and the same number of counters
         // are put on as well; one event, so once however many lines apply.
-        *counters = result;
+        *counters = countersFixed > 0 ? countersFixed : result;
         if (counterType) {
             *counterType = toCounters;
         }
     } else if (!toCounters.isEmpty() && result > 0) {
         // The victim takes none of it: what would have been dealt (after the other lines) becomes counters.
-        *counters = result;
+        *counters = countersFixed > 0 ? countersFixed : result;
         if (counterType) {
             *counterType = toCounters;
         }
@@ -4089,11 +4110,13 @@ DamageBodyHit damageBody(Server_Game *game,
                             .arg(holder->getName()));
         return out;
     }
-    if (victimCard) {
-        refuse(holder, QStringLiteral("%1 replaces damage to a permanent; deal it by hand").arg(holder->getName()));
-        return out;
-    }
     if (out.body.prevention && damageCantBePrevented(game, library, source, sourceControllerId, combat)) {
+        if (victimCard) {
+            // CR 615.12: damage that can't be prevented ignores a preventing line: it is dealt and the body does
+            // nothing (a card victim has no "instead" body to run).
+            out = {};
+            return out;
+        }
         refuse(holder, QStringLiteral("%1 replaces this damage but it can't be prevented; deal it by hand")
                            .arg(holder->getName()));
         return out;
@@ -4102,9 +4125,9 @@ DamageBodyHit damageBody(Server_Game *game,
     // would change gets the body, and then the body takes all of it.
     int stopped = 0;
     int shieldUsed = 0;
-    const int shield = game->preventShieldOf(victim->getPlayerId(), -1, source);
-    if (effectPreventsDamage(game, library, source, sourceControllerId, victim, nullptr, amount, combat, nullptr) ||
-        replacedDamageAmount(game, library, source, sourceControllerId, victim, nullptr, amount, combat, &stopped,
+    const int shield = game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
+    if (effectPreventsDamage(game, library, source, sourceControllerId, victim, victimCard, amount, combat, nullptr) ||
+        replacedDamageAmount(game, library, source, sourceControllerId, victim, victimCard, amount, combat, &stopped,
                              nullptr, nullptr, nullptr, shield, &shieldUsed) != amount ||
         stopped > 0 || shieldUsed > 0) {
         refuse(holder, QStringLiteral("%1 replaces this damage and another effect also changes it; "

@@ -804,6 +804,12 @@ public:
     /// @p firstCardInDrawStep: Drawn events, 1 for the first card the player drew in the draw step, 0 for another,
     /// -1 when not a draw in the draw step.
     void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1, int firstCardInDrawStep = -1);
+    /// Notes counters of @p counterType (the server's name, "energy") put on player @p playerId: CounterAddedOnce
+    /// for a player. Nothing when automation is off or @p amount is not positive.
+    void notePlayerCounterEvent(int playerId, const QString &counterType, int amount);
+    /// Notes @p change counters of @p kind removed from (positive) or put back on (negative) player @p playerId this
+    /// turn, for `Count$CountersRemovedThisTurn`. Nothing when automation is off.
+    void notePlayerCountersRemoved(int playerId, const QString &kind, int change);
     /// Notes a permanent changing controller (Mode$ ChangesController); @p originalControllerId controlled it before.
     void noteControllerChanged(QObject *card, int originalControllerId);
     /// Notes day becoming night or night becoming day (Mode$ DayTimeChanges).

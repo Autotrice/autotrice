@@ -93,7 +93,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"ValidTgts", "Defined", "NoRegen", "TargetMin", "TargetMax", "RememberDestroyed", "RememberLKI",
           "ForgetOtherTargets", "MaxTotalTargetCMC"}},
         {"ChangeZone",
-         {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax", "TargetValidTargeting"}},
+         {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax", "TargetValidTargeting",
+          "AttachAfter"}},
         // KW-CRAFT: the synthetic `AB$ Craft` of a `K:Craft` keyword. Craft$ carries the keyword's
         // cost/materials text, judged by CraftSpec (craft_spec.h).
         {"Craft", {"Craft"}},
@@ -7236,8 +7237,8 @@ QString attributedParamReason(const QString &api, const QString &reason)
 
 /// KW-COMBAT-TEXT: the `K:` families whose line is combat text rather than a parameter the server resolves: the
 /// numbered families (`K:Bloodthirst:<N>`, `K:Firebending:<N>`, `K:Soulshift:<N>`, `K:Toxic:<N>`), the
-/// `MustBeBlockedBy <ValidCard>` restriction and the sentence forms (`Living Weapon`, `Umbra armor`, `Prevent all ...
-/// damage ... CARDNAME.`). True when the line belongs to one of them; @p reason names a shape the parser cannot read.
+/// `MustBeBlockedBy <ValidCard>` restriction and the sentence forms (`Living Weapon`, `Prevent all ... damage ...
+/// CARDNAME.`). True when the line belongs to one of them; @p reason names a shape the parser cannot read.
 /// `X` is an amount only when the script defines it. Bushido and Annihilator are expanded (`CardScript::parse`), so
 /// their unexpanded shapes are reported by checkKeywords instead.
 static bool combatTextKeyword(const CardFace &face, const QString &line, QString &reason)
@@ -7266,7 +7267,7 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
         }
         return true;
     }
-    static const QSet<QString> markers = {"Living Weapon", "Umbra armor"};
+    static const QSet<QString> markers = {"Living Weapon"};
     if (markers.contains(family)) {
         if (text != family) {
             reason = QStringLiteral("keyword:%1.shape").arg(family);
@@ -7745,6 +7746,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                     QStringLiteral("keyword:%1.%2")
                         .arg(entry.family, numbered ? QStringLiteral("amount") : QStringLiteral("shape")));
             }
+        } else if (line.trimmed() == QLatin1String("Umbra armor")) {
+            // KW-UMBRA (CR 702.88a): the server replaces the destruction of the enchanted permanent by destroying
+            // the Aura (server_card_effects.cpp), so the line is understood and runs. Any other shape is manual.
+            entry.recognised = true;
         } else if (combatTextKeyword(face, line, reason)) {
             // KW-COMBAT-TEXT: the numbered combat families, `MustBeBlockedBy` and the sentence keywords. The line is
             // understood; what the keyword stands for (a trigger, a restriction, a shield) stays with the players.

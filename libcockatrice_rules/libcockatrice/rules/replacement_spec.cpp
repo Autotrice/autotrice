@@ -1795,7 +1795,7 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     QStringList &perm = out.permanentReasons;
     static const QSet<QString> keys = {"Event",       "Prevent",       "IsCombat",  "ActiveZones", "ValidSource",
                                        "ValidTarget", "Description",   "Secondary", "PlayerTurn",  "DamageAmount",
-                                       "Hellbent",    "RetiresEffect", "GainsLife", "RedirectTo"};
+                                       "Hellbent",    "RetiresEffect", "GainsLife", "RedirectTo",  "ReplacementResult"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !((!amountForm || allowGate) && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
@@ -2466,15 +2466,31 @@ parseDamageCounterRemoval(const CardFace &face, const ScriptAbility &r, Replacem
 /// only when the filters and the body are understood.
 static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageAmount &out)
 {
-    out.filter = parsePrevention(r, true, true);
+    const QString bodyText = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
+    const ScriptAbility replace = ScriptAbility::parse(bodyText);
+    // t8-485: "prevent that damage and put that many counters on it instead" lines carry both `Prevent$ True` and
+    // `ReplaceWith$`, and a few carry `ExecuteMode$` (per source / per target: how often the replacement runs). The
+    // amount reader reads the filters without those keys: every damage assignment is already applied once, and the
+    // body reader below judges the rest.
+    const bool counterBody =
+        replace.isValid() && replace.kind == QLatin1String("DB") && replace.api == QLatin1String("PutCounter");
+    const QString execute = r.param(QStringLiteral("ExecuteMode")).trimmed();
+    if (!execute.isEmpty() && execute != QLatin1String("PerSource") && execute != QLatin1String("PerTarget")) {
+        return false;
+    }
+    ScriptAbility line = r;
+    line.params.removeIf([&](const QPair<QString, QString> &pair) {
+        return pair.first == QLatin1String("ExecuteMode") || (counterBody && pair.first == QLatin1String("Prevent"));
+    });
+    out.filter = parsePrevention(line, true, true);
     if (!out.filter.present) {
         return false;
     }
     // `IsPresent$` / `CheckSVar$` ("as long as CARDNAME is untapped"): measured from the holder's side by the server.
     // `Delirium$ True` is the same named condition `Condition$ Delirium` writes as a flag.
-    StaticCondition gate = StaticCondition::parseParams(r);
-    if (r.has(QStringLiteral("Delirium"))) {
-        if (r.param(QStringLiteral("Delirium")).trimmed() != QLatin1String("True") || gate.conditional) {
+    StaticCondition gate = StaticCondition::parseParams(line);
+    if (line.has(QStringLiteral("Delirium"))) {
+        if (line.param(QStringLiteral("Delirium")).trimmed() != QLatin1String("True") || gate.conditional) {
             return false;
         }
         gate.conditional = true;
@@ -2485,7 +2501,7 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
             return false;
         }
         out.filter.condition = gate;
-        for (const auto &[key, value] : r.params) {
+        for (const auto &[key, value] : line.params) {
             if (StaticCondition::isGateKey(key) || key == QLatin1String("Delirium")) {
                 out.filter.permanentReasons.removeAll(QStringLiteral("prevent:") + key);
             }
@@ -2495,11 +2511,6 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         // `DamageAmount$ <op><n>` bounds the damage: the server checks it for every line it applies.
         out.filter.permanentReasons.removeAll(QStringLiteral("prevent:DamageAmount"));
     }
-    const QString body = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
-    if (body.isEmpty()) {
-        return false;
-    }
-    const ScriptAbility replace = ScriptAbility::parse(body);
     if (!replace.isValid() || replace.kind != QLatin1String("DB")) {
         return false;
     }
@@ -2596,24 +2607,32 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         return false;
     }
     if (replace.api == QLatin1String("PutCounter")) {
-        // "If damage would be dealt to CARDNAME, (prevent it and) put that many +1/+1 (-1/-1) counters on it instead."
+        // "If damage would be dealt to CARDNAME / another creature you control / equipped creature, (prevent it and)
+        // put that many +1/+1 (-1/-1) counters on it instead." The count is the damage or a fixed number.
         static const QSet<QString> keys = {"Defined", "CounterType", "CounterNum"};
         const QString defined = replace.param(QStringLiteral("Defined")).trimmed();
         const QString type = replace.param(QStringLiteral("CounterType")).trimmed();
         QString num = replace.param(QStringLiteral("CounterNum")).trimmed();
         if (num != QLatin1String("ReplaceCount$DamageAmount")) {
-            num = face.svars.value(num).trimmed();
+            const QString viaSvar = face.svars.value(num).trimmed();
+            if (viaSvar == QLatin1String("ReplaceCount$DamageAmount")) {
+                num = viaSvar;
+            }
         }
+        bool literal = false;
+        const int fixed = num.toInt(&literal);
+        const QString target = r.param(QStringLiteral("ValidTarget")).trimmed();
         if (!onlyKeys(replace, keys) ||
-            (defined != QLatin1String("Self") && defined != QLatin1String("ReplacedTarget")) ||
-            num != QLatin1String("ReplaceCount$DamageAmount") ||
-            r.param(QStringLiteral("ValidTarget")).trimmed() != QLatin1String("Card.Self") ||
-            r.has(QStringLiteral("ValidSource")) || r.has(QStringLiteral("DamageAmount")) ||
-            (type != QLatin1String("P1P1") && type != QLatin1String("M1M1"))) {
+            (defined != QLatin1String("Self") && defined != QLatin1String("ReplacedTarget") &&
+             !(defined == QLatin1String("Equipped") && target.contains(QLatin1String("EquippedBy")))) ||
+            (!literal && num != QLatin1String("ReplaceCount$DamageAmount")) || (literal && fixed < 1) ||
+            r.has(QStringLiteral("DamageAmount")) || (type != QLatin1String("P1P1") && type != QLatin1String("M1M1"))) {
             return false;
         }
         out.mode = ReplacementSpec::DamageAmount::ToCounters;
         out.counterType = type == QLatin1String("P1P1") ? QStringLiteral("+1/+1") : QStringLiteral("-1/-1");
+        out.counterAmount = literal ? fixed : 0;
+        out.countersOnHolder = defined == QLatin1String("Self");
         return true;
     }
     if (replace.api == QLatin1String("ReplaceDamage")) {
@@ -2912,7 +2931,8 @@ static bool damageBodyAmountOk(const CardFace &face, const QString &raw, bool al
 static const QSet<QString> &damageChainApis()
 {
     static const QSet<QString> apis = {"PutCounter", "RemoveCounter", "DealDamage", "ChangeZone", "ImmediateTrigger",
-                                       "GainLife",   "Mill",          "Draw",       "Token",      "Dig"};
+                                       "GainLife",   "Mill",          "Draw",       "Token",      "Dig",
+                                       "HealDamage"};
     return apis;
 }
 
@@ -2962,11 +2982,20 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
             "Defined",    "DefinedPlayer",    "Origin",           "Destination",    "Hidden",     "Reveal",
             "Shuffle",    "NoShuffle",        "LibraryPosition",  "Mandatory",      "ChangeType", "ChangeNum",
             "SubAbility", "SpellDescription", "StackDescription", "RememberChanged"};
-        static const QStringList forms = {"Self", "EffectSource", "Equipped", "Enchanted", "Remembered"};
+        // ReplacedTarget: a damage victim that is a card (Weeping Angel shuffles the damaged creature away).
+        static const QStringList forms = {"Self",      "EffectSource", "Equipped",
+                                          "Enchanted", "Remembered",   "ReplacedTarget"};
         TriggerScope scope;
         scope.replacementBody = true;
         return onlyKeys(link, keys) && (who.isEmpty() || forms.contains(who)) &&
                checkAbilityLink(link, false, &face.svars, scope).isEmpty();
+    }
+    if (link.api == QLatin1String("HealDamage")) {
+        // Heals the damage marked on the card it names (Wolverine, Fierce Fighter). The replacement still deals
+        // its own damage (`ReplacementResult$ Updated`), so the body only heals what was there before.
+        static const QSet<QString> keys = {"Defined", "SubAbility", "SpellDescription", "StackDescription"};
+        return onlyKeys(link, keys) && (who.isEmpty() || who == QLatin1String("ReplacedTarget") ||
+                                        who == QLatin1String("Self") || who == QLatin1String("Remembered"));
     }
     if (link.api == QLatin1String("ImmediateTrigger")) {
         // The reflexive trigger runs an SVar of the same face; its amount is the replaced damage when it names one.
@@ -2974,6 +3003,12 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
         static const QSet<QString> keys = {"Execute",    "TriggerAmount",    "RememberSVarAmount",
                                            "SubAbility", "SpellDescription", "StackDescription"};
         const QString execute = link.param(QStringLiteral("Execute")).trimmed();
+        // t8-482: a reflex that asks for a target of its own (Phyrexian Vindicator's "any other target") is not
+        // planned yet: the offer would need the target question answered as it resolves.
+        const ScriptAbility reflex = ScriptAbility::parse(face.svars.value(execute));
+        if (reflex.has(QStringLiteral("ValidTgts"))) {
+            return false;
+        }
         return onlyKeys(link, keys) && !execute.isEmpty() && face.svars.contains(execute) &&
                (!link.has(QStringLiteral("TriggerAmount")) ||
                 damageBodyAmountOk(face, link.param(QStringLiteral("TriggerAmount")), true)) &&
@@ -3111,9 +3146,12 @@ static bool drawChainOk(const CardFace &face, const ScriptAbility &first)
 /// body's `ReplaceCount$DamageAmount` amounts when it is planned.
 static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageBody &out)
 {
+    // A permanent's own line names ActiveZones$ Battlefield; an Effect's line (Kill-Suit Cultist's "next time damage
+    // would be dealt to that creature") names none (or Command) and is read the same way.
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    const bool effectHost = zones.isEmpty() || zones == QLatin1String("Command");
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone") ||
-        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
-        !r.has(QStringLiteral("ReplaceWith"))) {
+        (!effectHost && zones != QLatin1String("Battlefield")) || !r.has(QStringLiteral("ReplaceWith"))) {
         return false;
     }
     const QString svar = r.param(QStringLiteral("ReplaceWith")).trimmed();
@@ -3131,12 +3169,14 @@ static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, Repla
     }
     out.filter = parsePrevention(filterLine, true);
     const ReplacementSpec::Prevention &f = out.filter;
-    if (!f.permanentSupported() || f.hasTargetCard || !(f.targetYou || f.targetPlayer || f.targetOpponent)) {
+    // A player or a card can be the damaged victim (a creature is a card).
+    if (!f.permanentSupported() || !(f.targetYou || f.targetPlayer || f.targetOpponent || f.hasTargetCard)) {
         return false;
     }
     out.api = ReplacementSpec::DamageBody::Chain;
     out.prevention = r.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True");
     out.alwaysReplace = r.param(QStringLiteral("AlwaysReplace")).trimmed() == QLatin1String("True");
+    out.updated = r.param(QStringLiteral("ReplacementResult")).trimmed() == QLatin1String("Updated");
     return true;
 }
 

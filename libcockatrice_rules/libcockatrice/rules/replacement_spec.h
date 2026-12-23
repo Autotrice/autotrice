@@ -582,6 +582,10 @@ struct ReplacementSpec
         int amount = 0;       ///< PreventN: how much of the damage is prevented; Plus: how much is added;
                               ///< Minus: how much is taken off; PreventAllButN: how much still gets through
         QString counterType;  ///< ToCounters: `+1/+1` or `-1/-1`
+        /// ToCounters: a fixed `CounterNum$ <n>` (Ironscale Hydra's one counter); 0 means "that many", the damage.
+        int counterAmount = 0;
+        /// ToCounters: the body says `Defined$ Self`, so the counters go on the holder, not the damaged card.
+        bool countersOnHolder = false;
         /// PreventN or Plus: a count (`Amount$ X` with `SVar:X:Count$...`) the server evaluates from the holder's
         /// side each time instead of `amount`; empty for a literal. A count that can't be worked out applies nothing.
         QString amountVar;
@@ -639,6 +643,9 @@ struct ReplacementSpec
         int fixedCount = 0;  ///< PutCounter: a literal `CounterNum$ N` (then `multiplier` is unused); 0 = the amount
         bool prevention = false;    ///< `PreventionEffect$ True`: the damage is prevented (else "instead")
         bool alwaysReplace = false; ///< `AlwaysReplace$ True`: the body runs even when nothing could be prevented
+        /// `ReplacementResult$ Updated`: the event still happens after the body (the damage is dealt; Wolverine
+        /// heals the damage already on him but takes the new damage).
+        bool updated = false;
         Prevention filter;
     } damageBody;
 
