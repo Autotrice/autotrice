@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -93,9 +94,8 @@ const char *kScripts[][2] = {
     {"hurried", "Name:Test Hurried Populator\nManaCost:1 G\nTypes:Sorcery\nA:SP$ CopyPermanent | Populate$ True | "
                 "PumpKeywords$ Haste | AtEOT$ Sacrifice\n"},
     // The same pump with no end-step duty: the token would keep the Haste past the turn, still manual.
-    {"unhurried",
-     "Name:Test Unhurried Populator\nManaCost:1 G\nTypes:Sorcery\nA:SP$ CopyPermanent | Populate$ True | "
-     "PumpKeywords$ Haste\n"},
+    {"unhurried", "Name:Test Unhurried Populator\nManaCost:1 G\nTypes:Sorcery\nA:SP$ CopyPermanent | Populate$ True | "
+                  "PumpKeywords$ Haste\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // Decaying Soil: a Threshold static granting a dies trigger and the ability it executes. That ability names the
     // event card in its new zone (TriggeredNewCardLKICopy), which only the trigger's scope carries.
@@ -262,6 +262,14 @@ protected:
         }
         return {};
     }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
 };
 
 TEST_F(LastKnownCopiesTest, PopulateHasteAtEndStepIsNotACopyException)
@@ -351,6 +359,19 @@ TEST_F(LastKnownCopiesTest, HurriedPopulateMakesAHasteTokenAndSacrificesItAtTheE
     EXPECT_TRUE(combatKeywordsOf(server.library, made).contains(QStringLiteral("Haste")));
     EXPECT_EQ(game->getEndStepDuties().size(), 1);
     game->setActivePhase(10);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Saproling Token"), 1);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+TEST_F(LastKnownCopiesTest, UndoTakesTheHasteTokenAndItsEndStepDutyBack)
+{
+    startGame();
+    token(players[0], "Test Saproling Token", "g_1_1_test_saproling");
+    Server_Card *spell = put(players[0], "Test Hurried Populator", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Saproling Token"), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Saproling Token"), 1);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
