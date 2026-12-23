@@ -2963,6 +2963,16 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     // Drop buffs whose card is no longer on a live player's battlefield (concede, leave).
     const int eotBefore1 = rules->eotBuffs.size();
     for (int i = rules->eotBuffs.size() - 1; i >= 0; --i) {
+        if (rules->eotBuffs[i].keptOnZoneChanges >= 0) {
+            // KEPT-IN-EXILE (t8-507): a buff on a card kept outside the battlefield stays while it is the same
+            // object there, and ends as it next changes zones (CR 400.7).
+            const EndOfTurnBuff &buff = rules->eotBuffs[i];
+            const auto *kept = qobject_cast<const Server_Card *>(buff.targetCard.data());
+            if (!kept || !kept->getZone() || kept->getZoneChanges() != buff.keptOnZoneChanges) {
+                rules->eotBuffs.removeAt(i);
+            }
+            continue;
+        }
         if (rules->eotBuffs[i].targetCardId == EndOfTurnBuff::kOffBattlefield) {
             if (!rules->eotBuffs[i].duration.card) {
                 rules->eotBuffs.removeAt(i); // on no battlefield (a token that left)

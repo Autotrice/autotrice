@@ -130,8 +130,16 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
             refuse(spec, QStringLiteral("grants:Triggers.unparsed"));
             continue;
         }
+        // ANIM-EXILE (t8-507): a trigger granted to a card kept in exile watches from there (TriggerZones$ Exile),
+        // and a battlefield grant keeps its own zone. Any other zone is still refused: the server offers a granted
+        // trigger only for a card on the battlefield or in exile.
         const QString triggerZones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
-        if (!triggerZones.isEmpty() && triggerZones != QLatin1String("Battlefield")) {
+        bool zonesReadable = true;
+        for (const QString &raw : triggerZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString zone = raw.trimmed();
+            zonesReadable = zonesReadable && (zone == QLatin1String("Battlefield") || zone == QLatin1String("Exile"));
+        }
+        if (!zonesReadable) {
             refuse(spec, QStringLiteral("grants:Triggers.zone:") + triggerZones);
         }
         for (const QString &reason : checkTriggerLine(scratch, trigger)) {
@@ -162,6 +170,27 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
         }
         spec.triggers.append(name);
     }
+}
+
+/// ACTIVATION-ZONE (t8-507): whether every zone an `ActivationZone$` names is one the activation command can
+/// activate from (server_abilities.cpp maps them: the battlefield, hand, graveyard, exile or command zone). A card
+/// kept in exile is activated from there, so `Exile` is not a restriction; a zone the server never activates from is.
+bool activationZoneReadable(const QString &value)
+{
+    static const QStringList zones = {QStringLiteral("Battlefield"), QStringLiteral("Hand"),
+                                      QStringLiteral("Graveyard"), QStringLiteral("Exile"),
+                                      QStringLiteral("Command")};
+    for (const QString &raw : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString part = raw.trimmed();
+        bool known = false;
+        for (const QString &zone : zones) {
+            known = known || part.compare(zone, Qt::CaseInsensitive) == 0;
+        }
+        if (!known) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// CONT-GRANTS-5: `Abilities$ A, B`. Each name is an SVar holding an `AB$` line the activate or mana path can run
@@ -204,7 +233,11 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             continue;
         }
         const ActivationRestriction ar = ActivationRestriction::parse(line);
-        bool restricted = line.has(QStringLiteral("ActivationZone")) || line.has(QStringLiteral("Activator"));
+        // ANIM-EXILE (t8-507): the activation command reads ActivationZone$, so a zone it can activate from (exile
+        // for a card kept there) is not a restriction; an unreadable zone still is.
+        const QString activationZone = line.param(QStringLiteral("ActivationZone")).trimmed();
+        bool restricted = (!activationZone.isEmpty() && !activationZoneReadable(activationZone)) ||
+                          line.has(QStringLiteral("Activator"));
         // ACTIVATION-WORD: PlayerTurn$ / OpponentTurn$ are read by the offer's gate, which is checked for a granted
         // line; every other reason is only enforced on a printed ability.
         const StaticCondition gate = StaticCondition::parseParams(line);
@@ -230,7 +263,17 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
         }
         // The activate path runs it: a whole-number ActivationLimit$ is counted on the receiver and a loyalty-only
         // cost is paid there. Anything else it refuses (an unreadable gate, a loyalty marker with more to pay).
-        if (!grantedActivationRuns(scratch, line, true)) {
+        // ANIM-EXILE: grantedActivationRuns judges a grant activated from the battlefield and refuses any
+        // ActivationZone$; the command reads the zone, so the probe leaves that one parameter out.
+        ScriptAbility probe;
+        probe.kind = line.kind;
+        probe.api = line.api;
+        for (const auto &param : line.params) {
+            if (param.first != QLatin1String("ActivationZone")) {
+                probe.params.append(param);
+            }
+        }
+        if (!grantedActivationRuns(scratch, probe, true)) {
             refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }
