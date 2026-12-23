@@ -121,10 +121,11 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
               QStringList{"trigger-param:Attacks.Alone"});
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | OptionalDecider$ TriggeredAttackingPlayer | Execute$ X"),
               QStringList{"trigger-param:Attacks.OptionalDecider"});
-    // A watcher may sit in exile too (TriggerZones$ Exile); hand and library stay manual.
+    // A watcher may sit in exile too (TriggerZones$ Exile), or in the hand (#2721); the ante zone stays manual.
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Exile | Execute$ X").isEmpty());
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Hand | Execute$ X"),
-              QStringList{"trigger-zone:TriggerZones.Hand"});
+    EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Hand | Execute$ X").isEmpty());
+    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Ante | Execute$ X"),
+              QStringList{"trigger-zone:TriggerZones.Ante"});
     EXPECT_TRUE(
         reasons("Mode$ Attacks | ValidCard$ Card.IsCommander+YouOwn | TriggerZones$ Graveyard | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature | ValidAttackersAmount$ Many | Execute$ X"),
