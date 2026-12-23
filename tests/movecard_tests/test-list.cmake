@@ -879,6 +879,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_458_moves_and_tokens_with_counters_and_after_test
   train_t8_456_choices_and_for_each_loop_keys_test
   t8_463_later_steps_that_check_a_remembered_card_test
+  t8_472_one_of_each_sacrifice_and_choosing_a_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test
