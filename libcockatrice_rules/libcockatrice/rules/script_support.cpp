@@ -1188,6 +1188,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         event == TriggerSpec::Event::RolledDie ||
         event == TriggerSpec::Event::RolledDieOnce; // the event's number is the die, or the total of the roll
     scope.hasScryNum = event == TriggerSpec::Event::Scry;
+    // One attacker's Attacks event names the player (or planeswalker) it attacks, so the distinct-opponents count
+    // is its defender; a declaration counts them for the whole declaration.
+    scope.hasOpponentsAttackedCount =
+        scope.hasOpponentsAttackedCount || event == TriggerSpec::Event::Attacks;
     scope.hasTriggerAmount =
         event == TriggerSpec::Event::CounterAddedOnce || event == TriggerSpec::Event::CounterRemovedOnce ||
         event == TriggerSpec::Event::BecomeMonstrous || event == TriggerSpec::Event::Adapt ||

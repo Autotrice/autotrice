@@ -89,6 +89,20 @@ TEST(T8_241AmountAndCountReaderSmallerKeysPartP1, AttackersListIsAttackersDeclar
     EXPECT_FALSE(entered.hasAttackerCount);
 }
 
+// Amber Gristle O'Maul: "draw a card for each player being attacked" -- the single-attacker Attacks
+// trigger knows its defender, so PlayerCountPropertyYou$OpponentsAttackedThisCombat is readable there too.
+TEST(T8_241AmountAndCountReaderSmallerKeysPartP1, OpponentsAttackedCountOnSingleAttacker)
+{
+    const TriggerScope attacks = rules::triggerScopeFor(TriggerSpec::Event::Attacks);
+    EXPECT_TRUE(attacks.hasOpponentsAttackedCount);
+    rules::CardFace face;
+    face.svars.insert(QStringLiteral("X"), QStringLiteral("PlayerCountPropertyYou$OpponentsAttackedThisCombat"));
+    const rules::ScriptAbility draw = rules::ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ X"));
+    EXPECT_TRUE(rules::checkAbilityChain(face, draw, attacks).isEmpty());
+    EXPECT_FALSE(
+        rules::checkAbilityChain(face, draw, rules::triggerScopeFor(TriggerSpec::Event::Entered)).isEmpty());
+}
+
 // Curator of Sun's Creation: "whenever you discover, discover again for the same value" --
 // `SVar:X:TriggerCount$Amount` reads the N of the Discover event that set the trigger off.
 TEST(T8_241AmountAndCountReaderSmallerKeysPartP1, DiscoverTriggerExposesItsAmount)

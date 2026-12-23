@@ -2171,6 +2171,11 @@ void offerTriggers(Server_Game *game,
                             }
                         }
                         opponentsAttacked = defenders.size();
+                    } else if (event.kind == rules::TriggerSpec::Event::Attacks) {
+                        // The same count for one attacker: the player it attacks is the only one being attacked, and
+                        // a planeswalker or battle defender means no player is (its controller is not "attacked").
+                        opponentsAttacked =
+                            event.defenderPlayerId >= 0 && event.defenderCardId < 0 ? 1 : 0;
                     }
                     // Once/All variants share their base mode's event but ask for one offer per command instead of one
                     // per event (spec.batchScope). The event rule's own once (PerSubject for an attacker blocked by
