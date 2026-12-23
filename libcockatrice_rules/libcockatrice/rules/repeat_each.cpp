@@ -1486,8 +1486,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // check reads (it judges the Execute chain against the carried objects).
                 const bool carried =
                     (sub.api == QLatin1String("ImmediateTrigger") || sub.api == QLatin1String("DelayedTrigger")) &&
-                    key == QLatin1String("RememberObjects") &&
-                    branchWordsFramed(value, plan.over == Over::Players);
+                    key == QLatin1String("RememberObjects") && branchWordsFramed(value, plan.over == Over::Players);
                 if (!carried && value.trimmed() != QLatin1String("False") &&
                     (rememberedReads || value.contains(QLatin1String("Remembered")) ||
                      svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {

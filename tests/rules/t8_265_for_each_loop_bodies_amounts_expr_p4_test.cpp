@@ -31,8 +31,8 @@ TEST(T8_265ForEachBranches, AFlipCoinsWinBranchIsWalked)
         {"DBB", "DB$ Effect | ReplacementEffects$ RPrevent | RememberObjects$ Remembered | ExileOnMoved$ Battlefield"},
         {"RPrevent", "Event$ DamageDone | Prevent$ True | IsCombat$ True | ValidSource$ Card.IsRemembered"},
     };
-    const RepeatEachPlan plan = planOf(
-        "SP$ RepeatEach | RepeatCards$ Creature.blocking | Zone$ Battlefield | RepeatSubAbility$ DBA", svars);
+    const RepeatEachPlan plan =
+        planOf("SP$ RepeatEach | RepeatCards$ Creature.blocking | Zone$ Battlefield | RepeatSubAbility$ DBA", svars);
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
 }
 
@@ -57,7 +57,8 @@ TEST(T8_265ForEachBranches, AnImmediateTriggersExecuteChainIsWalked)
                 "Execute$ TrigGainControl"},
         {"TrigGainControl", "DB$ GainControl | ValidTgts$ Creature.powerLEX+ControlledBy DelayTriggerRemembered"},
     };
-    const RepeatEachPlan plan = planOf("DB$ RepeatEach | RepeatPlayers$ Player.Opponent | RepeatSubAbility$ DBA", svars);
+    const RepeatEachPlan plan =
+        planOf("DB$ RepeatEach | RepeatPlayers$ Player.Opponent | RepeatSubAbility$ DBA", svars);
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
 }
 
