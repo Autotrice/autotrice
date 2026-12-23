@@ -26,6 +26,7 @@
 #include "server_response_containers.h"
 
 #include <QVariant>
+#include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
@@ -386,8 +387,38 @@ public:
             who.params.prepend({QStringLiteral("DefinedPlayer"), link.param(QStringLiteral("Defined"))});
         }
         QList<Server_Player *> choosers;
-        if (const QString playerReason = effecthandlers::definedChoosers(who, ctx, choosers);
-            !playerReason.isEmpty() || choosers.isEmpty()) {
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if ((defined == QLatin1String("RememberedOwner") || defined == QLatin1String("RememberedController")) &&
+            ctx.remembered) {
+            // T8-512: RememberedOwner / RememberedController names EVERY owner (controller) of the remembered cards,
+            // not just one: Collision of Realms digs for each player who shuffled a creature in. A single-player
+            // reader would refuse once two players' cards are remembered.
+            QSet<Server_Player *> named;
+            for (Server_Card *card : ctx.remembered->cards) {
+                Server_CardZone *zone = card ? card->getZone() : nullptr;
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (!holder) {
+                    continue;
+                }
+                named.insert(defined == QLatin1String("RememberedOwner")
+                                 ? effectsupport::cardOwner(ctx.game, card, holder)
+                                 : holder);
+            }
+            for (Server_Player *p : ctx.players) {
+                if (named.contains(p)) {
+                    choosers.append(p);
+                }
+            }
+            if (choosers.isEmpty()) {
+                const QString reason =
+                    QStringLiteral("Defined$ %1 needs the cards an earlier link remembered; resolve it by hand")
+                        .arg(defined);
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+        } else if (const QString playerReason = effecthandlers::definedChoosers(who, ctx, choosers);
+                   !playerReason.isEmpty() || choosers.isEmpty()) {
             const QString reason =
                 !playerReason.isEmpty()
                     ? playerReason
