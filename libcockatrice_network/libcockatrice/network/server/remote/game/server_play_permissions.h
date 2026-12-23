@@ -247,8 +247,11 @@ private:
 constexpr int kUnlimitedLandPlays = -1;
 /// Most lands @p playerId may play this turn: 1 plus the AdjustLandPlays statics that affect them, read from the
 /// board (nothing is stored, so there is nothing to clear, undo or serialize). kUnlimitedLandPlays when a static
-/// lifts the limit. Always 1 with automation off, where nothing is enforced anyway.
-int maxLandPlays(Server_Game *game, int playerId);
+/// lifts the limit. @p fromZone is the Forge zone word of the zone the land is played from ("Hand", "Graveyard", ...,
+/// see affectedZoneWordOf) for a `CantPlayLand | Origin$` static: one is counted only when the zone is known and
+/// matches (the notice after a play passes it; the zone-less play state does not). Always 1 with automation off,
+/// where nothing is enforced anyway.
+int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone = QString());
 
 /// Everything @p playerId may play from another zone right now: statics read from the board plus stored grants that
 /// are still valid (card still in its zone, source still in place, duration not over). Expired grants are dropped.

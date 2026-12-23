@@ -57,6 +57,7 @@ const QString kBeforeToughness = QStringLiteral("beforeToughness");
 const QString kBeforeNonLegendary = QStringLiteral("beforeNonLegendary");
 const QString kBeforeSetsColor = QStringLiteral("beforeSetsColor");
 const QString kBeforeColors = QStringLiteral("beforeColors");
+const QString kBeforeAddColors = QStringLiteral("beforeAddColors");
 const QString kBeforeRemoveCardTypes = QStringLiteral("beforeRemoveCardTypes");
 const QString kBeforeRemoveSubTypes = QStringLiteral("beforeRemoveSubTypes");
 const QString kBeforeSetsCreatureTypes = QStringLiteral("beforeSetsCreatureTypes");
@@ -95,6 +96,9 @@ QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
     if (mods.setsColor) {
         extras.append(mods.colors.isEmpty() ? QStringLiteral("colorless") : mods.colors.join(QStringLiteral(" and ")));
     }
+    if (!mods.addColors.isEmpty()) {
+        extras.append(QStringLiteral("also ") + mods.addColors.join(QStringLiteral(" and ")));
+    }
     if (mods.setsPower || mods.setsToughness) {
         extras.append((mods.setsPower ? QString::number(mods.power) : QStringLiteral("*")) + QLatin1Char('/') +
                       (mods.setsToughness ? QString::number(mods.toughness) : QStringLiteral("*")));
@@ -112,6 +116,7 @@ void saveMods(ResolveUndoStep &step, const CardRulesState::CopyMods &mods)
     step.data.insert(kBeforeNonLegendary, mods.nonLegendary);
     step.data.insert(kBeforeSetsColor, mods.setsColor);
     step.data.insert(kBeforeColors, mods.colors);
+    step.data.insert(kBeforeAddColors, mods.addColors);
     step.data.insert(kBeforeRemoveCardTypes, mods.removeCardTypes);
     step.data.insert(kBeforeRemoveSubTypes, mods.removeSubTypes);
     step.data.insert(kBeforeSetsCreatureTypes, mods.setsCreatureTypes);
@@ -128,6 +133,7 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
     mods.nonLegendary = step.data.value(kBeforeNonLegendary).toBool();
     mods.setsColor = step.data.value(kBeforeSetsColor).toBool();
     mods.colors = step.data.value(kBeforeColors).toStringList();
+    mods.addColors = step.data.value(kBeforeAddColors).toStringList();
     mods.removeCardTypes = step.data.value(kBeforeRemoveCardTypes).toBool();
     mods.removeSubTypes = step.data.value(kBeforeRemoveSubTypes).toBool();
     mods.setsCreatureTypes = step.data.value(kBeforeSetsCreatureTypes).toBool();
@@ -218,6 +224,7 @@ CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
     mods.nonLegendary = spec.nonLegendary;
     mods.setsColor = spec.setsColor;
     mods.colors = spec.setColors;
+    mods.addColors = spec.addColors;
     mods.removeCardTypes = spec.removeCardTypes;
     mods.removeSubTypes = spec.removeSubTypes;
     mods.setsCreatureTypes = spec.setsCreatureTypes;
@@ -241,6 +248,13 @@ void applyMods(rules::CardFacts &facts, const CardRulesState::CopyMods &mods)
     if (mods.setsColor) {
         facts.colorsKnown = true;
         facts.colors = mods.colors;
+    }
+    // AddColors$ is "in addition to its other colors": the copied colours stay.
+    for (const QString &color : mods.addColors) {
+        facts.colorsKnown = true;
+        if (!facts.colors.contains(color)) {
+            facts.colors.append(color);
+        }
     }
     // SetPower$ and SetToughness$ are separate exceptions: one side alone replaces that side only.
     if ((mods.setsPower || mods.setsToughness) && facts.powerKnown) {
@@ -843,22 +857,38 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         *ctx.tokensPlanned = already + numCopies;
     }
     const rules::CardFace *face = serverrules::printedFaceOf(*ctx.library, copied);
+    int attackPlayer = -1;
+    int attackCard = -1;
+    if (spec.attacking) {
+        // `TokenAttacking$ True` on a populate (Ghired): the token enters tapped and attacking, the same choice the
+        // other copy forms make.
+        bool pending = false;
+        if (const QString reason = chooseTokenDefender(ctx, ctx.caster, attackPlayer, attackCard, pending);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (pending) {
+            return {}; // the resolver reports the question
+        }
+    }
+    std::shared_ptr<CopyTokensEffect> effect;
     if (!copied->getTokenScript().isEmpty()) {
         const rules::TokenAppearance look = rules::tokenAppearance(*face);
-        appendTokens(spec, ctx, out,
-                     std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), QString(), copied->getColor(),
-                                                        look.pt, numCopies, spec.tapped, look.row,
-                                                        copied->getTokenScript(), QString(), look.annotation, mods));
+        effect = std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), QString(), copied->getColor(),
+                                                    look.pt, numCopies, spec.tapped, look.row, copied->getTokenScript(),
+                                                    QString(), look.annotation);
     } else {
         int p = 0;
         int t = 0;
         const QString pt = rules::parsePT(face->pt, p, t) ? face->pt : QString();
-        appendTokens(spec, ctx, out,
-                     std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), copied->getProviderId(),
-                                                        copied->getColor(), pt, numCopies, spec.tapped,
-                                                        rules::tableGridRow(copyFacts.types), QString(),
-                                                        copied->getCopyOf(), QString(), mods));
+        effect = std::make_shared<CopyTokensEffect>(
+            ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies, spec.tapped,
+            rules::tableGridRow(copyFacts.types), QString(), copied->getCopyOf(), QString(), mods);
     }
+    if (attackPlayer >= 0) {
+        effect->armAttack(ctx.game, attackPlayer, attackCard);
+    }
+    appendTokens(spec, ctx, out, effect);
     return {};
 }
 
@@ -1491,9 +1521,7 @@ public:
             (!spec.definedName.isEmpty() &&
              (spec.attacking || !modsOf(spec).isEmpty() || !spec.pumpKeywords.isEmpty())) ||
             (spec.attacking &&
-             (spec.api != rules::CopySpec::Api::CopyPermanent || spec.populate || inheritsTarget(spec) ||
-              spec.defined == QLatin1String("TriggeredCards") || spec.defined == QLatin1String("Remembered") ||
-              spec.defined.startsWith(QLatin1String("Valid ")) || spec.targetsController() ||
+             (spec.api != rules::CopySpec::Api::CopyPermanent || inheritsTarget(spec) || spec.targetsController() ||
               (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) ||
             (spec.api == rules::CopySpec::Api::CopyPermanent && (spec.populate && !modsOf(spec).isEmpty()))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);

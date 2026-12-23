@@ -1178,6 +1178,11 @@ public:
             g.duration = serverrules::PlayDuration::ThisTurn;
             g.epoch = game->getTurnHistoryEpoch();
             g.exileAfter = true;
+            // FLASHBACK-GRANT: a `Flashback:<plain mana>` prices the cast instead of the card's own cost.
+            const QString keyword = link.param(QStringLiteral("KW")).trimmed();
+            if (keyword.startsWith(QLatin1String("Flashback:"))) {
+                g.altManaCost = keyword.mid(10).trimmed();
+            }
             g.card = card;
             g.cardZoneChanges = card->getZoneChanges();
             const QString key = grantKey(g);
