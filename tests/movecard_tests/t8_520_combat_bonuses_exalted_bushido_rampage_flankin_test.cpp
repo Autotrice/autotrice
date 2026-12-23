@@ -95,6 +95,7 @@ const char *kScripts[][2] = {
     {"exalted", "Name:Test Exalted Squire\nManaCost:W\nTypes:Creature Human Soldier\nPT:1/1\nK:Exalted\n"},
     {"bushido", "Name:Test Bushido Warrior\nManaCost:1 W\nTypes:Creature Human Warrior\nPT:2/2\nK:Bushido:1\n"},
     {"rampage", "Name:Test Rampager\nManaCost:2 R\nTypes:Creature Beast\nPT:2/2\nK:Rampage:1\n"},
+    {"giant", "Name:Test Rampage Giant\nManaCost:3 G G G\nTypes:Creature Giant\nPT:6/4\nK:Rampage:2\n"},
     {"flanker", "Name:Test Flanker\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:Flanking\n"},
     {"flanker2", "Name:Test Flanker Two\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:Flanking\n"},
     {"bushidox", "Name:Test Bushido X\nManaCost:1 W\nTypes:Creature Human Warrior\nPT:2/2\nK:Bushido:X\n"
@@ -105,7 +106,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Exalted Squire", "Test Bushido Warrior", "Test Rampager",
-                             "Test Flanker", "Test Flanker Two", "Test Bushido X"}) {
+                             "Test Rampage Giant", "Test Flanker", "Test Flanker Two", "Test Bushido X"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -214,6 +215,16 @@ protected:
         return nullptr;
     }
 
+    /// Moves @p card from @p player's battlefield to the graveyard.
+    static void bury(Server_Player *player, Server_Card *card)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, zone(player, ZoneNames::TABLE), {&move}, zone(player, ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+
     static QList<Server_Card *> offers(Server_Player *player)
     {
         QList<Server_Card *> result;
@@ -303,6 +314,37 @@ protected:
         Server_Card *card = put(players[0], name);
         EXPECT_EQ(declare(players[0], card, players[1]->getPlayerId()), Response::RespOk);
         return card;
+    }
+
+    /// Attacks with the 6/4 rampage 2 creature and blocks it with @p count bears, up to its one offered trigger.
+    void blockedGiant(int count, Server_Card *&giant, QList<Server_Card *> &blockers)
+    {
+        startGame();
+        game->setActivePhase(kDeclareAttackers);
+        giant = attack("Test Rampage Giant");
+        ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
+        game->setActivePhase(kDeclareBlockers);
+        for (int i = 0; i < count; ++i) {
+            blockers.append(put(players[1], "Test Bear"));
+            ASSERT_EQ(block(players[1], blockers.last(), giant), Response::RespOk);
+        }
+        ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+        ASSERT_EQ(offers(players[0]).size(), 1);
+    }
+
+    /// Resolves the waiting rampage trigger, undoes it and resolves it again.
+    void expectRampage(Server_Card *giant, const QString &pumped)
+    {
+        for (int pass = 0; pass < 2; ++pass) {
+            ASSERT_EQ(offers(players[0]).size(), 1);
+            ASSERT_EQ(resolveOffer(players[0], offers(players[0]).first()), Response::RespOk);
+            EXPECT_EQ(ptOf(giant), pumped);
+            EXPECT_TRUE(offers(players[0]).isEmpty()) << "the trigger is done, also when it gives nothing";
+            if (pass == 0) {
+                ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+                EXPECT_EQ(ptOf(giant), "6/4") << "undo takes the whole pump back";
+            }
+        }
     }
 
     /// The effective P/T the board gives @p card (printed P/T, counters and until-end-of-turn pumps), as the
@@ -440,6 +482,57 @@ TEST_F(CombatBonusesTest, RampageWithOneBlockerChangesNothing)
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(resolveOffer(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_EQ(ptOf(rampager), "2/2") << "one blocker is +0/+0, which must not shrink the creature";
+}
+
+TEST_F(CombatBonusesTest, RampageTwoWithOneBlockerGivesNothing)
+{
+    Server_Card *giant = nullptr;
+    QList<Server_Card *> blockers;
+    ASSERT_NO_FATAL_FAILURE(blockedGiant(1, giant, blockers));
+    expectRampage(giant, "6/4");
+}
+
+TEST_F(CombatBonusesTest, RampageTwoWithThreeBlockersGivesFour)
+{
+    Server_Card *giant = nullptr;
+    QList<Server_Card *> blockers;
+    ASSERT_NO_FATAL_FAILURE(blockedGiant(3, giant, blockers));
+    expectRampage(giant, "10/8");
+}
+
+TEST_F(CombatBonusesTest, RampageCountsTheBlockersLeftAsItResolves)
+{
+    Server_Card *giant = nullptr;
+    QList<Server_Card *> blockers;
+    ASSERT_NO_FATAL_FAILURE(blockedGiant(3, giant, blockers));
+    ASSERT_NO_FATAL_FAILURE(bury(players[1], blockers.first()));
+    expectRampage(giant, "8/6");
+}
+
+// #2807: this gave -2/-2.
+TEST_F(CombatBonusesTest, RampageWithItsOnlyBlockerGoneGivesNothing)
+{
+    Server_Card *giant = nullptr;
+    QList<Server_Card *> blockers;
+    ASSERT_NO_FATAL_FAILURE(blockedGiant(1, giant, blockers));
+    ASSERT_NO_FATAL_FAILURE(bury(players[1], blockers.first()));
+    expectRampage(giant, "6/4");
+}
+
+TEST_F(CombatBonusesTest, BushidoStillPumpsWhenTheBlockerIsGone)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *bushido = attack("Test Bushido Warrior");
+    ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_EQ(block(players[1], bear, bushido), Response::RespOk);
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    ASSERT_NO_FATAL_FAILURE(bury(players[1], bear));
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveOffer(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(ptOf(bushido), "3/3");
 }
 
 TEST_F(CombatBonusesTest, FlankingShrinksANonFlankingBlocker)

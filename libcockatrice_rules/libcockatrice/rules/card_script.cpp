@@ -1189,6 +1189,57 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-INGEST (CR 701.13): each plain `K:Ingest` line is the combat-damage trigger it stands for: that player
+    // exiles the top card of their library. Written the way Forge scripts it, so the generic DamageDone trigger path
+    // and Dig play it. Several instances are separate triggers, each with its own SVar.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Ingest")) {
+                continue;
+            }
+            const QString svar =
+                instance == 0 ? QStringLiteral("IngestTrig") : QStringLiteral("IngestTrig%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True "
+                               "| TriggerZones$ Battlefield | Execute$ %1 | TriggerDescription$ Ingest (Whenever "
+                               "this creature deals combat damage to a player, that player exiles the top card of "
+                               "their library.)")
+                    .arg(svar)));
+            face.svars.insert(svar, QStringLiteral("DB$ Dig | Defined$ TriggeredTarget | DigNum$ 1 | ChangeNum$ All "
+                                                   "| DestinationZone$ Exile"));
+            ++instance;
+        }
+    }
+    // KW-EXTORT: not expanded. The drain is a SpellCast trigger whose unless cost is {W/B}, but the matching gain
+    // reads AFLifeLost (the life the drain took), which no server reader fills; checkKeywords reports it.
+    // KW-INCREMENT: each plain `K:Increment` line is the spell-cast trigger it stands for: when you cast a spell that
+    // cost more mana than this creature's power (the threshold capped at its toughness), put a +1/+1 counter on it.
+    // Written the way Forge scripts it, so the generic SpellCast trigger path, the CheckSVar gate and PutCounter play
+    // it. Several instances are separate triggers, each with its own SVars.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Increment")) {
+                continue;
+            }
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ SpellCast | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+                               "CheckSVar$ IncMana%1 | SVarCompare$ GTIncMin%1 | Execute$ IncTrig%1 | "
+                               "TriggerDescription$ Increment (Whenever you cast a spell, if the amount of mana spent "
+                               "to cast it was greater than this creature's power, put a +1/+1 counter on this "
+                               "creature.)")
+                    .arg(suffix)));
+            face.svars.insert(QStringLiteral("IncMana") + suffix, QStringLiteral("TriggeredCard$CastTotalManaSpent"));
+            face.svars.insert(QStringLiteral("IncTough") + suffix, QStringLiteral("Count$CardToughness"));
+            face.svars.insert(QStringLiteral("IncMin") + suffix,
+                              QStringLiteral("Count$CardPower/LimitMax.IncTough") + suffix);
+            face.svars.insert(QStringLiteral("IncTrig") + suffix,
+                              QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1"));
+            ++instance;
+        }
+    }
     // KW-BUSHIDO: `K:Bushido:<N>` is "whenever this creature blocks or becomes blocked, it gets +N/+N
     // until end of turn". Both events share one Pump SVar; AttackerBlocked is offered once per attacker however
     // many creatures block it. Only a plain positive N is expanded; an X amount stays a bare keyword (manual).
@@ -1234,8 +1285,8 @@ CardScript CardScript::parse(const QString &text)
                 instance == 0 ? QStringLiteral("RampageTrig") : QStringLiteral("RampageTrig%1").arg(instance);
             const QString countSvar =
                 instance == 0 ? QStringLiteral("RampageX") : QStringLiteral("RampageX%1").arg(instance);
-            const QString subSvar =
-                instance == 0 ? QStringLiteral("RampageSub") : QStringLiteral("RampageSub%1").arg(instance);
+            const QString extraSvar =
+                instance == 0 ? QStringLiteral("RampageExtra") : QStringLiteral("RampageExtra%1").arg(instance);
             face.triggers.append(ScriptAbility::parse(
                 QStringLiteral("Mode$ AttackerBlocked | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
                                "Execute$ %1 | TriggerDescription$ Rampage %2 (Whenever this creature becomes "
@@ -1243,15 +1294,14 @@ CardScript CardScript::parse(const QString &text)
                                "first.)")
                     .arg(svar)
                     .arg(amount)));
-            // Two pumps: one per blocking creature (the count expression reads one operation), then N taken back, so
-            // one blocker nets 0 without a +0/+0 pump (a pump with nothing to give is not a resolved action).
+            // One pump, given only when a creature beyond the first is blocking as it resolves: with one blocker or
+            // none left, the condition fails and the trigger is done without a change. The amount takes two SVars
+            // because a count expression reads one operation.
             face.svars.insert(svar, QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ +%1 | NumDef$ +%1 | "
-                                                   "SubAbility$ %2")
-                                        .arg(countSvar, subSvar));
-            face.svars.insert(countSvar,
-                              QStringLiteral("Count$Valid Creature.blockingTriggeredAttacker/Times.%1").arg(amount));
-            face.svars.insert(subSvar,
-                              QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ -%1 | NumDef$ -%1").arg(amount));
+                                                   "ConditionCheckSVar$ %1 | ConditionSVarCompare$ GE1")
+                                        .arg(countSvar));
+            face.svars.insert(countSvar, QStringLiteral("SVar$%1/Times.%2").arg(extraSvar).arg(amount));
+            face.svars.insert(extraSvar, QStringLiteral("Count$Valid Creature.blockingTriggeredAttacker/Minus.1"));
             ++instance;
         }
     }
@@ -1426,9 +1476,11 @@ CardScript CardScript::parse(const QString &text)
                                   .arg(amount);
             } else if (family == QLatin1String("Training") && bare) {
                 prefix = QStringLiteral("Training");
+                // The bigger attacker is part of the trigger event (CR 702.149a), so it is not looked for again as the
+                // trigger resolves.
                 trigger = QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | "
                                          "IsPresent$ Creature.attacking+Other+powerGT%1X%2 | "
-                                         "TriggerZones$ Battlefield | Execute$ %1Trig%2");
+                                         "NoResolvingCheck$ True | TriggerZones$ Battlefield | Execute$ %1Trig%2");
                 effect = QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1");
                 extraText = QStringLiteral("Count$CardPower");
                 description = QStringLiteral("Training (Whenever this creature attacks with another creature with "
@@ -1437,9 +1489,10 @@ CardScript CardScript::parse(const QString &text)
                 prefix = QStringLiteral("Mentor");
                 // The target is an attacking creature with lesser power; the gate keeps the trigger from being
                 // offered when there is none (a trigger with no legal target is not put on the stack).
+                // Only the target is checked again as it resolves.
                 trigger = QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | "
                                          "IsPresent$ Creature.attacking+Other+powerLT%1X%2 | "
-                                         "TriggerZones$ Battlefield | Execute$ %1Trig%2");
+                                         "NoResolvingCheck$ True | TriggerZones$ Battlefield | Execute$ %1Trig%2");
                 effect = QStringLiteral("DB$ PutCounter | ValidTgts$ Creature.attacking+powerLT%1X%2 | "
                                         "TgtPrompt$ Select target attacking creature with lesser power | "
                                         "CounterType$ P1P1 | CounterNum$ 1");
