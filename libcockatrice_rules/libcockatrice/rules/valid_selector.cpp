@@ -1171,7 +1171,8 @@ const QSet<QString> &nameOnlyShareRefs()
 {
     static const QSet<QString> refs = {QStringLiteral("YourGraveyard"),        QStringLiteral("Graveyard"),
                                        QStringLiteral("Battlefield"),          QStringLiteral("NonToken"),
-                                       QStringLiteral("OtherYourBattlefield"), QStringLiteral("Room.YouCtrl")};
+                                       QStringLiteral("OtherYourBattlefield"), QStringLiteral("Room.YouCtrl"),
+                                       QStringLiteral("ThisTurnCast")};
     return refs;
 }
 
@@ -1414,6 +1415,9 @@ const CardFacts::NameRef *nameRefFor(const CardFacts &card, const QString &ref)
     }
     if (ref == QLatin1String("Imprinted")) {
         return &card.imprintedNames;
+    }
+    if (ref == QLatin1String("ThisTurnCast")) {
+        return &card.thisTurnCastNames;
     }
     if (ref == QLatin1String("Targeted")) {
         return &card.targetedNames;
@@ -2658,7 +2662,8 @@ ValidSelector ValidSelector::parse(const QString &text,
         "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached", "!equipped", "!Attached", "enchanted",
         "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "FullyUnlocked",
         "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary",
-        "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard",
+        "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard", "inRealZoneHand",
+        "inRealZoneExile",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved",
         // OPT-ATTACK-COST: the exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
@@ -4156,9 +4161,13 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                                                      : Match::No;
         m = both(onEdge, hasType(card, edgeType));
     } else if (prop == QLatin1String("inZoneHand") || prop == QLatin1String("inZoneGraveyard") ||
-               prop == QLatin1String("inZoneExile") || prop == QLatin1String("inZoneLibrary")) {
+               prop == QLatin1String("inZoneExile") || prop == QLatin1String("inZoneLibrary") ||
+               // `inRealZoneHand` / `inRealZoneExile`: the same zone tests (the "real zone" wording only tells a
+               // spell on the stack from the card it becomes, which neither hand nor exile has here).
+               prop == QLatin1String("inRealZoneHand") || prop == QLatin1String("inRealZoneExile")) {
         // Q1c: the zone the caller read for the card (`hand`, `grave`, `rfg`, `deck`); unknown where it was not read.
-        const QString want = prop == QLatin1String("inZoneHand")        ? QStringLiteral("hand")
+        const QString want = prop == QLatin1String("inZoneHand") || prop == QLatin1String("inRealZoneHand")
+                                 ? QStringLiteral("hand")
                              : prop == QLatin1String("inZoneGraveyard") ? QStringLiteral("grave")
                              : prop == QLatin1String("inZoneLibrary")   ? QStringLiteral("deck")
                                                                         : QStringLiteral("rfg");

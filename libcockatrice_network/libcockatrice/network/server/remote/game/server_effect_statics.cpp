@@ -230,6 +230,8 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
                 }
             }
             source.chosenNumber = entry.chosenNumber;
+            source.chosenColor = entry.chosenColor;
+            source.chosenName = entry.chosenName;
             source.chosenPlayerId = entry.chosenPlayerId;
             source.imprints = entry.imprints;
             for (const RememberedObject &object : entry.imprinted) {
@@ -293,6 +295,8 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         EffectReplacementSource source{controller, card, face, {}, {}, {}, {}, {}};
         source.effectId = entry.id;
         source.chosenNumber = entry.chosenNumber;
+        source.chosenColor = entry.chosenColor;
+        source.chosenName = entry.chosenName;
         for (const QString &name : entry.replacements) {
             const rules::EffectReplacementLine read =
                 face ? rules::effectReplacementLine(face->svars.value(name), face->svars)

@@ -420,6 +420,7 @@ public:
         buff.exileIfLeaves = spec.exileIfLeaves;
         buff.exileIfDies = spec.exileIfDies;
         buff.addTypes = spec.types + spec.subTypes;
+        buff.newName = spec.newName;
         if (spec.duration == rules::AnimateSpec::Permanent) {
             buff.duration = serverrules::Duration::permanent();
         }
