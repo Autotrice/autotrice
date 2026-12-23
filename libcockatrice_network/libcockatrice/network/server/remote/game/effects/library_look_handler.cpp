@@ -623,7 +623,10 @@ public:
                 return QStringLiteral("Dig needs a number of cards to take the server can read; resolve it by hand");
             }
         }
-        const QString changeValid = link.param(QStringLiteral("ChangeValid")).trimmed();
+        QString changeValid = link.param(QStringLiteral("ChangeValid")).trimmed();
+        if (changeValid.isEmpty()) {
+            changeValid = link.param(QStringLiteral("ChangeType")).trimmed(); // Forge's older spelling of the filter
+        }
         // One selector, or one per kind of a DigMultiple (`Creature,Land`).
         QList<rules::ValidSelector> kinds;
         if (multiple) {

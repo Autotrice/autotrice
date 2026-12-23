@@ -99,6 +99,11 @@ const char *kScripts[][2] = {
     {"cmdexile", "Name:Test Cmd Exile\nManaCost:0\nTypes:Enchantment\n"
                  "S:Mode$ Continuous | EffectZone$ Command | Affected$ Creature.YouCtrl | AddKeyword$ Menace | "
                  "IsPresent$ Card.OppOwn | PresentZone$ Exile\n"},
+    // A battlefield static gated by a count of the command zones: Count$ValidCommand sees the server's board.
+    {"cmdcount",
+     "Name:Test Cmd Count\nManaCost:0\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | CheckSVar$ X | SVarCompare$ GE1\n"
+     "SVar:X:Count$ValidCommand Card.YouOwn\n"},
     // Devotion-threshold shape: a creature only while devotion to green and white is 7 or more.
     {"god", "Name:Test God\nManaCost:2 G W\nTypes:Legendary Enchantment Creature God\nPT:6/7\nK:Indestructible\n"
             "S:Mode$ Continuous | Affected$ Card.Self | RemoveType$ Creature | CheckSVar$ X | SVarCompare$ LT7\n"
@@ -115,7 +120,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test God", "Test Lesser", "Test Shrine", "Test Altar", "Test Sigil",
-                             "Test Cmd Svar", "Test Cmd Present", "Test Cmd Exile"}) {
+                             "Test Cmd Svar", "Test Cmd Present", "Test Cmd Exile", "Test Cmd Count"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -304,6 +309,30 @@ TEST_F(ContinuousChecksvarTest, CommandZonePresenceGateFollowsTheBoard)
     EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Trample"));
     put(players[0], "Test Sigil");
     EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains("Trample"));
+}
+
+TEST_F(ContinuousChecksvarTest, CommandZoneCountReadsEveryCommandZone)
+{
+    startGame(true);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(put(players[0], "Test Cmd Count"), nullptr);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Flying"));
+    // An opponent's command-zone card is not yours.
+    ASSERT_NE(put(players[1], "Test Sigil", ZoneNames::COMMAND), nullptr);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Flying"));
+    // Yours is counted, so the gate opens.
+    Server_Card *mine = put(players[0], "Test Sigil", ZoneNames::COMMAND);
+    ASSERT_NE(mine, nullptr);
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains("Flying"));
+    // Leaving the command zone closes it again.
+    CardToMove move;
+    move.set_card_id(mine->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::COMMAND), {&move},
+                                   zone(players[0], ZoneNames::HAND), 0, 0),
+              Response::RespOk);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Flying"));
 }
 
 TEST_F(ContinuousChecksvarTest, PresentZoneExileIsCounted)

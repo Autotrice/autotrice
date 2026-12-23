@@ -106,6 +106,13 @@ const char *kScripts[][2] = {
             "A:SP$ PutCounter | ValidTgts$ Opponent | CounterType$ POISON | CounterNum$ 1\n"},
     {"spark", "Name:Test Spark\nManaCost:R\nTypes:Sorcery\n"
               "A:SP$ PutCounter | ValidTgts$ Player | CounterType$ ENERGY | CounterNum$ 3\n"},
+    // The Gideon shape: the counters go on Self, the targeted opponent only feeds the X count.
+    {"herald", "Name:Test Herald\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\n"
+               "T:Mode$ BecomesTarget | ValidTarget$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigCounters\n"
+               "SVar:TrigCounters:DB$ PutCounter | Defined$ Self | ValidTgts$ Opponent | CounterType$ P1P1 | "
+               "CounterNum$ X | SubAbility$ DBDraw\n"
+               "SVar:X:TargetedPlayer$CreaturesInPlay\n"
+               "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
@@ -121,6 +128,9 @@ std::string makeDeck()
                      : i < 24 ? "Test Spark"
                               : "Test Bolt",
                      "main");
+    }
+    for (int i = 0; i < 2; ++i) {
+        deck.addCard("Test Herald", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -392,6 +402,54 @@ int counterOf(Server_Player *p, const QString &name)
         }
     }
     return 0;
+}
+
+int cardCounterOf(Server_Card *card, const QString &name)
+{
+    const int id = card ? card->counterIdForType(name) : -1;
+    return id >= 0 ? card->getCounter(id) : 0;
+}
+
+// Gideon, Champion of Justice: "put a loyalty counter on CARDNAME for each creature target opponent controls". The
+// counters land on the source, the count comes from the player the link targeted.
+TEST_F(PlayersAsTargetsTest, PutCounterSelfCountsTheTargetedOpponentsCreatures)
+{
+    startGame(true);
+    Server_Card *herald = put(players[0], "Test Herald");
+    ASSERT_NE(herald, nullptr);
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_NE(put(players[1], "Test Bear"), nullptr);
+    }
+    ASSERT_NE(put(players[2], "Test Bear"), nullptr);
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrowToCard(game, players[0], bolt, players[0], herald), Response::RespOk);
+    Server_Card *offer = offerOf(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(arrowToPlayer(game, players[0], offer, players[1]), Response::RespOk);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    EXPECT_EQ(cardCounterOf(herald, QStringLiteral("P1P1")), 3) << "three creatures of the targeted opponent";
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1);
+}
+
+// A count that works out to 0 is an ordinary result: the link does nothing and the chain after it still runs.
+TEST_F(PlayersAsTargetsTest, ZeroCounterCountStillRunsTheChain)
+{
+    startGame(true);
+    Server_Card *herald = put(players[0], "Test Herald");
+    ASSERT_NE(herald, nullptr);
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrowToCard(game, players[0], bolt, players[0], herald), Response::RespOk);
+    Server_Card *offer = offerOf(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(arrowToPlayer(game, players[0], offer, players[2]), Response::RespOk); // no creatures there
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    EXPECT_EQ(cardCounterOf(herald, QStringLiteral("P1P1")), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1)
+        << "the draw link after a 0-count PutCounter still runs";
 }
 
 TEST_F(PlayersAsTargetsTest, PutCounterOnATargetedPlayerAndUndo)

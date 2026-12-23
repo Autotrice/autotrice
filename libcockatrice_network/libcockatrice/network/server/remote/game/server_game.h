@@ -657,6 +657,9 @@ public:
     /// attack against @p playerId (`Target$ Player.attackedBySourceThisTurn`), and tracks per-player distinct
     /// opponents attacked this turn when @p attackerPlayerId >= 0.
     void noteAttackedPlayer(QPair<quintptr, int> source, int playerId, bool attacked, int attackerPlayerId = -1);
+    /// REGEN-THIS-TURN: tallies a use of a regeneration shield on @p source (identity and zone-change count) for the
+    /// `Count$RegeneratedThisTurn` amount.
+    void noteRegenerated(QPair<quintptr, int> source);
     /// BLOCKED-THIS-TURN: records the current combat's blockers in the turn history when @p locked, or drops them when
     /// the blocks are unconfirmed. The record outlives the combat so `blockedThisTurn` stays readable in later phases.
     void noteBlocksLocked(bool locked);

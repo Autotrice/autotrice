@@ -180,6 +180,9 @@ struct TurnHistory
     /// How many attacks each source (identity and zone-change count) has declared this turn, raised when one is
     /// declared and lowered when it is taken back (`FirstAttack$`).
     QHash<QPair<quintptr, int>, int> attacksDeclaredBySource;
+    /// How many times each source (identity and zone-change count) has regenerated this turn, raised when a
+    /// regeneration shield is used on it (`Count$RegeneratedThisTurn`).
+    QHash<QPair<quintptr, int>, int> regeneratedThisTurn;
     /// Distinct opponent player ids each player declared an attack against this turn (persists if attackers die or
     /// change controllers, cleared if undeclared; `PlayerCountPropertyYou$OpponentsAttackedThisTurn`).
     QHash<int, QHash<int, QSet<QPair<quintptr, int>>>> attackedOpponentsByPlayer;
