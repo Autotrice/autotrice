@@ -2117,6 +2117,30 @@ void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, 
     noteTriggerEvent(event);
 }
 
+void Server_Game::notePlayerCounterEvent(int playerId, const QString &counterType, int amount)
+{
+    if (!automateCardEffects || playerId < 0 || amount <= 0 || counterType.isEmpty()) {
+        return;
+    }
+    // A player counter is noted as one event with the total amount, the player as its subject.
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::CounterAddedOnce;
+    event.playerSubject = true;
+    event.controllerId = playerId;
+    event.counterType = counterType;
+    event.eventAmount = amount;
+    event.turnPlayerId = activePlayer;
+    noteTriggerEvent(event);
+}
+
+void Server_Game::notePlayerCountersRemoved(int playerId, const QString &kind, int change)
+{
+    if (!automateCardEffects || playerId < 0 || change == 0) {
+        return;
+    }
+    editTurnHistory().noteCountersRemoved(playerId, kind, change);
+}
+
 void Server_Game::noteControllerChanged(QObject *card, int originalControllerId)
 {
     if (!automateCardEffects || !card) {
