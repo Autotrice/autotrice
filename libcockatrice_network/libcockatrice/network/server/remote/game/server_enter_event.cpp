@@ -1446,6 +1446,12 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
                     facts.colorsKnown = true;
                     facts.colors = copySpec.clone.setColors;
                 }
+                for (const QString &color : copySpec.clone.addColors) {
+                    facts.colorsKnown = true;
+                    if (!facts.colors.contains(color)) {
+                        facts.colors.append(color);
+                    }
+                }
                 for (const QString &kw : copySpec.clone.addKeywords) {
                     if (!facts.keywords.contains(kw)) {
                         facts.keywords.append(kw);
@@ -1559,6 +1565,12 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
         if (card->getCopyMods().setsColor) {
             facts.colorsKnown = true;
             facts.colors = card->getCopyMods().colors;
+        }
+        for (const QString &color : card->getCopyMods().addColors) {
+            facts.colorsKnown = true;
+            if (!facts.colors.contains(color)) {
+                facts.colors.append(color);
+            }
         }
         if (rules::keywordsHaveDevoid(face->keywords)) {
             facts.colorsKnown = true;

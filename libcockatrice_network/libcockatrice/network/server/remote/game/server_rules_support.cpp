@@ -2372,6 +2372,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.colorsKnown = true;
                 facts.colors = card->getCopyMods().colors;
             }
+            for (const QString &color : card->getCopyMods().addColors) { // "in addition to its other colors"
+                facts.colorsKnown = true;
+                if (!facts.colors.contains(color)) {
+                    facts.colors.append(color);
+                }
+            }
             if (rules::keywordsHaveDevoid(face->keywords)) {
                 facts.colorsKnown = true; // KW-DEVOID: a characteristic-defining ability, colourless in every zone
                 facts.colors.clear();
