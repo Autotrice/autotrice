@@ -1,13 +1,12 @@
 // t8-250 (part 5 of 5): trigger parameters, smaller keys. A Phase trigger reads `NotPlayerTurn$` as the shared
-// named condition, and an `Attacked$` / `AttackedTarget$` alternative reads the attacked player's land count
-// (`controlsLand_GE8`) and life comparison (`lifeGTX`). The keys this part cannot judge (Always' remembered-player
-// gate, an AttackersDeclared gate over a runtime-stored SVar) keep their reasons. Scripts are made-up cards in Forge
-// syntax; no card names are branched on.
+// named condition, printed or granted by a Continuous static. The keys this part cannot judge (Always'
+// remembered-player gate, an AttackersDeclared gate over a runtime-stored SVar, the attacked player's land count and
+// life comparison) keep their reasons. Scripts are made-up cards in Forge syntax; no card names are branched on.
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effect_registry.h>
-#include <libcockatrice/rules/trigger_attacks.h>
 #include <libcockatrice/rules/trigger_spec.h>
 
 using namespace rules;
@@ -58,6 +57,24 @@ TEST(T8250TriggerParameters, PhaseNotPlayerTurnIsTheNamedGate)
     EXPECT_TRUE(reasons.isEmpty()) << joined(reasons).toStdString();
 }
 
+// The same line granted by a Continuous static (`AddTrigger$`) is read through the grant, so the `granted:` reason
+// goes away with it.
+TEST(T8250TriggerParameters, GrantedPhaseNotPlayerTurnIsRead)
+{
+    const CardFace face = CardScript::parse(QStringLiteral(
+                                               "Name:Test\nManaCost:2 U\nTypes:Creature Human\nPT:1/3\n"
+                                               "S:Mode$ Continuous | AffectedDefined$ Self | AddTrigger$ "
+                                               "TriggerExtraTurn | Description$ x\n"
+                                               "SVar:TriggerExtraTurn:Mode$ Phase | Phase$ End of Turn | "
+                                               "NotPlayerTurn$ True | Execute$ TrigExtraTurn | TriggerZones$ "
+                                               "Battlefield | Secondary$ True\n"
+                                               "SVar:TrigExtraTurn:DB$ AddTurn | NumTurns$ 1\n"))
+                                               .faces[0];
+    ASSERT_EQ(face.statics.size(), 1);
+    const AbilityGrant grant = AbilityGrant::parse(face.statics.first(), face);
+    EXPECT_TRUE(grant.supported()) << grant.unsupported.join(QLatin1Char(',')).toStdString();
+}
+
 // A value the named condition doesn't read keeps its reason: only `NotPlayerTurn$ True` is the condition.
 TEST(T8250TriggerParameters, PhaseNotPlayerTurnReadsOnlyTrue)
 {
@@ -66,56 +83,16 @@ TEST(T8250TriggerParameters, PhaseNotPlayerTurnReadsOnlyTrue)
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("NotPlayerTurn"))) << joined(spec.unsupported).toStdString();
 }
 
-// Owlbear Cub: `Attacked$ Player.controlsLand_GE8` is the attacked player controlling eight or more lands.
-TEST(T8250TriggerParameters, AttackedReadsTheDefendersLandCount)
+// The attacked player's land count (`Player.controlsLand_GE8`) and life comparison (`lifeGTX`) need facts of the
+// attacked player's board and life the offer does not fill yet; both forms stay manual.
+TEST(T8250TriggerParameters, AttackedCountAndLifeFormsStayManual)
 {
-    const TriggerSpec spec =
+    const TriggerSpec lands =
         parseTrigger("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.controlsLand_GE8 | Execute$ X");
-    EXPECT_TRUE(spec.attacks.unsupported.isEmpty()) << joined(spec.attacks.unsupported).toStdString();
-    AttackTargets::Facts facts;
-    facts.kind = AttackTargets::Kind::Player;
-    facts.landsControlled = 8;
-    EXPECT_TRUE(spec.attacks.attacked.accepts(facts));
-    facts.landsControlled = 7;
-    EXPECT_FALSE(spec.attacks.attacked.accepts(facts));
-    facts.landsControlled = -1; // the board could not be read: never a match
-    EXPECT_FALSE(spec.attacks.attacked.accepts(facts));
-}
-
-// The count comparison is read in every operator, and a type word the server does not count keeps the reason.
-TEST(T8250TriggerParameters, AttackedLandCountOperatorsAndOtherTypes)
-{
-    auto accepts = [](const char *prop, int lands) {
-        const QString line = QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.%1 | Execute$ X")
-                                 .arg(QString::fromLatin1(prop));
-        const TriggerSpec spec = parseTrigger(line.toUtf8().constData());
-        AttackTargets::Facts facts;
-        facts.kind = AttackTargets::Kind::Player;
-        facts.landsControlled = lands;
-        return spec.attacks.attacked.accepts(facts);
-    };
-    EXPECT_TRUE(accepts("controlsLand_LE3", 3));
-    EXPECT_FALSE(accepts("controlsLand_LE3", 4));
-    EXPECT_TRUE(accepts("controlsLand_EQ0", 0));
-    EXPECT_TRUE(accepts("controlsLand_LT2", 1));
-
-    const TriggerSpec artifact =
-        parseTrigger("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.controlsArtifact_GE1 | Execute$ X");
-    EXPECT_EQ(artifact.attacks.unsupported, QStringList{"trigger-param:Attacks.Attacked"});
-}
-
-// Breena, the Demagogue: `AttackedTarget$ Opponent.lifeGTX` is that opponent having more life than another opponent.
-TEST(T8250TriggerParameters, AttackedTargetReadsLifeGTX)
-{
-    const TriggerSpec spec =
+    EXPECT_EQ(lands.attacks.unsupported, QStringList{"trigger-param:Attacks.Attacked"});
+    const TriggerSpec life =
         parseTrigger("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ X");
-    EXPECT_TRUE(spec.attacks.unsupported.isEmpty()) << joined(spec.attacks.unsupported).toStdString();
-    AttackTargets::Facts facts;
-    facts.kind = AttackTargets::Kind::Player;
-    facts.hasMoreLifeThanAnotherOpponent = true;
-    EXPECT_TRUE(spec.attacks.attacked.accepts(facts));
-    facts.hasMoreLifeThanAnotherOpponent = false;
-    EXPECT_FALSE(spec.attacks.attacked.accepts(facts));
+    EXPECT_EQ(life.attacks.unsupported, QStringList{"trigger-param:AttackersDeclaredOneTarget.AttackedTarget"});
 }
 
 // Miss Highwater: an Always state trigger gated on a remembered player's counters (plus Static$ True and an

@@ -433,13 +433,6 @@ std::optional<bool> controlsMoreLandsThanYou(const rules::CardScriptLibrary &lib
                                              const Server_Player *player,
                                              const Server_Player *you);
 
-/// How many permanents of @p type @p player controls, counted with their current types (`Player.controlsLand_GE8`).
-/// Unset when the count can't be read: no library, a hidden (face-down) or type-mutable permanent, or a type-changing
-/// static. A restriction must not apply then.
-std::optional<int> countControlledPermanentsOfType(const rules::CardScriptLibrary &library,
-                                                   const Server_Player *player,
-                                                   const QString &type);
-
 /// Whether @p player controls strictly more permanents than each other live player: the
 /// `Player.withMostPermanentInPlay` word (Forge's "more permanents than each other player"; a tie names nobody).
 /// Unset without a board to read.

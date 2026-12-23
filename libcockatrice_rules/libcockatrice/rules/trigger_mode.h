@@ -109,9 +109,6 @@ struct TriggerContext
     bool attackedIsEffectSource = false;     ///< the attacked permanent is the watcher itself (`Card.EffectSource`)
     bool attackedIsPoisoned = false;         ///< the attacked player has poison counters (`Player.IsPoisoned`)
     bool attackedHasInitiative = false;      ///< the attacked player holds the initiative (`Player.hasInitiative`)
-    int attackedLandsControlled = -1; ///< lands the attacked player controls (`controlsLand_<op><n>`); -1 unknown
-    /// `lifeGTX`: the attacked player has more life than another opponent of the watcher's controller.
-    bool attackedHasMoreLifeThanAnotherOpponent = false;
     bool attackAlone = false;                ///< the attacker is the only creature declared
     bool firstAttack = false;                ///< this is the attacker's first attack this turn (FirstAttack$)
     bool attackDifferentPlayers = false;     ///< another attacker hit a different player (AttackDifferentPlayers$)

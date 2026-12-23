@@ -85,11 +85,5 @@ TEST(AttacksPlayerSpecTest, ListsCombineAndUnknownFormsStayUnsupported)
     EXPECT_FALSE(mixed.attacked.accepts(AttackTargets::Kind::Player, false));
 
     const AttacksSpec odd = specOf("ValidCard$ Card.Self | Attacked$ Player.controlsLand_GE8 | Execute$ X");
-    EXPECT_TRUE(odd.unsupported.isEmpty());
-    AttackTargets::Facts facts;
-    facts.kind = AttackTargets::Kind::Player;
-    facts.landsControlled = 8;
-    EXPECT_TRUE(odd.attacked.accepts(facts));
-    facts.landsControlled = 7;
-    EXPECT_FALSE(odd.attacked.accepts(facts));
+    EXPECT_EQ(odd.unsupported, QStringList{"trigger-param:Attacks.Attacked"});
 }

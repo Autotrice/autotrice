@@ -5328,13 +5328,6 @@ controlsMoreLandsThanYou(const rules::CardScriptLibrary &library, const Server_P
     return *theirs > *yours;
 }
 
-std::optional<int> countControlledPermanentsOfType(const rules::CardScriptLibrary &library,
-                                                   const Server_Player *player,
-                                                   const QString &type)
-{
-    return countPermanentsOfType(library, player, type);
-}
-
 std::optional<bool> controlsMostPermanents(const Server_Player *player)
 {
     Server_Game *game = player ? player->getGame() : nullptr;
