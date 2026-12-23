@@ -85,8 +85,13 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
         // T8-480: a Mill after the shuffle is planned once the shuffle has run (the resolver pauses), so it reads
         // the library the shuffle leaves. Other library readers stay manual here.
         const bool millAfterShuffle = shuffled && link.api == QLatin1String("Mill");
+        // T8-512: the same for a Dig: the resolver pauses before it, so it exiles from the shuffled library, and
+        // the Draw after it runs in the resumed part too. DigUntil reveals from the shuffled library the same way.
+        const bool digAfterShuffle =
+            shuffled && (link.api == QLatin1String("Dig") || link.api == QLatin1String("DigUntil"));
         const bool exchangeBeforeShuffle = takesLibraryIntoHand(link) && laterShuffles(link);
-        if (!safe.contains(link.api) && !nonLibMove && !millAfterShuffle && !exchangeBeforeShuffle) {
+        if (!safe.contains(link.api) && !nonLibMove && !millAfterShuffle && !digAfterShuffle &&
+            !exchangeBeforeShuffle) {
             return false;
         }
         next = link.param(QStringLiteral("SubAbility")).trimmed();
@@ -218,11 +223,14 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
          spec.destination != ZoneMoveSpec::Zone::Library)) {
         reasons.append(QStringLiteral("param:ChangeZoneAll.Random"));
     }
-    // RememberChanged$ True: the cards the link moves are remembered for the later links of the resolve. Any other
-    // value (or a leftover from another resolve) stays manual.
-    if (ability.has(QStringLiteral("RememberChanged")) &&
-        ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
-        reasons.append(QStringLiteral("param:ChangeZoneAll.RememberChanged"));
+    // RememberChanged$ True: the cards the link moves are remembered for the later links of the resolve. A card
+    // selector (Collision of Realms: `Card.!token`) remembers only the moved cards it matches, read before the
+    // move; anything else (or a leftover from another resolve) stays manual.
+    if (ability.has(QStringLiteral("RememberChanged"))) {
+        const QString remember = ability.param(QStringLiteral("RememberChanged")).trimmed();
+        if (remember != QLatin1String("True") && !ValidSelector::parseWithSVars(remember, svars).isSupported()) {
+            reasons.append(QStringLiteral("param:ChangeZoneAll.RememberChanged"));
+        }
     }
     // The other link-memory producers: the same "True only" reading (ZoneMoveSpec's zone-param refusal is filtered
     // out below, so each is reported under its own API here).
