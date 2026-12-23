@@ -2619,6 +2619,7 @@ bool onlyUnpromptedParams(const rules::ScriptAbility &link)
 void resolvearms::runLeaveStep(Server_Game *game,
                                const rules::CardScriptLibrary &library,
                                const Step &step,
+                               const QString &cardName,
                                const std::function<int(Server_Card *)> &dealtTo,
                                GameEventStorage &ges,
                                QList<ResolveUndoStep> &undoSteps,
@@ -2628,7 +2629,12 @@ void resolvearms::runLeaveStep(Server_Game *game,
     // moveCard moves nothing at all when one card of its list is missing, so a card an earlier step already took off
     // the battlefield is left out (with a notice) instead of keeping the others there.
     const auto notMoved = [&](const QString &reason) {
-        Event_GameLogNotice notice; // the caller names the card that is resolving
+        // The notice names a player; the gap log never does.
+        gaplog::recordGap(game, QStringLiteral("partial:step-skipped"), cardName, {}, {},
+                          QStringLiteral("a permanent this moves could not leave the battlefield"),
+                          QStringLiteral("resolve"));
+        Event_GameLogNotice notice;
+        notice.set_card_name(cardName.toStdString());
         notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         notice.set_reason(reason.toStdString());
         notices.append(notice);
@@ -12346,22 +12352,12 @@ QString runResolveSegment(SegmentContext &seg,
     // The LeaveBattlefield step, also run by an unprompted sacrifice when its turn comes (F1-4).
     *leaveRunner = [&](const Step &step) {
         const int before = int(record.steps.size());
-        const int noticesBefore = int(notices.size());
         resolvearms::runLeaveStep(
-            game, library, step, [&](Server_Card *permanent) { return dealt.value(permanent, 0); }, ges, record.steps,
-            notices,
+            game, library, step, nameOf(card), [&](Server_Card *permanent) { return dealt.value(permanent, 0); }, ges,
+            record.steps, notices,
             [&](int controllerId, int cardId) {
                 return resolvepause::forgetOwnToken(record.steps, controllerId, cardId);
             });
-        for (int i = noticesBefore; i < int(notices.size()); ++i) {
-            if (notices.at(i).notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
-                notices[i].set_card_name(nameOf(card).toStdString());
-                // The notice names a player; the gap log never does.
-                gaplog::recordGap(game, QStringLiteral("partial:step-skipped"), nameOf(card), {}, {},
-                                  QStringLiteral("a permanent this moves could not leave the battlefield"),
-                                  QStringLiteral("resolve"));
-            }
-        }
         QList<QPair<int, int>> leftIds;
         for (int i = before; i < int(record.steps.size()); ++i) {
             if (record.steps.at(i).kind == ResolveUndoStep::LeaveBattlefield) {

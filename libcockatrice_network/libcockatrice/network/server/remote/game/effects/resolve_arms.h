@@ -220,11 +220,12 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
 /// Runs a LeaveBattlefield @p step: the permanents leave together, sacrificed ones are noted as such, and the undo
 /// record (with a notice when a replacement sends them elsewhere) is appended. @p dealtTo: the damage this resolve
 /// marked on a permanent, which undo leaves out. @p forget, when set, returns true for a permanent undo must not bring
-/// back. A card no longer on the battlefield is skipped, with a CARD_PARTIALLY_RESOLVED notice in @p notices that the
-/// caller puts the resolving card's name on.
+/// back. A card no longer on the battlefield is skipped, with a CARD_PARTIALLY_RESOLVED notice in @p notices and a
+/// gap record, both under @p cardName (the resolving card).
 void runLeaveStep(Server_Game *game,
                   const rules::CardScriptLibrary &library,
                   const Step &step,
+                  const QString &cardName,
                   const std::function<int(Server_Card *)> &dealtTo,
                   GameEventStorage &ges,
                   QList<ResolveUndoStep> &undoSteps,

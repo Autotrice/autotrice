@@ -228,11 +228,12 @@ protected:
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
+                Server_Card *card = cards[i];
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                return card; // not the last of the zone: an undone spell can be back on the stack
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -767,7 +768,8 @@ TEST_F(UmbraSweepTest, ACardThatAlreadyLeftDoesNotKeepTheOthersAndIsReported)
 
     QList<ResolveUndoStep> undoSteps;
     QList<Event_GameLogNotice> notices;
-    resolvearms::runLeaveStep(game, server.library, step, [](Server_Card *) { return 0; }, ges, undoSteps, notices);
+    resolvearms::runLeaveStep(
+        game, server.library, step, "Test Disk", [](Server_Card *) { return 0; }, ges, undoSteps, notices);
     EXPECT_TRUE(table->getCards().isEmpty());
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices.first().notice_type(), Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
