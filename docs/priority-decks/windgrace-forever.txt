@@ -1,4 +1,4 @@
-# name: Windgrace Forever (duplicated from StevenJBear)
+# name: Windgrace Forever
 # commander: Lord Windgrace
 # tier: seed
 1 Lord Windgrace
