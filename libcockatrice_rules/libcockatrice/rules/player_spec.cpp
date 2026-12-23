@@ -198,6 +198,14 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         QString base;
         if (splitCountSuffix(prop, base, countCompare, countAmount)) {
             prop = base;
+        } else if (prop == QLatin1String("controlsCreature_EQX")) {
+            // `Player.controlsCreature_EQX`: the players who control the fewest creatures (Gor Muldrak's token
+            // owner). X is the minimum, which only the SVar `PlayerCountPlayers$LowestValid ...` names; the Token
+            // check in script_support accepts the form only with that X.
+            spec.kind = K::MostOfType;
+            spec.fewest = true;
+            spec.selector = ValidSelector::parse(QStringLiteral("Creature"));
+            return true;
         } else if (prop.endsWith(QLatin1String("_EQX")) || prop.endsWith(QLatin1String("_GEX")) ||
                    prop.endsWith(QLatin1String("_LEX"))) {
             return false; // an X count needs the SVar's value, which the parser cannot see
@@ -205,6 +213,9 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
     }
     if (prop == QLatin1String("Chosen")) {
         spec.kind = K::ChosenPlayer;
+    } else if (prop == QLatin1String("NonTargeted")) {
+        // `Player.NonTargeted` (Death by Dragons): every player but the one this link targets.
+        spec.kind = K::NotTargetedPlayer;
     } else if (prop == QLatin1String("withMostLife")) {
         spec.kind = K::HighestLife; // the players tied for the most life, as Player.lifeEQX
     } else if (prop == QLatin1String("ActivePlayer") || prop == QLatin1String("Active")) {
@@ -236,6 +247,8 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.negated = true;
     } else if (prop == QLatin1String("EnchantedController")) {
         spec.kind = K::EnchantedController;
+    } else if (prop == QLatin1String("OriginalHostController")) {
+        spec.kind = K::OriginalHostController;
     } else if (prop == QLatin1String("IsRemembered")) {
         spec.kind = K::IsRemembered;
     } else if (prop == QLatin1String("!IsRemembered")) {
@@ -363,6 +376,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
         spec.base = parsed.base;
         spec.negated = parsed.negated;
         spec.uniqueOnly = parsed.uniqueOnly;
+        spec.fewest = parsed.fewest;
         spec.amount = parsed.amount;
         spec.countCompare = parsed.countCompare;
         spec.countAmount = parsed.countAmount;
@@ -377,6 +391,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
             spec.base = parsed.base;
             spec.negated = parsed.negated;
             spec.uniqueOnly = parsed.uniqueOnly;
+            spec.fewest = parsed.fewest;
             spec.amount = parsed.amount;
             spec.countCompare = parsed.countCompare;
             spec.countAmount = parsed.countAmount;

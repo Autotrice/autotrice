@@ -57,6 +57,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -1256,6 +1257,47 @@ TEST_F(RulesRecomputePerfTest, EtbCountersRemoveKeywordAndDamageParity)
     const QList<int> etbUncached = runEtbBatch(false);
     EXPECT_EQ(etbCached, (QList<int>{1, 1}));
     EXPECT_EQ(etbCached, etbUncached);
+}
+
+// A stolen permanent answers owner-based selectors the same with and without the eval cache.
+TEST_F(RulesRecomputePerfTest, StolenPermanentOwnerParity)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+
+    Server_Card *bear = putQuiet(players[1], QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    {
+        CardToMove move;
+        move.set_card_id(bear->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move},
+                                       zone(players[0], ZoneNames::TABLE), 0, 0),
+                  Response::RespOk);
+    }
+    const auto count = [&](bool cacheEnabled) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        std::optional<serverrules::BoardEvalScope> scope;
+        if (cacheEnabled) {
+            scope.emplace(game, server.library);
+        }
+        const rules::BoardView board = serverrules::buildBoard({players[0], players[1], players[2], players[3]},
+                                                               server.library, players[0], nullptr, false);
+        const rules::ValidSelector selector =
+            rules::ValidSelector::parse(QStringLiteral("Permanent.YouDontOwn+YouCtrl"));
+        int yes = 0;
+        for (const rules::CardFacts &facts : board.battlefield) {
+            yes += selector.matches(facts) == rules::Match::Yes ? 1 : 0;
+        }
+        return yes;
+    };
+    EXPECT_EQ(count(true), 1) << "the bear is controlled by player 0 but owned by player 1";
+    EXPECT_EQ(count(false), 1);
 }
 
 TEST_F(RulesRecomputePerfTest, MultiPlayerTokenAndDamageLatency)

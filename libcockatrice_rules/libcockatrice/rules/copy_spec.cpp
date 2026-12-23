@@ -113,6 +113,7 @@ struct Parser
                                                 "PumpDuration",
                                                 "Populate",
                                                 "AddKeywords",
+                                                "RemoveKeywords",
                                                 "NonLegendary",
                                                 "AtEOT",
                                                 "Controller",
@@ -135,7 +136,8 @@ struct Parser
             "IntoPlayTapped", "ChoiceZone",   "NewName",  "TargetUnique",     "TgtZone"};
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
-        static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType", "NonLegendary"};
+        static const QSet<QString> spell = {"Amount",          "MayChooseTarget", "TargetType",          "NonLegendary",
+                                            "RememberNewCard", "RememberCopies",  "TargetValidTargeting"};
         if (common.contains(key)) {
             return true;
         }
@@ -263,12 +265,15 @@ struct Parser
         }
     }
 
-    void validOf(const QString &text, ValidSelector &out, bool allowX = false)
+    void validOf(const QString &text, ValidSelector &out, bool allowX = false, bool allowCombatRefs = false)
     {
         // SELX: a targeted copy reads the SVar its selector names (`Creature.cmcLEX`), which the server works out
         // from the ability's SVar when it reads the legal targets. Other selector slots (Choices$, CloneTarget$)
         // have no X binding, so they keep the plain parse.
-        out = allowX ? ValidSelector::parseWithSVars(text, &svars) : ValidSelector::parse(text);
+        // COMBAT-REFS: a CopyPermanent targets a battlefield permanent, whose combat entry the target picker fills
+        // (`Creature.attacking TriggeredAttackedTarget`), so its target may read them.
+        out = allowX ? ValidSelector::parseWithSVars(text, &svars, allowCombatRefs)
+                     : ValidSelector::parse(text, false, false, allowCombatRefs);
         for (const QString &part : out.unsupported) {
             refuse(QStringLiteral("valid:") + part);
         }
@@ -609,7 +614,8 @@ struct Parser
             }
             // A player target (`Controller$ TargetedPlayer`) is not a card selector.
             if (!spec.targetsController()) {
-                validOf(cards, spec.tgts, /*allowX=*/true);
+                validOf(cards, spec.tgts, /*allowX=*/true,
+                        /*allowCombatRefs=*/spec.api == CopySpec::Api::CopyPermanent);
             }
         } else if (key == QLatin1String("Controller")) {
             // already read: ValidTgts$ depends on it
@@ -622,6 +628,9 @@ struct Parser
             } else {
                 (key == QLatin1String("TargetMin") ? spec.targetMin : spec.targetMax) = n;
             }
+        } else if (key == QLatin1String("TargetValidTargeting")) {
+            // Read as written: the shared filter reader judges the value in effects/copy_spell.cpp.
+            spec.targetValidTargeting = value;
         } else if (key == QLatin1String("Optional")) {
             boolFlag(key, value, spec.optional);
         } else if (key == QLatin1String("NumCopies") || key == QLatin1String("Amount")) {
@@ -648,6 +657,10 @@ struct Parser
             boolFlag(key, value, spec.nonLegendary);
         } else if (key == QLatin1String("RememberTokens")) {
             boolFlag(key, value, spec.rememberTokens);
+        } else if (key == QLatin1String("RememberNewCard")) {
+            boolFlag(key, value, spec.rememberNewCard);
+        } else if (key == QLatin1String("RememberCopies")) {
+            boolFlag(key, value, spec.rememberCopies);
         } else if (key == QLatin1String("WithCountersType")) {
             // Forge's counter names as written (`P1P1`, `M1M1`, `LOYALTY`), like Dig's WithCounters$.
             spec.withCountersType = value.toUpper();
@@ -680,7 +693,13 @@ struct Parser
         } else if (key == QLatin1String("TokenTapped")) {
             boolFlag(key, value, spec.tapped);
         } else if (key == QLatin1String("TokenAttacking")) {
-            boolFlag(key, value, spec.attacking);
+            if (value == QLatin1String("TriggeredAttackedTarget")) {
+                // The defender is the player the trigger saw attacked: the handler reads it from the event record.
+                spec.attacking = true;
+                spec.attackingTriggeredTarget = true;
+            } else {
+                boolFlag(key, value, spec.attacking);
+            }
         } else if (key == QLatin1String("PumpKeywords")) {
             QStringList bad;
             spec.pumpKeywords = pumpKeywords(value, &bad);
@@ -704,6 +723,16 @@ struct Parser
             for (const QString &k : spec.addKeywords) {
                 if (!word.match(k).hasMatch() && !isGrantableParamKeyword(k)) {
                     refuse(QStringLiteral("value:%1.AddKeywords").arg(api));
+                    break;
+                }
+            }
+        } else if (key == QLatin1String("RemoveKeywords")) {
+            // The same keyword forms AddKeywords$ reads, taken away from the copy instead.
+            static const QRegularExpression word(QStringLiteral("^[A-Za-z]+( [A-Za-z]+)?$"));
+            spec.removeKeywords = splitAmp(value);
+            for (const QString &k : spec.removeKeywords) {
+                if (!word.match(k).hasMatch() && !isGrantableParamKeyword(k)) {
+                    refuse(QStringLiteral("value:%1.RemoveKeywords").arg(api));
                     break;
                 }
             }

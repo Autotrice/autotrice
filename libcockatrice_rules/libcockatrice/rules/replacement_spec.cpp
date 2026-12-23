@@ -2121,9 +2121,15 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     // caller's effectReplacementLine stripped `.IsImprinted`; the server checks the held set). Neither is read for a
     // shield that lasts the turn.
     const bool onlyCard = out.hasTargetCard && !out.targetYou && !out.targetPlayer && !out.targetOpponent;
-    const bool victimRead = (out.targetYou && !out.hasTargetCard) || (out.nextOnly && onlyCard);
+    // t8-407: a line that names no victim at all filters only the source: the shield stops that source's damage to
+    // anything (a player or a card), so any victim is read. Only the turn-long form: a once-only shield is used up by
+    // the first victim of an event that damages several at once, so it stays manual.
+    const bool anyVictim = out.anyTarget && !out.nextOnly && out.redirectTo.isEmpty();
+    const bool victimRead = (out.targetYou && !out.hasTargetCard) || (out.nextOnly && onlyCard) || anyVictim;
+    // A redirect (`DamageTarget$ You` / `ReplacedSourceController`) is not a prevention: the shield has no field to
+    // send the damage on, so it stays manual even when the victim is readable.
     if (out.combatOnly || out.nonCombatOnly || !out.amountOp.isEmpty() || out.blockedByHolder || out.blockingHolder ||
-        out.hellbent || out.playerTurn || !victimRead || !out.tokenScript.isEmpty()) {
+        out.hellbent || out.playerTurn || !victimRead || !out.redirectTo.isEmpty() || !out.tokenScript.isEmpty()) {
         out.reasons.append(QStringLiteral("prevent:ValidTarget"));
     }
     if (emblemNarrowed) {
@@ -3277,7 +3283,7 @@ parseTurnFaceUpCounters(const CardFace &face, const ScriptAbility &r, Replacemen
         return false;
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
-    if (!zones.isEmpty() && zones != QLatin1String("Battlefield") ||
+    if ((!zones.isEmpty() && zones != QLatin1String("Battlefield")) ||
         r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
         return false;
     }

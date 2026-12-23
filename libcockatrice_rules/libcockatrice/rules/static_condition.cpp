@@ -105,12 +105,22 @@ QString conditionCountForm(const QString &name, const QMap<QString, QString> &sv
     return text.startsWith(QLatin1String("Count$")) ? text.mid(6) : text;
 }
 
+/// `PlayerCountPlayers$LowestValidHand Card.YouOwn` / `...HighestValidHand...`: the smallest / biggest hand.
+/// Every card in a hand is owned by the player holding it, so counting owned hand cards is the hand size.
+/// Another hand selector would need the cards of every hand, which the board does not list.
+bool isHandExtremeForm(const QString &form)
+{
+    return form == QLatin1String("PlayerCountPlayers$LowestValidHand Card.YouOwn") ||
+           form == QLatin1String("PlayerCountPlayers$HighestValidHand Card.YouOwn");
+}
+
 /// R6b: the counts a few Forge conditions read that have no CountExpr node yet (another slice owns that file):
-/// the greatest opponent life total, max speed and the fewest permanents one opponent controls.
+/// the greatest opponent life total, max speed, the fewest permanents one opponent controls and the hand
+/// extreme of a `CantAttack,CantBlock` gate.
 bool localConditionCount(const QString &form)
 {
     return form == QLatin1String("OppGreatestLifeTotal") || form.startsWith(QLatin1String("MaxSpeed.")) ||
-           form.startsWith(QLatin1String("PlayerCountOpponents$LowestValid "));
+           form.startsWith(QLatin1String("PlayerCountOpponents$LowestValid ")) || isHandExtremeForm(form);
 }
 
 std::optional<int> evalSVar(const QString &name, const BoardView &board, const QMap<QString, QString> &svars)
@@ -148,6 +158,18 @@ std::optional<int> evalSVar(const QString &name, const BoardView &board, const Q
         return *board.yourSpeed >= 4 ? fast : slow;
     }
     static const QString lowest = QStringLiteral("PlayerCountOpponents$LowestValid ");
+    if (isHandExtremeForm(form)) {
+        // The smallest / biggest hand: the board lists every player's hand size (never its cards).
+        if (board.playerStats.isEmpty()) {
+            return std::nullopt;
+        }
+        const bool lowestHand = form.startsWith(QLatin1String("PlayerCountPlayers$Lowest"));
+        std::optional<int> best;
+        for (const PlayerStats &player : board.playerStats) {
+            best = best ? (lowestHand ? qMin(*best, player.hand) : qMax(*best, player.hand)) : player.hand;
+        }
+        return best;
+    }
     if (form.startsWith(lowest)) {
         // The fewest matching permanents any one opponent controls, "you" being that opponent.
         const ValidSelector selector = ValidSelector::parse(form.mid(lowest.size()).trimmed());
@@ -522,6 +544,20 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
             if (word == QLatin1String("Threshold") || word == QLatin1String("Delirium") ||
                 word == QLatin1String("Hellbent") || word == QLatin1String("Metalcraft")) {
                 name(QStringLiteral("Activation"), word);
+            } else if (word == QLatin1String("Solved")) {
+                // ACTIVATION-WORD: a Case's solved designation, read as the source itself matching
+                // `Card.Self+IsSolved` (the server keeps it on the permanent). One presence count fits a line.
+                result.conditional = true;
+                if (result.hasPresence) {
+                    result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Activation")));
+                } else {
+                    result.hasPresence = true;
+                    result.presentSelfOnly = true;
+                    result.presentSelector = ValidSelector::parse(QStringLiteral("Card.Self+IsSolved"));
+                    for (const QString &part : result.presentSelector.unsupported) {
+                        result.reasons.append(QStringLiteral("selector:") + part);
+                    }
+                }
             } else if (word != QLatin1String("Blessing")) { // Blessing is judged by ActivationRestriction
                 result.conditional = true;
                 result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Activation")));
@@ -666,37 +702,6 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
             }
             if (!zones.isEmpty()) {
                 result.presentZone = zones.join(QLatin1Char(','));
-            }
-        }
-        // The server doesn't track who owns a card on the battlefield (only off it), so an owner property there
-        // can never be measured. A static's count that includes the battlefield (the default zone) stays manual
-        // (#2295). A trigger gate is offered unless it is provably No, and the owner question leaves it Unknown, so a
-        // gate reads `YouOwn` only beside `YouCtrl` in the same alternative (Gisela's meld trigger, #2448): there the
-        // controller part can still say No, and the owner part differs only for a card you control but don't own (a
-        // stolen card), which is then offered for the players to judge. `YouDontOwn`, `OppOwn` and a bare `YouOwn`
-        // would decide the gate on the owner alone, so they stay manual there too.
-        const bool countsBattlefield =
-            !ability.has(QStringLiteral("PresentZone")) ||
-            zoneListContains(ability.param(QStringLiteral("PresentZone")), QStringLiteral("Battlefield"));
-        if (countsBattlefield) {
-            static const QRegularExpression separators(QStringLiteral("[+.]"));
-            for (const QString &alternative : selector.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                QStringList props;
-                for (const QString &part : alternative.split(separators, Qt::SkipEmptyParts)) {
-                    props.append(part.trimmed());
-                }
-                for (const QString &prop : props) {
-                    // Only for an at-least count: an Unknown owner answer can't make "at most" or "exactly" say No.
-                    const bool atLeast = result.presentCompare.op == ConditionCompare::GE ||
-                                         result.presentCompare.op == ConditionCompare::GT;
-                    const bool readInGate =
-                        atLeast && prop == QLatin1String("YouOwn") && props.contains(QStringLiteral("YouCtrl"));
-                    if ((prop == QLatin1String("YouOwn") || prop == QLatin1String("YouDontOwn") ||
-                         prop == QLatin1String("OppOwn")) &&
-                        !(triggerGate && readInGate) && !result.reasons.contains(QStringLiteral("selector:") + prop)) {
-                        result.reasons.append(QStringLiteral("selector:") + prop);
-                    }
-                }
             }
         }
         parsePresenceScope(ability, result, triggerGate);

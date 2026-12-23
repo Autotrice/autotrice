@@ -123,12 +123,14 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.hasSpellAbilityFilter && spec.spellAbilityFilter.matches(context.spell) != Match::Yes) {
         return false;
     }
-    // TargetsValid$ triggers wait for a target (a spell with none never matches); the rest judge the cast itself.
-    if (spec.hasTargetsValid != context.spellTargetEvent) {
+    // TargetsValid$ / IsSingleTarget$ triggers wait for a target (a spell with none never matches); the rest judge
+    // the cast itself.
+    const bool wantsTarget = spec.hasTargetsValid || spec.singleTarget;
+    if (wantsTarget != context.spellTargetEvent) {
         return false;
     }
-    if (spec.hasTargetsValid) {
-        if (spec.targetsValid.matches(context.spellTarget) != Match::Yes) {
+    if (wantsTarget) {
+        if (spec.hasTargetsValid && spec.targetsValid.matches(context.spellTarget) != Match::Yes) {
             return false;
         }
         // IsSingleTarget$ True: targets are chosen one at a time, so a spell that could still take another stays
@@ -139,7 +141,7 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
         // "Whenever you cast a spell that targets ...": once per spell, so an earlier matching (or unsure) target
         // means the trigger was already offered (or stays manual).
         for (const SpellTargetFacts &prior : context.priorTargets) {
-            if (spec.targetsValid.matches(prior) != Match::No) {
+            if (!spec.hasTargetsValid || spec.targetsValid.matches(prior) != Match::No) {
                 return false;
             }
         }

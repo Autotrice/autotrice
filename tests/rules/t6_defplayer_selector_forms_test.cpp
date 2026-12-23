@@ -87,8 +87,13 @@ TEST(DefplayerSelectorFormsTest, CountedPlayerProperties)
     EXPECT_EQ(hand.kind, PlayerSpec::Kind::HandCount);
     EXPECT_EQ(hand.countCompare, PlayerSpec::CountCompare::Exactly);
 
-    // `_EQX` needs the SVar's value, which the parser cannot see: it stays unsupported.
-    EXPECT_EQ(kindOf("Player.controlsCreature_EQX"), PlayerSpec::Kind::Unsupported);
+    // `controlsCreature_EQX` names the players with the fewest creatures (Gor Muldrak).
+    const PlayerSpec fewest = PlayerSpec::parse(QStringLiteral("Player.controlsCreature_EQX"));
+    EXPECT_EQ(fewest.kind, PlayerSpec::Kind::MostOfType);
+    EXPECT_TRUE(fewest.fewest);
+
+    // Any other `_EQX` needs the SVar's value, which the parser cannot see: it stays unsupported.
+    EXPECT_EQ(kindOf("Player.controlsElf_EQX"), PlayerSpec::Kind::Unsupported);
 
     const QString disorderLine =
         spell("DamageAll | ValidCards$ Creature.White | ValidPlayers$ Player.controlsCreature.White_GE1 | NumDmg$ 2");

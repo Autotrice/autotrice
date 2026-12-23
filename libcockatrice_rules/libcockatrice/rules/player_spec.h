@@ -32,6 +32,9 @@ struct PlayerSpec
         TargetedPlayer,     ///< `Targeted` / `TargetedPlayer`: the earlier link's single targeted player
         /// `TargetedAndYou`: the link's targeted player, then the caster ("you and target opponent each create").
         TargetedAndYou,
+        /// `NonTargeted`: every player in the game except the player this link targets (Death by Dragons: "each player
+        /// other than target player"). The link must take that player target itself (script_support checks it).
+        NotTargetedPlayer,
         /// `.Chosen,You`: the player an earlier ChoosePlayer picked, then the caster ("you and that player each").
         ChosenAndYou,
         TargetedOrController, ///< `TargetedOrController`: the targeted player, or the targeted card's controller
@@ -86,8 +89,11 @@ struct PlayerSpec
         EnchantedPlayer,
         EnchantedController, ///< the controller of the permanent the source (an Aura) is attached to
         EnchantedOwner,      ///< the owner of the permanent the source (an Aura) is attached to
-        EquippedController,  ///< the controller of the permanent the source (an Equipment) is attached to
-        EquippedOwner,       ///< the owner of the permanent the source (an Equipment) is attached to
+        /// `OriginalHostController`: the controller of the card the ability was originally printed on (R6a's
+        /// OriginalHost, read from the granted ability token's grantor).
+        OriginalHostController,
+        EquippedController, ///< the controller of the permanent the source (an Equipment) is attached to
+        EquippedOwner,      ///< the owner of the permanent the source (an Equipment) is attached to
         /// D4: `Player.lifeEQX` read with SVar X = `PlayerCountPlayers$HighestLifeTotal`: every player tied for the
         /// highest life total. The parser can't see the SVar, so script_support accepts the form only for the APIs and
         /// X values the server resolves this way; anywhere else it stays refused.
@@ -160,6 +166,9 @@ struct PlayerSpec
     ValidSelector selector;
     /// MostOfType: the `Only` spelling, which names a player only when no one is tied for the most.
     bool uniqueOnly = false;
+    /// MostOfType: the `_EQX` spelling (`Player.controlsCreature_EQX`), which names the players with the fewest
+    /// matching permanents instead of the most. Every tied player is named.
+    bool fewest = false;
     /// LifeEquals: the life total compared with.
     int amount = -1;
     /// A trailing count on a player property (`controlsCreature.White_GE1`, `HasCardsInHand_Card_EQ0`,

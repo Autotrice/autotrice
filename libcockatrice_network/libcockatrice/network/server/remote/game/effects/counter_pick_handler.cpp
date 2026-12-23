@@ -624,6 +624,63 @@ public:
             }
             return {};
         }
+        if (move && !ctx.targeted && link.has(QStringLiteral("ValidSource"))) {
+            // ValidSource$ <selector> + Defined$ Self, one fixed kind, CounterNum$ All: every matching permanent
+            // gives all its counters of the kind to the effect's own permanent, with no prompt (the support check
+            // reads the same form).
+            const QString kind = Server_Card::normalizeCounterType(link.param(QStringLiteral("CounterType")).trimmed());
+            if (link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+                link.param(QStringLiteral("CounterNum")).trimmed() != QLatin1String("All") || kind.isEmpty() ||
+                kind == QLatin1String("Any") || kind == QLatin1String("All") || kind == QLatin1String("EachNotOn")) {
+                return QStringLiteral("this counter move is not resolved by the server yet");
+            }
+            if (!self.card) {
+                return QStringLiteral("this move needs its own permanent on the battlefield; do it by hand");
+            }
+            if (ctx.isLeaving && ctx.isLeaving(self.card)) {
+                return QStringLiteral("%1 is leaving the battlefield; move its counters by hand")
+                    .arg(nameOf(self.card));
+            }
+            if (self.card->counterIdForType(kind) < 0) {
+                return QStringLiteral("%1 can't hold another kind of counter (%2); do it by hand")
+                    .arg(nameOf(self.card), kind);
+            }
+            QList<EffectTarget> subjects;
+            if (const QString why = definedresolver::resolveCards(
+                    rules::DefinedSpec::parse(QStringLiteral("Valid ") +
+                                              link.param(QStringLiteral("ValidSource")).trimmed()),
+                    ctx, ZoneNames::TABLE, subjects);
+                !why.isEmpty()) {
+                return why;
+            }
+            for (const EffectTarget &t : subjects) {
+                if (!t.card || !t.controller || t.card == self.card || (ctx.isLeaving && ctx.isLeaving(t.card))) {
+                    continue;
+                }
+                const int have = t.card->getCounter(t.card->counterIdForType(kind));
+                if (have <= 0) {
+                    continue;
+                }
+                int lands = have;
+                if (ctx.library) {
+                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                            *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, self.card)) {
+                        return QStringLiteral("%1 changes how counters are put on %2; move them by hand")
+                            .arg(nameOf(replacer), nameOf(self.card));
+                    }
+                    lands = effectsupport::replacedCounterCount(*ctx.library, ctx.players, self.card,
+                                                                qobject_cast<const Server_Player *>(self.controller),
+                                                                kind, have, ctx.caster);
+                    if (lands <= 0) {
+                        continue;
+                    }
+                }
+                out.effects.append(std::make_shared<CounterPickEffect>(t.controller, t.card, self.controller, self.card,
+                                                                       QMap<QString, int>{{kind, have}},
+                                                                       QMap<QString, int>{{kind, lands}}));
+            }
+            return {};
+        }
         Permanent from;
         Permanent to;
         if (move) {
@@ -707,12 +764,10 @@ public:
         QMap<QString, int> available = namedCounters(from.card);
         const QString wanted = link.param(QStringLiteral("CounterType")).trimmed();
         QMap<QString, int> kinds; // what to take, kind to count
-        if (!move && allNum && !upTo && link.api == QLatin1String("RemoveCounter") &&
-            wanted == QLatin1String("All")) {
+        if (!move && allNum && !upTo && link.api == QLatin1String("RemoveCounter") && wanted == QLatin1String("All")) {
             // P1c: every kind, all of each: counted when the step runs, so an earlier link's counters are in it.
-            out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, nullptr, nullptr,
-                                                                   QMap<QString, int>{}, QMap<QString, int>{}, false,
-                                                                   true));
+            out.effects.append(std::make_shared<CounterPickEffect>(
+                from.controller, from.card, nullptr, nullptr, QMap<QString, int>{}, QMap<QString, int>{}, false, true));
             return {};
         }
         if (!move && allNum && !upTo && link.api == QLatin1String("RemoveCounter") && !rememberPut &&
