@@ -983,6 +983,15 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCauseController = true; // the spell or ability that made them discard (ValidCause$)
             break;
         case TriggerSpec::Event::Attacks:
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCard = true; // the subject is the attacker: TriggeredObject(LKICopy) reads it too
+            scope.hasTriggeredDefendingPlayer = true;
+            scope.hasTriggeredAttackerController = true;
+            scope.hasTriggeredCardController = true;
+            // TriggeredPlayersDefenders$Amount (Melee): the offer carries the whole declaration, as it does for
+            // the AttackersDeclared events.
+            scope.hasOpponentsAttackedCount = true;
+            break;
         case TriggerSpec::Event::AttackerBlocked:
         case TriggerSpec::Event::AttackerBlockedByCreature:
         case TriggerSpec::Event::AttackerUnblocked:
@@ -1189,7 +1198,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         event == TriggerSpec::Event::CounterAddedOnce || event == TriggerSpec::Event::CounterRemovedOnce ||
         event == TriggerSpec::Event::BecomeMonstrous || event == TriggerSpec::Event::Adapt ||
         event == TriggerSpec::Event::ChangesZoneAll ||
-        event == TriggerSpec::Event::DiscardedAll; // the discarded cards that matched, as a batch counts them
+        event == TriggerSpec::Event::DiscardedAll || // the discarded cards that matched, as a batch counts them
+        event == TriggerSpec::Event::Discover;       // the value discovered for (discover_handler records it)
     // Defined$ TriggeredCards reads a batch: the discarded cards are one too (a DelayedTrigger can read them).
     scope.hasTriggeredCards = scope.hasTriggeredCards || event == TriggerSpec::Event::DiscardedAll;
     // LKI-TRIGGERED: a Fight event is noted once per fighting creature, with it as the subject, so the event card
@@ -3786,20 +3796,35 @@ struct ChainFlow
 /// not to this chain.
 static bool plansRememberedCards(const ScriptAbility &ability)
 {
-    static const QSet<QString> planned = {QStringLiteral("RememberAffected"),   QStringLiteral("RememberAllObjects"),
-                                          QStringLiteral("RememberAltered"),    QStringLiteral("RememberChanged"),
-                                          QStringLiteral("RememberChosen"),     QStringLiteral("RememberControlled"),
-                                          QStringLiteral("RememberCountered"),  QStringLiteral("RememberCounteredSA"),
-                                          QStringLiteral("RememberDestroyed"),  QStringLiteral("RememberDiscarded"),
-                                          QStringLiteral("RememberDrawn"),      QStringLiteral("RememberExchanged"),
-                                          QStringLiteral("RememberForCounter"), QStringLiteral("RememberFound"),
-                                          QStringLiteral("RememberGoaded"),     QStringLiteral("RememberKept"),
-                                          QStringLiteral("RememberLKI"),        QStringLiteral("RememberMilled"),
-                                          QStringLiteral("RememberMoved"),      QStringLiteral("RememberMovedToZone"),
-                                          QStringLiteral("RememberPeeked"),     QStringLiteral("RememberPumped"),
-                                          QStringLiteral("RememberPut"),        QStringLiteral("RememberRemovedCards"),
-                                          QStringLiteral("RememberRevealed"),   QStringLiteral("RememberSacrificed"),
-                                          QStringLiteral("RememberTargets"),    QStringLiteral("RememberValids")};
+    static const QSet<QString> planned = {QStringLiteral("RememberAffected"),
+                                          QStringLiteral("RememberAllObjects"),
+                                          QStringLiteral("RememberAltered"),
+                                          QStringLiteral("RememberChanged"),
+                                          QStringLiteral("RememberChosen"),
+                                          QStringLiteral("RememberControlled"),
+                                          QStringLiteral("RememberCountered"),
+                                          QStringLiteral("RememberCounteredSA"),
+                                          QStringLiteral("RememberDestroyed"),
+                                          QStringLiteral("RememberDiscarded"),
+                                          QStringLiteral("RememberDrawn"),
+                                          QStringLiteral("RememberExchanged"),
+                                          QStringLiteral("RememberForCounter"),
+                                          QStringLiteral("RememberFound"),
+                                          QStringLiteral("RememberGoaded"),
+                                          QStringLiteral("RememberKept"),
+                                          QStringLiteral("RememberLKI"),
+                                          QStringLiteral("RememberMilled"),
+                                          QStringLiteral("RememberMoved"),
+                                          QStringLiteral("RememberMovedToZone"),
+                                          QStringLiteral("RememberPeeked"),
+                                          QStringLiteral("RememberPumped"),
+                                          QStringLiteral("RememberPut"),
+                                          QStringLiteral("RememberRemovedCards"),
+                                          QStringLiteral("RememberRemovedFromCombat"),
+                                          QStringLiteral("RememberRevealed"),
+                                          QStringLiteral("RememberSacrificed"),
+                                          QStringLiteral("RememberTargets"),
+                                          QStringLiteral("RememberValids")};
     bool remembers = false;
     for (const auto &[key, value] : ability.params) {
         if (!key.startsWith(QLatin1String("Remember")) || value.trimmed() == QLatin1String("False")) {
@@ -5422,6 +5447,26 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
                        key != QLatin1String("ValidPlayer")) {
                 reasons.append(QStringLiteral("static:CantBeBeamedUp:param:") + key);
             }
+        }
+        return;
+    }
+    if (ability.api == QLatin1String("AttackVigilance")) {
+        // ATTACK-VIGILANCE: "attacking doesn't cause creatures you control to tap this combat if EFFECTSOURCE is
+        // untapped". The server reads the line when attackers tap: ValidCard$ picks the creatures, the gate
+        // (IsPresent$ Card.EffectSource+untapped) decides whether it holds.
+        static const QSet<QString> allowed = {"Mode", "ValidCard", "Description", "Secondary"};
+        for (const auto &[key, value] : ability.params) {
+            Q_UNUSED(value);
+            if (!allowed.contains(key) && !StaticCondition::isGateKey(key) && !key.startsWith(QLatin1String("AI")) &&
+                !key.endsWith(QLatin1String("Description"))) {
+                reasons.append(QStringLiteral("static:AttackVigilance:param:") + key);
+            }
+        }
+        for (const QString &why : ValidSelector::parse(ability.param(QStringLiteral("ValidCard"))).unsupported) {
+            reasons.append(QStringLiteral("static:AttackVigilance:valid:") + why);
+        }
+        for (const QString &why : StaticCondition::parseParams(ability).reasons) {
+            reasons.append(QStringLiteral("static:AttackVigilance:") + why);
         }
         return;
     }
@@ -7776,6 +7821,17 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (line.trimmed() == QLatin1String("Ascend")) {
             // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Companion")) {
+            // COMPANION (CR 702.139): the deck-building condition is checked when the deck is built. The
+            // "pay {3}: put your companion into your hand as a sorcery, once per game" special action needs a
+            // sideboard companion designation at game start and a server command, which the server has
+            // neither of, so the line stays manual naming that part. The condition field is required.
+            entry.recognised = true;
+            const QStringList parts = line.split(QLatin1Char(':'));
+            if (parts.size() < 2 || parts[1].trimmed().isEmpty()) {
+                entry.reasons.append(QStringLiteral("keyword:Companion.shape"));
+            }
+            entry.reasons.append(QStringLiteral("keyword:Companion.specialaction"));
         } else if (entry.family == QLatin1String("Bargain")) {
             // KW-BARGAIN (CR 702.166): the optional "sacrifice an artifact, enchantment or token" cost is paid by
             // hand; only the bare keyword is a shape. The spell's script reads the bargained state through

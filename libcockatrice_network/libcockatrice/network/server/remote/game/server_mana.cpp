@@ -3462,11 +3462,13 @@ void grantSpentManaKeywords(Server_Game *game,
 }
 
 const QStringList kCostKeywords = {
-    // Convoke is priced by CostPayer itself (KW-CONVOKE): the creatures tapped are chosen with the payment.
-    QStringLiteral("Delve"),           QStringLiteral("Affinity"),     QStringLiteral("Improvise"),
-    QStringLiteral("Emerge"),          QStringLiteral("Kicker"),       QStringLiteral("Multikicker"),
-    QStringLiteral("Buyback"),         QStringLiteral("Flashback"),    QStringLiteral("Escape"),
-    QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"), QStringLiteral("AlternateAdditionalCost"),
+    // Convoke, Improvise and Delve are priced by CostPayer itself (KW-CONVOKE, KW-IMPROVISE, KW-DELVE): the
+    // objects tapped or exiled are chosen with the payment.
+    QStringLiteral("Affinity"),     QStringLiteral("Emerge"),
+    QStringLiteral("Kicker"),       QStringLiteral("Multikicker"),
+    QStringLiteral("Buyback"),      QStringLiteral("Flashback"),
+    QStringLiteral("Escape"),       QStringLiteral("AlternativeCost"),
+    QStringLiteral("OptionalCost"), QStringLiteral("AlternateAdditionalCost"),
 };
 
 /// What the board does to a spell's cost (plan-mana-costs.md decision 7, CM-S2).
@@ -4364,6 +4366,19 @@ QList<Server_Card *> altPickCards(Server_Game *game,
         result.append(card);
     }
     return result;
+}
+
+/// KW-IMPROVISE (CR 702.127): @p card is an untapped artifact @p player controls, so it may be tapped to pay {1}
+/// generic of a spell's cost. It adds no mana: it can never pay a coloured or {C} pip.
+bool canImprovise(Server_Player *player, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+    if (!table || !card || card->getZone() != table || card->getTapped() || card->getFaceDown() ||
+        !serverrules::exists(card)) {
+        return false;
+    }
+    const rules::CardFacts facts = serverrules::factsOf(library, card, true);
+    return facts.typesKnown && facts.types.contains(QStringLiteral("Artifact"));
 }
 
 /// KW-SNEAK: the unblocked attackers @p player controls, the cards a Sneak cost may return to hand. Empty outside a
@@ -5822,16 +5837,29 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     QList<ManaTapResult> taps;
     QSet<int> tapIds;
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    // KW-CONVOKE (CR 702.51): `K:Convoke` on a spell; each creature tapped pays {1} or one mana of its colour. The
-    // creature adds that one mana to the pool for this payment (it is not mana: nothing triggers on it).
+    // KW-CONVOKE (CR 702.51) / KW-IMPROVISE (CR 702.127) / KW-DELVE (CR 702.65): each object picked pays part of the
+    // cost. Convoke taps a creature and adds {1} or one mana of its colour to the pool; Improvise taps an artifact and
+    // Delve exiles a graveyard card, each paying exactly {1} generic (never a coloured or {C} pip). All three arrive
+    // as picks in convokePicks, through the convoke-shaped optional prompt.
     bool hasConvoke = false;
+    bool hasImprovise = false;
+    bool hasDelve = false;
     if (spellFace && !spell->isOfferedAbility() && !request.hasCost) {
+        const auto noteKeyword = [&](const QString &line) {
+            const QString word = line.trimmed().section(QLatin1Char(':'), 0, 0);
+            hasConvoke = hasConvoke || word == QLatin1String("Convoke");
+            hasImprovise = hasImprovise || word == QLatin1String("Improvise");
+            hasDelve = hasDelve || word == QLatin1String("Delve");
+        };
         for (const QString &line : spellFace->keywords) {
-            hasConvoke = hasConvoke || line.trimmed() == QLatin1String("Convoke");
+            noteKeyword(line);
         }
-        // STACK-CONVOKE: a battlefield static may give the spell Convoke while it is on the stack.
-        if (!hasConvoke && library && !spell->getFaceDown()) {
-            hasConvoke = grantedStackKeywordsOf(game, *library, spell).keywords.contains(QStringLiteral("Convoke"));
+        // STACK-CONVOKE / granted Improvise or Delve (Hogaak): a battlefield static may give the spell the keyword
+        // while it is on the stack.
+        if (library && !spell->getFaceDown()) {
+            for (const QString &granted : grantedStackKeywordsOf(game, *library, spell).keywords) {
+                noteKeyword(granted);
+            }
         }
     }
     // F4-S2: what the payment is for, so restricted sources are judged against it. A keyword cost (`hasCost`) says
@@ -5970,9 +5998,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         return result;
     };
     QList<CostPayRequest::Tap> requestedTaps = request.taps;
-    if (hasConvoke) {
-        // KW-CONVOKE: the creatures chosen for convoke are tapped for mana. A harmonize tap also arrives in
-        // convokePicks (an optional answer), but it is no mana tap: it is handled with the payment itself.
+    if (hasConvoke || hasImprovise || hasDelve) {
+        // KW-CONVOKE / KW-IMPROVISE / KW-DELVE: the objects chosen in the pick prompt. A harmonize tap also arrives
+        // in convokePicks (an optional answer), but it is no mana tap: it is handled with the payment itself.
         for (const int id : request.convokePicks) {
             CostPayRequest::Tap pick;
             pick.cardId = id;
@@ -5991,40 +6019,65 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    QList<int> improvisePickIds; // KW-IMPROVISE: the artifacts to tap with the payment
+    QList<int> delvePickIds;     // KW-DELVE: the graveyard cards to exile with it
     for (const CostPayRequest::Tap &tap : requestedTaps) {
         if (!library) {
             return refusedPayment(result, QStringLiteral("no card scripts: tap sources by hand"));
         }
+        Server_CardZone *graveZone = player->getZones().value(ZoneNames::GRAVE, nullptr);
         Server_Card *source = table ? table->getCard(tap.cardId) : nullptr;
-        if (!source) {
+        Server_Card *graveSource = !source && graveZone ? graveZone->getCard(tap.cardId) : nullptr;
+        if (!source && !graveSource) {
             return refusedPayment(result, QStringLiteral("no permanent %1 on your battlefield").arg(tap.cardId));
         }
+        const QString pickedName = source ? source->getName() : graveSource->getName();
         if (tapIds.contains(tap.cardId)) {
-            return refusedPayment(result, QStringLiteral("%1 is listed twice").arg(source->getName()));
+            return refusedPayment(result, QStringLiteral("%1 is listed twice").arg(pickedName));
         }
         tapIds.insert(tap.cardId);
-        const bool convokeTap = tap.abilityIndex == CostPayRequest::kConvokeAbilityIndex;
-        if (convokeTap && !hasConvoke) {
-            return refusedPayment(result, QStringLiteral("this spell has no convoke"));
+        const bool pickTap = tap.abilityIndex == CostPayRequest::kConvokeAbilityIndex;
+        if (pickTap && !hasConvoke && !hasImprovise && !hasDelve) {
+            return refusedPayment(result, QStringLiteral("this spell has no convoke, improvise or delve"));
         }
-        if (convokeTap && tap.choice.size() > 1) {
-            return refusedPayment(result, QStringLiteral("%1 pays one mana: send one colour").arg(source->getName()));
+        if (pickTap && graveSource) {
+            // KW-DELVE: a card in the payer's graveyard pays {1} generic as it is exiled with the payment.
+            if (!hasDelve) {
+                return refusedPayment(
+                    result, QStringLiteral("%1 is in your graveyard: this spell has no delve").arg(pickedName));
+            }
+            delvePickIds.append(tap.cardId);
+            continue;
         }
         ManaTapResult checked;
-        if (convokeTap) {
+        if (pickTap) {
             const QChar chosen =
                 tap.choice.isEmpty() || tap.choice.first().size() != 1 ? QChar() : tap.choice.first().at(0);
             if (!tap.choice.isEmpty() && chosen.isNull()) {
-                return refusedPayment(result, QStringLiteral("%1: send one colour letter").arg(source->getName()));
+                return refusedPayment(result, QStringLiteral("%1: send one colour letter").arg(pickedName));
             }
-            checked = ManaTapper(game, player, *library).checkConvoke(source, chosen, convokeNeeds);
-            if (checked.status == ManaTapResult::Done) {
-                ++convokeCount;
-                conversion.literal.at(rules::ManaPool::indexOf(checked.produced.at(0))) += 1; // a creature, not mana
-                const qsizetype covered = convokeNeeds.indexOf(checked.produced.at(0));
-                if (covered >= 0) {
-                    convokeNeeds.remove(covered, 1); // one coloured pip is now covered
+            const bool artifact = hasImprovise && canImprovise(player, *library, source);
+            if (hasConvoke) {
+                checked = ManaTapper(game, player, *library).checkConvoke(source, chosen, convokeNeeds);
+                if (checked.status == ManaTapResult::Done) {
+                    ++convokeCount;
+                    conversion.literal.at(rules::ManaPool::indexOf(checked.produced.at(0))) +=
+                        1; // a creature, not mana
+                    const qsizetype covered = convokeNeeds.indexOf(checked.produced.at(0));
+                    if (covered >= 0) {
+                        convokeNeeds.remove(covered, 1); // one coloured pip is now covered
+                    }
+                } else if (artifact) {
+                    improvisePickIds.append(tap.cardId);
+                    continue;
                 }
+            } else if (artifact) {
+                improvisePickIds.append(tap.cardId);
+                continue;
+            } else {
+                return refusedPayment(
+                    result, QStringLiteral("%1 can't pay for this spell: improvise taps untapped artifacts only")
+                                .arg(pickedName));
             }
         } else {
             checked = ManaTapper(game, player, *library).check(source, tap.abilityIndex, tap.choice, tap.abilityKey);
@@ -6042,7 +6095,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (checked.status == ManaTapResult::Refused) {
             return refusedPayment(result, QStringLiteral("%1: %2").arg(source->getName(), checked.reason));
         }
-        if (!convokeTap && checked.status == ManaTapResult::Done && checked.restricted) {
+        if (!pickTap && checked.status == ManaTapResult::Done && checked.restricted) {
             // F4-S2: a tap the caster asked for still works; mana that may not pay for this is an issue.
             const rules::Match answer = checked.restrictionMixed
                                             ? rules::Match::Unknown
@@ -6073,6 +6126,27 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             ledger.add(lot);
         }
         taps.append(checked);
+    }
+    // KW-DELVE / KW-IMPROVISE: each picked card or artifact pays {1} generic. The reduction is a plain generic
+    // CostModifier (no colours), added before the plan so the pool pays only what is left. It never touches a coloured
+    // or {C} shard, and picking more than the generic left is refused rather than silently ignored.
+    const int countPicks = int(delvePickIds.size() + improvisePickIds.size());
+    if (countPicks > 0 && costProblems.isEmpty()) {
+        const int genericLeft =
+            rules::applyCostModifiers(cost, changes.modifiers).mana.genericAmount() + result.commanderTax;
+        if (countPicks > genericLeft) {
+            return refusedPayment(result, QStringLiteral("%1 pays {1} only: %2 object(s) picked, %3 generic left")
+                                              .arg(result.cardName)
+                                              .arg(countPicks)
+                                              .arg(genericLeft));
+        }
+        rules::CostModifier picked;
+        picked.kind = rules::CostModifier::Kind::Reduce;
+        picked.applies = rules::CostModifier::Applies::Spell;
+        picked.amount = countPicks;
+        changes.modifiers.append(picked);
+        changes.adjustments.append({spell->getId(), spell->getName(), false});
+        result.issues << QStringLiteral("%1 object(s) pay {1} each").arg(countPicks);
     }
     result.pool = possible;
     if (library) {
@@ -6367,18 +6441,40 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             result.giftValue = -1;
         }
     }
-    // KW-CONVOKE: asked once (any number, none included) when the payment is ready, or short by no more than the
-    // creatures that could be tapped. A payment sent explicitly, or convoke taps already sent, is never asked.
-    if (hasConvoke && !request.convokeAnswered && convokeCount == 0 && !request.preview && !request.hasPayment &&
-        !altNeeded.needed && !altPickSpec && !behold && costProblems.isEmpty() && library && table &&
-        !result.costMayChange && loyaltyProblem.isEmpty()) {
+    // KW-CONVOKE / KW-IMPROVISE / KW-DELVE: asked once (any number, none included) when the payment is ready, or short
+    // by no more than the objects that could be picked. A payment sent explicitly, or picks already sent, is never
+    // asked.
+    if ((hasConvoke || hasImprovise || hasDelve) && !request.convokeAnswered && convokeCount == 0 && !request.preview &&
+        !request.hasPayment && !altNeeded.needed && !altPickSpec && !behold && costProblems.isEmpty() && library &&
+        table && !result.costMayChange && loyaltyProblem.isEmpty() && harmonizeTapId < 0) {
         CostPayResult::AltPickNeeded convokeNeeded;
-        for (Server_Card *candidate : table->getCards()) {
-            if (!tapIds.contains(candidate->getId()) &&
-                ManaTapper(game, player, *library).checkConvoke(candidate, QChar(), QString()).status ==
-                    ManaTapResult::Done) {
-                convokeNeeded.options.append(
-                    {candidate->getId(), candidate->getName(), player->getPlayerId(), QString(ZoneNames::TABLE)});
+        if (hasConvoke) {
+            for (Server_Card *candidate : table->getCards()) {
+                if (!tapIds.contains(candidate->getId()) &&
+                    ManaTapper(game, player, *library).checkConvoke(candidate, QChar(), QString()).status ==
+                        ManaTapResult::Done) {
+                    convokeNeeded.options.append(
+                        {candidate->getId(), candidate->getName(), player->getPlayerId(), QString(ZoneNames::TABLE)});
+                }
+            }
+        }
+        if (hasImprovise) {
+            // KW-IMPROVISE: untapped artifacts, each paying {1} generic.
+            for (Server_Card *candidate : table->getCards()) {
+                if (!tapIds.contains(candidate->getId()) && canImprovise(player, *library, candidate)) {
+                    convokeNeeded.options.append(
+                        {candidate->getId(), candidate->getName(), player->getPlayerId(), QString(ZoneNames::TABLE)});
+                }
+            }
+        }
+        if (hasDelve) {
+            // KW-DELVE: any card in the payer's graveyard, each paying {1} generic.
+            Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE, nullptr);
+            for (Server_Card *candidate : grave ? grave->getCards() : QList<Server_Card *>()) {
+                if (!tapIds.contains(candidate->getId())) {
+                    convokeNeeded.options.append(
+                        {candidate->getId(), candidate->getName(), player->getPlayerId(), QString(ZoneNames::GRAVE)});
+                }
             }
         }
         const bool shortBy = plan.status == rules::PaymentPlan::Insufficient;
@@ -6387,11 +6483,25 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             convokeNeeded.needed = true;
             convokeNeeded.convoke = true;
             convokeNeeded.count = convokeNeeded.options.size();
-            convokeNeeded.text =
-                QStringLiteral("Tap creatures to convoke %1 (each pays {1} or one mana of its colour)?")
-                    .arg(result.cardName);
+            if (hasConvoke) {
+                convokeNeeded.text =
+                    QStringLiteral("Tap creatures to convoke %1 (each pays {1} or one mana of its colour)?")
+                        .arg(result.cardName);
+            } else if (hasImprovise && hasDelve) {
+                convokeNeeded.text =
+                    QStringLiteral("Tap artifacts to improvise or exile cards from your graveyard to delve %1 "
+                                   "(each pays {1} generic)?")
+                        .arg(result.cardName);
+            } else if (hasImprovise) {
+                convokeNeeded.text =
+                    QStringLiteral("Tap artifacts to improvise %1 (each pays {1} generic)?").arg(result.cardName);
+            } else {
+                convokeNeeded.text = QStringLiteral("Exile cards from your graveyard to delve %1 (each pays {1} "
+                                                    "generic)?")
+                                         .arg(result.cardName);
+            }
             result.altPick = convokeNeeded;
-            result.issues << QStringLiteral("choose the creatures to convoke");
+            result.issues << QStringLiteral("choose what pays {1} of the cost");
             payNow = false;
         }
     }
@@ -6585,6 +6695,23 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 record.tappedNames << creature->getName();
             }
         }
+    }
+    if (!improvisePickIds.isEmpty() && table) {
+        // KW-IMPROVISE: the artifacts picked are tapped with the payment; undo untaps them with the rest.
+        for (const int id : improvisePickIds) {
+            Server_Card *artifact = table->getCard(id);
+            if (artifact && mutators::setCardTapped(player, *ges, artifact, true, true)) {
+                record.tappedIds << id;
+                record.tappedNames << artifact->getName();
+            }
+        }
+    }
+    if (!delvePickIds.isEmpty()) {
+        // KW-DELVE: the picked graveyard cards are exiled with the payment; its record returns them on undo.
+        rules::AltCostPick fromGrave;
+        fromGrave.kind = rules::AltCostPick::ExileFromGrave;
+        fromGrave.count = delvePickIds.size();
+        applyAltPicks(game, player, *library, fromGrave, delvePickIds, *ges, record, result.issues);
     }
     if (grantedTapSource && mutators::setCardTapped(player, *ges, grantedTapSource, true, true)) {
         record.tappedIds << grantedTapSource->getId();

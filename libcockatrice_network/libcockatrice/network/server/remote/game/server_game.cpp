@@ -1138,6 +1138,7 @@ void Server_Game::stopGameIfFinished()
     gameStarted = false;
     rules->handSizeHold = -1; // a game that ended holds no cleanup
     rules->handSizeHoldLimit = -1;
+    rules->cleanupTriggerHold = -1;
     rules->monarchId = -1;
     rules->initiativeId = -1;
     rules->pendingDesignations.clear();
@@ -3857,6 +3858,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
 
     rules->handSizeHold = -1; // whichever way the turn changes, a cleanup that was waiting is over
     rules->handSizeHoldLimit = -1;
+    rules->cleanupTriggerHold = -1;
     removeArrows(0, true);
 
     releaseUntapHolds();
@@ -3936,6 +3938,13 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->turnHistory->attackedPlayersLastTurn = rules->lastTurnHistory->attackedPlayersLastTurn;
     // blockedSinceUpkeep: each player's window runs from the end of their own last upkeep, kept across turns.
     rules->turnHistory->blockedSinceUpkeep = rules->lastTurnHistory->blockedSinceUpkeep;
+    // BeenDealtCombatDamageSinceLastTurn: each player's window runs to the end of their own next turn, so the
+    // outgoing player's mark is dropped as their turn ends and every other player keeps theirs.
+    rules->turnHistory->playersDealtCombatDamageSinceLastTurn =
+        rules->lastTurnHistory->playersDealtCombatDamageSinceLastTurn;
+    if (rules->turnChange.outgoingPlayer >= 0) {
+        rules->turnHistory->playersDealtCombatDamageSinceLastTurn.remove(rules->turnChange.outgoingPlayer);
+    }
     // attackedLastTurn: the outgoing player's attackers are now their last turn's; every other player keeps what their
     // own last turn left.
     rules->turnHistory->attackersLastTurnByController = rules->lastTurnHistory->attackersLastTurnByController;
@@ -5135,7 +5144,28 @@ bool Server_Game::runCleanupHooks(GameEventStorage &ges)
         return false;
     }
     // M1-3: the cleanup step began; `Static$ True` lines of Phase$ Cleanup run (their own undo record) before it acts.
+    // CLEANUP-WAIT (CR 514.3a): an ordinary cleanup trigger is offered too, and nextTurn holds the turn for it.
+    // An offered trigger waits on its controller's stack for an answer; a `Static$ True` line has already run (its
+    // token is gone), and an offer from another step was not made here and does not hold the cleanup.
+    const auto offeredTriggers = [this]() {
+        int count = 0;
+        for (const Server_AbstractPlayer *each : getPlayers()) {
+            const Server_CardZone *stack = each ? each->getZones().value(ZoneNames::STACK) : nullptr;
+            for (const Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
+                count += card->isOfferedTrigger() ? 1 : 0;
+            }
+        }
+        return count;
+    };
+    const int offersBefore = offeredTriggers();
     offerPhaseTriggers(END_PHASE, CLEANUP_PHASE, activePlayer);
+    if (offeredTriggers() > offersBefore) {
+        rules->cleanupTriggerHold = activePlayer;
+        return false; // the hand-size check runs when the trigger is dealt with: cleanup runs again
+    }
+    if (!commanderRules) {
+        return false;
+    }
     return announceHandSize(player, ges);
 }
 
@@ -5293,8 +5323,10 @@ bool Server_Game::passTurn(bool force)
 {
     QMutexLocker locker(&gameMutex);
 
-    // A held cleanup is not a phase to stop at: the pass either finishes it (forced, or the hand fits) or re-sends it.
-    if (rules->handSizeHold != -1 && rules->handSizeHold == activePlayer) {
+    // A held cleanup is not a phase to stop at: the pass either finishes it (forced, or what it waits for is
+    // dealt with) or re-sends it.
+    if ((rules->handSizeHold != -1 || rules->cleanupTriggerHold != -1) &&
+        (rules->handSizeHold == activePlayer || rules->cleanupTriggerHold == activePlayer)) {
         nextTurn(force);
         return false;
     }
@@ -5481,6 +5513,31 @@ bool Server_Game::releaseHandSizeHoldIfMet(GameEventStorage &ges)
     return true;
 }
 
+int Server_Game::cleanupTriggerHeldPlayer() const
+{
+    return rules->cleanupTriggerHold;
+}
+
+bool Server_Game::releaseCleanupTriggerHoldIfMet(GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    if (rules->cleanupTriggerHold == -1 || !gameStarted) {
+        return false;
+    }
+    // The offered trigger is dealt with once nothing is left on any stack (resolved, declined or moved away).
+    for (const Server_AbstractPlayer *player : getPlayers()) {
+        const Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
+        for (const Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
+            if (card->isOfferedTrigger()) {
+                return false;
+            }
+        }
+    }
+    ges.flushToGame(this);
+    nextTurn(); // cleanup runs again, then the turn goes on
+    return true;
+}
+
 namespace
 {
 /// BEGIN-TURN-SKIP: whether a permanent on the board skips @p turnPlayerId's extra turn
@@ -5524,15 +5581,34 @@ void Server_Game::nextTurn(bool force)
 
     auto players = getPlayers();
     // A held cleanup resumes here: the end step and the cleanup hooks ran when it began and do not run again.
-    const bool resumingCleanup = rules->handSizeHold != -1;
+    const bool resumingHandHold = rules->handSizeHold != -1;
+    const bool resumingTriggerHold = rules->cleanupTriggerHold != -1;
+    const bool resumingCleanup = resumingHandHold || resumingTriggerHold;
     if (resumingCleanup) {
-        Server_AbstractPlayer *held = players.value(rules->handSizeHold);
-        if (!gameStarted || rules->handSizeHold != activePlayer || !held || held->getConceded()) {
+        const int heldId = resumingHandHold ? rules->handSizeHold : rules->cleanupTriggerHold;
+        Server_AbstractPlayer *held = players.value(heldId);
+        if (!gameStarted || heldId != activePlayer || !held || held->getConceded()) {
             rules->handSizeHold = -1; // the held player conceded or left, or the game moved on: nothing to wait for
             rules->handSizeHoldLimit = -1;
+            rules->cleanupTriggerHold = -1;
         }
     }
-    const bool resuming = rules->handSizeHold != -1;
+    // CLEANUP-WAIT: a trigger offered in the cleanup step and still on the stack keeps the turn there (CR 514.3a).
+    // A pass only re-sends the cleanup; releaseCleanupTriggerHoldIfMet() comes back once nothing is offered.
+    const auto offeredTriggers = [&players]() {
+        int count = 0;
+        for (const Server_AbstractPlayer *player : players) {
+            const Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
+            for (const Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
+                count += card->isOfferedTrigger() ? 1 : 0;
+            }
+        }
+        return count;
+    };
+    if (rules->cleanupTriggerHold != -1 && !force && offeredTriggers() > 0) {
+        return;
+    }
+    const bool resuming = rules->handSizeHold != -1 || rules->cleanupTriggerHold != -1;
     if (gameStarted && activePlayer != -1 && !resuming) {
         undoentries::captureKeyframe(this); // the table as this turn ends: a rewind to the Next turn entry restores it
     }
@@ -5548,27 +5624,35 @@ void Server_Game::nextTurn(bool force)
         }
     }
 
-    // Commander rules: finish the outgoing turn (end step if it was skipped, then cleanup) before the next
-    // one starts, so the log reads in order. A conceding player's zones are already gone, so skip them.
-    if (commanderRules && gameStarted && activePlayer != -1) {
+    // Finish the outgoing turn (end step if it was skipped, then cleanup) before the next one starts, so the log
+    // reads in order. Commander rules also hold the turn while the active player's hand is over its limit; every
+    // ruleset holds it while a trigger offered in the cleanup step is still to be dealt with (CR 514.3a). A
+    // conceding player's zones are already gone, so skip them.
+    if (gameStarted && activePlayer != -1) {
         Server_AbstractPlayer *outgoing = players.value(activePlayer);
         if (outgoing && !outgoing->getConceded()) {
             GameEventStorage ges;
             bool held = false;
             if (resuming) {
-                // The held cleanup: the hand is judged again against the limit as it is now.
+                // The held cleanup runs again: nothing new is offered (the phase was offered once this turn), and
+                // the hand is judged against the limit as it is now.
+                rules->cleanupTriggerHold = -1;
                 auto *player = qobject_cast<Server_Player *>(outgoing);
                 const int limit = player ? handSizeLimit(player) : -1;
                 const Server_CardZone *hand = outgoing->getZones().value(ZoneNames::HAND);
                 held = !force && limit >= 0 && hand && hand->getCards().size() > limit;
                 if (held) {
                     announceHandSize(player, ges);
+                    rules->handSizeHold = activePlayer;
                 }
             } else {
-                if (!rules->endStepHandled) {
+                if (commanderRules && !rules->endStepHandled) {
                     runEndStepHooks();
                 }
                 held = runCleanupHooks(ges) && !force;
+                if (!force && rules->cleanupTriggerHold != -1) {
+                    held = true; // the offered cleanup trigger waits on the stack
+                }
             }
             if (held) {
                 // Cockatrice has no cleanup phase: the turn waits at its last one (the end step).
@@ -5578,7 +5662,9 @@ void Server_Game::nextTurn(bool force)
                     phaseEvent.set_phase(activePhase);
                     ges.enqueueGameEvent(phaseEvent, -1);
                 }
-                rules->handSizeHold = activePlayer;
+                if (rules->cleanupTriggerHold == -1) {
+                    rules->handSizeHold = activePlayer;
+                }
                 ges.sendToGame(this);
                 return;
             }
@@ -5587,6 +5673,7 @@ void Server_Game::nextTurn(bool force)
     }
     rules->handSizeHold = -1;
     rules->handSizeHoldLimit = -1;
+    rules->cleanupTriggerHold = -1;
 
     // Advance in seat order, not id order, so shuffles/reorders change the
     // turn sequence while ids stay stable.
@@ -7256,6 +7343,11 @@ void Server_Game::notePlayerDamage(int playerId, int amount, bool combat)
     history.damageTaken[playerId] += amount;
     if (combat) {
         history.combatDamageTaken[playerId] += amount;
+        if (amount > 0) {
+            // The window for `BeenDealtCombatDamageSinceLastTurn` runs to the end of this player's own next turn.
+            history.playersDealtCombatDamageSinceLastTurn.insert(playerId);
+            serverrules::invalidateActiveEvalCache(this);
+        }
     }
 }
 
