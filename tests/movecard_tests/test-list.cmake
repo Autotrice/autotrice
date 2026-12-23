@@ -690,6 +690,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_249_trigger_parameters_smaller_keys_part_1_of_p4_test
   t8_269_effect_memory_remembered_and_imprinted_produc_p3_test
   t8_335_effect_memory_remembered_and_imprinted_produc_p1_test
+  t8_338_effect_memory_remembered_and_imprinted_produc_p4_test
   t8_379_trigger_parameters_game_long_counter_p1_test
   t8_112_replacement_bodies_createtoken_test
   t8_251_spell_and_ability_property_selector_selector_p1_test
@@ -762,6 +763,8 @@ set(MOVECARD_STANDARD_TESTS
   t8_511_choices_while_turning_face_up_test
   t8_526_myriad_test
   t8_527_enlist_test
+  train_t8_517_three_small_value_readers_test
+  t8_507_abilities_granted_to_a_card_kept_in_test
   train_t8_529_evolve_job_select_and_for_mirrodin_test
   t8_532_hideaway_test
   train_t8_542_infect_and_wither_combat_damage_to_creatures_test
