@@ -1,7 +1,8 @@
 /** @file ignore_landwalk_test.cpp
-*  @brief `Mode$ IgnoreLandWalk` is a supported static; only `ValidKeyword$ Landwalk:X` is read.
-*  @ingroup Tests
-*/
+ *  @brief `Mode$ IgnoreLandWalk` is a supported static; `ValidKeyword$ Landwalk:X` (or `Landwalk`, or none at all)
+ *         and a readable `ValidBlocker$` are read.
+ *  @ingroup Tests
+ */
 
 #include <QString>
 #include <gtest/gtest.h>
@@ -9,6 +10,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rng/rng_abstract.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 TEST(IgnoreLandWalkTest, SupportReasons)
 {
@@ -21,6 +23,8 @@ TEST(IgnoreLandWalkTest, SupportReasons)
     EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Mountain | EffectZone$ Command\n")).isEmpty());
     EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Mountain | EffectZone$ Graveyard\n")).isEmpty());
     EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidKeyword$ Flying\n")).isEmpty());
-    EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk\n")).isEmpty());
+    EXPECT_TRUE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk\n")).isEmpty());
+    EXPECT_TRUE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidBlocker$ Creature.EnchantedBy\n")).isEmpty());
+    EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidBlocker$ Creature.NotAProperty\n")).isEmpty());
     EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Forest | ValidCard$ Creature\n")).isEmpty());
 }

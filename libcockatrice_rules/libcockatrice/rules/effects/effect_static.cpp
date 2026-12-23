@@ -2396,18 +2396,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             anyReason = true;
         }
         // EFFECT-TYPES: `AddType$` (with `RemoveLandTypes$ True`) hosted by an effect. Read by
-        // serverrules::typeGrantsOf beside the printed type grants. A gate, a chosen type, a station count or a
-        // source-relative selector would read the effect's source card rather than a permanent, so those stay manual.
+        // serverrules::typeGrantsOf beside the printed type grants. A gate and a chosen type are read there too (the
+        // gate is measured on the board, `ChosenType` from the source's choice); a station count or a
+        // source-relative `AffectedDefined` selector would read the effect's source card rather than a permanent, so
+        // those stay manual.
         if (ability.has(QStringLiteral("AddType")) || TypeRemoval::isOn(ability)) {
             TypeGrant types = TypeGrant::parse(ability, svars);
             if (types.present && TypeGrant::removesLandTypesOf(ability)) {
                 types.unsupported.removeAll(
                     QStringLiteral("param:Continuous.RemoveLandTypes")); // the server runs it beside AddType
             }
-            // A gate is measured by the server when it applies the grant (server_rules_support), so only what the
-            // grant itself can't express stays out; a chosen type or a station count reads the Effect's source card.
-            if (types.supported() && !types.chosenType && types.station == 0 &&
-                !ability.has(QStringLiteral("AffectedDefined"))) {
+            if (types.supported() && types.station == 0 && !ability.has(QStringLiteral("AffectedDefined"))) {
                 usable = true;
             } else {
                 spec.reasons.append(QStringLiteral("static:types"));
