@@ -1005,12 +1005,18 @@ bool selectorTestsNoType(const QString &selector, bool keepsCreature = false)
         keepsCreature ? QSet<QString>{"Card", "Permanent", "Creature"} : QSet<QString>{"Card", "Permanent"};
     // IsRemembered reads the effect's remembered set, never a type: a type change on the same line can't change
     // which cards it names.
-    static const QSet<QString> props = {"Self",    "Other",      "Enchanted", "EnchantedBy", "EquippedBy",
-                                        "YouCtrl", "OppCtrl",    "tapped",    "untapped",    "attacking",
-                                        "token",   "YouDontOwn", "YouOwn",    "IsRemembered"};
+    static const QSet<QString> props = {"Self", "Other", "Enchanted", "EnchantedBy", "EquippedBy", "YouCtrl", "OppCtrl",
+                                        "tapped", "untapped", "attacking", "token", "YouDontOwn", "YouOwn",
+                                        "IsRemembered",
+                                        // Supertypes and the controller/owner references are not card types: a
+                                        // layer-4 change leaves them as they were.
+                                        "nonLegendary", "EnchantedPlayerCtrl", "EnchantedOwnerCtrl"};
     for (const QString &term : selector.split(QLatin1Char(','))) {
         const QString base = term.section(QLatin1Char('.'), 0, 0).trimmed();
-        if (!bases.contains(base)) {
+        // The attached-to words name the card an Aura/Equipment is on; a type change of that card does not change
+        // whether it is enchanted or equipped.
+        const bool attachedTo = base == QLatin1String("Enchanted") || base == QLatin1String("Equipped");
+        if (!attachedTo && !bases.contains(base)) {
             return false;
         }
         for (const QString &prop : term.section(QLatin1Char('.'), 1).split(QLatin1Char('+'), Qt::SkipEmptyParts)) {
@@ -1067,7 +1073,9 @@ void parseTypeRemoval(const ScriptAbility &ability,
             grant.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + QLatin1String(key)));
         }
     }
-    const KeywordGrant keywords = KeywordGrant::parse(rest, svars);
+    // The keyword half lands on a battlefield permanent (its own static line), so a cost-bearing keyword
+    // (`Crew:5`) is read here as it is by the keyword walk.
+    const KeywordGrant keywords = KeywordGrant::parse(rest, svars, true);
     const PtStatic pt = PtStatic::parse(rest, svars);
     if (keywords.present && !keywords.supported()) {
         grant.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:AddKeyword")));

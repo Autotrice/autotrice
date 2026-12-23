@@ -267,6 +267,27 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("WithCountersType")) {
+            // TOKEN-COUNTERS: Forge's counter name as written (`P1P1`, `M1M1`, `CHARGE`), uppercased like CopyPermanent
+            // and Dig read it. What kind it is is judged when the counters are put on the new token.
+            effect.counterType = value.toUpper();
+            if (effect.counterType.isEmpty()) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("WithCountersAmount")) {
+            // A fixed number or an amount CountExpr can read (as TokenAmount$): the count is worked out when the
+            // tokens are made.
+            bool ok = false;
+            const int amount = value.toInt(&ok);
+            const CountExpr expr = ok || !svars ? CountExpr() : CountExpr::parseAmount(value, *svars);
+            if (!ok && expr.isSupported()) {
+                effect.counterAmountExpr = value;
+                readsTargetExpr = readsTargetExpr || tokenParamReadsTarget(value, svars);
+            } else if (!ok || amount < 1) {
+                refuse(QStringLiteral("token-param:") + key);
+            } else {
+                effect.counterAmount = amount;
+            }
         } else if (key == QLatin1String("TokenOwner")) {
             // `Targeted` and `TargetedPlayer` both parse to Kind::TargetedPlayer now (PlayerSpec::parse);
             // the ValidTgts gate above still decides whether this link's own target is actually available.
@@ -454,6 +475,13 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     if (effect.powerExpr.isEmpty() != effect.toughnessExpr.isEmpty()) {
         refuse(effect.powerExpr.isEmpty() ? QStringLiteral("token-param:TokenPower")
                                           : QStringLiteral("token-param:TokenToughness"));
+    }
+    // TOKEN-COUNTERS: `WithCountersType$` alone means one counter; an amount without a type has nothing to put them on.
+    if (!effect.counterType.isEmpty() && effect.counterAmount == 0 && effect.counterAmountExpr.isEmpty()) {
+        effect.counterAmount = 1;
+    }
+    if (effect.counterType.isEmpty() && (effect.counterAmount > 0 || !effect.counterAmountExpr.isEmpty())) {
+        refuse(QStringLiteral("token-param:WithCountersAmount"));
     }
     return effect;
 }
