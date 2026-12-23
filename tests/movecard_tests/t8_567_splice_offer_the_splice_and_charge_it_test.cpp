@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
@@ -403,6 +404,13 @@ protected:
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
     }
+
+    static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoMana cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoMana(cmd, rc, ges);
+    }
 };
 
 TEST_F(SpliceTest, CastingOffersMatchingCardsInHandAndRevealsThem)
@@ -450,6 +458,13 @@ TEST_F(SpliceTest, TheSpliceCostIsChargedWithTheSpell)
     EXPECT_TRUE(paid.response.paid()) << paid.response.DebugString();
     EXPECT_EQ(paid.response.cost(), "1 U 1 R");
     EXPECT_EQ(pool(p, "u") + pool(p, "r"), 0);
+
+    // The whole payment (the splice's cost included) is one undo unit; the spliced card is still recorded on the
+    // spell and still in hand.
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(p, undoGes), Response::RespOk);
+    EXPECT_EQ(pool(p, "u") + pool(p, "r"), 4);
+    EXPECT_FALSE(spell->getSplicedCardIds().isEmpty());
 }
 
 TEST_F(SpliceTest, DecliningTheOfferChargesOnlyTheSpell)
