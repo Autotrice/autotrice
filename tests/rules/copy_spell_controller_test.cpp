@@ -46,6 +46,9 @@ TEST(CopySpellController, OtherControllersAndRememberStayManual)
         const FaceSupport s = judge(QString("SP$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ %1").arg(who));
         EXPECT_TRUE(mentions(s, "CopySpellAbility.Controller")) << who;
     }
+    // #2652 reads RememberNewCard$ as a plain boolean; what a later link does with the copy is #2660.
     const FaceSupport r = judge("SP$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | RememberNewCard$ True");
-    EXPECT_TRUE(mentions(r, "CopySpellAbility.RememberNewCard")) << r.abilities.value(0).reasons.join(",").toStdString();
+    EXPECT_FALSE(mentions(r, "CopySpellAbility.RememberNewCard")) << r.abilities.value(0).reasons.join(",").toStdString();
+    const FaceSupport odd = judge("SP$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | RememberNewCard$ X");
+    EXPECT_TRUE(mentions(odd, "CopySpellAbility.RememberNewCard")) << odd.abilities.value(0).reasons.join(",").toStdString();
 }
