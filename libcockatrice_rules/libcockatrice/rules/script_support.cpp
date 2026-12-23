@@ -3724,7 +3724,8 @@ struct ChainFlow
     QString board;
     /// #2451: the first earlier link that changes hands or the board for all players as the resolver counts it: not a
     /// Discard or Sacrifice, whose players it knows, and not a link with a condition, which may do nothing. A later
-    /// player loop never pauses, so its own pick can't be asked after one.
+    /// player loop never pauses, so its own pick can't be asked after one. Kept within one chain: what a branch (a
+    /// vote, a mode) changes is not carried to the links after it, and no card needs that.
     QString loopHand;
     QString loopBoard;
     /// The latest targeted link may target a player, so ParentTarget may name no card.

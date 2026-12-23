@@ -2412,7 +2412,7 @@ bool pausableChain(const rules::CardFace &face,
 }
 
 /// F1-4: the parameters of a Discard or Sacrifice link that ask nobody; the parser's unpromptedPick reads the same list
-/// (script_support.cpp), and a link with anything else stays manual.
+/// (paused_pick.h), and a link with anything else stays manual.
 bool onlyUnpromptedParams(const rules::ScriptAbility &link)
 {
     static const QSet<QString> common = {"SubAbility", "StackDescription", "SpellDescription", "AILogic"};
