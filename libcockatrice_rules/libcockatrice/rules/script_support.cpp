@@ -4132,6 +4132,12 @@ void checkChain(const CardFace &face,
             linkReasons.append(QStringLiteral("newController:RememberedController"));
         }
     }
+    if (ability.api == QLatin1String("Repeat") && !flow.plain &&
+        ability.param(QStringLiteral("RepeatOptional")).trimmed() == QLatin1String("True")) {
+        // #2900: "you may repeat this process" is decided on what the last pass did, and the resolver only pauses to
+        // ask in a chain that runs straight through (Dance with Calamity's loop is inside a choice).
+        linkReasons.append(QStringLiteral("repeat:optional-no-pause"));
+    }
     reasons.append(linkReasons);
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
         ((!flow.earlier.isEmpty() && !flow.branchRoot) || !drawRememberChainSupported(face, ability))) {

@@ -1,8 +1,7 @@
 /** @file t8_514_loops_that_stop_to_ask_between_passes_test.cpp
- *  @brief T8-514: a Repeat with RepeatOptional$ runs a pass, asks whether to run another, and plans the next pass from
- *         the answer. The pause happens between passes (nothing has run yet), so a yes re-plans the whole loop with
- *         one more pass and a no finishes it. Scripts are made-up cards in Forge syntax, shaped like Ad Nauseam,
- *         Kindle the Carnage and a MaxRepeat-capped loop.
+ *  @brief T8-514, #2900: a Repeat with RepeatOptional$ runs a pass, shows what it did, then asks whether to run
+ *         another ("you may repeat this process"). Everything stays one undo unit. Scripts are made-up cards in Forge
+ *         syntax, shaped like Ad Nauseam, Kindle the Carnage and a MaxRepeat-capped loop.
  *  @ingroup Tests
  */
 
@@ -20,11 +19,14 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -90,14 +92,20 @@ public:
     }
 };
 
-// Every deck card costs 2, so the Ad Nauseam-shaped pass always takes a card worth exactly 2 life whatever the
-// shuffle leaves on top. The loops are the real cards' shapes on made-up cards:
+// The library cards have different mana values, so a pass's cost is only known once its card has been seen.
 // - Test Nauseam: RepeatOptional + Dig 1 to hand + lose life equal to the revealed card's mana value.
 // - Test Kindle: RepeatOptional + random discard + damage to each creature equal to that card's mana value.
 // - Test Max Two: RepeatOptional capped by MaxRepeat.
+// - Test Gain: an uncapped loop that never runs out, with a tail that runs once.
 // - Test Asked: RepeatOptionalMessage words the question.
 const char *kScripts[][2] = {
     {"page", "Name:Test Page\nManaCost:2\nTypes:Sorcery\n"},
+    {"giant", "Name:Test Giant\nManaCost:5\nTypes:Sorcery\n"},
+    {"trinket", "Name:Test Trinket\nManaCost:3\nTypes:Sorcery\n"},
+    {"gain", "Name:Test Gain\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ Repeat | RepeatSubAbility$ DBGain | RepeatOptional$ True | SubAbility$ DBTail\n"
+             "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"
+             "SVar:DBTail:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 7\n"},
     {"bear", "Name:Test Bear\nManaCost:2 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"wall", "Name:Test Wall\nManaCost:2\nTypes:Creature Wall\nPT:0/12\n"},
     {"nauseam", "Name:Test Nauseam\nManaCost:2 B\nTypes:Sorcery\n"
@@ -133,11 +141,14 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Nauseam", "Test Kindle", "Test Max Two", "Test Asked", "Test Stop Ask"}) {
+    for (const char *name :
+         {"Test Nauseam", "Test Kindle", "Test Max Two", "Test Asked", "Test Stop Ask", "Test Gain"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
     }
+    deck.addCard("Test Giant", "main");
+    deck.addCard("Test Trinket", "main");
     deck.addCard("Test Bear", "main");
     deck.addCard("Test Wall", "main");
     for (int i = 0; i < 40; ++i) {
@@ -152,10 +163,10 @@ protected:
     LowestRng testRng;
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
+    Server_Player *players[3] = {};
 
     void SetUp() override
     {
@@ -163,7 +174,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
             uis[i] = new QuietUserInterface(&server, users[i]);
@@ -185,7 +196,7 @@ protected:
                           .gameId = 1,
                           .description = QString(),
                           .password = QString(),
-                          .maxPlayers = 2,
+                          .maxPlayers = 3,
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
@@ -204,7 +215,7 @@ protected:
             game->addPlayer(ui, rc, GameRoleInfo{}, false);
         }
         const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
@@ -247,23 +258,59 @@ protected:
         return nullptr;
     }
 
-    /// Puts @p name on top of @p player's library, so the next pass takes it.
-    static void toTop(Server_Player *player, const QString &name)
+    /// Puts @p names on top of @p player's library, the first one topmost.
+    static void stackTop(Server_Player *player, QStringList names)
     {
-        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
-            for (Server_Card *card : zone(player, from)->getCards()) {
-                if (card->getName() != name) {
-                    continue;
-                }
-                CardToMove move;
-                move.set_card_id(card->getId());
-                GameEventStorage ges;
-                ASSERT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, ZoneNames::DECK), 0, 0),
-                          Response::RespOk);
-                return;
+        while (!names.isEmpty()) {
+            Server_Card *card = put(player, names.takeLast(), ZoneNames::EXILE);
+            ASSERT_NE(card, nullptr);
+            moveOne(player, card, ZoneNames::EXILE, ZoneNames::DECK);
+        }
+    }
+
+    /// Makes @p names the whole hand of @p player.
+    static void setHand(Server_Player *player, const QStringList &names)
+    {
+        Server_CardZone *hand = zone(player, ZoneNames::HAND);
+        while (!hand->getCards().isEmpty()) {
+            moveOne(player, hand->getCards().first(), ZoneNames::HAND, ZoneNames::DECK);
+        }
+        for (const QString &name : names) {
+            ASSERT_NE(put(player, name, ZoneNames::HAND), nullptr);
+        }
+    }
+
+    static int count(Server_Player *player, const char *in, const QString &name)
+    {
+        int n = 0;
+        for (const Server_Card *card : zone(player, in)->getCards()) {
+            n += card->getName() == name ? 1 : 0;
+        }
+        return n;
+    }
+
+    static QStringList topOf(Server_Player *player, int n)
+    {
+        QStringList names;
+        for (const Server_Card *card : zone(player, ZoneNames::DECK)->getCards().mid(0, n)) {
+            names.append(card->getName());
+        }
+        return names;
+    }
+
+    /// The reasons of the CARD_PARTIALLY_RESOLVED notices in @p ges.
+    static QStringList partialReasons(const GameEventStorage &ges)
+    {
+        QStringList reasons;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                    Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+                reasons.append(QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason()));
             }
         }
-        ADD_FAILURE() << "no " << name.toStdString();
+        return reasons;
     }
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
@@ -336,41 +383,71 @@ protected:
     }
 };
 
-TEST_F(T8_514LoopsTest, NoAfterTheFirstPassRunsItOnce)
+TEST_F(T8_514LoopsTest, TheFirstPassHasRunWhenTheQuestionComes)
 {
     startGame();
-    toTop(players[0], "Test Page");
-    const int hand = handSize(players[0]);
-    const int life = players[0]->getLifeTotal();
+    stackTop(players[0], {"Test Giant", "Test Trinket", "Test Page"});
     ASSERT_EQ(cast("Test Nauseam"), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Giant"), 1) << "the card is in hand before the answer";
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Trinket"), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), 35) << "its life is paid before the answer";
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Nauseam"), 1) << "still resolving";
     answerRepeat(players[0], false);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(handSize(players[0]), hand + 1) << "the first pass always runs";
-    EXPECT_EQ(players[0]->getLifeTotal(), life - 2) << "the revealed card's mana value";
+    EXPECT_EQ(players[0]->getLifeTotal(), 35);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Nauseam"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Nauseam"), 1);
 }
 
-TEST_F(T8_514LoopsTest, YesThreeTimesThenNoRunsFourPasses)
+TEST_F(T8_514LoopsTest, StoppingAfterThreePassesPaysForExactlyThoseCards)
 {
     startGame();
-    for (int i = 0; i < 4; ++i) {
-        toTop(players[0], "Test Page");
-    }
-    const int hand = handSize(players[0]);
-    const int life = players[0]->getLifeTotal();
+    stackTop(players[0], {"Test Giant", "Test Trinket", "Test Page", "Test Bear"});
     ASSERT_EQ(cast("Test Nauseam"), Response::RespOk);
-    for (int i = 0; i < 3; ++i) {
-        answerRepeat(players[0], true);
-    }
+    EXPECT_EQ(players[0]->getLifeTotal(), 35);
+    answerRepeat(players[0], true);
+    EXPECT_EQ(players[0]->getLifeTotal(), 32);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Trinket"), 1);
+    answerRepeat(players[0], true);
+    EXPECT_EQ(players[0]->getLifeTotal(), 30);
     answerRepeat(players[0], false);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(handSize(players[0]), hand + 4);
-    EXPECT_EQ(players[0]->getLifeTotal(), life - 8);
+    EXPECT_EQ(players[0]->getLifeTotal(), 30);
+    EXPECT_EQ(topOf(players[0], 1), QStringList{"Test Bear"}) << "the fourth card was never touched";
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Nauseam"), 1);
+}
+
+TEST_F(T8_514LoopsTest, ThePassLimitKeepsEveryPassAndSaysSo)
+{
+    startGame();
+    ASSERT_EQ(cast("Test Gain"), Response::RespOk);
+    int answers = 0;
+    QStringList told;
+    while (game->getPendingResolve() && answers < 200) {
+        EXPECT_EQ(players[0]->getLifeTotal(), 41 + answers);
+        GameEventStorage ges;
+        ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0u}, ges), Response::RespOk);
+        ++answers;
+        told += partialReasons(ges);
+    }
+    EXPECT_EQ(answers, 99) << "a hundred passes, a question between each two";
+    EXPECT_EQ(players[0]->getLifeTotal(), 140) << "no pass is lost at the limit";
+    EXPECT_EQ(players[1]->getLifeTotal(), 33) << "the rest of the spell still runs, once";
+    ASSERT_EQ(told.size(), 1);
+    EXPECT_TRUE(told.first().contains("100")) << told.first().toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Gain"), 1);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
 TEST_F(T8_514LoopsTest, MaxRepeatCapsTheQuestions)
 {
     startGame();
     ASSERT_EQ(cast("Test Max Two"), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 39);
     answerRepeat(players[0], true);
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "two passes is the MaxRepeat cap";
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
@@ -386,7 +463,7 @@ TEST_F(T8_514LoopsTest, TheOptionalMessageIsTheQuestion)
     EXPECT_EQ(players[1]->getLifeTotal(), 39);
 }
 
-TEST_F(T8_514LoopsTest, KindleRepeatsItsDiscardAndDamage)
+TEST_F(T8_514LoopsTest, KindleShowsTheDiscardAndDamageBeforeAsking)
 {
     startGame();
     const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(scriptOf("kindle")).faces[0]);
@@ -395,19 +472,30 @@ TEST_F(T8_514LoopsTest, KindleRepeatsItsDiscardAndDamage)
         << support.abilities.first().reasons.join(',').toStdString();
     Server_Card *wall = put(players[0], "Test Wall");
     ASSERT_NE(wall, nullptr);
-    for (int i = 0; i < 2; ++i) {
-        toTop(players[0], "Test Page");
-    }
-    for (int i = 0; i < 2; ++i) {
-        // A known card in hand: every deck card costs 2, so each discard deals exactly 2.
-        moveOne(players[0], zone(players[0], ZoneNames::DECK)->getCards().first(), ZoneNames::DECK, ZoneNames::HAND);
-    }
-    const int hand = handSize(players[0]);
-    ASSERT_EQ(cast("Test Kindle"), Response::RespOk);
+    ASSERT_NE(put(players[1], "Test Bear"), nullptr);
+    Server_Card *spell = put(players[0], "Test Kindle", ZoneNames::STACK);
+    setHand(players[0], {"Test Giant", "Test Trinket"});
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(handSize(players[0]), 1);
+    const int first = count(players[0], ZoneNames::GRAVE, "Test Giant") == 1 ? 5 : 3;
+    EXPECT_EQ(wall->getDamage(), first) << "the discarded card's mana value, marked before the answer";
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1) << "nothing dies in the middle of a resolve";
+    answerRepeat(players[0], true);
+    EXPECT_EQ(handSize(players[0]), 0);
+    EXPECT_EQ(wall->getDamage(), 8);
+    answerRepeat(players[0], true); // nothing left to discard: no damage
+    EXPECT_EQ(wall->getDamage(), 8);
     answerRepeat(players[0], false);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(handSize(players[0]), hand - 1) << "one random discard";
-    EXPECT_EQ(wall->getDamage(), 2) << "the discarded card's mana value";
+    EXPECT_EQ(wall->getDamage(), 8);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1) << "lethal damage from an earlier pass";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), 2);
+    EXPECT_EQ(wall->getDamage(), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
 TEST_F(T8_514LoopsTest, AnEmptyLibraryStillLetsThePlayerStop)
@@ -441,6 +529,7 @@ TEST_F(T8_514LoopsTest, AnEmptyLibraryStillLetsThePlayerStop)
     const int hand = handSize(players[0]);
     const int life = players[0]->getLifeTotal();
     ASSERT_EQ(cast("Test Nauseam"), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life - 2) << "the last card's cost, before the first question";
     answerRepeat(players[0], true); // the empty reveal runs nothing
     answerRepeat(players[0], false);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
@@ -451,21 +540,79 @@ TEST_F(T8_514LoopsTest, AnEmptyLibraryStillLetsThePlayerStop)
 TEST_F(T8_514LoopsTest, UndoTakesTheWholeLoopBack)
 {
     startGame();
-    for (int i = 0; i < 3; ++i) {
-        toTop(players[0], "Test Page");
-    }
-    const int hand = handSize(players[0]);
-    const int life = players[0]->getLifeTotal();
+    const QStringList top{"Test Giant", "Test Trinket", "Test Page"};
     Server_Card *spell = put(players[0], "Test Nauseam", ZoneNames::STACK);
+    stackTop(players[0], top);
+    const int hand = handSize(players[0]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     answerRepeat(players[0], true);
+    answerRepeat(players[0], true);
     answerRepeat(players[0], false);
-    ASSERT_EQ(handSize(players[0]), hand + 2);
+    ASSERT_EQ(handSize(players[0]), hand + 3);
+    ASSERT_EQ(players[0]->getLifeTotal(), 30);
     GameEventStorage undoEvents;
     ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
     EXPECT_EQ(handSize(players[0]), hand);
-    EXPECT_EQ(players[0]->getLifeTotal(), life);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(topOf(players[0], 3), top) << "the library is back in order";
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Nauseam"), 1);
+}
+
+TEST_F(T8_514LoopsTest, UndoWhileAskedTakesEveryPassBack)
+{
+    startGame();
+    const QStringList top{"Test Giant", "Test Trinket", "Test Page"};
+    Server_Card *spell = put(players[0], "Test Nauseam", ZoneNames::STACK);
+    stackTop(players[0], top);
+    const int hand = handSize(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    answerRepeat(players[0], true);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(players[0]->getLifeTotal(), 32);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(handSize(players[0]), hand);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(topOf(players[0], 3), top);
+    ASSERT_EQ(count(players[0], ZoneNames::STACK, "Test Nauseam"), 1);
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], zone(players[0], ZoneNames::STACK)->getCards().first(), again), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 35) << "it can be resolved afresh";
+}
+
+TEST_F(T8_514LoopsTest, NoAnswerInTimeKeepsThePassesAndFreesTheGame)
+{
+    startGame();
+    stackTop(players[0], {"Test Giant", "Test Trinket"});
+    ASSERT_EQ(cast("Test Nauseam"), Response::RespOk);
+    answerRepeat(players[0], true);
+    GameEventStorage closed;
+    game->closePrompt(Event_PromptClosed::TIMEOUT, QStringLiteral("nobody answered in time"), closed);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 32);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Nauseam"), 1) << "left to finish by hand";
+    EXPECT_EQ(partialReasons(closed).size(), 1);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(T8_514LoopsTest, TheCasterConcedingWhileAskedFreesTheGame)
+{
+    startGame();
+    ASSERT_EQ(cast("Test Asked"), Response::RespOk);
+    answerRepeat(players[0], true);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    Command_Concede cmd;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdConcede(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(game->getGameStarted());
+    EXPECT_EQ(players[1]->getLifeTotal(), 38) << "what ran stays";
 }
 
 TEST_F(T8_514LoopsTest, OptionalRepeatWithAStopConditionAsks)
@@ -473,6 +620,7 @@ TEST_F(T8_514LoopsTest, OptionalRepeatWithAStopConditionAsks)
     // The stop condition still allows a pass, so the caster is asked; a no ends the loop.
     startGame();
     ASSERT_EQ(cast("Test Stop Ask"), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 39) << "the first pass comes before the question";
     answerRepeat(players[0], true);
     answerRepeat(players[0], false);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
