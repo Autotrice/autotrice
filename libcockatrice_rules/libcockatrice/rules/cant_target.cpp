@@ -33,7 +33,7 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
     out.present = true;
 
     static const QSet<QString> plain = {"Mode",        "Description", "Secondary", "EffectZone",  "ValidTarget",
-                                        "ValidSource", "ValidSA",     "Activator", "AffectedZone"};
+                                        "ValidSource", "ValidSA",     "Activator", "AffectedZone", "SourceCanOnlyTarget"};
     static const QSet<QString> conditionKeys = {"Condition", "CheckSVar",      "SVarCompare",
                                                 "IsPresent", "PresentCompare", "PresentZone"};
     for (const auto &[key, value] : ability.params) {
@@ -118,6 +118,16 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
             } else {
                 out.reasons.append(QStringLiteral("valid_sa:") + sa);
             }
+        }
+    }
+
+    if (ability.has(QStringLiteral("SourceCanOnlyTarget"))) {
+        // CANT-TARGET: "can't be the target of spells or abilities that can target only <sel>". The targeting
+        // object's own `ValidTgts$` lines are read on the server when a target is picked.
+        out.hasSourceCanOnlyTarget = true;
+        out.sourceCanOnlyTarget = ValidSelector::parse(ability.param(QStringLiteral("SourceCanOnlyTarget")).trimmed());
+        for (const QString &why : out.sourceCanOnlyTarget.unsupported) {
+            out.reasons.append(QStringLiteral("source_only_target:") + why);
         }
     }
 
