@@ -3841,6 +3841,17 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->castOffers.clear();
     rules->lastTurnHistory = rules->turnHistory;
     rules->turnHistory = std::make_shared<rules::TurnHistory>();
+    // LifeStartedThisTurnWith: every player's life as this turn began, kept on the turn history so it survives
+    // a player leaving the game and is restored with the rest of the history when a resolve is undone.
+    for (Server_AbstractPlayer *participant : getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(participant);
+        if (!player) {
+            continue;
+        }
+        if (player->hasLifeCounter()) {
+            rules->turnHistory->lifeStarted[player->getPlayerId()] = player->getLifeTotal();
+        }
+    }
     rules->turnHistory->lifeLostLastTurn = rules->lastTurnHistory->lifeLost;
     rules->turnHistory->drawnLastTurn = rules->lastTurnHistory->drawn;
     // LastTurnEntered: the moves of the turn that just ended.

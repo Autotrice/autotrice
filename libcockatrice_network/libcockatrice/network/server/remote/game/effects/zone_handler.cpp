@@ -2488,12 +2488,15 @@ public:
         if (spec.rememberLki && !ctx.remembered) {
             return QStringLiteral("this remembers the moved cards the server can't follow; resolve it by hand");
         }
+        // A card named by the effect (Remembered, ExiledWith), or one leaving a graveyard, a library or a hand, may
+        // change controller; so may an exiled card, picked (planChosen) or targeted (planCards moves it out of exile
+        // with the taker).
         if (spec.gainControl &&
             (destination != QLatin1String(ZoneNames::TABLE) || !ctx.caster ||
              (spec.defined != QLatin1String("Remembered") && spec.defined != QLatin1String("ExiledWith") &&
               origin != QLatin1String(ZoneNames::GRAVE) && origin != QLatin1String(ZoneNames::DECK) &&
               origin != QLatin1String(ZoneNames::HAND) && !definedAnywhere &&
-              !(origin == QLatin1String(ZoneNames::EXILE) && !ctx.targeted && spec.defined.isEmpty())))) {
+              !(origin == QLatin1String(ZoneNames::EXILE) && spec.defined.isEmpty())))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         Server_Player *taker = spec.gainControl ? ctx.caster : nullptr;
@@ -4215,6 +4218,9 @@ private:
                               .arg(what, where,
                                    x == -1 ? QStringLiteral("on the bottom of") : QStringLiteral("on top of"),
                                    own ? QStringLiteral("your") : QStringLiteral("their"));
+                if (spec.differentNames && most > 1) {
+                    prompt.text += QStringLiteral(" (different names)");
+                }
                 for (const Server_Card *card : std::as_const(offered)) {
                     prompt.options.append(optionFor(card));
                 }
@@ -4239,6 +4245,17 @@ private:
                 if (chosen.size() > (type + 1) * wanted) {
                     return QStringLiteral("more cards were chosen than the effect allows");
                 }
+            }
+        }
+        // `DifferentNames$ True` (Eerie Ultimatum): no two of the picked cards share a name. The pick is refused, so
+        // nothing moves; the player picks again.
+        if (spec.differentNames) {
+            QSet<QString> names;
+            for (const Server_Card *picked : std::as_const(chosen)) {
+                if (names.contains(picked->getName())) {
+                    return QStringLiteral("the chosen cards must all have different names");
+                }
+                names.insert(picked->getName());
             }
         }
         // Q6c: the top or the bottom of the library for the picked cards (Dream Cache): asked once, after the pick.

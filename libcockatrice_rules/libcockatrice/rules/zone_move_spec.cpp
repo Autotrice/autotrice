@@ -498,11 +498,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     if (!spec.hasDestination) {
         refuse(QStringLiteral("zone-zone:"));
     }
-    // Only a library search reads these two; any other origin leaves them as an unsupported parameter.
+    // Only a library search reads NoShuffle; any other origin leaves it as an unsupported parameter. DifferentNames
+    // is read by a library search and by the untargeted graveyard pick (planChosen), so it is kept for both.
     const bool fromLibrary = spec.origins.size() == 1 && spec.origins.first() == Zone::Library;
-    if (spec.differentNames && !fromLibrary) {
-        refuse(QStringLiteral("zone-param:DifferentNames"));
-    }
     if (spec.noShuffle && !fromLibrary) {
         refuse(QStringLiteral("zone-param:NoShuffle"));
     }

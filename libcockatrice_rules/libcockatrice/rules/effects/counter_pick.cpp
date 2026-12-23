@@ -155,8 +155,9 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("Choices"))).unsupported) {
             reasons.append(QStringLiteral("valid:") + part);
         }
-        if (counterType.isEmpty() || counterType == QLatin1String("Any") || counterType == QLatin1String("All") ||
-            counterType == QLatin1String("EachNotOn") || counterType.contains(QLatin1Char(','))) {
+        // One kind per picked permanent: a fixed kind, or Any (the kind is picked from what the permanent holds).
+        if (counterType.isEmpty() || counterType == QLatin1String("All") || counterType == QLatin1String("EachNotOn") ||
+            counterType.contains(QLatin1Char(','))) {
             reasons.append(QStringLiteral("param:RemoveCounter.Choices"));
         }
         if (ability.has(QStringLiteral("ChoiceZone")) &&
@@ -174,12 +175,15 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
                 reasons.append(QStringLiteral("param:RemoveCounter.%1").arg(key));
             }
         }
-        // A fixed number per picked permanent, or Any (the player says how many): not All, not UpTo, not a
-        // remembered card list.
+        // A fixed number per picked permanent, Any (the player says how many), or a computed amount the server
+        // reads at resolve: not All, not UpTo.
         bool fixedOk = false;
         num.toInt(&fixedOk);
-        if ((!num.isEmpty() && num != QLatin1String("Any") && (!fixedOk || num.toInt() < 1)) ||
-            ability.has(QStringLiteral("UpTo")) || rememberRemovedTrue(ability)) {
+        const bool computedOk = !fixedOk && !num.isEmpty() && num != QLatin1String("Any") &&
+                                num != QLatin1String("All") &&
+                                !reasons.contains(QStringLiteral("expr:RemoveCounter.CounterNum"));
+        if ((!num.isEmpty() && num != QLatin1String("Any") && !fixedOk && !computedOk) ||
+            (fixedOk && num.toInt() < 1) || ability.has(QStringLiteral("UpTo"))) {
             reasons.append(QStringLiteral("param:RemoveCounter.Choices"));
         }
     }

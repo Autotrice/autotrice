@@ -3,6 +3,7 @@
 #include "defined_resolver.h"
 #include "effects/link_condition_gate.h"
 #include "effects/replacement_order.h"
+#include "server_arrow.h"
 #include "server_cant_actions.h"
 #include "server_cant_target.h"
 #include "server_card.h"
@@ -1079,6 +1080,24 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 cards.append(serverrules::factsOf(library, card, mine));
             }
             board.triggeredObjectsCards = cards;
+        }
+        // TriggerObjectsSpellAbilityTargets$Valid: the triggering spell's targets, read from the arrows it still has
+        // on the stack (the trigger resolves above it). A spell that has left the stack leaves the count unset.
+        Server_Card *spellCard = event.spellPtr();
+        Server_CardZone *stackZone = spellCard ? spellCard->getZone() : nullptr;
+        auto *spellCaster = stackZone ? qobject_cast<Server_Player *>(stackZone->getPlayer()) : nullptr;
+        if (spellCard && spellCaster && stackZone->getName() == ZoneNames::STACK) {
+            QList<rules::CardFacts> targets;
+            for (const Server_Arrow *arrow : spellCaster->getArrows()) {
+                if (arrow->getStartCard() != spellCard) {
+                    continue;
+                }
+                if (auto *card = qobject_cast<Server_Card *>(arrow->getTargetItem())) {
+                    targets.append(serverrules::factsOf(
+                        library, card, ctx.caster && card->getZone() && card->getZone()->getPlayer() == ctx.caster));
+                }
+            }
+            board.triggeredSpellAbilityTargets = targets;
         }
         const auto fillPlayer = [&](std::optional<rules::BoardView::TriggeredPlayerView> &view, int id) {
             if (id < 0) {

@@ -73,6 +73,13 @@ public:
         return {QStringLiteral("PeekAndReveal")};
     }
 
+    /// T8-474: plan() looks at or reveals from every arrowed player's library ("two target players each reveal
+    /// the top card of their library").
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         // PeekAmount$ is a number, or an amount worked out now (`X`, `Count$...`). One that can't be read is refused:
@@ -98,16 +105,22 @@ public:
         if (!ctx.caster) {
             return QStringLiteral("the caster's library is unavailable");
         }
-        // A target is one player whose library is looked at, instead of Defined$.
+        // A target is one player whose library is looked at, instead of Defined$. Several arrows name several
+        // players, each with their own library.
         const bool hasTarget = link.has(QStringLiteral("ValidTgts"));
-        if (hasTarget && (!ctx.targeted || !ctx.targetPlayer)) {
+        if (hasTarget && (!ctx.targeted || ctx.targets.isEmpty())) {
             return QStringLiteral("PeekAndReveal needs a player target; resolve it by hand");
         }
         const QString who = hasTarget ? QStringLiteral("Targeted")
                                       : link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         QList<Server_Player *> players;
         if (hasTarget) {
-            players.append(ctx.targetPlayer);
+            for (const EffectTarget &each : ctx.targets) {
+                if (!each.player) {
+                    return QStringLiteral("PeekAndReveal needs a player target; resolve it by hand");
+                }
+                players.append(each.player);
+            }
         } else if (who == QLatin1String("You")) {
             players.append(ctx.caster);
         } else if (ctx.definedPlayers) {
