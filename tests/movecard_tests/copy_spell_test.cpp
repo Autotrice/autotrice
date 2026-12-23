@@ -50,6 +50,8 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_spellcast.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -488,6 +490,27 @@ TEST_F(CopySpellTest, TargetTypeCardWordLimitsWhatIsCopied)
     const QList<Server_Card *> copies = copiesOn(players[0]);
     ASSERT_EQ(copies.size(), 1) << "an instant spell is an Instant";
     EXPECT_EQ(copies.first()->getName(), "Test Bolt");
+}
+
+TEST_F(CopySpellTest, ACopyIsNotCountedAsCastSinceYourLastTurn)
+{
+    startGame();
+    const auto count = [this] {
+        return game->getTurnHistory()->countCastsSinceLastTurn(
+            rules::SpellFilter::parse(QStringLiteral("Card.nonCreature+YouCtrl")), players[0]->getPlayerId());
+    };
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *twin = place(players[0], "Test Twin", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], twin, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk);
+    ASSERT_EQ(copiesOn(players[0]).size(), 1);
+    EXPECT_EQ(count(), 2) << "the two spells cast, not the copy";
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePlayer(players[0]->getPlayerId());
+    EXPECT_EQ(count(), 2) << "still the previous turn's two casts on the next turn";
 }
 
 TEST_F(CopySpellTest, UndoTakesTheCopyOffTheStack)

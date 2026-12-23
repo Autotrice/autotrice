@@ -23,11 +23,13 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -118,6 +120,12 @@ const char *kScripts[][2] = {
     {"glass", "Name:Test Glass\nManaCost:0\nTypes:Artifact\n"
               "A:AB$ Play | Cost$ 0 | Valid$ Card.nonLand+sharesNameWith ThisTurnCast | ValidZone$ Hand | "
               "ValidSA$ Spell | Controller$ You | WithoutManaCost$ True | Optional$ True\n"},
+    // Concert Kaboomist's trigger, without the target.
+    {"drummer", "Name:Test Drummer\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
+                "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | "
+                "Execute$ TrigDamage | TriggerDescription$ When this enters, it deals X damage to each opponent.\n"
+                "SVar:TrigDamage:DB$ DealDamage | Defined$ Opponent | "
+                "NumDmg$ Count$CastSinceBeginningOfYourLastTurn_Card.nonCreature+YouCtrl\n"},
     // Desolation's pay-off line, on a spell: players who tapped a land for mana this turn sacrifice a land.
     {"desolator", "Name:Test Desolator\nManaCost:1\nTypes:Sorcery\n"
                   "A:SP$ Sacrifice | Cost$ 0 | SacValid$ Land | Defined$ Player.TappedLandForManaThisTurn\n"},
@@ -126,8 +134,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Gain", "Test Gain", "Test Cycler",
-                             "Test Glass", "Test Desolator", "Test Desolator", "Test Walker"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Gain", "Test Gain", "Test Gain", "Test Gain",
+                             "Test Gain", "Test Gain", "Test Drummer", "Test Cycler", "Test Glass", "Test Desolator",
+                             "Test Desolator", "Test Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -271,6 +280,32 @@ protected:
         GameCommand command;
         command.MutableExtension(Command_NextTurn::ext);
         return send(player, command);
+    }
+
+    /// Casts the first card called @p name from @p player's hand (put there first).
+    void cast(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = place(player, name, ZoneNames::HAND);
+        ASSERT_NE(card, nullptr);
+        ASSERT_EQ(move(player, player, ZoneNames::HAND, card, player, ZoneNames::STACK), Response::RespOk);
+    }
+
+    std::optional<int> castsSinceLastTurn(Server_Player *player)
+    {
+        return eval(player, "Count$CastSinceBeginningOfYourLastTurn_Card");
+    }
+
+    /// Takes entries back, each by the player it belongs to, until @p player's turn is the current one again.
+    void rewindToTurnOf(const Server_Player *player)
+    {
+        for (int i = 0; i < 40 && game->getActivePlayer() != player->getPlayerId(); ++i) {
+            ASSERT_GT(game->resolveRecordCount(), 0);
+            const int owner = game->resolveRecordAt(game->resolveRecordCount() - 1).casterPlayerId;
+            GameCommand command;
+            command.MutableExtension(Command_UndoResolve::ext);
+            ASSERT_EQ(send(owner == players[1]->getPlayerId() ? players[1] : players[0], command), Response::RespOk);
+        }
+        ASSERT_EQ(game->getActivePlayer(), player->getPlayerId());
     }
 
     Response::ResponseCode activate(Server_Player *player,
@@ -476,30 +511,115 @@ TEST_F(WhatHappenedThisTurnTest, LandPlaysKeepTheirOriginAndOwner)
     }
 }
 
-TEST_F(WhatHappenedThisTurnTest, CastsSinceYourLastTurnSpanTurnsAndResetOnYours)
+TEST_F(WhatHappenedThisTurnTest, CastsSinceYourLastTurnCoverYourTurnAndTheOneBefore)
 {
     startGame();
-    const auto cast = [&](Server_Player *p, const QString &name) {
-        Server_Card *card = place(p, name, ZoneNames::HAND);
-        EXPECT_EQ(move(p, p, ZoneNames::HAND, card, p, ZoneNames::STACK), Response::RespOk);
-    };
     cast(players[0], "Test Gain");
     cast(players[0], "Test Bear");
     cast(players[1], "Test Gain");
-    EXPECT_EQ(eval(players[0], "Count$CastSinceBeginningOfYourLastTurn_Card"), 3);
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 3);
     EXPECT_EQ(eval(players[0], "Count$CastSinceBeginningOfYourLastTurn_Card.nonCreature+YouCtrl"), 1);
     EXPECT_EQ(eval(players[1], "Count$CastSinceBeginningOfYourLastTurn_Card.nonCreature+YouCtrl"), 1);
 
-    ASSERT_EQ(nextTurn(players[0]), Response::RespOk); // player 1's turn begins: their window restarts
-    EXPECT_EQ(eval(players[1], "Count$CastSinceBeginningOfYourLastTurn_Card"), 0);
-    EXPECT_EQ(eval(players[0], "Count$CastSinceBeginningOfYourLastTurn_Card"), 3) << "still since player 0's turn";
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk); // player 1's first turn begins
+    EXPECT_EQ(castsSinceLastTurn(players[1]), 3) << "no last turn yet: nothing is dropped";
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 3) << "since player 0's turn, the last turn of the game";
     cast(players[0], "Test Gain");
-    EXPECT_EQ(eval(players[0], "Count$CastSinceBeginningOfYourLastTurn_Card"), 4);
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 4);
 
-    ASSERT_EQ(nextTurn(players[1]), Response::RespOk); // player 0's turn begins
-    EXPECT_EQ(eval(players[0], "Count$CastSinceBeginningOfYourLastTurn_Card"), 0);
-    EXPECT_EQ(eval(players[1], "Count$CastSinceBeginningOfYourLastTurn_Card"), 1)
-        << "player 1's window spans their last turn, including what player 0 cast during it";
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk); // player 0's second turn begins
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 4) << "player 0's last turn is their first one, not player 1's";
+    EXPECT_EQ(castsSinceLastTurn(players[1]), 1) << "only what was cast since player 1's turn began";
+    cast(players[0], "Test Gain");
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 5);
+
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk); // player 0's second turn is their last turn now
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 1) << "the first turn and player 1's turn are too old";
+    EXPECT_EQ(castsSinceLastTurn(players[1]), 2);
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 0) << "player 0 cast nothing during their third turn";
+}
+
+TEST_F(WhatHappenedThisTurnTest, AnEnterTriggerCountsTheSpellsOfYourPreviousTurn)
+{
+    startGame();
+    cast(players[0], "Test Gain");
+    cast(players[0], "Test Gain");
+    cast(players[1], "Test Gain");
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
+    const int before = players[1]->getLifeTotal();
+    Server_Card *drummer = place(players[0], "Test Drummer", ZoneNames::HAND);
+    ASSERT_NE(drummer, nullptr);
+    ASSERT_EQ(move(players[0], players[0], ZoneNames::HAND, drummer, players[0], ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(move(players[0], players[0], ZoneNames::STACK, drummer, players[0], ZoneNames::TABLE), Response::RespOk);
+    Server_Card *trigger = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        trigger = card->isOfferedTrigger() ? card : trigger;
+    }
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(resolve(players[0], trigger), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), before - 2);
+}
+
+TEST_F(WhatHappenedThisTurnTest, AnExtraTurnIsYourLastTurnOnceItEnds)
+{
+    startGame();
+    cast(players[0], "Test Gain");
+    cast(players[0], "Test Gain");
+    game->addExtraTurns(players[0]->getPlayerId(), 1);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 2) << "the turn before the extra turn";
+    cast(players[0], "Test Gain");
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 3);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 1) << "the extra turn";
+    EXPECT_EQ(castsSinceLastTurn(players[1]), 3);
+}
+
+TEST_F(WhatHappenedThisTurnTest, UndoingATurnChangePutsTheCastsSinceYourLastTurnBack)
+{
+    startGame();
+    cast(players[0], "Test Gain");
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    cast(players[1], "Test Gain");
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
+    cast(players[0], "Test Gain");
+    ASSERT_EQ(castsSinceLastTurn(players[0]), 3);
+    ASSERT_EQ(castsSinceLastTurn(players[1]), 2);
+
+    rewindToTurnOf(players[1]);
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 2);
+    EXPECT_EQ(castsSinceLastTurn(players[1]), 2) << "player 1 has no last turn again";
+    rewindToTurnOf(players[0]);
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 1);
+    EXPECT_EQ(castsSinceLastTurn(players[1]), 1);
+
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 1);
+    EXPECT_EQ(castsSinceLastTurn(players[1]), 0);
+}
+
+TEST_F(WhatHappenedThisTurnTest, ANewGameStartsWithNoCastsFromTheOneBefore)
+{
+    startGame();
+    cast(players[0], "Test Gain");
+    cast(players[1], "Test Gain");
+    GameCommand concede;
+    concede.MutableExtension(Command_Concede::ext);
+    ASSERT_EQ(send(players[1], concede), Response::RespOk);
+    ASSERT_FALSE(game->getGameStarted());
+    for (Server_Player *player : players) {
+        player->setReadyStart(true);
+    }
+    QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+    ASSERT_TRUE(game->getGameStarted());
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 0);
+    EXPECT_EQ(castsSinceLastTurn(players[1]), 0);
 }
 
 TEST_F(WhatHappenedThisTurnTest, ATakenBackCastLeavesThePerPlayerWindows)
@@ -581,8 +701,8 @@ TEST_F(WhatHappenedThisTurnTest, APlayPoolSharesANameWithThisTurnsCasts)
         ASSERT_EQ(answerPrompt(players[0], next, {0}, &after), Response::RespOk); // the lone card / yes
         next = after;
     }
-    EXPECT_EQ(game->getTurnHistory()->casts.size(), 2) << "the pool card was cast; notices: "
-                                                       << uis[0]->reasons.toStdString();
+    EXPECT_EQ(game->getTurnHistory()->casts.size(), 2)
+        << "the pool card was cast; notices: " << uis[0]->reasons.toStdString();
     // The pool is the hand card sharing the cast spell's name: it was cast without paying.
     EXPECT_EQ(kept->getZone(), zone(players[0], ZoneNames::STACK));
 }

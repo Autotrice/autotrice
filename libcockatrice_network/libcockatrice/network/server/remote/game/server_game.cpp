@@ -949,6 +949,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     rules->pendingDesignations.clear();
     rules->citysBlessingHolders.clear();
     clearResolveHistory();
+    rules->turnHistory = std::make_shared<rules::TurnHistory>(); // nothing carries over from the game before
     combat::discard(this);
     nextTurn();
     undoentries::captureKeyframe(this); // the first keyframe: the table as the game starts
@@ -4000,18 +4001,17 @@ void Server_Game::setActivePlayer(int _activePlayer)
             dayGes.sendToGame(this);
         }
     }
-    // CastSinceBeginningOfYourLastTurn: each player's window spans every turn since theirs began, so it carries
-    // over; the player whose turn begins now starts counting from here.
+    // CastSinceBeginningOfYourLastTurn: each player's window carries over, also as their own turn begins: until that
+    // turn ends, their last turn is the one before it. The turn that just ended is now its player's last turn, so only
+    // what was cast during it stays in theirs. A player who has not finished a turn yet keeps every cast of the game.
     rules->turnHistory->castsSinceLastTurn = rules->lastTurnHistory->castsSinceLastTurn;
+    if (rules->turnChange.outgoingPlayer >= 0) {
+        rules->turnHistory->castsSinceLastTurn[rules->turnChange.outgoingPlayer] = {
+            rules->lastTurnHistory->casts, rules->lastTurnHistory->castsTruncated};
+    }
     for (Server_AbstractPlayer *participant : getPlayers()) {
-        if (!participant) {
-            continue;
-        }
-        const int id = participant->getPlayerId();
-        if (id == activePlayer) {
-            rules->turnHistory->castsSinceLastTurn[id] = rules::TurnCastWindow();
-        } else if (!rules->turnHistory->castsSinceLastTurn.contains(id)) {
-            rules->turnHistory->castsSinceLastTurn.insert(id, rules::TurnCastWindow());
+        if (participant && !rules->turnHistory->castsSinceLastTurn.contains(participant->getPlayerId())) {
+            rules->turnHistory->castsSinceLastTurn.insert(participant->getPlayerId(), rules::TurnCastWindow());
         }
     }
     // LifeStartedThisTurnWith: every player's life as this turn began, kept on the turn history so it survives

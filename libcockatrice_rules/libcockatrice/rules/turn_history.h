@@ -71,8 +71,8 @@ struct TurnLandPlay
     CardFacts facts;
 };
 
-/// The spells one player has cast since their own last turn began (`Count$CastSinceBeginningOfYourLastTurn_`).
-/// Kept per player: a player's window spans every turn since theirs, not just the current one.
+/// The spells cast, by anyone, since one player's own last turn began (`Count$CastSinceBeginningOfYourLastTurn_`).
+/// Kept per player: during their own turn, a player's last turn is the one before it, so the window spans both.
 struct TurnCastWindow
 {
     QList<TurnCast> casts;
@@ -202,7 +202,7 @@ struct TurnHistory
     bool attackersLastTurnTruncated = false;
     QList<TurnCast> casts;
     /// CASTS-SINCE-LAST-TURN: for each player, the spells cast since their own last turn began, kept across turns
-    /// (a player's window is cleared when their next turn begins). Plain data, restored with the rest on undo.
+    /// (as a player's turn ends, their window is cut down to that turn). Plain data, restored with the rest on undo.
     QHash<int, TurnCastWindow> castsSinceLastTurn;
     /// THIS-TURN-ACTIVATED: activated abilities this turn, with the source facts, controller, origin zone and kinds.
     QList<TurnActivation> activations;
