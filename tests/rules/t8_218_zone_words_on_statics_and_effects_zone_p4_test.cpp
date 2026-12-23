@@ -56,14 +56,17 @@ TEST(T8_218ZoneWordsP4, DefinedCardReturnsToTheCommandZone)
     // chain is read as a whole: the delayed trigger's remembered card is the `Remembered` the return moves.
     const QString script = QStringLiteral(
         "Name:Test Hellkite\nManaCost:4 R R\nTypes:Creature Dragon\nPT:6/5\nK:Flying\n"
-        "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigChangeZone | "
+        "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigChangeZone "
+        "| "
         "OptionalDecider$ You\n"
         "SVar:TrigChangeZone:DB$ ChangeZone | ChangeType$ Card.IsCommander+YouOwn | ChangeNum$ 1 | Mandatory$ True | "
         "Origin$ Command | Destination$ Battlefield | Hidden$ True | RememberChanged$ True | SubAbility$ DBAnimate\n"
-        "SVar:DBAnimate:DB$ Animate | Keywords$ Haste | Defined$ Remembered | Duration$ Permanent | SubAbility$ DBDelTrig\n"
+        "SVar:DBAnimate:DB$ Animate | Keywords$ Haste | Defined$ Remembered | Duration$ Permanent | SubAbility$ "
+        "DBDelTrig\n"
         "SVar:DBDelTrig:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ TrigReturn | "
         "RememberObjects$ RememberedLKI | SubAbility$ DBCleanup\n"
-        "SVar:TrigReturn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Command | Defined$ DelayTriggerRememberedLKI\n"
+        "SVar:TrigReturn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Command | Defined$ "
+        "DelayTriggerRememberedLKI\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n");
     const FaceSupport support = checkSupport(CardScript::parse(script).faces[0]);
     QStringList reasons = support.vetoReasons;
@@ -89,9 +92,8 @@ TEST(T8_218ZoneWordsP4, TargetedTwoZoneOriginStaysManual)
 {
     // Angel of Serenity: exile up to three creature cards from battlefields and graveyards. Missing: the server picks
     // one origin for the whole targeted link (the first), so a graveyard card would be planned as a battlefield one.
-    const QStringList reasons =
-        reasonsOf("DB$ ChangeZone | TargetMin$ 0 | TargetMax$ 3 | ValidTgts$ Creature.Other | "
-                  "Origin$ Battlefield,Graveyard | Destination$ Exile | RememberChanged$ True");
+    const QStringList reasons = reasonsOf("DB$ ChangeZone | TargetMin$ 0 | TargetMax$ 3 | ValidTgts$ Creature.Other | "
+                                          "Origin$ Battlefield,Graveyard | Destination$ Exile | RememberChanged$ True");
     EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Battlefield")) << joined(reasons);
     EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Graveyard")) << joined(reasons);
 }

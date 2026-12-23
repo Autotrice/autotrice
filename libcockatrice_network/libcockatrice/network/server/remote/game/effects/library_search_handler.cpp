@@ -465,8 +465,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     SearchMode mode = SearchMode::Move;
     if (spec.destination == Zone::Library) {
         // No LibraryPosition$ is the top: the pick goes back on top of the shuffled library (Sterling Grove).
-        const bool topOrBottom =
-            !spec.hasLibraryPosition || spec.libraryPosition == 0 || spec.libraryPosition == -1;
+        const bool topOrBottom = !spec.hasLibraryPosition || spec.libraryPosition == 0 || spec.libraryPosition == -1;
         if (spec.rememberChanged && !spec.hasLibraryPosition && !spec.tapped) {
             mode = SearchMode::Remember;
         } else if (topOrBottom && !spec.rememberChanged && !spec.tapped) {
