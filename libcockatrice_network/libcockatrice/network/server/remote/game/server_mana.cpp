@@ -4935,18 +4935,30 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                 }
                 // KW-FORETELL: a foretold card cast from exile is priced with its foretell cost, but not in the turn it
-                // was foretold (CR 702.143a). A payment sent explicitly is only checked against it.
+                // was foretold (CR 702.143a). A payment sent explicitly is only checked against it. A card foretold
+                // through a hand grant (Dream Devourer) keeps the cost the grant gave it on the card.
                 if (!freeThroughStatic && spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE) &&
                     spell->getForetoldEpoch() >= 0) {
                     const rules::AltCastSpec foretell =
                         rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Foretell);
+                    rules::Cost foretellCost;
+                    bool foretellKnown = false;
                     if (foretell.kind != rules::AltCastSpec::None) {
+                        foretellCost = foretell.cost;
+                        foretellKnown = true;
+                    } else if (!spell->getForetoldGrantedCost().isEmpty()) {
+                        // `0` is a real foretell cost (a {1} or {2} card under Dream Devourer): only an empty
+                        // string means no cost.
+                        foretellCost = rules::Cost::parse(spell->getForetoldGrantedCost());
+                        foretellKnown = true;
+                    }
+                    if (foretellKnown) {
                         if (spell->getForetoldEpoch() >= game->getTurnEpoch()) {
                             return refusedPayment(result,
                                                   QStringLiteral("foretold this turn: it can be cast on a later turn"));
                         }
                         keywordAltApplied = true;
-                        cost = foretell.cost;
+                        cost = foretellCost;
                         result.issues << QStringLiteral("priced with its Foretell cost");
                     }
                 }

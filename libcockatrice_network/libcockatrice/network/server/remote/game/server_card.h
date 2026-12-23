@@ -369,6 +369,11 @@ struct CardRulesState
     /// its foretell cost on a later turn. Z: cleared on any zone change except exile -> stack (the spell stays foretold
     /// while it is cast); R: no (server-only; the face-down card is all a client sees); U: yes (whole-struct snapshot).
     int foretoldEpoch = -1;
+    /// KW-FORETELL, server-only: the foretell cost a hand grant gave the card when it was foretold (Dream Devourer:
+    /// its mana cost reduced by {2}), empty when the printed face carries the keyword. Stored because the granting
+    /// permanent may be gone when the card is cast. Z: cleared with foretoldEpoch; R: no; U: yes (whole-struct
+    /// snapshot).
+    QString foretoldGrantedCost;
     /// KW-CLOAK (CR 701.58), server-only: this card was put onto the battlefield face down by `DB$ Cloak`, so it is a
     /// 2/2 creature and its controller may turn it face up for its mana cost if it is a creature card. Its ward {2}
     /// is read where a face-down permanent's keywords are (#1986). A manual face-down flip clears it. Read only while
@@ -1013,6 +1018,15 @@ public:
     int getForetoldEpoch() const
     {
         return rules.foretoldEpoch;
+    }
+    /// KW-FORETELL: the foretell cost a hand grant gave the card when it was foretold, empty for a printed one.
+    const QString &getForetoldGrantedCost() const
+    {
+        return rules.foretoldGrantedCost;
+    }
+    void setForetoldGrantedCost(const QString &cost)
+    {
+        rules.foretoldGrantedCost = cost;
     }
     /// KW-CLOAK: this face-down permanent was cloaked (CR 701.58); it has ward {2} while face down and may be turned
     /// face up for its mana cost if it is a creature card.

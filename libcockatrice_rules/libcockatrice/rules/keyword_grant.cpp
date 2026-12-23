@@ -667,10 +667,23 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
             continue;
         }
         const AltCastSpec spec = AltCastSpec::parse(keyword);
-        // Plain Cycling and TypeCycling are read when the card is cycled; Miracle when the card is drawn (KW-MIRACLE).
-        if ((spec.kind != AltCastSpec::Cycling && spec.kind != AltCastSpec::TypeCycling &&
-             spec.kind != AltCastSpec::Miracle) ||
-            !spec.isSupported()) {
+        // Plain Cycling and TypeCycling are read when the card is cycled; Miracle when the card is drawn (KW-MIRACLE);
+        // Foretell when the card is foretold (Dream Devourer grants a bare one: the cost is the affected card's mana
+        // cost reduced by {2}, read by the foretell action).
+        bool read = false;
+        switch (spec.kind) {
+            case AltCastSpec::Cycling:
+            case AltCastSpec::TypeCycling:
+            case AltCastSpec::Miracle:
+                read = spec.isSupported();
+                break;
+            case AltCastSpec::Foretell:
+                read = keyword.section(QLatin1Char(':'), 1).trimmed().isEmpty() || spec.isSupported();
+                break;
+            default:
+                break;
+        }
+        if (!read) {
             result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
         }
     }
