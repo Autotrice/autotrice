@@ -1,15 +1,15 @@
 {
     "cards": [
-        "Swamp",
-        "Island",
         "Grizzly Bears",
         "Mountain",
+        "Dominion Infiltration",
+        "Island",
+        "Swamp",
         "Forest",
-        "Plains",
-        "Brokers Confluence"
+        "Plains"
     ],
-    "name": "brokers-confluence-support-mismatch-8336d2bb",
-    "origin": "found by sim_runner --probe-card \"Brokers Confluence\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Brokers Confluence code 11: draw an arrow from this spell on the stack to each of its targets, then resolve)",
+    "name": "dominion-infiltration-support-mismatch-d66f98f1",
+    "origin": "found by sim_runner --probe-card \"Dominion Infiltration\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Dominion Infiltration code 11: this CopyPermanent is done by hand)",
     "setup": {
         "A": {
             "battlefield": [
@@ -32,11 +32,10 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest",
-                "Grizzly Bears"
+                "Forest"
             ],
             "hand": [
-                "Brokers Confluence"
+                "Dominion Infiltration"
             ],
             "library_top": [
                 "Forest",
@@ -55,6 +54,8 @@
         },
         "B": {
             "battlefield": [
+                "Grizzly Bears",
+                "Grizzly Bears"
             ],
             "hand": [
             ],
@@ -79,110 +80,122 @@
     "shrunk_from": {
         "cards": 7,
         "setup": 55,
-        "steps": 19
+        "steps": 20
     },
     "steps": [
         {
-            "card": "Brokers Confluence",
+            "card": "Dominion Infiltration",
             "do": "move",
             "from": "hand",
             "to": "stack"
         },
         {
-            "do": "answer_prompt",
-            "options": [
-                0,
-                1,
-                2
-            ]
-        },
-        {
-            "card": "Forest",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Forest",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Island",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Island",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Brokers Confluence",
-            "do": "pay_cost",
+            "card": "Dominion Infiltration",
+            "do": "create_arrow",
             "from": "stack",
-            "payment": {
-                "g": 1,
-                "u": 1,
-                "w": 3
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "B",
+                "zone": "battlefield"
             }
         },
         {
-            "card": "Brokers Confluence",
+            "card": "Dominion Infiltration",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears#2",
+                "player": "B",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Mountain#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Mountain#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Dominion Infiltration",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 3,
+                "w": 2
+            },
+            "x": 2
+        },
+        {
+            "card": "Dominion Infiltration",
             "do": "resolve",
             "expect": {
                 "accepted": true
             }
         }
     ],
-    "xfail": "8336d2bb"
+    "xfail": "d66f98f1"
 }

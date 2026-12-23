@@ -1,14 +1,15 @@
 {
     "cards": [
-        "Huddle Up",
+        "Forest",
         "Mountain",
         "Swamp",
         "Island",
-        "Forest",
-        "Plains"
+        "Grizzly Bears",
+        "Plains",
+        "Bioshift"
     ],
-    "name": "huddle-up-support-mismatch-5d073634",
-    "origin": "found by sim_runner --probe-card \"Huddle Up\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Huddle Up code 11: this spell needs 2 targets, but has 1 arrows; draw or remove arrows)",
+    "name": "bioshift-support-mismatch-64eab39e",
+    "origin": "found by sim_runner --probe-card \"Bioshift\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Bioshift code 11: this spell's targets must share one controller; change an arrow)",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,10 +32,11 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears"
             ],
             "hand": [
-                "Huddle Up"
+                "Bioshift"
             ],
             "library_top": [
                 "Forest",
@@ -42,17 +44,18 @@
                 "Island",
                 "Forest",
                 "Swamp",
+                "Forest",
                 "Island",
                 "Plains",
                 "Plains",
                 "Island",
                 "Mountain",
-                "Plains",
-                "Mountain"
+                "Plains"
             ]
         },
         "B": {
             "battlefield": [
+                "Grizzly Bears"
             ],
             "hand": [
             ],
@@ -76,82 +79,50 @@
     },
     "shrunk_from": {
         "cards": 7,
-        "setup": 56,
-        "steps": 13
+        "setup": 55,
+        "steps": 5
     },
     "steps": [
         {
-            "card": "Huddle Up",
+            "card": "Bioshift",
             "do": "move",
             "from": "hand",
             "to": "stack"
         },
         {
-            "card": "Huddle Up",
+            "card": "Bioshift",
             "do": "create_arrow",
             "from": "stack",
             "target": {
-                "player": "B"
+                "card": "Grizzly Bears",
+                "player": "A",
+                "zone": "battlefield"
             }
         },
         {
-            "card": "Island",
-            "do": "tap_for_mana",
-            "index": 0
+            "card": "Bioshift",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "B",
+                "zone": "battlefield"
+            }
         },
         {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Island",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Huddle Up",
+            "card": "Bioshift",
             "do": "pay_cost",
             "from": "stack",
             "payment": {
-                "u": 1,
-                "w": 2
             }
         },
         {
-            "card": "Huddle Up",
+            "card": "Bioshift",
             "do": "resolve",
             "expect": {
                 "accepted": true
             }
         }
     ],
-    "xfail": "5d073634"
+    "xfail": "64eab39e"
 }

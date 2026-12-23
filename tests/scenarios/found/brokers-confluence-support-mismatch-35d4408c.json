@@ -1,15 +1,15 @@
 {
     "cards": [
-        "Last Night Together",
-        "Swamp",
-        "Mountain",
-        "Grizzly Bears",
         "Forest",
+        "Plains",
+        "Swamp",
+        "Grizzly Bears",
         "Island",
-        "Plains"
+        "Mountain",
+        "Brokers Confluence"
     ],
-    "name": "last-night-together-support-mismatch-3179a88d",
-    "origin": "found by sim_runner --probe-card \"Last Night Together\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Last Night Together code 11: this spell needs 2 targets, but has 1 arrows; draw or remove arrows)",
+    "name": "brokers-confluence-support-mismatch-35d4408c",
+    "origin": "found by sim_runner --probe-card \"Brokers Confluence\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Brokers Confluence code 11: this spell needs 2 targets across its effects, but has 1 arrows; draw or remove arrows)",
     "setup": {
         "A": {
             "battlefield": [
@@ -36,7 +36,7 @@
                 "Grizzly Bears"
             ],
             "hand": [
-                "Last Night Together"
+                "Brokers Confluence"
             ],
             "library_top": [
                 "Forest",
@@ -44,13 +44,13 @@
                 "Island",
                 "Forest",
                 "Swamp",
+                "Forest",
                 "Island",
                 "Plains",
                 "Plains",
+                "Island",
                 "Mountain",
-                "Plains",
-                "Mountain",
-                "Forest"
+                "Plains"
             ]
         },
         "B": {
@@ -78,18 +78,26 @@
     },
     "shrunk_from": {
         "cards": 7,
-        "setup": 56,
-        "steps": 19
+        "setup": 55,
+        "steps": 20
     },
     "steps": [
         {
-            "card": "Last Night Together",
+            "card": "Brokers Confluence",
             "do": "move",
             "from": "hand",
             "to": "stack"
         },
         {
-            "card": "Last Night Together",
+            "do": "answer_prompt",
+            "options": [
+                0,
+                1,
+                2
+            ]
+        },
+        {
+            "card": "Brokers Confluence",
             "do": "create_arrow",
             "from": "stack",
             "target": {
@@ -99,20 +107,6 @@
             }
         },
         {
-            "card": "Mountain",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Mountain",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
             "card": "Forest",
             "do": "tap_for_mana",
             "index": 0
@@ -137,6 +131,20 @@
         },
         {
             "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
             "do": "tap_for_mana",
             "index": 0
         },
@@ -169,22 +177,22 @@
             "index": 0
         },
         {
-            "card": "Last Night Together",
+            "card": "Brokers Confluence",
             "do": "pay_cost",
             "from": "stack",
             "payment": {
                 "g": 1,
-                "r": 1,
+                "u": 1,
                 "w": 3
             }
         },
         {
-            "card": "Last Night Together",
+            "card": "Brokers Confluence",
             "do": "resolve",
             "expect": {
                 "accepted": true
             }
         }
     ],
-    "xfail": "3179a88d"
+    "xfail": "35d4408c"
 }

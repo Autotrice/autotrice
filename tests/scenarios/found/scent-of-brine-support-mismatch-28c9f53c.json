@@ -1,14 +1,15 @@
 {
     "cards": [
-        "Forest",
         "Mountain",
-        "Barrel Down Sokenzan",
-        "Island",
+        "Scent of Brine",
         "Swamp",
-        "Plains"
+        "Forest",
+        "Plains",
+        "Island",
+        "Lightning Bolt"
     ],
-    "name": "barrel-down-sokenzan-support-mismatch-dee990dd",
-    "origin": "found by sim_runner --probe-card \"Barrel Down Sokenzan\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Barrel Down Sokenzan code 11: draw an arrow from this spell on the stack to its target, then resolve)",
+    "name": "scent-of-brine-support-mismatch-28c9f53c",
+    "origin": "found by sim_runner --probe-card \"Scent of Brine\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Scent of Brine code 11: can't work out what the payer owes (UnlessCost$ ScentOfBrineX); resolve it by hand)",
     "setup": {
         "A": {
             "battlefield": [
@@ -34,21 +35,22 @@
                 "Forest"
             ],
             "hand": [
-                "Barrel Down Sokenzan"
+                "Lightning Bolt",
+                "Scent of Brine"
             ],
             "library_top": [
-                "Forest",
-                "Island",
                 "Island",
                 "Forest",
+                "Forest",
+                "Forest",
+                "Mountain",
+                "Island",
                 "Swamp",
                 "Forest",
-                "Island",
-                "Plains",
-                "Plains",
-                "Island",
                 "Mountain",
-                "Plains"
+                "Plains",
+                "Scent of Brine",
+                "Swamp"
             ]
         },
         "B": {
@@ -57,93 +59,125 @@
             "hand": [
             ],
             "library_top": [
-                "Island",
-                "Plains",
+                "Swamp",
                 "Mountain",
                 "Forest",
                 "Forest",
-                "Island",
-                "Swamp",
                 "Mountain",
+                "Forest",
+                "Forest",
+                "Plains",
                 "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Island",
+                "Island",
+                "Island"
             ]
         },
         "active": "A",
         "phase": "main1"
     },
     "shrunk_from": {
-        "cards": 7,
+        "cards": 8,
         "setup": 55,
-        "steps": 12
+        "steps": 16
     },
     "steps": [
         {
-            "card": "Barrel Down Sokenzan",
+            "card": "Lightning Bolt",
             "do": "move",
             "from": "hand",
             "to": "stack"
         },
         {
-            "card": "Mountain",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Mountain",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Barrel Down Sokenzan",
-            "do": "pay_cost",
+            "card": "Lightning Bolt",
+            "do": "create_arrow",
             "from": "stack",
-            "payment": {
-                "r": 1,
-                "w": 2
+            "target": {
+                "player": "B"
             }
         },
         {
-            "card": "Barrel Down Sokenzan",
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1
+            }
+        },
+        {
+            "card": "Scent of Brine",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Scent of Brine",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Lightning Bolt",
+                "player": "A",
+                "zone": "stack"
+            }
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Scent of Brine",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Scent of Brine",
             "do": "resolve",
             "expect": {
                 "accepted": true
             }
         }
     ],
-    "xfail": "dee990dd"
+    "xfail": "28c9f53c"
 }

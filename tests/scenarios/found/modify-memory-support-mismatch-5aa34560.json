@@ -1,15 +1,15 @@
 {
     "cards": [
-        "Plains",
-        "Swamp",
-        "Island",
         "Mountain",
-        "Lightning Bolt",
-        "Scent of Brine",
-        "Forest"
+        "Swamp",
+        "Modify Memory",
+        "Island",
+        "Forest",
+        "Plains",
+        "Grizzly Bears"
     ],
-    "name": "scent-of-brine-support-mismatch-1db68cdb",
-    "origin": "found by sim_runner --probe-card \"Scent of Brine\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Scent of Brine code 11: draw an arrow from this spell on the stack to its target, then resolve)",
+    "name": "modify-memory-support-mismatch-5aa34560",
+    "origin": "found by sim_runner --probe-card \"Modify Memory\" --policy alt --seed 1: support_mismatch (RESOLVE_REFUSED: Modify Memory code 11: this spell's targets must have different controllers; change an arrow)",
     "setup": {
         "A": {
             "battlefield": [
@@ -35,96 +35,81 @@
                 "Forest"
             ],
             "hand": [
-                "Lightning Bolt",
-                "Scent of Brine"
+                "Modify Memory"
             ],
             "library_top": [
+                "Forest",
+                "Island",
                 "Island",
                 "Forest",
-                "Forest",
-                "Forest",
-                "Mountain",
-                "Island",
                 "Swamp",
-                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
                 "Mountain",
                 "Plains",
-                "Scent of Brine",
-                "Swamp"
+                "Mountain",
+                "Forest"
             ]
         },
         "B": {
             "battlefield": [
+                "Grizzly Bears",
+                "Grizzly Bears"
             ],
             "hand": [
             ],
             "library_top": [
-                "Swamp",
-                "Mountain",
-                "Forest",
-                "Forest",
-                "Mountain",
-                "Forest",
-                "Forest",
+                "Island",
                 "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
                 "Swamp",
-                "Island",
-                "Island",
-                "Island"
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
             ]
         },
         "active": "A",
         "phase": "main1"
     },
     "shrunk_from": {
-        "cards": 8,
-        "setup": 55,
-        "steps": 15
+        "cards": 7,
+        "setup": 56,
+        "steps": 20
     },
     "steps": [
         {
-            "card": "Lightning Bolt",
+            "card": "Modify Memory",
             "do": "move",
             "from": "hand",
             "to": "stack"
         },
         {
-            "card": "Lightning Bolt",
+            "card": "Modify Memory",
             "do": "create_arrow",
             "from": "stack",
             "target": {
-                "player": "B"
+                "card": "Grizzly Bears",
+                "player": "B",
+                "zone": "battlefield"
             }
         },
         {
-            "card": "Mountain",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Mountain",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Lightning Bolt",
-            "do": "pay_cost",
+            "card": "Modify Memory",
+            "do": "create_arrow",
             "from": "stack",
-            "payment": {
-                "r": 1
+            "target": {
+                "card": "Grizzly Bears#2",
+                "player": "B",
+                "zone": "battlefield"
             }
         },
         {
-            "card": "Scent of Brine",
-            "do": "move",
-            "from": "hand",
-            "to": "stack"
-        },
-        {
             "card": "Island",
             "do": "tap_for_mana",
             "index": 0
@@ -153,21 +138,63 @@
             "index": 0
         },
         {
-            "card": "Scent of Brine",
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Modify Memory",
             "do": "pay_cost",
             "from": "stack",
             "payment": {
                 "u": 1,
-                "w": 1
+                "w": 4
             }
         },
         {
-            "card": "Scent of Brine",
+            "card": "Modify Memory",
             "do": "resolve",
             "expect": {
                 "accepted": true
             }
         }
     ],
-    "xfail": "1db68cdb"
+    "xfail": "5aa34560"
 }

@@ -1,15 +1,15 @@
 {
     "cards": [
-        "Modify Memory",
-        "Island",
         "Mountain",
-        "Forest",
-        "Swamp",
+        "Island",
         "Plains",
-        "Grizzly Bears"
+        "Swamp",
+        "Grizzly Bears",
+        "Switcheroo",
+        "Forest"
     ],
-    "name": "modify-memory-support-mismatch-3faaf010",
-    "origin": "found by sim_runner --probe-card \"Modify Memory\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Modify Memory code 11: this spell needs 2 targets, but has 1 arrows; draw or remove arrows)",
+    "name": "switcheroo-undo-mismatch-3f906493",
+    "origin": "found by sim_runner --probe-card \"Switcheroo\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Switcheroo did not restore the state:\n  + (extra) A.table#44 goo.gle/debugonly   id: 44 name: \"Grizzly Bears\" x: 54 y: 0 tapped: f)",
     "setup": {
         "A": {
             "battlefield": [
@@ -33,20 +33,24 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Grizzly Bears"
+                "Grizzly Bears",
+                {
+                    "name": "Switcheroo",
+                    "ready": true
+                }
             ],
             "hand": [
-                "Modify Memory"
+                "Switcheroo"
             ],
             "library_top": [
                 "Forest",
                 "Island",
+                "Plains",
                 "Island",
                 "Forest",
-                "Swamp",
                 "Island",
                 "Plains",
-                "Plains",
+                "Swamp",
                 "Mountain",
                 "Plains",
                 "Mountain",
@@ -55,6 +59,7 @@
         },
         "B": {
             "battlefield": [
+                "Grizzly Bears"
             ],
             "hand": [
             ],
@@ -79,17 +84,17 @@
     "shrunk_from": {
         "cards": 7,
         "setup": 56,
-        "steps": 19
+        "steps": 27
     },
     "steps": [
         {
-            "card": "Modify Memory",
+            "card": "Switcheroo",
             "do": "move",
             "from": "hand",
             "to": "stack"
         },
         {
-            "card": "Modify Memory",
+            "card": "Switcheroo",
             "do": "create_arrow",
             "from": "stack",
             "target": {
@@ -99,18 +104,39 @@
             }
         },
         {
+            "card": "Switcheroo",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "B",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
             "card": "Island",
             "do": "tap_for_mana",
             "index": 0
         },
         {
             "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
             "what": "mana"
         },
         {
             "card": "Island",
             "do": "tap_for_mana",
             "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
         },
         {
             "card": "Plains",
@@ -119,6 +145,9 @@
         },
         {
             "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
             "what": "mana"
         },
         {
@@ -127,18 +156,29 @@
             "index": 0
         },
         {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
             "card": "Plains#2",
             "do": "tap_for_mana",
             "index": 0
         },
         {
             "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
             "what": "mana"
         },
         {
             "card": "Plains#2",
             "do": "tap_for_mana",
             "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-4"
         },
         {
             "card": "Plains#3",
@@ -147,6 +187,9 @@
         },
         {
             "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-4"
+            },
             "what": "mana"
         },
         {
@@ -155,12 +198,19 @@
             "index": 0
         },
         {
+            "do": "snapshot",
+            "name": "before-5"
+        },
+        {
             "card": "Plains#4",
             "do": "tap_for_mana",
             "index": 0
         },
         {
             "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-5"
+            },
             "what": "mana"
         },
         {
@@ -169,7 +219,7 @@
             "index": 0
         },
         {
-            "card": "Modify Memory",
+            "card": "Switcheroo",
             "do": "pay_cost",
             "from": "stack",
             "payment": {
@@ -178,12 +228,20 @@
             }
         },
         {
-            "card": "Modify Memory",
-            "do": "resolve",
+            "do": "snapshot",
+            "name": "before-6"
+        },
+        {
+            "card": "Switcheroo",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
             "expect": {
-                "accepted": true
-            }
+                "matches_snapshot": "before-6"
+            },
+            "what": "resolve"
         }
     ],
-    "xfail": "3faaf010"
+    "xfail": "3f906493"
 }

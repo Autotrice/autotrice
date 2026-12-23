@@ -1,14 +1,15 @@
 {
     "cards": [
         "Island",
-        "Undying Flames",
+        "Mountain",
         "Forest",
         "Swamp",
-        "Plains",
-        "Mountain"
+        "Grizzly Bears",
+        "Modify Memory",
+        "Plains"
     ],
-    "name": "undying-flames-support-mismatch-9cb5a96e",
-    "origin": "found by sim_runner --probe-card \"Undying Flames\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Undying Flames code 11: draw an arrow from this spell on the stack to its target, then resolve)",
+    "name": "modify-memory-support-mismatch-e86e02dc",
+    "origin": "found by sim_runner --probe-card \"Modify Memory\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Modify Memory code 11: this effect's condition depends on what an earlier part of it does; resolve it by hand)",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,20 +32,21 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears"
             ],
             "hand": [
-                "Undying Flames"
+                "Modify Memory"
             ],
             "library_top": [
                 "Forest",
                 "Island",
-                "Plains",
                 "Island",
                 "Forest",
+                "Swamp",
                 "Island",
                 "Plains",
-                "Swamp",
+                "Plains",
                 "Mountain",
                 "Plains",
                 "Mountain",
@@ -53,6 +55,7 @@
         },
         "B": {
             "battlefield": [
+                "Grizzly Bears"
             ],
             "hand": [
             ],
@@ -77,17 +80,37 @@
     "shrunk_from": {
         "cards": 7,
         "setup": 56,
-        "steps": 21
+        "steps": 20
     },
     "steps": [
         {
-            "card": "Undying Flames",
+            "card": "Modify Memory",
             "do": "move",
             "from": "hand",
             "to": "stack"
         },
         {
-            "card": "Mountain",
+            "card": "Modify Memory",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "A",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Modify Memory",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "B",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Island",
             "do": "tap_for_mana",
             "index": 0
         },
@@ -96,21 +119,7 @@
             "what": "mana"
         },
         {
-            "card": "Mountain",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Mountain#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Mountain#2",
+            "card": "Island",
             "do": "tap_for_mana",
             "index": 0
         },
@@ -171,21 +180,21 @@
             "index": 0
         },
         {
-            "card": "Undying Flames",
+            "card": "Modify Memory",
             "do": "pay_cost",
             "from": "stack",
             "payment": {
-                "r": 2,
+                "u": 1,
                 "w": 4
             }
         },
         {
-            "card": "Undying Flames",
+            "card": "Modify Memory",
             "do": "resolve",
             "expect": {
                 "accepted": true
             }
         }
     ],
-    "xfail": "9cb5a96e"
+    "xfail": "e86e02dc"
 }

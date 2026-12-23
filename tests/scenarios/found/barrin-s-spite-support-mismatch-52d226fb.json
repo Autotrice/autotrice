@@ -1,15 +1,15 @@
 {
     "cards": [
+        "Island",
         "Swamp",
-        "Plains",
-        "Denied!",
-        "Lightning Bolt",
+        "Barrin's Spite",
+        "Grizzly Bears",
         "Forest",
-        "Mountain",
-        "Island"
+        "Plains",
+        "Mountain"
     ],
-    "name": "denied-support-mismatch-be3403d4",
-    "origin": "found by sim_runner --probe-card \"Denied!\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Denied! code 11: draw an arrow from this spell on the stack to its target, then resolve)",
+    "name": "barrin-s-spite-support-mismatch-52d226fb",
+    "origin": "found by sim_runner --probe-card \"Barrin's Spite\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Barrin's Spite code 11: this spell's targets must share one controller; change an arrow)",
     "setup": {
         "A": {
             "battlefield": [
@@ -32,97 +32,82 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears"
             ],
             "hand": [
-                "Lightning Bolt",
-                "Denied!"
+                "Barrin's Spite"
             ],
             "library_top": [
                 "Forest",
                 "Island",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
                 "Forest",
                 "Island",
-                "Mountain",
-                "Swamp",
-                "Denied!",
-                "Mountain",
                 "Plains",
-                "Swamp"
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
             ]
         },
         "B": {
             "battlefield": [
+                "Grizzly Bears"
             ],
             "hand": [
             ],
             "library_top": [
-                "Swamp",
-                "Mountain",
-                "Forest",
-                "Forest",
-                "Mountain",
-                "Forest",
-                "Forest",
+                "Island",
                 "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
                 "Swamp",
-                "Island",
-                "Island",
-                "Island"
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
             ]
         },
         "active": "A",
         "phase": "main1"
     },
     "shrunk_from": {
-        "cards": 8,
-        "setup": 55,
-        "steps": 12
+        "cards": 7,
+        "setup": 56,
+        "steps": 17
     },
     "steps": [
         {
-            "card": "Lightning Bolt",
+            "card": "Barrin's Spite",
             "do": "move",
             "from": "hand",
             "to": "stack"
         },
         {
-            "card": "Lightning Bolt",
+            "card": "Barrin's Spite",
             "do": "create_arrow",
             "from": "stack",
             "target": {
-                "player": "B"
+                "card": "Grizzly Bears",
+                "player": "A",
+                "zone": "battlefield"
             }
         },
         {
-            "card": "Mountain",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Mountain",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Lightning Bolt",
-            "do": "pay_cost",
+            "card": "Barrin's Spite",
+            "do": "create_arrow",
             "from": "stack",
-            "payment": {
-                "r": 1
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "B",
+                "zone": "battlefield"
             }
-        },
-        {
-            "card": "Denied!",
-            "do": "move",
-            "from": "hand",
-            "to": "stack"
         },
         {
             "card": "Island",
@@ -139,20 +124,64 @@
             "index": 0
         },
         {
-            "card": "Denied!",
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Barrin's Spite",
             "do": "pay_cost",
             "from": "stack",
             "payment": {
-                "u": 1
+                "b": 1,
+                "u": 1,
+                "w": 2
             }
         },
         {
-            "card": "Denied!",
+            "card": "Barrin's Spite",
             "do": "resolve",
             "expect": {
                 "accepted": true
             }
         }
     ],
-    "xfail": "be3403d4"
+    "xfail": "52d226fb"
 }
