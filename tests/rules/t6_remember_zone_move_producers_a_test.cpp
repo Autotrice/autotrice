@@ -213,13 +213,20 @@ TEST(T6RememberZoneMoveProducersA, ChangeZoneAllRememberedFilterStaysManual)
                     .contains(QStringLiteral("param:ChangeZoneAll.RememberChanged")));
 }
 
-TEST(T6RememberZoneMoveProducersA, ImprintLastStaysManual)
+TEST(T6RememberZoneMoveProducersA, ImprintLastIsReadOnlyBesideAnImprint)
 {
-    // Duplicant: ImprintLast$ picks the last card of the move; the server reads no such flag.
+    // Duplicant (#2762): ImprintLast$ keeps only the last card of the move imprinted.
+    EXPECT_TRUE(noReason("Name:Test Duplicant\nManaCost:6\nTypes:Artifact Creature Shapeshifter\nPT:2/4\n"
+                         "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                         "Execute$ TrigExile\n"
+                         "SVar:TrigExile:DB$ ChangeZone | Unimprint$ True | Imprint$ True | ImprintLast$ True | "
+                         "Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature.!token\n",
+                         "param:ChangeZone.ImprintLast"));
+    // With no Imprint$ on the link there is nothing to narrow.
     EXPECT_TRUE(reasonsOf("Name:Test Duplicant\nManaCost:6\nTypes:Artifact Creature Shapeshifter\nPT:2/4\n"
                           "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                           "Execute$ TrigExile\n"
-                          "SVar:TrigExile:DB$ ChangeZone | Unimprint$ True | Imprint$ True | ImprintLast$ True | "
+                          "SVar:TrigExile:DB$ ChangeZone | ImprintLast$ True | "
                           "Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature.!token\n")
                     .contains(QStringLiteral("param:ChangeZone.ImprintLast")));
 }
