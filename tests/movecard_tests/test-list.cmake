@@ -89,6 +89,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_restrict_forms_test
   cast_restrict_test
   cast_through_source_test
+  cast_trigger_pay_test
   cda_condition_test
   change_targets_test
   change_zone_forget_targets_test
@@ -547,6 +548,7 @@ set(MOVECARD_STANDARD_TESTS
   reconfigurekw_test
   reconnect_test
   recruit_test
+  redo_granted_ability_test
   reducecost_amount_test
   reducecost_first_spell_test
   reducecost_relative_test
@@ -704,6 +706,7 @@ set(MOVECARD_STANDARD_TESTS
   tap_power_value_test
   tap_remember_tapped_test
   tap_untap_all_test
+  twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
   taps_mana_bonus_test
@@ -942,6 +945,7 @@ set(MOVECARD_STANDARD_TESTS
   ward_costs_test
   wheels_test
   x_paid_test
+  x_paid_undo_redo_test
   yarus_faceup_return_test
   zero_amount_looks_test
   zone_all_defined_test
