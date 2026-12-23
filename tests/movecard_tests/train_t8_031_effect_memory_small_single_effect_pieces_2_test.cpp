@@ -47,17 +47,17 @@ TEST(T8_031MemorySupport, ChosenNumberReadByACostStaticThroughAnSVar)
                   "SVar:X:Count$LifeYouLostThisTurn\n"
                   "SVar:Num:Count$ChosenNumber\n")),
               QStringList{});
-    // A trigger reading the number stays manual: an offered trigger carries no chosen number.
-    EXPECT_TRUE(
-        faceReasons(
-            QStringLiteral("Name:Test Chosen Trigger\nManaCost:1 R\nTypes:Sorcery\n"
-                           "A:SP$ Effect | Duration$ Permanent | Triggers$ NextSpell | SetChosenNumber$ X\n"
-                           "SVar:NextSpell:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You "
-                           "| Execute$ TrigDamage | OneOff$ True\n"
-                           "SVar:TrigDamage:DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ Y\n"
-                           "SVar:X:Count$Valid Creature.YouCtrl$CardCounters.P1P1\n"
-                           "SVar:Y:Count$ChosenNumber\n"))
-            .contains(QStringLiteral("param:Effect.SetChosenNumber.reader")));
+    // A trigger the Effect hosts reads the number too (#2605): its resolve carries the number the Effect was given.
+    // molten_impact_test plays this in a game.
+    EXPECT_EQ(faceReasons(QStringLiteral(
+                  "Name:Test Chosen Trigger\nManaCost:1 R\nTypes:Sorcery\n"
+                  "A:SP$ Effect | Duration$ Permanent | Triggers$ NextSpell | SetChosenNumber$ X\n"
+                  "SVar:NextSpell:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You "
+                  "| Execute$ TrigDamage | OneOff$ True\n"
+                  "SVar:TrigDamage:DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ Y\n"
+                  "SVar:X:Count$Valid Creature.YouCtrl$CardCounters.P1P1\n"
+                  "SVar:Y:Count$ChosenNumber\n")),
+              QStringList{});
     // A description that only mentions the number is not a reader.
     EXPECT_TRUE(
         faceReasons(QStringLiteral("Name:Test Chosen Talk\nManaCost:1 R\nTypes:Sorcery\n"

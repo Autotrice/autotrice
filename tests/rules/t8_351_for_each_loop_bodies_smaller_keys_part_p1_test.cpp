@@ -63,12 +63,20 @@ TEST(T8_351ForEachLoopBodiesSmallerKeys, ChangeTypeReadsTheRealRememberedSetInAn
 TEST(T8_351ForEachLoopBodiesSmallerKeys, ChangeTypeReadsTheImprintedCardInAnImprintedPass)
 {
     // Reap Intellect: the iteration card is the imprinted one, so a selector naming `Imprinted` reads it.
-    const FaceSupport support = check(
-        kRepeatImprinted,
+    const QString body =
         QStringLiteral("SVar:DBA:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | DefinedPlayer$ You | "
-                       "Chooser$ You | ChangeType$ Card.sharesNameWith Imprinted | ChangeNum$ 1 | Hidden$ True\n"));
+                       "Chooser$ You | ChangeType$ Card.sharesNameWith Imprinted | ChangeNum$ 1 | Hidden$ True\n");
+    const FaceSupport support = check(QStringLiteral("RepeatEach | RepeatCards$ Creature | Zone$ Exile | "
+                                                     "UseImprinted$ True | RepeatSubAbility$ DBA"),
+                                      body);
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
+    // The same body over the remembered cards in exile, as on the card, stays manual for the loop alone: the resolver
+    // can't pick those cards out before they get there (#2586).
+    const FaceSupport onMemory = check(kRepeatImprinted, body);
+    ASSERT_EQ(onMemory.abilities.size(), 1);
+    EXPECT_FALSE(onMemory.abilities[0].supported);
+    EXPECT_EQ(onMemory.abilities[0].reasons, QStringList{QStringLiteral("param:RepeatEach.RepeatCards:memory")});
 }
 
 TEST(T8_351ForEachLoopBodiesSmallerKeys, ChangeTypeReadsTheIterationPlayersCardsInAPlayerPass)

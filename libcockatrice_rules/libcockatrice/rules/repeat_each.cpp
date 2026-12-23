@@ -618,6 +618,85 @@ QList<ScriptAbility> linksBefore(const ScriptAbility &link, const QMap<QString, 
     return before;
 }
 
+/// How a `RepeatCards$` selector uses the resolve's memory.
+enum class PoolMemory
+{
+    None,       ///< judged from the board when the chain is expanded
+    Remembered, ///< every alternative asks for a remembered card (`IsRemembered`, `greatestRememberedCMC`)
+    Unreadable, ///< asks about the memory in another way: nothing answers it for this loop
+};
+
+PoolMemory poolMemoryOf(const QString &valid)
+{
+    static const QSet<QString> member = {"Remembered", "IsRemembered", "greatestRememberedCMC"};
+    static const QSet<QString> other = {"!Remembered",       "!IsRemembered", "!greatestRememberedCMC", "IsImprinted",
+                                        "!IsImprinted",      "ChosenCard",    "ChosenCardStrict",       "!ChosenCard",
+                                        "!ChosenCardStrict", "nonChosenCard"};
+    bool everyMember = true;
+    bool anyMember = false;
+    for (const QString &alternative : valid.split(QLatin1Char(','))) {
+        bool isMember = false;
+        for (const QString &prop : alternative.section(QLatin1Char('.'), 1).split(QLatin1Char('+'))) {
+            // Where the card is (`inZoneGraveyard`) is asked before the planned discard moves it.
+            if (other.contains(prop.trimmed()) || prop.contains(QLatin1String("inZone"))) {
+                return PoolMemory::Unreadable;
+            }
+            isMember = isMember || member.contains(prop.trimmed());
+        }
+        everyMember = everyMember && isMember;
+        anyMember = anyMember || isMember;
+    }
+    return !anyMember ? PoolMemory::None : everyMember ? PoolMemory::Remembered : PoolMemory::Unreadable;
+}
+
+/// True when the links before a loop remember cards by one of @p producers (`Api.Key`) and touch the remembered set in
+/// no other way.
+bool remembersOnlyBy(const QList<ScriptAbility> &earlier, const QSet<QString> &producers)
+{
+    bool produced = false;
+    for (const ScriptAbility &link : earlier) {
+        for (const auto &[key, value] : link.params) {
+            if ((!key.startsWith(QLatin1String("Remember")) && !key.startsWith(QLatin1String("Forget")) &&
+                 !key.startsWith(QLatin1String("ClearRemembered"))) ||
+                value.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) == 0) {
+                continue;
+            }
+            if (!producers.contains(link.api + QLatin1Char('.') + key)) {
+                return false;
+            }
+            produced = true;
+        }
+    }
+    return produced;
+}
+
+/// Only a planned discard leaves its cards where the resolver can tell whose they will be (their owner's hand).
+const QSet<QString> &discardProducers()
+{
+    static const QSet<QString> producers = {"Discard.RememberDiscarded"};
+    return producers;
+}
+
+/// The links whose remembered cards the resolver can loop over (its `rememberedRepeatBlocker` refuses any other).
+const QSet<QString> &loopProducers()
+{
+    static const QSet<QString> producers = {"Discard.RememberDiscarded", "Sacrifice.RememberSacrificed",
+                                            "Destroy.RememberDestroyed", "DestroyAll.RememberDestroyed"};
+    return producers;
+}
+
+/// True when @p zones (server names) holds every zone a card an earlier link discarded may be in by the time the loop
+/// runs: its graveyard, or wherever a replacement put it.
+bool namesEveryLandingZone(const QStringList &zones)
+{
+    for (const char *zone : {"Battlefield", "Graveyard", "Exile", "Library", "Hand"}) {
+        if (!zones.contains(ZoneMoveSpec::serverZoneName(QLatin1String(zone)))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// `Remembered$CardPower | CardToughness | CardManaCost` (optionally `Count$` first): the card a RepeatEach over cards
 /// is on, read when its iteration is planned.
 bool parseCardAmount(const QString &text, RepeatEachPlan::Amount &out)
@@ -759,6 +838,17 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         const QString zone = link.param(QStringLiteral("Zone"), QStringLiteral("Battlefield")).trimmed();
         if (!ZoneMoveSpec::serverZoneNames(zone, plan.zones)) {
             r << QStringLiteral("param:RepeatEach.Zone:%1").arg(zone);
+        } else if (const PoolMemory memory = poolMemoryOf(cards); memory != PoolMemory::None) {
+            // #2586: the memory is filled by the links before the loop, after this expansion, so the cards are picked
+            // out of the remembered set where the resolver reaches the link (as `DefinedCards$ Remembered`). They
+            // haven't moved yet there, so a loop that looks in some zones only can't be answered.
+            if (memory == PoolMemory::Remembered && namesEveryLandingZone(plan.zones) &&
+                remembersOnlyBy(linksBefore(link, svars), discardProducers())) {
+                plan.deferred = true;
+                plan.fromRemembered = true;
+            } else {
+                r << QStringLiteral("param:RepeatEach.RepeatCards:memory");
+            }
         }
     } else if (!defined.isEmpty()) {
         plan.over = Over::DefinedCards;
@@ -796,8 +886,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     }
     if (link.has(QStringLiteral("ClearRemembered"))) {
         const QString clear = link.param(QStringLiteral("ClearRemembered")).trimmed();
-        const bool overMemory = (plan.over == Over::Cards && cards.contains(QLatin1String("IsRemembered"))) ||
-                                (plan.over == Over::DefinedCards && defined == QLatin1String("Remembered"));
+        // #2586: only a loop deferred to where the remembered cards are known, after links the resolver can loop over
+        // (Creeping Dread forgets a card first). With `UseImprinted$ True` the pass leaves the remembered set alone, so
+        // nothing would clear it.
+        const bool overMemory = plan.deferred && plan.fromRemembered && !plan.directRemembered &&
+                                link.param(QStringLiteral("UseImprinted")).trimmed() != QLatin1String("True") &&
+                                remembersOnlyBy(linksBefore(link, svars), loopProducers());
         if (clear == QLatin1String("False")) {
             // Forge's default: the remembered set stays.
         } else if (clear != QLatin1String("True")) {
@@ -805,8 +899,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         } else if (!overMemory) {
             // A loop that is not over the remembered set: Forge clears the set once before the passes, so the
             // chain's own Remember writes accumulate across them (Starlight Spectacular). Only a plain card loop:
-            // a deferred one takes its subject list from memory the clear would wipe.
-            if (plan.over == Over::Cards && !plan.deferred) {
+            // a deferred one takes its subject list from memory the clear would wipe, and any other pool on the memory
+            // can't be read at all (#2586: Mohiam, The Parting of the Ways).
+            if (plan.over == Over::Cards && !plan.deferred && poolMemoryOf(cards) == PoolMemory::None) {
                 plan.clearRememberedBeforePasses = true;
             } else {
                 r << QStringLiteral("param:RepeatEach.ClearRemembered");

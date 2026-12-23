@@ -134,6 +134,11 @@ struct RepeatEachPlan
     /// `DefinedCards$ Remembered | DirectRemembered`: the cards are the ones earlier links of this resolve remembered
     /// (read while the chain is planned, spliced in place by the resolver); `DirectRemembered` after a targeted
     /// ChangeZone may instead take that link's targets.
+    /// Also `RepeatCards$` when every alternative asks for a remembered card (`Card.greatestRememberedCMC`) and
+    /// `Zone$` names every zone the card may be in, after a Discard named by an SVar that remembers its cards (the
+    /// face's own ability line can't be seen from here, so a discard written there stays manual): the resolver keeps
+    /// the remembered cards the selector matches (over stays Over::Cards). Any other `RepeatCards$` on the resolve's
+    /// memory is unsupported.
     bool fromRemembered = false;
     /// `DefinedCards$ ChosenCard`: the cards an earlier ChooseCard of the same chain chose. The resolver plans the
     /// chooser before this marker, so it splices one pass of the chain per chosen card there, as for fromRemembered.

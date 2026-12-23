@@ -369,6 +369,7 @@ set(MOVECARD_STANDARD_TESTS
   mayplay_anyspend_test
   miracle_test
   mobilizekw_test
+  molten_impact_test
   movecounter_extra_test
   moved_runchain_test
   name_card_random_test
@@ -598,6 +599,7 @@ set(MOVECARD_STANDARD_TESTS
   sba_lethal_damage_test
   sba_test
   scry_default_test
+  scythe_specter_repeat_test
   search_each_test
   seek_make_card_test
   seek_to_zone_test
