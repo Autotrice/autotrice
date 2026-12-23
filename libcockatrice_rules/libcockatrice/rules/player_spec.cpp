@@ -235,6 +235,8 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.negated = true;
     } else if (prop == QLatin1String("EnchantedController")) {
         spec.kind = K::EnchantedController;
+    } else if (prop == QLatin1String("OriginalHostController")) {
+        spec.kind = K::OriginalHostController;
     } else if (prop == QLatin1String("IsRemembered")) {
         spec.kind = K::IsRemembered;
     } else if (prop == QLatin1String("!IsRemembered")) {
