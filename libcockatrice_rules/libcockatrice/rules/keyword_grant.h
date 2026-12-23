@@ -89,7 +89,8 @@ struct KeywordRemoval
 
 /// CONT-REMOVE-KEYWORD: whether a `RemoveKeywords$` / Debuff entry @p lost takes @p keyword away. An exact name does;
 /// a bare `Protection` or `Ward` also takes every parameterised form (`Protection from black`, `Ward:2`), because
-/// Forge writes the family name when the whole family goes.
+/// Forge writes the family name when the whole family goes. `AllSuffixKeywords:<suffix>` takes every keyword ending
+/// with the suffix (`AllSuffixKeywords:walk` takes `Forestwalk` and `Landwalk:Forest`).
 bool keywordRemovalMatches(const QString &lost, const QString &keyword);
 
 /**

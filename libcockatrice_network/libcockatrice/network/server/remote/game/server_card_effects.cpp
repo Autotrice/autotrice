@@ -533,6 +533,14 @@ bool hasRegenerate(const rules::CardScriptLibrary &library, const Server_Card *c
     return false;
 }
 
+/// The card's own script replaces its destruction with a regeneration (`Event$ Destroy | ValidCard$ Card.Self |
+/// Regeneration$ True`, read as ReplacementSpec::SelfRegeneration): it regenerates without spending a shield.
+bool hasSelfRegeneration(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
+    return face && rules::ReplacementSpec::hasSelfRegeneration(*face);
+}
+
 /// `NoRegen$ True` on a Destroy or DestroyAll link: the permanent is destroyed even through a shield.
 bool cantRegenerate(const rules::ScriptAbility &link)
 {
@@ -612,20 +620,25 @@ bool cantBeRegenerated(Server_Game *game,
     return false;
 }
 
-/// Whether a regeneration shield (MASS-S5) would replace the destruction of @p card on @p controller's battlefield:
-/// it has one and no CantRegenerate static covers it.
+/// Whether a regeneration shield (MASS-S5) or the card's own "if it would be destroyed, regenerate it" replacement
+/// would replace the destruction of @p card on @p controller's battlefield, with no CantRegenerate static covering it.
 bool wouldRegenerate(Server_Game *game,
                      const rules::CardScriptLibrary &library,
                      const Server_Player *controller,
                      const Server_Card *card)
 {
-    return controller && game->regenShieldsOf(controller->getPlayerId(), card->getId()) > 0 &&
-           !cantBeRegenerated(game, library, controller, card);
+    if (!controller) {
+        return false;
+    }
+    const bool shield = game->regenShieldsOf(controller->getPlayerId(), card->getId()) > 0;
+    return (shield || hasSelfRegeneration(library, card)) && !cantBeRegenerated(game, library, controller, card);
 }
 
-/// Uses up one regeneration shield on @p card: it is tapped and its damage healed instead of being destroyed. The
-/// undo step records the damage and tapped state it had, and the shield, so an undo puts all three back.
+/// Uses up one regeneration shield on @p card (or the card's own intrinsic regeneration replacement): it is tapped
+/// and its damage healed instead of being destroyed. The undo step records the damage and tapped state it had, and
+/// the shield, so an undo puts all three back.
 void regenerateCard(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
                     Server_Player *controller,
                     Server_Card *card,
                     ResolveRecord &record,
@@ -633,19 +646,23 @@ void regenerateCard(Server_Game *game,
                     int noticePlayerId)
 {
     const int playerId = controller->getPlayerId();
+    // A card whose own script regenerates it uses no shield buff: one it holds stays for a later destruction.
+    const bool intrinsic = hasSelfRegeneration(library, card);
     EndOfTurnBuff shield;
     bool found = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (buff.regenShield && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
-            shield = buff;
-            found = true;
-            break;
+    if (!intrinsic) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.regenShield && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
+                shield = buff;
+                found = true;
+                break;
+            }
         }
+        if (!found) {
+            return;
+        }
+        game->removeEotBuffs({shield});
     }
-    if (!found) {
-        return;
-    }
-    game->removeEotBuffs({shield});
     ResolveUndoStep undoStep;
     undoStep.kind = ResolveUndoStep::Handler;
     undoStep.handler = QStringLiteral("Regenerate");
@@ -653,7 +670,9 @@ void regenerateCard(Server_Game *game,
     undoStep.cardId = card->getId();
     undoStep.tappedBefore = card->getTapped();
     undoStep.delta = card->getDamage();
-    undoStep.addedBuffs = {shield};
+    if (found) {
+        undoStep.addedBuffs = {shield};
+    }
     undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("consume"));
     // Rule 701.19a: a regenerated creature is removed from combat. The whole combat is kept for the undo.
     if (game->getCombat().isActive()) {
@@ -4161,6 +4180,28 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 const int repeatGroup = repeatGroups++;
                 int pass = 0;
                 for (Server_Player *p : each) {
+                    if (plan.optionalForEachPlayer) {
+                        // REPEAT-OPTIONAL: each player of the loop may decline their pass. The pass player
+                        // answers, and a declined pass is simply not planned (its counter stays as it was).
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::Confirm;
+                        const QString text = link.param(QStringLiteral("RepeatOptionalMessage")).trimmed();
+                        spec.text =
+                            text.isEmpty() ? QStringLiteral("Do you want this effect to happen for you?") : text;
+                        spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                        {QStringLiteral("no"), QStringLiteral("No")}};
+                        spec.responderId = p->getPlayerId();
+                        QStringList keys;
+                        if (!ask(spec, keys)) {
+                            // Unanswered: the resolve pauses at the question and is planned again with the
+                            // answer. ask() set halted; this expansion lambda returns void, so the loop stops
+                            // and the halt check after it ends the expansion.
+                            break;
+                        }
+                        if (keys.value(0) != QLatin1String("yes")) {
+                            continue;
+                        }
+                    }
                     const int passFrom = int(chain.size());
                     const auto stat = [&](const QString &name) { return repeatPlayerStat(p, name); };
                     for (const rules::ScriptAbility &each_link : plan.instantiate(p->getPlayerId(), stat)) {
@@ -4171,6 +4212,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     tagPass(passFrom, int(chain.size()), repeatGroup, pass++);
                     repeatPassPlayers[repeatGroup].append(p);
+                }
+                if (halted) {
+                    return;
                 }
             }
         } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
@@ -6559,15 +6603,52 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const rules::ScriptAbility &producerLink = supportedLinks.at(producer);
         const QList<Target> found = linkTargets.value(producer);
-        QList<rules::ScriptAbility> spliced;
-        QList<std::pair<int, int>> passOf; // for each spliced link, its pass
-        int pass = 0;
         for (const Target &each : found) {
             if (!each.card || !each.controller) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.target-not-card"),
                                     QStringLiteral("this effect repeats for cards, but a target isn't one; resolve it "
                                                    "by hand"));
             }
+        }
+        QList<Target> subjects = found;
+        if (plan.chooseOrder && found.size() > 1) {
+            // ChooseOrder$ True: the caster orders the targets before the passes are planned (the same
+            // question a RepeatCards loop asks when its subject list is known).
+            PromptSpec spec;
+            spec.kind = PromptSpec::OrderCards;
+            spec.min = int(found.size());
+            spec.max = int(found.size());
+            spec.text = QStringLiteral("Choose the order to repeat the effect for these cards (first happens first)");
+            for (const Target &each : found) {
+                PromptOption o;
+                o.key = QStringLiteral("c%1_%2").arg(each.controller->getPlayerId()).arg(each.card->getId());
+                o.label = nameOf(each.card);
+                o.playerId = each.controller->getPlayerId();
+                o.zoneName = each.zone.isEmpty() ? QString(ZoneNames::TABLE) : each.zone;
+                o.cardId = each.card->getId();
+                spec.options.append(o);
+            }
+            QStringList order;
+            if (!ask(spec, order)) {
+                return QString();
+            }
+            subjects.clear();
+            for (const QString &key : order) {
+                for (const Target &each : found) {
+                    if (key == QStringLiteral("c%1_%2").arg(each.controller->getPlayerId()).arg(each.card->getId())) {
+                        subjects.append(each);
+                    }
+                }
+            }
+            if (subjects.size() != found.size()) {
+                return refuseRepeat(QStringLiteral("repeat:RepeatEach.order"),
+                                    QStringLiteral("the order given doesn't cover every card; resolve it by hand"));
+            }
+        }
+        QList<rules::ScriptAbility> spliced;
+        QList<std::pair<int, int>> passOf; // for each spliced link, its pass
+        int pass = 0;
+        for (const Target &each : subjects) {
             for (const rules::ScriptAbility &eachLink : plan.instantiateCard(each.controller->getPlayerId())) {
                 const QStringList reasons =
                     rules::checkAbilityLink(eachLink, playerWasChosen, &face.svars, triggerScope, true);
@@ -8103,7 +8184,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
             // CHOSEN-STATE: a `DefinedCards$ ChosenCard` loop is on the cards an earlier ChooseCard of this resolve
             // planned; the remembered set is not involved.
-            const QList<Server_Card *> subjects = plan.fromChosen ? remembered.chosen : remembered.cards;
+            QList<Server_Card *> subjects = plan.fromChosen ? remembered.chosen : remembered.cards;
             QString blocker;
             if (plan.fromChosen) {
                 blocker =
@@ -8116,6 +8197,34 @@ QString runResolveSegment(SegmentContext &seg,
             if (!blocker.isEmpty()) {
                 return refuseRepeat(blocker, QStringLiteral("the cards this effect repeats for can't be worked out "
                                                             "before the earlier effects run; resolve it by hand"));
+            }
+            if (plan.over == rules::RepeatEachPlan::Over::Cards) {
+                // #2586: `RepeatCards$ Card.greatestRememberedCMC`: the remembered cards the selector matches. Forge
+                // looks for them after the earlier links ran, so a card's controller is then its owner. Only a card
+                // still in a hand (a planned discard) is sure to give that player here.
+                const rules::ValidSelector selector = rules::ValidSelector::parse(plan.cardsValid);
+                const serverrules::RefCardsScope memoryRefs(nullptr, false, nullptr, false, &remembered.cards);
+                QList<Server_Card *> matching;
+                for (Server_Card *each : std::as_const(subjects)) {
+                    if (each->getZone()->getName() != QLatin1String(ZoneNames::HAND)) {
+                        return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-controller-unknown"),
+                                            QStringLiteral("the cards this effect repeats for can't be worked out "
+                                                           "before the earlier effects run; resolve it by hand"));
+                    }
+                    rules::CardFacts facts = factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+                    facts.rememberedKnown = true;
+                    facts.isRemembered = true;
+                    const rules::Match m = selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return refuseRepeat(QStringLiteral("repeat:RepeatEach.cards-unknown"),
+                                            QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                                .arg(nameOf(each), plan.cardsValid));
+                    }
+                    if (m == rules::Match::Yes) {
+                        matching.append(each);
+                    }
+                }
+                subjects = matching;
             }
             int group = 0;
             for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
@@ -10642,9 +10751,18 @@ QString runResolveSegment(SegmentContext &seg,
             const int baseTokensPlanned = tokensPlanned;
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = tokensPlanned;
-            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan, &handlerContext);
+            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan, &handlerContext, true);
                 !reason.isEmpty()) {
                 return reason;
+            }
+            if (!tokenPlan.counterType.isEmpty() && tokenPlan.counterAmount > 0) {
+                // TOKEN-COUNTERS: the counters land as the token is made; a counter line the server can't read
+                // could apply to it, so refuse rather than put the wrong number (as the copy handler does).
+                if (const Server_Card *replacer =
+                        effectsupport::blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent)) {
+                    return QStringLiteral("%1 changes how counters are put on permanents; create the tokens by hand")
+                        .arg(nameOf(replacer));
+                }
             }
             if (tokenPlan.owner.kind == rules::PlayerSpec::Kind::TargetedController && !targetedController) {
                 return QStringLiteral("this effect needs a targeted permanent or spell's controller");
@@ -10809,6 +10927,8 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 step.tokens = perOwnerPlan.tokens;
                 step.tokenPt = perOwnerPlan.pt;
+                step.tokenCounterType = perOwnerPlan.counterType;
+                step.tokenCounterAmount = perOwnerPlan.counterAmount;
                 if (!perOwnerPlan.pumpKeywords.isEmpty()) {
                     // W11-TOKEN-PUMP: a template buff; the CreateTokens step gives each new token a copy.
                     EndOfTurnBuff grant;
@@ -11711,7 +11831,7 @@ QString runResolveSegment(SegmentContext &seg,
                                                  caster->getPlayerId(), step.source, &library);
                 break;
             case Step::Regenerate:
-                regenerateCard(game, step.controller, step.card, record, ges, caster->getPlayerId());
+                regenerateCard(game, library, step.controller, step.card, record, ges, caster->getPlayerId());
                 break;
             case Step::Designation: {
                 Server_Player *holder = step.players.first();
@@ -11747,6 +11867,18 @@ QString runResolveSegment(SegmentContext &seg,
                             false, look.color, step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
                         if (step.tapped) {
                             mutators::setCardTapped(owner, ges, token->getId(), true, false);
+                        }
+                        // TOKEN-COUNTERS: `WithCountersType$`: the counters go on in this same step, before the
+                        // token is checked for lethal damage, so a 0/0 token with +1/+1 counters survives, and undo
+                        // removes them with the token.
+                        if (!step.tokenCounterType.isEmpty() && step.tokenCounterAmount > 0) {
+                            const int counters = effectsupport::replacedCounterCount(
+                                library, players, token, owner, step.tokenCounterType, step.tokenCounterAmount, owner,
+                                enteringWith(game, token));
+                            if (counters > 0) {
+                                (void)mutators::setCardCounterByType(ges, owner->getPlayerId(), table, token,
+                                                                     step.tokenCounterType, counters);
+                            }
                         }
                         undoStep.createdTokenIds.append(token->getId());
                         if (step.tokenGroup >= 0) {
@@ -14386,7 +14518,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     // The creatures that died leave as one step (the same move as a resolve's lethal pass).
     moveDying(ges, record, dying, &dealt, noticePlayerId, true);
     for (const Damaged &m : regenerated) {
-        regenerateCard(game, m.controller, m.card, record, ges, noticePlayerId);
+        regenerateCard(game, library, m.controller, m.card, record, ges, noticePlayerId);
     }
 
     for (const Flag &flag : flags) {
@@ -14698,6 +14830,13 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             // Rule 702.12: an indestructible permanent is not destroyed.
             const rules::CardFacts facts = serverrules::factsOf(*library, token, true, false);
             if (facts.keywordsKnown && facts.keywords.contains(QStringLiteral("Indestructible"))) {
+                continue;
+            }
+            // Its own "if it would be destroyed, regenerate it" replacement applies here too: this move bypasses
+            // the Destroy handler, so never destroy it silently (the duty is spent, the regeneration is manual).
+            const rules::CardFace *face = token->getFaceDown() ? nullptr : serverrules::faceOf(*library, token);
+            if (face && rules::ReplacementSpec::hasSelfRegeneration(*face)) {
+                skipped(duty, token, QStringLiteral("it would regenerate"));
                 continue;
             }
         }

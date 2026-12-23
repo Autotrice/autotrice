@@ -60,14 +60,18 @@ TEST(T8_352ForEachLoopBodiesSmallerKeysPartP2, ConditionGateOnTheIterationCardIs
 TEST(T8_352ForEachLoopBodiesSmallerKeysPartP2, DefinedCardsImprintedIsTheIterationCardInAnImprintedPass)
 {
     // Sirocco: the pass imprints its card, so `DefinedCards$ Imprinted` names it and the Discard handler reads it.
-    const FaceSupport support =
-        check(QStringLiteral("RepeatEach | UseImprinted$ True | RepeatCards$ Card.IsRemembered+Instant+Blue | "
-                             "Zone$ Hand | RepeatSubAbility$ DBA"),
-              QStringLiteral("SVar:DBA:DB$ Discard | DefinedCards$ Imprinted | Mode$ Defined\n"));
+    const QString repeat = QStringLiteral("RepeatEach | UseImprinted$ True | RepeatCards$ %1 | Zone$ Hand | "
+                                          "RepeatSubAbility$ DBA");
+    const QString body = QStringLiteral("SVar:DBA:DB$ Discard | DefinedCards$ Imprinted | Mode$ Defined\n");
+    const FaceSupport support = check(repeat.arg(QStringLiteral("Card.Instant+Blue")), body);
     ASSERT_EQ(support.abilities.size(), 1);
-    EXPECT_FALSE(support.abilities[0].reasons.contains(QStringLiteral("repeat:Discard.DefinedCards")))
-        << reasonsOf(support).toStdString();
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
+    // Sirocco's own pool is the revealed cards. The resolver picks the pool before the reveal has remembered them and
+    // refuses (#2586), so the loop stays manual, for that reason alone.
+    const FaceSupport onMemory = check(repeat.arg(QStringLiteral("Card.IsRemembered+Instant+Blue")), body);
+    ASSERT_EQ(onMemory.abilities.size(), 1);
+    EXPECT_FALSE(onMemory.abilities[0].supported);
+    EXPECT_EQ(onMemory.abilities[0].reasons, QStringList{QStringLiteral("param:RepeatEach.RepeatCards:memory")});
 }
 
 TEST(T8_352ForEachLoopBodiesSmallerKeysPartP2, PlayerStatAfterALinkThatDoesNotWriteItIsRead)
@@ -111,9 +115,11 @@ TEST(T8_352ForEachLoopBodiesSmallerKeysPartP2, UnlessPayerTargetedReadsTheChains
     const QMap<QString, QString> svars{
         {QStringLiteral("DBA"), QStringLiteral("DB$ Discard | DefinedCards$ Imprinted | Mode$ Defined | "
                                                "UnlessCost$ PayLife<4> | UnlessPayer$ Targeted")}};
+    // Over a pool the loop can read: the body's links are only checked once the loop itself is supported, and Sirocco's
+    // own pool (the revealed cards) is not (#2586).
     const ScriptAbility repeat =
-        ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | UseImprinted$ True | RepeatCards$ Card.IsRemembered+"
-                                            "Instant+Blue | Zone$ Hand | RepeatSubAbility$ DBA"));
+        ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | UseImprinted$ True | RepeatCards$ Card.Instant+Blue | "
+                                            "Zone$ Hand | RepeatSubAbility$ DBA"));
     EXPECT_TRUE(checkAbilityLink(repeat, false, &svars, {}, false)
                     .join(QLatin1Char(','))
                     .contains(QStringLiteral("unless:payer:Targeted")));

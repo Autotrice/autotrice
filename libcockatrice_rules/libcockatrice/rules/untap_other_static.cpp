@@ -21,10 +21,22 @@ UntapOtherStatic UntapOtherStatic::parse(const ScriptAbility &ability)
 
     static const QSet<QString> allowed = {"ValidCard", "ValidPlayer", "EffectZone"};
     for (const auto &[key, value] : ability.params) {
-        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key)) {
-            continue;
+        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key) ||
+            StaticCondition::isGateKey(key)) {
+            continue; // the gate is read below
         }
         result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+    }
+    // UNTAP-OTHER-GATE: the untap step judges an `IsPresent$` / `CheckSVar$` gate on the board; a gate the shared
+    // parser can't read keeps its stable per-key reason.
+    result.condition = StaticCondition::parseParams(ability);
+    if (result.condition.conditional && !result.condition.isSupported()) {
+        for (const auto &[key, value] : ability.params) {
+            Q_UNUSED(value);
+            if (StaticCondition::isGateKey(key)) {
+                result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            }
+        }
     }
 
     const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();

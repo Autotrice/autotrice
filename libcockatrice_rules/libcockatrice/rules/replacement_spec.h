@@ -127,6 +127,12 @@ struct ReplacementSpec
         /// server skips an automated Counter aimed at a spell the `counterGrant` selectors match, judged from the
         /// holder's controller ("You"); its condition and cause are judged as the counter resolves (CR 101.2).
         GrantedCantBeCountered,
+        /// `Event$ Destroy | [ActiveZones$ Battlefield |] ValidCard$ Card.Self | Regeneration$ True | ReplaceWith$
+        /// <SVar: DB$ Regeneration | Defined$ ReplacedCard>` ("if CARDNAME would be destroyed, regenerate it"). The
+        /// server treats it as an intrinsic regeneration: the destroy and lethal-damage paths regenerate the
+        /// permanent instead (wouldRegenerate), and the use consumes no shield buff (regenerateCard), unless a
+        /// `Mode$ CantRegenerate` static or a `NoRegen$` destroy covers it.
+        SelfRegeneration,
         /// C3a: `Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ <selector> | DamageTarget$ Self |
         /// ReplaceWith$ <SVar: DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card>` on a permanent
         /// (Empyrial Archangel, Palisade Giant, Ancient Adamantoise style "all damage that would be dealt to you
@@ -1076,9 +1082,10 @@ struct ReplacementSpec
                kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters || kind == LifeGainAmountLine ||
                kind == MillAmountLine || kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine ||
                kind == DrawAmountLine || kind == SelfCantBeCountered || kind == GrantedCantBeCountered ||
-               kind == DamageRedirectLine || kind == DamageBodyLine || kind == MoveBodyLine ||
-               kind == EnterDayTimeLine || kind == LoseManaConvertLine || kind == ManaProduceLine ||
-               kind == GameLossShieldLine || kind == LifeReducedLine || kind == EnterPromptLine;
+               kind == SelfRegeneration || kind == DamageRedirectLine || kind == DamageBodyLine ||
+               kind == MoveBodyLine || kind == EnterDayTimeLine || kind == LoseManaConvertLine ||
+               kind == ManaProduceLine || kind == GameLossShieldLine || kind == LifeReducedLine ||
+               kind == EnterPromptLine;
     }
     [[nodiscard]] QString reason() const
     {
@@ -1100,6 +1107,9 @@ struct ReplacementSpec
     [[nodiscard]] QString firstUnsupportedBodyApi(const CardFace &face) const;
 
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
+    /// True when @p face carries the applied self-regeneration replacement (see @ref SelfRegeneration): the server
+    /// regenerates the permanent instead of destroying it, without spending a shield.
+    static bool hasSelfRegeneration(const CardFace &face);
     /// F2-6: true for any `Event$ Moved` line into the battlefield whose body is `DB$ Untap`, whether or not `parse`
     /// supports it (an `IsPresent$` or `ValidCause$` form is not). The server leaves taps manual while one exists.
     static bool isEntersUntappedShape(const CardFace &face, const ScriptAbility &line);

@@ -99,10 +99,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // EXCESS-DAMAGE: ExcessSVar$ stores the damage beyond lethal in an SVar later links read,
         // ExcessSVarCondition$ gates that store, ExcessDamage$ sends the excess to a player instead, and
         // RememberRedirectedExcess$ remembers it as a number.
+        // XAnnounceTitle$ is the prompt title for the X the cost announces (like ImmediateTrigger's): display text,
+        // read by the UI that asks for X, so the server ignores it.
         {"DealDamage",
          {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "DamageSource", "DamageMap", "ReplaceDyingDefined", "RememberDamaged", "ExcessSVar", "ExcessSVarCondition",
-          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess"}},
+          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess", "XAnnounceTitle"}},
         {"DamageAll",
          {"ValidCards", "ValidPlayers", "ValidTgts", "NumDmg", "NoPrevention", "DamageSource", "DamageMap",
           "ReplaceDyingDefined", "RememberDamaged"}},
@@ -4889,9 +4891,9 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("Animate") &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&
-        (!flow.parentTargets || !flow.parentLoneTarget || ability.has(QStringLiteral("ValidTgts")))) {
-        // ParentTarget is the latest targeted link's own target: only a lone target there is certain to be the
-        // permanent the animate resolves as its target.
+        (!flow.parentTargets || ability.has(QStringLiteral("ValidTgts")))) {
+        // ParentTarget is the latest targeted link's own targets: the handler resolves that exact form, so a parent
+        // link that took several permanents animates every one of them.
         reasons.append(QStringLiteral("defined:Animate.ParentTarget"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -4953,7 +4955,11 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         } else if (ability.api == QLatin1String("CantSacrifice")) {
             unread = CantSacrificeStatic::parse(ability).reasons;
         } else if (ability.api == QLatin1String("CantPutCounter")) {
-            unread = CantPutCounterStatic::parse(ability).reasons;
+            const CantPutCounterStatic spec = CantPutCounterStatic::parse(ability);
+            if (spec.rememberedPlayer) {
+                unread.append(QStringLiteral("valid:Player.IsRemembered")); // only an Effect remembers players
+            }
+            unread.append(spec.reasons);
         } else if (ability.api == QLatin1String("CantPhaseIn") || ability.api == QLatin1String("CantPhaseOut")) {
             unread = CantPhaseStatic::parse(ability).reasons;
         } else {
@@ -5924,6 +5930,10 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             registeredReasons = BranchPlan::check(ability, playerChosen, svars, triggerScope, hasTarget);
         } else if (registered->checkWithTargets) {
             registeredReasons = registered->checkWithTargets(ability, playerChosen, svars, hasTarget, loneParentTarget);
+            // The family knows the chain's target but still leaves the shared gates (CheckSVar$ of an activation) to
+            // the pass below, like any other.
+            settleRegisteredReasons(ability, *registered, registeredReasons, playerChosen, svars, triggerScope,
+                                    hasTarget, loneParentTarget);
         } else if (registered->checkWithScope) {
             registeredReasons = registered->checkWithScope(ability, playerChosen, svars, triggerScope);
         } else {

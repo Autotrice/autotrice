@@ -3283,7 +3283,7 @@ parseTurnFaceUpCounters(const CardFace &face, const ScriptAbility &r, Replacemen
         return false;
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
-    if (!zones.isEmpty() && zones != QLatin1String("Battlefield") ||
+    if ((!zones.isEmpty() && zones != QLatin1String("Battlefield")) ||
         r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
         return false;
     }
@@ -3717,7 +3717,40 @@ bool parseLifeReduced(const CardFace &face, const ScriptAbility &r, ReplacementS
     return true;
 }
 
+/// `Event$ Destroy | ActiveZones$ Battlefield | ValidCard$ Card.Self | Regeneration$ True | ReplaceWith$ <SVar:
+/// DB$ Regeneration | Defined$ ReplacedCard>` ("if CARDNAME would be destroyed, regenerate it"). The server treats it
+/// as an intrinsic regeneration (see ReplacementSpec::SelfRegeneration). Anything else (another subject, a body with
+/// more than the plain Regeneration on the replaced card, another zone) is not read.
+bool parseSelfRegeneration(const CardFace &face, const ScriptAbility &r)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Destroy")) {
+        return false;
+    }
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidCard", "Regeneration",
+                                           "ReplaceWith", "Description", "Secondary"};
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self") ||
+        r.param(QStringLiteral("Regeneration")).trimmed() != QLatin1String("True") ||
+        (!zones.isEmpty() && zones != QLatin1String("Battlefield"))) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"Defined"};
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("Regeneration") &&
+           onlyKeys(body, bodyKeys) && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ReplacedCard");
+}
+
 } // namespace
+
+bool ReplacementSpec::hasSelfRegeneration(const CardFace &face)
+{
+    for (const ScriptAbility &r : face.replacements) {
+        if (parseSelfRegeneration(face, r)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 Match ReplacementSpec::matchEnterCause(const QStringList &causes,
                                        const QString &fromZone,
@@ -3827,6 +3860,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
             spec.kind = MovePreventionLine;
             return spec;
         }
+    }
+
+    if (parseSelfRegeneration(face, line)) {
+        spec.kind = SelfRegeneration;
+        return spec;
     }
 
     if (line.api == QLatin1String("ProduceMana")) {

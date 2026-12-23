@@ -2514,7 +2514,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         "CanEnchantSource", "CanBeEnchantedBy", "CanEnchantEquippedBy", "EquippedByEnchanted", "!EquippedBy",
         "!EnchantedBy", "!AttachedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf", "attacking",
         "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl", "nonToken",
-        "copiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "evoked",
+        "copiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "Kicked", "evoked",
         "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou", "!wasCastFromYourHand",
         "wasCastFromExile", "wasCastFromGraveyard", "wasCast", "wasCastByYou", "wasCastFromYourGraveyard",
         "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou", "wasCastFromTheirHand", "wasCastFromYourLibrary",
@@ -2542,7 +2542,9 @@ ValidSelector ValidSelector::parse(const QString &text,
         "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard",
         "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
-        "Teamwork", "bargained", "escaped", "surged", "IsSolved"};
+        "Teamwork", "bargained", "escaped", "surged", "IsSolved",
+        // OPT-ATTACK-COST: the exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
+        "exertedThisTurn", "notExertedThisTurn"};
     ValidSelector selector;
     selector.source = text.trimmed();
     // `\,` is a comma inside a card name (`namedToothy\, Imaginary Friend`); it is kept as kEscapedComma until the
@@ -3943,6 +3945,9 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = flagMatch(card.surgedKnown, card.surged);
     } else if (prop == QLatin1String("IsSolved")) {
         m = flagMatch(card.solvedKnown, card.solved);
+    } else if (prop == QLatin1String("exertedThisTurn") || prop == QLatin1String("notExertedThisTurn")) {
+        // OPT-ATTACK-COST: Forge writes the negative form on Combat Celebrant; the mark is spent at the next untap.
+        m = flagMatch(card.exertedKnown, prop == QLatin1String("exertedThisTurn") ? card.exerted : !card.exerted);
     } else if (prop == QLatin1String("SecondSpellCastThisTurn")) {
         m = !card.castNumberThisTurnKnown ? Match::Unknown : card.castNumberThisTurn == 2 ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("CrewedThisTurn")) {
@@ -4065,7 +4070,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
     } else if (prop == QLatin1String("copiedSpell")) {
         m = !card.copiedSpellKnown ? Match::Unknown : card.copiedSpell ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("kicked")) {
+    } else if (prop == QLatin1String("kicked") || prop == QLatin1String("Kicked")) {
+        // Forge spells the same cast flag `Card.kicked` and `Spell.Kicked`.
         m = !card.kickedKnown ? Match::Unknown : card.kicked ? Match::Yes : Match::No;
     } else if (int kickCount = 0; parseKickedCountProp(prop, kickCount)) {
         // T6U-CAST-FLAGS: Forge's `kicked <n>` asks whether the n-th kicker was paid; the server records only how

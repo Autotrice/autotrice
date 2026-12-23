@@ -3616,6 +3616,10 @@ struct CastFacts
     QSet<QString> modes;
     QSet<QString> unclear;
     QString turnUpKeyword; ///< turning a permanent face up: "Morph", "Disguise" or "Cloak"
+    /// The kicker choice of this payment (`Command_PayCost::kicks`): the card records it only once the cost is
+    /// paid, so the price of the cast reads it from the request. kicksKnown is false when the payer did not say.
+    bool kicksKnown = false;
+    int kicks = 0;
 };
 
 /// What is being priced: a spell, an activated ability, or a special action (turning a face-down permanent face up).
@@ -3814,6 +3818,12 @@ void considerCostStatic(CostChanges &out,
         saFacts.isTurnFaceUp = forSpecialAction; // the only special action priced here
         saFacts.turnUpKeyword = castFacts.turnUpKeyword;
         saFacts.spell = facts;
+        if (castFacts.kicksKnown) {
+            // `Spell.Kicked` (Vine Gecko): the kicker choice of this payment, which the card has not recorded yet.
+            saFacts.spell.kickedKnown = true;
+            saFacts.spell.kicked = castFacts.kicks > 0;
+            saFacts.spell.timesKicked = castFacts.kicks;
+        }
         saFacts.castModesKnown = castFacts.known;
         saFacts.castModes = castFacts.modes;
         saFacts.castModesUnclear = castFacts.unclear;
@@ -4710,6 +4720,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     CostChanges changes;
     CastFacts castFacts; // how the spell is being cast (the cast modes a price can name)
     castFacts.known = true;
+    // The kicker choice and the play permission of this cast: the card records the kick only once the cost is paid,
+    // and the permission ends with the cast, so `Spell.Kicked` / `Spell.MayPlaySource` read them from the request and
+    // the play book now.
+    castFacts.kicksKnown = request.hasKicks;
+    castFacts.kicks = request.kicks;
+    if (library && !game->getPlayBook().castSourcesOf(spell).isEmpty()) {
+        castFacts.modes.insert(QStringLiteral("MayPlaySource"));
+    }
     if (request.hasCost) {
         cost = request.cost;
         if (library && request.purposeKind == rules::SpendPurpose::TurnFaceUp) {
@@ -4979,7 +4997,25 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
             rules::Match holds = rules::Match::Yes;
             QString whyNot;
-            if (alt.prowl) {
+            if (!alt.validCardSelector.source.isEmpty() || !alt.saSelector.source.isEmpty()) {
+                // The spell this alternative cost is for (`ValidCard$ Creature.Zombie`, `ValidSA$ Spell.Samurai`):
+                // judged on the spell being cast, so another spell is not offered it.
+                const rules::CardFacts spellFacts = serverrules::factsOf(*library, spell, true);
+                holds = alt.validCardSelector.source.isEmpty() ? rules::Match::Yes
+                                                               : alt.validCardSelector.matches(spellFacts);
+                if (holds == rules::Match::Yes && !alt.saSelector.source.isEmpty()) {
+                    rules::SpellAbilityFacts saFacts;
+                    saFacts.isSpell = true;
+                    saFacts.spell = spellFacts;
+                    holds = alt.saSelector.matches(saFacts);
+                }
+                if (holds != rules::Match::Yes) {
+                    whyNot = holds == rules::Match::No
+                                 ? QStringLiteral("alt-cost: this spell is not one it can be paid for")
+                                 : QStringLiteral("alt-cost: can't tell whether it applies to this spell; pay by "
+                                                  "hand");
+                }
+            } else if (alt.prowl) {
                 // KW-PROWL (CR 702.76): needs a player dealt combat damage this turn by a creature sharing a type.
                 holds = rules::prowlHolds(*game->getTurnHistory(), serverrules::factsOf(*library, spell, true));
             } else if (alt.mayhem) {
