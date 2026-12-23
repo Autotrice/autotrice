@@ -1819,6 +1819,29 @@ bool rememberZoneReadable(const QString &zone)
     return zones.contains(zone);
 }
 
+/// AMOUNT-ALIAS: some effects write their count as `Amount$ N` beside the key they read (`ChangeNum$` for a zone
+/// move, `NumCards$` for a draw). The alias is read only when it names the same number the effect will use, so the
+/// server never runs a different count than the script says.
+bool amountAliasOfCount(const ScriptAbility &ability, const QString &key, const QString &value)
+{
+    if (key != QLatin1String("Amount")) {
+        return false;
+    }
+    static const QHash<QString, QString> countKeys = {
+        {QStringLiteral("ChangeZone"), QStringLiteral("ChangeNum")},
+        {QStringLiteral("Draw"), QStringLiteral("NumCards")},
+    };
+    const QString countKey = countKeys.value(ability.api);
+    if (countKey.isEmpty()) {
+        return false;
+    }
+    bool amountOk = false;
+    const int amount = value.trimmed().toInt(&amountOk);
+    bool countOk = false;
+    const int count = ability.param(countKey, QStringLiteral("1")).trimmed().toInt(&countOk);
+    return amountOk && countOk && amount == count;
+}
+
 void checkParams(const ScriptAbility &ability,
                  const QSet<QString> &allowed,
                  QStringList &reasons,
@@ -3074,7 +3097,8 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("DividedAsYouChoose") && allowed.contains(key) &&
             !ability.has(QStringLiteral("ValidTgts")) && !pickedCounterSplit) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key)); // only divided among targets
-        } else if (!allowed.contains(key) && !commonParams().contains(key)) {
+        } else if (!allowed.contains(key) && !commonParams().contains(key) &&
+                   !amountAliasOfCount(ability, key, value)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
         } else if (numericParams().contains(key) && !isInteger(value) &&
                    !((ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll")) &&
@@ -6305,8 +6329,8 @@ bool definedBesidePlayerTarget(const ScriptAbility &ability)
         return false;
     }
     const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-    if (defined.kind == DefinedSpec::Combined || defined.kind == DefinedSpec::Unsupported ||
-        defined.needsTarget() || defined.hasPlayerPart()) {
+    if (defined.kind == DefinedSpec::Combined || defined.kind == DefinedSpec::Unsupported || defined.needsTarget() ||
+        defined.hasPlayerPart()) {
         return false;
     }
     const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
