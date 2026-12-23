@@ -2971,7 +2971,7 @@ void checkParams(const ScriptAbility &ability,
                     continue;
                 }
                 const QStringList badParts = nameFilter ? QStringList()
-                                             : bindsX ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
+                                             : bindsX   ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
                                                       : ValidSelector::parse(set, false, false, combatRefs).unsupported;
                 for (const QString &part : badParts) {
                     reasons.append(QStringLiteral("valid:") + part);

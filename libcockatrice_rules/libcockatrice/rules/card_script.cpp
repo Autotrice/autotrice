@@ -1480,7 +1480,9 @@ CardScript CardScript::parse(const QString &text)
     // don't lose this mana as steps and phases end". Written the way Forge scripts it, so the generic Attacks trigger
     // and the Mana effect (CombatMana$ True) run it. An amount that can't be read still gets the trigger, with an
     // amount the effect check refuses: a keyword line alone never changes the card's verdict, so without it the card
-    // would show as automated and do nothing. Several instances are separate triggers.
+    // would show as automated and do nothing. An X that is the creature's own power is read from the attacker, which is
+    // unknown once it has left (added by hand); `Count$CardPower` would give its printed power then. Several instances
+    // are separate triggers.
     for (CardFace &face : script.faces) {
         int instance = 0;
         for (const QString &keyword : std::as_const(face.keywords)) {
@@ -1488,6 +1490,11 @@ CardScript CardScript::parse(const QString &text)
                 continue;
             }
             const QString amount = firebendingAmount(keyword, face.svars);
+            QString counted = amount.isEmpty() ? QStringLiteral("?") : amount;
+            if (amount == QLatin1String("X") &&
+                face.svars.value(amount).trimmed() == QLatin1String("Count$CardPower")) {
+                counted = QStringLiteral("TriggeredAttacker$CardPower");
+            }
             const QString svar =
                 instance == 0 ? QStringLiteral("FirebendTrig") : QStringLiteral("FirebendTrig%1").arg(instance);
             face.triggers.append(ScriptAbility::parse(
@@ -1495,8 +1502,8 @@ CardScript CardScript::parse(const QString &text)
                                "TriggerDescription$ Firebending %2 (Whenever this creature attacks, add %2 {R}. "
                                "Until end of combat, you don't lose this mana as steps and phases end.)")
                     .arg(svar, amount.isEmpty() ? QStringLiteral("X") : amount)));
-            face.svars.insert(svar, QStringLiteral("DB$ Mana | Produced$ R | Amount$ %1 | CombatMana$ True")
-                                        .arg(amount.isEmpty() ? QStringLiteral("?") : amount));
+            face.svars.insert(svar,
+                              QStringLiteral("DB$ Mana | Produced$ R | Amount$ %1 | CombatMana$ True").arg(counted));
             ++instance;
         }
     }

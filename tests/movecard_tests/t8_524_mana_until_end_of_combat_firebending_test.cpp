@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
@@ -351,6 +352,17 @@ protected:
         EXPECT_EQ(support.keywordLines[0].reasons, QStringList{QStringLiteral("keyword:Firebending.amount")});
     }
 
+    void addPlusCounters(Server_Card *card, int count)
+    {
+        Command_SetCardCounter cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_counter_type("P1P1");
+        cmd.set_counter_value(count);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdSetCardCounter(cmd, rc, ges), Response::RespOk);
+    }
+
     /// Puts @p name on player 0's battlefield, declares it against player 1 and confirms, returning it.
     Server_Card *attackWith(const QString &name)
     {
@@ -427,8 +439,12 @@ TEST_F(CombatManaFirebendingTest, FirebendingXWithItsTextIsReadLikeTheBareForm)
     for (const char *text : {kFirePower, kFireZero, kFireCrowd, kFireVeteran}) {
         const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(text));
         ASSERT_EQ(script.faces.size(), 1);
+        // The creature's own power is read from the attacker, so it is unknown once the creature has left.
+        const bool power =
+            script.faces[0].svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$CardPower");
         EXPECT_EQ(script.faces[0].svars.value(QStringLiteral("FirebendTrig")),
-                  QLatin1String("DB$ Mana | Produced$ R | Amount$ X | CombatMana$ True"))
+                  QStringLiteral("DB$ Mana | Produced$ R | Amount$ %1 | CombatMana$ True")
+                      .arg(power ? QStringLiteral("TriggeredAttacker$CardPower") : QStringLiteral("X")))
             << text;
         const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
         ASSERT_EQ(support.abilities.size(), 1) << text;
@@ -467,14 +483,34 @@ TEST_F(CombatManaFirebendingTest, FirebendingXAddsThePowerAsTheTriggerResolves)
 {
     startGame();
     game->setActivePhase(kDeclareAttackers);
-    ASSERT_NE(attackWith("Test Fire Captain"), nullptr);
+    Server_Card *captain = attackWith("Test Fire Captain");
+    ASSERT_NE(captain, nullptr);
     ASSERT_EQ(offers(players[0]).size(), 1);
+    addPlusCounters(captain, 2); // a printed 3/3, now 5/5: the power counts as the trigger resolves
     ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
-    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 3);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 5);
     game->setActivePhase(kCombatDamage);
-    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 3);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 5);
     game->setActivePhase(kMainTwo);
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0);
+}
+
+TEST_F(CombatManaFirebendingTest, FirebendingXOfAPowerIsLeftToThePlayerOnceTheAttackerIsGone)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *captain = attackWith("Test Fire Captain");
+    ASSERT_NE(captain, nullptr);
+    addPlusCounters(captain, 2);
+    CardToMove move;
+    move.set_card_id(captain->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_NE(resolve(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0) << "not the printed power";
 }
 
 TEST_F(CombatManaFirebendingTest, FirebendingXCountsTheCreaturesYouControl)
