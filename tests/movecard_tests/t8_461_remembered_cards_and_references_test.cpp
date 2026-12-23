@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -106,12 +107,19 @@ const char *kScripts[][2] = {
     {"watchtower", kWatchtower},
     {"plains", "Name:Test Plains\nTypes:Basic Land Plains\n"},
     {"tower", "Name:Test Tower\nTypes:Land\n"},
+    {"creativity",
+     "Name:Test Creativity\nManaCost:0\nTypes:Sorcery\n"
+     "A:SP$ Draw | NumCards$ X | ValidTgts$ Player | RememberDrawn$ AllReplaced | SubAbility$ DBDiscard\n"
+     "SVar:DBDiscard:DB$ Discard | Defined$ Targeted | Mode$ TgtChoose | NumCards$ Z | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:TargetedPlayer$CardsInHand\nSVar:Y:Remembered$Amount\nSVar:Z:SVar$X/Minus.Y\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Watchtower", "main");
+    deck.addCard("Test Creativity", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Plains", "main");
     }
@@ -282,6 +290,25 @@ protected:
         return cards.isEmpty() ? nullptr : cards.last();
     }
 
+    /// Moves the first card called @p name from the library to the stack, as a cast spell.
+    Server_Card *cast(const QString &name)
+    {
+        Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+        Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(players[0]->moveCard(ges, deck, {&move}, stack, 0, 0), Response::RespOk);
+                return stack->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -332,6 +359,26 @@ TEST(T8461Support, DigRevealOptionalRemembersTheOneCardItShows)
     // A RevealOptional$ that is not True is its own reason.
     EXPECT_TRUE(reasons("SP$ Dig | DigNum$ 1 | RevealOptional$ False | RememberRevealed$ True")
                     .contains(QStringLiteral("param:Dig.RevealOptional")));
+}
+
+TEST(T8461Support, DrawRememberedLetsTheTargetedPlayerDiscard)
+{
+    const auto reasons = [](const char *text) {
+        const rules::CardFace face = rules::CardScript::parse(QString::fromUtf8(text)).faces.value(0);
+        return rules::checkSupport(face).abilities.value(0).reasons;
+    };
+    // Laquatus's Creativity: the target draws, then that same player discards.
+    EXPECT_FALSE(reasons("Name:Test Creativity\nManaCost:4 U\nTypes:Sorcery\n"
+                         "A:SP$ Draw | NumCards$ X | ValidTgts$ Player | RememberDrawn$ AllReplaced | "
+                         "SubAbility$ DBDiscard\n"
+                         "SVar:DBDiscard:DB$ Discard | Defined$ Targeted | Mode$ TgtChoose | NumCards$ Z\n"
+                         "SVar:X:TargetedPlayer$CardsInHand\nSVar:Y:Remembered$Amount\nSVar:Z:SVar$X/Minus.Y\n")
+                         .contains(QStringLiteral("param:Draw.RememberDrawn")));
+    // No player target: Defined$ Targeted names nobody the discard could read.
+    EXPECT_TRUE(reasons("Name:Test Draw\nManaCost:U\nTypes:Sorcery\n"
+                        "A:SP$ Draw | NumCards$ 1 | RememberDrawn$ AllReplaced | SubAbility$ DBDiscard\n"
+                        "SVar:DBDiscard:DB$ Discard | Defined$ Targeted | Mode$ TgtChoose | NumCards$ 1\n")
+                    .contains(QStringLiteral("param:Draw.RememberDrawn")));
 }
 
 // --- The optional reveal ---
@@ -408,6 +455,67 @@ TEST_F(T8461RememberedCardsAndReferencesTest, RevealedNonbasicLandIsNotMoved)
     // IsRemembered matched the revealed card, but it is not a basic land.
     EXPECT_EQ(find(ZoneNames::TABLE, "Test Tower"), nullptr);
     EXPECT_EQ(deck->getCards().size(), deckSize);
+}
+
+// --- The targeted draw whose drawer discards as many as were drawn ---
+
+TEST_F(T8461RememberedCardsAndReferencesTest, TargetPlayerDrawsThenDiscardsAsManyAsDrawn)
+{
+    startGame();
+    Server_Card *spell = cast("Test Creativity");
+    ASSERT_NE(spell, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    {
+        ResponseContainer rc(0);
+        GameEventStorage targeted;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, targeted), Response::RespOk);
+    }
+    Server_CardZone *hand = zone(players[1], ZoneNames::HAND);
+    Server_CardZone *grave = zone(players[1], ZoneNames::GRAVE);
+    // A hand to draw from: five cards moved in by hand (the scaffold's game starts with empty hands).
+    while (hand->getCards().size() < 5) {
+        Server_CardZone *deck = zone(players[1], ZoneNames::DECK);
+        CardToMove move;
+        move.set_card_id(0); // the library addresses cards by position
+        GameEventStorage seed;
+        ASSERT_EQ(players[1]->moveCard(seed, deck, {&move}, hand, 0, 0), Response::RespOk);
+    }
+    const int handBefore = hand->getCards().size();
+    const int graveBefore = grave->getCards().size();
+    ASSERT_GT(handBefore, 0);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(hand->getCards().size(), static_cast<size_t>(handBefore * 2)) << "drew the hand size";
+    const PendingResolve *ask = game->getPendingResolve();
+    ASSERT_NE(ask, nullptr) << "the discard is asked";
+    EXPECT_EQ(ask->spec.kind, PromptSpec::PickCards);
+    // X is the hand size as the discard runs (the draw is done), minus the cards it drew.
+    EXPECT_EQ(ask->spec.min, handBefore);
+    EXPECT_EQ(ask->spec.max, handBefore);
+    const unsigned promptId = static_cast<unsigned>(ask->promptId);
+    EXPECT_EQ(ask->responderId, players[1]->getPlayerId());
+
+    QList<unsigned> options;
+    for (unsigned i = 0; i < static_cast<unsigned>(handBefore); ++i) {
+        options.append(i);
+    }
+    GameEventStorage done;
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (unsigned o : options) {
+            cmd.add_option(o);
+        }
+        ResponseContainer rc(0);
+        ASSERT_EQ(players[1]->cmdPromptResponse(cmd, rc, done), Response::RespOk);
+    }
+    EXPECT_EQ(hand->getCards().size(), handBefore); // drew that many, discarded that many
+    EXPECT_EQ(grave->getCards().size(), graveBefore + handBefore);
 }
 
 } // namespace

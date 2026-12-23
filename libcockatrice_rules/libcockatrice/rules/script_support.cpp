@@ -3764,6 +3764,13 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
     static const QSet<QString> followers = {
         "Cleanup",    "Nothing", "PutCounter", "PutCounterAll", "RemoveCounter",    "GainLife",  "LoseLife",
         "DealDamage", "Pump",    "Draw",       "Discard",       "ImmediateTrigger", "RepeatEach"};
+    // The draw targets a player (Laquatus's Creativity): the discarder `Defined$ Targeted` is that same player,
+    // and the server reads the target when the step runs.
+    const TargetSpec drawTarget =
+        draw.has(QStringLiteral("ValidTgts")) ? TargetSpec::parse(draw.param(QStringLiteral("ValidTgts"))) : TargetSpec();
+    const bool drawsToTarget =
+        draw.has(QStringLiteral("ValidTgts")) && drawTarget.isSupported() &&
+        drawTarget.players != TargetSpec::None && !drawTarget.hasCards;
     QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
         const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
@@ -3778,16 +3785,19 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
         }
         // S4c2: the drawer discards (of the drawn cards, or as many as were drawn). The server asks the pick against
         // the hand as the draw leaves it; a `Mode$ Defined` discard of exactly the drawn cards (`DefinedCards$
-        // Remembered`) discards them with nobody asked. Every other Discard mode or discarder stays manual.
+        // Remembered`) discards them with nobody asked. A `Mode$ TgtChoose` discard is of the drawer: `Defined$ You`
+        // when nothing was targeted, `Defined$ Targeted` when the draw itself targeted the player who draws.
+        // Every other Discard mode or discarder stays manual.
         const bool discardsDrawn =
             link.api == QLatin1String("Discard") &&
             link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined") &&
             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You") &&
             link.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("Remembered") &&
             !link.has(QStringLiteral("NumCards"));
+        const QString discarder = link.param(QStringLiteral("Defined")).trimmed();
         if (link.api == QLatin1String("Discard") && !discardsDrawn &&
             (link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
-             link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You"))) {
+             (discarder != QLatin1String("You") && !(drawsToTarget && discarder == QLatin1String("Targeted"))))) {
             return false;
         }
         for (const auto &[key, value] : link.params) {
