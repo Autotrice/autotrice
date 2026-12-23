@@ -459,7 +459,8 @@ bool StaticCondition::isGateKey(const QString &key)
     static const QSet<QString> keys = {"Condition",         "CheckSVar",       "SVarCompare",      "CheckSecondSVar",
                                        "SecondSVarCompare", "CheckThirdSVar",  "ThirdSVarCompare", "IsPresent",
                                        "PresentCompare",    "PresentZone",     "PresentPlayer",    "PresentDefined",
-                                       "IsPresent2",        "PresentCompare2", "PresentZone2",     "PresentPlayer2"};
+                                       "IsPresent2",        "PresentCompare2", "PresentZone2",     "PresentPlayer2",
+                                       "CheckDefinedPlayer"};
     return keys.contains(key);
 }
 
@@ -513,6 +514,18 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
         } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Condition")));
             result.reasons.append(QStringLiteral("condition:") + name);
+        }
+    }
+    // CheckDefinedPlayer$ You.isMonarch: the designation the source's controller holds, read like
+    // `Condition$ Monarch` (the server fills the board's monarch fact). Any other player designation is manual.
+    if (ability.has(QStringLiteral("CheckDefinedPlayer"))) {
+        result.conditional = true;
+        const QString who = ability.param(QStringLiteral("CheckDefinedPlayer")).trimmed();
+        if (who == QLatin1String("You.isMonarch") &&
+            (result.named.isEmpty() || result.named == QLatin1String("Monarch"))) {
+            result.named = QStringLiteral("Monarch");
+        } else {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:CheckDefinedPlayer")));
         }
     }
     if (ability.kind == QLatin1String("AB")) {

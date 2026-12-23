@@ -927,6 +927,14 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone)
         }
         return serverrules::controlsMoreLandsThanYou(*library, limited, controller);
     };
+    // The most-permanents answer for a `withMostPermanentInPlay` Player$: whether the counted player leads, which
+    // only the board can tell (a tie is not a lead).
+    auto mostPermanentsFor = [&](const rules::LandPlayStatic &spec) -> std::optional<bool> {
+        if (!spec.target.mostPermanents || !limited) {
+            return std::nullopt;
+        }
+        return serverrules::controlsMostPermanents(limited);
+    };
     // A gated static applies only while its condition holds (the board is read only for a gated line).
     auto conditionHolds = [&](const rules::LandPlayStatic &spec, const rules::CardFace &face, Server_Player *controller,
                               const Server_Card *card) -> bool {
@@ -955,7 +963,8 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone)
             const bool rememberedPlayer = spec.rememberedPlayer && permanentMemoryOf(card).players.contains(playerId);
             if (!spec.isSupported() || spec.commandZone != commandZone ||
                 !conditionHolds(spec, *face, controller, card) ||
-                !spec.affects(isController, moreLandsFor(spec, controller), rememberedPlayer, limitedAttacked)) {
+                !spec.affects(isController, moreLandsFor(spec, controller), rememberedPlayer, limitedAttacked,
+                              mostPermanentsFor(spec))) {
                 continue;
             }
             if (spec.forbids && spec.appliesFrom(fromZone)) {
@@ -1030,7 +1039,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone)
                 host->getZone() ? qobject_cast<Server_Player *>(host->getZone()->getPlayer()) : nullptr;
             if (!spec.isSupported() || !conditionHolds(spec, source, hostController, host) ||
                 !spec.affects(buff.targetPlayerId == playerId, moreLandsFor(spec, hostController), false,
-                              limitedAttacked)) {
+                              limitedAttacked, mostPermanentsFor(spec))) {
                 continue;
             }
             if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp) != GrantedSurvival::Survives) {
@@ -1053,7 +1062,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone)
         if (!spec.isSupported() || !effect.controller ||
             !conditionHolds(spec, *effect.face, effect.controller, effect.card) ||
             !spec.affects(effect.controller->getPlayerId() == playerId, moreLandsFor(spec, effect.controller),
-                          rememberedPlayer, limitedAttacked)) {
+                          rememberedPlayer, limitedAttacked, mostPermanentsFor(spec))) {
             continue;
         }
         if (spec.forbids && spec.appliesFrom(fromZone)) {
