@@ -2009,7 +2009,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 const bool readCardKey = read.cardRemembered && (pair.first == QLatin1String("ValidCard") ||
                                                                  pair.first == QLatin1String("ValidLKI") ||
                                                                  pair.first == QLatin1String("ValidLKICard"));
-                return pair.first != QLatin1String("Description") && !readCardKey &&
+                // t8-487: a body rewritten into the Redirect Remembered form names the set there; the server plans it.
+                const bool readBodyKey = rememberedRedirect && pair.first == QLatin1String("ReplaceWith");
+                return pair.first != QLatin1String("Description") && !readCardKey && !readBodyKey &&
                        !(redirectsToRemembered && pair.first == QLatin1String("DamageTarget")) &&
                        !(rememberedPlayerStep && pair.first == QLatin1String("ValidStepTurnToController")) &&
                        pair.second.contains(QLatin1String("Remembered"));
