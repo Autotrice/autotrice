@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -354,6 +355,32 @@ TEST_F(T8338EffectMemoryRememberedAndImprintedProducP4Test, InvestigateRemembers
     EXPECT_EQ(clues, 1);
     // The Draw link read `Defined$ Remembered` as the investigating player: one card drawn.
     EXPECT_EQ(p0->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore + 1);
+}
+
+TEST_F(T8338EffectMemoryRememberedAndImprintedProducP4Test, SupportCheckAcceptsForgetOnCastWithAPlayerTarget)
+{
+    // Stalwart Realmwarden's shape: the effect is owned by the targeted opponent and is dropped when that player
+    // casts a noncreature spell. The target is a player, not a remembered card set.
+    const QString text = QStringLiteral(
+        "Name:Test Warden\nManaCost:1 W\nTypes:Creature Human Soldier\nPT:2/2\n"
+        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigEffect\n"
+        "SVar:TrigEffect:DB$ Effect | StaticAbilities$ RaiseCost | ValidTgts$ Opponent | EffectOwner$ Targeted | "
+        "ForgetOnCast$ Card.nonCreature+YouCtrl | Duration$ Permanent\n"
+        "SVar:RaiseCost:Mode$ RaiseCost | Type$ Spell | ValidCard$ Card.nonCreature | Activator$ You | Amount$ 2\n");
+    const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+    ASSERT_FALSE(support.abilities.isEmpty());
+    for (const rules::AbilitySupport &ability : support.abilities) {
+        EXPECT_TRUE(ability.supported) << ability.reasons.join(",").toStdString();
+    }
+    // A card target still keeps the effect manual: the binding reads a controller, not a remembered card set.
+    const QMap<QString, QString> svars{{"RaiseCost", "Mode$ RaiseCost | Type$ Spell | ValidCard$ Card.nonCreature | "
+                                                     "Activator$ You | Amount$ 2"}};
+    EXPECT_TRUE(rules::checkAbilityLink(
+                    rules::ScriptAbility::parse(
+                        "DB$ Effect | StaticAbilities$ RaiseCost | ValidTgts$ Creature | ForgetOnCast$ "
+                        "Card.nonCreature+YouCtrl | Duration$ Permanent"),
+                    false, &svars)
+                    .contains(QStringLiteral("param:Effect.ForgetOnCast.shape")));
 }
 
 } // namespace
