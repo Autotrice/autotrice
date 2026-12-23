@@ -73,7 +73,8 @@ bool parseAmount(const ScriptAbility &ability,
         reasons.append(expr.unsupported);
         return false;
     }
-    if (expr.usesLibraryCards()) {
+    if (expr.usesLibraryCards() && !expr.libraryReadsOnlyCommanders()) {
+        // A ValidAll read limited to commanders you own is answered from the commanders list, not the library.
         reasons.append(QStringLiteral("count:ValidLibrary"));
         return false;
     }

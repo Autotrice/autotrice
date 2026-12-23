@@ -3608,6 +3608,21 @@ rules::BoardView costBoard(Server_Game *game,
     const int phase = game->getActivePhase(); // the two main phases are 3 and 9
     board.inOwnMainPhase = game->getActivePlayer() == controller->getPlayerId() && (phase == 3 || phase == 9);
     board.isNight = game->getDayTime() == Server_Game::DayTime::Night;
+    // A hand is hidden from everyone but its owner: the caster's own cards are listed so a typed condition such as
+    // `IsPresent$ Land.YouOwn | PresentZone$ Hand` can be matched (the selector itself keeps to your own hand).
+    if (const Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND, nullptr)) {
+        QList<rules::CardFacts> handFacts;
+        for (const Server_Card *card : hand->getCards()) {
+            if (card->getFaceDown() || card->getDestroyOnZoneChange()) {
+                continue;
+            }
+            rules::CardFacts facts = serverrules::factsOf(library, card, true, card == source, false, source);
+            facts.ownerKnown = true; // a hand belongs to its owner
+            facts.youOwn = true;
+            handFacts.append(facts);
+        }
+        board.yourHand = handFacts;
+    }
     return board;
 }
 
@@ -4036,10 +4051,14 @@ void considerCostStatic(CostChanges &out,
                     (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::STACK))) {
                     m = rules::Match::No;
                 }
-            } else if (dynamic_cast<const Server_Player *>(item) &&
-                       !mod.validTargetText.contains(QLatin1String("Player")) &&
-                       !mod.validTargetText.contains(QLatin1String("Any"))) {
-                m = rules::Match::No; // a card selector never matches a player
+            } else if (const auto *targetPlayer = dynamic_cast<const Server_Player *>(item)) {
+                if (mod.validTargetEnchantedPlayer && source->getEnchantedPlayerId() == targetPlayer->getPlayerId()) {
+                    // `ValidTarget$ Player.EnchantedBy`: the player the source Aura is attached to.
+                    m = rules::Match::Yes;
+                } else if (!mod.validTargetEnchantedPlayer && !mod.validTargetText.contains(QLatin1String("Player")) &&
+                           !mod.validTargetText.contains(QLatin1String("Any"))) {
+                    m = rules::Match::No; // a card selector never matches a player
+                }
             }
             any = any || m == rules::Match::Yes;
             unknown = unknown || m == rules::Match::Unknown;

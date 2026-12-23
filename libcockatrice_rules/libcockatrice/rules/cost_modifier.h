@@ -114,6 +114,10 @@ struct CostModifier
     QString validTargetText;
     /// `ValidTarget$Spell...`: the target must be a spell on the stack, not a permanent with the same types.
     bool validTargetSpellOnly = false;
+    /// `ValidTarget$ Player.EnchantedBy`: the target must be the player the static's source is attached to (an Aura
+    /// enchanting a player). It is a player word, not a card selector, so the server matches it against the arrows'
+    /// player targets instead of ValidSelector.
+    bool validTargetEnchantedPlayer = false;
     /// Why this can't be applied unconditionally: `amount:X`, `cond:IsPresent`, `valid:cmcLE3`, ...
     QStringList reasons;
 

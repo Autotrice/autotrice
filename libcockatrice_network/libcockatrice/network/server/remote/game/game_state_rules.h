@@ -407,7 +407,7 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.colors, b.colors) && rsame(a.newName, b.newName) && rsame(a.duration, b.duration) &&
            rsame(a.addTriggers, b.addTriggers) && rsame(a.addAbilities, b.addAbilities) &&
            rsame(a.addStatics, b.addStatics) && rsame(a.grantProviderId, b.grantProviderId) &&
-           rsame(a.timestamp, b.timestamp);
+           rsame(a.keptOnZoneChanges, b.keptOnZoneChanges) && rsame(a.timestamp, b.timestamp);
 }
 
 /// ControlEffect: every field (13).
