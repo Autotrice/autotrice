@@ -1,7 +1,8 @@
 /** @file t8_567_splice_offer_the_splice_and_charge_it_test.cpp
- *  @brief SPLICE (CR 702.46): casting a spell offers the cards in hand whose Splice line matches it, the
+ *  @brief SPLICE (CR 702.47): casting a spell offers the cards in hand whose Splice line matches it, the
  *         chosen cards are revealed and stay in hand, their costs are added to the payment, and their effects
- *         resolve as part of the spell. Uses made-up scripts only.
+ *         resolve as part of the spell. Only the caster learns of the offer and of the cards not chosen. Uses
+ *         made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -18,6 +19,7 @@
 
 #include <QList>
 #include <QString>
+#include <functional>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -27,7 +29,9 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -41,6 +45,8 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <memory>
+#include <vector>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -413,7 +419,7 @@ protected:
     }
 };
 
-TEST_F(SpliceTest, CastingOffersMatchingCardsInHandAndRevealsThem)
+TEST_F(SpliceTest, CastingOffersMatchingCardsInHandAndRevealsTheChosenOnes)
 {
     startGame();
     Server_Player *p = players[0];
@@ -429,11 +435,12 @@ TEST_F(SpliceTest, CastingOffersMatchingCardsInHandAndRevealsThem)
     ASSERT_EQ(ask.prompt().options_size(), 1);
     EXPECT_EQ(ask.prompt().options(0).card_id(), ray->getId());
     EXPECT_EQ(QString::fromStdString(ask.prompt().options(0).label()), QStringLiteral("Test Splice Ray (1 R)"));
-    EXPECT_TRUE(revealsCard(castGes, ray->getId())); // revealed as it is offered
+    EXPECT_FALSE(revealsCard(castGes, ray->getId())); // only a card that is spliced is revealed
 
     GameEventStorage ansGes;
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, ansGes), Response::RespOk);
     EXPECT_EQ(spell->getSplicedCardIds(), QList<int>{ray->getId()});
+    EXPECT_TRUE(revealsCard(ansGes, ray->getId()));
     EXPECT_TRUE(spell->getAnnotation().contains(QStringLiteral("Spliced: Test Splice Ray")));
     // It stays in hand: splicing reveals the card, it does not move it.
     EXPECT_EQ(ray->getZone()->getName(), QLatin1String(ZoneNames::HAND));
@@ -548,6 +555,413 @@ TEST(SpliceSpecSupport, SpliceLinesReadTheirTypesAndCost)
     const rules::AltCastSpec discard = rules::AltCastSpec::parse(QStringLiteral("Splice:Arcane:Discard<1/Card>"));
     EXPECT_EQ(discard.kind, rules::AltCastSpec::Splice);
     EXPECT_FALSE(discard.isSupported());
+}
+
+// ---- what each client is sent -------------------------------------------------------------------------------------
+
+class RecordingUi : public QuietUserInterface
+{
+public:
+    using QuietUserInterface::QuietUserInterface;
+    using QuietUserInterface::sendProtocolItem;
+    std::vector<GameEventContainer> received;
+    void sendProtocolItem(const GameEventContainer &cont) override
+    {
+        received.push_back(cont);
+    }
+
+    /// Everything received, as text.
+    std::string text() const
+    {
+        std::string all;
+        for (const GameEventContainer &cont : received) {
+            all += cont.DebugString() + "----\n";
+        }
+        return all;
+    }
+    bool mentions(const std::string &what) const
+    {
+        return text().find(what) != std::string::npos;
+    }
+    /// The last question received that was not closed since (prompt id 0: none).
+    ServerInfo_Prompt openPrompt() const
+    {
+        ServerInfo_Prompt open;
+        for (const GameEventContainer &cont : received) {
+            for (const GameEvent &event : cont.event_list()) {
+                if (event.HasExtension(Event_PromptRequest::ext)) {
+                    open = event.GetExtension(Event_PromptRequest::ext).prompt();
+                } else if (event.HasExtension(Event_PromptClosed::ext) &&
+                           event.GetExtension(Event_PromptClosed::ext).prompt_id() == open.prompt_id()) {
+                    open.Clear();
+                }
+            }
+        }
+        return open;
+    }
+};
+
+/// Two players and a spectator, driven through whole commands so each client's messages can be read.
+struct Table
+{
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[4];
+    std::unique_ptr<RecordingUi> uis[4]; ///< caster, opponent, spectator, a spectator who joins later
+    Server_Game *game = nullptr;
+    Server_Player *caster = nullptr;
+    Server_Player *opponent = nullptr;
+
+    /// @p withSplice false: the same cards without their Splice lines, so nothing is ever offered.
+    explicit Table(bool withSplice, bool spectatorsSeeEverything = false)
+    {
+        const QString arcane = withSplice ? QStringLiteral("K:Splice:Arcane:R\n") : QString();
+        const QList<QPair<QString, QString>> scripts = {
+            {"host", "Name:Test Quiet Host\nManaCost:U\nTypes:Instant Arcane\nA:SP$ GainLife | LifeAmount$ 1\n"},
+            {"ray",
+             "Name:Test Quiet Ray\nManaCost:R\nTypes:Instant Arcane\n" + arcane + "A:SP$ GainLife | LifeAmount$ 2\n"},
+            {"echo",
+             "Name:Test Quiet Echo\nManaCost:R\nTypes:Instant Arcane\n" + arcane + "A:SP$ GainLife | LifeAmount$ 3\n"},
+            {"reply", "Name:Test Quiet Reply\nManaCost:G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 4\n"},
+            {"meadow", "Name:Test Quiet Meadow\nTypes:Land\n"},
+        };
+        for (const auto &script : scripts) {
+            server.library.addScript(script.first, script.second);
+        }
+        for (int i = 0; i < 4; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = std::make_unique<RecordingUi>(&server, users[i]);
+        }
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .maxPlayers = 2,
+                          .spectatorsAllowed = true,
+                          .spectatorsSeeEverything = spectatorsSeeEverything,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        game->addPlayer(uis[0].get(), rc, GameRoleInfo{}, false);
+        game->addPlayer(uis[1].get(), rc, GameRoleInfo{}, false);
+        game->addPlayer(uis[2].get(), rc, GameRoleInfo{.isSpectator = true}, false);
+        DeckList deck;
+        for (const char *name : {"Test Quiet Host", "Test Quiet Reply"}) {
+            for (int i = 0; i < 4; ++i) {
+                deck.addCard(name, "main");
+            }
+        }
+        deck.addCard("Test Quiet Ray", "main");
+        deck.addCard("Test Quiet Echo", "main");
+        for (int i = 0; i < 50; ++i) {
+            deck.addCard("Test Quiet Meadow", "main");
+        }
+        for (Server_AbstractPlayer *each : game->getPlayers()) {
+            auto *player = qobject_cast<Server_Player *>(each);
+            (caster ? opponent : caster) = player;
+            Command_DeckSelect cmd;
+            cmd.set_deck(deck.writeToString_Native().toStdString());
+            GameEventStorage ges;
+            player->cmdDeckSelect(cmd, rc, ges);
+            player->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        game->setActivePhase(3);
+        for (const char *name : {"Test Quiet Host", "Test Quiet Ray", "Test Quiet Echo"}) {
+            toHand(caster, name);
+        }
+        toHand(opponent, "Test Quiet Reply");
+        for (auto &ui : uis) {
+            ui->received.clear();
+        }
+    }
+
+    ~Table()
+    {
+        delete game;
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    static Server_Card *find(Server_Player *player, const char *zoneName, const QString &name)
+    {
+        for (Server_Card *card : zone(player, zoneName)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Makes sure @p player holds a card called @p name.
+    static void toHand(Server_Player *player, const QString &name)
+    {
+        if (find(player, ZoneNames::HAND, name)) {
+            return;
+        }
+        const QList<Server_Card *> cards = zone(player, ZoneNames::DECK)->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::HAND), 0, 0);
+                return;
+            }
+        }
+    }
+
+    Response::ResponseCode run(Server_Player *player, const GameCommand &command)
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    Response::ResponseCode cast(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = find(player, ZoneNames::HAND, name);
+        if (!card) {
+            return Response::RespNameNotFound;
+        }
+        GameCommand command;
+        auto *move = command.MutableExtension(Command_MoveCard::ext);
+        move->set_start_player_id(player->getPlayerId());
+        move->set_start_zone(ZoneNames::HAND);
+        move->set_target_player_id(player->getPlayerId());
+        move->set_target_zone(ZoneNames::STACK);
+        move->set_x(0);
+        move->set_y(0);
+        move->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        return run(player, command);
+    }
+
+    Response::ResponseCode resolve(Server_Player *player, const QString &name)
+    {
+        const Server_Card *card = find(player, ZoneNames::STACK, name);
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card ? card->getId() : 12345);
+        return run(player, command);
+    }
+
+    Response::ResponseCode pay(Server_Player *player, const QString &name)
+    {
+        const Server_Card *card = find(player, ZoneNames::STACK, name);
+        GameCommand command;
+        command.MutableExtension(Command_PayCost::ext)->set_card_id(card ? card->getId() : 12345);
+        return run(player, command);
+    }
+
+    Response::ResponseCode undo(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        return run(player, command);
+    }
+
+    Response::ResponseCode
+    respond(Server_Player *player, quint32 promptId, const QList<unsigned> &options, bool cancel = false)
+    {
+        GameCommand command;
+        auto *answer = command.MutableExtension(Command_PromptResponse::ext);
+        answer->set_prompt_id(promptId);
+        for (const unsigned option : options) {
+            answer->add_option(option);
+        }
+        if (cancel) {
+            answer->set_cancel(true);
+        }
+        return run(player, command);
+    }
+
+    void joinLateSpectator()
+    {
+        ResponseContainer rc(0);
+        game->addPlayer(uis[3].get(), rc, GameRoleInfo{.isSpectator = true}, false);
+        for (const auto &item : rc.getPostResponseQueue()) {
+            if (const auto *cont = dynamic_cast<const GameEventContainer *>(item.second)) {
+                uis[3]->received.push_back(*cont);
+            }
+        }
+    }
+
+    void tick(int seconds)
+    {
+        for (int i = 0; i < seconds; ++i) {
+            QMetaObject::invokeMethod(game, "pingClockTimeout", Qt::DirectConnection);
+        }
+    }
+
+    static int optionOf(const ServerInfo_Prompt &prompt, const std::string &name)
+    {
+        for (int i = 0; i < prompt.options_size(); ++i) {
+            if (prompt.options(i).card().name() == name) {
+                return i;
+            }
+        }
+        return -1;
+    }
+};
+
+class SpliceSecrecyTest : public ::testing::Test
+{
+protected:
+    QuietRng testRng;
+    void SetUp() override
+    {
+        rng = &testRng;
+    }
+    void TearDown() override
+    {
+        rng = nullptr;
+    }
+
+    /// Plays one game where the caster holds cards to splice and the same game where those cards have no Splice line.
+    /// @p turnDown ends the offer without splicing. The opponent and the spectators must be sent the very same bytes.
+    static void expectNobodyCanTell(const std::function<void(Table &, quint32)> &turnDown)
+    {
+        Table offered(true);
+        Table plain(false);
+        for (Table *table : {&offered, &plain}) {
+            const bool hasOffer = table == &offered;
+            ASSERT_EQ(table->cast(table->caster, "Test Quiet Host"), Response::RespOk);
+            const ServerInfo_Prompt prompt = table->uis[0]->openPrompt();
+            ASSERT_EQ(prompt.options_size(), hasOffer ? 2 : 0);
+            table->joinLateSpectator(); // is sent the whole game state while the offer is open
+            if (hasOffer) {
+                // The caster's own early tries are refused to the caster alone.
+                EXPECT_EQ(table->resolve(table->caster, "Test Quiet Host"), Response::RespContextError);
+                EXPECT_TRUE(table->uis[0]->mentions("answer the splice offer first"));
+                EXPECT_EQ(table->pay(table->caster, "Test Quiet Host"), Response::RespContextError);
+                // Another player who guesses the prompt's id learns nothing.
+                EXPECT_EQ(table->respond(table->opponent, prompt.prompt_id(), {0}), Response::RespContextError);
+                EXPECT_EQ(table->respond(table->opponent, prompt.prompt_id(), {}, true), Response::RespContextError);
+            }
+            // The opponent can act as if there were no question.
+            EXPECT_EQ(table->cast(table->opponent, "Test Quiet Reply"), Response::RespOk);
+            EXPECT_EQ(table->resolve(table->opponent, "Test Quiet Reply"), Response::RespOk);
+            if (hasOffer) {
+                turnDown(*table, prompt.prompt_id());
+                EXPECT_EQ(table->uis[0]->openPrompt().prompt_id(), 0u);
+            }
+            EXPECT_EQ(table->resolve(table->caster, "Test Quiet Host"), Response::RespOk);
+            EXPECT_EQ(table->undo(table->caster), Response::RespOk); // the history is the same too
+        }
+        for (int i = 1; i < 4; ++i) {
+            EXPECT_FALSE(offered.uis[i]->received.empty());
+            EXPECT_EQ(offered.uis[i]->text(), plain.uis[i]->text()) << "client " << i;
+            EXPECT_FALSE(offered.uis[i]->mentions("Test Quiet Ray"));
+            EXPECT_FALSE(offered.uis[i]->mentions("Test Quiet Echo"));
+        }
+    }
+};
+
+TEST_F(SpliceSecrecyTest, NobodyElseCanTellAnOfferWasDeclined)
+{
+    expectNobodyCanTell(
+        [](Table &table, quint32 promptId) { EXPECT_EQ(table.respond(table.caster, promptId, {}), Response::RespOk); });
+}
+
+TEST_F(SpliceSecrecyTest, NobodyElseCanTellAnOfferWasCancelled)
+{
+    expectNobodyCanTell([](Table &table, quint32 promptId) {
+        EXPECT_EQ(table.respond(table.caster, promptId, {}, true), Response::RespOk);
+    });
+}
+
+TEST_F(SpliceSecrecyTest, NobodyElseCanTellAnOfferTimedOut)
+{
+    // The other game ticks as long, so both send the same pings.
+    Table offered(true);
+    Table plain(false);
+    for (Table *table : {&offered, &plain}) {
+        ASSERT_EQ(table->cast(table->caster, "Test Quiet Host"), Response::RespOk);
+        ASSERT_EQ(table->uis[0]->openPrompt().options_size(), table == &offered ? 2 : 0);
+        table->tick(table->server.getPromptTimeoutSeconds() + 1);
+        EXPECT_EQ(table->uis[0]->openPrompt().prompt_id(), 0u);
+        EXPECT_EQ(table->resolve(table->caster, "Test Quiet Host"), Response::RespOk);
+    }
+    EXPECT_TRUE(offered.uis[0]->mentions("nobody answered in time"));
+    EXPECT_EQ(offered.uis[1]->text(), plain.uis[1]->text());
+    EXPECT_EQ(offered.uis[2]->text(), plain.uis[2]->text());
+}
+
+TEST_F(SpliceSecrecyTest, OnlyTheChosenCardIsRevealed)
+{
+    Table table(true);
+    ASSERT_EQ(table.cast(table.caster, "Test Quiet Host"), Response::RespOk);
+    const ServerInfo_Prompt prompt = table.uis[0]->openPrompt();
+    const int ray = Table::optionOf(prompt, "Test Quiet Ray");
+    ASSERT_GE(ray, 0);
+    ASSERT_GE(Table::optionOf(prompt, "Test Quiet Echo"), 0);
+    ASSERT_EQ(table.respond(table.caster, prompt.prompt_id(), {unsigned(ray)}), Response::RespOk);
+
+    for (int i = 1; i < 3; ++i) {
+        int revealed = 0;
+        for (const GameEventContainer &cont : table.uis[i]->received) {
+            for (const GameEvent &event : cont.event_list()) {
+                EXPECT_FALSE(event.HasExtension(Event_PromptRequest::ext));
+                EXPECT_FALSE(event.HasExtension(Event_PromptClosed::ext));
+                if (event.HasExtension(Event_RevealCards::ext)) {
+                    const auto &reveal = event.GetExtension(Event_RevealCards::ext);
+                    ASSERT_EQ(reveal.cards_size(), 1);
+                    EXPECT_EQ(reveal.cards(0).name(), "Test Quiet Ray");
+                    ++revealed;
+                }
+            }
+        }
+        EXPECT_EQ(revealed, 1);
+        EXPECT_TRUE(table.uis[i]->mentions("Spliced: Test Quiet Ray"));
+        EXPECT_FALSE(table.uis[i]->mentions("Test Quiet Echo"));
+    }
+}
+
+TEST_F(SpliceSecrecyTest, ASpectatorWhoSeesEverythingSeesTheOffer)
+{
+    Table table(true, true);
+    ASSERT_EQ(table.cast(table.caster, "Test Quiet Host"), Response::RespOk);
+    EXPECT_EQ(table.uis[2]->openPrompt().options_size(), 2);
+    EXPECT_EQ(table.uis[1]->openPrompt().prompt_id(), 0u);
+}
+
+TEST_F(SpliceSecrecyTest, UndoingTheCastEndsTheOffer)
+{
+    Table table(true);
+    ASSERT_EQ(table.cast(table.caster, "Test Quiet Host"), Response::RespOk);
+    ASSERT_NE(table.uis[0]->openPrompt().prompt_id(), 0u);
+    ASSERT_EQ(table.undo(table.caster), Response::RespOk);
+    EXPECT_NE(Table::find(table.caster, ZoneNames::HAND, "Test Quiet Host"), nullptr);
+    EXPECT_EQ(table.uis[0]->openPrompt().prompt_id(), 0u);
+}
+
+TEST_F(SpliceSecrecyTest, UndoingTheAnswerAsksAgain)
+{
+    Table table(true);
+    ASSERT_EQ(table.cast(table.caster, "Test Quiet Host"), Response::RespOk);
+    const quint32 promptId = table.uis[0]->openPrompt().prompt_id();
+    ASSERT_EQ(table.respond(table.caster, promptId, {0}), Response::RespOk);
+    ASSERT_EQ(table.uis[0]->openPrompt().prompt_id(), 0u);
+    ASSERT_EQ(table.undo(table.caster), Response::RespOk);
+    EXPECT_FALSE(Table::find(table.caster, ZoneNames::STACK, "Test Quiet Host")->getSpliceChosen());
+    EXPECT_EQ(table.uis[0]->openPrompt().prompt_id(), promptId);
+}
+
+TEST_F(SpliceSecrecyTest, AnOfferHiddenByANewerOneIsAskedAgain)
+{
+    Table table(true);
+    ASSERT_EQ(table.cast(table.caster, "Test Quiet Host"), Response::RespOk);
+    const quint32 first = table.uis[0]->openPrompt().prompt_id();
+    ASSERT_EQ(table.cast(table.caster, "Test Quiet Echo"), Response::RespOk);
+    const quint32 second = table.uis[0]->openPrompt().prompt_id();
+    ASSERT_NE(first, second);
+    ASSERT_EQ(table.respond(table.caster, second, {}), Response::RespOk);
+    EXPECT_EQ(table.uis[0]->openPrompt().prompt_id(), first);
 }
 
 } // namespace

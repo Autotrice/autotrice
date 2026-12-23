@@ -81,6 +81,11 @@ struct Server_Game::RulesState
     int resolvesRecorded = 0;
     std::optional<PendingResolve> pendingResolve;
     int nextPromptId = 1;
+    /// SPLICE: the open splice offers. They are kept apart from pendingResolve, which the whole table can notice (it
+    /// refuses other resolves, holds triggers and undo entries): only the caster may know an offer was made.
+    QList<PendingResolve> spliceOffers;
+    QMap<int, int> sentSpliceOffers;    ///< the offers the clients were sent: prompt id -> responder (not snapshotted)
+    int nextSpliceOfferId = 0x40000000; ///< ids of their own: a gap in nextPromptId would give an offer away
     CombatState combatState;
     QList<StackRef> stackOrder;
     bool stackDirty = false;

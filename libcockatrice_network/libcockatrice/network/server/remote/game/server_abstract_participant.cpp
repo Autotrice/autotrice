@@ -1017,6 +1017,15 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         type == GameCommand::ADD_TEST_PLAYER || type == GameCommand::REMOVE_TEST_PLAYER) {
         return dispatchGameCommand(command, rc, ges); // a shortcut's repeats are processGameCommand calls of their own
     }
+    if (type == GameCommand::PROMPT_RESPONSE) {
+        // Turning a splice offer down changes nothing the others may see, so it runs none of a command's visible
+        // follow-ups (an undo entry in the history, a rewind request or draw offer called off).
+        const Command_PromptResponse &answer = command.GetExtension(Command_PromptResponse::ext);
+        const PendingResolve *offer = game->spliceOfferById(int(answer.prompt_id()));
+        if (offer && offer->responderId == playerId && (answer.cancel() || answer.option_size() == 0)) {
+            return cmdPromptResponse(answer, rc, ges);
+        }
+    }
     QElapsedTimer totalTimer;
     totalTimer.start();
     if (isReadOnlyOrUiPrefCommand(type, command)) {
@@ -1211,6 +1220,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
                 (stillWaiting && (handDraw || drawHopPending)) ? g->getTurnHistoryEpoch() : -1;
         }
     }
+    g->syncSpliceOffers(ges);
     if (undoScope) {
         // Not while a resolve waits on a prompt (its own paused record is what undo takes back), nor after a mana
         // action

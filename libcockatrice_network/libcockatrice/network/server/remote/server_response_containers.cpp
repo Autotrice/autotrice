@@ -88,6 +88,10 @@ void GameEventStorage::sendToGame(Server_Game *game)
     const auto sendBatch = [&] {
         const int id = judgeOwnsAll ? forcedByJudge : recipient != -1 ? recipient : privatePlayerId;
         game->sendGameEventContainer(contPrivate, GameEventStorageItem::SendToPrivate, id);
+        if (contOthers->event_list_size() == 0) {
+            delete contOthers; // an empty message would tell them that something private happened
+            return;
+        }
         game->sendGameEventContainer(contOthers, GameEventStorageItem::SendToOthers, id);
     };
 
