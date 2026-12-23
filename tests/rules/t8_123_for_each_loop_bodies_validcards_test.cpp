@@ -107,8 +107,9 @@ TEST(T8_123ForEachLoopBodiesValidCards, CardPassReadsBlockingRemembered)
 
 TEST(T8_123ForEachLoopBodiesValidCards, ImprintedValidCardsStaysManualUntilTheSelectorReadsIt)
 {
-    // Maelstrom Archangel Avatar: a random card with the mana cost of the imprinted (iteration) card. Since #2433 the
-    // RepeatEach body frames `Imprinted`, but the name filter still does not read `ManaCost=<reference>`.
+    // Maelstrom Archangel Avatar: a random card with the mana cost of the imprinted (iteration) card. The pass frames
+    // its own card (repeat_each.cpp), but the NameCard's own check still does not read `ManaCost=<reference>` in a
+    // selector.
     const QStringList reasons = reasonsOf(QStringLiteral(
         "A:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | RepeatSubAbility$ DBA\n"
         "SVar:DBA:DB$ NameCard | Defined$ You | AtRandom$ True | ValidCards$ Card.ManaCost=Imprinted\n"));

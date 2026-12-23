@@ -548,6 +548,28 @@ public:
         if (ctx.targeted && ctx.targets.size() > 1) {
             return recordRefusal(QStringLiteral("%1 takes one target here; resolve it by hand").arg(link.api));
         }
+        // A targeted player acting on several origin zones at once (Identity Crisis: hand + graveyard to exile):
+        // one move per origin, each with its own undo step (the support check pairs every origin with the
+        // destination).
+        if (link.api == QLatin1String("ChangeZoneAll") && link.has(QStringLiteral("ValidTgts")) &&
+            !link.has(QStringLiteral("UseAllOriginZones")) &&
+            link.param(QStringLiteral("Origin")).contains(QLatin1Char(','))) {
+            const QStringList origins = link.param(QStringLiteral("Origin")).split(QLatin1Char(','));
+            return recordRefusal(effecthandlers::planRecordingExile(link, ctx, out, [&]() -> QString {
+                for (const QString &origin : origins) {
+                    rules::ScriptAbility one = link;
+                    for (auto &param : one.params) {
+                        if (param.first == QLatin1String("Origin")) {
+                            param.second = origin.trimmed();
+                        }
+                    }
+                    if (const QString why = planMoveAll(one, ctx, out); !why.isEmpty()) {
+                        return why;
+                    }
+                }
+                return {};
+            }));
+        }
         // UseAllOriginZones$ True with one origin zone (Origin$ Battlefield, "all artifacts target player owns") is the
         // plain single-origin move.
         const bool singleOrigin = link.api == QLatin1String("ChangeZoneAll") &&
