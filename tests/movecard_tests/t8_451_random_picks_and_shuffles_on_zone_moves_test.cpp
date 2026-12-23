@@ -110,12 +110,19 @@ const char *kScripts[][2] = {
     {"reorderRandom",
      "Name:Test Random Reorder\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
      "ChangeType$ Creature | AtRandom$ True | Reorder$ True\n"},
+    // Like Call from the Grave: a random creature from a random graveyard onto the battlefield under the caster's
+    // control, remembered for the next link.
+    {"randomGrave",
+     "Name:Test Random Grave\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
+     "Battlefield | ChangeType$ Creature | ChangeNum$ 1 | Hidden$ True | AtRandom$ True | GainControl$ True | "
+     "RememberChanged$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Random Mill", "Test Random Tutor", "Test Random Exile Two", "Test Random Reorder"}) {
+    for (const char *name : {"Test Random Mill", "Test Random Tutor", "Test Random Exile Two", "Test Random Reorder",
+                             "Test Random Grave"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -333,6 +340,27 @@ TEST_F(T8451RandomPicksAndShufflesOnZoneMovesTest, RandomExileTakesTwoCardsAndUn
     ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
     EXPECT_EQ(libraryIds(players[0]), before);
+}
+
+TEST_F(T8451RandomPicksAndShufflesOnZoneMovesTest, ARandomGraveyardPickSpansEveryGraveyardAndGainsControlWithUndo)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    const int onBattlefield = inZone(players[0], ZoneNames::TABLE, "Test Bear");
+    CAST(spell, "Test Random Grave", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "a random pick asks nobody";
+    EXPECT_EQ(inZone(players[0], ZoneNames::TABLE, "Test Bear"), onBattlefield + 1)
+        << "the picked creature enters under the caster's control";
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear") + inZone(players[1], ZoneNames::GRAVE, "Test Bear"), 1)
+        << "exactly one of the two graveyards lost its creature";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(inZone(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(inZone(players[0], ZoneNames::TABLE, "Test Bear"), onBattlefield);
 }
 
 TEST_F(T8451RandomPicksAndShufflesOnZoneMovesTest, ARandomReorderStaysManualAndMovesNothing)

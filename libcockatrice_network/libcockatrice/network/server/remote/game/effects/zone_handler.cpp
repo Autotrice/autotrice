@@ -4074,8 +4074,10 @@ private:
         QList<Server_Card *> chosen;
         // `AtRandom$ True`: the server picks `most` of the candidates itself; nobody is asked. Q6b: a pool bounded by
         // cards the effect knows (ExiledWithSource, ChooseFromDefined) may hold another player's cards.
+        // A random pick across every graveyard (Call from the Grave) enters under the caster's control like the
+        // picked one: the other graveyards' cards are the point, not a reason to refuse.
         if (spec.atRandom &&
-            (!ctx.spell || !rng || spec.reorder || graveOrExile || anyGrave || (!holders.isEmpty() && !boundedPool))) {
+            (!ctx.spell || !rng || spec.reorder || graveOrExile || (!holders.isEmpty() && !boundedPool && !anyGrave))) {
             return manual;
         }
         const bool forced = !spec.atRandom && mustChoose && candidates.size() <= wanted;

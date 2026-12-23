@@ -657,11 +657,17 @@ QStringList atRandomReasons(const ScriptAbility &ability)
         return {};
     }
     const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+    // A random creature from a random graveyard entering under the caster's control (Call from the Grave) reads the
+    // control change like the hand pick does.
+    const bool gainControlOk =
+        ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("True") &&
+        origin == QLatin1String("Graveyard");
     if (ability.param(QStringLiteral("AtRandom")).trimmed() != QLatin1String("True") ||
         (origin != QLatin1String("Hand") && origin != QLatin1String("Graveyard")) ||
         ability.has(QStringLiteral("Chooser")) || ability.has(QStringLiteral("Reorder")) ||
         ability.has(QStringLiteral("Optional")) || ability.has(QStringLiteral("Imprint")) ||
-        ability.has(QStringLiteral("GainControl")) || ability.has(QStringLiteral("ValidTgts"))) {
+        (ability.has(QStringLiteral("GainControl")) && !gainControlOk) ||
+        ability.has(QStringLiteral("ValidTgts"))) {
         return {QStringLiteral("param:ChangeZone.AtRandom")};
     }
     return {};
