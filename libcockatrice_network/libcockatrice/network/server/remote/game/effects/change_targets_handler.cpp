@@ -414,6 +414,40 @@ public:
             if (spec.singleTarget && arrows.size() > 1) {
                 return QStringLiteral("%1 has several targets; choose new ones by hand").arg(nameOf(spell));
             }
+            // ConditionTargetsSingleTarget$ / ConditionTargetValidTargeting$: Forge's conditions on the effect.
+            // When one fails the link does nothing, but it still resolves (unlike a TargetType$ mismatch above).
+            if (spec.conditionSingleTarget.has_value() && (arrows.size() == 1) != *spec.conditionSingleTarget) {
+                continue;
+            }
+            if (spec.hasConditionTargeting()) {
+                if (!ctx.library) {
+                    return QStringLiteral("no card scripts; change the target by hand");
+                }
+                bool matches = false;
+                bool unknown = false;
+                for (const ArrowChange &each : arrows) {
+                    const TargetRef ref = refOf(each.arrow->getTargetItem());
+                    if (ref.cardId < 0) {
+                        matches = matches ||
+                                  rules::ChangeTargetsSpec::playerAdmitted(spec.conditionTargetingPlayers,
+                                                                           ref.playerId == ctx.caster->getPlayerId());
+                    } else if (Server_Card *targetCard = qobject_cast<Server_Card *>(targetOf(ctx.game, ref))) {
+                        const bool youControl = ref.playerId == ctx.caster->getPlayerId();
+                        const bool isSource = ctx.sourcePermanent && targetCard == ctx.sourcePermanent;
+                        const rules::Match m = spec.conditionTargeting.matches(
+                            serverrules::factsOf(*ctx.library, targetCard, youControl, isSource));
+                        unknown = unknown || m == rules::Match::Unknown;
+                        matches = matches || m == rules::Match::Yes;
+                    }
+                }
+                if (!matches) {
+                    if (unknown) {
+                        return QStringLiteral("whether %1 matches %2 is not known; change the target by hand")
+                            .arg(nameOf(spell), spec.conditionTargetingText);
+                    }
+                    continue;
+                }
+            }
             // The TargetType$ shape, judged per alternative: kind, whose stack object it is, card words on a spell,
             // one target, and what it targets (+IsTargeting Self|You).
             if (!spec.validTgts.isEmpty()) {
