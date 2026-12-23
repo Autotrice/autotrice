@@ -73,9 +73,13 @@ TEST(DefinedKeyOnApisA, BranchReadsDefinedAsARestatementForItsArms)
 TEST(DefinedKeyOnApisA, DefinedNamingOnePlayerIsRead)
 {
     // #2924 and #2977: these APIs act for the one player Defined$ names.
-    for (const char *line : {"A:SP$ Amass | Type$ Goblin | Num$ 2 | Defined$ TargetedController",
-                             "A:SP$ Incubate | Defined$ TargetedController | Amount$ 2",
-                             "A:SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ You | PeekAmount$ 1",
+    for (const char *link : {"SVar:DBNext:DB$ Amass | Type$ Goblin | Num$ 2 | Defined$ TargetedController",
+                             "SVar:DBNext:DB$ Incubate | Defined$ TargetedController | Amount$ 2"}) {
+        const QStringList reasons = reasonsFor(
+            QStringLiteral("A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBNext"), QString::fromLatin1(link));
+        EXPECT_TRUE(reasons.isEmpty()) << link << ' ' << joined(reasons).toStdString();
+    }
+    for (const char *line : {"A:SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ You | PeekAmount$ 1",
                              "A:SP$ TapAll | ValidCards$ Creature | Defined$ You"}) {
         const QStringList reasons = reasonsFor(QString::fromLatin1(line));
         EXPECT_TRUE(reasons.isEmpty()) << line << ' ' << joined(reasons).toStdString();

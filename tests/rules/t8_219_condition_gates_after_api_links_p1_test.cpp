@@ -291,11 +291,11 @@ TEST(T8_219ConditionGates, RemainingInScopeShapesStayManualForTheirReason)
     EXPECT_TRUE(has(reasonsFor(card("Impossible Inferno")), QStringLiteral("condition:after-dealdamage")));
     EXPECT_TRUE(has(reasonsFor(card("Prophesied End")), QStringLiteral("condition:after-destroy")));
     EXPECT_TRUE(has(reasonsFor(card("Faller's Faithful")), QStringLiteral("condition:after-destroy")));
-    // The shape of Calming Verse with a second link that can't be guarded.
+    // The shape of Calming Verse with a second link that asks something, which can't be guarded.
     EXPECT_TRUE(has(reasonsFor(QStringLiteral("Name:Test Verse\nManaCost:3 G\nTypes:Sorcery\n"
                                               "A:SP$ DestroyAll | ValidCards$ Enchantment.YouDontCtrl | "
-                                              "SubAbility$ DBDig\n"
-                                              "SVar:DBDig:DB$ Dig | DigNum$ 2 | ChangeNum$ 1 | "
+                                              "SubAbility$ DBDraw\n"
+                                              "SVar:DBDraw:DB$ Draw | NumCards$ 2 | Upto$ True | "
                                               "ConditionPresent$ Land.untapped+YouCtrl | ConditionCompare$ GE1\n")),
                     QStringLiteral("condition:after-destroyall")));
     EXPECT_TRUE(has(reasonsFor(card("Timesifter")), QStringLiteral("condition:after-dig")));
