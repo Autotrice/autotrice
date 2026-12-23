@@ -3383,14 +3383,25 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     const bool damages = api == QLatin1String("DealDamage");
     // W20: "<all> target player controls": ValidTgts$ names a player, and ValidCards$ is limited to that player's
     // permanents. A card target (Creature.attacking...) keeps the link manual.
-    // L6a: DamageAll and DestroyAll take the same player target ("each creature target player controls").
+    // L6a: DamageAll takes the same player target ("each creature target player controls").
     if ((api == QLatin1String("PumpAll") || api == QLatin1String("PutCounterAll") ||
-         api == QLatin1String("DamageAll") || api == QLatin1String("DestroyAll")) &&
+         api == QLatin1String("DamageAll")) &&
         ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         // t8-023: activeOnly (`Player.Opponent+Active`) and moreLandsThanYou are enforced by the shared picker
         // (server_card_effects playerTargetLegality), so they don't keep the mass effect manual.
         if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() || !spec.isSupported()) {
+            reasons.append(QStringLiteral("targets:%1").arg(api));
+        }
+    }
+    if (api == QLatin1String("DestroyAll") && ability.has(QStringLiteral("ValidTgts"))) {
+        // L6a/t8-471: one player target limits the sweep to that player's permanents; one card target is what
+        // `AttachedTo Targeted` (Strip Bare, Street Sweeper) and `Targeted$CardPower` (Fell the Mighty) read.
+        // A list naming both kinds is not one target.
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        const bool playerForm = spec.players != TargetSpec::None && spec.cardTerms.isEmpty();
+        const bool cardForm = spec.players == TargetSpec::None && !spec.cardTerms.isEmpty();
+        if ((!playerForm && !cardForm) || !spec.isSupported()) {
             reasons.append(QStringLiteral("targets:%1").arg(api));
         }
     }
