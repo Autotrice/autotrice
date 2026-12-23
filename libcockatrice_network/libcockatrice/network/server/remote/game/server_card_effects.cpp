@@ -5624,6 +5624,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 bool paid = false;
                 int paidBy = -1;
+                int upkeepAgeCounters = 0; // the AGE counters this upkeep's cost was charged for, planned ones included
                 for (Server_Player *payer : std::as_const(payers)) {
                     if (payer->getConceded()) {
                         continue;
@@ -5712,6 +5713,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                 perCounterTimes += qMax(0, landing);
                             }
                         }
+                        upkeepAgeCounters = perCounterTimes;
                     }
                     // G9c: an amount named by an SVar (`PayLife<X>`, `Sac<X/Creature>`) is worked out now. A free X
                     // (`Count$xPaid`) is asked below, once the payer has said they pay, up to what they can pay.
@@ -5954,6 +5956,31 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         paidBy = payer->getPlayerId();
                         break;
                     }
+                }
+                if (link.has(QStringLiteral("CumulativeUpkeep")) && sourcePermanent && game->getAutomateCardEffects()) {
+                    // KW-CUMULATIVE-UPKEEP: the expanded upkeep link was answered (paid, declined, or a cost that
+                    // can't be paid, which counts as declined). Noted before a declined upkeep sacrifices the source,
+                    // so the offer keeps its last-known facts and AGE counters; a source that is gone by then is
+                    // matched through the leaver watcher. The mana is what this payment spent.
+                    TriggerEvent upkeepEvent;
+                    upkeepEvent.kind = rules::TriggerSpec::Event::PayCumulativeUpkeep;
+                    upkeepEvent.subject = sourcePermanent;
+                    upkeepEvent.subjectZoneChanges = sourcePermanent->getZoneChanges();
+                    upkeepEvent.name = nameOf(sourcePermanent);
+                    upkeepEvent.activeFace = sourcePermanent->getActiveFace();
+                    upkeepEvent.providerId = sourcePermanent->getProviderId();
+                    upkeepEvent.controllerId = paidBy >= 0        ? paidBy
+                                               : payers.isEmpty() ? caster->getPlayerId()
+                                                                  : payers.first()->getPlayerId();
+                    upkeepEvent.turnPlayerId = game->getActivePlayer();
+                    upkeepEvent.upkeepPaid = paid;
+                    upkeepEvent.facts = factsOf(library, sourcePermanent, true, true);
+                    if (upkeepEvent.facts.countersKnown && upkeepAgeCounters > 0) {
+                        // This upkeep's age counter is planned, not on the permanent yet: the unless cost already
+                        // counted it, and a Paid$ False trigger reads the counters as last known after the sacrifice.
+                        upkeepEvent.facts.counters.insert(QStringLiteral("AGE"), upkeepAgeCounters);
+                    }
+                    game->noteTriggerEvent(upkeepEvent);
                 }
                 if (paid && unless.hasPart) {
                     // UNLESS-COSTS: each part is paid through its own effect link, first; G9c: all of them, so the
@@ -8119,7 +8146,7 @@ QString runResolveSegment(SegmentContext &seg,
     // TOKEN-MEMORY: whether @p link reads tokens an earlier Token link of this chain made (`Remembered`) or imprinted
     // (`Imprinted`). The shapes already planned while the tokens are pending (a counter on them, the token-tail
     // attach, the sweeps and pumps that spare them) are left to those paths.
-    const auto readsPendingTokenMemory = [](const rules::ScriptAbility &link, bool imprintedPending) {
+    const auto readsPendingTokenMemory = [&face](const rules::ScriptAbility &link, bool imprintedPending) {
         bool reads = false;
         for (const auto &[key, value] : link.params) {
             if (rules::isIgnoredParam(key)) {
@@ -8127,6 +8154,19 @@ QString runResolveSegment(SegmentContext &seg,
             }
             reads = reads || value.contains(QLatin1String("Remembered")) ||
                     (imprintedPending && value.contains(QLatin1String("Imprinted")));
+        }
+        if (!reads) {
+            // A gate's SVar reads the same list under another name (`ConditionCheckSVar$ X`, `X:Remembered$Amount`).
+            for (const auto &[key, value] : link.params) {
+                if (rules::isIgnoredParam(key) || !key.startsWith(QLatin1String("Condition"))) {
+                    continue;
+                }
+                const QString svar = value.trimmed();
+                if (!svar.isEmpty() && face.svars.value(svar).contains(QLatin1String("Remembered"))) {
+                    reads = true;
+                    break;
+                }
+            }
         }
         if (!reads) {
             return false;
@@ -8689,7 +8729,7 @@ QString runResolveSegment(SegmentContext &seg,
             // refusing.
             if (!shouldPause && !seg.repeatPass.contains(linkIndex) &&
                 (!remembered.pendingTokenGroups.isEmpty() || tokenImprintPending) &&
-                readsPendingTokenMemory(link, tokenImprintPending)) {
+                readsPendingTokenMemory(linkGates.at(linkIndex), tokenImprintPending)) {
                 // The tokens an earlier Token link of this chain makes exist only once its steps run, so this link
                 // is planned in the resumed segment, on the real board (the remembered list then holds them).
                 shouldPause = true;
