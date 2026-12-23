@@ -771,6 +771,27 @@ CardScript CardScript::parse(const QString &text)
                           QStringLiteral("DB$ Attach | Defined$ Remembered | SubAbility$ LivingWeaponCleanup"));
         face.svars.insert(QStringLiteral("LivingWeaponCleanup"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
     }
+    // KW-LIVING-METAL (CR 702.148): "During your turn, this permanent is a creature in addition to its other types."
+    // The printed type line stays and the existing AddType static adds Creature while its controller's turn it is, so
+    // combat, blocking and the printed P/T read a Vehicle as a creature. Only the face that prints the keyword gets
+    // the line (a transforming card's back face has its own keywords), and a script that already writes the static
+    // out keeps its own line instead of getting a second one.
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QStringLiteral("Living metal"))) {
+            continue;
+        }
+        const bool present = std::any_of(face.statics.cbegin(), face.statics.cend(), [](const ScriptAbility &line) {
+            return line.api == QLatin1String("Continuous") &&
+                   line.param(QStringLiteral("Condition")).trimmed() == QLatin1String("PlayerTurn") &&
+                   line.param(QStringLiteral("AddType")).contains(QLatin1String("Creature"));
+        });
+        if (present) {
+            continue;
+        }
+        face.statics.append(ScriptAbility::parse(
+            QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | Condition$ PlayerTurn | AddType$ Creature | "
+                           "Description$ Living metal")));
+    }
     // KW-EXPLOIT (CR 702.110): "when this creature enters, you may sacrifice a creature". Exploit$ marks the sacrifice
     // so the server notes it for Mode$ Exploited triggers.
     for (CardFace &face : script.faces) {

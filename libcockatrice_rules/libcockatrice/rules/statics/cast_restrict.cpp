@@ -13,8 +13,9 @@ namespace statics
 /// is judged by checkCombatRestriction, which drops its CantBeActivated part when this parse reads it.
 bool checkCastRestriction(const CardFace &, const ScriptAbility &ability, QStringList &reasons)
 {
-    if (ability.api.contains(QLatin1Char(','))) {
-        return false;
+    if (ability.api.contains(QLatin1Char(',')) &&
+        !ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QLatin1String("CantBeCast"))) {
+        return false; // the combat / activation parts keep their own readers
     }
     const CastRestrictionStatic spec = CastRestrictionStatic::parse(ability);
     if (!spec.present()) {
