@@ -158,10 +158,10 @@ TEST(T5ChooseReaders, ASpellsLaterTypeLinks)
     EXPECT_TRUE(typeReaderReasons("SP$ ChooseType | Type$ Creature | SubAbility$ DBD",
                                   {{"DBD", "DB$ AnimateAll | ValidCards$ Creature | Types$ ChosenType"}})
                     .isEmpty());
-    // A mass GainControl is not a reader the server applies the choice to.
+    // t8-473: a mass GainControl is handed the spell's choice too.
     EXPECT_TRUE(typeReaderReasons("SP$ ChooseType | Type$ Creature | SubAbility$ DBD",
                                   {{"DBD", "DB$ GainControl | AllValid$ Creature.ChosenType"}})
-                    .contains("choose:spell-reader"));
+                    .isEmpty());
 }
 
 // ChooseNumber: a lone Min$ is a free number from it up; bounds and the later read are still checked.

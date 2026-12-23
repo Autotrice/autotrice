@@ -104,7 +104,7 @@ TEST(T8_201Choices, BookkeepingRememberAllReadsTheSpellsChosenType)
     EXPECT_TRUE(linkReasons("DB$ Bookkeeping | RememberAll$ Creature.ChosenType", &svars).isEmpty());
 
     QMap<QString, QString> unread = svars;
-    unread.insert(QStringLiteral("DBRemember"), QStringLiteral("DB$ GainControl | AllValid$ Creature.ChosenType"));
+    unread.insert(QStringLiteral("DBRemember"), QStringLiteral("DB$ Play | Valid$ Card.ChosenType | Amount$ 1"));
     EXPECT_TRUE(chosenTypeSpellReaderReasons(choose, &unread).contains("choose:spell-reader"));
 }
 
