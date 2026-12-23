@@ -59,15 +59,18 @@ TEST(T8_354ForEachLoopBodiesSmallerKeysPartP4, ChoosePlayerChoicesNamesOpponents
     EXPECT_FALSE(has(support, QStringLiteral("repeat:ChoosePlayer.Choices"))) << reasonsOf(support).toStdString();
 }
 
-// Dack Fayden, Helping Hand: for each imprinted permanent, choose an opponent not chosen before. The pass frames
-// a card, so `!IsRemembered` is the chain's own set of chosen opponents.
+// Dack Fayden, Helping Hand: for each imprinted permanent, choose an opponent not chosen before and give it to
+// them. The pass frames a card, so `!IsRemembered` is the chain's own set of chosen opponents; remembering the
+// chosen player does not disturb the framed card read of the next link.
 TEST(T8_354ForEachLoopBodiesSmallerKeysPartP4, ChoosePlayerChoicesReadsTheRealRememberedSetOverACardPass)
 {
     const FaceSupport support =
         check(QStringLiteral("RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBA"),
               QStringLiteral("SVar:DBA:DB$ ChoosePlayer | Defined$ You | Choices$ Opponent.!IsRemembered | "
-                             "RememberChosen$ True\n"));
+                             "RememberChosen$ True | SubAbility$ DBGive\n"
+                             "SVar:DBGive:DB$ GainControl | Defined$ Remembered | NewController$ ChosenPlayer\n"));
     EXPECT_FALSE(has(support, QStringLiteral("repeat:ChoosePlayer.Choices"))) << reasonsOf(support).toStdString();
+    EXPECT_FALSE(has(support, QStringLiteral("repeat:GainControl.Defined"))) << reasonsOf(support).toStdString();
 }
 
 // A Remembered form the pass does not supply stays refused (the pass frames nothing named RememberedLKI).
