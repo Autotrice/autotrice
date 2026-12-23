@@ -7236,7 +7236,7 @@ QString attributedParamReason(const QString &api, const QString &reason)
 /// KW-COMBAT-TEXT: the `K:` families whose line is combat text rather than a parameter the server resolves: the
 /// numbered families (`K:Bloodthirst:<N>`, `K:Annihilator:<N|X>`, `K:Firebending:<N>`, `K:Soulshift:<N>`,
 /// `K:Toxic:<N>`), the `MustBeBlockedBy <ValidCard>` restriction and the sentence forms (`Living Weapon`,
-/// `Umbra armor`, `Prevent all ... damage ... CARDNAME.`). True when the line belongs to one of them; @p reason names
+/// `Prevent all ... damage ... CARDNAME.`). True when the line belongs to one of them; @p reason names
 /// a shape the parser cannot read. `X` is an amount only when the script defines it. Bushido is expanded
 /// (`CardScript::parse`), so its unexpanded shapes are reported by checkKeywords instead.
 static bool combatTextKeyword(const CardFace &face, const QString &line, QString &reason)
@@ -7265,7 +7265,7 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
         }
         return true;
     }
-    static const QSet<QString> markers = {"Living Weapon", "Umbra armor"};
+    static const QSet<QString> markers = {"Living Weapon"};
     if (markers.contains(family)) {
         if (text != family) {
             reason = QStringLiteral("keyword:%1.shape").arg(family);
@@ -7719,6 +7719,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (selector.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
                 entry.reasons.append(QStringLiteral("keyword:Landwalk.selector"));
             }
+        } else if (line.trimmed() == QLatin1String("Umbra armor")) {
+            // KW-UMBRA (CR 702.88a): the server replaces the destruction of the enchanted permanent by destroying
+            // the Aura (server_card_effects.cpp), so the line is understood and runs. Any other shape is manual.
+            entry.recognised = true;
         } else if (combatTextKeyword(face, line, reason)) {
             // KW-COMBAT-TEXT: the numbered combat families, `MustBeBlockedBy` and the sentence keywords. The line is
             // understood; what the keyword stands for (a trigger, a restriction, a shield) stays with the players.

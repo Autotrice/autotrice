@@ -733,6 +733,84 @@ bool hasType(const rules::CardFace *face, const QString &type)
     return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
 }
 
+/// The Auras with Umbra armor attached to @p card (CR 702.88a). Read through combatKeywordsOf, so a granted or
+/// removed keyword counts as it does in combat.
+QList<Server_Card *> umbraArmorAuras(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    QList<Server_Card *> auras;
+    for (Server_Card *attached : card->getAttachedCards()) {
+        if (attached->getZone() && attached->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+            combatKeywordsOf(library, attached).contains(QStringLiteral("Umbra armor"))) {
+            auras.append(attached);
+        }
+    }
+    return auras;
+}
+
+/// What replaces the destruction of a permanent: nothing, a regeneration shield, or Umbra armor (CR 702.88a).
+struct DestructionSave
+{
+    enum Kind
+    {
+        None,
+        Regenerate,
+        Umbra,
+        Ambiguous ///< two replacements would save it: the controller chooses (CR 616.1), so it is kept by hand
+    } kind = None;
+    Server_Card *umbra = nullptr; ///< the Aura Umbra armor destroys, when kind is Umbra
+    QString reason;               ///< why the controller has to choose, when kind is Ambiguous
+};
+
+/// Reads every replacement that would save @p card from destruction. @p allowRegenerate is false for a destruction
+/// that says "can't be regenerated": that stops regeneration only, never Umbra armor.
+DestructionSave destructionSave(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const Server_Player *controller,
+                                const Server_Card *card,
+                                bool allowRegenerate)
+{
+    DestructionSave save;
+    const QList<Server_Card *> umbras = umbraArmorAuras(library, card);
+    const bool regenerate = allowRegenerate && wouldRegenerate(game, library, controller, card);
+    if (umbras.size() > 1 || (!umbras.isEmpty() && regenerate)) {
+        save.kind = DestructionSave::Ambiguous;
+        save.reason =
+            QStringLiteral("%1 has more than one replacement that would save it; choose one by hand").arg(nameOf(card));
+        return save;
+    }
+    if (!umbras.isEmpty()) {
+        save.kind = DestructionSave::Umbra;
+        save.umbra = umbras.first();
+        return save;
+    }
+    if (regenerate) {
+        save.kind = DestructionSave::Regenerate;
+    }
+    return save;
+}
+
+/// The step that plays an Umbra armor save: the Aura in it is destroyed and the damage on the card removed.
+Step umbraStep(Server_Card *card, Server_Player *controller, Server_Card *aura)
+{
+    Step step{Step::Umbra, {}, 0};
+    step.card = card;
+    step.controller = controller;
+    step.umbraAura = aura;
+    return step;
+}
+
+/// Applies an Umbra armor save (defined after moveDying, which it uses): removes every damage mark from @p card as
+/// one undo step and destroys @p aura through the dying path, so its leave triggers fire. Returns the reason the
+/// Aura could not be moved, or an empty string.
+QString umbraSave(Server_Game *game,
+                  const rules::CardScriptLibrary &library,
+                  const QList<Server_Player *> &players,
+                  Server_Card *card,
+                  Server_Card *aura,
+                  ResolveRecord &record,
+                  GameEventStorage &ges,
+                  int noticePlayerId);
+
 /// A creature for damage purposes: face-down, scripted with the Creature type, or a token with P/T.
 bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -10129,18 +10207,28 @@ QString runResolveSegment(SegmentContext &seg,
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                             .arg(nameOf(permanent), valid);
                     }
-                    if (m == rules::Match::Yes && !isIndestructible(library, permanent) && !cantRegenerate(link) &&
-                        wouldRegenerate(game, library, p, permanent)) {
-                        if (regenerating.contains(permanent) || plannedDamage.contains(permanent)) {
-                            return QStringLiteral("%1 would regenerate twice; resolve it by hand")
-                                .arg(nameOf(permanent));
+                    if (m == rules::Match::Yes && !isIndestructible(library, permanent)) {
+                        const DestructionSave save =
+                            destructionSave(game, library, p, permanent, !cantRegenerate(link));
+                        if (save.kind == DestructionSave::Ambiguous) {
+                            return save.reason;
                         }
-                        regenerating.insert(permanent);
-                        Step regen{Step::Regenerate, {}, 0};
-                        regen.card = permanent;
-                        regen.controller = p;
-                        steps.append(regen);
-                    } else if (m == rules::Match::Yes && !isIndestructible(library, permanent)) {
+                        if (save.kind == DestructionSave::Regenerate || save.kind == DestructionSave::Umbra) {
+                            if (regenerating.contains(permanent) || plannedDamage.contains(permanent)) {
+                                return QStringLiteral("%1 would be saved twice; resolve it by hand")
+                                    .arg(nameOf(permanent));
+                            }
+                            regenerating.insert(permanent);
+                            if (save.kind == DestructionSave::Umbra) {
+                                steps.append(umbraStep(permanent, p, save.umbra));
+                            } else {
+                                Step regen{Step::Regenerate, {}, 0};
+                                regen.card = permanent;
+                                regen.controller = p;
+                                steps.append(regen);
+                            }
+                            continue;
+                        }
                         const QString reason = leaveAsking(permanent, p, step);
                         if (halted) {
                             return prompts.refusal; // F2-5: a replacement choice is asked; empty while it waits
@@ -10239,17 +10327,27 @@ QString runResolveSegment(SegmentContext &seg,
                 if (api == QLatin1String("Destroy") && isIndestructible(library, each.card)) {
                     continue; // the spell still resolves; the target survives
                 }
-                if (api == QLatin1String("Destroy") && !cantRegenerate(link) &&
-                    wouldRegenerate(game, library, each.controller, each.card)) {
-                    if (regenerating.contains(each.card) || plannedDamage.contains(each.card)) {
-                        return QStringLiteral("%1 would regenerate twice; resolve it by hand").arg(nameOf(each.card));
+                if (api == QLatin1String("Destroy")) {
+                    const DestructionSave save =
+                        destructionSave(game, library, each.controller, each.card, !cantRegenerate(link));
+                    if (save.kind == DestructionSave::Ambiguous) {
+                        return save.reason;
                     }
-                    regenerating.insert(each.card);
-                    Step regen{Step::Regenerate, {}, 0};
-                    regen.card = each.card;
-                    regen.controller = each.controller;
-                    steps.append(regen);
-                    continue; // tapped and healed instead of destroyed
+                    if (save.kind != DestructionSave::None) {
+                        if (regenerating.contains(each.card) || plannedDamage.contains(each.card)) {
+                            return QStringLiteral("%1 would be saved twice; resolve it by hand").arg(nameOf(each.card));
+                        }
+                        regenerating.insert(each.card);
+                        if (save.kind == DestructionSave::Umbra) {
+                            steps.append(umbraStep(each.card, each.controller, save.umbra));
+                        } else {
+                            Step regen{Step::Regenerate, {}, 0};
+                            regen.card = each.card;
+                            regen.controller = each.controller;
+                            steps.append(regen);
+                        }
+                        continue; // saved instead of destroyed
+                    }
                 }
                 const QString reason = leaveAsking(each.card, each.controller, step);
                 if (halted) {
@@ -11668,7 +11766,17 @@ QString runResolveSegment(SegmentContext &seg,
                 // F2-7: the toughness shown still counts the +1/+1 counters this plan takes off.
                 if (isIndestructible(library, creature)) {
                     flags.append({creature, QStringLiteral("it is indestructible")});
-                } else if (wouldRegenerate(game, library, damageController.value(creature), creature)) {
+                } else if (const DestructionSave save =
+                               destructionSave(game, library, damageController.value(creature), creature, true);
+                           save.kind == DestructionSave::Ambiguous) {
+                    return save.reason;
+                } else if (save.kind == DestructionSave::Umbra) {
+                    if (regenerating.contains(creature)) {
+                        return QStringLiteral("%1 would be saved twice; resolve it by hand").arg(nameOf(creature));
+                    }
+                    regenerating.insert(creature);
+                    regenerateSteps.append(umbraStep(creature, damageController.value(creature), save.umbra));
+                } else if (save.kind == DestructionSave::Regenerate) {
                     if (regenerating.contains(creature)) {
                         return QStringLiteral("%1 would regenerate twice; resolve it by hand").arg(nameOf(creature));
                     }
@@ -12333,6 +12441,24 @@ QString runResolveSegment(SegmentContext &seg,
             case Step::Regenerate:
                 regenerateCard(game, library, step.controller, step.card, record, ges, caster->getPlayerId());
                 break;
+            case Step::Umbra: {
+                const int before = step.card ? step.card->getDamage() : 0;
+                const QString reason =
+                    umbraSave(game, library, players, step.card, step.umbraAura, record, ges, caster->getPlayerId());
+                if (!reason.isEmpty()) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
+                                      QStringLiteral("resolve"));
+                    Event_GameLogNotice notice;
+                    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+                    notice.set_card_name(nameOf(card).toStdString());
+                    notice.set_reason(reason.toStdString());
+                    notices.append(notice);
+                } else if (step.card) {
+                    // The damage this resolve marked was just healed, so the ledger the leave steps read follows.
+                    dealt[step.card] -= qMax(0, before - step.card->getDamage());
+                }
+                break;
+            }
             case Step::Designation: {
                 Server_Player *holder = step.players.first();
                 const int previous = game->getDesignationHolder(step.designation);
@@ -14938,6 +15064,44 @@ void moveDying(GameEventStorage &ges,
         ges.enqueueGameEvent(notice, noticePlayerId);
     }
 }
+
+/// Umbra armor (CR 702.88a): @p aura, an Aura with Umbra armor attached to @p card, is destroyed instead of @p card,
+/// and all damage marked on @p card is removed. Both are undo steps of @p record, so one undo brings the Aura back
+/// and marks the damage again. Returns the reason the Aura could not be moved, or an empty string.
+QString umbraSave(Server_Game *game,
+                  const rules::CardScriptLibrary &library,
+                  const QList<Server_Player *> &players,
+                  Server_Card *card,
+                  Server_Card *aura,
+                  ResolveRecord &record,
+                  GameEventStorage &ges,
+                  int noticePlayerId)
+{
+    if (!card || !aura || !aura->getZone()) {
+        return QStringLiteral("the Umbra armor Aura is gone; do it by hand");
+    }
+    auto *auraController = qobject_cast<Server_Player *>(aura->getZone()->getPlayer());
+    auto *controller = qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr);
+    if (!auraController || !controller) {
+        return QStringLiteral("its Umbra armor Aura has no controller to move it; do it by hand");
+    }
+    // Where the Aura would go is decided first: a replacement the server can't follow changes nothing.
+    DyingGroups dying;
+    if (const QString reason = planDying(game, library, players, aura, auraController, dying); !reason.isEmpty()) {
+        return reason;
+    }
+    if (card->getDamage() > 0) {
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Damage;
+        undoStep.playerId = controller->getPlayerId();
+        undoStep.cardId = card->getId();
+        undoStep.delta = -card->getDamage();
+        record.steps.append(undoStep);
+        mutators::setCardDamage(controller, ges, card->getId(), 0);
+    }
+    moveDying(ges, record, dying, nullptr, noticePlayerId, true);
+    return {};
+}
 } // namespace
 
 QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
@@ -14978,6 +15142,13 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     QSet<const Server_Card *> killed;
     QList<QPair<int, int>> died;
     QList<Damaged> regenerated; // saved by a regeneration shield
+    struct UmbraSaved
+    {
+        Server_Card *card;
+        Server_Player *controller;
+        Server_Card *aura;
+    };
+    QList<UmbraSaved> umbraSaved; // saved by an Aura with Umbra armor
     for (const Damaged &m : merged) {
         int toughness = 0;
         const bool known = ::toughnessOf(library, m.card, toughness);
@@ -14992,8 +15163,17 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
             flags.append({m.card, QStringLiteral("it is indestructible")});
             continue;
         }
-        if (wouldRegenerate(game, library, m.controller, m.card)) {
+        const DestructionSave save = destructionSave(game, library, m.controller, m.card, true);
+        if (save.kind == DestructionSave::Ambiguous) {
+            flags.append({m.card, save.reason});
+            continue;
+        }
+        if (save.kind == DestructionSave::Regenerate) {
             regenerated.append(m);
+            continue;
+        }
+        if (save.kind == DestructionSave::Umbra) {
+            umbraSaved.append({m.card, m.controller, save.umbra});
             continue;
         }
         if (hasRegenerate(library, m.card)) {
@@ -15026,6 +15206,14 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     moveDying(ges, record, dying, &dealt, noticePlayerId, true);
     for (const Damaged &m : regenerated) {
         regenerateCard(game, library, m.controller, m.card, record, ges, noticePlayerId);
+    }
+    // After the damage undo above, so undo takes the save back first and then the damage.
+    for (const UmbraSaved &saved : umbraSaved) {
+        if (const QString reason =
+                umbraSave(game, library, players, saved.card, saved.aura, record, ges, noticePlayerId);
+            !reason.isEmpty()) {
+            flags.append({saved.card, reason});
+        }
     }
 
     for (const Flag &flag : flags) {
@@ -15286,7 +15474,8 @@ void creaturedamage::undoDamageStep(Server_Game *game, const ResolveUndoStep &st
     Server_Player *p = findLivePlayer(game, step.playerId);
     Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
     const Server_Card *c = table ? table->getCard(step.cardId) : nullptr;
-    if (c && c->getDamage() > 0) {
+    // A negative delta is damage a replacement removed (Umbra armor): it goes back even from zero.
+    if (c && (step.delta < 0 || c->getDamage() > 0)) {
         mutators::setCardDamage(p, ges, step.cardId, qMax(0, c->getDamage() - step.delta));
     }
 }
