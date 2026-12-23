@@ -136,7 +136,7 @@ struct Parser
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType", "NonLegendary",
-                                            "RememberNewCard", "RememberCopies"};
+                                            "RememberNewCard", "RememberCopies", "TargetValidTargeting"};
         if (common.contains(key)) {
             return true;
         }
@@ -623,6 +623,9 @@ struct Parser
             } else {
                 (key == QLatin1String("TargetMin") ? spec.targetMin : spec.targetMax) = n;
             }
+        } else if (key == QLatin1String("TargetValidTargeting")) {
+            // Read as written: the shared filter reader judges the value in effects/copy_spell.cpp.
+            spec.targetValidTargeting = value;
         } else if (key == QLatin1String("Optional")) {
             boolFlag(key, value, spec.optional);
         } else if (key == QLatin1String("NumCopies") || key == QLatin1String("Amount")) {

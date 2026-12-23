@@ -1205,7 +1205,7 @@ QList<Server_Arrow *> arrowsFrom(Server_Player *caster, const Server_Card *spell
 /// `TargetValidTargeting$` of a Counter link: the countered @p spell (on @p controller's stack) must have at least one
 /// arrow at a player or card the filter names, judged from @p caster's side ("you" is the counterspell's caster). A
 /// trailing `inRealZoneBattlefield` needs the targeted card on the battlefield. Legal when the link has no filter.
-struct CounterTargetFilter
+struct TargetingFilter
 {
     QList<rules::ValidSelector::PlayerWord> players;
     struct CardAlt
@@ -1217,9 +1217,9 @@ struct CounterTargetFilter
     bool supported = true;
 };
 
-CounterTargetFilter parseCounterTargetFilter(const QString &filter)
+TargetingFilter parseTargetingFilter(const QString &filter)
 {
-    CounterTargetFilter parsed;
+    TargetingFilter parsed;
     for (const QString &raw : filter.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         QString part = raw.trimmed();
         const auto word = rules::ValidSelector::parsePlayerWord(part);
@@ -1247,7 +1247,7 @@ CounterTargetFilter parseCounterTargetFilter(const QString &filter)
     return parsed;
 }
 
-Legality counterTargetingLegality(const rules::CardScriptLibrary &library,
+Legality targetValidTargetingLegality(const rules::CardScriptLibrary &library,
                                   const Server_Player *caster,
                                   const rules::ScriptAbility &link,
                                   const Server_Card *spell,
@@ -1258,7 +1258,7 @@ Legality counterTargetingLegality(const rules::CardScriptLibrary &library,
     if (filter.isEmpty() || !controller) {
         return Legality::Legal;
     }
-    const CounterTargetFilter parsed = parseCounterTargetFilter(filter);
+    const TargetingFilter parsed = parseTargetingFilter(filter);
     bool sawArrow = false;
     bool unknown = false;
     for (const Server_Arrow *arrow : controller->getArrows()) {
@@ -1288,7 +1288,7 @@ Legality counterTargetingLegality(const rules::CardScriptLibrary &library,
             facts.ownerKnown = true;
             facts.youOwn = target->getZone()->getPlayer() == caster;
         }
-        for (const CounterTargetFilter::CardAlt &alt : parsed.alternatives) {
+        for (const TargetingFilter::CardAlt &alt : parsed.alternatives) {
             if (alt.battlefield && !onTable) {
                 continue;
             }
@@ -1452,8 +1452,12 @@ Legality readTarget(const rules::CardScriptLibrary &library,
     if (legality != Legality::Legal) {
         return legality;
     }
-    if (link.api == QLatin1String("Counter")) {
-        const Legality targeting = counterTargetingLegality(library, caster, link, card, controller, reasonOut);
+    if (link.has(QStringLiteral("TargetValidTargeting")) &&
+        (link.api == QLatin1String("Counter") || link.api == QLatin1String("ChangeZone") ||
+         link.api == QLatin1String("CopySpellAbility"))) {
+        // T5-TARGET-KEYS: the targeted stack object must itself target what the filter names, judged from the
+        // caster's side. Counter, ChangeZone (from the stack) and CopySpellAbility share the reader.
+        const Legality targeting = targetValidTargetingLegality(library, caster, link, card, controller, reasonOut);
         if (targeting != Legality::Legal) {
             return targeting;
         }
@@ -13003,7 +13007,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 return;
             }
             const QString filter = link.param(QStringLiteral("TargetValidTargeting")).trimmed();
-            if (!filter.isEmpty() && !parseCounterTargetFilter(filter).supported) {
+            if (!filter.isEmpty() && !parseTargetingFilter(filter).supported) {
                 refuseSlot(Response_ValidTargets::UNSUPPORTED,
                            QStringLiteral("the target %1 is not understood yet").arg(filter));
                 return;
@@ -13022,7 +13026,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                     }
                     Legality verdict = legality;
                     if (verdict == Legality::Legal) {
-                        verdict = counterTargetingLegality(library, caster, link, card, controller, ignored);
+                        verdict = targetValidTargetingLegality(library, caster, link, card, controller, ignored);
                         if (verdict == Legality::Illegal) {
                             continue;
                         }
@@ -13068,8 +13072,16 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                                              : player->getZones().value(zoneName);
                 for (const Server_Card *card : other ? other->getCards() : QList<Server_Card *>()) {
                     Server_Player *controller = nullptr;
-                    const Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller,
-                                                                 ignored, nullptr, otherZones, spell, targetX);
+                    Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller, ignored,
+                                                           nullptr, otherZones, spell, targetX);
+                    // T5-TARGET-KEYS: a stack object offered to ChangeZone / CopySpellAbility must itself target
+                    // what TargetValidTargeting$ names (Shell of the Last Kappa, Mirror Sheen).
+                    if (legality == Legality::Legal && zoneName == QLatin1String(ZoneNames::STACK) &&
+                        link.has(QStringLiteral("TargetValidTargeting")) &&
+                        (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("CopySpellAbility"))) {
+                        legality =
+                            targetValidTargetingLegality(library, caster, link, card, controller, ignored);
+                    }
                     if (legality == Legality::Illegal) {
                         continue;
                     }
