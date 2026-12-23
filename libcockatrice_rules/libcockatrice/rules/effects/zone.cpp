@@ -585,7 +585,13 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
            destination == QLatin1String("Exile") ||
            // B2: onto the battlefield under the owner's control (no GainControl$ read here)
            (destination == QLatin1String("Battlefield") && !ability.has(QStringLiteral("GainControl"))))));
-    if (ownOnly ? !(same || otherSearch) : !(same || you || targeted || named || opponent)) {
+    // B2: the caster searches another named player's library and takes the found card onto their own battlefield
+    // (Mimeofacture's `DefinedPlayer$ TargetedController | Chooser$ You | GainControl$ True`): planLibrarySearch
+    // reads that pair, with the caster answering the pick.
+    const bool gainFromOther = you && !owner.isEmpty() && chooserNamesOnePlayer(owner) &&
+                               destination == QLatin1String("Battlefield") &&
+                               ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("True");
+    if (ownOnly ? !(same || otherSearch || gainFromOther) : !(same || you || targeted || named || opponent)) {
         return {QStringLiteral("param:ChangeZone.Chooser")};
     }
     return {};
@@ -1156,8 +1162,12 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
           !ability.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource"))))) {
         reasons.append(QStringLiteral("param:ChangeZone.AtRandom"));
     }
-    if (ability.has(QStringLiteral("Chooser")) || ability.has(QStringLiteral("DefinedPlayer"))) {
-        reasons.append(QStringLiteral("param:ChangeZone.Chooser")); // the server reads only the caster's own pick
+    // ACTING-PLAYER: the chooser answers the pick (Invasion of Alara: the caster picks one of the exiled cards), which
+    // the server's pick reads through planForChoosers. A DefinedPlayer$ is not read by this pick's pool, and a set of
+    // players can't answer as one.
+    if (ability.has(QStringLiteral("DefinedPlayer")) ||
+        (ability.has(QStringLiteral("Chooser")) && !chooserNamesOnePlayer(ability.param(QStringLiteral("Chooser"))))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Chooser"));
     }
     // J4d: `GainControl$ True` takes the cards exiled with the source (any player's exile) onto the battlefield under
     // the caster's control; the server reads no other exile pick with it.

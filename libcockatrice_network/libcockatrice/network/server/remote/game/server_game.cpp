@@ -4026,6 +4026,8 @@ void Server_Game::setActivePlayer(int _activePlayer)
         }
     }
     rules->turnHistory->lifeLostLastTurn = rules->lastTurnHistory->lifeLost;
+    rules->turnHistory->damageTakenLastTurn = rules->lastTurnHistory->damageTaken;
+    rules->turnHistory->combatDamageTakenLastTurn = rules->lastTurnHistory->combatDamageTaken;
     rules->turnHistory->drawnLastTurn = rules->lastTurnHistory->drawn;
     // LastTurnEntered: the moves of the turn that just ended.
     rules->turnHistory->movesLastTurn = rules->lastTurnHistory->moves;

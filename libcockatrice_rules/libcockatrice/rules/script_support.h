@@ -174,6 +174,12 @@ bool isIgnoredParam(const QString &key);
 /// stay in step.
 bool definedBesidePlayerTarget(const ScriptAbility &ability);
 
+/// ACTING-PLAYER Chooser$: whether @p who names exactly one player who can answer a link's prompts. Every
+/// player-valued key goes through PlayerSpec (one form read once, not per effect). `Opponent` is one player at a
+/// table: the only opponent, or the one the caster picks (the server asks); `DefendingPlayer` is Forge's spelling of
+/// TriggeredDefendingPlayer. A set of players (`Player`, `Opponents`, `Each`) or an unknown form cannot answer as one.
+bool chooserNamesOnePlayer(const QString &who);
+
 /// T5-TARGET-KEYS: `TargetValidTargeting$` narrows a link's target to a stack object whose own targets are named
 /// here: comma-separated player words (`You`, `Player`, ...) or card selectors (`Permanent`), a trailing
 /// `inRealZoneBattlefield` meaning the battlefield. @p reasonName is the key's own refusal for an empty filter; an
