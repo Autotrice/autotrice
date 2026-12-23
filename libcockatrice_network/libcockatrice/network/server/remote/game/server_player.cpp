@@ -113,8 +113,8 @@
 #include <libcockatrice/utility/color.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <optional>
 #include <qalgorithms.h>
+#include <optional>
 #include <string>
 
 class Server_AbstractUserInterface;
