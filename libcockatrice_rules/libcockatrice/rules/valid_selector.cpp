@@ -265,8 +265,8 @@ bool isPlayerHostText(const QString &text)
 /// `AttachedTo Creature`), which have their own readers.
 bool parseAttachmentProp(const QString &prop, QString &keyword, QString &nested)
 {
-    static const QSet<QString> keywords = {"AttachedTo",      "EnchantedBy", "EquippedBy",
-                                           "EquippedByValid", "FortifiedBy", "AttachedBy"};
+    static const QSet<QString> keywords = {"AttachedTo",  "EnchantedBy", "EquippedBy",     "EquippedByValid",
+                                           "FortifiedBy", "AttachedBy",  "AttachedByValid"};
     const qsizetype space = prop.indexOf(QLatin1Char(' '));
     if (space < 0) {
         return false;
@@ -1042,7 +1042,10 @@ bool parseHasAbilityProp(const QString &prop, QString &spec)
     }
     spec = prop.mid(prefix.size()).trimmed();
     return spec == QLatin1String("Activated") || spec == QLatin1String("Activated.hasTapCost") ||
-           spec == QLatin1String("Activated.!hasTapCost");
+           spec == QLatin1String("Activated.!hasTapCost") ||
+           // `Activated.otherAbility`: an activated ability other than the one being granted. The card's facts count
+           // only its own abilities (a granted one is not part of them), so any activated ability is an "other" one.
+           spec == QLatin1String("Activated.otherAbility");
 }
 
 /// T6U-CAST-FLAGS: Forge's indexed kicker test `kicked <n>` (the n-th kicker was paid). The server records only how
@@ -2511,7 +2514,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         "CanEnchantSource", "CanBeEnchantedBy", "CanEnchantEquippedBy", "EquippedByEnchanted", "!EquippedBy",
         "!EnchantedBy", "!AttachedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf", "attacking",
         "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl", "nonToken",
-        "copiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "evoked",
+        "copiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "Kicked", "evoked",
         "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou", "!wasCastFromYourHand",
         "wasCastFromExile", "wasCastFromGraveyard", "wasCast", "wasCastByYou", "wasCastFromYourGraveyard",
         "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou", "wasCastFromTheirHand", "wasCastFromYourLibrary",
@@ -3376,7 +3379,7 @@ QChar manaLetter(const QString &color)
 /// certain; a No needs the whole list.
 Match matchHasAbility(const QString &spec, const CardFacts &card)
 {
-    if (spec == QLatin1String("Activated")) {
+    if (spec == QLatin1String("Activated") || spec == QLatin1String("Activated.otherAbility")) {
         return card.hasActivatedAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
     }
     // hasTapCost / !hasTapCost each ask for one kind of activated ability: a card with both kinds answers Yes to
@@ -4059,7 +4062,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
     } else if (prop == QLatin1String("copiedSpell")) {
         m = !card.copiedSpellKnown ? Match::Unknown : card.copiedSpell ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("kicked")) {
+    } else if (prop == QLatin1String("kicked") || prop == QLatin1String("Kicked")) {
+        // Forge spells the same cast flag `Card.kicked` and `Spell.Kicked`.
         m = !card.kickedKnown ? Match::Unknown : card.kicked ? Match::Yes : Match::No;
     } else if (int kickCount = 0; parseKickedCountProp(prop, kickCount)) {
         // T6U-CAST-FLAGS: Forge's `kicked <n>` asks whether the n-th kicker was paid; the server records only how

@@ -4,8 +4,11 @@
 #define COCKATRICE_RULES_HAND_SIZE_STATIC_H
 
 #include "card_script.h"
+#include "count_expr.h"
 
+#include <QMap>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -15,9 +18,11 @@ namespace rules
  * `S:Mode$ Continuous | Affected$ You|Player|Opponent | SetMaxHandSize$ Unlimited|<N>` or
  * `RaiseMaxHandSize$ <+/-N>`.
  *
- * Lines with conditions (`Condition$`, `IsPresent$`, `CheckSVar$`), dynamic amounts (`X`, `Y`),
- * unsupported `Affected$` selectors (`Player.Chosen`), or extra continuous effects on the same line
- * remain unsupported and keep vetoing the card.
+ * A dynamic amount (`SetMaxHandSize$ X` with `SVar:X:Count$...`) is read when the face's svars
+ * resolve it to a supported count expression; the server evaluates it with the static's own card as
+ * the source. Lines with conditions (`Condition$`, `IsPresent$`, `CheckSVar$`), amounts that need a
+ * target or the library, unsupported `Affected$` selectors (`Player.Chosen`), or extra continuous
+ * effects on the same line remain unsupported and keep vetoing the card.
  */
 struct HandSizeStatic
 {
@@ -40,6 +45,9 @@ struct HandSizeStatic
     Kind kind = None;
     Target target = Nobody;
     int value = 0; ///< SetFixed: non-negative limit; Raise: signed delta
+    /// SetFixed / Raise: the amount when the script gives a count expression (`SetMaxHandSize$ X`)
+    /// instead of an integer. Evaluated by the server against a board with the static's card as source.
+    std::optional<CountExpr> amount;
     QStringList reasons;
 
     [[nodiscard]] bool isSupported() const
@@ -48,8 +56,8 @@ struct HandSizeStatic
     }
 
     /// Parses a `Mode$ Continuous` static that carries `SetMaxHandSize$` or `RaiseMaxHandSize$`;
-    /// returns `Kind::None` for any other static line.
-    static HandSizeStatic parse(const ScriptAbility &ability);
+    /// returns `Kind::None` for any other static line. @p svars resolves a named amount (`X`).
+    static HandSizeStatic parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
 } // namespace rules

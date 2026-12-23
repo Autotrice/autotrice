@@ -85,6 +85,12 @@ struct TriggerContext
     int priorLifeGained = -1; ///< LifeGained events: life the player gained earlier this turn (FirstTime$); -1 unknown
     bool sourceKnown = false; ///< BecomesTarget events: the targeting spell or ability's controller is known
     bool sourceIsController = false; ///< BecomesTarget events: the watcher's controller controls that source
+    /// Taps / TapsForMana events: the player who tapped is known to be the turn player (`Player.Active`) or not
+    /// (`Player.!Active`), when the offer could settle it.
+    bool sourceTurnKnown = false;
+    bool sourceIsTurnPlayer = false;
+    /// Taps events: the tap came from declaring the permanent an attacker (`Attacker$ True` / `False`).
+    bool tappedAsAttacker = false;
     bool sourceIsSpell = false;      ///< BecomesTarget events: that source is a spell on the stack, not an ability
     bool targetIsPlayer = false;     ///< BecomesTarget events: the thing targeted is a player, not a permanent
     bool targetPlayerIsYou = false;  ///< BecomesTarget events: that targeted player is the watcher's controller
@@ -118,6 +124,11 @@ struct TriggerContext
     /// What each of `declared` attacks, as the watcher sees it (same order). AttackedTarget$ keeps only the attackers
     /// whose target it accepts (#1995).
     QList<AttackTargets::Facts> declaredAttacked;
+    /// AttackersDeclared / AttackersDeclaredOneTarget: the distinct players `declared` attacks (OneTarget: the one
+    /// target). `PlayerCountDefinedTriggeredAttackedTargetAndYou$` names them, plus you. attackedPlayersKnown says
+    /// the list is the declaration's (empty or not), not merely unread.
+    QList<int> attackedPlayerIds;
+    bool attackedPlayersKnown = false;
     // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
     CardFacts blocker; ///< the blocker, with youControl / isSource set for the watcher
     /// AttackerBlocked events: every blocker of the attacker, with youControl / isSource set for the watcher
