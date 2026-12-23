@@ -10559,6 +10559,8 @@ QString runResolveSegment(SegmentContext &seg,
                                 permanentFacts.controlledByTarget = true;
                             }
                             effectsupport::applyRememberedPlayers(permanentFacts, &remembered, p);
+                            effectsupport::applySpellChosenType(permanentFacts,
+                                                                &remembered); // the colour this spell chose
                             if (caster && caster->getGame()) {
                                 // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                                 serverrules::fillCombatRelations(permanentFacts, permanent, sourcePermanent, nullptr,

@@ -148,8 +148,7 @@ TEST(T8_029PlayerChoices, ChooseTypeFromATargetedDeckStaysManual)
 }
 
 // choose:spell-reader: a later link of the spell reads the chosen type/colour/name through a parameter the
-// reader set does not hand it to (Comply, Look at Me I'm the DCI, Peer Pressure, Prismatic Strands, Sudden
-// Demise, Turnabout).
+// reader set does not hand it to (Comply, Look at Me I'm the DCI, Prismatic Strands). The mass effects read it now.
 TEST(T8_029PlayerChoices, ALaterSpellLinkThatCannotReadTheChoiceStaysManual)
 {
     const QMap<QString, QString> gainControl = {
@@ -157,11 +156,18 @@ TEST(T8_029PlayerChoices, ALaterSpellLinkThatCannotReadTheChoiceStaysManual)
     EXPECT_TRUE(
         chosenTypeSpellReaderReasons(
             ScriptAbility::parse(QStringLiteral("SP$ ChooseType | Type$ Creature | SubAbility$ DBGain")), &gainControl)
-            .contains("choose:spell-reader"));
+            .isEmpty());
     const QMap<QString, QString> damageAll = {
         {"DBDmg", "DB$ DamageAll | NumDmg$ 2 | ValidCards$ Creature.ChosenColor"}};
     EXPECT_TRUE(chosenTypeSpellReaderReasons(
                     ScriptAbility::parse(QStringLiteral("SP$ ChooseColor | SubAbility$ DBDmg")), &damageAll)
+                    .isEmpty());
+    // The choice must outlive the spell: an Effect reads it after the resolve.
+    const QMap<QString, QString> effect = {
+        {"DBEffect", "DB$ Effect | ReplacementEffects$ RPrevent"},
+        {"RPrevent", "Event$ DamageDone | Prevent$ True | ActiveZones$ Command | ValidSource$ Card.ChosenColor"}};
+    EXPECT_TRUE(chosenTypeSpellReaderReasons(
+                    ScriptAbility::parse(QStringLiteral("SP$ ChooseColor | SubAbility$ DBEffect")), &effect)
                     .contains("choose:spell-reader"));
 }
 
