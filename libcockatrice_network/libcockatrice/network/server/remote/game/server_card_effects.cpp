@@ -7503,11 +7503,21 @@ QString runResolveSegment(SegmentContext &seg,
             effectRefusal = QStringLiteral("%1 and another prevention would both stop this damage; resolve it by "
                                            "hand")
                                 .arg(by);
-        } else if (once.effectId >= 0) {
-            retiredEffects.append(once.effectId);
-            Step retire{Step::Handler, {}, 0};
-            retire.effect = std::make_shared<RetireEffectEffect>(game, once.effectId);
-            steps.append(retire);
+        } else if (once.contested) {
+            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {},
+                              QStringLiteral("once-effect:order"), QStringLiteral("resolve"));
+            effectRefusal = QStringLiteral("%1 and another prevention would both stop this damage; resolve it by "
+                                           "hand")
+                                 .arg(by);
+        } else {
+            if (once.effectId >= 0) {
+                retiredEffects.append(once.effectId);
+                Step retire{Step::Handler, {}, 0};
+                retire.effect = std::make_shared<RetireEffectEffect>(game, once.effectId);
+                steps.append(retire);
+            }
+            // RX2: "you gain life equal to the damage prevented this way". t8-487: a turn-long shield has no Effect
+            // to retire but still gains the life.
             if (once.gainLifePlayerId >= 0) {
                 Step gain{Step::Handler, {}, 0};
                 gain.effect = std::make_shared<GainPreventedLifeEffect>(game, once.gainLifePlayerId, amount);

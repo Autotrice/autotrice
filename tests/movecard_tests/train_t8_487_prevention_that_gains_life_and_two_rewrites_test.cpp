@@ -5,6 +5,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/effect_support.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -87,7 +88,12 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // TODO(slice): add made-up card scripts here and in makeDeck().
+    // Chant of Vitu-Ghazi: a turn-long Effect that prevents a creature's damage and gains the prevented amount.
+    {"chant", "Name:Test Chant\nManaCost:W\nTypes:Instant\nA:SP$ Effect | ReplacementEffects$ RepDmg\n"
+              "SVar:RepDmg:Event$ DamageDone | ValidSource$ Creature.inZoneBattlefield | ReplaceWith$ GainLifeYou | "
+              "PreventionEffect$ True\n"
+              "SVar:GainLifeYou:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+              "SVar:X:ReplaceCount$DamageAmount\n"},
 };
 
 std::string makeDeck()
@@ -96,6 +102,7 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    deck.addCard("Test Chant", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -216,20 +223,46 @@ protected:
 
     static QString noticeText(const GameEventStorage &ges)
     {
-        for (const auto &gec : ges.getGameEventList()) {
-            if (gec.has_event() && gec.event().HasExtension(Event_GameLogNotice::ext)) {
-                return QString::fromStdString(gec.event().GetExtension(Event_GameLogNotice::ext).message());
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
             }
         }
         return {};
     }
 };
 
-TEST_F(TrainT8487PreventionThatGainsLifeAndTwoRewritesTest, TodoReplaceWithFailingServerTest)
+TEST_F(TrainT8487PreventionThatGainsLifeAndTwoRewritesTest, TurnLongShieldPreventsEveryVictimAndReportsLifeGain)
 {
-    // TODO(slice): test normal resolution, undoResolve(), and automation-off / manual refusal.
     startGame();
-    EXPECT_NE(put(players[0], "Test Bear"), nullptr);
+    Server_Card *chant = put(players[0], "Test Chant", ZoneNames::STACK);
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_TRUE(chant && bear);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], chant, ges), Response::RespOk);
+
+    // Damage from a creature is prevented, and the shield reports who gains the life; it has no Effect to retire.
+    QString by;
+    effectsupport::PreventingEffect once;
+    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, players[1]->getPlayerId(),
+                                                    players[0], nullptr, 3, false, &by, &once));
+    EXPECT_EQ(by, QStringLiteral("Test Chant"));
+    EXPECT_EQ(once.effectId, -1);
+    EXPECT_EQ(once.gainLifePlayerId, players[0]->getPlayerId());
+
+    // It lasts: a second damage event (to another player) is prevented too and still reports the gain.
+    effectsupport::PreventingEffect again;
+    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, players[1]->getPlayerId(),
+                                                    players[1], nullptr, 2, false, &by, &again));
+    EXPECT_EQ(again.gainLifePlayerId, players[0]->getPlayerId());
+
+    // Undo the Chant: the shield is gone with it.
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    effectsupport::PreventingEffect after;
+    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, bear, players[1]->getPlayerId(),
+                                                     players[0], nullptr, 3, false, &by, &after));
 }
 
 } // namespace
