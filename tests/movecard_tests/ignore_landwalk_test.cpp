@@ -10,6 +10,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rng/rng_abstract.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 TEST(IgnoreLandWalkTest, SupportReasons)
 {
