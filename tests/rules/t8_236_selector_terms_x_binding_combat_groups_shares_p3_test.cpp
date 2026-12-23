@@ -129,10 +129,9 @@ TEST(T8_236SelectorSharesP3, GainsTriggerAbsOfExiledWithSourceInExileIsSupported
 // Without the exile zones the link is not recorded for the static, so it stays manual (no behaviour change).
 TEST(T8_236SelectorSharesP3, GainsTriggerAbsOfExiledWithSourceNeedsTheExileZones)
 {
-    const QString text =
-        QStringLiteral("Name:Test Idris\nManaCost:1 U R\nTypes:Legendary Creature Human\n"
-                       "S:Mode$ Continuous | AffectedDefined$ Self | EffectZone$ Battlefield | "
-                       "GainsTriggerAbsOf$ Card.ExiledWithSource | Description$ x\n");
+    const QString text = QStringLiteral("Name:Test Idris\nManaCost:1 U R\nTypes:Legendary Creature Human\n"
+                                        "S:Mode$ Continuous | AffectedDefined$ Self | EffectZone$ Battlefield | "
+                                        "GainsTriggerAbsOf$ Card.ExiledWithSource | Description$ x\n");
     const FaceSupport s = check(text);
     EXPECT_TRUE(s.vetoedByStatic);
 }

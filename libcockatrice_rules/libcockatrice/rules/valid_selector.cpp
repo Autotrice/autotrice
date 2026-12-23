@@ -1215,10 +1215,8 @@ QStringList splitPropsKeepingValidRefs(const QString &text)
     for (int i = 0; i < parts.size(); ++i) {
         out.append(parts[i]);
         const QString &prop = parts[i];
-        const bool refProp = prop.contains(QLatin1String(" Valid ")) ||
-                             prop.contains(QLatin1String(" ValidExile ")) ||
-                             prop.startsWith(QLatin1String("Valid ")) ||
-                             prop.startsWith(QLatin1String("ValidExile "));
+        const bool refProp = prop.contains(QLatin1String(" Valid ")) || prop.contains(QLatin1String(" ValidExile ")) ||
+                             prop.startsWith(QLatin1String("Valid ")) || prop.startsWith(QLatin1String("ValidExile "));
         if (refProp) {
             for (int j = i + 1; j < parts.size(); ++j) {
                 out.last() += QLatin1Char('+') + parts[j];
@@ -1758,7 +1756,7 @@ QStringList colorsOfManaLetters(const QString &letters)
                               : letter == QLatin1Char('B') ? QStringLiteral("Black")
                               : letter == QLatin1Char('R') ? QStringLiteral("Red")
                               : letter == QLatin1Char('G') ? QStringLiteral("Green")
-                                                          : QString();
+                                                           : QString();
         if (!color.isEmpty() && !out.contains(color)) {
             out.append(color);
         }
