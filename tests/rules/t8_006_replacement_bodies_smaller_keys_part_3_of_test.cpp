@@ -51,9 +51,8 @@ TEST(T8_006ReplacementBodies, TheAllowListIsKeyedByEventNotByBody)
 
 TEST(T8_006ReplacementBodies, DamageDoneRowRunsTheDamageChain)
 {
-    // Swans of Bryn Argoll's body. A lone +1/+1 or -1/-1 counter body is the damage-to-counters line since #2823.
     const Parsed p = parseCard("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | ReplaceWith$ Body",
-                               "DB$ Draw | Defined$ ReplacedSourceController | NumCards$ 1");
+                               "DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ 1");
     ASSERT_TRUE(p.spec.runChain.has_value());
     EXPECT_EQ(p.spec.damageBody.api, ReplacementSpec::DamageBody::Chain);
     EXPECT_TRUE(p.spec.bodySupported(p.face)) << p.spec.reason().toStdString();
