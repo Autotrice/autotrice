@@ -339,10 +339,9 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
         "ChangeZone",    "ChangeZoneAll", "PumpAll",     "GainLife",      "LoseLife",   "Draw",
         "DestroyAll",    "Dig",           "DigUntil",    "Discard",       "Animate",    "AnimateAll",
         "CopyPermanent", "Clone",         "Bookkeeping", "TapOrUntapAll", "GainControl"};
-    static const QSet<QString> colorReaders = {"ChangeZoneAll", "PumpAll",    "GainLife",      "LoseLife", "Draw",
-                                               "ProtectionAll", "DestroyAll", "Dig",           "DigUntil", "Discard",
-                                               "Animate",       "AnimateAll", "CopyPermanent", "Clone",    "DamageAll",
-                                               "Effect"};
+    static const QSet<QString> colorReaders = {
+        "ChangeZoneAll", "PumpAll", "GainLife", "LoseLife",   "Draw",          "ProtectionAll", "DestroyAll", "Dig",
+        "DigUntil",      "Discard", "Animate",  "AnimateAll", "CopyPermanent", "Clone",         "DamageAll",  "Effect"};
     QStringList reasons;
     const bool color = choose.api == QLatin1String("ChooseColor");
     if ((!color && choose.api != QLatin1String("ChooseType")) || !svars) {
@@ -843,23 +842,29 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         } else {
             spec.reasons.append(QStringLiteral("choosecard:validtgts"));
         }
-    } else if (link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("Defined"))) {
-        // J6a: "target opponent chooses ...": the targeted player is asked. A target count and a chooser named
-        // twice (`Defined$` too) stay manual.
+    } else if (link.has(QStringLiteral("ValidTgts"))) {
+        // J6a: "target opponent chooses ...": the targeted player is asked. A chooser form that names the target
+        // (`Defined$ TargetedAndYou`: you and that player each choose) is read too, since the shared player
+        // resolver names those players. A target count and a second, unrelated chooser stay manual.
         const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+        const PlayerSpec::Kind chooserKind =
+            spec.chooserDefined.isEmpty() ? PlayerSpec::Kind::You : PlayerSpec::parse(spec.chooserDefined).kind;
+        const bool chooserIsTarget =
+            chooserKind == PlayerSpec::Kind::TargetedPlayer || chooserKind == PlayerSpec::Kind::TargetedController ||
+            chooserKind == PlayerSpec::Kind::TargetedOwner || chooserKind == PlayerSpec::Kind::TargetedAndYou;
         if (target.isSupported() && target.players != TargetSpec::None && !target.hasCards && !target.activeOnly &&
-            spec.chooserId < 0 && spec.chooserDefined.isEmpty() && !link.has(QStringLiteral("ChoiceController"))) {
-            spec.targetedChooser = true;
+            spec.chooserId < 0 && (spec.chooserDefined.isEmpty() || chooserIsTarget) &&
+            !link.has(QStringLiteral("ChoiceController"))) {
+            spec.targetedChooser = spec.chooserDefined.isEmpty();
         } else if (target.isSupported() && target.players == TargetSpec::None && target.hasCards &&
-                   !target.activeOnly) {
-            // "choose target creature": the target IS the choice. Nothing is asked again; the final shape is judged
-            // once every parameter has been read (one target, no other chooser or filter).
+                   !target.activeOnly && defined == QLatin1String("You")) {
+            // "choose target creature" (an explicit `Defined$ You` is the default chooser): the target IS the choice.
+            // Nothing is asked again; the final shape is judged once every parameter has been read (one target, no
+            // other chooser or filter).
             targetOnly = true;
         } else {
             spec.reasons.append(QStringLiteral("choosecard:validtgts"));
         }
-    } else if (link.has(QStringLiteral("ValidTgts"))) {
-        spec.reasons.append(QStringLiteral("choosecard:validtgts"));
     }
     const QString of = link.param(QStringLiteral("ChoiceController")).trimmed();
     spec.ofRememberedPlayer = isRememberedPlayer(of);
@@ -907,7 +912,8 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     if (zoneText.isEmpty()) {
         zoneText = QStringLiteral("Battlefield");
     }
-    static const QSet<QString> knownZones = {"Battlefield", "Graveyard", "Hand", "Library", "Exile", "Command"};
+    static const QSet<QString> knownZones = {"Battlefield", "Graveyard", "Hand",     "Library",
+                                             "Exile",       "Command",   "Sideboard"};
     for (const QString &zone : splitList(zoneText)) {
         if (!knownZones.contains(zone)) {
             spec.reasons.append(QStringLiteral("choosecard:zone.") + zone);
@@ -933,8 +939,10 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     // The chooser may be a targeted opponent ("target opponent chooses one of those cards"), who is asked about
     // the caster's library.
     spec.library = (casterChooses || spec.targetedChooser) && spec.zones.contains(QLatin1String("Library"));
-    if (spec.hand && !of.isEmpty()) {
-        // another player's hand is hidden from the chooser
+    // A hand is hidden from everyone but its owner: the pool may only be the chooser's own hand (a
+    // `ChoiceController$` naming that same iteration player is their own hand, as Stronghold Gambit writes it).
+    const bool handOfChooser = spec.chooserId >= 0 && rememberedPlayerId(of) == spec.chooserId;
+    if (spec.hand && !of.isEmpty() && !handOfChooser) {
         spec.reasons.append(QStringLiteral("choosecard:zone.Hand"));
     }
     spec.choices = link.param(QStringLiteral("Choices")).trimmed();
@@ -963,11 +971,14 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     // ControlledByPlayer$ / the zone's own visibility.
     if (spec.zones.contains(QLatin1String("Library"))) {
         bool remembered = !spec.choices.isEmpty();
-        bool owned = remembered;
+        bool imprinted = remembered;
+        bool top = remembered;
         for (const QString &part : spec.choices.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             remembered = remembered && part.contains(QLatin1String("IsRemembered")) &&
                          !part.contains(QLatin1String("!IsRemembered"));
-            owned = owned && part.contains(QLatin1String("YouOwn"));
+            imprinted = imprinted && part.contains(QLatin1String("IsImprinted")) &&
+                        !part.contains(QLatin1String("!IsImprinted"));
+            top = top && part.contains(QLatin1String("TopLibrary"));
         }
         if (remembered) {
             spec.fromRemembered = true;
@@ -977,11 +988,18 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         // The controller a RepeatEach pass writes is no limit of the card's own: the selector already says it.
         const bool narrowed = !casterChooses && ((!of.isEmpty() && !isRememberedPlayer(of)) || !ownerOf.isEmpty() ||
                                                  !controlledBy.isEmpty());
-        if (narrowed || (!remembered && (!spec.library || !(owned && randomPick)))) {
-            // The library is hidden: only remembered cards or a random pick of the caster's own cards are read.
+        // A random pick reveals nothing (the server draws it), so any library and any controller word is read. A pick
+        // somebody answers is only shown a pool they may see: the cards an earlier link remembered, the cards it
+        // revealed (imprinted) or the top card.
+        if (randomPick) {
+            spec.library = true;
+        } else if (narrowed || (!remembered && !(imprinted || top)) || (!spec.library && !remembered)) {
+            // The library is hidden: only a revealed pool or the caster's own remembered cards are read.
             spec.library = false;
             spec.zones.removeAll(QStringLiteral("Library"));
             spec.reasons.append(QStringLiteral("choosecard:zone.Library"));
+        } else if (imprinted || top) {
+            spec.library = true;
         }
     }
     if (spec.exile && spec.choices.contains(QLatin1String("IsRemembered"))) {
@@ -1094,20 +1112,23 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
                 QLatin1String("Battlefield") &&
             !spec.hand && !spec.library && !spec.exile && !spec.fromRemembered && spec.definedCards.isEmpty();
         // `TgtZone$` says where those targets are: the shared route lists the zones this family reads
-        // (ChooseCard: battlefield and graveyard), and the targets are the choice wherever they are.
+        // (ChooseCard: battlefield and graveyard), and the targets are the choice wherever they are. Without it the
+        // targets are on the battlefield, which is the default zone.
         const bool zoneChoice = link.has(QStringLiteral("TgtZone")) && targetZonesSupported(link);
-        if (clean && !link.has(QStringLiteral("TgtZone")) && oneTarget) {
+        const bool battlefieldChoice = !link.has(QStringLiteral("TgtZone"));
+        if (clean && battlefieldChoice && oneTarget) {
             // The pool is the link's own target; with one candidate the handler takes it without asking.
             spec.definedCards = QStringLiteral("Targeted");
             spec.ownTargets = true;
             spec.mandatory = true;
-        } else if (clean && zoneChoice) {
-            // Any number of targets the link's TargetMin$ / TargetMax$ allows (Command the Dreadhorde).
+        } else if (clean && (zoneChoice || battlefieldChoice)) {
+            // Any number of targets the link's TargetMin$ / TargetMax$ allows (Command the Dreadhorde, Hunted by The
+            // Family).
             spec.definedCards = QStringLiteral("Targeted");
             spec.ownTargets = true;
             spec.mandatory = true;
             spec.targetZoneChoice = true;
-            spec.zones = targetZoneNames(link);
+            spec.zones = zoneChoice ? targetZoneNames(link) : QStringList{QStringLiteral("Battlefield")};
             spec.graveyard = spec.zones.contains(QLatin1String("Graveyard"));
         } else {
             spec.reasons.append(QStringLiteral("choosecard:validtgts"));
