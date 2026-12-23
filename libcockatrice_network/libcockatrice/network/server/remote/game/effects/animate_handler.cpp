@@ -391,8 +391,10 @@ public:
         buff.removeKeywords = spec.removeKeywords;
         buff.removeAllAbilities = spec.removeAllAbilities;
         buff.revertCost = spec.revertCost;
-        // "If it would leave the battlefield, exile it instead" (a Whip-style reanimation).
+        // "If it would leave the battlefield, exile it instead" (a Whip-style reanimation), or the dies-only form
+        // ("if it would die, exile it instead": a bounce still moves it normally).
         buff.exileIfLeaves = spec.exileIfLeaves;
+        buff.exileIfDies = spec.exileIfDies;
         buff.addTypes = spec.types + spec.subTypes;
         if (spec.duration == rules::AnimateSpec::Permanent) {
             buff.duration = serverrules::Duration::permanent();
