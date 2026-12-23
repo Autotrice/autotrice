@@ -8,6 +8,7 @@
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
 #include "game/server_combat.h"
+#include "game_state_snapshot.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/color.pb.h"
 #include "libcockatrice/protocol/pb/command_set_card_printing.pb.h"
@@ -27,7 +28,6 @@
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
-#include "game_state_snapshot.h"
 #include "server_granted_abilities.h"
 #include "server_lost_abilities.h"
 #include "server_move_card_struct.h"
@@ -940,6 +940,11 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     // event (noted by setParentCard, which needs the card on a battlefield) names a card that is still there.
     const bool zoneChanging = startzone->getName() != targetzone->getName();
     if (zoneChanging && card->getParentCard()) {
+        if (startzone->getName() == ZoneNames::TABLE) {
+            // ATTACHED-BY-LKI: a card leaving the battlefield keeps the host it was attached to, for the leaves
+            // trigger's `Defined$ AttachedBy <card>` (read back at this zone-change count).
+            card->setDepartedAttachedTo(card->getParentCard());
+        }
         card->setParentCard(nullptr);
     }
     int position = startzone->removeCard(card, sourceBeingLookedAt);
@@ -1008,9 +1013,8 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                         arrowsToDelete.append(arrow->getId());
                         // FIZZLE-SINGLE-TARGET: a target that was legal and has now left; its spell remembers it had
                         // one.
-                        if (arrow->getTargetItem() == card && arrow->getStartCard() != card &&
-                            arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && arrow->getStartCard() &&
-                            arrow->getStartCard()->getZone() &&
+                        if (arrow->getTargetItem() == card && arrow->getStartCard() != card && arrow->getStartCard() &&
+                            arrow->countsWhenTargetLeaves() && arrow->getStartCard()->getZone() &&
                             arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
                             arrow->getStartCard()->setVanishedTargets(arrow->getStartCard()->getVanishedTargets() + 1);
                         }
@@ -2159,6 +2163,24 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
         return Response::RespContextError;
     }
 
+    // Turning up on the table with automation on: a `Event$ TurnFaceUp | Layer$ CantHappen` line keeps a matching
+    // permanent face down (Karlov Watchdog, Unable to Scream) and a PutCounter line gives it counters. A paid flip is
+    // judged by Server_Player::cmdFlipCard before it pays, so only a plain flip is judged again here; every check comes
+    // before any change, so a refusal changes nothing.
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    auto *controller = qobject_cast<Server_Player *>(zone->getPlayer());
+    QList<std::pair<QString, int>> turnUpCounters;
+    lastFlipCounters.clear();
+    if (!faceDown && zone->getName() == ZoneNames::TABLE && game->getAutomateCardEffects() && library && controller) {
+        if (!cmd.pay_cost() && !effectsupport::turnFaceUpRefusal(game, *library, card, controller).isEmpty()) {
+            return Response::RespContextError;
+        }
+        if (const auto counters = effectsupport::turnFaceUpCounters(game, *library, card, controller)) {
+            turnUpCounters = *counters;
+        }
+    }
+
     card->setFaceDown(faceDown);
     if (!faceDown) {
         card->setPtOverride(false);
@@ -2192,6 +2214,11 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
         card->setBasePT(ptString); // see onCardBeingMoved
     }
     if (turnedUp) {
+        // The counters are on the permanent before the TurnFaceUp triggers see it (they replace the turn-up itself).
+        if (!turnUpCounters.isEmpty()) {
+            effectsupport::applyTurnFaceUpCounters(ges, playerId, zone, card, turnUpCounters);
+            lastFlipCounters = turnUpCounters;
+        }
         // A paid flip (the morph or disguise special action) is its controller's own doing (ValidCause$); a plain
         // flip does not say who turned it up, so no cause is given.
         game->noteCardEvent(rules::TriggerSpec::Event::TurnFaceUp, card, cmd.pay_cost() ? getPlayerId() : -1);
@@ -2353,6 +2380,9 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     }
     auto *card = new Server_Card(CardRef{cardRef.name, cardRef.providerId}, tokenId >= 0 ? tokenId : newCardId(),
                                  xCoord, yCoord);
+    // OWNED-BY: a token is owned by the player who creates it (CR 111.2), even when it enters under someone else's
+    // control (the zone then belongs to that other player, so the creator is read from this player, not the zone).
+    card->setOwnerPlayerId(getPlayerId());
     card->moveToThread(thread());
     // Marked before the create event goes out, so clients see an ability and not a copy of its source.
     if (mark.abilityIndex >= 0) {

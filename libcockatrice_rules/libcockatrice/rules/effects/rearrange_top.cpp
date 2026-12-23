@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // RearrangeTopOfLibrary and RevealHand: the support side. The resolve side is game/effects/reveal_look_handler.cpp in
 // the network library.
 // RearrangeTopOfLibrary: the caster looks at the top N cards (a number up to kMaxLook) of their own library or a
@@ -205,6 +207,7 @@ void registerRearrangeTopChecks(EffectRegistry &registry)
     registry.add(QStringLiteral("RearrangeTopOfLibrary"), rearrange);
     EffectCheck reveal;
     reveal.check = checkRevealHand;
+    reveal.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("RevealHand"), reveal);
     EffectCheck revealCards;
     revealCards.check = [](const ScriptAbility &ability, bool playerChosen) {

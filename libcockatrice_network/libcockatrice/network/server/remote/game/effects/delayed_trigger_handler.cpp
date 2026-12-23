@@ -47,8 +47,9 @@ public:
     DelayedTriggerEffect(Server_Game *_game,
                          const EffectStatic &_entry,
                          const QList<Server_Card *> &_cards,
-                         bool _dropMoved)
-        : game(_game), entry(_entry), cards(_cards), dropMoved(_dropMoved)
+                         bool _dropMoved,
+                         bool _stackable)
+        : game(_game), entry(_entry), cards(_cards), dropMoved(_dropMoved), stackable(_stackable)
     {
     }
 
@@ -66,12 +67,31 @@ public:
                 }
             }
         }
-        entry.id = game->addEffectStatic(entry);
+        bool deduped = false;
+        if (!stackable) {
+            // `Stackable$ False`: the same delayed trigger from a card of the same name, held by the same controller,
+            // is already active, so resolving the link again makes no second one.
+            const Server_Card *self = serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+            for (const EffectStatic &existing : game->getEffectStatics()) {
+                const Server_Card *other = serverrules::effectSourceCard(game, existing);
+                EffectStatic probe = existing;
+                probe.id = entry.id;
+                probe.sourcePlayerId = entry.sourcePlayerId;
+                probe.sourceCardId = entry.sourceCardId;
+                if (self && other && other->getName() == self->getName() && probe == entry) {
+                    deduped = true;
+                    break;
+                }
+            }
+        }
+        if (!deduped) {
+            entry.id = game->addEffectStatic(entry);
+        }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
         undoStep.playerId = entry.controllerId;
-        undoStep.data.insert(QStringLiteral("effectId"), entry.id);
+        undoStep.data.insert(QStringLiteral("effectId"), deduped ? -1 : entry.id);
         undoSteps.append(undoStep);
     }
 
@@ -80,14 +100,14 @@ private:
     EffectStatic entry;
     QList<Server_Card *> cards;
     bool dropMoved; ///< a remembered card that leaves its (non-battlefield) zone is forgotten
+    bool stackable; ///< `Stackable$ False`: a second identical delayed trigger from the same source is not made
 };
 
-/// DELAYED-REFS: the card @p which names in the event recorded on @p offer; null when it has moved since. False when
-/// the event supplied no such card at all.
-bool eventCard(const Server_Card &offer, rules::DelayedTriggerSpec::TriggeredObject which, Server_Card *&card)
+/// DELAYED-REFS: the card @p which names in @p event; null when it has moved since. False when the event supplied no
+/// such card at all.
+bool eventCard(const TriggerEventRecord &event, rules::DelayedTriggerSpec::TriggeredObject which, Server_Card *&card)
 {
     using Object = rules::DelayedTriggerSpec::TriggeredObject;
-    const TriggerEventRecord &event = offer.getOfferedEvent();
     switch (which) {
         case Object::NewCard:
             card = event.newCardPtr();
@@ -192,8 +212,16 @@ public:
                 if (!ctx.spell || !ctx.spell->isOfferedTrigger()) {
                     return QStringLiteral("this delayed trigger needs the event of an offered trigger; do it by hand");
                 }
+                // SPAWNER-REF: a `Spawner>` part names a card of the trigger that spawned this one, whose record the
+                // offer carries beside its own.
+                if (part.spawner && !ctx.spell->hasSpawnerEvent()) {
+                    return QStringLiteral("the trigger that spawned this delayed trigger is no longer known; do it by "
+                                          "hand");
+                }
+                const TriggerEventRecord &record =
+                    part.spawner ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent();
                 Server_Card *card = nullptr;
-                if (!eventCard(*ctx.spell, part.event, card)) {
+                if (!eventCard(record, part.event, card)) {
                     return QStringLiteral("the event that set this trigger off names no such card; do it by hand");
                 }
                 // Moved since the event: another object (rule 400.7). The trigger is still made, with nothing to act
@@ -428,6 +456,13 @@ public:
         entry.delayed = true;
         entry.duration = spec.thisTurn ? serverrules::Duration() : serverrules::Duration::permanent();
         entry.armed = !spec.nextTurn;
+        // SPAWNER-REF: the trigger that made this delayed trigger, so a `Spawner>` subject in its chain can read
+        // its record later. A delayed trigger made while resolving another one inherits its spawner record (the
+        // chain still means the same original event).
+        if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+            entry.spawnerEvent = std::make_shared<const TriggerEventRecord>(
+                ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent());
+        }
         // A player carried by a player part of `RememberObjects$` (or a defined targeted player) is kept apart from
         // the remembered cards: a link may carry both.
         entry.remembers = spec.remembersCards();
@@ -444,7 +479,7 @@ public:
             }
             entry.rememberedNumber = ctx.remembered->amount;
         }
-        out.effects.append(std::make_shared<DelayedTriggerEffect>(ctx.game, entry, cards, fromEvent));
+        out.effects.append(std::make_shared<DelayedTriggerEffect>(ctx.game, entry, cards, fromEvent, spec.stackable));
         return {};
     }
 

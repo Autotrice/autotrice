@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef RULES_ETB_COUNTER_H
 #define RULES_ETB_COUNTER_H
 

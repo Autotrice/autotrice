@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "static_condition.h"
 
 #include "gap_report.h"
@@ -103,12 +105,22 @@ QString conditionCountForm(const QString &name, const QMap<QString, QString> &sv
     return text.startsWith(QLatin1String("Count$")) ? text.mid(6) : text;
 }
 
+/// `PlayerCountPlayers$LowestValidHand Card.YouOwn` / `...HighestValidHand...`: the smallest / biggest hand.
+/// Every card in a hand is owned by the player holding it, so counting owned hand cards is the hand size.
+/// Another hand selector would need the cards of every hand, which the board does not list.
+bool isHandExtremeForm(const QString &form)
+{
+    return form == QLatin1String("PlayerCountPlayers$LowestValidHand Card.YouOwn") ||
+           form == QLatin1String("PlayerCountPlayers$HighestValidHand Card.YouOwn");
+}
+
 /// R6b: the counts a few Forge conditions read that have no CountExpr node yet (another slice owns that file):
-/// the greatest opponent life total, max speed and the fewest permanents one opponent controls.
+/// the greatest opponent life total, max speed, the fewest permanents one opponent controls and the hand
+/// extreme of a `CantAttack,CantBlock` gate.
 bool localConditionCount(const QString &form)
 {
     return form == QLatin1String("OppGreatestLifeTotal") || form.startsWith(QLatin1String("MaxSpeed.")) ||
-           form.startsWith(QLatin1String("PlayerCountOpponents$LowestValid "));
+           form.startsWith(QLatin1String("PlayerCountOpponents$LowestValid ")) || isHandExtremeForm(form);
 }
 
 std::optional<int> evalSVar(const QString &name, const BoardView &board, const QMap<QString, QString> &svars)
@@ -146,6 +158,18 @@ std::optional<int> evalSVar(const QString &name, const BoardView &board, const Q
         return *board.yourSpeed >= 4 ? fast : slow;
     }
     static const QString lowest = QStringLiteral("PlayerCountOpponents$LowestValid ");
+    if (isHandExtremeForm(form)) {
+        // The smallest / biggest hand: the board lists every player's hand size (never its cards).
+        if (board.playerStats.isEmpty()) {
+            return std::nullopt;
+        }
+        const bool lowestHand = form.startsWith(QLatin1String("PlayerCountPlayers$Lowest"));
+        std::optional<int> best;
+        for (const PlayerStats &player : board.playerStats) {
+            best = best ? (lowestHand ? qMin(*best, player.hand) : qMax(*best, player.hand)) : player.hand;
+        }
+        return best;
+    }
     if (form.startsWith(lowest)) {
         // The fewest matching permanents any one opponent controls, "you" being that opponent.
         const ValidSelector selector = ValidSelector::parse(form.mid(lowest.size()).trimmed());
@@ -199,6 +223,33 @@ std::optional<bool> uniqueHighest(const QList<PlayerStats> &players, bool life)
 /// The named Forge conditions, from the controller's side of the board. Unset when a needed fact is unknown.
 std::optional<bool> measureNamed(const QString &name, const BoardView &board)
 {
+    if (const int kicks = StaticCondition::kickedCount(name); kicks > 0) {
+        // A cast flag: the count the spell recorded. A manual cast leaves it unknown, never unkicked.
+        return board.timesKicked ? std::optional<bool>(*board.timesKicked >= kicks) : std::nullopt;
+    }
+    if (name == QLatin1String("Revolt")) {
+        // A permanent you controlled left the battlefield this turn: the same count as `Count$Revolt.A.B`.
+        const CountExpr expr = CountExpr::parseAmount(QStringLiteral("Count$Revolt.1.0"), {});
+        const std::optional<int> left = expr.evaluate(board);
+        return left ? std::optional<bool>(*left != 0) : std::nullopt;
+    }
+    if (name == QLatin1String("Bargain")) {
+        // KW-BARGAIN: a cast flag, whether the bargain additional cost was paid; the server records the answer.
+        return board.bargained;
+    }
+    if (name == QLatin1String("Foretold")) {
+        // KW-FORETELL: a cast flag, whether the spell was cast from exile after being foretold (CR 702.143); the
+        // server keeps the foretell epoch on the spell while it is cast.
+        return board.foretold;
+    }
+    if (name == QLatin1String("Evolve")) {
+        // CR 702.100b: the entering creature has greater power or greater toughness than the source.
+        if (!board.triggeredCard || !board.sourcePower || !board.sourceToughness || !board.triggeredCard->powerKnown) {
+            return std::nullopt;
+        }
+        return board.triggeredCard->power > *board.sourcePower ||
+               board.triggeredCard->toughness > *board.sourceToughness;
+    }
     if (name == QLatin1String("PlayerTurn") || name == QLatin1String("NotPlayerTurn")) {
         if (!board.yourTurn) {
             return std::nullopt;
@@ -290,7 +341,7 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
 
 /// `PresentPlayer$` (whose zone is counted) and `PresentDefined$ Self` (only the source is looked at). A hand is only
 /// known by its size, so there the selector must be one every card in the counted hands meets.
-void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result)
+void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result, bool triggerGate)
 {
     if (ability.has(QStringLiteral("PresentPlayer"))) {
         const QString who = ability.param(QStringLiteral("PresentPlayer")).trimmed();
@@ -305,8 +356,9 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result)
         if (defined == QLatin1String("Self") && !zoneListContains(result.presentZone, QStringLiteral("Hand"))) {
             result.presentSelfOnly = true;
             result.presentDefined = QStringLiteral("Self");
-        } else if (defined == QLatin1String("Remembered")) {
-            // The cards the source remembers: the board carries them for a gate that is judged with one.
+        } else if (defined == QLatin1String("Remembered") && triggerGate) {
+            // The cards the source remembers: only a trigger gate's board carries them (gateConditionHolds); the
+            // statics' boards don't, so a static keeps the reason (#2446).
             result.presentDefined = QStringLiteral("Remembered");
         } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:PresentDefined")));
@@ -326,7 +378,7 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result)
 }
 
 /// `IsPresent2$` with its own `PresentCompare2$` / `PresentZone2$` / `PresentPlayer2$`, ANDed with the rest.
-void parseSecondPresence(const ScriptAbility &ability, StaticCondition &result)
+void parseSecondPresence(const ScriptAbility &ability, StaticCondition &result, bool triggerGate)
 {
     ScriptAbility second;
     second.kind = ability.kind;
@@ -344,7 +396,7 @@ void parseSecondPresence(const ScriptAbility &ability, StaticCondition &result)
         return;
     }
     result.conditional = true;
-    auto parsed = std::make_shared<StaticCondition>(StaticCondition::parseParams(second));
+    auto parsed = std::make_shared<StaticCondition>(StaticCondition::parseParams(second, triggerGate));
     if (!parsed->hasPresence || !parsed->isSupported()) {
         for (const QString &key : written) {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
@@ -381,6 +433,23 @@ bool ConditionCompare::test(int left, int right) const
     return false;
 }
 
+int StaticCondition::kickedCount(const QString &name)
+{
+    const QString text = name.trimmed();
+    if (!text.startsWith(QLatin1String("Kicked "))) {
+        return 0;
+    }
+    bool ok = false;
+    const int count = text.mid(7).toInt(&ok);
+    return ok && count >= 1 ? count : 0;
+}
+
+bool StaticCondition::isCastFlag(const QString &name)
+{
+    const QString text = name.trimmed();
+    return kickedCount(text) > 0 || text == QLatin1String("Bargain") || text == QLatin1String("Foretold");
+}
+
 bool StaticCondition::isGateKey(const QString &key)
 {
     static const QSet<QString> keys = {"Condition",         "CheckSVar",       "SVarCompare",      "CheckSecondSVar",
@@ -392,7 +461,10 @@ bool StaticCondition::isGateKey(const QString &key)
 
 StaticCondition StaticCondition::parse(const ScriptAbility &ability)
 {
-    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
+    // COMBINED-STATIC: a `Continuous`-led combined line (`Continuous,CantAttack,CantBlock`) is still a Continuous
+    // static, so its gate is read the same way.
+    const QStringList modes = ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || !modes.contains(QLatin1String("Continuous"))) {
         return {};
     }
     StaticCondition result = parseParams(ability);
@@ -418,7 +490,7 @@ StaticCondition StaticCondition::parse(const ScriptAbility &ability)
     return result;
 }
 
-StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
+StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool triggerGate)
 {
     StaticCondition result;
     if (!ability.isValid()) {
@@ -431,7 +503,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
                                           "Delirium",      "Monarch",       "FatefulHour",    "Blessing", "MaxSpeed",
                                           "EnduringStory", "MostLife",      "MostCardsInHand"};
         result.conditional = true;
-        if (known.contains(name)) {
+        if (known.contains(name) || name == QLatin1String("Revolt") || name == QLatin1String("Bargain") ||
+            name == QLatin1String("Evolve") || name == QLatin1String("Foretold") || kickedCount(name) > 0) {
             result.named = name;
         } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Condition")));
@@ -471,6 +544,20 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
             if (word == QLatin1String("Threshold") || word == QLatin1String("Delirium") ||
                 word == QLatin1String("Hellbent") || word == QLatin1String("Metalcraft")) {
                 name(QStringLiteral("Activation"), word);
+            } else if (word == QLatin1String("Solved")) {
+                // ACTIVATION-WORD: a Case's solved designation, read as the source itself matching
+                // `Card.Self+IsSolved` (the server keeps it on the permanent). One presence count fits a line.
+                result.conditional = true;
+                if (result.hasPresence) {
+                    result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Activation")));
+                } else {
+                    result.hasPresence = true;
+                    result.presentSelfOnly = true;
+                    result.presentSelector = ValidSelector::parse(QStringLiteral("Card.Self+IsSolved"));
+                    for (const QString &part : result.presentSelector.unsupported) {
+                        result.reasons.append(QStringLiteral("selector:") + part);
+                    }
+                }
             } else if (word != QLatin1String("Blessing")) { // Blessing is judged by ActivationRestriction
                 result.conditional = true;
                 result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Activation")));
@@ -587,7 +674,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         if (selector == QLatin1String("Card.StrictlySelf")) {
             selector = QStringLiteral("Card.Self");
         }
-        result.presentSelector = ValidSelector::parse(selector, /*allowX=*/false, /*allowY=*/false,
+        // The X of `counters_GEX_CHARGE` reads the face's own SVar, which measure() binds from svars.
+        result.presentSelector = ValidSelector::parse(selector, /*allowX=*/true, /*allowY=*/false,
                                                       /*allowCombatRefs=*/true);
         for (const QString &part : result.presentSelector.unsupported) {
             result.reasons.append(QStringLiteral("selector:") + part);
@@ -616,22 +704,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
                 result.presentZone = zones.join(QLatin1Char(','));
             }
         }
-        // The server doesn't track who owns a card on the battlefield (only off it), so an owner property there
-        // can never be measured. A count that includes the battlefield (the default zone) stays manual (#2295).
-        const bool countsBattlefield =
-            !ability.has(QStringLiteral("PresentZone")) ||
-            zoneListContains(ability.param(QStringLiteral("PresentZone")), QStringLiteral("Battlefield"));
-        if (countsBattlefield) {
-            static const QRegularExpression separators(QStringLiteral("[,+.]"));
-            for (const QString &part : selector.split(separators, Qt::SkipEmptyParts)) {
-                const QString prop = part.trimmed();
-                if (prop == QLatin1String("YouOwn") || prop == QLatin1String("YouDontOwn") ||
-                    prop == QLatin1String("OppOwn")) {
-                    result.reasons.append(QStringLiteral("selector:") + prop);
-                }
-            }
-        }
-        parsePresenceScope(ability, result);
+        parsePresenceScope(ability, result, triggerGate);
     } else {
         for (const QString &key : {QStringLiteral("PresentCompare"), QStringLiteral("PresentZone"),
                                    QStringLiteral("PresentPlayer"), QStringLiteral("PresentDefined")}) {
@@ -641,7 +714,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
             }
         }
     }
-    parseSecondPresence(ability, result);
+    parseSecondPresence(ability, result, triggerGate);
     return result;
 }
 
@@ -681,6 +754,9 @@ QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars, b
             check(thirdSvarCompare.operandSVar);
         }
     }
+    if (hasPresence && presentSelector.usesX()) {
+        check(presentSelector.xVar); // `counters_GEX_CHARGE`: the value must be computable from svars
+    }
     if (hasPresence && !presentCompare.operandSVar.isEmpty()) {
         check(presentCompare.operandSVar);
     }
@@ -717,9 +793,17 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
     if (hasPresence) {
         int total = 0;
         bool known = true;
+        // `counters_GEX_CHARGE`: the selector's X is the face's SVar, evaluated on this board like CheckSVar$.
+        ValidSelector selector = presentSelector;
+        if (selector.usesX()) {
+            const std::optional<int> x = evalSVar(selector.xVar, board, svars);
+            if (x) {
+                selector.bindX(*x);
+            }
+        }
         const auto scan = [&](const QList<CardFacts> &cards) {
             for (const CardFacts &card : cards) {
-                const Match m = presentSelector.matches(card);
+                const Match m = selector.matches(card);
                 if (m == Match::Unknown) {
                     known = false;
                 } else if (m == Match::Yes) {

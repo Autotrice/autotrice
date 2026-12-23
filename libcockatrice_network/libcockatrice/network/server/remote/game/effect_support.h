@@ -10,6 +10,7 @@
 #include <QSet>
 #include <QString>
 #include <functional>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -55,6 +56,10 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
         facts.sourceChosenKnown = true;
         facts.sourceChosenName = *remembered->plannedChosenName;
     }
+    // CHOOSE-EVEN-ODD: `cmcChosenEvenOdd` reads the parity choice a ChooseEvenOdd link made for this resolve.
+    if (remembered && remembered->chosenEvenOdd) {
+        facts.chosenEvenOdd = remembered->chosenEvenOdd;
+    }
 }
 
 /// MEMORY-REFS: the `Remembered` reference set for Forge's `Remembered.sameName`, read as `sharesNameWith Remembered`:
@@ -62,11 +67,51 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
 /// shares no name and is skipped.
 void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered);
 
+/// #2527: the players this resolve remembered (a RepeatEach pass frames its player as one), for `RememberedPlayerCtrl`
+/// on a card @p controller controls. Left Unknown when nothing remembered a player.
+void applyRememberedPlayers(rules::CardFacts &facts,
+                            const RememberedCards *remembered,
+                            const Server_Player *controller);
+
 /// True when a battlefield bare `Event$ Untap | Layer$ CantHappen` line holds @p card tapped against an untap effect.
 bool untapEffectBlocked(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         const Server_Card *card,
                         const Server_Player *cardController);
+
+/// True when a battlefield `Event$ TurnFaceUp | Layer$ CantHappen` line (Karlov Watchdog, Unable to Scream) keeps
+/// @p card from being turned face up by @p cardController.
+bool turnFaceUpBlocked(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *card,
+                       const Server_AbstractPlayer *cardController);
+
+/// Why turning @p card face up by @p controller is refused right now: a `Layer$ CantHappen` line keeps it down, or
+/// the counters its turn-face-up line would put on it can't be read. Empty when the turn-up can be automated.
+QString turnFaceUpRefusal(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *card,
+                          Server_Player *controller);
+
+/// The counters a `Event$ TurnFaceUp | ValidCard$ Card.Self` line puts on @p card as it is turned face up, read
+/// against the board (a computed amount and the counter doublers). std::nullopt when such a line's amount can't be
+/// read; an empty list when the face has none.
+std::optional<QList<std::pair<QString, int>>> turnFaceUpCounters(Server_Game *game,
+                                                                 const rules::CardScriptLibrary &library,
+                                                                 Server_Card *card,
+                                                                 Server_Player *controller);
+
+/// Adds @p counters to @p card (one mutator call per type), or takes them off again for an undo.
+void applyTurnFaceUpCounters(GameEventStorage &ges,
+                             int playerId,
+                             Server_CardZone *table,
+                             Server_Card *card,
+                             const QList<std::pair<QString, int>> &counters);
+void undoTurnFaceUpCounters(GameEventStorage &ges,
+                            int playerId,
+                            Server_CardZone *table,
+                            Server_Card *card,
+                            const QList<std::pair<QString, int>> &counters);
 
 /// Shows @p owner's @p hand (only @p cardIds when not empty) to the table, or privately to @p lookerId.
 void showHand(Server_AbstractPlayer *owner,
@@ -92,6 +137,9 @@ struct TokenPlan
     rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
     bool rememberTokens = false;                                           ///< RememberTokens$ True
     QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
+    /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: counters each new token enters with.
+    QString counterType;
+    int counterAmount = 0;
     QStringList pumpKeywords;        ///< W11-TOKEN-PUMP: `PumpKeywords$` each new token gains
     bool pumpUntilEndOfTurn = false; ///< `PumpDuration$ EOT`; otherwise the tokens keep them
     int total = 0;
@@ -102,7 +150,8 @@ struct TokenPlan
 QString planTokens(const rules::CardScriptLibrary &library,
                    const rules::ScriptAbility &link,
                    TokenPlan &plan,
-                   const EffectPlanContext *ctx = nullptr);
+                   const EffectPlanContext *ctx = nullptr,
+                   bool countersHandled = false);
 
 /// What one token of @p script will be once it is on the battlefield, for counts later in the same resolve.
 rules::CardFacts
@@ -733,6 +782,17 @@ struct DrawOutcome
     const Server_Player *drawer = nullptr;
     /// With a body: the cards the replaced draw would have drawn. A declined optional body draws this many instead.
     int replacedDraws = 1;
+    /// t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): the resolver asks bodyController whether to
+    /// skip the draw; "yes" draws nothing and runs no body, "no" draws replacedDraws cards.
+    bool skipInstead = false;
+    /// D3: with a body held by an Effect: the EffectStatic that holds the line (retired once the body ran, -1 for a
+    /// permanent's own line), the held line (it is not in the face's replacements) and what the Effect remembers.
+    int effectId = -1;
+    rules::ScriptAbility line;
+    /// t8-341: with @ref line carried for a line the face does not hold itself (a static's grant): the face whose
+    /// SVars define the body, so the planner reads the same script the rules reader did.
+    const rules::CardFace *lineFace = nullptr;
+    QList<const Server_Card *> remembered;
 };
 
 struct DrawReplacementPlan

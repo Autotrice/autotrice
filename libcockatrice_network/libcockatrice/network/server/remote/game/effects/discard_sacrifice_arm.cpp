@@ -21,6 +21,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -120,15 +121,17 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     const bool definedHand = definedMode && definedCards.startsWith(QLatin1String("ValidHand "));
     // Random: the server picks (never the client). RevealYouChoose/LookYouChoose/YouChoose: the effect's
     // controller picks from the affected player's hand instead of that player.
+    // RevealTgtChoose: the link's target picks from the affected player's revealed hand (Rakdos Augermage).
     // Discard's Mode$ Random, or a Sacrifice's `Random$ True`: the cards are drawn from the candidates on the server.
     const bool randomPick = discardMode == QLatin1String("Random") ||
                             (!discard && link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True"));
     const bool casterChooses = discardMode == QLatin1String("RevealYouChoose") ||
                                discardMode == QLatin1String("LookYouChoose") ||
                                discardMode == QLatin1String("YouChoose");
+    const bool targetChooses = discardMode == QLatin1String("RevealTgtChoose");
     // CR 701.20a / 701.20e: a reveal is shown to everyone, a look only to the player looking.
     const bool revealDiscardAll = discardMode == QLatin1String("RevealDiscardAll");
-    const bool revealsHand = discardMode == QLatin1String("RevealYouChoose") || revealDiscardAll;
+    const bool revealsHand = discardMode == QLatin1String("RevealYouChoose") || targetChooses || revealDiscardAll;
     const bool showsHand = revealsHand || discardMode == QLatin1String("LookYouChoose");
     // RevealNumber$: the affected player picks which cards to reveal; the controller chooses among those.
     int revealNumber = -1;
@@ -146,6 +149,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     const bool rememberSacrificed =
         !discard && link.param(QStringLiteral("RememberSacrificed")).trimmed() == QLatin1String("True");
     const bool exploit = !discard && link.param(QStringLiteral("Exploit")).trimmed() == QLatin1String("True");
+    // DESTROY-SAC: `Destroy$ True` (Imperial Edict) destroys the picked permanents instead of sacrificing them: the
+    // leave step notes them as destroyed (Mode$ Destroyed triggers), and an indestructible pick survives.
+    const bool destroy = !discard && link.param(QStringLiteral("Destroy")).trimmed() == QLatin1String("True");
     // RevealDiscardAll: the hand is shown to all and every card matching DiscardValid$ goes, nothing to choose.
     const bool wholeHand =
         discard && (link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand") || revealDiscardAll);
@@ -230,6 +236,14 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                                       : targeted                  ? targetedAffected
                                       : readsOwnTarget            ? definedTargeted
                                                                   : definedPlayers(defined);
+    if (targetChooses) {
+        // RevealTgtChoose: the Defined player discards (Forge: getDefinedPlayersOrTargeted) and the link's target
+        // chooses from that player's revealed hand, so the target is not the discarder.
+        const QList<Server_Player *> definedOnes = definedPlayers(defined);
+        if (!definedOnes.isEmpty()) {
+            affected = definedOnes;
+        }
+    }
     // DISCARD-DEFINED: a plain card set is resolved anywhere; only the cards in a hand are discarded, grouped by
     // that hand. `ValidHand <filter>` filters the hand of each affected player inside the loop instead.
     QHash<Server_Player *, QList<Server_Card *>> definedPool;
@@ -378,8 +392,18 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 }
                 pool = revealed;
             }
+            // t8-194: a Sacrifice's pool is on the battlefield, so its cards get the combat relations there. The
+            // attacker of an offered attack/block trigger is the one `blockingTriggeredAttacker` names.
+            const Server_Card *triggerAttacker = nullptr;
+            if (!discard && handlerContext.spell && handlerContext.spell->isOfferedTrigger()) {
+                triggerAttacker = handlerContext.spell->getOfferedEvent().attackerPtr();
+            }
             for (Server_Card *c : pool) {
                 rules::CardFacts pickFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
+                if (!discard) {
+                    serverrules::fillCombatRelations(pickFacts, c, sourcePermanent, triggerAttacker,
+                                                     handlerContext.game->getCombat(), yours ? p : caster);
+                }
                 // `SacValid$ ...ControlledByTargeted`: the affected player is the link's player target.
                 pickFacts.targetPlayerKnown = targeted && target.player != nullptr;
                 pickFacts.controlledByTarget = target.player != nullptr && p == target.player;
@@ -391,8 +415,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                              valid);
                 }
                 if (m == rules::Match::Yes) {
-                    // CANT-ACTION: a `Mode$ CantSacrifice` static covers it, so the effect can't sacrifice it.
-                    if (!discard && !serverrules::canSacrifice(c, /*forCost=*/false)) {
+                    // CANT-ACTION: a `Mode$ CantSacrifice` static covers it, so the effect can't sacrifice it. A
+                    // Destroy$ sacrifice destroys the card instead, which that static does not stop.
+                    if (!discard && !destroy && !serverrules::canSacrifice(c, /*forCost=*/false, caster)) {
                         continue;
                     }
                     candidates.append(c);
@@ -466,7 +491,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         } else if (anyNumber || candidates.size() > amount || (optionalPick && !candidates.isEmpty())) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
-            spec.responderId = casterChooses ? caster->getPlayerId() : p->getPlayerId();
+            spec.responderId = targetChooses   ? (target.player ? target.player->getPlayerId() : p->getPlayerId())
+                               : casterChooses ? caster->getPlayerId()
+                                               : p->getPlayerId();
             // Forge: an Optional$ Sacrifice is "up to Amount" (min 0), not a yes/no before an exact pick.
             spec.min = (optionalPick || anyNumber) ? 0 : amount;
             spec.max = anyNumber ? int(candidates.size()) : qMin(amount, int(candidates.size()));
@@ -593,7 +620,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             }
         } else {
             Step step{Step::LeaveBattlefield, {}, 0};
-            step.sacrificed = true;
+            step.sacrificed = !destroy;
+            step.destroyed = destroy;
             // CR 702.110b: an exploiter that has already left the battlefield exploits nothing.
             if (exploit && sourcePermanent && sourcePermanent->getZone() &&
                 sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
@@ -603,6 +631,30 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 remembered.produced = true; // even a pick of nothing: Remembered$Amount is then 0
             }
             for (Server_Card *c : chosen) {
+                if (destroy) {
+                    // DESTROY-SAC: an indestructible permanent survives (the link still resolves), and a
+                    // regeneration shield or the card's own self-regeneration replacement would replace the
+                    // destruction; whether a CantRegenerate static covers that shield is only worked out by the
+                    // Destroy arm, so it stays manual.
+                    const rules::CardFacts destroyFacts =
+                        factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
+                    if (!destroyFacts.keywordsKnown || destroyFacts.keywordsIncomplete) {
+                        return QStringLiteral("can't tell whether %1 is indestructible; resolve it by hand")
+                            .arg(nameOf(c));
+                    }
+                    if (destroyFacts.keywords.contains(QStringLiteral("Indestructible"))) {
+                        continue;
+                    }
+                    const rules::CardFace *destroyFace = c->getFaceDown() ? nullptr : serverrules::faceOf(library, c);
+                    if (handlerContext.game->regenShieldsOf(p->getPlayerId(), c->getId()) > 0 ||
+                        (destroyFace && rules::ReplacementSpec::hasSelfRegeneration(*destroyFace))) {
+                        const QString why =
+                            QStringLiteral("%1 would regenerate; resolve its destroy by hand").arg(nameOf(c));
+                        gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"),
+                                          nameOf(handlerContext.spell), {}, api, why, QStringLiteral("resolve"));
+                        return why;
+                    }
+                }
                 const QString reason = leave(c, p, step);
                 if (!reason.isEmpty()) {
                     return reason;

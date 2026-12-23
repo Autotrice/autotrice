@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_PT_STATIC_H
 #define COCKATRICE_RULES_PT_STATIC_H
 
@@ -118,6 +120,10 @@ struct ColorStatic
     ValidSelector affected;
     StaticCondition condition;
     QStringList unsupported; ///< why the server can't apply it (`color:Foo`, `selector:...`, `param:Condition`)
+    /// #2302: a printed line's `EffectZone$ All` or `Command` names a host zone the colour walk doesn't read. The line
+    /// still applies from the battlefield (`All`) or an effect (`Command`), so this is not in @ref unsupported; the
+    /// card's support check reports it.
+    QString hostZoneReason;
 
     [[nodiscard]] bool supported() const
     {

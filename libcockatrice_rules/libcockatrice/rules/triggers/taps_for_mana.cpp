@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ TapsForMana: a permanent was tapped for mana through the server's mana path. ValidCard$ is judged against the
 // tapped permanent, Activator$ (You, Opponent) against whoever tapped it (its controller), and Produced$ against the
 // mana letters the tap added.
@@ -26,10 +28,15 @@ void parseTapsForMana(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(trigger, spec, trigger.api,
                              {"ValidCard", "Activator", "Produced", "Static", "Execute", "TriggerZones",
                               "OptionalDecider", "ValidSource", "Player", "ValidSA"});
+    // OptionalDecider$: checkParams names any word but You; the shared reader takes the players a tap's event
+    // names (the tapped permanent's controller ...) and any other word keeps the reason.
+    if (!eventparams::readOptionalDecider(trigger, spec)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".OptionalDecider"));
+    }
     // Player$ (ManaAdded) and Activator$ (TapsForMana) both name who got the mana.
     const QString who = trigger.has(QStringLiteral("Player")) ? trigger.param(QStringLiteral("Player"))
                                                               : trigger.param(QStringLiteral("Activator"));
-    if (!eventparams::playerFilter(who, spec.player)) {
+    if (!eventparams::playerFilter(who, spec.player, &spec.playerActive)) {
         spec.unsupported.append(
             QStringLiteral("trigger-param:") + spec.mode +
             (trigger.has(QStringLiteral("Player")) ? QStringLiteral(".Player") : QStringLiteral(".Activator")));
@@ -71,6 +78,10 @@ bool tapsForManaMatches(const TriggerSpec &spec, const TriggerContext &context)
     // The tapper is the permanent's controller: Activator$ / Player$ You or Opponent is read from that.
     if (spec.player != TriggerSpec::PlayerFilter::Any &&
         (spec.player == TriggerSpec::PlayerFilter::You) != context.facts.youControl) {
+        return false;
+    }
+    // `Player.Active` / `Player.!Active`: the tapper is, or is not, the turn player. Unknown never matches.
+    if (spec.playerActive != 0 && (!context.sourceTurnKnown || (spec.playerActive > 0) != context.sourceIsTurnPlayer)) {
         return false;
     }
     for (const QChar c : spec.produced) {

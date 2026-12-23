@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "cant_prevent_static.h"
 
 #include "effects/effect_static.h"
@@ -14,12 +16,13 @@ namespace rules
 namespace
 {
 
-/// Whether the SVar @p value is an ability that deals damage.
+/// Whether the SVar @p value is an ability that deals damage. A prevention line stops damage, and
+/// `DamageResolve` only resolves the damage map the earlier links already dealt, so neither deals any.
 bool dealsDamage(const QString &value)
 {
     const ScriptAbility line = ScriptAbility::parse(value);
     return line.isValid() && line.kind != QLatin1String("Mode") && line.kind != QLatin1String("Event") &&
-           line.api != QLatin1String("PreventDamage") &&
+           line.api != QLatin1String("PreventDamage") && line.api != QLatin1String("DamageResolve") &&
            (line.api.contains(QLatin1String("Damage")) || line.api == QLatin1String("Fight"));
 }
 

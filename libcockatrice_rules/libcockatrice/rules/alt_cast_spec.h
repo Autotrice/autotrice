@@ -1,8 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_ALT_CAST_SPEC_H
 #define COCKATRICE_RULES_ALT_CAST_SPEC_H
 
 #include "card_script.h"
 #include "cost.h"
+#include "spell_ability_selector.h"
 #include "static_condition.h"
 #include "turn_history.h"
 #include "valid_selector.h"
@@ -15,8 +18,8 @@ namespace rules
 {
 
 /// The index an offered token carries when it stands for the library search of a TypeCycling keyword (TRIG-CYCLE):
-/// `kTypeCyclingOfferBase + n` for the n-th (0-based) `TypeCycling` line of the face. Above every Saga chapter and below
-/// the offers of a resolved Effect (kEffectTriggerOfferBase), so the resolver tests it first.
+/// `kTypeCyclingOfferBase + n` for the n-th (0-based) `TypeCycling` line of the face. Above every Saga chapter and
+/// below the offers of a resolved Effect (kEffectTriggerOfferBase), so the resolver tests it first.
 constexpr int kTypeCyclingOfferBase = 90000;
 constexpr int kTypeCyclingOfferLimit = 90032; ///< at most this many TypeCycling lines on one face
 [[nodiscard]] inline bool isTypeCyclingOffer(int offeredIndex)
@@ -119,6 +122,10 @@ enum class OptionalPaidGate
 /// cost") and a spell link or SVar that reads whether it was paid, so the server asks the caster when it resolves.
 [[nodiscard]] bool readsOptionalCostPaid(const CardFace &face);
 
+/// Whether @p face has the Bargain keyword and reads its bargained state (`Condition$ Bargain`, `Count$Bargained`,
+/// `Card.Self+bargained`): the server then asks the caster whether the additional cost was paid.
+[[nodiscard]] bool readsBargainedState(const CardFace &face);
+
 /// GIFT (CR 702.174): a face with `K:Gift` and a `GiftAbility` SVar lets the caster promise an opponent a gift.
 [[nodiscard]] bool hasGiftKeyword(const CardFace &face);
 /// How a link's `ConditionPresent$ Card[.Self]+PromisedGift` gate reads. Unreadable: any other shape.
@@ -130,7 +137,8 @@ enum class GiftGate
     Unreadable
 };
 [[nodiscard]] GiftGate giftGateOf(const ScriptAbility &link);
-/// @p link without its gift gate parameters (ConditionPresent, ConditionCompare, ConditionZone, ConditionDefined$ Self).
+/// @p link without its gift gate parameters (ConditionPresent, ConditionCompare, ConditionZone, ConditionDefined$
+/// Self).
 [[nodiscard]] ScriptAbility withoutGiftGate(const ScriptAbility &link);
 /// @p link without its `Condition$ Kicked`; the server reads the gate itself and runs or skips the link.
 [[nodiscard]] ScriptAbility withoutKickedCondition(const ScriptAbility &link);
@@ -162,23 +170,41 @@ struct AltCostPick
                            ///< `GainLife<N/Player.Other>` (eachOther): every other player gains it
         Discard,           ///< `Discard<N/valid>`: discard N matching cards from the hand
         ExileFromGrave, ///< Escape: `ExileFromGrave<N/valid>`: exile N matching other cards from the payer's graveyard
-        Tap ///< alternative costs only: `tapXType<N/valid>`: tap N matching untapped permanents the payer controls
+        Tap,     ///< alternative costs only: `tapXType<N/valid>`: tap N matching untapped permanents the payer controls
+        Unattach ///< ability costs only: `Unattach<OriginalHost/...>`: the grantor comes off the permanent
     } kind = ExileFromHand;
-    bool self = false;        ///< COST-PAID-LKI, ability costs only: `Sac<N/CARDNAME>`, the ability's own permanent
+    bool self = false; ///< COST-PAID-LKI, ability costs only: `Sac<N/CARDNAME>`, the ability's own permanent
     /// R6a: ability costs only: `Sac<N/OriginalHost/...>` names the grantor, not the receiving permanent.
     bool originalHost = false;
     /// `GainLife<N/Player.Other>`: every other player gains the life (not just one opponent of the payer's choice).
     bool eachOther = false;
     int count = 1;
-    ValidSelector selector;   ///< the cards that may be picked (card kinds), without the colour words
-    QStringList colors;       ///< colour words the card must have (`Blue`): all of them
+    ValidSelector selector; ///< the cards that may be picked (card kinds), without the colour words
+    /// Forge writes `;` for "or" (`Sac<1/Creature.Other;Artifact>`): the further card kinds that may be picked.
+    QList<ValidSelector> alternates;
+    QStringList colors; ///< colour words the card must have (`Blue`): all of them
     /// The selector's `cmcEQX` (Shoals): the picked card's mana value is the X the cost announces, so any card
     /// matching the rest of the selector may pay and the server sets X from it.
     bool cmcEqualsX = false;
-    QString raw;              ///< the part as written
+    QString raw; ///< the part as written
 
-    /// COST-PAID-LKI: reads a `Sac<N/valid>`, `Sac<N/CARDNAME>` or `Discard<N/valid>` part of an activated ability's cost.
-    /// False (the reasons say why) when it is another part or the server can't read it.
+    /// Whether @p facts is one of the card kinds this pick takes (the selector or an alternative; colour words are
+    /// checked apart, as `colors`).
+    [[nodiscard]] bool accepts(const CardFacts &facts) const
+    {
+        if (selector.matches(facts) == Match::Yes) {
+            return true;
+        }
+        for (const ValidSelector &alternate : alternates) {
+            if (alternate.matches(facts) == Match::Yes) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// COST-PAID-LKI: reads a `Sac<N/valid>`, `Sac<N/CARDNAME>` or `Discard<N/valid>` part of an activated ability's
+    /// cost. False (the reasons say why) when it is another part or the server can't read it.
     static bool fromAbilityCostPart(const CostPart &part, AltCostPick &out, QStringList &reasons);
 };
 
@@ -189,9 +215,9 @@ bool escapeExilePick(const AltCastSpec &spec, AltCostPick &out);
 struct AlternativeCostStatic
 {
     bool valid = false;
-    QList<AltCostPick> picks;   ///< the parts of the cost that need a pick; at most one, `cost` has no such part
-    Cost cost;                  ///< what is paid instead of the mana cost; empty for `Cost$ 0`
-    bool free = false;          ///< `Cost$ 0`
+    QList<AltCostPick> picks; ///< the parts of the cost that need a pick; at most one, `cost` has no such part
+    Cost cost;                ///< what is paid instead of the mana cost; empty for `Cost$ 0`
+    bool free = false;        ///< `Cost$ 0`
     /// `Evoke$ True`: made by CardScript::parse from `K:Evoke:<cost>`; paying it marks the spell evoked
     bool evoke = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
@@ -216,8 +242,15 @@ struct AlternativeCostStatic
     /// `Announce$ X`: X is announced for the cost. Read when a pick's `cmcEQX` fills it (the Shoals) or when the mana
     /// cost itself has X; the server then records the value as the spell's X.
     bool announcesX = false;
-    StaticCondition condition;  ///< the gate; not conditional when the static has none
-    QStringList reasons;        ///< why the server can't use it (`cost:Sac`, `param:ManaRestriction`, `validSA:Activated.Unearth`)
+    /// `ValidCard$` beyond `Card.Self`: the spell this cost may be paid for (Rooftop Storm's Zombies, Runeforge
+    /// Champion's Runes). Empty when the line names no card filter.
+    ValidSelector validCardSelector;
+    /// `ValidSA$` spell-property forms beyond `Spell` / `Spell.Self` (the shared selector): the spell being cast
+    /// must match it. Empty when the line names no property.
+    SpellAbilitySelector saSelector;
+    StaticCondition condition; ///< the gate; not conditional when the static has none
+    QStringList
+        reasons; ///< why the server can't use it (`cost:Sac`, `param:ManaRestriction`, `validSA:Activated.Unearth`)
 
     [[nodiscard]] bool isSupported() const
     {

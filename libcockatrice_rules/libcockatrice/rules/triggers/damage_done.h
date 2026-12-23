@@ -1,7 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_TRIGGER_DAMAGE_DONE_H
 #define COCKATRICE_RULES_TRIGGER_DAMAGE_DONE_H
 
 #include "../card_script.h"
+#include "../static_condition.h"
 #include "../valid_selector.h"
 
 #include <QString>
@@ -9,6 +12,19 @@
 
 namespace rules
 {
+
+/// What the server can say about the player a damage event hit, for the player properties `ValidTarget$` may name.
+struct DamagePlayerFacts
+{
+    bool controlledByYou = false;     ///< the damaged player is the trigger's controller
+    bool isDefendingPlayer = false;   ///< the damaged player is the defending player (combat damage)
+    bool attackedYouLastTurn = false; ///< it attacked the controller during its own last turn
+    bool enchantedByWatcher = false;  ///< the watcher (an Aura) enchants it (`Player.EnchantedBy`)
+    bool isRemembered = false;        ///< the watcher or its Effect remembered it (`Player.IsRemembered`)
+    bool moreLandsThanYou = false;    ///< it controls more lands than the trigger's controller
+    bool counterCountKnown = false;   ///< the count of the asked counter kind is known
+    int counterCount = 0;             ///< counters of the asked kind on it
+};
 
 /// What a damage trigger's `ValidSource$` / `ValidTarget$` accepts: comma-separated alternatives, each either a
 /// player word (`Player`, `You`, `Opponent`, `Player.Opponent`, `Player.TriggeredDefendingPlayer`) or a card
@@ -22,13 +38,32 @@ struct DamageParty
     /// `Player.TriggeredDefendingPlayer`: the player the damage was dealt to as the defending player. Combat
     /// damage to a player can only be dealt to the player the source attacks, so the damaged player is that one.
     bool triggeredDefendingPlayer = false;
+    /// `Player.attackedYouTheirLastTurn` / `Opponent.attackedYouTheirLastTurn`: the damaged player attacked the
+    /// trigger's controller during that player's own last turn. The Opponent form additionally requires the damaged
+    /// player not to be the controller.
+    bool attackedYouTheirLastTurn = false;
+    bool attackedYouTheirLastTurnOpponent = false;
+    /// `Player.EnchantedBy`: the damaged player is the player the watcher (an Aura) enchants.
+    bool enchantedBy = false;
+    /// `Player.IsRemembered`: the damaged player is one the watcher or its Effect remembered.
+    bool isRemembered = false;
+    /// `Player.withMoreLandsThanYou` / `Opponent.withMoreLandsThanYou`: the damaged player controls more lands
+    /// than the trigger's controller.
+    bool moreLandsThanYou = false;
+    /// `Player.counters_<compare>_<type>` (counters_EQ0_Contract): a counter count comparison on the damaged
+    /// player. One per alternative; a combined form with another property is not read.
+    bool hasCounterCompare = false;
+    ConditionCompare counterCompare;
+    QString counterType;
     bool cards = false;    ///< at least one card alternative is written
     ValidSelector card;    ///< the card alternatives only, judged against the source or the damaged card
     bool selfOnly = false; ///< the card alternatives are exactly `Card.Self`
 
-    /// True when a player target is accepted. @p controlledByYou: the damaged player is the trigger's controller.
-    /// @p isDefendingPlayer: the damaged player is the defending player (combat damage dealt to a player).
-    [[nodiscard]] bool acceptsPlayer(bool controlledByYou, bool isDefendingPlayer = false) const;
+    /// True when a player target is accepted, judged against every fact the event supplied.
+    [[nodiscard]] bool acceptsPlayer(const DamagePlayerFacts &facts) const;
+    /// The original reading, for callers that know only these three facts.
+    [[nodiscard]] bool
+    acceptsPlayer(bool controlledByYou, bool isDefendingPlayer = false, bool attackedYouLastTurn = false) const;
 };
 
 /// The `Mode$ DamageDone` / `DamageDoneOnce` / `DamageDealtOnce` / `DamageAll` part of a `T:` line. Parsed by
@@ -56,8 +91,7 @@ struct DamageDoneSpec
     int amountOperand = 0; ///< `DamageAmount$` number
     /// `DamageAmount$` compares with the damaged card's toughness instead of a number (`EQTargetToughness`).
     bool amountTargetToughness = false;
-    bool optional = false; ///< `OptionalDecider$ You`
-    QString execute;       ///< the `Execute$` SVar name
+    QString execute; ///< the `Execute$` SVar name
 
     /// Stable reasons (`trigger-valid:...`, `trigger-param:<Mode>.<Key>`, `trigger-zone:...`); empty when every
     /// parameter is understood. Does not include the `trigger:<Mode>` gate TriggerSpec adds.

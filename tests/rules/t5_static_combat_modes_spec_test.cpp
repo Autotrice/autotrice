@@ -93,17 +93,24 @@ TEST(T5StaticCombatModes, CantBlockByNoAbilitiesPair)
                                    "Creature.!NoAbilities"));
 }
 
-// `Count$YouScryThisTurn` is not a count the rules read.
+// `Count$YouRollThisTurn` is not a count the rules read.
 TEST(T5StaticCombatModes, CantBlockByUnreadCountStaysManual)
 {
     expectManual(QStringLiteral("Mode$ CantBlockBy | ValidAttacker$ Card.Self | CheckSVar$ X | SVarCompare$ LT3"),
-                 QStringLiteral("SVar:X:Count$YouScryThisTurn\n"));
+                 QStringLiteral("SVar:X:Count$YouRollThisTurn\n"));
 }
 
-// Hooded Horror: `PlayerCountPlayers$HighestValid <selector>` is not a count the rules read.
-TEST(T5StaticCombatModes, CantBlockByMostCreaturesStaysManual)
+// `Count$YouScryThisTurn` is read from the turn history.
+TEST(T5StaticCombatModes, CantBlockByScriedThisTurnIsRead)
 {
-    expectManual(
+    expectSupported(QStringLiteral("Mode$ CantBlockBy | ValidAttacker$ Card.Self | CheckSVar$ X | SVarCompare$ LT3"),
+                    QStringLiteral("SVar:X:Count$YouScryThisTurn\n"));
+}
+
+// Hooded Horror: the most creatures any one player controls is a board property, read since t8-004.
+TEST(T5StaticCombatModes, CantBlockByMostCreatures)
+{
+    expectSupported(
         QStringLiteral("Mode$ CantBlockBy | ValidAttacker$ Card.Self+attacking | CheckSVar$ X | SVarCompare$ EQY"),
         QStringLiteral("SVar:X:Count$Valid Creature.DefenderCtrl\nSVar:Y:PlayerCountPlayers$HighestValid "
                        "Creature.YouCtrl\n"));

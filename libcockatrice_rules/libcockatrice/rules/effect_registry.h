@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_EFFECT_REGISTRY_H
 #define COCKATRICE_RULES_EFFECT_REGISTRY_H
 
@@ -13,6 +15,8 @@
 
 namespace rules
 {
+
+struct TriggerScope;
 
 /**
  * The support side of one effect API (docs/forge-rules.md, "Effect handlers"). The resolve side lives in
@@ -31,10 +35,33 @@ struct EffectCheck
     /// instead of `check` wherever the face's SVars are at hand.
     std::function<QStringList(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)>
         checkWithSvars;
+    /// Like `checkWithSvars`, for a family whose check runs sub-chains of the link (Repeat) and must judge them in
+    /// the offered trigger's context. Used instead of `checkWithSvars` where that context is known.
+    std::function<QStringList(const ScriptAbility &ability,
+                              bool playerChosen,
+                              const QMap<QString, QString> *svars,
+                              const TriggerScope &triggerScope)>
+        checkWithScope;
+    /// Like `checkWithSvars`, for a family whose check runs sub-chains of the link (RepeatEach) and must judge
+    /// them with the target the chain already took, which the resolver keeps as the parent target.
+    std::function<QStringList(const ScriptAbility &ability,
+                              bool playerChosen,
+                              const QMap<QString, QString> *svars,
+                              bool hasTarget,
+                              bool loneParentTarget)>
+        checkWithTargets;
     /// Running the link may change a player's hand or the battlefield, so a later Discard or Sacrifice pick
     /// in the same chain can't be asked up front (reported as `prompt:after-<api>`).
     bool changesHand = false;
     bool changesBoard = false;
+    /// The `Defined$` forms the family's handler reads once the offered trigger or an earlier link supplies them.
+    /// The family checks a link without that context, and checkAbilityLink re-judges its `defined:<Api>.<form>`
+    /// reasons with it (settleRegisteredReasons); a form this refuses keeps its reason. Unset reads every form the
+    /// shared resolver answers. A family that judges `Defined$` against its own handler's forms refuses the rest here.
+    std::function<bool(const ScriptAbility &ability, const QString &form)> readsDefined;
+    /// The family's `Defined$` names players only, so a card the trigger's record supplies (`TriggeredTarget` as the
+    /// damaged permanent, not the damaged player) settles none of its reasons.
+    bool definedNamesPlayers = false;
 };
 
 /**
@@ -91,6 +118,12 @@ bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger,
 /// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be
 /// run as written, with no trigger or target context. Empty when it can (GRANTED-ABILITIES S1).
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability);
+/// The same, with a remembered set already in hand: @p remembers when the ability is hosted by something that keeps
+/// cards (`DB$ Effect | RememberObjects$ Targeted | Abilities$ X`), so its `Defined$ Remembered` reads that set.
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, bool remembers);
+/// The same, judged in the offered trigger's context: a sub-chain a family runs (Repeat's pass) reads the trigger's
+/// objects as the main chain does.
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, const TriggerScope &triggerScope);
 /// Why a static line can't be run on @p face (the reasons `checkStatic` gives for an `S:` line).
 QStringList checkStaticLine(const CardFace &face, const ScriptAbility &ability);
 /// The reasons an untargeted `ChangeZone` out of the caster's own library (a search) can't be automated
@@ -99,9 +132,24 @@ QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability,
                                        bool playerChosen,
                                        const QMap<QString, QString> *svars = nullptr);
 
+/// ZONE-MOVE-OPTIONS: why the `WithCountersType$` / `WithCountersAmount$` of a zone move can't be automated
+/// (effects/zone.cpp). @p origins are the origins the shape grants counters from, @p destination the single
+/// destination it grants them on, and @p api the effect the reason is reported under (ChangeZone by default;
+/// ChangeZoneAll shares this reader). Empty when the link has neither parameter or the shape is one the server runs.
+QStringList counterShapeReasons(const ScriptAbility &ability,
+                                const QSet<QString> &origins,
+                                const QString &destination,
+                                const QMap<QString, QString> *svars = nullptr,
+                                const QString &api = QStringLiteral("ChangeZone"));
+
 /// The reasons the `ChangeNum$` of a hidden-zone ChangeZone can't be read (ZONE-S3): an integer of at least 1, or an X
 /// / `Count$` amount the server works out when the effect resolves (needs the face's @p svars). Empty when it can.
 QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QString> *svars);
+
+/// T8-131: why the `DestAltSVar$` / `DestAltSVarCompare$` of a zone move can't be read: the alternative destination is
+/// missing or the same, the compare isn't a plain literal test, or the expression isn't a supported count expression
+/// (needs the face's @p svars). Empty when neither parameter is given or the shape is one the server runs.
+QStringList destAltSVarReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
 /// E1: `RemoveCounter | ValidTgts$ Player` with a player counter kind (or `CounterType$ All`): the counters come off
 /// the targeted player. The support check (effects/counter_pick.cpp) and the resolve handler both read this.
@@ -159,6 +207,7 @@ void registerSetStateChecks(EffectRegistry &registry);
 void registerZoneChecks(EffectRegistry &registry);
 void registerAirbendChecks(EffectRegistry &registry);
 void registerZoneAllChecks(EffectRegistry &registry);
+void registerBalanceChecks(EffectRegistry &registry);
 void registerFixedTokensChecks(EffectRegistry &registry);
 void registerGainControlChecks(EffectRegistry &registry);
 void registerFightChecks(EffectRegistry &registry);

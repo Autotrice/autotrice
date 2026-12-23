@@ -39,8 +39,9 @@ QString countOf(const QString &x, const QString &sub = kLose)
 TEST(RepeatEachPlayerCounts, TheIterationPlayerBecomesTheTargetedPlayer)
 {
     EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl"), "Count$Valid Creature.TargetedPlayerCtrl");
+    // #2200 rewrites the words in place instead of moving the player word last.
     EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl+tapped/Times.2"),
-              "Count$Valid Creature.tapped+TargetedPlayerCtrl/Times.2");
+              "Count$Valid Creature.TargetedPlayerCtrl+tapped/Times.2");
     EXPECT_EQ(countOf("Count$Valid Land.RememberedPlayerCtrl,Creature.nonGod+RememberedPlayerCtrl"),
               "Count$Valid Land.TargetedPlayerCtrl,Creature.nonGod+TargetedPlayerCtrl");
     EXPECT_EQ(countOf("Count$ValidGraveyard Card.RememberedPlayerCtrl/HalfUp"),
@@ -56,27 +57,65 @@ TEST(RepeatEachPlayerCounts, TheValueIsWrittenIntoTheLink)
     EXPECT_EQ(chain.first().param("Defined"), "RepeatEachPlayer:2");
 }
 
+TEST(RepeatEachPlayerCounts, CountsTheResolverReadsPerPassAreLeftAsWritten)
+{
+    // #2545 (T8-439): a count the plan can't bake, but the shared amount reader can, is left in the link and read
+    // while each pass is planned, with the pass player framed as the remembered one. Nothing in the chain changes
+    // what these count, so each pass reads its own player's value.
+    for (const char *x : {
+             "Count$Valid Creature.RememberedPlayerCtrl,Land",        // an alternative about everyone
+             "Count$Valid Card.IsRemembered+RememberedPlayerCtrl",    // remembered cards
+             "Count$Valid Creature.RememberedPlayerCtrl+ChosenColor", // set by another link (Searing Rays)
+             "Count$Valid Creature.RememberedPlayerCtrl$CardPower",   // a sum
+             "Count$ValidGraveyard Card.YouOwn+RememberedPlayerCtrl", // two owners
+             "RememberedLKI$Valid Card.RememberedPlayerCtrl",
+         }) {
+        const auto plan = planFor(kLose, x);
+        ASSERT_TRUE(plan.isSupported()) << x << ": " << plan.reasons.join(",").toStdString();
+        EXPECT_TRUE(plan.amounts.isEmpty()) << x << ": nothing is baked";
+        const auto chain = plan.instantiate(2, [](const QString &) { return 7; });
+        EXPECT_EQ(chain.first().param("LifeAmount"), "X") << x;
+        EXPECT_EQ(chain.first().param("Defined"), "RepeatEachPlayer:2") << x;
+    }
+}
+
+TEST(RepeatEachPlayerCounts, ACountLeftToTheResolverStillWaitsForTheIteration)
+{
+    // The resolver reads a count it was left while it plans each pass, before any pass runs, and plans no Sacrifice
+    // after another link changed the board: a count the passes' own Sacrifice changes stays manual, as a baked one.
+    const auto plan = planFor("DB$ Sacrifice | Defined$ Player.IsRemembered | SacValid$ Creature | Amount$ X",
+                              "Count$Valid Creature.RememberedPlayerCtrl+ChosenColor");
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:Sacrifice.Amount.after-iteration")))
+        << plan.reasons.join(",").toStdString();
+}
+
 TEST(RepeatEachPlayerCounts, OtherCountsAreRefused)
 {
     for (const char *x : {
-             "Count$Valid Creature.RememberedPlayerCtrl,Land",             // an alternative about everyone
-             "Count$Valid Creature.!RememberedPlayerCtrl",                 // the others' cards
-             "Count$Valid Creature.attacking RememberedPlayer",            // combat
-             "Count$Valid Card.IsRemembered+RememberedPlayerCtrl",         // remembered cards
-             "Count$Valid Creature.RememberedPlayerCtrl+ChosenColor",      // set by another link
              "Count$Valid Creature.LastTurnAttacker+RememberedPlayerCtrl", // not a word the selector knows
-             "Count$Valid Creature.RememberedPlayerCtrl$CardPower",        // a sum
              "Count$Valid Creature.RememberedPlayerCtrl/Minus.Y",          // a named operand
-             "Count$Valid Creature.RememberedPlayerCtrl/ThirdUp",          // math the server doesn't do
-             "Count$ValidGraveyard Card.YouOwn+RememberedPlayerCtrl",      // two owners
-             "Count$ValidHand Card.RememberedPlayerCtrl",                  // a hidden zone
-             "RememberedLKI$Valid Card.RememberedPlayerCtrl",
+             "Count$ValidHand Creature.RememberedPlayerCtrl",              // a hidden zone: only its size is public
          }) {
         EXPECT_EQ(countOf(x), "repeat:LoseLife.LifeAmount.expr") << x;
     }
+    // Rounding a third is known math.
+    EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl/ThirdUp"),
+              "Count$Valid Creature.TargetedPlayerCtrl/ThirdUp");
+    // #2200: the CountExpr judges the words left over, so the others' cards are a plain count, and a hand's size is
+    // public.
+    EXPECT_EQ(countOf("Count$Valid Creature.!RememberedPlayerCtrl"), "Count$Valid Creature.!TargetedPlayerCtrl");
+    EXPECT_EQ(countOf("Count$ValidHand Card.RememberedPlayerCtrl"), "Count$ValidHand Card.TargetedPlayerOwn");
+    // #2452: creatures attacking the iteration player (Within Range) are counted with that player as the targeted
+    // one; the count's board carries the targeted player's id, so the resolver can judge the attack.
+    EXPECT_EQ(countOf("Count$Valid Creature.attacking RememberedPlayer"),
+              "Count$Valid Creature.attacking TargetedPlayer");
+    // #2200 measures a ConditionCheckSVar$ count per iteration too; a key outside the amount table is still refused.
     EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl",
                       "DB$ LoseLife | Defined$ Remembered | LifeAmount$ 1 | ConditionCheckSVar$ X"),
-              "repeat:LoseLife.ConditionCheckSVar.expr")
+              "Count$Valid Creature.TargetedPlayerCtrl");
+    EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl", "DB$ Pump | Defined$ Self | NumAtt$ X"),
+              "repeat:Pump.NumAtt.expr")
         << "only amounts are replaced";
     EXPECT_FALSE(planFor("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBB", "Number$1").isSupported());
 }
@@ -98,8 +137,9 @@ TEST(RepeatEachPlayerCounts, AnEarlierIterationMayNotChangeTheCount)
     EXPECT_FALSE(planFor("DB$ Sacrifice | Defined$ Remembered | Amount$ 1 | SacValid$ Creature | SubAbility$ DBB",
                          creatures, {{"DBB", kLose}})
                      .isSupported());
-    // Life may feed a static that grants flying, unless all the damage is dealt at once after the loop.
-    const QString burn = "DB$ DealDamage | Defined$ Remembered | NumDmg$ X";
+    // Life may feed a static that grants flying, unless all the damage is dealt at once after the loop. (#2239 lets a
+    // pass write its own player's board, so the damage goes to a player the iteration doesn't name.)
+    const QString burn = "DB$ DealDamage | Defined$ You | NumDmg$ X";
     const QString flyers = "Count$Valid Creature.withFlying+RememberedPlayerCtrl";
     EXPECT_FALSE(planFor(burn, flyers).isSupported());
     EXPECT_TRUE(planFor(burn, flyers, {}, kRepeat + " | DamageMap$ True").isSupported());
@@ -133,13 +173,16 @@ TEST(RepeatEachImprinted, UseImprintedOverRepeatCardsReadsTheCardsController)
     EXPECT_EQ(plan.instantiateCard(3).first().param("Defined"), "RepeatEachPlayer:3");
 }
 
-TEST(RepeatEachImprinted, ImprintedAsACardAndOverPlayersStayRefused)
+TEST(RepeatEachImprinted, ImprintedSelectorOverCardsIsReadAndOverPlayersStaysRefused)
 {
-    const QMap<QString, QString> card{{"DBA", "DB$ Draw | Defined$ Imprinted | NumCards$ 1"}};
-    EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | "
-                                                                          "UseImprinted$ True | RepeatSubAbility$ DBA"),
-                                              card)
-                     .isSupported());
+    // #2415 reads `Defined$ Imprinted` as the iteration card (the Draw link's own check still refuses a card there,
+    // defined:Draw.Imprinted). With UseImprinted the pass is framed with the iteration card as the imprinted one, so
+    // a selector over it is read too; over players there is no iteration card to name.
+    const QMap<QString, QString> card{{"DBA", "DB$ DestroyAll | ValidCards$ Creature.IsImprinted"}};
+    EXPECT_TRUE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | "
+                                                                         "UseImprinted$ True | RepeatSubAbility$ DBA"),
+                                             card)
+                    .isSupported());
     const QMap<QString, QString> who{{"DBA", "DB$ LoseLife | Defined$ ImprintedController | LifeAmount$ 2"}};
     EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse("DB$ RepeatEach | RepeatPlayers$ Player | "
                                                                           "UseImprinted$ True | RepeatSubAbility$ DBA"),
@@ -153,7 +196,8 @@ TEST(RepeatEachImprinted, MissingRepeatPlayersStaysRefusedWithAReason)
     const auto plan = rules::RepeatEachPlan::parse(
         rules::ScriptAbility::parse("DB$ RepeatEach | RepeatTypesFrom$ Card | RepeatSubAbility$ DBA"), svars);
     EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(plan.reasons.contains("param:RepeatEach.RepeatTypesFrom")) << plan.reasons.join(",").toStdString();
+    // #2514 reads RepeatTypesFrom$ as a loop source; a pool it cannot read names itself.
+    EXPECT_TRUE(plan.reasons.contains("param:RepeatEach.RepeatTypesFrom:Card")) << plan.reasons.join(",").toStdString();
 }
 
 // Every real script with a RepeatEach that counts the iteration player's cards. Printed; the plain ones are asserted.
@@ -207,12 +251,13 @@ TEST(RepeatEachPlayerCounts, RealScripts)
                       << "\n";
         }
     }
-    for (const char *name : {"angrath_the_flame_chained", "netherborn_phalanx", "stern_judge", "stronghold_discipline",
-                             "acidic_soil", "price_of_progress", "treacherous_terrain", "typhoon", "wing_storm"}) {
+    for (const char *name :
+         {"angrath_the_flame_chained", "netherborn_phalanx", "stern_judge", "stronghold_discipline", "acidic_soil",
+          "price_of_progress", "treacherous_terrain", "typhoon", "wing_storm", "within_range"}) {
         EXPECT_TRUE(clean.value(name)) << name;
     }
-    for (const char *name : {"deadly_tempest", "within_range", "omen_of_fire", "vonas_hunger", "zodiark_umbral_god",
-                             "mjolnir_storm_hammer"}) {
+    for (const char *name :
+         {"deadly_tempest", "omen_of_fire", "vonas_hunger", "zodiark_umbral_god", "mjolnir_storm_hammer"}) {
         EXPECT_FALSE(clean.value(name)) << name;
     }
 }

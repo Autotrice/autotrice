@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_ABILITY_GRANT_H
 #define COCKATRICE_RULES_ABILITY_GRANT_H
 
@@ -160,7 +162,13 @@ struct GainedAbilities
 
     bool present = false;
     ValidSelector affected;
+    /// `GainsAbilitiesOf$` (or `GainsAbilitiesOfDefined$`) is on the line: activated abilities are gained.
+    bool hasFrom = false;
     ValidSelector from; ///< whose abilities; judged with the static's source as the source
+    /// `GainsTriggerAbsOf$ <selector>`: whose triggered abilities are gained too, beside the activated ones. Judged
+    /// like `GainsAbilitiesOf$` (the selector matches the card the abilities are printed on).
+    ValidSelector triggersFrom;
+    bool hasTriggersFrom = false;
     FromDefined fromDefined = FromDefined::None;
     AbilityFilter filter;
     QStringList zones; ///< Battlefield, Graveyard, Exile
@@ -175,8 +183,9 @@ struct GainedAbilities
         return present && unsupported.isEmpty();
     }
 
-    /// Whether @p key is one this gain judges: the Gains* parameters it reads, Affected / AffectedDefined / EffectZone
-    /// and the static's gate keys. Every other key of the line belongs to another reader.
+    /// Whether @p key is one this gain judges: the Gains* parameters it reads (activated and triggered),
+    /// Affected / AffectedDefined / EffectZone and the static's gate keys. Every other key of the line belongs to
+    /// another reader.
     static bool ownsKey(const QString &key);
 
     static GainedAbilities parse(const ScriptAbility &ability, const CardFace &face);

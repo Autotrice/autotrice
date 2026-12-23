@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Tap and Untap: the support side. The resolve side is game/effects/tap_untap_handler.cpp in the network library.
 
 #include "../effect_registry.h"
@@ -15,7 +17,8 @@ namespace
 /// land"), optionally gated by `ConditionPresent$` / `ConditionCompare$` counted when the link runs.
 QStringList checkUntapRemembered(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Defined", "ConditionPresent", "ConditionCompare", "ConditionDefined"};
+    static const QSet<QString> allowed = {"Defined", "ConditionPresent", "ConditionCompare", "ConditionDefined",
+                                          "ConditionZone"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:Untap.Remembered")); // read here
     reasons.append(LinkCondition::parse(ability).reasons);

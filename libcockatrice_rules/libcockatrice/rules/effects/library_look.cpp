@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Scry, Surveil and Dig: the support side. The resolve side is game/effects/library_look_handler.cpp in the network
 // library. Each looks at the top N cards of a library and lets the looking player order or pick among them through the
 // prompt protocol. Only the plain shapes are automated: N is a number up to kMaxLook; Dig takes a number of cards
@@ -119,6 +121,7 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "ChangeNum",
                                           "NoReveal",
                                           "ChangeValid",
+                                          "ChangeType",
                                           "DestinationZone",
                                           "DestinationZone2",
                                           "LibraryPosition",
@@ -219,6 +222,19 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
+    if (ability.has(QStringLiteral("ChangeType"))) {
+        // ChangeType$ is the older spelling of the same pick filter (Chrome Courier). One filter only: a Dig that
+        // names both and disagrees with itself stays manual.
+        const QString changeType = ability.param(QStringLiteral("ChangeType")).trimmed();
+        if (changeType.isEmpty() || (!ability.param(QStringLiteral("ChangeValid")).trimmed().isEmpty() &&
+                                     ability.param(QStringLiteral("ChangeValid")).trimmed() != changeType)) {
+            reasons.append(QStringLiteral("param:Dig.ChangeType"));
+        } else {
+            for (const QString &part : ValidSelector::unsupportedWithSVars(changeType, svars)) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
+        }
+    }
     // Without NoReveal$ the picked cards are shown to everyone: the notice names them (a Dig that says nothing about
     // revealing is public; one with NoReveal$ True stays private to the looker). Reveal$ True shows every card looked
     // at.
@@ -250,11 +266,14 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             reasons.append(QStringLiteral("param:Dig.") + key);
         }
     }
-    // RememberRevealed$ remembers the cards this Dig shows: only the full reveal (Reveal$ True) is kept, since
-    // otherwise which cards were shown depends on the pick.
+    // RememberRevealed$ remembers the cards this Dig shows. The full reveal (Reveal$ True) shows every looked card;
+    // with RevealOptional$ the shown cards are the digger's choice, but a DigNum$ of 1 has only one card, so it is
+    // remembered exactly when they choose to reveal it.
+    const bool revealOptional = ability.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True");
     if (ability.has(QStringLiteral("RememberRevealed")) &&
         (ability.param(QStringLiteral("RememberRevealed")).trimmed() != QLatin1String("True") ||
-         ability.param(QStringLiteral("Reveal")).trimmed() != QLatin1String("True"))) {
+         (ability.param(QStringLiteral("Reveal")).trimmed() != QLatin1String("True") &&
+          !(revealOptional && ability.param(QStringLiteral("DigNum")).trimmed() == QLatin1String("1"))))) {
         reasons.append(QStringLiteral("param:Dig.RememberRevealed"));
     }
     // RememberMovedToZone$ N remembers the cards put in the Nth destination (1: DestinationZone$, 2:
@@ -394,18 +413,21 @@ void registerLibraryLookChecks(EffectRegistry &registry)
         return checkScry(ability, playerChosen, nullptr);
     };
     scry.checkWithSvars = checkScry;
+    scry.definedNamesPlayers = true;
     registry.add(QStringLiteral("Scry"), scry);
     EffectCheck surveil;
     surveil.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkSurveil(ability, playerChosen, nullptr);
     };
     surveil.checkWithSvars = checkSurveil;
+    surveil.definedNamesPlayers = true;
     registry.add(QStringLiteral("Surveil"), surveil);
     EffectCheck dig;
     dig.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkDig(ability, playerChosen, nullptr);
     };
     dig.checkWithSvars = checkDig;
+    dig.definedNamesPlayers = true; // #2283: the player whose library is looked at
     dig.changesHand = true; // the picked cards go to the hand, so a later Discard pick can't be asked up front
     registry.add(QStringLiteral("Dig"), dig);
     EffectCheck digMultiple;
@@ -413,6 +435,7 @@ void registerLibraryLookChecks(EffectRegistry &registry)
         return checkDigMultiple(ability, playerChosen, nullptr);
     };
     digMultiple.checkWithSvars = checkDigMultiple;
+    digMultiple.definedNamesPlayers = true;
     digMultiple.changesHand = true;
     registry.add(QStringLiteral("DigMultiple"), digMultiple);
 }

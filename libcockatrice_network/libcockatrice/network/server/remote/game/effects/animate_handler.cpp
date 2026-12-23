@@ -243,7 +243,9 @@ public:
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         const rules::AnimateSpec spec = rules::AnimateSpec::parse(link, svars ? *svars : none);
-        if (!spec.isSupported() || spec.targetPtUnavailable()) {
+        // The chain's earlier target is the latest target here (an untargeted link keeps it), so a power or
+        // toughness expression may count it.
+        if (!spec.isSupported() || spec.targetPtUnavailable(ctx.targetCard != nullptr)) {
             return QStringLiteral("this Animate is applied by hand");
         }
         // The permanents to animate: (controller, card).
@@ -263,19 +265,39 @@ public:
             }
         }
         if (spec.all) {
-            if (ctx.targeted || !ctx.library) {
+            if (!ctx.library) {
+                return QStringLiteral("this AnimateAll is applied by hand");
+            }
+            // ANIMATE-ALL-PLAYER: `ValidTgts$ Player|Opponent` scopes the matching permanents to that player's
+            // battlefield (Mass Diminish, Polymorphist's Jest), and the ValidCards$ may read it as
+            // `TargetedPlayerCtrl` (Quick Draw). One arrow, to a player, is read; anything else stays manual.
+            Server_Player *targetPlayer = nullptr;
+            if (spec.hasTargets) {
+                if (!ctx.targeted || !ctx.targetPlayer || ctx.targetCard || ctx.targets.size() > 1) {
+                    return QStringLiteral("this AnimateAll needs one targeted player; animate by hand");
+                }
+                targetPlayer = ctx.targetPlayer;
+            } else if (ctx.targeted) {
                 return QStringLiteral("this AnimateAll is applied by hand");
             }
             for (Server_Player *p : ctx.players) {
+                if (targetPlayer && p != targetPlayer) {
+                    continue;
+                }
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
                         continue;
                     }
-                    const rules::Match m = spec.validCards.matches(
+                    rules::CardFacts facts =
                         serverrules::factsOf(*ctx.library, permanent, p == ctx.caster,
                                              ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                    if (targetPlayer) {
+                        facts.targetPlayerKnown = true;
+                        facts.controlledByTarget = p == targetPlayer;
+                    }
+                    const rules::Match m = spec.validCards.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 matches; animate by hand").arg(nameOf(permanent));
                     }
@@ -336,9 +358,12 @@ public:
                     return QStringLiteral("this Animate needs a permanent; animate it by hand");
                 }
             } else if (spec.defineTargeted) {
-                // The permanents an earlier link of the chain targeted (a Pump's, say).
-                if (const QString reason = definedresolver::resolveCards(
-                        rules::DefinedSpec::parse(QStringLiteral("Targeted")), ctx, ZoneNames::TABLE, subjects);
+                // The permanents an earlier link of the chain targeted (a Pump's, say); `ParentTarget` names the
+                // latest targeted link's own targets, however many it took.
+                const QString form =
+                    spec.defineTargetedForm.isEmpty() ? QStringLiteral("Targeted") : spec.defineTargetedForm;
+                if (const QString reason =
+                        definedresolver::resolveCards(rules::DefinedSpec::parse(form), ctx, ZoneNames::TABLE, subjects);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -369,8 +394,10 @@ public:
         buff.removeKeywords = spec.removeKeywords;
         buff.removeAllAbilities = spec.removeAllAbilities;
         buff.revertCost = spec.revertCost;
-        // "If it would leave the battlefield, exile it instead" (a Whip-style reanimation).
+        // "If it would leave the battlefield, exile it instead" (a Whip-style reanimation), or the dies-only form
+        // ("if it would die, exile it instead": a bounce still moves it normally).
         buff.exileIfLeaves = spec.exileIfLeaves;
+        buff.exileIfDies = spec.exileIfDies;
         buff.addTypes = spec.types + spec.subTypes;
         if (spec.duration == rules::AnimateSpec::Permanent) {
             buff.duration = serverrules::Duration::permanent();

@@ -214,14 +214,15 @@ TEST(TrigGatesNonPhase, EffectConditionWordsOnATriggerStayManual)
     EXPECT_FALSE(present.unsupported.isEmpty());
 }
 
-TEST(TrigGatesNonPhase, YouCastThisTurnStaysManual)
+TEST(TrigGatesNonPhase, YouCastThisTurnIsTheTurnHistoryCount)
 {
-    // "If it was the second spell you cast" is about that cast; a live count changes before the recheck.
+    // "If it was the second spell you cast" is the turn-history count of your casts, judged by the gate.
     const TriggerSpec spec =
         specOf(QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                               "ConditionYouCastThisTurn$ EQ2 | Execute$ X"));
-    EXPECT_FALSE(spec.gate.hasSVarCheck);
-    EXPECT_TRUE(hasModeReason(spec, QStringLiteral("ConditionYouCastThisTurn")));
+    EXPECT_TRUE(spec.gate.hasSVarCheck);
+    EXPECT_EQ(spec.gate.svarName, QStringLiteral("PlayerCountPropertyYou$SpellsCastThisTurn"));
+    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("ConditionYouCastThisTurn")));
 }
 
 TEST(TrigGatesNonPhase, OpponentTurnIsTheTurnCondition)

@@ -141,6 +141,10 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             }
             return {};
         }
+        case Kind::StackObject:
+            // STACK-OBJECTS: the spell a SpellCast trigger is about, or the source spell ability of the event.
+            return one(gate.defined.stackRef == rules::DefinedSpec::StackRef::TriggeredSourceSA ? ctx.triggeredSourceSa
+                                                                                                : ctx.triggeredSpell);
         case Kind::Remembered:
             if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) {
                 return manual;
@@ -370,7 +374,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     }
     if (!gate.hasPresence && !gate.blessing && gate.named.named.isEmpty() &&
         gate.noDifferentColors.kind == rules::DefinedSpec::Kind::Unsupported && gate.lifeTotal.isEmpty() &&
-        gate.playerContains.isEmpty()) {
+        gate.playerContains.isEmpty() && gate.chosenColor.isEmpty()) {
         return {}; // only a turn, phase, combat or mana gate, and it holds
     }
     // LINK-FACTS-FIX: a type or colour test is only as good as the board's types. When a static ability on the board
@@ -392,7 +396,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     }
     if (rules::linkfacts::conflicts(reads, writes) ||
         (gate.selector.usesX() && effectEarlier &&
-         !(ctx.svars && rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier)))) {
+         !(ctx.svars &&
+           rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier, writes)))) {
         return dependsOnEarlier();
     }
     // T5A: `Condition$ <named>` is the named condition a static ability reads (StaticCondition): measure it from the
@@ -406,6 +411,18 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();
         }
+        if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
+            board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
+        }
+        if (ctx.spell && ctx.spell->getBargained() >= 0) {
+            board.bargained = ctx.spell->getBargained() > 0; // the caster's answer as it resolves
+        }
+        if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+            !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
+            // KW-FORETELL: the spell keeps its foretell epoch while it is cast, so on the stack it says whether the
+            // card was foretold (CR 702.143a), which is what `Condition$ Foretold` asks; a card never foretold has -1.
+            board.foretold = ctx.spell->getForetoldEpoch() >= 0;
+        }
         const QMap<QString, QString> noSvars;
         const rules::Match holds = gate.named.evaluate(gate.named.measure(board, ctx.svars ? *ctx.svars : noSvars));
         if (holds == rules::Match::Unknown) {
@@ -415,12 +432,45 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             return skip();
         }
     }
+    // TOKEN-CHOSEN-COLOR: `ConditionChosenColor$` reads the colour the source permanent chose as it entered (a
+    // ChooseColor answer kept on the card). No chosen colour means the choice is unknown: manual, never a guess.
+    if (!gate.chosenColor.isEmpty()) {
+        const QString stored = ctx.sourcePermanent ? ctx.sourcePermanent->getChosenColor().trimmed() : QString();
+        if (stored.isEmpty()) {
+            return manual;
+        }
+        const auto names = [](const QString &text) {
+            QStringList out;
+            for (const QString &raw : text.split(QLatin1Char(','))) {
+                const QString word = raw.trimmed().toLower();
+                const QString name = word == QLatin1String("w")   ? QStringLiteral("white")
+                                     : word == QLatin1String("u") ? QStringLiteral("blue")
+                                     : word == QLatin1String("b") ? QStringLiteral("black")
+                                     : word == QLatin1String("r") ? QStringLiteral("red")
+                                     : word == QLatin1String("g") ? QStringLiteral("green")
+                                                                  : word;
+                if (!name.isEmpty() && !out.contains(name)) {
+                    out.append(name);
+                }
+            }
+            return out;
+        };
+        const QStringList have = names(stored);
+        bool any = false;
+        for (const QString &want : names(gate.chosenColor)) {
+            any = any || have.contains(want);
+        }
+        if (!any) {
+            return skip();
+        }
+    }
     // T5A: `ConditionNoDifferentColors$`: every named card must share one colour set.
     if (gate.noDifferentColors.kind != rules::DefinedSpec::Kind::Unsupported) {
         rules::LinkGate named = gate;
         named.defined = gate.noDifferentColors;
         named.parentTarget = false;
         named.sacrificed = false;
+        named.returned = false;
         named.lki = false;
         QList<Server_Card *> cards;
         bool remembered = false;
@@ -528,6 +578,20 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                 return manual;
             }
             for (const rules::CardFacts &facts : *ctx.spell->getPaidSacrificed()) {
+                const rules::Match m = sel.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return manual;
+                }
+                if (m == rules::Match::Yes) {
+                    ++into;
+                }
+            }
+        } else if (gate.returned) {
+            // COST-PAID-LKI: the same for a card returned to hand as the cost (`ConditionDefined$ Returned`).
+            if (!ctx.spell || !ctx.spell->isOfferedAbility() || !ctx.spell->getPaidReturned()) {
+                return manual;
+            }
+            for (const rules::CardFacts &facts : *ctx.spell->getPaidReturned()) {
                 const rules::Match m = sel.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return manual;
@@ -703,17 +767,21 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
         // have left the battlefield (CR 608.2h): damage, counters, a pump, a tap or a move between other zones
         // leave it where it is, and a selector that reads what a card keeps in every zone (types, colours, name,
         // mana value) gives the same answer after a move. More than one targeting link makes "the target"
-        // ambiguous.
-        const bool moveStable =
-            rules::linkfacts::selectorSurvivesMove(links.at(index).param(QStringLiteral("ConditionPresent")));
-        int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
-        rules::linkfacts::Writes writes;
-        for (int i = 0; i < index; ++i) {
-            targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
-            writes.add(links.at(i));
-        }
-        if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {
-            return manual;
+        // ambiguous. A link that takes its own target is read live instead: the target is chosen when it runs, so
+        // no earlier link can have moved it.
+        const bool ownTarget = !gate.parentTarget && links.at(index).has(QStringLiteral("ValidTgts"));
+        if (!ownTarget) {
+            const bool moveStable =
+                rules::linkfacts::selectorSurvivesMove(links.at(index).param(QStringLiteral("ConditionPresent")));
+            int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            rules::linkfacts::Writes writes;
+            for (int i = 0; i < index; ++i) {
+                targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+                writes.add(links.at(i));
+            }
+            if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {
+                return manual;
+            }
         }
     }
     // F1-5: the guard reads types at step time, which is only right when the statics that give them can be read.

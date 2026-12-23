@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ CounterAddedOnce: one or more counters of one kind were put on a permanent on a battlefield in one go (the
 // server sees each counter change as one event, so there is nothing to batch). ValidCard$ is judged against the
 // permanent, CounterType$ against the kind, and ValidSource$ against who put the counters there. Counters put on

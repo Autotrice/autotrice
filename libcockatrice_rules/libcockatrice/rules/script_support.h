@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_SCRIPT_SUPPORT_H
 #define COCKATRICE_RULES_SCRIPT_SUPPORT_H
 
@@ -95,6 +97,9 @@ struct TriggerScope
     /// STACK-OBJECTS: Defined$ TriggeredSourceSA: the trigger's event has a source spell ability (a spell cast, a
     /// copied spell, a targeting spell or ability, an activated ability).
     bool hasTriggeredSourceSA = false;
+    /// Defined$ TriggeredCauseController: the event recorded the controller of the spell or ability that caused it
+    /// (a discard).
+    bool hasTriggeredCauseController = false;
     bool hasTriggeredAbilityCard = false; ///< TriggeredSpellAbility$CardManaCost: the Saga of a final chapter
     bool hasTriggeredCardFacts =
         false; ///< TriggeredCard$CardPower and kin: the event card's last-known facts (kept after it leaves)
@@ -150,9 +155,44 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
                              const TriggerScope &triggerScope = {},
                              bool hasTarget = false);
 
+/// ZONE-MOVE-OPTIONS `MaxTotalTargetCMC$` / `MaxTotalTargetPower$` (@p key) on a targeted card move (ChangeZone,
+/// Destroy): the targets' total value may not pass the limit. An integer, or an `X` / `Count$...` amount the server
+/// works out when it plans the move (needs the face's @p svars). A limit reading a target or a trigger value, or one
+/// that does not parse, stays manual. Empty when the key is absent or readable.
+QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars, const QString &key);
+
 /// True for a parameter whose value is prompt/title text or an advisory marker: the resolver never reads it, so a
 /// value that mentions Remembered/Imprinted there changes no rule.
 bool isIgnoredParam(const QString &key);
+
+/// AUX-PLAYER-TARGET: the link names its own cards with `Defined$` and names only players with `ValidTgts$`. The two
+/// do not name two subjects: the handler acts on Defined$ and reads the player for a count or a cost
+/// (`TargetedPlayer$...`, `UnlessPayer$ Targeted`, a chooser). The support check and the handlers share this so they
+/// stay in step.
+bool definedBesidePlayerTarget(const ScriptAbility &ability);
+
+/// T5-TARGET-KEYS: `TargetValidTargeting$` narrows a link's target to a stack object whose own targets are named
+/// here: comma-separated player words (`You`, `Player`, ...) or card selectors (`Permanent`), a trailing
+/// `inRealZoneBattlefield` meaning the battlefield. @p reasonName is the key's own refusal for an empty filter; an
+/// unreadable selector reports its own `valid:` reason. Shared by every API that reads the filter (Counter,
+/// ChangeZone from the stack, CopySpellAbility).
+QStringList targetValidTargetingReasons(const QString &targeting, const QString &reasonName);
+
+/// COMBINED-STATIC: `IgnoreEffectCost$ <cost>` on a static is the affected player's optional payment to ignore it
+/// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
+/// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
+bool ignoreEffectCostReadable(const QString &text);
+
+/// ZONE-WORDS: one shared read of a static's zone parameter (@p key, usually `EffectZone`): a comma list of Forge
+/// zone words, defaulting to Battlefield. Every word not in @p allowedZones appends `zone:<word>` to @p reasons and
+/// makes the result false. `All` sets @p everyZone (when given) and is accepted; `Command` sets @p commandZone only
+/// when it is allowed. Readers pass what they can actually run, so a zone is refused once, the same way everywhere.
+bool staticZoneOk(const ScriptAbility &ability,
+                  const QSet<QString> &allowedZones,
+                  QStringList &reasons,
+                  const QString &key = QStringLiteral("EffectZone"),
+                  bool *everyZone = nullptr,
+                  bool *commandZone = nullptr);
 
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
@@ -175,10 +215,10 @@ QString hiddenPumpKeyword(const QString &keyword);
 /// (protection, `Hexproof:Card.Red`, unknown words) is appended to @p unsupported when given.
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);
 
-/// KW-COST-FORMS: whether a cost-bearing keyword (`Equip:0`, `Crew:2`, `Outlast:GW`, `Cumulative upkeep:PayLife<1>`,
-/// `Ward:Sac<1/Permanent>`, ...) has a shape the cost readers understand. A granted copy is shown on the card and the
-/// mechanic behind it stays with the players (KCOV), so only the shape is judged. @p svars resolves `X` and a
-/// `ReduceCost$` amount.
+/// KW-COST-FORMS: whether a cost-bearing keyword (`Equip:0`, `Crew:2`, `Outlast:GW`, `Ward:Sac<1/Permanent>`, ...)
+/// has a shape the cost readers understand. A granted copy is shown on the card and the mechanic behind it stays with
+/// the players (KCOV), so only the shape is judged. A granted Cumulative upkeep is never read: nothing runs its upkeep
+/// trigger (#2459). @p svars resolves `X` and a `ReduceCost$` amount.
 bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars = {});
 
 /// PLAYER-PROTECTION: the keyword a player-subject Pump gives the player.
@@ -208,7 +248,9 @@ QString attributedParamReason(const QString &api, const QString &reason);
 /// DR2h: a GenericChoice with `TempRemember$ Chooser` remembers the chooser for the picked branch. The branch's
 /// `Defined$` / `UnlessPayer$` `Remembered` (or `Player.IsRemembered`) become that player (the RepeatEach player word,
 /// with @p playerId when it is known; -1 for the support check). Nothing else in the branch changes.
-ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId = -1);
+/// `Player.IsRemembered` always names the chooser (the branch runs for it); a bare `Remembered` only does with
+/// @p bareRemembered (`TempRemember$ Chooser`), since otherwise it may name cards an earlier link remembered.
+ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId = -1, bool bareRemembered = true);
 
 /// ACTIVATION-LIMIT: the generic timing params of an activated ability, read the same for every API.
 /// `SorcerySpeed$ True` = own main phase with an empty stack; `ActivationLimit$ N` = at most N activations of this
@@ -222,6 +264,9 @@ struct ActivationRestriction
 {
     bool sorcerySpeed = false;
     int limit = 0; ///< 0 = no limit
+    /// `ActivationLimit$` that is not a number but a count expression the server works out when the ability is
+    /// activated (set only when parse() is given the face's SVars). Empty when the limit is a number or unread.
+    QString limitText;
     bool exhaust = false;
     bool powerUp = false;
     bool blessing = false; ///< `Activation$ Blessing`: only while controller has the city's blessing
@@ -248,7 +293,9 @@ struct ActivationRestriction
     /// The part of `reasons` that only a printed ability gets past: these restrictions were read, but only the
     /// activation of a printed ability enforces them, so a granted or animated line carrying one stays manual.
     QStringList printedOnly;
-    static ActivationRestriction parse(const ScriptAbility &ability);
+    /// @param svars the face's SVars, when the caller has them: an `ActivationLimit$` count is then read into
+    /// limitText instead of being refused.
+    static ActivationRestriction parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
 
 } // namespace rules

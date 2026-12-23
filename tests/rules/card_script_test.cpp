@@ -83,8 +83,8 @@ TEST(CardScriptParse, LivingWeaponBecomesItsEntersTrigger)
 {
     // KW-LIVING-WEAPON: the keyword is written as the enters trigger that makes the Germ and attaches the Equipment
     // to it, in one chain (the Germ is 0/0, so the attach must be part of the same resolve).
-    const CardScript script = CardScript::parse(QStringLiteral(
-        "Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"));
+    const CardScript script = CardScript::parse(
+        QStringLiteral("Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"));
     ASSERT_EQ(script.faces.size(), 1);
     const CardFace &face = script.faces[0];
     ASSERT_EQ(face.triggers.size(), 1);
@@ -254,7 +254,8 @@ TEST(ScriptSupport, DiscardAndSacrificeNeedAPlayerPickedChoice)
     EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | DiscardValid$ Card.nonLand").isEmpty());
     EXPECT_TRUE(spellReasons("SP$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature | Amount$ 1").isEmpty());
     EXPECT_TRUE(spellReasons("SP$ Sacrifice | ValidTgts$ Player | SacValid$ Artifact").isEmpty());
-    EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | Mode$ RevealTgtChoose"), QStringList{"param:Discard.Mode"});
+    // RevealTgtChoose: the target picks from the discarder's revealed hand (Rakdos Augermage); the arm asks it.
+    EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ RevealTgtChoose").isEmpty());
     EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | NumCards$ X | Mode$ TgtChoose"),
               QStringList{"expr:Discard.NumCards"});
     EXPECT_EQ(spellReasons("SP$ Discard | Defined$ Targeted | Mode$ TgtChoose"),
@@ -467,10 +468,11 @@ TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
     FaceSupport s = checkSupport(face);
     EXPECT_FALSE(s.vetoed);
     EXPECT_FALSE(s.vetoedByReplacement);
-    // S5c: the can't-lose layer of GameLoss is applied by the life-end handler; GameWin stays a notice.
+    // S5c: the can't-lose layer of GameLoss and the can't-win layer of GameWin are applied by the life-end handler.
     EXPECT_EQ(ReplacementSpec::parse(face, face.replacements[0]).kind, ReplacementSpec::GameLossShieldLine);
     EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[0]).isApplied());
-    EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[1]).isInert());
+    EXPECT_EQ(ReplacementSpec::parse(face, face.replacements[1]).kind, ReplacementSpec::GameWinShieldLine);
+    EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[1]).isApplied());
 
     face.replacements.append(ScriptAbility::parse("Event$ Counter | ValidSA$ Spell | ReplaceWith$ Nothing"));
     s = checkSupport(face);
@@ -647,9 +649,14 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
         reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
                 "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController")
             .isEmpty());
+    // For any creature the decider is another player: the reason stays until the offer can go to that player.
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
                       "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController"),
               QStringList{"trigger-param:ChangesZone.OptionalDecider"});
+    // Other decider words are unchanged: `You` is the watcher whatever the card filter.
+    EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+                        "Execute$ TrigDraw | OptionalDecider$ You")
+                    .isEmpty());
     // ActivationLimit$ reaches the spec of every mode, and TriggerZones$ Graveyard is judged for SpellCast and Attacks.
     EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ChangesZoneAll | ValidCards$ Card.token+YouCtrl | "
                                                       "Destination$ Battlefield | ActivationLimit$ 2 | Execute$ X"))
@@ -664,8 +671,8 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.IsCommander+YouOwn | TriggerZones$ Graveyard | "
                         "Execute$ TrigDraw")
                     .isEmpty());
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Hand | Execute$ TrigDraw"),
-              QStringList{"trigger-zone:TriggerZones.Hand"});
+    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Ante | Execute$ TrigDraw"),
+              QStringList{"trigger-zone:TriggerZones.Ante"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Nope"),
               QStringList{"svar-missing:Nope"});
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Subgame"), QStringList{"api:Subgame"});
@@ -702,16 +709,17 @@ TEST(ScriptSupport, TriggerModesBatchBAndTheirParams)
     EXPECT_EQ(day.newDayTime, 2);
     EXPECT_EQ(reasons("Mode$ DayTimeChanges | NewDayTime$ Twilight | Execute$ TrigDraw"),
               QStringList{"trigger-param:DayTimeChanges.NewDayTime"});
-    // ChangesController judges the card as it is now and the controller it had. Only the default TriggerController$
-    // (the new controller's trigger) is read.
+    // ChangesController judges the card as it is now and the controller it had. The default TriggerController$ (the
+    // new controller's trigger) and TriggeredOriginalController (the player who lost the permanent) are read.
     const TriggerSpec changed =
         spec("Mode$ ChangesController | ValidCard$ Card.Self | ValidOriginalController$ You | Execute$ TrigDraw");
     EXPECT_TRUE(changed.supported()) << changed.unsupported.join(", ").toStdString();
     EXPECT_TRUE(changed.selfOnly);
     EXPECT_EQ(changed.originalController, TriggerSpec::PlayerFilter::You);
-    EXPECT_EQ(reasons("Mode$ ChangesController | ValidCard$ Card.Self | "
-                      "TriggerController$ TriggeredOriginalController | Execute$ TrigDraw"),
-              QStringList{"trigger-param:ChangesController.TriggerController"});
+    const TriggerSpec original = spec("Mode$ ChangesController | ValidCard$ Card.Self | "
+                                      "TriggerController$ TriggeredOriginalController | Execute$ TrigDraw");
+    EXPECT_TRUE(original.supported()) << original.unsupported.join(", ").toStdString();
+    EXPECT_EQ(original.triggerController, TriggerSpec::TriggerPlayer::TriggeredOriginalController);
     // OptionalDecider$ You is declining the offer; another decider stays manual.
     EXPECT_TRUE(reasons("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ You | Execute$ TrigDraw").isEmpty());
     EXPECT_EQ(reasons("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ Opponent | Execute$ TrigDraw"),
@@ -1244,8 +1252,18 @@ TEST(ValidSelector, MemoryRefsReadTheLinkMemory)
     card.isRemembered = false;
     EXPECT_EQ(remembered.matches(card), Match::No);
 
-    // A reference base with a property that would need to consume it stays unsupported rather than matching wrongly.
-    EXPECT_FALSE(ValidSelector::parse("Remembered.Equipment+Attached").isSupported());
+    // A Remembered base with properties is the remembered set narrowed by them, as ChangeType$ and ValidCards$ write
+    // it (`Remembered.Aura`, `Remembered.Equipment+Attached`).
+    EXPECT_TRUE(ValidSelector::parse("Remembered.Equipment+Attached").isSupported());
+    const ValidSelector rememberedCreature = ValidSelector::parse("Remembered.Creature");
+    EXPECT_TRUE(rememberedCreature.isSupported());
+    card.rememberedKnown = true;
+    card.isRemembered = true;
+    card.typesKnown = true;
+    card.types = {"Creature"};
+    EXPECT_EQ(rememberedCreature.matches(card), Match::Yes);
+    card.types = {"Artifact"};
+    EXPECT_EQ(rememberedCreature.matches(card), Match::No);
 }
 
 TEST(ValidSelector, TriggeredRefsReadTheTriggerScope)
@@ -1362,7 +1380,9 @@ TEST(TargetSpec, SplitsPlayersFromCards)
     EXPECT_FALSE(anyUnsupported.isSupported());
     EXPECT_EQ(anyUnsupported.unsupported, QStringList{"ValidTgts.Unreadable"});
 
-    EXPECT_EQ(TargetSpec::parse("Player.!CardOwner").unsupported, QStringList{"ValidTgts.Player.!CardOwner"});
+    // `Player.!CardOwner` is a player term the picker enforces (another player than the source's owner).
+    EXPECT_TRUE(TargetSpec::parse("Player.!CardOwner").isSupported());
+    EXPECT_TRUE(TargetSpec::parse("Player.!CardOwner").notCardOwner);
     EXPECT_EQ(TargetSpec::parse("Creature.Unreadable").unsupported, QStringList{"ValidTgts.Unreadable"});
 }
 
@@ -1879,9 +1899,11 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("Count$CardCounters.").contains("count:CardCounters"));
     EXPECT_TRUE(reasonsFor("Count$BogusCount").contains("count:BogusCount"));
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").isEmpty());
-    // P2a: a total of the exiled cards' mana value (power, toughness) is a plain sum; other suffixes stay refused.
+    // P2a: a total of the exiled cards' mana value (power, toughness) is a plain sum; the other suffixes are read
+    // by the zone handling (an unknown statistic stays refused).
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn$CardManaCost").isEmpty());
-    EXPECT_FALSE(reasonsFor("Count$ValidExile Card.YouOwn$GreatestCardManaCost").isEmpty());
+    EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn$GreatestCardManaCost").isEmpty());
+    EXPECT_FALSE(reasonsFor("Count$ValidExile Card.YouOwn$GreatestCardLoyalty").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.Unreadable").contains("valid:Unreadable"));
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardManaCost").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardLoyalty").contains("valid:$GreatestCardLoyalty"));
@@ -2529,12 +2551,12 @@ TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
     ASSERT_EQ(noRem.faces.size(), 1);
     EXPECT_FALSE(checkSupport(noRem.faces[0]).abilities[0].supported);
 
-    // RememberObjects$ TriggeredCardLKICopy outside a SpellCast trigger is rejected.
-    const CardScript notSpellCast = CardScript::parse(
-        "Name:Test Not SpellCast\nManaCost:U\nTypes:Creature\nPT:1/1\n"
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ DBImm\n"
-        "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy | Execute$ DBGain\n"
-        "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
+    // RememberObjects$ TriggeredCardLKICopy where the trigger offers no event card is rejected (a draw trigger).
+    const CardScript notSpellCast =
+        CardScript::parse("Name:Test Not SpellCast\nManaCost:U\nTypes:Creature\nPT:1/1\n"
+                          "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | Execute$ DBImm\n"
+                          "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy | Execute$ DBGain\n"
+                          "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
     ASSERT_EQ(notSpellCast.faces.size(), 1);
     EXPECT_FALSE(checkSupport(notSpellCast.faces[0]).abilities[0].supported);
 
@@ -3320,8 +3342,8 @@ TEST(ScriptSupport, BuiltinAmountBlockersAreAttributedToTheCountReader)
     EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Madness.X"}),
               QStringList{"count:Madness"});
     EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X",
-                          {"X:Count$ValidExile Creature.IsRemembered$GreatestCardPower"}),
-              QStringList{"valid:$GreatestCardPower"});
+                          {"X:Count$ValidExile Creature.IsRemembered$GreatestCardLoyalty"}),
+              QStringList{"valid:$GreatestCardLoyalty"});
     // The other built-in amounts name the same reader instead of expr:<api>.<key>.
     EXPECT_EQ(faceReasons("SP$ Draw | NumCards$ X", {"X:Count$NoSuchCount"}), QStringList{"count:NoSuchCount"});
     EXPECT_EQ(faceReasons("SP$ GainLife | LifeAmount$ X", {"X:Count$NoSuchCount"}), QStringList{"count:NoSuchCount"});

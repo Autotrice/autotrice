@@ -74,14 +74,10 @@ TEST(TrigPhasePlayerParams, CheckDefinedPlayerReadsTheTrackedDesignations)
 
 TEST(TrigPhasePlayerParams, CheckDefinedPlayerKeepsWordsTheServerCannotJudge)
 {
-    // Not a designation: a remembered player's counters, a life count, a crime history or a type count stay manual.
+    // Not a designation: a remembered player's counters stay manual (the most life is read since #2487, the crime
+    // history since #2541, the most-of-type gate since the player-filter slice: each is judged by phaseGateHolds).
     const QStringList unsupported = {
         "Mode$ Always | CheckDefinedPlayer$ Player.IsRemembered+counters_EQ0_Contract | IsPresent$ Card.Self | "
-        "Execute$ X",
-        "Mode$ Attacks | ValidCard$ Card.Self | CheckDefinedPlayer$ You.withMostLife | Execute$ X",
-        "Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CheckDefinedPlayer$ "
-        "You.committedCrimeThisTurn | Execute$ X",
-        "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckDefinedPlayer$ Player.withMostTypeWizardOnly | "
         "Execute$ X"};
     for (const QString &params : unsupported) {
         const TriggerSpec spec = specOf(params);
@@ -90,6 +86,15 @@ TEST(TrigPhasePlayerParams, CheckDefinedPlayerKeepsWordsTheServerCannotJudge)
                                               QStringLiteral(".CheckDefinedPlayer")))
             << params.toStdString();
     }
+    const TriggerSpec mostType = specOf("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckDefinedPlayer$ "
+                                        "Player.withMostTypeWizardOnly | Execute$ X");
+    EXPECT_EQ(mostType.designation, TriggerSpec::DesignationCondition::PlayerWithMostType);
+    EXPECT_EQ(mostType.designationType, QStringLiteral("Wizard"));
+    EXPECT_FALSE(mostType.unsupported.contains(QStringLiteral("trigger-param:Phase.CheckDefinedPlayer")));
+    const TriggerSpec crime = specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | "
+                                     "CheckDefinedPlayer$ You.committedCrimeThisTurn | Execute$ X");
+    EXPECT_EQ(crime.designation, TriggerSpec::DesignationCondition::YouCommittedCrimeThisTurn);
+    EXPECT_FALSE(crime.unsupported.contains(QStringLiteral("trigger-param:DamageDone.CheckDefinedPlayer")));
 }
 
 TEST(TrigPhasePlayerParams, PlayerWordsReadOnlyWhatTheFilterCanJudge)
@@ -107,9 +112,19 @@ TEST(TrigPhasePlayerParams, PlayerWordsReadOnlyWhatTheFilterCanJudge)
     // Who acts is not known at parse time: a word the filter cannot judge is never guessed.
     EXPECT_FALSE(eventparams::playerFilter(QStringLiteral("Player.Active"), filter));
     EXPECT_FALSE(eventparams::playerFilter(QStringLiteral("Opponent.Active"), filter));
-    // The Drawn mode reads it: Player.Other stands, the Active forms keep the reason.
+    // The property words are read only where the matcher judges them: a base-word caller refuses them.
+    EXPECT_FALSE(eventparams::playerFilter(QStringLiteral("Player.IsRemembered"), filter));
+    EXPECT_FALSE(eventparams::playerFilter(QStringLiteral("Player.EnchantedBy"), filter));
+    // The Drawn mode reads it: Player.Other stands. #2209 judges the Active forms from the event (the drawing player is
+    // the turn player); #2541 judges a `controls<Type>` qualifier from the drawing player's board facts, while a
+    // qualifier the board facts cannot answer still keeps the reason.
     EXPECT_TRUE(reasonsOf("Mode$ Drawn | ValidPlayer$ Player.Other | Execute$ Trig").isEmpty());
-    EXPECT_TRUE(reasonsOf("Mode$ Drawn | ValidPlayer$ Player.Active | Number$ 2 | Execute$ Trig")
+    EXPECT_TRUE(reasonsOf("Mode$ Drawn | ValidPlayer$ Player.Active | Number$ 2 | Execute$ Trig").isEmpty());
+    EXPECT_TRUE(reasonsOf("Mode$ Drawn | ValidPlayer$ Player.Opponent+Active+controlsArtifact.namedWedding Ring | "
+                          "Number$ 2 | Execute$ Trig")
+                    .isEmpty());
+    EXPECT_TRUE(reasonsOf("Mode$ Drawn | ValidPlayer$ Player.Opponent+wasAttackedThisTurnBy Assassin.YouCtrl | "
+                          "Number$ 2 | Execute$ Trig")
                     .contains(QStringLiteral("trigger-param:Drawn.ValidPlayer")));
 }
 

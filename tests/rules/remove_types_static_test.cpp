@@ -87,13 +87,13 @@ TEST(RemoveTypesStatic, WhatItCannotReadStaysManual)
     EXPECT_FALSE(grantOf("Mode$ Continuous | Affected$ Land | AddType$ Swamp | RemoveLandTypes$ True | "
                          "RemoveCardTypes$ True")
                      .supported());
-    // A gate the server can't measure: owners aren't tracked on the battlefield (#2295).
-    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
-                         "Permanent.YouCtrl+YouDontOwn | PresentCompare$ LT3")
-                     .supported());
-    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
-                         "Creature.OppOwn | PresentZone$ Graveyard,Battlefield")
-                     .supported());
+    // Owner properties are measurable on the battlefield too: the server records who owns each permanent.
+    EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
+                        "Permanent.YouCtrl+YouDontOwn | PresentCompare$ LT3")
+                    .supported());
+    EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
+                        "Creature.OppOwn | PresentZone$ Graveyard,Battlefield")
+                    .supported());
     // Off the battlefield a card is listed under its owner, so the same property is read there.
     EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
                         "Creature.YouOwn | PresentZone$ Graveyard | PresentCompare$ GE1")
@@ -136,12 +136,15 @@ TEST(RemoveTypesStatic, UnsupportedCombinationsKeepACoverageReason)
 {
     const QString base = "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
                          "RemoveCreatureTypes$ True";
-    for (const char *rest : {" | SetName$ Humble Merchant", " | Goad$ True", " | RemoveSubTypes$ True"}) {
+    for (const char *rest : {" | SetName$ Humble Merchant", " | RemoveSubTypes$ True"}) {
         const auto result = supportOf(base + rest);
         EXPECT_TRUE(result.vetoed) << rest;
         EXPECT_TRUE(result.vetoReasons.contains("static-param:Continuous.RemoveCreatureTypes"))
             << rest << ": " << why(result);
     }
+    // Goad$ beside the type change is read by its own reader (#2669).
+    const auto goaded = supportOf(base + " | Goad$ True");
+    EXPECT_FALSE(goaded.vetoed) << why(goaded);
     EXPECT_TRUE(
         supportOf("S:Mode$ Continuous | Affected$ Creature | RemoveType$ Goblin").vetoReasons.contains("type:Goblin"));
     EXPECT_TRUE(supportOf("S:Mode$ Continuous | Affected$ Creature | AddAllCreatureTypes$ Maybe")
@@ -173,9 +176,13 @@ TEST(RemoveTypesStatic, WithPowerOrKeywordsOnlyWhenTheSelectorTestsNoType)
     EXPECT_FALSE(TypeGrant::parse(line).supported());
     EXPECT_FALSE(rules::KeywordGrant::parse(line).supported());
     EXPECT_EQ(rules::PtStatic::parse(line).kind, rules::PtStatic::Unsupported);
-    // A keyword the server can't grant refuses the type change too.
-    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Vehicle | AddKeyword$ "
-                         "Crew:5 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
+    // Cost-bearing keywords (`Crew:5`) are read on battlefield type-removal statics (#2699) as by the keyword walk.
+    EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Vehicle | AddKeyword$ "
+                        "Crew:5 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
+                    .supported());
+    // A keyword the server still can't grant (Cumulative upkeep, #2459) refuses the type change too.
+    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact | AddKeyword$ "
+                         "Cumulative upkeep:1 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
                      .supported());
     // An ability grant is another layer read by its own server path, so it no longer blocks the type change
     // (automated by #1791); a granted static, which may itself change types, still does.

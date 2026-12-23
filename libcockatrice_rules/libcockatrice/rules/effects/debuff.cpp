@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Debuff: the support side. The resolve side is game/effects/debuff_handler.cpp in the network library.
 //
 // "Target creature loses flying until end of turn." A permanent (the ability's own when `Defined$` is Self or absent,
@@ -12,6 +14,8 @@
 #include "../effect_registry.h"
 #include "../protection_spec.h"
 #include "../target_spec.h"
+
+#include <algorithm>
 
 namespace rules
 {
@@ -65,9 +69,27 @@ bool keywordCanBeLost(const QString &keyword)
     return keyword == QLatin1String("Bands with other") || keyword.startsWith(QLatin1String("Bands with other:"));
 }
 
+/// The prefix a `AllSuffixKeywords$ <suffix>` loss is stored under: the shared keyword-removal matcher
+/// (rules::keywordRemovalMatches) takes every keyword ending with the suffix.
+const QString kAllSuffixKeywords = QStringLiteral("AllSuffixKeywords:");
+
+QStringList debuffKeywordList(const ScriptAbility &ability)
+{
+    QStringList keywords = debuffKeywords(ability.param(QStringLiteral("Keywords")));
+    for (const QString &raw :
+         ability.param(QStringLiteral("AllSuffixKeywords")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        const QString suffix = raw.trimmed();
+        if (!suffix.isEmpty()) {
+            keywords.append(kAllSuffixKeywords + suffix);
+        }
+    }
+    return keywords;
+}
+
 QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Keywords", "Duration"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin",         "TargetMax",
+                                          "Keywords",  "AllSuffixKeywords", "Duration"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
@@ -85,12 +107,18 @@ QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("defined:Debuff"));
         }
     }
-    const QStringList keywords = debuffKeywords(ability.param(QStringLiteral("Keywords")));
+    const QStringList keywords = debuffKeywordList(ability);
     if (keywords.isEmpty()) {
         reasons.append(QStringLiteral("param:Debuff.Keywords"));
     }
+    if (ability.has(QStringLiteral("AllSuffixKeywords")) &&
+        std::none_of(keywords.cbegin(), keywords.cend(),
+                     [](const QString &keyword) { return keyword.startsWith(kAllSuffixKeywords); })) {
+        reasons.append(QStringLiteral("param:Debuff.AllSuffixKeywords"));
+    }
     for (const QString &keyword : keywords) {
-        if (!keywordCanBeLost(keyword)) {
+        // An AllSuffixKeywords marker is matched against the target's live keywords by the shared removal matcher.
+        if (!keyword.startsWith(kAllSuffixKeywords) && !keywordCanBeLost(keyword)) {
             reasons.append(QStringLiteral("keyword:Debuff.%1").arg(keyword));
         }
     }
@@ -98,6 +126,32 @@ QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
     if (!duration.isEmpty() && duration != QLatin1String("UntilEndOfTurn") &&
         duration != QLatin1String("UntilYourNextTurn") && duration != QLatin1String("Permanent")) {
         reasons.append(QStringLiteral("duration:Debuff.%1").arg(duration));
+    }
+    return reasons;
+}
+
+/// ExchangePower: the source permanent and one target permanent swap powers (CR 701.12) until end of combat. The
+/// server runs only the one-target form with a known duration: no second target, no `BasePower$`, no other duration.
+QStringList checkExchangePower(const ScriptAbility &ability, bool playerChosen)
+{
+    const QSet<QString> allowed = {"ValidTgts", "Defined", "Duration"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        reasons.append(QStringLiteral("param:ExchangePower.Defined"));
+    }
+    if (ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("UntilEndOfCombat")) {
+        reasons.append(QStringLiteral("param:ExchangePower.Duration"));
+    }
+    if (!ability.has(QStringLiteral("ValidTgts"))) {
+        reasons.append(QStringLiteral("param:ExchangePower.ValidTgts"));
+    } else {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (spec.players != TargetSpec::None) {
+            reasons.append(QStringLiteral("valid:Player"));
+        }
+        for (const QString &part : spec.unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
+        }
     }
     return reasons;
 }
@@ -110,6 +164,10 @@ void registerDebuffChecks(EffectRegistry &registry)
     check.check = checkDebuff;
     check.changesBoard = true;
     registry.add(QStringLiteral("Debuff"), check);
+    EffectCheck power;
+    power.check = checkExchangePower;
+    power.changesBoard = true;
+    registry.add(QStringLiteral("ExchangePower"), power);
 }
 
 } // namespace rules

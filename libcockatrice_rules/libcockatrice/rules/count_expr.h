@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_COUNT_EXPR_H
 #define COCKATRICE_RULES_COUNT_EXPR_H
 
@@ -27,7 +29,8 @@ struct PlayerStats
     QMap<QString, int> counters; ///< player counters by lower-case kind (poison, energy, experience, ticket)
     int id = -1; ///< the server's player id, so a `PlayerCount<set>$` set names the same player (last, so the existing
                  ///< positional initializations keep their meaning)
-    bool monarch = false; ///< this player is the monarch (`PlayerCountPlayers$HasPropertyisMonarch`)
+    bool monarch = false;    ///< this player is the monarch (`PlayerCountPlayers$HasPropertyisMonarch`)
+    bool initiative = false; ///< this player has the initiative (`PlayerCountPlayers$HasPropertyhasInitiative`)
 };
 
 /**
@@ -45,6 +48,10 @@ struct BoardView
     BoardSummary boardSummary;
     QList<CardFacts> yourGraveyard;
     QList<CardFacts> oppGraveyards; ///< every opponent's graveyard together
+    /// Every card in every player's command zone (`Count$ValidCommand`), a public zone; only meaningful when
+    /// commandKnown, which the server sets once it lists them.
+    QList<CardFacts> commandZone;
+    bool commandKnown = false;
     /// Cards on the stack, every player's stack objects together (`Count$ValidStack <selector>`); the resolving
     /// spell itself is one of them.
     QList<CardFacts> stackCards;
@@ -93,6 +100,12 @@ struct BoardView
     /// STATIC-OPTIONAL-COST: whether the spell being resolved had its optional additional cost paid
     /// (`Count$OptionalGenericCostPaid.A.B`); unset when nobody has said, so the amount stays manual.
     std::optional<bool> optionalCostPaid;
+    /// KW-BARGAIN: whether the bargain additional cost was paid for the spell being resolved
+    /// (`Count$Bargained.A.B`, `Condition$ Bargain`); unset when the server has no answer, so it stays manual.
+    std::optional<bool> bargained;
+    /// KW-FORETELL: whether the spell being resolved was cast from exile after being foretold
+    /// (`Condition$ Foretold`, CR 702.143); unset when the server has no record, so it stays manual.
+    std::optional<bool> foretold;
     /// CS3: whether the spell being resolved was cast for an alternative cost (`Count$AltCost.A.B`: A if so, else B);
     /// unset when the server did not charge the cost (a manual cast), so the amount stays manual.
     std::optional<bool> altCostPaid;
@@ -113,6 +126,9 @@ struct BoardView
     /// unset when the server cannot read it (a manual cast, or the spell has left the stack), so the amount stays
     /// manual.
     std::optional<int> triggeredSpellManaSpent;
+    /// The number of colours of mana spent on the spell that set a SpellCast trigger off
+    /// (`TriggeredCard$Converge`, as Converge counts them); unset when the server cannot read the cast.
+    std::optional<int> triggeredSpellManaColors;
     /// Whether the spell or permanent being resolved was cast from its owner's hand
     /// (`Count$wasCastFromYourHandByYou.A.B`: A if so, else B); unset when the server doesn't know (a stack object it
     /// has no cast record for).
@@ -178,6 +194,10 @@ struct BoardView
     /// Explicit remembered count (e.g. `MoveCounter | RememberPut$ True` remembering how many counters moved);
     /// overrides `remembered->size()` for `Remembered$Amount` when set.
     std::optional<int> rememberedAmount;
+    /// The remembered players that belong to @ref remembered: Forge keeps cards and players in one remembered
+    /// set, and `Count$RememberedSize` counts both (Mind Bomb subtracts the iteration player it knows is in the
+    /// set). `Remembered$Amount` stays cards-only. Set with @ref remembered; unset when the list is.
+    std::optional<int> rememberedPlayerCount;
     /// The cards imprinted on the source permanent (`Count$ImprintedSize`, `Imprinted$CardManaCost`), as facts; unset
     /// when the server didn't say, so the amount stays manual. An empty list means nothing is imprinted.
     std::optional<QList<CardFacts>> imprinted;
@@ -234,7 +254,7 @@ struct BoardView
     QList<PlayerStats> playerStats;
     /// The player sets a `PlayerCount<set>$` operand names, as the server knows them: unset when it cannot say (the
     /// amount stays manual), empty when the set really is empty.
-    std::optional<QList<int>> rememberedPlayerIds;   ///< `Remembered`: the players an earlier link remembered
+    std::optional<QList<int>> rememberedPlayerIds; ///< `Remembered`: the players an earlier link remembered
     /// The player an earlier `ChoosePlayer` link picked (`ChosenCtrl` hand counts); unset when none did, so the
     /// amount stays manual.
     std::optional<int> chosenPlayerId;
@@ -242,10 +262,13 @@ struct BoardView
     std::optional<QList<int>> lostPlayerIds;         ///< `HasLost`: the players who lost the game
     std::optional<QList<int>> nonTriggeredTargetIds; ///< `DefinedNonTriggeredTarget`: every player but the trigger's
                                                      ///< target
-    std::optional<int> triggeredAttackedTargetId;    ///< `DefinedTriggeredAttackedTarget`: the attacked player
-    std::optional<int> triggeredCardOwnerId;         ///< `DefinedTriggeredCardOwner`: the triggering card's owner
-    std::optional<int> triggeredSourceControllerId;  ///< `DefinedTriggeredSourceController`: the damage source's
-                                                     ///< controller
+    /// `DefinedTriggeredAttackedTargetAndYou`: every player the attack declaration attacked; the set evaluator adds
+    /// you. Unset when the board cannot say who they were (the amount stays manual).
+    std::optional<QList<int>> attackedPlayerIds;
+    std::optional<int> triggeredAttackedTargetId;   ///< `DefinedTriggeredAttackedTarget`: the attacked player
+    std::optional<int> triggeredCardOwnerId;        ///< `DefinedTriggeredCardOwner`: the triggering card's owner
+    std::optional<int> triggeredSourceControllerId; ///< `DefinedTriggeredSourceController`: the damage source's
+                                                    ///< controller
     /// The player a per-player condition is about (in `PlayerCountOpponents$ConditionLTZ LifeTotal`, Z reads it as
     /// `DefinedPlayer.PlayerUID_RelativePlayerUID`); -1 outside such a condition.
     int relativePlayerId = -1;

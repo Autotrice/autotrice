@@ -150,13 +150,19 @@ const char *kScripts[][2] = {
                 "SVar:DBPutP1P1:DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
                 "CounterNum$ 2 | SubAbility$ DBExile\n"
                 "SVar:DBExile:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Exile\n"},
+    // Wheel of Sun and Moon's line (#2304).
+    {"wheel", "Name:Test Wheel\nManaCost:G W\nTypes:Enchantment\n"
+              "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card.!token+OwnedBy "
+              "Player.EnchantedBy | ReplaceWith$ Reveal\n"
+              "SVar:Reveal:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Library | "
+              "Defined$ ReplacedCard | LibraryPosition$ -1 | Reveal$ True | Shuffle$ False\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Rock", "Test Kismet", "Test Orb", "Test Cause",
-                             "Test Stunner", "Test Slow", "Test Hub", "Test Stasis", "Test Slayer"}) {
+                             "Test Stunner", "Test Slow", "Test Hub", "Test Stasis", "Test Slayer", "Test Wheel"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -488,6 +494,32 @@ TEST_F(ReplaceMoved2Test, ADyingCreatureDamagedByAnotherSourceIsNotExiled)
                                    QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
     EXPECT_EQ(verdict.blocker, nullptr);
     EXPECT_TRUE(verdict.zone.isEmpty());
+}
+
+// #2304: `OwnedBy Player.EnchantedBy` reads the player the line's holder enchants: that player's cards go to the
+// bottom of their library, and nobody else's move is replaced (or left to the player).
+TEST_F(ReplaceMoved2Test, TheEnchantedPlayersDyingCardsGoToTheLibraryBottom)
+{
+    startGame();
+    Server_Card *wheel = put(players[0], "Test Wheel");
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    ASSERT_NE(wheel, nullptr);
+    ASSERT_NE(mine, nullptr);
+    ASSERT_NE(theirs, nullptr);
+    wheel->setEnchantedPlayerId(players[1]->getPlayerId());
+    const QList<Server_Player *> all = {players[0], players[1]};
+    const effectsupport::MoveVerdict redirected =
+        effectsupport::moveVerdict(server.library, all, theirs, players[1], players[1], QStringLiteral("Battlefield"),
+                                   QStringLiteral("Graveyard"));
+    EXPECT_EQ(redirected.blocker, nullptr);
+    EXPECT_EQ(redirected.redirector, wheel);
+    EXPECT_EQ(redirected.zone, QString(ZoneNames::DECK));
+    EXPECT_EQ(redirected.libraryPosition, -1);
+    const effectsupport::MoveVerdict untouched = effectsupport::moveVerdict(
+        server.library, all, mine, players[0], players[0], QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+    EXPECT_EQ(untouched.blocker, nullptr);
+    EXPECT_TRUE(untouched.zone.isEmpty());
 }
 
 // The two forms below are backlog (8 cards each by body, under the ten that earns a slice): they must stay refused.

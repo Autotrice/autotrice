@@ -51,16 +51,16 @@ TEST(RepeatEachAmountsT6, ANamedOperandInTheCountsMathIsSupported)
     EXPECT_TRUE(plan.amounts.first().count);
 }
 
-TEST(RepeatEachAmountsT6, ANamedOperandThatReadsTheChainStaysManual)
+TEST(RepeatEachAmountsT6, ANamedOperandThatReadsTheChainIsLeftToTheResolver)
 {
-    // The math operand is not the iteration's count: it reads what an earlier link remembered.
+    // The math operand reads what an earlier link remembered: the plan cannot bake it, but the resolver reads it
+    // while the pass runs, with the pass subject framed.
     const rules::RepeatEachPlan plan =
         planFor("DB$ LoseLife | Defined$ Remembered | LifeAmount$ Y",
                 {{QStringLiteral("R"), QStringLiteral("Remembered$Amount")},
                  {QStringLiteral("Y"), QStringLiteral("Count$Valid Land.RememberedPlayerCtrl/Minus.R")}});
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:LoseLife.LifeAmount.expr")))
-        << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.amounts.isEmpty());
 }
 
 TEST(RepeatEachAmountsT6, APlayerCountOfTheIterationPlayersCardsIsSupported)
@@ -102,7 +102,8 @@ TEST(RepeatEachAmountsT6, AConditionOnTheIterationCountIsReadPerIteration)
 
 TEST(RepeatEachAmountsT6, RememberedLkiCountsStayManual)
 {
-    // Olorin's Searing Light reads the exiled creature's last known power: the planner holds no LKI of it.
+    // Olórin's Searing Light reads the exiled creature's last known power through a Valid filter:
+    // `RememberedLKI$Valid <sel>$CardPower` is not a list property the amount reader knows yet.
     const rules::RepeatEachPlan plan =
         planFor("DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ X",
                 {{QStringLiteral("X"), QStringLiteral("RememberedLKI$Valid Card.RememberedPlayerCtrl$CardPower")}});
@@ -111,15 +112,14 @@ TEST(RepeatEachAmountsT6, RememberedLkiCountsStayManual)
         << plan.reasons.join(",").toStdString();
 }
 
-TEST(RepeatEachAmountsT6, ACardRepeatCountOfTheIterationCardStaysManual)
+TEST(RepeatEachAmountsT6, ACardRepeatCountOfTheIterationCardIsLeftToTheResolver)
 {
-    // Baki's Curse repeats over creatures; the count would need the iteration card as the remembered one,
-    // which the per-player count reader the resolver has does not carry.
+    // Baki's Curse repeats over creatures; the count is of the Auras attached to the creature the pass is on, which
+    // the pass frame supplies while the chain runs.
     const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(
         rules::ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBA")),
         {{QStringLiteral("DBA"), QStringLiteral("DB$ DealDamage | Defined$ Remembered | NumDmg$ X")},
          {QStringLiteral("X"), QStringLiteral("Count$Valid Aura.AttachedTo Creature.IsRemembered/Times.2")}});
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:DealDamage.NumDmg.expr")))
-        << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.amounts.isEmpty());
 }

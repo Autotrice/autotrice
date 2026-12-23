@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_TURN_HISTORY_H
 #define COCKATRICE_RULES_TURN_HISTORY_H
 
@@ -45,6 +47,8 @@ struct TurnCast
     SpellFacts spell;
     /// The cast card's identity (only compared, never followed), for `CastSaSource`; 0 when not recorded.
     quintptr card = 0;
+    /// That card's zone-change count while it was this spell, so a later cast of the same card is told apart.
+    int cardZoneChanges = -1;
 };
 
 /// A permanent sacrificed this turn, as it was when sacrificed (last-known facts).
@@ -111,6 +115,7 @@ struct TurnHistory
 
     QHash<int, int> lifeGained; ///< by player id
     QHash<int, int> lifeLost;
+    QHash<int, int> diceRolled; ///< dice each player rolled this turn (RolledDie Number$: the Nth one)
     QHash<int, int> drawn;
     /// Each player's `drawn` count as the current draw step began: the first card drawn in the step is the next one
     /// (`FirstCardInDrawStep$`). Empty outside a draw step.
@@ -123,6 +128,7 @@ struct TurnHistory
     QSet<quintptr> discardedCards;
     QHash<int, int> crimes;     ///< crimes each player committed this turn (CR 700.13, `CommittedCrimeThisTurn`)
     QHash<int, int> surveilled; ///< cards each player surveilled this turn (`Count$YouSurveilThisTurn`)
+    QHash<int, int> scried;     ///< cards each player scried this turn (`Count$YouScryThisTurn`)
     /// TokenCreatedOnce (OnlyFirst$): each player's first token-creation batch id this turn (absent if none yet).
     QHash<int, int> firstTokenBatch;
     /// ManaExpend (CR 700.14): total mana each player has spent this turn to cast spells.
@@ -156,6 +162,12 @@ struct TurnHistory
     /// Damage each object dealt and was dealt this turn, keyed by card identity and zone-change count.
     QHash<QPair<quintptr, int>, int> damageDoneBy;
     QHash<QPair<quintptr, int>, int> damageReceived;
+    /// COMPAT-DAMAGE: the combat part of damageDoneBy, and the objects that dealt combat damage to a creature
+    /// (`dealtCombatDamageThisTurn` / `dealtCombatDamageThisTurn Creature`).
+    QHash<QPair<quintptr, int>, int> combatDamageDoneBy;
+    QSet<QPair<quintptr, int>> combatDamageToCreatureBy;
+    /// A combat damage recipient's type could not be read, so the to-a-creature record answers nothing.
+    bool combatDamageRecipientUnknown = false;
     /// THIS-TURN-ENTERED: the zone each object that changed zone this turn came from (ZoneNames; empty: no zone, as a
     /// token), keyed by the card's identity (its address, which is only compared, never followed). A card absent here
     /// did not enter its zone this turn. Being part of the history it is cleared when a turn begins and put back with
@@ -174,12 +186,37 @@ struct TurnHistory
     /// How many attacks each source (identity and zone-change count) has declared this turn, raised when one is
     /// declared and lowered when it is taken back (`FirstAttack$`).
     QHash<QPair<quintptr, int>, int> attacksDeclaredBySource;
+    /// How many times each source (identity and zone-change count) has regenerated this turn, raised when a
+    /// regeneration shield is used on it (`Count$RegeneratedThisTurn`).
+    QHash<QPair<quintptr, int>, int> regeneratedThisTurn;
     /// Distinct opponent player ids each player declared an attack against this turn (persists if attackers die or
     /// change controllers, cleared if undeclared; `PlayerCountPropertyYou$OpponentsAttackedThisTurn`).
     QHash<int, QHash<int, QSet<QPair<quintptr, int>>>> attackedOpponentsByPlayer;
     /// Combat phases begun this turn (a beginning of combat step, or a jump into the combat steps), so a second combat
     /// can be told from the first (ActivationFirstCombat$).
     int combatsBegun = 0;
+    /// ATTACKED-THIS-COMBAT: creatures declared as attackers in each combat this turn, keyed by `combatsBegun`
+    /// (`attackedThisCombat <op><n>`). Only confirmed declarations are counted (the Attacks event is offered once the
+    /// attackers are confirmed), so a take-back before that never raises it.
+    QHash<int, int> attackersByCombat;
+    /// BLOCKED-SINCE-UPKEEP: for each player, the cards that blocked or were blocked since the end of that player's
+    /// last upkeep (both parties of a block, keyed by identity and zone-change count). Carried across turns; one
+    /// player's set is dropped when their upkeep ends (`blockedOrBeenBlockedSinceYourLastUpkeep`).
+    QHash<int, QSet<QPair<quintptr, int>>> blockedSinceUpkeep;
+    /// BLOCKED-THIS-TURN: the blockers of each combat this turn, keyed by `combatsBegun` and holding the blocker's
+    /// identity and zone-change count. A set only grows while its combat is locked (a blocker that leaves combat
+    /// still blocked this turn); it is dropped when the blocks are unconfirmed.
+    QHash<int, QSet<QPair<quintptr, int>>> blockersByCombat;
+    /// Whether @p key blocked in any combat this turn.
+    [[nodiscard]] bool blocked(QPair<quintptr, int> key) const
+    {
+        for (const QSet<QPair<quintptr, int>> &blockers : blockersByCombat) {
+            if (blockers.contains(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
     bool movesTruncated = false;
     bool movesTruncatedLastTurn = false;
     bool castsTruncated = false;

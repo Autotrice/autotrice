@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "mana_ability.h"
 
 #include "animate_spec.h"
@@ -5,6 +7,7 @@
 #include "keyword_grant.h"
 #include "pt_static.h"
 #include "script_support.h"
+#include "triggers/event_params.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -37,6 +40,15 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
     bool amountOk = true;
     const QString amountText = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
     int amount = amountText.toInt(&amountOk);
+    if (out.tapAmountIsX) {
+        // MANA-X-TAP: X is how many permanents the cost taps, so the amount must be that same X.
+        const bool paidX = amountText == QLatin1String("Count$xPaid") ||
+                           svars.value(amountText).trimmed() == QLatin1String("Count$xPaid");
+        if (!paidX) {
+            out.unsupported << QStringLiteral("mana-cost:") + out.tapRaw;
+            return;
+        }
+    }
     if (!out.xCounter.isEmpty() && !out.xAddsBase) {
         // STORAGE-MANA: the amount is the X paid, so only an `Amount$` SVar that is `Count$xPaid`, of one fixed letter,
         // a choice of colours, or `Any`.
@@ -172,6 +184,10 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
         // MANA-REFLECT-SELF: the permanent's own colours (Katilda, Dawnhart Prime). The server scans the board for
         // the selector, and `Card.Self` matches only the source, so that is the same set.
         out.reflectValid = ValidSelector::parse(QStringLiteral("Card.Self"));
+    } else if (valid == QLatin1String("Defined.ExiledWith") && out.reflectIs) {
+        // MANA-REFLECT-EXILED-WITH: the colours of the cards the source's own ability exiled with it (Pit of
+        // Offerings), read by the server from the exiled-with records at tap time.
+        out.reflectExiledWith = true;
     } else if (valid.startsWith(QLatin1String("Defined")) || valid.isEmpty()) {
         out.unsupported << QStringLiteral("reflect-valid:%1").arg(valid);
         return;
@@ -181,10 +197,10 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
             out.unsupported << QStringLiteral("valid:") + part;
         }
     }
-    for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
-        if (ability.has(key)) {
-            out.unsupported << QStringLiteral("param:%1.%2").arg(ability.api, key);
-        }
+    // RestrictValid is not refused here: parseManaLine reads it (ManaRestriction::parse) and the server's CostPayer
+    // enforces it when the mana is spent, for a reflected line as for any other.
+    if (ability.has(QStringLiteral("SubAbility"))) {
+        out.unsupported << QStringLiteral("param:%1.SubAbility").arg(ability.api);
     }
 }
 
@@ -203,15 +219,20 @@ struct CostShape
     /// MANA-SAC: `Sac<1/Valid>` of another permanent the player picks (Ashnod's Altar, Phyrexian Tower).
     QString sacValid;
     QString sacDescription;
-    /// MANA-TAPX: `tapXType<1/Valid>`, another untapped permanent the player picks (Springleaf Drum, Urza).
+    /// MANA-TAPX: `tapXType<N/Valid>`, another untapped permanent the player picks (Springleaf Drum, Urza). With `X`
+    /// for N the picks are also the amount (MANA-X-TAP).
     QString tapValid;
     int tapAmount = 1;
+    bool tapAmountIsX = false;
     QString tapDescription;
+    QString tapRaw;
     /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` part: cards the
-    /// player picks from their hand or graveyard.
+    /// player picks from their hand or graveyard. `CollectEvidence<N>` is read as an `ExileFromGrave` pick whose
+    /// `N` is the least summed mana value of the picks (pickTotalManaValue), not their count.
     QString pickKind;
     QString pickValid;
     int pickAmount = 0;
+    bool pickTotalManaValue = false;
     QString pickDescription;
     QString pickRaw;
     QString xCounter;    ///< STORAGE-MANA: `SubCounter<X/TYPE>` from the permanent itself
@@ -241,13 +262,26 @@ bool isFixedAmount(const CostPart &part)
     return !part.amountIsX && part.amount >= 1 && part.amountText.trimmed() == QString::number(part.amount);
 }
 
+/// `X1+`: Forge's X with a minimum of one (Rasputin, Jetfire), the same announced X as `X`. The server reads it like
+/// `X`; only the least amount differs, and the X path already asks for at least one.
+bool isXAmount(const CostPart &part)
+{
+    return part.amountIsX || part.amountText.trimmed() == QLatin1String("X1+");
+}
+
+/// A part's third argument that only names the source (`NICKNAME`, `CARDNAME`), not another card to pick.
+bool namesSource(const QString &description)
+{
+    return description.isEmpty() || description == QLatin1String("NICKNAME") ||
+           description == QLatin1String("CARDNAME");
+}
+
 /// A mana ability the server runs costs a mix of `T`, a plain mana part, `PayLife<N>` for a fixed N, counters, and one
 /// permanent to sacrifice or tap. Anything else (tapping several permanents, discarding, exiling from a graveyard...)
 /// names its part.
 CostShape costShape(const ScriptAbility &ability)
 {
     CostShape shape;
-    QString tapRaw;
     const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
     shape.tap = cost.tap;
     shape.untap = cost.untap && !cost.tap;
@@ -262,14 +296,14 @@ CostShape costShape(const ScriptAbility &ability)
     for (const CostPart &part : cost.parts) {
         if (part.kind == QLatin1String("PayLife") && !part.amountIsX && part.amount >= 1 && part.selector.isEmpty()) {
             shape.life += part.amount;
-        } else if (part.kind == QLatin1String("SubCounter") && part.amountIsX && shape.xCounter.isEmpty() &&
+        } else if (part.kind == QLatin1String("SubCounter") && isXAmount(part) && shape.xCounter.isEmpty() &&
                    !part.selector.isEmpty() && part.selector != QLatin1String("LOYALTY") &&
-                   part.description.isEmpty() && ability.api == QLatin1String("Mana")) {
+                   namesSource(part.description) && ability.api == QLatin1String("Mana")) {
             shape.xCounter = part.selector;
         } else if (part.kind == QLatin1String("SubCounter") && !part.amountIsX && part.amount >= 1 &&
                    shape.counterType.isEmpty() && !part.selector.isEmpty() &&
                    part.selector != QLatin1String("LOYALTY") && ability.api == QLatin1String("Mana") &&
-                   part.amountText.trimmed() == QString::number(part.amount)) {
+                   part.amountText.trimmed() == QString::number(part.amount) && namesSource(part.description)) {
             shape.counterType = part.selector;
             shape.counterAmount = part.amount;
         } else if (part.kind == QLatin1String("AddCounter") && !part.amountIsX && part.amount >= 1 &&
@@ -314,13 +348,23 @@ CostShape costShape(const ScriptAbility &ability)
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             shape.sacValid = costSelector(part.selector);
             shape.sacDescription = part.description;
-        } else if (part.kind == QLatin1String("tapXType") && shape.tapValid.isEmpty() && !part.amountIsX &&
-                   part.amount >= 1 && !part.selector.isEmpty() && !part.targetsSelf() &&
+        } else if (part.kind == QLatin1String("tapXType") && shape.tapValid.isEmpty() &&
+                   (isXAmount(part) || part.amount >= 1) && !part.selector.isEmpty() && !part.targetsSelf() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             shape.tapValid = costSelector(part.selector);
-            shape.tapAmount = part.amount;
+            shape.tapAmountIsX = isXAmount(part);
+            shape.tapAmount = shape.tapAmountIsX ? 1 : part.amount;
             shape.tapDescription = part.description;
-            tapRaw = part.raw;
+            shape.tapRaw = part.raw;
+        } else if (part.kind == QLatin1String("CollectEvidence") && shape.pickKind.isEmpty() && !part.amountIsX &&
+                   part.amount >= 1 && part.selector.isEmpty()) {
+            // MANA-COST-PICK: collect evidence N: exile any number of graveyard cards whose mana values total N.
+            shape.pickKind = QStringLiteral("ExileFromGrave");
+            shape.pickValid = QStringLiteral("Card");
+            shape.pickAmount = part.amount;
+            shape.pickTotalManaValue = true;
+            shape.pickDescription = part.description;
+            shape.pickRaw = part.raw;
         } else if (part.kind == QLatin1String("Discard") && part.selector == QLatin1String("Hand") &&
                    part.amountText.trimmed() == QLatin1String("0") && shape.pickKind.isEmpty()) {
             // `Discard<0/Hand>`: discard your whole hand (Lion's Eye Diamond); nothing is picked.
@@ -374,7 +418,7 @@ CostShape costShape(const ScriptAbility &ability)
     }
     if (!shape.tapValid.isEmpty() && (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.xCounter.isEmpty() ||
                                       !shape.counterType.isEmpty() || !shape.pickKind.isEmpty())) {
-        shape.blocker = tapRaw; // one pick per activation, and no printed card combines them
+        shape.blocker = shape.tapRaw; // one pick per activation, and no printed card combines them
     }
     if (!shape.pickKind.isEmpty() &&
         (!shape.sacValid.isEmpty() || !shape.xCounter.isEmpty() || !shape.counterType.isEmpty())) {
@@ -705,12 +749,15 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         mana.tapValid = shape.tapValid;
         mana.tapSelector = ValidSelector::parse(shape.tapValid);
         mana.tapAmount = shape.tapAmount;
+        mana.tapAmountIsX = shape.tapAmountIsX;
         mana.tapDescription = shape.tapDescription;
+        mana.tapRaw = shape.tapRaw;
     }
     if (!shape.pickKind.isEmpty()) {
         mana.cardPick.kind = shape.pickKind;
         mana.cardPick.valid = shape.pickValid;
         mana.cardPick.amount = shape.pickAmount;
+        mana.cardPick.totalManaValue = shape.pickTotalManaValue;
         mana.cardPick.wholeHand = shape.pickValid == QLatin1String("Hand") && shape.pickAmount == 0;
         if (!mana.cardPick.wholeHand) {
             mana.cardPick.selector = ValidSelector::parse(shape.pickValid);
@@ -959,12 +1006,18 @@ bool selectorTestsNoType(const QString &selector, bool keepsCreature = false)
         keepsCreature ? QSet<QString>{"Card", "Permanent", "Creature"} : QSet<QString>{"Card", "Permanent"};
     // IsRemembered reads the effect's remembered set, never a type: a type change on the same line can't change
     // which cards it names.
-    static const QSet<QString> props = {"Self",    "Other",      "Enchanted", "EnchantedBy", "EquippedBy",
-                                        "YouCtrl", "OppCtrl",    "tapped",    "untapped",    "attacking",
-                                        "token",   "YouDontOwn", "YouOwn",    "IsRemembered"};
+    static const QSet<QString> props = {"Self", "Other", "Enchanted", "EnchantedBy", "EquippedBy", "YouCtrl", "OppCtrl",
+                                        "tapped", "untapped", "attacking", "token", "YouDontOwn", "YouOwn",
+                                        "IsRemembered",
+                                        // Supertypes and the controller/owner references are not card types: a
+                                        // layer-4 change leaves them as they were.
+                                        "nonLegendary", "EnchantedPlayerCtrl", "EnchantedOwnerCtrl"};
     for (const QString &term : selector.split(QLatin1Char(','))) {
         const QString base = term.section(QLatin1Char('.'), 0, 0).trimmed();
-        if (!bases.contains(base)) {
+        // The attached-to words name the card an Aura/Equipment is on; a type change of that card does not change
+        // whether it is enchanted or equipped.
+        const bool attachedTo = base == QLatin1String("Enchanted") || base == QLatin1String("Equipped");
+        if (!attachedTo && !bases.contains(base)) {
             return false;
         }
         for (const QString &prop : term.section(QLatin1Char('.'), 1).split(QLatin1Char('+'), Qt::SkipEmptyParts)) {
@@ -1021,7 +1074,9 @@ void parseTypeRemoval(const ScriptAbility &ability,
             grant.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + QLatin1String(key)));
         }
     }
-    const KeywordGrant keywords = KeywordGrant::parse(rest, svars);
+    // The keyword half lands on a battlefield permanent (its own static line), so a cost-bearing keyword
+    // (`Crew:5`) is read here as it is by the keyword walk.
+    const KeywordGrant keywords = KeywordGrant::parse(rest, svars, true);
     const PtStatic pt = PtStatic::parse(rest, svars);
     if (keywords.present && !keywords.supported()) {
         grant.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:AddKeyword")));
@@ -1078,6 +1133,10 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         "Secondary", "Affected", "AffectedDefined", "AddType", "AffectedZone", "EffectZone", "AddKeyword", "AddPower",
         "AddToughness", "SetPower", "SetToughness", "Station", "AddAbility", "AddTrigger", "AddSVar", "SetColor",
         "AddAllCreatureTypes", "RemoveAllAbilities",
+        // The colour layer reads AddColor$ beside the type change ("is a black Zombie").
+        "AddColor",
+        // Goad$ is GoadStatic's; it judges the line's gate and affected set, so the type change still applies.
+        "Goad",
         // CDA-TYPE: the flag is a marker (AffectedZones reads a CDA as every zone); the type grant is the same.
         "CharacteristicDefining"};
     for (const auto &param : ability.params) {
@@ -1096,8 +1155,11 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
             result.unsupported.append(result.condition.unmeasurable(svars));
         }
     }
+    // EffectZone$ Battlefield is the default; Command is where a vanguard, plane or commander static is hosted
+    // (recomputePtStatics and the server's type-grant walk read those too). Any other zone is not evaluated.
     if (ability.has(QStringLiteral("EffectZone")) &&
-        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield") &&
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Command")) {
         result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:EffectZone")));
     }
     if (ability.has(QStringLiteral("Station"))) {
@@ -1178,7 +1240,8 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         static const QSet<QString> allowed = {"ValidCard",    "Activator", "Execute",
                                               "TriggerZones", "Static",    "Produced"};
         for (const auto &param : trigger.params) {
-            if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+            if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
+                !StaticCondition::isGateKey(param.first) && param.first != QLatin1String("CheckDefinedPlayer")) {
                 bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:") + param.first);
             }
         }
@@ -1201,10 +1264,30 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             bonus.unsupported << QStringLiteral("activator:") + activator;
         }
         bonus.activatorYou = activator == QLatin1String("You");
-        if (trigger.has(QStringLiteral("TriggerZones")) &&
-            trigger.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Battlefield")) {
-            bonus.unsupported << attributedParamReason(
-                trigger.api, QStringLiteral("param:TriggerZones")); // an Effect object in the command zone
+        if (trigger.has(QStringLiteral("TriggerZones"))) {
+            const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
+            if (zones == QLatin1String("Command")) {
+                bonus.commandZone = true; // a vanguard or plane's trigger, applied only while it sits there
+            } else if (zones != QLatin1String("Battlefield")) {
+                bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:TriggerZones"));
+            }
+        }
+        // The intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$, ...) is re-read here: the bonus applies
+        // only while it holds, and the server judges it on the board at tap time.
+        bonus.gate = StaticCondition::parseParams(trigger);
+        if (!bonus.gate.isSupported()) {
+            bonus.unsupported += bonus.gate.reasons;
+        } else if (bonus.gate.conditional) {
+            bonus.unsupported += bonus.gate.unmeasurable(face.svars);
+        }
+        if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
+            const QString text = trigger.param(QStringLiteral("CheckDefinedPlayer")).trimmed();
+            TriggerSpec::DesignationCondition designation = TriggerSpec::DesignationCondition::None;
+            if (eventparams::designationCondition(text, designation)) {
+                bonus.checkDefinedPlayer = text;
+            } else {
+                bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:CheckDefinedPlayer"));
+            }
         }
         bonus.valid = ValidSelector::parse(trigger.param(QStringLiteral("ValidCard")));
         for (const QString &part : bonus.valid.unsupported) {
@@ -1253,6 +1336,10 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             if (anyColors) {
                 bonus.anyColor = true;
                 bonus.anyColorAmount = parsed.amount;
+            } else if (parsed.counted && !parsed.choose && !parsed.fixed.isEmpty()) {
+                // `Produced$ G | Amount$ X`: the server repeats the fixed letters X times, counted at tap time.
+                bonus.counted = true;
+                bonus.count = parsed.count;
             } else if (parsed.choose || parsed.counted || parsed.fixed.isEmpty()) {
                 bonus.unsupported << QStringLiteral("produced:%1").arg(effect.param(QStringLiteral("Produced")));
             }

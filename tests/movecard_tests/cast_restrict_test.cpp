@@ -131,7 +131,7 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"rule", "Name:Rule of Law\nManaCost:2 W\nTypes:Enchantment\n"
+    {"rule", "Name:Test Enchantment Alpha\nManaCost:2 W\nTypes:Enchantment\n"
              "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | NumLimitEachTurn$ 1 | Description$ Each player "
              "can't cast more than one spell each turn.\n"},
     {"creatureban", "Name:Test Creature Ban\nManaCost:2\nTypes:Enchantment\n"
@@ -148,9 +148,15 @@ const char *kScripts[][2] = {
     {"flashy", "Name:Flash Walker\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
                "S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You | Description$ You may cast "
                "creature spells as though they had flash.\n"},
-    {"orrery", "Name:Vedalken Orrery\nManaCost:4\nTypes:Artifact\n"
+    {"orrery", "Name:Test Artifact Bravo\nManaCost:4\nTypes:Artifact\n"
                "S:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You | Description$ You may cast "
                "spells as though they had flash.\n"},
+    // Mana Maze's own line.
+    {"maze", "Name:Test Maze\nManaCost:1 U\nTypes:Enchantment\n"
+             "S:Mode$ CantBeCast | ValidCard$ Card.SharesColorWith LastCastThisTurn | Description$ Players can't cast "
+             "spells that share a color with the spell most recently cast this turn.\n"},
+    {"redspell", "Name:Test Red Spell\nManaCost:R\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
+    {"bluespell", "Name:Test Blue Spell\nManaCost:U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"cage", "Name:Test Cage\nManaCost:1\nTypes:Artifact\n"
              "S:Mode$ CantBeCast | Origin$ Graveyard,Library | Description$ Players can't cast spells from graveyards "
              "or libraries.\n"},
@@ -213,7 +219,11 @@ std::string makeDeck()
     for (const char *name : {"Test Bear",
                              "Test Bear",
                              "Test Creature Ban",
-                             "Rule of Law",
+                             "Test Maze",
+                             "Test Red Spell",
+                             "Test Blue Spell",
+                             "Test Blue Spell",
+                             "Test Enchantment Alpha",
                              "Null Lock",
                              "Test Rock",
                              "Combo Pin",
@@ -225,7 +235,7 @@ std::string makeDeck()
                              "Serra Pin",
                              "Loyalty Lock",
                              "Test Walker",
-                             "Vedalken Orrery",
+                             "Test Artifact Bravo",
                              "Tap Curse",
                              "Test Binder",
                              "Test Chill",
@@ -512,7 +522,7 @@ TEST_F(CastRestrictTest, SecondSpellUnderACastLimitPostsAnAdvisoryAndStaysOnTheS
     startGame();
     Server_Player *p = activePlayer();
     auto *ui = uis[p->getPlayerId()];
-    ASSERT_NE(place(p, "Rule of Law", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(p, "Test Enchantment Alpha", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     Server_Card *first = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     Server_Card *second = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     ASSERT_NE(first, nullptr);
@@ -537,7 +547,7 @@ TEST_F(CastRestrictTest, AFaceDownCastsAdvisoryKeepsItsNameHidden)
     // anyone.
     startGame();
     Server_Player *p = activePlayer();
-    ASSERT_NE(place(p, "Rule of Law", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(p, "Test Enchantment Alpha", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     Server_Card *first = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     Server_Card *second = place(p, "Flash Walker", ZoneNames::DECK, ZoneNames::HAND);
     ASSERT_NE(first, nullptr);
@@ -708,7 +718,7 @@ TEST_F(FlashTimingTest, VedalkenOrreryStyleStaticCoversEverySpellOfItsController
 {
     startGame();
     Server_Player *p = activePlayer();
-    ASSERT_NE(place(p, "Vedalken Orrery", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(p, "Test Artifact Bravo", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     Server_Card *rock = place(p, "Test Rock", ZoneNames::DECK, ZoneNames::HAND);
     ASSERT_NE(rock, nullptr);
     setPhase(p, 4);
@@ -725,7 +735,7 @@ TEST_F(FlashTimingTest, AutomationOffNeverRefuses)
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), bear).isEmpty());
 }
 
-/// Real Forge scripts, when FORGE_CARDSFOLDER is set: the parse reasons of three real static lines are empty.
+/// Forge-syntax scripts, when FORGE_CARDSFOLDER is set: the parse reasons of three static lines are empty.
 TEST(CastRestrictRealCards, RealScriptsParseWithoutReasons)
 {
     const QString root = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
@@ -754,7 +764,7 @@ TEST_F(CastRestrictTest, AutomationOffAdvisesNothing)
     startGame(false);
     Server_Player *p = activePlayer();
     auto *ui = uis[p->getPlayerId()];
-    ASSERT_NE(place(p, "Rule of Law", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(p, "Test Enchantment Alpha", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     Server_Card *first = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     Server_Card *second = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     EXPECT_EQ(play(p, ZoneNames::HAND, first, ZoneNames::STACK), Response::RespOk);
@@ -947,12 +957,78 @@ TEST_F(CastRestrictTest, OriginGraveyardRestrictionAdvisesOnMoveAndRefusesPayCos
     EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
 }
 
+/// #2594: Mana Maze compares a spell with the one cast before it, never with itself, though the turn's cast history
+/// already holds it when it is paid for.
+TEST_F(CastRestrictTest, SharesColorWithLastCastComparesWithTheSpellCastBeforeIt)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    auto *ui = uis[p->getPlayerId()];
+    ASSERT_NE(place(p, "Test Maze", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    const auto payFor = [&](const Server_Card *spell) {
+        Command_PayCost pay;
+        pay.set_card_id(spell->getId());
+        GameEventStorage ges;
+        return p->cmdPayCost(pay, rc, ges);
+    };
+    const auto castFromHand = [&](const char *name) {
+        Server_Card *spell = place(p, name, ZoneNames::DECK, ZoneNames::HAND);
+        EXPECT_EQ(play(p, ZoneNames::HAND, spell, ZoneNames::STACK), Response::RespOk);
+        return spell;
+    };
+    // The first spell of the turn has nothing before it.
+    Server_Card *red = castFromHand("Test Red Spell");
+    EXPECT_EQ(castNotices(ui), 0);
+    EXPECT_EQ(payFor(red), Response::RespOk);
+    // Returned to hand and cast again, the same card is a new spell: it shares its colour with its own first cast.
+    ASSERT_EQ(play(p, ZoneNames::STACK, red, ZoneNames::HAND), Response::RespOk);
+    ASSERT_EQ(play(p, ZoneNames::HAND, red, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(ui), 1);
+    EXPECT_EQ(payFor(red), Response::RespContextError);
+    // Another colour is allowed ...
+    const Server_Card *blue = castFromHand("Test Blue Spell");
+    EXPECT_EQ(castNotices(ui), 1);
+    EXPECT_EQ(payFor(blue), Response::RespOk);
+    // ... and the same colour as the spell just before is not.
+    const Server_Card *blueAgain = castFromHand("Test Blue Spell");
+    EXPECT_EQ(castNotices(ui), 2);
+    EXPECT_EQ(payFor(blueAgain), Response::RespContextError);
+}
+
+/// #2594: a spell cast in response, before the first one is paid for, is not the spell cast before it.
+TEST_F(CastRestrictTest, SharesColorWithLastCastIgnoresASpellCastInResponseBeforePayment)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    ASSERT_NE(place(p, "Test Maze", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    const auto payFor = [&](const Server_Card *spell) {
+        Command_PayCost pay;
+        pay.set_card_id(spell->getId());
+        GameEventStorage ges;
+        return p->cmdPayCost(pay, rc, ges);
+    };
+    const auto castFromHand = [&](const char *name) {
+        Server_Card *spell = place(p, name, ZoneNames::DECK, ZoneNames::HAND);
+        EXPECT_EQ(play(p, ZoneNames::HAND, spell, ZoneNames::STACK), Response::RespOk);
+        return spell;
+    };
+    // Blue first, with nothing before it; a blue response does not make it illegal, but is illegal itself.
+    const Server_Card *blue = castFromHand("Test Blue Spell");
+    const Server_Card *blueResponse = castFromHand("Test Blue Spell");
+    EXPECT_EQ(payFor(blue), Response::RespOk);
+    EXPECT_EQ(payFor(blueResponse), Response::RespContextError);
+    // The other way round: a red response does not make that second blue spell legal.
+    const Server_Card *red = castFromHand("Test Red Spell");
+    EXPECT_EQ(payFor(blueResponse), Response::RespContextError);
+    EXPECT_EQ(payFor(red), Response::RespOk);
+}
+
 TEST_F(CastRestrictTest, NumLimitCountsHandCastAgainstSecondCastFromGraveyard)
 {
     startGame();
     Server_Player *p = activePlayer();
     auto *ui = uis[p->getPlayerId()];
-    ASSERT_NE(place(p, "Rule of Law", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(p, "Test Enchantment Alpha", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     Server_Card *first = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     Server_Card *second = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
     ASSERT_NE(first, nullptr);

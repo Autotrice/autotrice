@@ -245,6 +245,13 @@ QStringList eachPlayer(const char *put)
         (QByteArray("A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ Put\nSVar:Put:") + put + "\n")
             .constData());
 }
+
+QStringList eachCard(const char *put)
+{
+    return chainReasons(
+        (QByteArray("A:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ Put\nSVar:Put:") + put + "\n")
+            .constData());
+}
 } // namespace
 
 // J4c: inside a RepeatEach over players the remembered player is the iteration's player: each of them picks from their
@@ -276,10 +283,14 @@ TEST(ZoneMoveSupport, RememberedPlayerOutsideARepeatStaysManual)
     EXPECT_FALSE(chainReasons("A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
                               "DefinedPlayer$ Player.IsRemembered | ChangeNum$ 1\n")
                      .isEmpty());
-    // A card's owner or controller is not the iteration's player.
+    // A card's owner or controller is not the iteration's player: a player pass has no iteration card to own.
     EXPECT_FALSE(eachPlayer("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | "
                             "DefinedPlayer$ RememberedOwner")
                      .isEmpty());
+    // Over cards the iteration card is the remembered one, so its owner is read.
+    EXPECT_TRUE(eachCard("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | "
+                         "DefinedPlayer$ RememberedOwner")
+                    .isEmpty());
 }
 
 // J4c: `DefinedPlayer$ ChosenPlayer` names the player an earlier ChoosePlayer link picked.
@@ -323,6 +334,10 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
          "Destination$ Battlefield | WithCountersType$ P1P1 | SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ "
          "True\n",
          ""},
+        // #2612: a library search places the counters on the card it puts onto the battlefield
+        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
+         "WithCountersType$ STUN\n",
+         ""},
         // already worked before J4d: the other condition readers and the commander moves
         {"A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Hand | ConditionDefined$ "
          "Targeted | ConditionPresent$ Card.Green,Card.Red | ConditionCompare$ EQ0\n",
@@ -340,9 +355,12 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
 TEST(ZoneMoveJ4d, FormsThatStayManualKeepTheirReason)
 {
     const J4dCase refused[] = {
-        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
-         "WithCountersType$ STUN\n",
-         "WithCountersType"},
+        // a library search reads counters only onto the battlefield (#2612), and never a keyword it doesn't run
+        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | WithCountersType$ STUN\n",
+         "ChangeZone.WithCounters"},
+        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature | "
+         "WithCountersType$ Decayed\n",
+         "ChangeZone.WithCounters"},
         // the steal-from-hand pick onto the battlefield is automated by #1813; to another zone it stays manual
         {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Exile | ValidTgts$ Opponent | ChangeType$ Creature | "
          "GainControl$ True | RememberChanged$ True\n",

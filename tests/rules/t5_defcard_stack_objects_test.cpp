@@ -117,7 +117,9 @@ TEST(T5DefcardStackObjectsTest, CounterScansTheStacksForValidStack)
     EXPECT_TRUE(linkSupported("Counter | Defined$ ValidStack Activated.OppCtrl"));
     EXPECT_TRUE(linkSupported("Counter | Defined$ ValidStack Triggered.OppCtrl"));
     // A selector with a part ValidSelector cannot read stays manual.
-    EXPECT_FALSE(linkSupported("Counter | Defined$ ValidStack Spell.sharesNameWith ExiledWithSource"));
+    EXPECT_FALSE(linkSupported("Counter | Defined$ ValidStack Spell.sharesNameWith NoSuchReference"));
+    // `ExiledWithSource` is the `Exiled` record, which the scan supplies.
+    EXPECT_TRUE(linkSupported("Counter | Defined$ ValidStack Spell.sharesNameWith ExiledWithSource"));
     // A target and a stack scan would name two subjects.
     EXPECT_FALSE(linkSupported("Counter | Defined$ ValidStack Spell.Other | ValidTgts$ Card"));
 }

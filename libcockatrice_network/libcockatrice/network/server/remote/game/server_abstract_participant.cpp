@@ -21,6 +21,7 @@
 #include "server_game.h"
 #include "server_journal.h"
 #include "server_keyword_statics.h"
+#include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_capabilities.h"
 #include "server_rules_support.h"
@@ -57,6 +58,7 @@
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand_size.pb.h>
 #include <libcockatrice/protocol/pb/command_kick_from_game.pb.h>
 #include <libcockatrice/protocol/pb/command_leave_game.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -343,21 +345,24 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
     }
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     auto *re = new Response_CardSupport;
-    // The card the id names on the asker's own battlefield, when the name matches too.
+    // The card the id names among the asker's own cards, when the name matches too. The command zone is where an
+    // Effect's emblem card (and a commander) keeps its activated abilities, so it is asked like the battlefield.
     const auto *asker = dynamic_cast<const Server_AbstractPlayer *>(this);
-    Server_Card *tableCard = nullptr;
+    Server_Card *ownCard = nullptr;
     if (cmd.has_card_id() && asker) {
-        Server_CardZone *table = asker->getZones().value(ZoneNames::TABLE, nullptr);
-        tableCard = table ? table->getCard(static_cast<int>(cmd.card_id())) : nullptr;
-        if (tableCard &&
-            (tableCard->getFaceDown() || tableCard->getName() != QString::fromStdString(cmd.card_name()))) {
-            tableCard = nullptr;
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+            Server_CardZone *zone = asker->getZones().value(zoneName, nullptr);
+            Server_Card *card = zone ? zone->getCard(static_cast<int>(cmd.card_id())) : nullptr;
+            if (card && !card->getFaceDown() && card->getName() == QString::fromStdString(cmd.card_name())) {
+                ownCard = card;
+                break;
+            }
         }
     }
     // cockatrice-commander#1199: a token on the table made from a script is described by that script, not its name.
     std::shared_ptr<const rules::CardScript> tokenScript;
-    if (tableCard && library && !tableCard->getTokenScript().isEmpty()) {
-        tokenScript = library->findToken(tableCard->getTokenScript());
+    if (ownCard && library && !ownCard->getTokenScript().isEmpty()) {
+        tokenScript = library->findToken(ownCard->getTokenScript());
     }
     const bool known = serverrules::describeCardSupport(library, QString::fromStdString(cmd.card_name()),
                                                         QString::fromStdString(cmd.face_name()), *re, tokenScript);
@@ -367,8 +372,8 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
     }
     if (cmd.has_card_id()) {
         appendGrantedCycling(game, this, cmd, library, *re);
-        if (tableCard) {
-            serverrules::appendGrantedAbilities(game, getPlayerId(), tableCard, *re);
+        if (ownCard) {
+            serverrules::appendGrantedAbilities(game, getPlayerId(), ownCard, *re);
         }
     }
     rc.setResponseExtension(re);
@@ -393,6 +398,16 @@ Response::ResponseCode Server_AbstractParticipant::cmdRewindVote(const Command_R
         return Response::RespFunctionNotAllowed;
     }
     return rewindvote::vote(game, playerId, cmd.vote(), ges);
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdKeepHandSize(const Command_KeepHandSize & /*cmd*/,
+                                                                   ResponseContainer & /*rc*/,
+                                                                   GameEventStorage &ges)
+{
+    if (isSpectator() || !game->getGameStarted()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    return game->keepHandSize(playerId, ges) ? Response::RespOk : Response::RespContextError;
 }
 
 Response::ResponseCode Server_AbstractParticipant::cmdPromptResponse(const Command_PromptResponse & /*cmd*/,
@@ -737,7 +752,7 @@ Response::ResponseCode Server_AbstractParticipant::cmdNextTurn(const Command_Nex
         return Response::RespFunctionNotAllowed;
     }
 
-    game->passTurn();
+    game->passTurn(true); // a judge's pass is forced: it does not wait on a hand over its limit
     return Response::RespOk;
 }
 
@@ -1024,7 +1039,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     Server_Game *const g = game;
     g->clearTriggerEvents(); // only events of this command may be offered triggers
     if (type != GameCommand::DRAW_CARDS && type != GameCommand::UNDO_DRAW) {
-        g->setLastDrawOffers(-1, {}); // only a draw right before its undo may withdraw offers
+        // Only a draw right before its undo may withdraw offers: another command makes the kept ones stale.
+        for (Server_AbstractPlayer *p : g->getPlayers()) {
+            if (auto *player = qobject_cast<Server_Player *>(p)) {
+                player->clearDrawOffers();
+            }
+        }
     }
     g->markCommandStart();
     g->clearSagaReadAhead();
@@ -1038,13 +1058,18 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     // UNDO-S3: a command that pushes no record of its own is undone from the difference it made. An undo, a mana tap
     // and the mana undo have their own stacks.
     std::optional<undoentries::Scope> undoScope;
-    if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA) {
+    // #2445: chat changes nothing on the board; an entry for its post-command recompute would make Undo take back the
+    // chat instead of the last action.
+    if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA &&
+        type != GameCommand::GAME_SAY) {
         bool labelHidden = false;
         undoentries::CardIdentity card;
         const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden, &card);
         undoScope.emplace(g, getPlayerId(), label, undoentries::ScopeKind::Command, labelHidden, card);
     }
     const MovedPermanentSpell movedSpell = movedPermanentSpell(g, getPlayerId(), command);
+    auto *drawingPlayer = qobject_cast<Server_Player *>(g->getPlayers().value(getPlayerId()));
+    const int drawnBefore = drawingPlayer ? drawingPlayer->getLastDrawList().size() : 0;
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
     if (movedSpell.card && response == Response::RespOk && g->getResolvesRecorded() == resolvesBefore) {
         recordMovedPermanentSpell(g, getPlayerId(), movedSpell); // a move that recorded nothing itself
@@ -1079,8 +1104,11 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         QList<QPair<int, int>> made;
         const bool withdrawable = getManaActionsRecorded() > manaBefore || (movedSpell.card && recordedMove);
         g->offerTriggers(ges, withdrawable ? &sagaOffers : &made);
-        if (type == GameCommand::DRAW_CARDS && command.GetExtension(Command_DrawCards::ext).number() == 1) {
-            g->setLastDrawOffers(getPlayerId(), made); // a single-card draw's offers, for its undo (CR 603.2)
+        // Only a draw that really drew exactly one card keeps its offers: a multi-card (or failed) draw cannot say
+        // which offer belonged to the card an undo takes back.
+        if (drawingPlayer && type == GameCommand::DRAW_CARDS &&
+            drawingPlayer->getLastDrawList().size() == drawnBefore + 1) {
+            drawingPlayer->rememberDrawOffers(drawingPlayer->getLastDrawList().last(), made); // for its undo (CR 603.2)
         }
     } else if (commandOffersZoneBatches(type) && response == Response::RespOk) {
         // A Resolve of a permanent spell is a card entering by the same move Play makes: its enters replacements
@@ -1136,6 +1164,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
         g->applyAdvisorySbas(ges, isUndo);
     }
+    // HAND-SIZE-HOLD: a discard (or any change) that brings the held hand within its limit lets the turn go on.
+    bool handHoldReleased = false;
+    if (response == Response::RespOk && g->handSizeHeldPlayer() != -1 && type != GameCommand::NEXT_TURN &&
+        type != GameCommand::KEEP_HAND_SIZE) {
+        handHoldReleased = g->releaseHandSizeHoldIfMet(ges);
+    }
     const qint64 sbaNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     serverrules::flushPlayState(g, ges);
@@ -1154,7 +1188,8 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         Server_AbstractParticipant *const active = g->getParticipants().value(g->getActivePlayer(), nullptr);
         const bool drawHopPending = !handDraw && active && active->pendingDrawHopEpoch == g->getTurnHistoryEpoch() &&
                                     g->getActivePhase() == drawPhase;
-        const bool turnStart = g->takeTurnStart() && type == GameCommand::NEXT_TURN;
+        const bool turnStart = g->takeTurnStart() && (type == GameCommand::NEXT_TURN ||
+                                                      type == GameCommand::KEEP_HAND_SIZE || handHoldReleased);
         // A rewind holds the server's step advance until a player acts; an undo itself is not that action.
         if (type != GameCommand::UNDO_RESOLVE && type != GameCommand::UNDO_MANA) {
             undoentries::releaseAutoAdvanceHold(g);
@@ -1350,6 +1385,8 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
             return cmdAddTestPlayer(command.GetExtension(Command_AddTestPlayer::ext), rc, ges);
         case GameCommand::REMOVE_TEST_PLAYER:
             return cmdRemoveTestPlayer(command.GetExtension(Command_RemoveTestPlayer::ext), rc, ges);
+        case GameCommand::KEEP_HAND_SIZE:
+            return cmdKeepHandSize(command.GetExtension(Command_KeepHandSize::ext), rc, ges);
         case GameCommand::REWIND_VOTE:
             return cmdRewindVote(command.GetExtension(Command_RewindVote::ext), rc, ges);
         case GameCommand::PROMPT_RESPONSE:

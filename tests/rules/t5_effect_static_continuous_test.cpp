@@ -206,11 +206,17 @@ TEST(T5EffectStaticContinuous, RemoveAllAbilitiesFromAnEffectIsSupported)
 
 TEST(T5EffectStaticContinuous, RemoveAllAbilitiesTheServerCannotReadStaysManual)
 {
-    // The hidden combat keyword beside the removal is not read with it, so the line stays manual.
-    const EffectStaticSpec rod = parse(
+    // #2151 reads a supported combat restriction beside the removal (Immovable Rod); a hidden keyword the combat
+    // reader does not know is still not read with it, so that line stays manual.
+    const EffectStaticSpec immovable = parse(
         QStringLiteral("DB$ Effect | RememberObjects$ Self | StaticAbilities$ ST"),
         {{"ST", "Mode$ Continuous | Affected$ Card.IsRemembered | AddHiddenKeyword$ CARDNAME can't attack or block. | "
                 "RemoveAllAbilities$ True"}});
+    EXPECT_TRUE(immovable.supported()) << joined(immovable).toStdString();
+    const EffectStaticSpec rod = parse(
+        QStringLiteral("DB$ Effect | RememberObjects$ Self | StaticAbilities$ ST"),
+        {{"ST", "Mode$ Continuous | Affected$ Card.IsRemembered | AddHiddenKeyword$ CARDNAME doesn't untap during "
+                "your untap step. | RemoveAllAbilities$ True"}});
     EXPECT_FALSE(rod.supported());
     EXPECT_TRUE(hasPrefix(rod.reasons, QStringLiteral("static:lose-abilities"))) << joined(rod).toStdString();
     // A removal reading a remembered set the link never kept is refused as remembered.

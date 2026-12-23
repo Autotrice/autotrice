@@ -333,11 +333,14 @@ TEST(ConditionXGateSupportTest, TheChainIsSupportedAndAnXAnEarlierEffectMayChang
 TEST(ConditionXGateSupportTest, CastFixedCountsDoNotChangeAfterLinks)
 {
     // P6a: the paid X, an optional additional cost's answer and the kick count are fixed when the spell was cast.
+    const rules::linkfacts::Writes none;
     for (const char *count : {"Count$xPaid", "Count$OptionalGenericCostPaid.1.0", "Count$TimesKicked"}) {
-        EXPECT_TRUE(rules::LinkGate::xStableAfter(QString::fromLatin1(count), false)) << count;
+        EXPECT_TRUE(rules::LinkGate::xStableAfter(QString::fromLatin1(count), false, none)) << count;
     }
     // A board count is not: a link may change the board it counts.
-    EXPECT_FALSE(rules::LinkGate::xStableAfter(QStringLiteral("Count$Valid Creature.YouCtrl"), false));
+    rules::linkfacts::Writes destroy;
+    destroy.add(rules::ScriptAbility::parse(QStringLiteral("DB$ Destroy | ValidTgts$ Creature")));
+    EXPECT_FALSE(rules::LinkGate::xStableAfter(QStringLiteral("Count$Valid Creature.YouCtrl"), false, destroy));
 }
 
 // PHASE-STEPS: a Phase$ names any step the server numbers, as a comma list or an A->B range, plus the
@@ -417,9 +420,13 @@ TEST(PhaseStepList, FirstUpkeepIsTheFirstUpkeepOfTheTurn)
     EXPECT_TRUE(phaseRule()->matches(spec, context));
     context.phaseCount = 2; // an extra upkeep
     EXPECT_FALSE(phaseRule()->matches(spec, context));
-    // The game-wide first upkeep needs a count the server does not keep: still a reason.
+    // #2209: the game-wide first upkeep is read; the server knows it from the turn number and the phase tally.
     const TriggerSpec game = phaseSpec("FirstUpkeepThisGame$ True | Execute$ X");
-    EXPECT_TRUE(game.unsupported.contains(QStringLiteral("trigger-param:Phase.FirstUpkeepThisGame")));
+    EXPECT_TRUE(game.unsupported.isEmpty()) << game.unsupported.join(' ').toStdString();
+    EXPECT_TRUE(game.firstUpkeepThisGame);
+    // Any other value is not read: still a reason.
+    const TriggerSpec other = phaseSpec("FirstUpkeepThisGame$ False | Execute$ X");
+    EXPECT_TRUE(other.unsupported.contains(QStringLiteral("trigger-param:Phase.FirstUpkeepThisGame")));
 }
 
 TEST(PhaseStepList, EffectZoneIsWhereAWatcherWaits)

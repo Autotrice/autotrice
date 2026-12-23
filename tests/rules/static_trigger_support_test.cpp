@@ -138,7 +138,9 @@ const QMap<QString, QString> kEndSvars{
     {"ExileSelf", "DB$ ChangeZone | Origin$ Command | Destination$ Exile"},
     {"ExileSelfDefined", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"},
     {"ExileMore", "DB$ ChangeZone | Origin$ Command | Destination$ Exile | SubAbility$ ExileSelf"},
-    {"ExileHand", "DB$ ChangeZone | Origin$ Command | Destination$ Hand"},
+    // #2161 reads an origin-less `Origin$ Command` move as the caster's commander pick, so the near miss names the
+    // Effect itself.
+    {"ExileHand", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Hand"},
     {"AnyCast", "Mode$ SpellCast | ValidActivatingPlayer$ You | TriggerZones$ Command | Execute$ ExileSelfDefined | "
                 "Static$ True"},
     {"CastMore", "Mode$ SpellCast | TriggerZones$ Command | Execute$ ExileMore | Static$ True"},
@@ -298,9 +300,12 @@ TEST(StaticTriggerSupport, OtherModesKeepTheirReason)
 {
     // A mode the runner does not cover keeps the static reason; a Phase line runs in every step since M1-3, and a
     // Drawn line is noted while the drawing command runs so its chain decides (T5B-TRIG-STATIC-CHAIN).
+    EXPECT_TRUE(reasonsFor("Mode$ BecomesTarget | ValidSource$ Card.Self | Static$ True | Execute$ DBRun",
+                           {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
+                    .contains(kStaticReason.arg("BecomesTarget")));
     EXPECT_TRUE(reasonsFor("Mode$ Attacks | ValidCard$ Card.Self | Static$ True | Execute$ DBRun",
                            {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
-                    .contains(kStaticReason.arg("Attacks")));
+                    .isEmpty());
     EXPECT_TRUE(reasonsFor("Mode$ Drawn | ValidCard$ Card.YouCtrl | Static$ True | Execute$ DBRun",
                            {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
                     .isEmpty());
@@ -418,13 +423,13 @@ TEST(StaticTriggerSupport, MovedCardsControllerRunsAStaticLine)
               QStringList{});
 }
 
-TEST(StaticTriggerSupport, MovedCardsControllerOnAnOrdinaryOfferStaysManual)
+TEST(StaticTriggerSupport, MovedCardsControllerOnAnOrdinaryOfferIsRead)
 {
-    // Without Static$ True the offer would be put on another player's stack.
-    EXPECT_TRUE(reasonsFor("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Creature | "
-                           "TriggerController$ TriggeredCardController | Execute$ DBRun",
-                           {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
-                    .contains("trigger-param:ChangesZone.TriggerController"));
+    // #2487 puts the offer on the moved card's controller's stack (ChangeZoneTriggerControllerTest).
+    EXPECT_EQ(reasonsFor("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Creature | "
+                         "TriggerController$ TriggeredCardController | Execute$ DBRun",
+                         {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"}),
+              QStringList{});
 }
 
 TEST(StaticTriggerSupport, MovedCardsControllerWithAGateStaysManual)

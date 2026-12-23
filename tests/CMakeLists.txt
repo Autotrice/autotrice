@@ -103,7 +103,33 @@ function(cockatrice_add_test)
     message(FATAL_ERROR "cockatrice_add_test requires at least NAME and SOURCES")
   endif()
 
+  # A repeated NAME in the same directory adds its new sources to the existing test. Every rules PR edits the one
+  # long `card_script_test` line, and a merge that kept both versions used to stop the whole configure. Everything
+  # but the sources has to match, so nothing is dropped without an error.
+  set(_settings
+      "LIBS=${ARG_LIBS}|LABELS=${ARG_LABELS}|DEFINITIONS=${ARG_DEFINITIONS}|INCLUDE_DIRS=${ARG_INCLUDE_DIRS}|EXTRA_LIBS=${ARG_EXTRA_LIBS}|MANUAL=${ARG_MANUAL}|NO_SANITIZE=${ARG_NO_SANITIZE}"
+  )
+  if(TARGET ${ARG_NAME})
+    get_target_property(_type ${ARG_NAME} TYPE)
+    get_target_property(_first_dir ${ARG_NAME} SOURCE_DIR)
+    get_target_property(_first_settings ${ARG_NAME} COCKATRICE_TEST_SETTINGS)
+    if(NOT _type STREQUAL "EXECUTABLE"
+       OR NOT _first_dir STREQUAL CMAKE_CURRENT_SOURCE_DIR
+       OR NOT _first_settings STREQUAL _settings
+    )
+      message(FATAL_ERROR "${ARG_NAME} is already registered in ${_first_dir} with different settings or as a group")
+    endif()
+    get_target_property(_known_sources ${ARG_NAME} SOURCES)
+    list(REMOVE_ITEM ARG_SOURCES ${_known_sources})
+    message(WARNING "${ARG_NAME} is registered more than once; its source lists were combined. Please merge the lines.")
+    if(ARG_SOURCES)
+      target_sources(${ARG_NAME} PRIVATE ${ARG_SOURCES})
+    endif()
+    return()
+  endif()
+
   add_executable(${ARG_NAME} ${ARG_SOURCES})
+  set_target_properties(${ARG_NAME} PROPERTIES COCKATRICE_TEST_SETTINGS "${_settings}")
 
   # Windows: no modal CRT/crash dialogs (abort, assert, qFatal) that hang an unattended run. The object
   # file is compiled once in cockatrice_test_no_crash_dialogs and added to each executable's link line
@@ -393,6 +419,17 @@ cockatrice_add_test(
   SOURCES
   ${CMAKE_SOURCE_DIR}/servatrice/src/ratelimiter.cpp
   rate_limiter_test.cpp
+  INCLUDE_DIRS
+  ${CMAKE_SOURCE_DIR}/servatrice/src
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
+  email_parser_test
+  SOURCES
+  ${CMAKE_SOURCE_DIR}/servatrice/src/email_parser.cpp
+  email_parser_test.cpp
   INCLUDE_DIRS
   ${CMAKE_SOURCE_DIR}/servatrice/src
   LABELS

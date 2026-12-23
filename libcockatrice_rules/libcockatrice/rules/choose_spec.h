@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_CHOOSE_SPEC_H
 #define COCKATRICE_RULES_CHOOSE_SPEC_H
 
@@ -31,11 +33,19 @@ struct ChooseSpec
     QStringList reasons;    ///< why the choice can't be automated (`choose:<why>`); empty when it can
     bool anyNumber = false; ///< `OrColors$ True`: one to five colours, stored together (comma separated)
     bool random = false;    ///< `Random$ True` (colour) / `AtRandom$ True` (name): the game picks, nobody is asked
+    /// `ExcludeColorsFrom$ Valid Card.Self`: the source permanent's own colours are dropped from the options when
+    /// the choice is made (Opulent Clomper). Only that one selector is read.
+    bool excludeSourceColors = false;
     /// N1: `NameCard` with `ValidCards$` and no list: the player types the name (PICK_TEXT, no options).
     bool open = false;
     QString validCards;       ///< N1: the `ValidCards$` filter the typed name's card must pass (checkNameFilter)
     QString promptText;       ///< N1: `SelectPrompt$`; empty for the default text
     QString validDescription; ///< N1: `ValidDescription$`, shown after the default text
+    /// CHOOSE-DEFINED: a `ChooseType` whose `Defined$` is the player a RepeatEach pass is on
+    /// (`Player.IsRemembered`, written `RepeatEachPlayer[:<id>]` in the chain) is answered by that player.
+    /// @ref chooserId is -1 for the caster, or for the bare form before a pass writes the id in.
+    int chooserId = -1;
+    bool chooserRemembered = false; ///< the script named the chooser as a remembered player
 
     /// @p creatureTypes is the library's CardScriptLibrary::creatureTypes(), read from the Forge cardsfolder; a
     /// `Type$ Creature` choice with an empty list can't be offered and reports `choose:creature-types-unavailable`.
@@ -95,8 +105,16 @@ struct ChooseCardSpec
     bool targetedChooser = false;
     bool ofRememberedPlayer = false; ///< only the iteration player's cards are candidates
     int controllerId = -1;           ///< that player; -1 in the support check
+    /// `ChoiceOwner$`: only cards owned by that player are candidates (written by RepeatEachPlan); -1 otherwise.
+    int ownerId = -1;
     bool chooserCards = false; ///< `ControlledByPlayer$ Chooser`/`You`: only the chooser's own cards are candidates
-    QString greatest;          ///< `Power` or `CMC`: only the candidates with the most of it
+    /// `ControlledByPlayer$ Left|Right`: only the cards of the chooser's neighbour in turn order (left is the next
+    /// player, right the previous one). Empty otherwise.
+    QString controlledByRelative;
+    /// `StartingWith$ You|Opponent`: which chooser answers first when several choose ("each player chooses, starting
+    /// with you"); the others follow. Empty when the script doesn't say (or no other player chooses).
+    QString startingWith;
+    QString greatest; ///< `Power` or `CMC`: only the candidates with the most of it
     /// Every `ChoiceZone$` entry, in script order (default `Battlefield`). A list (`Hand,Graveyard`) pools the cards
     /// of each zone; an unknown zone is named in @ref reasons and left out.
     QStringList zones;
@@ -113,10 +131,14 @@ struct ChooseCardSpec
     /// `AtRandom$ True`: the server picks the cards itself from the candidates and nobody is asked (the pick is kept on
     /// the resolve, like ChangeZone's AtRandom). Not with `ChooseEach$` or a greatest-value filter.
     bool random = false;
-    /// Q3b2: `DefinedCards$ Targeted|TargetedCard|ParentTarget`: the pool is the cards the link (@ref ownTargets) or
-    /// its parent targeted, not `Choices$`. `Targeted` or `ParentTarget`; empty otherwise.
+    /// Q3b2: `DefinedCards$ Targeted|TargetedCard|ParentTarget|ExiledWith`: the pool is the cards the link (@ref
+    /// ownTargets) or its parent targeted, or the cards exiled with the source, not `Choices$`. `Targeted`,
+    /// `ParentTarget` or `ExiledWith`; empty otherwise.
     QString definedCards;
     bool ownTargets = false; ///< the link's own `ValidTgts$` cards are the pool
+    /// `TgtZone$` beside those targets: the cards are read where the route says (ChooseCard: battlefield or
+    /// graveyard), and the targets themselves are the choice, taken without asking again.
+    bool targetZoneChoice = false;
     QStringList reasons;     ///< why the choice can't be automated; empty when it can
 
     static ChooseCardSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
@@ -155,8 +177,9 @@ struct ChooseDirectionSpec
  * The number lasts for the rest of the resolve, where a later link reads it as `Count$ChosenNumber` (the SVar `X`).
  * Both bounds are integers or (J3) expressions read when the choice is made, and the range is short enough to list in a
  * prompt; a lone `Min$` is asked as one free number from it up. `ChooseAnyNumber$`, `ExcludeNumbers$`, another player
- * choosing and a number that no later link reads leave @ref reasons filled. `Random$ True` (RANDOM-PICKS) is read: the
- * server draws the number itself instead of asking.
+ * choosing and a number that no later link reads leave @ref reasons filled, except the player of a RepeatEach pass
+ * (`Defined$ Player.IsRemembered`), who answers the prompt. `Random$ True` (RANDOM-PICKS) is read: the server draws the
+ * number itself instead of asking.
  */
 struct ChooseNumberSpec
 {
@@ -171,6 +194,10 @@ struct ChooseNumberSpec
     bool unbounded = false;
     /// RANDOM-PICKS: `Random$ True`; the server picks the number with its RNG, nobody is asked.
     bool random = false;
+    /// CHOOSE-DEFINED: a RepeatEach pass player chooses the number (`Defined$ Player.IsRemembered`);
+    /// @ref chooserId is that player's id, or -1 before a pass writes it in (and for the caster).
+    int chooserId = -1;
+    bool chooserRemembered = false;          ///< the script named the chooser as a remembered player
     static constexpr int kMaxFree = 1000000; ///< highest number a free-number prompt accepts
     QStringList
         reasons; ///< why the choice can't be automated (`choosenumber:<why>` or `param:<key>`); empty when it can

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // RollDice and FlipCoin: the support side. The resolve side is game/effects/dice_handler.cpp in the network library.
 
 #include "../count_expr.h"
@@ -32,10 +34,10 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
                                              "AILogic",      "PrecostDesc", "Planeswalker",     "Ultimate",
                                              "InstantSpeed", "LockInText"};
         static const QSet<QString> dice = {
-            "Sides",       "ResultSubAbilities", "Defined",          "Amount",      "Modifier",
-            rolledParam(), rolledDiceParam(),    rolledStoreParam(), "ResultSVar",  "ChosenSVar",
-            "OtherSVar",   "EvenOddResults",     "DifferentResults", "IgnoreLower", "MaxRollsResults",
-            "NoteDoubles"};
+            "Sides",       "ResultSubAbilities", "Defined",          "Amount",         "Modifier",
+            rolledParam(), rolledDiceParam(),    rolledStoreParam(), "ResultSVar",     "ChosenSVar",
+            "OtherSVar",   "EvenOddResults",     "DifferentResults", "IgnoreLower",    "MaxRollsResults",
+            "NoteDoubles", "SubsForEach",        "UseHighestRoll",   rolledKeptParam()};
         static const QSet<QString> coin = {"WinSubAbility",   "LoseSubAbility", "HeadsSubAbility", "TailsSubAbility",
                                            "NoCall",          "Defined",        "Amount",          "FlipUntilYouLose",
                                            "ValidTgts",       "TgtPrompt",      rolledParam(),     rolledDiceParam(),
@@ -63,8 +65,8 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
         veto(QStringLiteral("Defined"));
     }
-    // An amount that is not a literal (`X`, `Count$...`) is counted by the server when it rolls: only when the caller
-    // gave the face's SVars and the count is one the server reads, and never a count of the target.
+    // An amount that is not a literal (`X`, `Count$...`) is counted by the server when it rolls or flips: only when
+    // the caller gave the face's SVars and the count is one the server reads, and never a count of the target.
     const auto computable = [&](const QString &text) {
         if (!svars || text.isEmpty()) {
             return false;
@@ -82,7 +84,7 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             } else {
                 spec.amount = amount;
             }
-        } else if (!spec.isCoin && computable(text)) {
+        } else if (computable(text)) {
             spec.amountText = text;
         } else {
             veto(QStringLiteral("Amount"));
@@ -178,6 +180,14 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
     flagOf(QStringLiteral("DifferentResults"), spec.different);
     flagOf(QStringLiteral("MaxRollsResults"), spec.maxRolls);
     flagOf(QStringLiteral("NoteDoubles"), spec.noteDoubles);
+    flagOf(QStringLiteral("SubsForEach"), spec.subsForEach);
+    flagOf(QStringLiteral("UseHighestRoll"), spec.useHighestRoll);
+    if (spec.subsForEach && spec.useHighestRoll) {
+        // One runs a branch per die, the other picks one die's result: they can't both pick a branch.
+        veto(QStringLiteral("SubsForEach"));
+        spec.subsForEach = false;
+        spec.useHighestRoll = false;
+    }
     if (ability.has(QStringLiteral("IgnoreLower"))) {
         // "Roll two d20 and ignore the lower roll": the N lowest dice don't count (they are still rolled and shown).
         if (!parseInt(ability.param(QStringLiteral("IgnoreLower")), spec.ignoreLower) || spec.ignoreLower < 1 ||

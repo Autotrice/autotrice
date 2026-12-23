@@ -1,7 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_OPTIONAL_ATTACK_COST_H
 #define COCKATRICE_RULES_OPTIONAL_ATTACK_COST_H
 
 #include "card_script.h"
+#include "static_condition.h"
 
 #include <QString>
 #include <QStringList>
@@ -15,14 +18,17 @@ namespace rules
 constexpr int kAttackCostOffer = 93000;
 
 /**
- * `S:Mode$ OptionalAttackCost | ValidCard$ Card.Self | Cost$ Exert<1/CARDNAME> [| Trigger$ <SVar>]`: "you may exert
- * CARDNAME as it attacks. When you do, <effect>". Only the creature's own static with an exert cost is read; a gate
- * (`IsPresent$`), another selector or another cost keeps the line unsupported.
+ * `S:Mode$ OptionalAttackCost | ValidCard$ Card.Self | Cost$ Exert<1/CARDNAME> [| Trigger$ <SVar>] [| IsPresent$
+ * <condition>]`: "you may exert CARDNAME as it attacks. When you do, <effect>". Only the creature's own static with an
+ * exert cost is read; another selector or another cost keeps the line unsupported. A `StaticCondition` gate
+ * (`IsPresent$`, `Condition$`, `CheckSVar$`) is accepted: the server judges it on the board before offering the cost
+ * (Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`).
  */
 struct OptionalAttackCost
 {
     bool present = false;  ///< a Mode$ OptionalAttackCost line
     QString triggerSvar;   ///< the SVar run when the cost is paid (empty: paying has no further effect)
+    StaticCondition condition; ///< the gate the offer holds under; not conditional when none
     QStringList reasons;   ///< stable reasons (`param:...`, `cost:...`, `valid:...`)
 
     [[nodiscard]] bool isSupported() const

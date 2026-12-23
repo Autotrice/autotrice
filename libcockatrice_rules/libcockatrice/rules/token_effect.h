@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_TOKEN_EFFECT_H
 #define COCKATRICE_RULES_TOKEN_EFFECT_H
 
@@ -23,9 +25,10 @@ struct TokenEffect
     bool tapped = false;
     /// `AtEOT$`: what happens to the tokens, and when. Exile, Sacrifice and Destroy are at the beginning of the next
     /// end step (any player's). ExileCombat and SacrificeCombat are at the beginning of the next end of combat step.
+    /// ReturnToHand is at the beginning of the next end step too (the permanent goes to its owner's hand).
     /// The Your* forms are the token owner's own: YourSacrifice and YourExile at the beginning of that player's next
     /// end step, YourSacrificeUpkeep at the beginning of that player's next upkeep (accepted only for `TokenOwner$
-    /// You`).
+    /// You`). SacrificeUpkeep is at the beginning of the next upkeep, whoever's it is.
     enum class EndStep
     {
         None,
@@ -37,7 +40,9 @@ struct TokenEffect
         YourSacrifice,
         YourExile,
         YourSacrificeUpkeep,
-        YourExileUpkeep
+        YourExileUpkeep,
+        ReturnToHand,   ///< `Hand`: the permanent goes to its owner's hand at the beginning of the next end step.
+        SacrificeUpkeep ///< `SacrificeUpkeep`: sacrificed at the beginning of the next upkeep (any player's).
     } atEot = EndStep::None;
     /// The action an `AtEOT$` value names (`SacrificeCtrl` reads as Sacrifice), or None for one no part of the
     /// server runs (Hand, Library, ...). Shared by every parser that reads the key.
@@ -72,6 +77,12 @@ struct TokenEffect
     /// given together or the effect stays manual.
     QString powerExpr;
     QString toughnessExpr;
+    /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: the counters the tokens enter with, in Forge's
+    /// naming uppercased (`P1P1`, `CHARGE`). Without an amount the token gets one counter. `counterAmountExpr` is a
+    /// `Count$...` or SVar amount the server works out at resolve; `counterAmount` is then unused.
+    QString counterType;
+    int counterAmount = 0;
+    QString counterAmountExpr;
     /// W11-TOKEN-PUMP: `PumpKeywords$` the new tokens gain, normalised as `pumpKeywords` names them. Without a
     /// `PumpDuration$` (or with `Permanent`) they keep them; `EOT` / `EndOfTurn` ends them with the turn.
     QStringList pumpKeywords;

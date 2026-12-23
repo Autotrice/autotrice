@@ -76,8 +76,9 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
                             const QMap<QString, QString> *svars = nullptr,
                             bool rememberedGate = false)
 {
-    static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
-                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone", "Sacrifice"};
+    static const QSet<QString> apis = {"Draw",          "GainLife",  "LoseLife", "Mill",       "PutCounter",
+                                       "RemoveCounter", "Token",     "Pump",     "PumpAll",    "Destroy",
+                                       "ChangeZone",    "Sacrifice", "Counter",  "DealDamage", "DamageAll"};
     static const QSet<QString> asking = {"Optional",      "OptionalDecider", "UnlessCost",      "Choices", "Remember",
                                          "RememberDrawn", "RememberTokens",  "RememberChanged", "Upto"};
     if (!apis.contains(link.api)) {
@@ -237,7 +238,7 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
     const QString condition = conditionOf(links.at(index));
     for (int later = index + 1; later < links.size(); ++later) {
         const rules::ScriptAbility &next = links.at(later);
-        if (rules::linkfacts::Writes::isNeutral(next.api)) {
+        if (rules::linkfacts::Writes::tailNeutral(next)) {
             continue;
         }
         if (condition.isEmpty() || !canGuard(next, svars, rememberedGate) ||
@@ -419,15 +420,20 @@ inline std::optional<bool> svarGateResult(const rules::ScriptAbility &link, int 
 inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlanContext &planning)
 {
     auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
+    // The remembered set as planned: the planning record is gone when the step runs, and later links of the chain
+    // (a Cleanup) may have cleared it, so a Remembered count is measured from this snapshot.
+    auto remembered = planning.remembered ? std::make_shared<RememberedCards>(*planning.remembered)
+                                          : std::shared_ptr<RememberedCards>();
     const bool statics = readsPowerOrToughness(link.param(QStringLiteral("ConditionCheckSVar")), *svars) ||
                          readsPowerOrToughness(link.param(QStringLiteral("ConditionSVarCompare")), *svars) ||
                          readsPowerOrToughness(link.param(QStringLiteral("OrOtherConditionSVarCompare")), *svars);
     const auto lastKnown = lastKnownTarget(planning);
-    return [link, svars, statics, planning, lastKnown](GameEventStorage &ges) {
+    return [link, svars, remembered, statics, planning, lastKnown](GameEventStorage &ges) {
         if (statics && planning.game) {
             planning.game->recomputeStatics(ges);
         }
         EffectPlanContext fresh = freshContext(planning);
+        fresh.remembered = remembered.get();
         fresh.targetLastKnown = lastKnown;
         fresh.svars = svars.get();
         fresh.players = serverrules::livePlayers(planning.game);

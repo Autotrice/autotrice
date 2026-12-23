@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef RULES_PLAYER_SPEC_H
 #define RULES_PLAYER_SPEC_H
 
@@ -18,10 +20,13 @@ struct PlayerSpec
     enum class Kind
     {
         Unsupported,
-        You,                ///< `You`
-        Each,               ///< `Player`
-        Opponents,          ///< `Opponent`, `Player.Opponent`, `Player.Other`: every player but the caster
-        ChosenPlayer,       ///< the player an earlier ChoosePlayer picked
+        You,          ///< `You`
+        Each,         ///< `Player`
+        Opponents,    ///< `Opponent`, `Player.Opponent`, `Player.Other`: every player but the caster
+        ChosenPlayer, ///< the player an earlier ChoosePlayer picked
+        /// `ChosenCardController`: the controller of the card an earlier ChooseCard link chose (a spell's chosen
+        /// cards die with the plan, so the source permanent's stored ones are the fallback).
+        ChosenCardController,
         Promised,           ///< `Promised`: the opponent the caster promised the gift to (gift_spec.h)
         RememberedPlayer,   ///< the player this RepeatEach iteration is on (repeat_each.h)
         RememberedPlayers,  ///< `Remembered`: players a RememberDiscardingPlayers$ Discard saw discard (Draw)
@@ -30,9 +35,19 @@ struct PlayerSpec
         TargetedPlayer,     ///< `Targeted` / `TargetedPlayer`: the earlier link's single targeted player
         /// `TargetedAndYou`: the link's targeted player, then the caster ("you and target opponent each create").
         TargetedAndYou,
+        /// `NonTargeted`: every player in the game except the player this link targets (Death by Dragons: "each player
+        /// other than target player"). The link must take that player target itself (script_support checks it).
+        NotTargetedPlayer,
         /// `.Chosen,You`: the player an earlier ChoosePlayer picked, then the caster ("you and that player each").
         ChosenAndYou,
         TargetedOrController, ///< `TargetedOrController`: the targeted player, or the targeted card's controller
+        /// `ParentTargetedController`: the controller of the parent link's single target (a card's controller, or
+        /// the targeted player itself). Read only behind a lone parent target, like `ParentTarget`.
+        ParentTargetedController,
+        /// `ImprintedController` / `ImprintedOwner`: the controller / owner of the cards the source imprinted
+        /// (an earlier link of this resolve, or what the permanent kept from an earlier one).
+        ImprintedController,
+        ImprintedOwner,
         /// R3b2: `RememberedOwner` / `RememberedController`: the owner, or the controller, of the cards this chain
         /// remembered (one player each; several remembered cards must agree). `NonRememberedController` /
         /// `OppNonRememberedController` are the complement (every player, or every opponent, not among them).
@@ -68,6 +83,9 @@ struct PlayerSpec
         /// `TriggeredSourceController`: the controller of the object that dealt a DamageDone trigger's damage, or of
         /// the spell or ability a BecomesTarget trigger is about, as recorded when it happened (last known, CR 608.2h)
         TriggeredSourceController,
+        /// `TriggeredCauseController`: the controller of the spell or ability that caused the event (the discard a
+        /// Discarded trigger is about), recorded when it happened.
+        TriggeredCauseController,
         /// `TriggeredBlockerController`: the controller of the creature that blocked, as recorded when the block was
         /// declared (last-known: the blocker may have left or changed controller since)
         TriggeredBlockerController,
@@ -81,8 +99,11 @@ struct PlayerSpec
         EnchantedPlayer,
         EnchantedController, ///< the controller of the permanent the source (an Aura) is attached to
         EnchantedOwner,      ///< the owner of the permanent the source (an Aura) is attached to
-        EquippedController,  ///< the controller of the permanent the source (an Equipment) is attached to
-        EquippedOwner,       ///< the owner of the permanent the source (an Equipment) is attached to
+        /// `OriginalHostController`: the controller of the card the ability was originally printed on (R6a's
+        /// OriginalHost, read from the granted ability token's grantor).
+        OriginalHostController,
+        EquippedController, ///< the controller of the permanent the source (an Equipment) is attached to
+        EquippedOwner,      ///< the owner of the permanent the source (an Equipment) is attached to
         /// D4: `Player.lifeEQX` read with SVar X = `PlayerCountPlayers$HighestLifeTotal`: every player tied for the
         /// highest life total. The parser can't see the SVar, so script_support accepts the form only for the APIs and
         /// X values the server resolves this way; anywhere else it stays refused.
@@ -91,12 +112,18 @@ struct PlayerSpec
         OpponentOf,
         /// `Player.LostLifeThisTurn`: the players who lost life this turn, read from the turn history.
         LostLifeThisTurn,
+        /// `Player.attackedBySourceThisTurn`: the players the ability's source attacked this turn, read from the
+        /// turn history (an attacker is recorded by its identity and zone-change count).
+        AttackedBySourceThisTurn,
         /// `Player.lifeEQ<N>`: the players whose life total is exactly N. (`lifeEQX` is HighestLife above: the SVar
         /// is what names X, which the parser cannot see.)
         LifeEquals,
         /// `Player.withMoreLandsThanYou` / `Opponent.withMoreLandsThanYou` (also `Player.Opponent+...`): the players
         /// who control more lands than the source's controller. `opponentsOnly` keeps it to the caster's opponents.
         MoreLandsThanYou,
+        /// `Player.hasMoreLife` / `Player.hasMoreLifeThanYou`: the players whose life total is higher than the
+        /// source's controller's. `opponentsOnly` keeps it to the caster's opponents.
+        MoreLifeThanYou,
         /// `SourceController` / `Player.SourceController`: the controller of the ability's source (a spell: the
         /// caster).
         SourceController,
@@ -149,6 +176,9 @@ struct PlayerSpec
     ValidSelector selector;
     /// MostOfType: the `Only` spelling, which names a player only when no one is tied for the most.
     bool uniqueOnly = false;
+    /// MostOfType: the `_EQX` spelling (`Player.controlsCreature_EQX`), which names the players with the fewest
+    /// matching permanents instead of the most. Every tied player is named.
+    bool fewest = false;
     /// LifeEquals: the life total compared with.
     int amount = -1;
     /// A trailing count on a player property (`controlsCreature.White_GE1`, `HasCardsInHand_Card_EQ0`,
@@ -162,10 +192,33 @@ struct PlayerSpec
     };
     CountCompare countCompare = CountCompare::None;
     int countAmount = 0;
+    /// A count a player form compares with another player's (`Player.OpponentOf TriggeredPlayer+
+    /// withMoreCreaturesThanTriggeredPlayer`): what is counted on each side.
+    enum class CompareCount
+    {
+        None,
+        Creatures,          ///< creatures on the battlefield
+        Lands,              ///< lands on the battlefield
+        Life,               ///< life total
+        CardsInHand,        ///< cards in hand
+        CreatureCardsInYard ///< creature cards in the graveyard
+    };
+    /// The count the form compares, or None.
+    CompareCount compareCount = CompareCount::None;
+    /// True for the `hasFewer...` spelling: the player must have fewer than the reference, not more.
+    bool compareFewer = false;
+    /// The player form the count is compared with (`...ThanTriggeredPlayer` -> `TriggeredPlayer`).
+    QString compareToForm;
     /// Combined: the parts, in the order written.
     QList<PlayerSpec> parts;
 
     static PlayerSpec parse(const QString &value);
+    /// True when the form carries a count comparison. The plain player resolver (definedresolver) ignores it, so
+    /// only the target picker, which enforces it, reads such a form.
+    bool hasPlayerCompare() const
+    {
+        return compareCount != CompareCount::None;
+    }
     /// True for the Triggered* kinds, which read the offered trigger's event record.
     bool usesTriggered() const;
     /// OWNED-BY: true for the forms matchesOwner answers; any other form stays unsupported in `OwnedBy <spec>`.

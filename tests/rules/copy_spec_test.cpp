@@ -108,9 +108,10 @@ TEST(CopyPermanent, ReasonsForEverythingElse)
     EXPECT_EQ(xPower.unsupported, (QStringList{"expr:CopyPermanent.SetPower"}));
     const CopySpec longPump =
         parseLine("DB$ CopyPermanent | Defined$ Self | PumpKeywords$ Haste | PumpDuration$ UntilYourNextTurn");
-    EXPECT_EQ(longPump.duration, CopySpec::Duration::Other);
+    EXPECT_EQ(longPump.duration, CopySpec::Duration::UntilYourNextTurn);
     EXPECT_EQ(longPump.durationText, "UntilYourNextTurn");
-    EXPECT_EQ(longPump.unsupported, (QStringList{"duration:UntilYourNextTurn"}));
+    EXPECT_EQ(longPump.unsupported, QStringList{});
+    EXPECT_TRUE(longPump.pumpIsHasteUntilNextTurn());
     const CopySpec protection = parseLine("DB$ CopyPermanent | Defined$ Self | PumpKeywords$ Frobnicate");
     EXPECT_FALSE(protection.isSupported());
     const CopySpec colorSelector = parseLine("SP$ CopyPermanent | ValidTgts$ Creature.Unreadable");
@@ -169,10 +170,15 @@ TEST(CloneSpec, TargetedAndOtherCloneTargets)
                   "Duration$ UntilYourNextTurn | NewName$ Test Mimic | AddTypes$ Legendary & Creature");
     EXPECT_EQ(nextTurn.unsupported, QStringList{});
     EXPECT_EQ(nextTurn.duration, CopySpec::Duration::UntilYourNextTurn);
-    // a granted ability needs a permanent copy: the temporary form with it stays manual
+    // #2637: a temporary copy may keep the activated ability that made it; a spell has no such ability to keep
     const CopySpec nextTurnGain =
         parseLine("AB$ Clone | Cost$ 1 | ValidTgts$ Creature | Duration$ UntilYourNextTurn | GainThisAbility$ True");
-    EXPECT_EQ(nextTurnGain.unsupported, (QStringList{"param:Clone.GainThisAbility"}));
+    EXPECT_EQ(nextTurnGain.unsupported, QStringList{});
+    EXPECT_TRUE(nextTurnGain.gainThisAbility);
+    EXPECT_EQ(nextTurnGain.duration, CopySpec::Duration::UntilYourNextTurn);
+    const CopySpec spellGain =
+        parseLine("SP$ Clone | ValidTgts$ Creature | Duration$ UntilYourNextTurn | GainThisAbility$ True");
+    EXPECT_EQ(spellGain.unsupported, (QStringList{"param:Clone.GainThisAbility"}));
     const CopySpec longer = parseLine("DB$ Clone | Choices$ Creature | Duration$ UntilHostLeavesPlay");
     EXPECT_EQ(longer.unsupported, (QStringList{"duration:UntilHostLeavesPlay"}));
     const CopySpec zone = parseLine("DB$ Clone | Choices$ Creature | ChoiceZone$ Graveyard | AddKeywords$ Flying | "

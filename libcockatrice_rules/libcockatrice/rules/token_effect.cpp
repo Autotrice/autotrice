@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "token_effect.h"
 
 #include "count_expr.h"
@@ -158,7 +160,13 @@ TokenEffect::EndStep TokenEffect::endStepFromName(const QString &name)
     if (v == QLatin1String("YourExileUpkeep")) {
         return EndStep::YourExileUpkeep;
     }
-    return EndStep::None; // Hand, Library, ...: no end-step duty runs them
+    if (v == QLatin1String("Hand")) {
+        return EndStep::ReturnToHand;
+    }
+    if (v == QLatin1String("SacrificeUpkeep")) {
+        return EndStep::SacrificeUpkeep;
+    }
+    return EndStep::None; // Library, ...: no end-step duty runs them
 }
 
 bool tokenParamReadsTarget(const QString &text, const QMap<QString, QString> *svars)
@@ -259,6 +267,27 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("WithCountersType")) {
+            // TOKEN-COUNTERS: Forge's counter name as written (`P1P1`, `M1M1`, `CHARGE`), uppercased like CopyPermanent
+            // and Dig read it. What kind it is is judged when the counters are put on the new token.
+            effect.counterType = value.toUpper();
+            if (effect.counterType.isEmpty()) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("WithCountersAmount")) {
+            // A fixed number or an amount CountExpr can read (as TokenAmount$): the count is worked out when the
+            // tokens are made.
+            bool ok = false;
+            const int amount = value.toInt(&ok);
+            const CountExpr expr = ok || !svars ? CountExpr() : CountExpr::parseAmount(value, *svars);
+            if (!ok && expr.isSupported()) {
+                effect.counterAmountExpr = value;
+                readsTargetExpr = readsTargetExpr || tokenParamReadsTarget(value, svars);
+            } else if (!ok || amount < 1) {
+                refuse(QStringLiteral("token-param:") + key);
+            } else {
+                effect.counterAmount = amount;
+            }
         } else if (key == QLatin1String("TokenOwner")) {
             // `Targeted` and `TargetedPlayer` both parse to Kind::TargetedPlayer now (PlayerSpec::parse);
             // the ValidTgts gate above still decides whether this link's own target is actually available.
@@ -291,23 +320,9 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("AtEOT")) {
-            if (value == QLatin1String("Exile")) {
-                effect.atEot = TokenEffect::EndStep::Exile;
-            } else if (value == QLatin1String("Sacrifice")) {
-                effect.atEot = TokenEffect::EndStep::Sacrifice;
-            } else if (value == QLatin1String("Destroy")) {
-                effect.atEot = TokenEffect::EndStep::Destroy;
-            } else if (value == QLatin1String("ExileCombat")) {
-                effect.atEot = TokenEffect::EndStep::ExileCombat;
-            } else if (value == QLatin1String("SacrificeCombat")) {
-                effect.atEot = TokenEffect::EndStep::SacrificeCombat;
-            } else if (value == QLatin1String("YourSacrifice")) {
-                effect.atEot = TokenEffect::EndStep::YourSacrifice;
-            } else if (value == QLatin1String("YourExile")) {
-                effect.atEot = TokenEffect::EndStep::YourExile;
-            } else if (value == QLatin1String("YourSacrificeUpkeep")) {
-                effect.atEot = TokenEffect::EndStep::YourSacrificeUpkeep;
-            } else {
+            // The shared end-step reader names the action and its moment.
+            effect.atEot = TokenEffect::endStepFromName(value);
+            if (effect.atEot == TokenEffect::EndStep::None) {
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("RememberTokens") || key == QLatin1String("RememberOriginalTokens")) {
@@ -433,7 +448,10 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     }
     if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted") &&
         effect.owner.kind != PlayerSpec::Kind::TargetedPlayer &&
-        effect.owner.kind != PlayerSpec::Kind::TargetedAndYou && !readsTargetExpr) {
+        effect.owner.kind != PlayerSpec::Kind::TargetedAndYou &&
+        // `TokenOwner$ NonTargeted` is every player but this link's target, so the target is its subject: the
+        // Token owner check in script_support requires it to be a player target.
+        effect.owner.kind != PlayerSpec::Kind::NotTargetedPlayer && !readsTargetExpr) {
         refuse(QStringLiteral("token-param:ValidTgts"));
     }
     if (effect.pumpKeywords.isEmpty() && ability.has(QStringLiteral("PumpDuration"))) {
@@ -457,6 +475,13 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     if (effect.powerExpr.isEmpty() != effect.toughnessExpr.isEmpty()) {
         refuse(effect.powerExpr.isEmpty() ? QStringLiteral("token-param:TokenPower")
                                           : QStringLiteral("token-param:TokenToughness"));
+    }
+    // TOKEN-COUNTERS: `WithCountersType$` alone means one counter; an amount without a type has nothing to put them on.
+    if (!effect.counterType.isEmpty() && effect.counterAmount == 0 && effect.counterAmountExpr.isEmpty()) {
+        effect.counterAmount = 1;
+    }
+    if (effect.counterType.isEmpty() && (effect.counterAmount > 0 || !effect.counterAmountExpr.isEmpty())) {
+        refuse(QStringLiteral("token-param:WithCountersAmount"));
     }
     return effect;
 }

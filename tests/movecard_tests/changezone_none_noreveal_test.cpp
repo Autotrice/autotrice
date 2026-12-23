@@ -434,9 +434,11 @@ TEST_F(ChangezoneNoneNorevealTest, ExilePickOfRememberedCardsForgetsThePickedOne
     for (int guard = 0; guard < 4 && game->getPendingResolve(); ++guard) {
         const PendingResolve *pending = game->getPendingResolve();
         GameEventStorage step;
-        std::initializer_list<unsigned> choice =
-            pending->spec.max >= 2 ? std::initializer_list<unsigned>{0, 1} : std::initializer_list<unsigned>{0};
-        ASSERT_EQ(answer(players[0], pending->promptId, choice, step), Response::RespOk);
+        // Not a std::initializer_list picked by ?: — the list's backing array would die with the full expression.
+        const bool pickTwo = pending->spec.max >= 2;
+        ASSERT_EQ(pickTwo ? answer(players[0], pending->promptId, {0, 1}, step)
+                          : answer(players[0], pending->promptId, {0}, step),
+                  Response::RespOk);
     }
     EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand + 1);
     EXPECT_EQ(sizeOf(players[0], ZoneNames::EXILE), 1); // the other exiled card stays there

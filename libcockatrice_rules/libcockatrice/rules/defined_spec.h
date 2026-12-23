@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_DEFINED_SPEC_H
 #define COCKATRICE_RULES_DEFINED_SPEC_H
 
@@ -24,7 +26,11 @@ namespace rules
  *  - `ParentTarget`: the targets of the targeted link just before this one (`parent`); `ParentTarget.<selector>`
  *    filters them.
  *  - `Enchanted`, `Equipped`, `AttachedTo`: the permanent the source is attached to. `AttachedTo <selector>`
- *    keeps it only when the host matches the selector.
+ *    keeps it only when the host matches the selector. `AttachedTo <defined>.<selector>` names the cards attached
+ *    to the object `<defined>` names (`AttachedTo Targeted.Equipment`: the Equipment attached to the target),
+ *    kept only when they match the selector.
+ *  - `AttachedBy <card>`: the permanent that card was attached to (Forge's spelling). Only the trigger-subject
+ *    forms are read: the offer's record keeps the host of the card that set the trigger off as it left.
  *  - `Remembered`, `RememberedCard`, `RememberedLKI`, `DelayTriggerRemembered` / `DelayTriggerRememberedLKI`,
  *    `Remembered.<selector>`: the cards an earlier link of the same resolve remembered (the selector filters them);
  *    the `LKI` spellings read the same set, a remembered object whose card has left the battlefield included.
@@ -33,6 +39,8 @@ namespace rules
  *  - `Discarded` / `DiscardedCards`: the cards an activated ability's discard cost paid, as the objects they
  *    became (COST-PAID-LKI). Only ChangeZone reads them.
  *  - `Valid <selector>`: every battlefield permanent matching the selector (only where the caller allows it).
+ *  - `ValidAll <selector>`: every card in the game matching the selector, in any zone (only where the caller allows
+ *    it; the server scans each player's zones).
  *  - `ValidGraveyard <selector>`: every card in a graveyard matching the selector (ChangeZone from a graveyard only).
  *  - `ValidExile` / `ValidHand` / `ValidLibrary <selector>`: every card in that zone matching the selector;
  *    ChangeZone out of that zone reads them.
@@ -59,6 +67,9 @@ namespace rules
  *    stack, not a card in a zone (STACK-OBJECTS). Only Counter and CopySpellAbility read these; `Parent` is the
  *    ability that spawned the link, `TriggeredSourceSA` the source spell ability of the trigger's event.
  *
+ *  - `Spawner>A`: the subject @p A names, read from the record of the trigger that spawned this link (a reflexive or
+ *    delayed trigger's parent) instead of this link's own event. The offer carries both records.
+ *
  * Anything else (`ImprintedController`, `You`...) is unsupported, and the reason names the form, so the ability
  * stays manual.
  */
@@ -72,10 +83,17 @@ struct DefinedSpec
         Enchanted,
         Equipped,
         /// `AttachedTo` / `AttachedTo <selector>`: the permanent the source is attached to, kept only when the
-        /// selector (if any) matches it.
+        /// selector (if any) matches it. `AttachedTo <defined>.<selector>`: the cards attached to the object the
+        /// nested `<defined>` names (kept in `parts`), filtered by the selector.
         AttachedTo,
+        /// ATTACHED-BY-LKI: `AttachedBy <card>`: the permanent that card was attached to. The parts hold the one
+        /// card form; only the trigger-subject forms are read (an offer's record keeps the host of its card).
+        AttachedBy,
         Remembered,
         ValidCards,
+        /// `ValidAll <selector>`: every card in the game matching the selector, in any zone (the server scans each
+        /// player's zones). A caller that reads a Valid selector reads this one too.
+        AllCards,
         Triggered,  ///< TriggeredCard / TriggeredCardLKICopy: the permanent whose entering set the trigger off
         Combined,   ///< `A & B`: the union of the parts (DEFINED-MORE)
         ChosenCard, ///< the cards a ChooseCard chose (CHOSEN-STATE)
@@ -101,12 +119,15 @@ struct DefinedSpec
         /// ZO1: the top card of the source controller's library when the line resolves (none if empty). Only
         /// `ChangeZone | Origin$ Library` reads it (checkChangeZone); reasons() refuses it for every other API.
         TopOfLibrary,
+        /// ZO1: the bottom card of the caster's library when the line resolves (none if empty). Only
+        /// `ChangeZone | Origin$ Library` reads it; reasons() refuses it for every other API.
+        BottomOfLibrary,
         /// `ValidGraveyard <selector>`: every card in any player's graveyard matching the selector when the link
         /// resolves. Only `ChangeZone | Origin$ Graveyard` reads it (reasons() refuses it for every other API).
         ValidGraveyard,
         /// `ValidExile` / `ValidHand` / `ValidLibrary <selector>`: every card in that zone matching the selector
-        /// when the link resolves; `zone` names which. ChangeZone out of that zone reads them (reasons() refuses
-        /// the rest).
+        /// when the link resolves; `zone` names which. ChangeZone out of that zone reads them, as do CopyPermanent
+        /// and a Pump whose `PumpZone$` reaches it (reasons() refuses the rest).
         ValidZone,
         /// COST-PAID-LKI: `DiscardedCards`: the cards the activated ability's discard cost paid, as the objects they
         /// became. Only ChangeZone reads it (reasons() refuses it for every other API).
@@ -142,7 +163,7 @@ struct DefinedSpec
     ValidSelector selector;     ///< for ValidCards, ValidGraveyard, ValidZone and the filtered forms
     QStringList selectorErrors; ///< what ValidSelector could not read, for ValidCards and the filtered forms
     QString zone;               ///< for ValidZone: the zone the form names (Exile, Hand, Library)
-    QList<DefinedSpec> parts;   ///< for Combined: the supported parts, in order
+    QList<DefinedSpec> parts;   ///< for Combined: the supported parts, in order; for AttachedTo with a named host: it
     PlayerSpec player;          ///< for PlayerPart
     /// `ParentTarget`: the target of the targeted link just before this one, not this link's own target.
     bool parent = false;
@@ -156,6 +177,10 @@ struct DefinedSpec
     /// LKI-TRIGGERED: the form was written in the plural (`TriggeredAttackers`, `TriggeredBlockers`,
     /// `TriggeredSources`, `TriggeredTargets`): it names every such object the event supplies, not the one.
     bool plural = false;
+    /// SPAWNER-REF: the form was written `Spawner>...`: it names a subject of the trigger that spawned this link (a
+    /// reflexive trigger's or a delayed trigger's parent), whose record the offer carries beside its own. The rest of
+    /// the spec is the inner form's, read from that record.
+    bool spawner = false;
 
     /// A Combined value that names players as well as cards (`You & Valid Permanent.YouCtrl`).
     [[nodiscard]] bool hasPlayerPart() const
@@ -175,7 +200,7 @@ struct DefinedSpec
     [[nodiscard]] bool isSupported() const
     {
         return kind != Unsupported && kind != StackObject && kind != TopOfLibrary &&
-               (!readsSelector() || selectorErrors.isEmpty());
+               kind != BottomOfLibrary && (!readsSelector() || selectorErrors.isEmpty());
     }
     /// Reads the chain's one target, so an earlier link must have drawn an arrow.
     [[nodiscard]] bool needsTarget() const
@@ -191,8 +216,8 @@ struct DefinedSpec
     [[nodiscard]] bool needsRemembered() const
     {
         // A Valid selector naming remembered objects (`Card.IsRemembered`) reads the same set.
-        const bool validRemembered =
-            (kind == ValidCards || kind == ValidZone) && form.contains(QLatin1String("IsRemembered"));
+        const bool validRemembered = (kind == ValidCards || kind == AllCards || kind == ValidZone) &&
+                                     form.contains(QLatin1String("IsRemembered"));
         // A ValidStack selector naming remembered objects (`Spell.IsRemembered`) reads the same set.
         const bool stackRemembered =
             kind == StackObject && stackRef == StackRef::ValidStack && form.contains(QLatin1String("IsRemembered"));
@@ -239,6 +264,33 @@ struct DefinedSpec
     {
         return kind == TriggeredCards || anyPart(&DefinedSpec::usesTriggeredCards);
     }
+    /// SPAWNER-REF: whether some part reads a Triggered* object of the link's own event (written without the
+    /// `Spawner>` qualifier), so that event must supply it. A `Spawner>` part reads the spawning trigger's record,
+    /// which the offer carries beside its own.
+    [[nodiscard]] bool usesOwnTriggered() const
+    {
+        if (!spawner) {
+            switch (kind) {
+                case Triggered:
+                case TriggeredNew:
+                case TriggeredAttacker:
+                case TriggeredBlocker:
+                case TriggeredTarget:
+                case TriggeredSource:
+                case TriggeredCards:
+                case TriggeredSpellAbilityTargets:
+                    return true;
+                default:
+                    break;
+            }
+        }
+        for (const DefinedSpec &part : parts) {
+            if (part.usesOwnTriggered()) {
+                return true;
+            }
+        }
+        return false;
+    }
     /// Reads the cards an activated ability's cost sacrificed or an earlier link remembered as sacrificed.
     [[nodiscard]] bool usesSacrificed() const
     {
@@ -253,10 +305,10 @@ private:
     /// The kinds whose selector filters the cards they name (a selector error keeps the form manual).
     [[nodiscard]] bool readsSelector() const
     {
-        return kind == ValidCards || kind == ValidGraveyard || kind == ValidZone || kind == Remembered ||
-               kind == Targeted || kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker ||
-               kind == TriggeredBlocker || kind == TriggeredTarget || kind == TriggeredSource ||
-               kind == TriggeredSpellAbilityTargets || kind == AttachedTo || kind == Self;
+        return kind == ValidCards || kind == AllCards || kind == ValidGraveyard || kind == ValidZone ||
+               kind == Remembered || kind == Targeted || kind == Triggered || kind == TriggeredNew ||
+               kind == TriggeredAttacker || kind == TriggeredBlocker || kind == TriggeredTarget ||
+               kind == TriggeredSource || kind == TriggeredSpellAbilityTargets || kind == AttachedTo || kind == Self;
     }
     [[nodiscard]] bool anyPart(bool (DefinedSpec::*test)() const) const
     {

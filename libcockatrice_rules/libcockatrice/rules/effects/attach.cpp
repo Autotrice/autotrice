@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Attach: the support side. The resolve side is game/effects/attach_handler.cpp in the network library.
 // The Aura spell (`SP$ Attach` with one battlefield target) and the activated `AB$ Attach` (Equip included, read
 // as one by AttachSpec::equipAsAbility) are automated here. CURSE-ATTACH: a plain single-target Attach whose
@@ -91,7 +93,15 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("attach:chooser"));
         }
         if (ability.has(QStringLiteral("Choices"))) {
-            const QString choices = ability.param(QStringLiteral("Choices")).trimmed();
+            QString choices = ability.param(QStringLiteral("Choices")).trimmed();
+            // ATTACH-CHOICES: `<selector>.sharesControllerWith AttachedBy Targeted` (Simic Guildmage) is the plain
+            // selector plus a reference to the card the Aura is attached to. The Attach handler judges the
+            // reference (it has the Aura and its host); only the selector part is checked here.
+            static const QString sharesControllerWithHost = QStringLiteral(".sharesControllerWith AttachedBy Targeted");
+            const bool sameControllerAsHost = choices.endsWith(sharesControllerWithHost);
+            if (sameControllerAsHost) {
+                choices.chop(sharesControllerWithHost.size());
+            }
             if (!rules::ValidSelector::parse(choices).unsupported.isEmpty()) {
                 reasons.append(QStringLiteral("attach:choices"));
             }

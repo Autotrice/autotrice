@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "life_static.h"
 
 #include "script_support.h"
@@ -71,6 +73,10 @@ LifeStatic LifeStatic::parse(const ScriptAbility &ability)
         out.players = Opponents;
     } else if (who == QLatin1String("Player")) {
         out.players = Everyone;
+    } else if (who == QLatin1String("Player.EnchantedBy")) {
+        // The player the source enchants: the server reads the source's enchanted player when the life changes.
+        out.players = Everyone;
+        out.enchantedBy = true;
     } else {
         out.reasons.append(QStringLiteral("player:") + who);
     }

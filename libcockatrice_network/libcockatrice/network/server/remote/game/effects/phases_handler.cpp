@@ -13,6 +13,7 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
@@ -22,6 +23,7 @@
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_reverse_turn.pb.h>
@@ -83,6 +85,10 @@ public:
             if (!each.card || !each.controller) {
                 continue;
             }
+            // A `Mode$ CantPhaseOut` static keeps the card phased in.
+            if (!serverrules::canPhaseOut(each.card)) {
+                continue;
+            }
             for (Server_Card *card : phasing::phaseOut(ges, each.card, direct)) {
                 const int ownerId = card->getZone() && card->getZone()->getPlayer()
                                         ? card->getZone()->getPlayer()->getPlayerId()
@@ -101,6 +107,10 @@ public:
         QList<Server_Card *> returned;
         for (const EffectTarget &each : returning) {
             if (!each.card || !each.controller || !each.card->getPhasedOut()) {
+                continue;
+            }
+            // A `Mode$ CantPhaseIn` static keeps the card phased out.
+            if (!serverrules::canPhaseIn(each.card)) {
                 continue;
             }
             const bool indirectly = each.card->getPhasedOutIndirectly();
@@ -411,14 +421,16 @@ QString planSwap(const EffectPlanContext &ctx, QList<EffectTarget> &leaving, QLi
             }
             if (card->getPhasedOut()) {
                 const Server_Card *host = card->getPhasedOutIndirectly() ? card->getParentCard() : nullptr;
-                if (!host || !host->getPhasedOut()) {
+                if ((!host || !host->getPhasedOut()) && serverrules::canPhaseIn(card)) {
                     returning.append({nullptr, card, player});
                 }
                 continue;
             }
             bool unknown = false;
             if (combatKeywordsOf(*ctx.library, card, &unknown).contains(QStringLiteral("Phasing"))) {
-                leaving.append({nullptr, card, player});
+                if (serverrules::canPhaseOut(card)) {
+                    leaving.append({nullptr, card, player});
+                }
             } else if (unknown) {
                 return QStringLiteral("can't tell whether %1 has phasing; resolve it by hand").arg(nameOf(card));
             }
@@ -493,6 +505,18 @@ public:
                     if (!each.card) {
                         return QStringLiteral("this spell targets a card, not a player");
                     }
+                    subjects.append(each);
+                }
+            }
+            // `Defined$ Self & Targeted` (U.S.S. Defiant): the parts beside the link's own targets.
+            QList<EffectTarget> besides;
+            if (const QString reason = definedresolver::resolvePartsBesideTargets(link, ctx, ZoneNames::TABLE, besides);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : besides) {
+                if (std::none_of(subjects.cbegin(), subjects.cend(),
+                                 [&each](const EffectTarget &have) { return have.card == each.card; })) {
                     subjects.append(each);
                 }
             }

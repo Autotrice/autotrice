@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ AbilityResolves / AbilityTriggered for a Saga's final chapter (SAGA-S3). "Whenever the final chapter ability of
 // a Saga you control resolves" (AbilityResolves, ValidSpellAbility$ Ability.LastChapter or Triggered.LastChapter) and
 // "whenever the final chapter of a Saga you control triggers" (AbilityTriggered, ValidMode$ CounterAdded). The Saga is

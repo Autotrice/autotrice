@@ -64,6 +64,10 @@ struct RememberedCards
     /// An earlier link of this resolve remembered (possibly nothing). A `Defined$ Remembered` link with no earlier
     /// producer reads a remembering from another resolve, which the server doesn't keep, so it is refused.
     bool produced = false;
+    /// A link explicitly produced a remembered set even when it held nothing (Bookkeeping's RememberAll$): a pass
+    /// frame keeps `produced` when one ran inside it, so a later `IsRemembered` reads a known-empty set, not an
+    /// unknown one.
+    bool producedExplicitly = false;
     /// The most cards one player discarded in this resolve's RememberDiscarded Discard (Windfall); -1 when none ran.
     int highestDiscarded = -1;
     bool cleared = false; // F3-4: a `ClearRemembered$ True` Cleanup ran earlier in this chain
@@ -92,6 +96,8 @@ struct RememberedCards
     QList<int> pendingTokenGroups;
     /// CHOOSE-DIRECTION: what a ChooseDirection link of this resolve picked (true: right); empty when none ran.
     std::optional<bool> chosenRight;
+    /// CHOOSE-EVEN-ODD: what a ChooseEvenOdd link of this resolve picked (true: even); empty when none ran.
+    std::optional<bool> chosenEvenOdd;
     /// W19-14: the number a ChooseNumber link of this resolve picked (`Count$ChosenNumber`); empty when none ran.
     std::optional<int> chosenNumber;
     /// CHOOSE-TYPE-SPELLS: the creature type a ChooseType link of this resolve chose for an instant or sorcery
@@ -108,11 +114,18 @@ struct RememberedCards
     /// Planning-time only: cards an earlier link of this resolve plans to put onto a player's battlefield (e.g., Dig
     /// DestinationZone$ Battlefield) so later links (Pump Defined$ Remembered) find them on the battlefield.
     QHash<const Server_Card *, Server_Player *> enteringBattlefield;
+    /// #2555: every card an earlier ChangeZone link of this resolve returns from a graveyard to a player's battlefield,
+    /// remembered or not, so an AlterAttribute that names the same card (Presumed Dead's "and suspect it") finds it.
+    QHash<const Server_Card *, Server_Player *> returningToBattlefield;
     /// M5c: what an earlier Animate link of this resolve makes a card become: its types after the type change and the
     /// Enchant restrictions it gains. A later Attach link judges the animated Aura by them, since the buff that will
     /// carry them only exists once the plan runs.
     QHash<const Server_Card *, QStringList> plannedTypes;
     QHash<const Server_Card *, QStringList> plannedEnchant;
+    /// BALANCE: the cards an earlier Balance link of this chain plans to sacrifice or discard, so a later link
+    /// (creature after land) does not count a land creature twice. Card ids are only unique per player, so the card
+    /// object is the key (it stays the same across zone changes).
+    QSet<const Server_Card *> balanceLeaving;
 };
 
 struct EffectPlanContext
@@ -224,6 +237,9 @@ struct EffectPlanContext
     bool plannedAscend = false;
     /// Set to true when an amount counts cards inside a library (PromptCursor::readLibraryCards); may be null.
     bool *readLibraryCards = nullptr;
+    /// Fill each battlefield card's owner (`Permanent.TargetedPlayerOwn` and the like) from the owner the server
+    /// records on the card. Off by default: most reads don't ask who owns a permanent.
+    bool resolveCardOwners = false;
     /// C1-10: another link of this resolve (before this one) already draws from or changes a library, or one after
     /// it reads or changes one. A handler that plans a replaced draw passes these on, so a Dig body that reads the real
     /// top of the library is refused when another link would make those cards stale.
@@ -373,6 +389,14 @@ QString planLibraryRemembered(const rules::ScriptAbility &link,
                               const rules::ZoneMoveSpec &spec,
                               const EffectPlanContext &ctx,
                               EffectPlan &out);
+/// CHANGEZONE-STATIC: appends to @p out the permanent animation a `StaticEffect$` SVar names, for @p cards once they
+/// are on the battlefield (ChangeZone and ChangeZoneAll share it). @p moved, when set, are the cards a move of this
+/// plan really moved, so only those get it. Returns the refusal reason, or an empty string.
+QString planStaticEffectBuff(const rules::ZoneMoveSpec &spec,
+                             const EffectPlanContext &ctx,
+                             const QList<Server_Card *> &cards,
+                             EffectPlan &out,
+                             std::shared_ptr<QSet<const Server_Card *>> moved = nullptr);
 /// `DB$ Shuffle` (library_search_handler.cpp): the caster shuffles their library.
 std::shared_ptr<const EffectHandler> makeShuffleHandler();
 /// Why a card can't be put onto the battlefield automatically (an Aura, counters, a veto), or an empty string
@@ -476,25 +500,34 @@ std::shared_ptr<const EffectHandler> makeChooseCardHandler();
 std::shared_ptr<const EffectHandler> makeChooseSourceHandler();
 /// CHOOSE-DIRECTION: ChooseDirection, picking left or right for a later link of the same resolve.
 std::shared_ptr<const EffectHandler> makeChooseDirectionHandler();
+/// CHOOSE-EVEN-ODD: ChooseEvenOdd, picking odd or even for a later link of the same resolve.
+std::shared_ptr<const EffectHandler> makeChooseEvenOddHandler();
 /// F3-3: how makeRememberEffect changes what a permanent remembers.
 enum class RememberMode
 {
     Append,
     Replace,
-    Clear
+    Clear,
+    /// Drops the named cards / players from the set instead of adding them (the Bookkeeping ForgetObjects$ link).
+    Remove
 };
 /// F3-3: writes @p cards and @p players (player ids) into what @p source remembers between resolves, when the plan
 /// runs and the source is still on the battlefield. Replace and Clear make the memory known; Append keeps it as
-/// known or unknown as it was (appending to an unknown memory leaves it unknown). Undo puts back the old cards,
-/// players and known flag (the ChooseCard family undoes it).
+/// known or unknown as it was (appending to an unknown memory leaves it unknown). Remove drops the named objects
+/// and keeps the known flag. Undo puts back the old cards, players and known flag (the ChooseCard family undoes it).
 std::shared_ptr<PlannedEffect> makeRememberEffect(Server_Card *source,
                                                   const QList<Server_Card *> &cards,
                                                   const QList<int> &players,
                                                   RememberMode mode);
 /// CHOSEN-STATE: adds @p cards to the cards imprinted on @p source when the plan runs (undone by the ChooseCard
-/// family).
-std::shared_ptr<PlannedEffect>
-makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards, bool skipUnmoved = false);
+/// family). Remove drops them instead.
+std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source,
+                                                 const QList<Server_Card *> &cards,
+                                                 bool skipUnmoved = false,
+                                                 RememberMode mode = RememberMode::Append);
+/// CHOSEN-STATE: drops @p cards from the cards chosen on @p source (the Bookkeeping ForgetObjects$ ChosenCard form);
+/// undone by the ChooseCard family.
+std::shared_ptr<PlannedEffect> makeForgetChosenEffect(Server_Card *source, const QList<Server_Card *> &cards);
 /// CHANGEZONE-V4: shuffles @p player's library (library_search_handler.cpp). Its undo step is refused: the old order is
 /// gone.
 std::shared_ptr<PlannedEffect> makeShuffleEffect(Server_Player *player);
@@ -509,6 +542,7 @@ std::shared_ptr<const EffectHandler> makeMultiplyCounterHandler();
 std::shared_ptr<const EffectHandler> makeZoneHandler();
 std::shared_ptr<const EffectHandler> makeAirbendHandler();
 std::shared_ptr<const EffectHandler> makeZoneAllHandler();
+std::shared_ptr<const EffectHandler> makeBalanceHandler();
 std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
 /// Explore (CR 701.44, effects/explore_handler.cpp).
 std::shared_ptr<const EffectHandler> makeExploreHandler();
@@ -524,6 +558,8 @@ std::shared_ptr<const EffectHandler> makeRegenerateHandler();
 std::shared_ptr<const EffectHandler> makePreventDamageHandler();
 /// API-SMALL-1: Debuff (effects/debuff_handler.cpp), Fog (effects/fog_handler.cpp), Goad (effects/goad_handler.cpp).
 std::shared_ptr<const EffectHandler> makeDebuffHandler();
+/// ExchangePower (effects/debuff_handler.cpp): the source permanent and a target permanent swap powers.
+std::shared_ptr<const EffectHandler> makeExchangePowerHandler();
 std::shared_ptr<const EffectHandler> makeFogHandler();
 std::shared_ptr<const EffectHandler> makeGoadHandler();
 /// CHARM-CHOICE-TAIL (effects/charm_memory_handler.cpp): a Charm's `ChoiceRestriction$` ("choose one that hasn't been
@@ -562,6 +598,8 @@ std::shared_ptr<const EffectHandler> makeChangeTargetsHandler();
 /// annotation.
 std::shared_ptr<const EffectHandler> makeChangeTextHandler();
 std::shared_ptr<const EffectHandler> makeManaHandler();
+/// ChangeX (effects/change_x_handler.cpp): rewrites the X of the spell a trigger is about.
+std::shared_ptr<const EffectHandler> makeChangeXHandler();
 std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler();
 /// OPT-ATTACK-COST (effects/attack_exert_handler.cpp): the synthetic AttackExert link of an OptionalAttackCost offer.
 std::shared_ptr<const EffectHandler> makeAttackExertHandler();

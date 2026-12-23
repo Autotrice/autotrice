@@ -59,6 +59,10 @@ struct ResolveSnapshotCard
     QString offeredTriggerSvar;
     /// The offer's whole TriggerEventRecord (every Triggered* field, S2 included), put back by undo.
     TriggerEventRecord offeredEvent;
+    /// SPAWNER-REF: the spawning trigger's record (Server_Card::getSpawnerEvent) and whether it was set, put back by
+    /// undo with the rest of the offer.
+    TriggerEventRecord spawnerEvent;
+    bool spawnerEventSet = false;
     int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
@@ -145,6 +149,9 @@ struct EndOfTurnBuff
     int mustBlockAttackerZoneChanges = -1;
     int recordedAttackerPlayerId = -1;
     int recordedAttackerCardId = -1;
+    /// COMBAT-REQS: a Pump's `CanBlockAny$ True`: the permanent may block any number of creatures this turn
+    /// (blockCapacity reads it like a `CanBlockAny$` static).
+    bool canBlockAny = false;
     /// API-SMALL-1: Fog. All combat damage this turn is prevented. A game-wide buff (card id -1, keyed to the player
     /// whose effect made it), ended with the other buffs at the turn's end.
     bool combatFog = false;
@@ -160,6 +167,9 @@ struct EndOfTurnBuff
     int preventSourceZoneChanges = -1;
     /// CHOOSESOURCE-PREVENT: the shield ends after it prevented one damage event, whatever its amount.
     bool preventOnce = false;
+    /// CHOOSESOURCE-PREVENT: the shield stops the chosen source's damage to any victim, not only to the permanent or
+    /// player it was keyed to (a line with no `ValidTarget$`). The key fields still say who made it, for undo/display.
+    bool preventAnyVictim = false;
     /// RX2: "you gain life equal to the damage prevented this way": the player who gains it (-1: nobody).
     int preventGainLifePlayerId = -1;
     /// S5a: a `PreventionSubAbility$` the shield runs once it actually prevented damage, with `PreventedDamage` as
@@ -264,11 +274,12 @@ struct EndOfTurnBuff
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
                removeAllAbilities == o.removeAllAbilities && goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
-               sameAttackerAs(o) && combatFog == o.combatFog && sourceName == o.sourceName &&
-               regenShield == o.regenShield && exileIfDies == o.exileIfDies && exileIfLeaves == o.exileIfLeaves &&
-               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
-               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
-               preventOnce == o.preventOnce && preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               sameAttackerAs(o) && canBlockAny == o.canBlockAny && combatFog == o.combatFog &&
+               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
+               exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount &&
+               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
+               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
+               preventAnyVictim == o.preventAnyVictim && preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&

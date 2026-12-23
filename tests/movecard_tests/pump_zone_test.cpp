@@ -106,6 +106,9 @@ const char *kScripts[][2] = {
                     "A:SP$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ 1 | PumpZone$ Library\n"},
     {"eot exile", "Name:Eot Exile\nManaCost:1\nTypes:Sorcery\n"
                   "A:SP$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ 1 | PumpZone$ Exile\n"},
+    {"perp both", "Name:Perp Both\nManaCost:1\nTypes:Sorcery\n"
+                  "A:SP$ Pump | Defined$ ValidLibrary Creature.YouOwn & ValidHand Creature.YouOwn | NumAtt$ 1 | "
+                  "PumpZone$ Library,Hand | Duration$ Perpetual\n"},
 };
 
 std::string makeDeck()
@@ -115,7 +118,7 @@ std::string makeDeck()
         deck.addCard(i % 3 == 0 ? "Zone Buff" : i % 3 == 1 ? "Zone All" : "Test Bear", "main");
         deck.addCard("Zone Stack", "main");
     }
-    for (const char *name : {"Perm Hand", "Perp Library", "Perp Exile", "Eot Library", "Eot Exile"}) {
+    for (const char *name : {"Perm Hand", "Perp Library", "Perp Exile", "Eot Library", "Eot Exile", "Perp Both"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -353,6 +356,27 @@ TEST_F(PumpZoneTest, PerpetualLibraryFollowsTheCards)
         ASSERT_NE(card, nullptr);
         EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::DECK));
     }
+}
+
+// A Combined value names cards in different zones: each part is read in its own zone, not refused because the
+// other part names nothing there.
+TEST_F(PumpZoneTest, CombinedLibraryAndHandPumpsEachZone)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::HAND), nullptr);
+    Server_Card *spell = put(players[0], "Perp Both", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    bool deck = false;
+    bool hand = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        auto *card = qobject_cast<Server_Card *>(buff.duration.card);
+        ASSERT_NE(card, nullptr);
+        deck = deck || card->getZone()->getName() == QString(ZoneNames::DECK);
+        hand = hand || card->getZone()->getName() == QString(ZoneNames::HAND);
+    }
+    EXPECT_TRUE(deck);
+    EXPECT_TRUE(hand);
 }
 
 } // namespace

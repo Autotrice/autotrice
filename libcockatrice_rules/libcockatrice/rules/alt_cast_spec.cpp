@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "alt_cast_spec.h"
 
 #include "gap_report.h"
@@ -239,6 +241,31 @@ bool readsOptionalCostPaid(const CardFace &face)
     return false;
 }
 
+bool readsBargainedState(const CardFace &face)
+{
+    // K:Bargain's sacrifice cost is paid by hand, so only the keyword plus a read of its outcome needs an answer.
+    if (!face.keywords.contains(QStringLiteral("Bargain"))) {
+        return false;
+    }
+    const auto reads = [](const QString &text) {
+        return text.contains(QLatin1String("Condition$ Bargain")) || text.contains(QLatin1String("Bargained")) ||
+               text.contains(QLatin1String("+bargained"));
+    };
+    for (const ScriptAbility &a : face.abilities) {
+        for (const auto &pair : a.params) {
+            if (reads(pair.first + QLatin1String("$ ") + pair.second)) {
+                return true;
+            }
+        }
+    }
+    for (const QString &svar : face.svars) {
+        if (reads(svar)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool hasGiftKeyword(const CardFace &face)
 {
     return face.keywords.contains(QStringLiteral("Gift")) && face.svars.contains(QStringLiteral("GiftAbility"));
@@ -446,11 +473,21 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     }
     const QString validSA = line.param(QStringLiteral("ValidSA")).trimmed();
     if (validSA != QLatin1String("Spell") && validSA != QLatin1String("Spell.Self")) {
-        out.reasons.append(QStringLiteral("validSA:") + validSA);
+        // The shared spell selector judges a `Spell.<prop>` form against the spell being cast (Spell.Samurai is a
+        // card property). A form it does not read, or one for an ability, keeps the reason.
+        out.saSelector = SpellAbilitySelector::parse(validSA);
+        if (!out.saSelector.isSupported() || !out.saSelector.namesSpell() || out.saSelector.namesActivated()) {
+            out.saSelector = SpellAbilitySelector();
+            out.reasons.append(QStringLiteral("validSA:") + validSA);
+        }
     }
     if (line.has(QStringLiteral("ValidCard")) &&
         line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
-        out.reasons.append(QStringLiteral("validCard:") + line.param(QStringLiteral("ValidCard")).trimmed());
+        out.validCardSelector = ValidSelector::parse(line.param(QStringLiteral("ValidCard")).trimmed());
+        if (!out.validCardSelector.isSupported()) {
+            out.validCardSelector = ValidSelector();
+            out.reasons.append(QStringLiteral("validCard:") + line.param(QStringLiteral("ValidCard")).trimmed());
+        }
     }
     if (line.has(QStringLiteral("ValidPlayer")) &&
         line.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {

@@ -30,11 +30,13 @@ QString activationRefusal(Server_Game *game,
                           const rules::ScriptAbility *ability,
                           bool manaAbilityTaps = false);
 
-/// Whether a `CastWithFlash` static lets @p activatorId activate this ability at instant speed (loyalty abilities).
+/// Whether a `CastWithFlash` static lets @p activatorId activate this ability at instant speed (loyalty abilities, and
+/// equip abilities when @p equipAbility says the activation is one).
 bool activationHasFlash(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         int activatorId,
-                        const Server_Card *source);
+                        const Server_Card *source,
+                        bool equipAbility = false);
 
 /// Why the spell @p spell, just cast by @p casterId from @p originZone (a ZoneNames value), breaks a `CantBeCast` static;
 /// empty when none does. @p alreadyCounted: the spell is already in the turn's cast history (the pay-cost step). @p priorCasts is how many spells the caster cast earlier this turn (-1 when unknown).
@@ -49,12 +51,14 @@ QString castRestriction(Server_Game *game,
 /// keyword, and no `CastWithFlash` static covers it, yet it is outside the caster's own main phase or the stack holds
 /// something else); empty when the timing is fine. Only the automated pay step asks; moving a card to the stack by
 /// hand is never refused. @p payingAltCost: the cast asks for an alternative cost (`alt_cost`), which is what a printed
-/// Sneak needs to use the declare blockers window.
+/// Sneak needs to use the declare blockers window. @p xValue: the X announced for the cast, -1 when it is not known yet
+/// (a `CastWithFlash | ValidSA$ Spell.XCostLE3` is judged with it).
 QString castTimingRefusal(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           int casterId,
                           const Server_Card *spell,
-                          bool payingAltCost = false);
+                          bool payingAltCost = false,
+                          int xValue = -1);
 
 } // namespace serverrules
 

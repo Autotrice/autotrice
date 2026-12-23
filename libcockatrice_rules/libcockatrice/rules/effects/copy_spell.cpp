@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // CopySpellAbility: the support side. The resolve side is game/effects/copy_spell_handler.cpp in the network library.
 // The parsing is rules::CopySpec (COPY-S1a).
 //
@@ -14,7 +16,9 @@
 // several targets, ...) stays manual.
 
 #include "../copy_spec.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../script_support.h"
 
 namespace rules
 {
@@ -30,21 +34,36 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool, const QMap<QStrin
         return {QStringLiteral("unparsed")};
     }
     QStringList reasons = spec.unsupported;
+    const DefinedSpec definedSubject = DefinedSpec::parse(spec.defined);
+    // SPAWNER-REF: `Spawner>TriggeredSpellAbility` is the spell that spawned a reflex trigger, read from the
+    // spawning trigger's record the offer carries.
+    const bool spawnerStack = definedSubject.spawner && definedSubject.kind == DefinedSpec::StackObject &&
+                              definedSubject.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
     const QString controller = ability.param(QStringLiteral("Controller")).trimmed();
     const bool controllerReadable =
         controller == QLatin1String("You") ||
         (controller == QLatin1String("TriggeredCardController") && spec.validTgts.isEmpty() &&
-         spec.defined == QLatin1String("TriggeredSpellAbility"));
+         (spec.defined == QLatin1String("TriggeredSpellAbility") || spawnerStack));
     if (controllerReadable) {
         reasons.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
     }
     const bool targeted = !spec.validTgts.isEmpty();
+    if (!spec.targetValidTargeting.isEmpty()) {
+        // T5-TARGET-KEYS: the copied stack object must itself target what the filter names (Mirror Sheen: "that
+        // targets you"). The server checks it on the offered stack objects and on the drawn arrow, so only a
+        // targeted link with a filter the shared reader understands is read.
+        const QStringList filter = targetValidTargetingReasons(
+            spec.targetValidTargeting, QStringLiteral("param:CopySpellAbility.TargetValidTargeting"));
+        if (!targeted || !filter.isEmpty()) {
+            reasons.append(QStringLiteral("param:CopySpellAbility.TargetValidTargeting"));
+        }
+    }
     // STACK-OBJECTS: another stack object, a remembering, the spawning ability or what an earlier link targeted as
     // the copy's source.
     static const QSet<QString> stackForms = {"TriggeredSpellAbility", "TriggeredSourceSA", "Parent", "Remembered",
                                              "Targeted"};
     const bool stackDefined =
-        stackForms.contains(spec.defined) || spec.defined.startsWith(QLatin1String("ValidStack "));
+        stackForms.contains(spec.defined) || spec.defined.startsWith(QLatin1String("ValidStack ")) || spawnerStack;
     if (targeted && !spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted")) {
         reasons.append(QStringLiteral("defined:CopySpellAbility.%1").arg(spec.defined));
     }

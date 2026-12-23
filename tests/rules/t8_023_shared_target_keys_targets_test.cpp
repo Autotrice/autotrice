@@ -68,6 +68,37 @@ TEST(T8_023SharedTargetKeysTargetsTest, EffectKeepsTheParentTargetItImprints)
         hasReason("Effect | ImprintCards$ Targeted | StaticAbilities$ Unblockable", "targets:none", unblockable));
 }
 
+TEST(T8_023SharedTargetKeysTargetsTest, PlayActsOnEachArrowItPlans)
+{
+    // play_handler plans one play per arrowed card (its multipleTargets() says so), so a TargetMax$ that is an
+    // amount the server can count is read instead of refused as targets:many.
+    EXPECT_TRUE(supported("Play | ValidTgts$ Instant.OppCtrl,Sorcery.OppCtrl | TgtZone$ Graveyard | TargetMin$ 0 | "
+                          "TargetMax$ OneEach | TargetsForEachPlayer$ True | Amount$ All | ValidSA$ Spell | "
+                          "WithoutManaCost$ True | Optional$ True | ReplaceGraveyard$ Exile",
+                          QStringLiteral("SVar:OneEach:PlayerCountOpponents$Amount\n")));
+    // An amount the server can't count is named as the expression it can't read, not as a target count.
+    EXPECT_TRUE(
+        hasReason("Play | ValidTgts$ Instant.OppCtrl | TgtZone$ Graveyard | TargetMax$ NoSuchSVar | Amount$ All",
+                  "expr:Play.TargetMax"));
+}
+
+TEST(T8_023SharedTargetKeysTargetsTest, ChangeZoneAllTargetsEachPlayerThroughTheSharedBounds)
+{
+    // zone_all_handler declares multipleTargets: it acts on each targeted player's graveyard in turn. The shared
+    // target planner judges the bounds, so an amount the server works out at resolve is read.
+    EXPECT_TRUE(supported("ChangeZoneAll | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Player | TargetMin$ 0 | "
+                          "TargetMax$ MaxTgt | ChangeType$ Card",
+                          QStringLiteral("SVar:MaxTgt:PlayerCountPlayers$Amount\n")));
+    // An amount the server can't count keeps it manual.
+    EXPECT_TRUE(hasReason("ChangeZoneAll | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Player | "
+                          "TargetMax$ NoSuchSVar | ChangeType$ Card",
+                          "targets:ChangeZoneAll"));
+    // An impossible pair is still refused.
+    EXPECT_TRUE(hasReason("ChangeZoneAll | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Player | TargetMin$ 3 | "
+                          "TargetMax$ 2 | ChangeType$ Card",
+                          "targets:many"));
+}
+
 TEST(T8_023SharedTargetKeysTargetsTest, EachDamageReadsDefinedTargetedBesideItsArrow)
 {
     // Defined$ Targeted names the very card ValidTgts$ chose (each_damage_handler reads ctx.targets).

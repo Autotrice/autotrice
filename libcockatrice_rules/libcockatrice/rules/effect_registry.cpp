@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "effect_registry.h"
 
 #include "count_expr.h"
@@ -39,7 +41,10 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
         }
     }
     if (targetedStore) {
-        for (const QString &part : TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).unsupported) {
+        // COMBAT-REFS: the target is chosen with the same legality check as any other, which fills the combat
+        // relations; a cost that sacrifices the source is still refused by the ValidTgts branch.
+        for (const QString &part :
+             TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), false, true).unsupported) {
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
@@ -173,6 +178,7 @@ EffectRegistry::EffectRegistry()
     registerTimeTravelChecks(*this);
     registerProtectionChecks(*this);
     registerZoneAllChecks(*this);
+    registerBalanceChecks(*this);
     registerAttachChecks(*this);
     registerExploreChecks(*this);
     registerChooseChecks(*this);

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Phase: offered by the server when the turn reaches the phase (TRIG-S3b).
 
 #include "../effects/effect_static.h"
@@ -37,6 +39,7 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
                                              "PresentZone",
                                              "Condition",
                                              "CheckDefinedPlayer",
+                                             "TriggerController",
                                              "WerewolfTransformCondition",
                                              "WerewolfUntransformCondition",
                                              "Revolt",
@@ -50,12 +53,20 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
             continue;
         }
-        // "You may": declining the offered token is the choice, as for ChangesZone. Other deciders need a prompt.
-        if (!knownPhase.contains(key) ||
-            (key == QLatin1String("OptionalDecider") && param.second.trimmed() != QLatin1String("You"))) {
+        if (!knownPhase.contains(key)) {
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.") + key);
             ready = false;
         }
+    }
+    // OptionalDecider$ / TriggerController$: the shared readers take the words a phase's event names (the turn
+    // player is the decider or the trigger's controller), any other word keeps its reason.
+    if (!eventparams::readOptionalDecider(trigger, spec)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Phase.OptionalDecider"));
+        ready = false;
+    }
+    if (!eventparams::readTriggerController(trigger, spec, {TriggerSpec::TriggerPlayer::TriggeredPlayer})) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Phase.TriggerController"));
+        ready = false;
     }
     // LifeTotal$ You with a literal LifeAmount$ is read by the shared gate (parseGate); any other form stays manual.
     if ((trigger.has(QStringLiteral("LifeTotal")) || trigger.has(QStringLiteral("LifeAmount"))) &&
@@ -160,24 +171,8 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     // Player.Active: a phase belongs to the active player, so every phase's player already is the active one.
     if (who == QLatin1String("Player.Active")) {
         spec.player = TriggerSpec::PlayerFilter::Any;
-    } else if (eventparams::playerFilter(who, spec.player)) {
-        // Any / You / Opponent (Player.Opponent and Player.Other name the opponents too).
-    } else if (who == QLatin1String("Player.isMonarch")) {
-        spec.player = TriggerSpec::PlayerFilter::Monarch;
-    } else if (who == QLatin1String("Player.EnchantedBy")) {
-        spec.player = TriggerSpec::PlayerFilter::EnchantedPlayer;
-    } else if (who == QLatin1String("Opponent.EnchantedBy")) {
-        spec.player = TriggerSpec::PlayerFilter::EnchantedOpponent;
-    } else if (who == QLatin1String("Player.EnchantedController")) {
-        spec.player = TriggerSpec::PlayerFilter::EnchantedController;
-    } else if (who == QLatin1String("Player.IsRemembered") || who == QLatin1String("Player.IsTriggerRemembered")) {
-        // Only an Effect's own trigger knows the player (a delayed trigger writes IsTriggerRemembered).
-        spec.player = TriggerSpec::PlayerFilter::Remembered;
-    } else if (who == QLatin1String("Player.controlsCard.IsRemembered") ||
-               who == QLatin1String("Player.controlsCard.IsTriggerRemembered")) {
-        // Only an Effect's own trigger knows its remembered cards.
-        spec.player = TriggerSpec::PlayerFilter::ControlsRememberedCard;
-    } else {
+    } else if (!eventparams::playerFilter(who, spec.player, nullptr, nullptr, eventparams::PlayerWords::Phase,
+                                          &spec.playerNotRemembered)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.ValidPlayer"));
         ready = false;
     }
@@ -227,7 +222,13 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.revolt = trigger.param(QStringLiteral("Revolt")).trimmed() == QLatin1String("True");
     if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
         // A designation is read beside the gate by serverrules::phaseGateHolds; anything else stays manual.
-        if (!eventparams::designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), spec.designation)) {
+        TriggerSpec::DesignationCondition designation = TriggerSpec::DesignationCondition::None;
+        QString type;
+        if (eventparams::designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), designation,
+                                              &type)) {
+            spec.designation = designation;
+            spec.designationType = type;
+        } else {
             spec.designation = TriggerSpec::DesignationCondition::None;
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.CheckDefinedPlayer"));
             ready = false;
@@ -258,27 +259,16 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
             return false;
         }
     }
-    switch (spec.player) {
-        case TriggerSpec::PlayerFilter::Any:
-            return true;
-        case TriggerSpec::PlayerFilter::You:
-            return context.controllerIsTurnPlayer;
-        case TriggerSpec::PlayerFilter::Opponent:
-            return !context.controllerIsTurnPlayer;
-        case TriggerSpec::PlayerFilter::Monarch:
-            return context.turnPlayerIsMonarch;
-        case TriggerSpec::PlayerFilter::EnchantedPlayer:
-            return context.turnPlayerIsEnchanted;
-        case TriggerSpec::PlayerFilter::EnchantedOpponent:
-            return context.turnPlayerIsEnchanted && !context.controllerIsTurnPlayer;
-        case TriggerSpec::PlayerFilter::EnchantedController:
-            return context.turnPlayerControlsEnchanted;
-        case TriggerSpec::PlayerFilter::Remembered:
-            return context.turnPlayerIsRemembered;
-        case TriggerSpec::PlayerFilter::ControlsRememberedCard:
-            return context.turnPlayerControlsRemembered;
-    }
-    return false;
+    eventparams::PlayerFacts facts;
+    facts.isController = context.controllerIsTurnPlayer;
+    facts.isTurnPlayer = true; // a phase belongs to the turn player
+    facts.isMonarch = context.turnPlayerIsMonarch;
+    facts.isEnchantedPlayer = context.turnPlayerIsEnchanted;
+    facts.controlsEnchanted = context.turnPlayerControlsEnchanted;
+    facts.isRemembered = context.turnPlayerIsRemembered;
+    facts.controlsRememberedCard = context.turnPlayerControlsRemembered;
+    facts.isCardOwner = context.turnPlayerIsCardOwner;
+    return eventparams::playerAccepts(spec.player, spec.playerActive, facts, spec.playerNotRemembered);
 }
 
 } // namespace

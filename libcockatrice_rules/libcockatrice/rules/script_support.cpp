@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "script_support.h"
 
 #include "alt_cast_spec.h"
@@ -10,6 +12,7 @@
 #include "class_spec.h"
 #include "combat_restriction.h"
 #include "copy_spec.h"
+#include "cost.h"
 #include "cost_modifier.h"
 #include "cost_payment.h"
 #include "count_expr.h"
@@ -85,8 +88,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // known values). ForgetOtherTargets: drops what earlier links remembered, beside RememberTargets$.
         {"Destroy",
          {"ValidTgts", "Defined", "NoRegen", "TargetMin", "TargetMax", "RememberDestroyed", "RememberLKI",
-          "ForgetOtherTargets"}},
-        {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
+          "ForgetOtherTargets", "MaxTotalTargetCMC"}},
+        {"ChangeZone",
+         {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax", "TargetValidTargeting"}},
         // KW-CRAFT: the synthetic `AB$ Craft` of a `K:Craft` keyword. Craft$ carries the keyword's
         // cost/materials text, judged by CraftSpec (craft_spec.h).
         {"Craft", {"Craft"}},
@@ -95,10 +99,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // EXCESS-DAMAGE: ExcessSVar$ stores the damage beyond lethal in an SVar later links read,
         // ExcessSVarCondition$ gates that store, ExcessDamage$ sends the excess to a player instead, and
         // RememberRedirectedExcess$ remembers it as a number.
+        // XAnnounceTitle$ is the prompt title for the X the cost announces (like ImmediateTrigger's): display text,
+        // read by the UI that asks for X, so the server ignores it.
         {"DealDamage",
          {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "DamageSource", "DamageMap", "ReplaceDyingDefined", "RememberDamaged", "ExcessSVar", "ExcessSVarCondition",
-          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess"}},
+          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess", "XAnnounceTitle"}},
         {"DamageAll",
          {"ValidCards", "ValidPlayers", "ValidTgts", "NumDmg", "NoPrevention", "DamageSource", "DamageMap",
           "ReplaceDyingDefined", "RememberDamaged"}},
@@ -112,7 +118,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Imprint: the milled cards are kept on the source permanent (CHOSEN-STATE).
         // UnlessAI$ is an AI hint for the unless cost: the server asks the human payer, so any value is read.
         {"Mill",
-         {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberMilled", "Imprint", "UnlessAI"}},
+         {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberMilled", "Imprint", "UnlessAI",
+          "Mode"}},
         // Designations the server already tracks for Commander games (monarch, the initiative).
         {"BecomeMonarch", {"Defined", "ValidTgts"}},
         {"TakeInitiative", {"Defined", "ValidTgts", "TargetMin", "TargetMax"}},
@@ -124,9 +131,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "RememberCountered", "RememberCounteredSA", "RememberForCounter", "RememberCounteredCMC", "RememberTargets",
           "Defined"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
+        // ValidCards$ is not a subject Forge's PutCounter reads (CountersPutEffect), so the ValidCards group below
+        // only takes it when it repeats the link's default subject.
         {"PutCounter",
-         {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose",
-          "Subtract"}},
+         {"CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
+          "DividedAsYouChoose", "Subtract"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
@@ -134,17 +143,21 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "RememberAmount", "RememberPut"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
-         {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT",
-          "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped"}},
+         {"ValidTgts", "ValidCard", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration",
+          "KWChoice", "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped",
+          "ThisDefinedAndTgts",
+          // COMBAT-REQS: "can block any number of creatures this turn" (blockCapacity reads the buff).
+          "CanBlockAny"}},
         {"PumpAll",
          {"ValidCards", "ValidTgts", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice",
           "RememberPumped"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
         // The memory links a static chain runs: remember the trigger's own objects, a selector over a zone
-        // (RememberAll$ with RememberZone$) or the cards an earlier link made (ImprintCards$). NoteNumber$, the
-        // noted-card family, and the forget forms (a moved card is already dropped from memory) stay manual.
-        {"Bookkeeping", {"Defined", "RememberObjects", "RememberAll", "RememberZone", "ImprintCards", "SubAbility"}},
+        // (RememberAll$ with RememberZone$), the cards an earlier link made (ImprintCards$) or drop named objects
+        // (ForgetObjects$). NoteNumber$ and the noted-card family stay manual.
+        {"Bookkeeping",
+         {"Defined", "RememberObjects", "RememberAll", "RememberZone", "ImprintCards", "ForgetObjects", "SubAbility"}},
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
         {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -164,22 +177,31 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secretly$ True hides the votes so far.
         // VoteMessage$ is the prompt's text. EachVote$ True runs a choice once per vote for it, the voter remembered.
-        // VoteSubAbility$ is spliced in after the vote's branches. Card and player votes stay manual.
+        // VoteSubAbility$ is spliced in after the vote's branches. A vote may name the spell it votes on
+        // (`ValidTgts$ Instant,Sorcery | TgtZone$ Stack | TargetType$ Spell`): its arrow is read like any other
+        // link's, in the zones the shared TgtZone$ reader routes for Vote.
+        // CARD-VOTE: VoteCard$ is a ValidSelector pool instead of Choices$: each player votes for one card of it,
+        // judged as that voter sees it, and the cards with the most votes are remembered for VoteSubAbility$.
         {"Vote",
          {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
-          "VoteSubAbility"}},
+          "VoteSubAbility", "ValidTgts", "TargetType", "VoteCard"}},
+        // ASSIGN-GROUP: the caster puts every player in one of the two Choices$ groups (friend / foe), then each
+        // choice runs once per player of its group, that player remembered (DefinedPlayer$ Remembered).
+        {"AssignGroup", {"Defined", "Choices"}},
         // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); Defined$
         // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
         // UnchosenPile$ on each pile.
         // T5A-VALIDTGTS-CARRIED: a Clash may also take an arrow the win/lose branches read ("that creature"), so
         // ValidTgts$ is judged by the shared target reader and handed to the branches as `Targeted` (checkChain).
+        // EFFECT-REMEMBERS-WHAT-IT-MOVED: RememberClasher$ True keeps the opposing clasher for the later links
+        // (`Defined$ Remembered` / `NewController$ Remembered`, Captivating Glance).
         {"Clash",
          {"Defined", "WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog", "ClashResults", "ValidTgts",
-          "TgtPrompt"}},
+          "TgtPrompt", "RememberClasher"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
-          "StackDescription", "PileStep", "Zone", "RememberChosen"}},
+          "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
@@ -192,12 +214,20 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // for the sacrificed card set (read as SacValid$ when that is absent), ChangeNum$ is its generic amount (read
         // as Amount$ when that is absent), and Mode$ TgtChoose is the default pick the arm already asks (the affected
         // player chooses).
+        // ShowSacrificedCards$ True is a display hint: the sacrificed permanents leave a public zone and land in a
+        // public one, so the server already shows them to everyone (the resolve arm ignores it).
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
-          "RememberSacrificed", "Exploit", "Random", "PayerIsYou"}},
-        // LIFE-MANA-SMALL (#2059) APIs Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
-        // ExchangePower are not listed: no server handler resolves them yet, so their cards stay manual (#2286).
-        // checkLifeManaSmallParam keeps their parameter readers for when the handlers land.
+          "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards", "Destroy"}},
+        // LIFE-MANA-SMALL (#2059) API BidLife is not listed: no server handler resolves it yet, so its cards stay
+        // manual (#2286). checkLifeManaSmallParam keeps its parameter reader for when the handler lands. ChangeX and
+        // DrainMana have handlers now: ChangeX is judged at the link and by checkLifeManaSmallParam (only the spell a
+        // trigger is about), DrainMana by checkLifeManaSmallParam (the pool-emptying Defined$ forms; gaining or
+        // remembering the drained mana stays manual). Balance is judged by its own family (effects/balance.cpp);
+        // ExchangeLifeVariant, ExchangePower and ChooseEvenOdd are registered EffectCheck families now that their
+        // handlers exist (effect_registry.cpp).
+        {"ChangeX", {}},
+        {"DrainMana", {"ValidTgts", "TargetMin", "TargetMax"}},
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
         {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
@@ -240,6 +270,7 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
                               const TriggerScope &triggerScope,
                               bool hasTarget,
                               bool loneParentTarget,
+                              const QMap<QString, QString> *svars,
                               bool &shared);
 
 /// The effects that act on each of several targets, one arrow per target (TargetMin$ / TargetMax$ above 1).
@@ -262,6 +293,8 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("EachDamage") || api == QLatin1String("Animate") ||
            api == QLatin1String("AnimateAll") || api == QLatin1String("CopyPermanent") ||
            api == QLatin1String("TapOrUntap") || api == QLatin1String("AddOrRemoveCounter") ||
+           // t8-023: play_handler plans one play per arrowed card (TargetMax$ OneEach over several graveyards).
+           api == QLatin1String("Play") ||
            // t5b-api-combat-small: each arrow is one attacker that becomes blocked, or one of the two blockers.
            api == QLatin1String("BecomesBlocked") || api == QLatin1String("SwitchBlock");
 }
@@ -301,15 +334,50 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("AddOrRemoveCounter") || api == QLatin1String("MoveCounter") ||
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
            api == QLatin1String("Airbend") || api == QLatin1String("Manifest") || api == QLatin1String("Effect") ||
-           api == QLatin1String("ChangeText") || api == QLatin1String("TapOrUntap");
+           api == QLatin1String("ChangeText") || api == QLatin1String("TapOrUntap") ||
+           api == QLatin1String("Bookkeeping");
 }
 
 /// `Defined$` forms that name exactly this link's own targets: `Targeted` / `ThisTargetedCard` / `TargetedCard` with
-/// no filter and no `ParentTarget`. A handler that reads a link's own arrows as its subject reads these the same, so
-/// they may sit next to `ValidTgts$`; a filtered or parent form would name another set.
-bool namesOwnTargetsExactly(const DefinedSpec &defined)
+/// no filter and no `ParentTarget`, alone or as the only target-naming part of a Combined value
+/// (`Self & Targeted`). A handler that reads a link's own arrows as its subject reads these the same, so they may
+/// sit next to `ValidTgts$`; a filtered or parent form would name another set.
+/// A Combined value counts only for an @p ability whose handler acts on its other parts too (Phases, and PutCounter of
+/// one plain counter kind): another handler's target path would leave them out.
+bool namesOwnTargetsExactly(const DefinedSpec &defined, const ScriptAbility &ability)
 {
+    if (defined.kind == DefinedSpec::Combined) {
+        const QString counter = ability.param(QStringLiteral("CounterType")).trimmed();
+        const bool plainCounters =
+            ability.api == QLatin1String("PutCounter") && !counter.isEmpty() && counter != QLatin1String("Any") &&
+            !counter.contains(QLatin1Char(',')) && !ability.has(QStringLiteral("CounterTypes")) &&
+            !ability.has(QStringLiteral("RememberAmount")) && !ability.has(QStringLiteral("DividedAsYouChoose")) &&
+            !ability.has(QStringLiteral("UpTo")) && !ability.has(QStringLiteral("MaxFromEffect")) &&
+            !ability.has(QStringLiteral("RememberPut"));
+        if (!plainCounters && ability.api != QLatin1String("Phases")) {
+            return false;
+        }
+        bool namesTargets = false;
+        for (const DefinedSpec &part : defined.parts) {
+            if (part.kind == DefinedSpec::Targeted) {
+                if (!namesOwnTargetsExactly(part, ability)) {
+                    return false;
+                }
+                namesTargets = true;
+            } else if (part.needsTarget()) {
+                return false; // a ParentTarget part names the link before this one
+            }
+        }
+        return namesTargets;
+    }
     return defined.kind == DefinedSpec::Targeted && !defined.usesParentTarget() && defined.selector.source.isEmpty();
+}
+
+/// APIs whose handler acts on `Defined$` even when the link also names a player with `ValidTgts$`: the player is an
+/// actor the effect reads (an X count, an unless-cost payer, a chooser), not a card subject.
+bool handlerActsOnDefinedBesidePlayerTarget(const QString &api)
+{
+    return api == QLatin1String("ChangeZone") || api == QLatin1String("PutCounter");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -318,7 +386,8 @@ bool definedAllowsValid(const QString &api)
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("Phases") ||
            api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("PutCounter") ||
-           api == QLatin1String("Airbend") || api == QLatin1String("ChangeZone") || api == QLatin1String("LookAt");
+           api == QLatin1String("Airbend") || api == QLatin1String("ChangeZone") || api == QLatin1String("LookAt") ||
+           api == QLatin1String("CopyPermanent"); // effects/copy_permanent.cpp plans the copies
 }
 
 /// Players a non-targeted effect may name with Defined$.
@@ -345,7 +414,12 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
     if (who == QLatin1String("ReplacedPlayer") || who == QLatin1String("ReplacedTarget")) {
         return scope.replacementBody; // C1-5: only inside a replacement body; ReplacedTarget is the damaged player
     }
-    switch (PlayerSpec::parse(who).kind) {
+    const PlayerSpec parsed = PlayerSpec::parse(who);
+    if (parsed.hasPlayerCompare()) {
+        // A count comparison is enforced by the target picker; the plain player resolver would drop it.
+        return false;
+    }
+    switch (parsed.kind) {
         case PlayerSpec::Kind::Promised:
             return scope.hasGift;
         case PlayerSpec::Kind::TriggeredPlayer:
@@ -366,6 +440,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::TriggeredTargetController:
             // The trigger aimed at a player (damagedPlayer) or at a card (damagedCard, also the host of Attached).
             return scope.hasTriggeredTarget || scope.hasTriggeredTargetCard;
+        case PlayerSpec::Kind::TriggeredCauseController:
+            return scope.hasTriggeredCauseController;
         case PlayerSpec::Kind::TriggeredAttackerOwner:
             return scope.hasTriggeredAttacker;
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
@@ -398,20 +474,31 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::EnchantedOwner:
         case PlayerSpec::Kind::EquippedController:
         case PlayerSpec::Kind::EquippedOwner:
+        // The grantor of a granted ability is on the token, so its controller is known like the source's.
+        case PlayerSpec::Kind::OriginalHostController:
+        // `NonTargeted` reads this link's own target, which the resolver has when the link runs.
+        case PlayerSpec::Kind::NotTargetedPlayer:
         // The remembered set (PLAYER-SUBJECTS): players or the owner/controller of cards an earlier link
         // remembered. checkChain keeps them to chains with such a producer (or stored memory).
         case PlayerSpec::Kind::RememberedPlayers:
         case PlayerSpec::Kind::IsRemembered:
         case PlayerSpec::Kind::RememberedOwner:
         case PlayerSpec::Kind::RememberedController:
+        // The imprinted cards: what an earlier link of this resolve imprinted, or what the permanent kept.
+        // checkChain keeps them to chains with an imprint producer (or stored memory).
+        case PlayerSpec::Kind::ImprintedController:
+        case PlayerSpec::Kind::ImprintedOwner:
+        // The chosen card of an earlier ChooseCard link: checkChain wants that producer (or stored memory).
+        case PlayerSpec::Kind::ChosenCardController:
         // `Player.Other`, the one spelling of the opponents not already in supportedDefinedPlayers().
         case PlayerSpec::Kind::Opponents:
             return true;
         // The opponents of the player the inner form names: supported when that form is.
         case PlayerSpec::Kind::OpponentOf:
             return definedPlayerSupported(PlayerSpec::parse(who).innerForm, scope);
-        // The resolver reads who lost life from the turn history.
+        // The resolver reads who lost life, or whom the source attacked, from the turn history.
         case PlayerSpec::Kind::LostLifeThisTurn:
+        case PlayerSpec::Kind::AttackedBySourceThisTurn:
             return true;
         // `Player.lifeEQX` is "life equals X", which the resolver only reads as the highest life total (WinsGame's
         // X). `Player.withMostLife` always means the highest.
@@ -452,6 +539,9 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
 bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
 {
     const PlayerSpec spec = PlayerSpec::parse(who);
+    if (spec.hasPlayerCompare()) {
+        return false; // the target picker enforces the comparison; a Choices$ list would drop it
+    }
     switch (spec.kind) {
         case PlayerSpec::Kind::You:
         case PlayerSpec::Kind::Each:
@@ -473,6 +563,10 @@ bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::MostCardsInHand:
         case PlayerSpec::Kind::LifeEquals:
         case PlayerSpec::Kind::LostLifeThisTurn:
+        case PlayerSpec::Kind::EnchantedPlayer:
+        case PlayerSpec::Kind::IsRemembered:
+            // `Player.Opponent+!EnchantedBy`: the source Aura's enchanted player is known when the prompt is asked.
+            // `Player.Opponent+!IsRemembered`: the source permanent's stored memory names the remembered players.
             return true;
         case PlayerSpec::Kind::OpponentOf:
             return choosePlayerChoicesSupported(spec.innerForm, scope);
@@ -493,11 +587,12 @@ bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
 }
 
 /// ACTOR-PARAMS: parameters that name who performs an action rather than what is acted on (the placer of a counter,
-/// the tapper, the flipper, the sacrificer, the decider, the player a delayed trigger is defined for).
+/// the tapper, the flipper, the sacrificer, the decider, the player a delayed trigger is defined for, the player who
+/// rearranges a library).
 const QSet<QString> &actorParams()
 {
-    static const QSet<QString> params = {"Placer",     "Tapper",  "Flipper",
-                                         "Sacrificer", "Decider", "DelayedTriggerDefinedPlayer"};
+    static const QSet<QString> params = {
+        "Placer", "Tapper", "Flipper", "Sacrificer", "Decider", "DelayedTriggerDefinedPlayer", "RearrangePlayer"};
     return params;
 }
 
@@ -585,10 +680,15 @@ bool chainTargetPlayerSupported(const ScriptAbility &ability, const QString &who
 
 /// `ParentTarget`: the target of the latest targeted link before this one, read as a player. It is certain only
 /// when that link took one target, and never beside this link's own ValidTgts$ (that target is then the latest).
+/// `ParentTargetedController` names that parent target's controller explicitly, so it is read beside an own
+/// ValidTgts$ too, as long as the parent took one target.
 /// @p loneParentTarget defaults to true for callers outside a chain walk: they know no parent, and ParentTarget
 /// has always stood for them when the chain carried a target at all.
 bool parentTargetPlayerSupported(const QString &who, bool hasTarget, bool ownTarget, bool loneParentTarget)
 {
+    if (who == QLatin1String("ParentTargetedController")) {
+        return hasTarget && loneParentTarget;
+    }
     return who == QLatin1String("ParentTarget") && hasTarget && !ownTarget && loneParentTarget;
 }
 
@@ -603,10 +703,21 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
                               const TriggerScope &triggerScope,
                               bool hasTarget,
                               bool loneParentTarget,
+                              const QMap<QString, QString> *svars,
                               bool &shared)
 {
     shared = true;
     const bool trueFlag = ability.param(key).trimmed() == QLatin1String("True");
+    if (key == QLatin1String("ValidAfterStack")) {
+        // AFTER-STACK: a target restriction applied once the ability is on the stack. Only the
+        // `Ability.IsTargeting <player selector>` form on a link that targets a player is read; the `Spell.<props>`
+        // spelling belongs to a MayPlay Continuous static (play_permission_static), another mechanism.
+        if (!ability.has(QStringLiteral("ValidTgts")) ||
+            TargetSpec::parseWithSVars(ability.param(QStringLiteral("ValidTgts")), svars).players == TargetSpec::None) {
+            return false;
+        }
+        return AfterStackTargets::parse(ability.param(key), svars).isSupported();
+    }
     if (key == QLatin1String("TargetingPlayer")) {
         // S1a2: another player picks the target. The server asks that player through the pick prompt, whatever
         // the effect, so the chooser only has to be a player form the resolver reads.
@@ -628,7 +739,46 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
         }
         const QString who = ability.param(key).trimmed();
         return definedPlayerSupported(who, triggerScope) || chainTargetPlayerSupported(ability, who, hasTarget) ||
-               parentTargetPlayerSupported(who, hasTarget, true, loneParentTarget);
+               parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")), loneParentTarget);
+    }
+    if (key == QLatin1String("TargetsWithControllerProperty")) {
+        // T5-TARGET-KEYS: the target's controller must have a property the server can judge (Drown in the Loch:
+        // the target's mana value is at most the cards in its controller's graveyard). The property is read once
+        // by the shared reader; the server checks it on every arrow and offered target.
+        if (!ability.has(QStringLiteral("ValidTgts"))) {
+            shared = false;
+            return false;
+        }
+        return parseControllerProperty(ability.param(key)) != ControllerProperty::None;
+    }
+    if (key == QLatin1String("TargetsWithoutSameCreatureType")) {
+        // T5-TARGET-KEYS: no two arrows of a several-target link may name creatures that share a creature type
+        // (Rivals' Duel). The server checks the drawn targets against each other (server_card_effects).
+        if (!ability.has(QStringLiteral("ValidTgts")) || !takesSeveralTargets(ability.api)) {
+            shared = false;
+            return false;
+        }
+        return trueFlag;
+    }
+    if (key == QLatin1String("TargetsWithSameCreatureType")) {
+        // T5-TARGET-KEYS: every arrow of a several-target link names a creature sharing a creature type with the
+        // others (Secret Tunnel). The server checks the drawn targets against each other; ChangeZone reads its own
+        // copy in zone_move_spec.
+        if (ability.api == QLatin1String("ChangeZone") || !ability.has(QStringLiteral("ValidTgts")) ||
+            !takesSeveralTargets(ability.api)) {
+            shared = false;
+            return false;
+        }
+        return trueFlag;
+    }
+    if (key == QLatin1String("TargetsWithEqualToughness")) {
+        // T5-TARGET-KEYS: every arrow of a several-target link names a creature of one toughness (V.A.T.S.). The
+        // server checks the drawn targets against each other.
+        if (!ability.has(QStringLiteral("ValidTgts")) || !takesSeveralTargets(ability.api)) {
+            shared = false;
+            return false;
+        }
+        return trueFlag;
     }
     if (key == QLatin1String("TargetsForEachPlayer") || key == QLatin1String("TargetsWithSameController") ||
         key == QLatin1String("TargetsWithDifferentControllers")) {
@@ -711,6 +861,9 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
     for (const QString &value : expr.usesTriggeredPlayerCounts()) {
         playerCounts = playerCounts &&
                        ((value == QLatin1String("TriggeredDefendingPlayer") && scope.hasTriggeredDefendingPlayer) ||
+                        // The declaration's attacked players are what the offer context carries, and only the
+                        // attack-declaration events (which count the opponents attacked) supply them.
+                        (value == QLatin1String("TriggeredAttackedTargetAndYou") && scope.hasOpponentsAttackedCount) ||
                         (value == QLatin1String("TriggeredCardOwner") && scope.hasTriggeredCardOwner) ||
                         (value == QLatin1String("TriggeredSourceController") && scope.hasTriggeredSourceController) ||
                         (value == QLatin1String("DefinedNonTriggeredTarget") && scope.hasTriggeredTarget));
@@ -743,10 +896,12 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCard = true;
             scope.hasTriggeredCardController = true;
+            scope.hasTriggeredCardOwner = true;
             break;
         case TriggerSpec::Event::Drawn:
             scope.hasTriggeredPlayer = true;
             scope.hasTriggeredCardController = true; // the player who drew (the event's controllerId)
+            scope.hasTriggeredCardOwner = true;      // a card drawn comes from the drawer's own library
             break;
         case TriggerSpec::Event::SpellCast:
             scope.hasTriggeredCardFacts = true;
@@ -754,6 +909,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredSourceSA = true;
             scope.hasTriggeredActivator = true;
             scope.hasTriggeredCardController = true;      // a spell's controller is the player who cast it
+            scope.hasTriggeredCardOwner = true;           // the spell card's owner (the offer derives it)
             scope.hasTriggeredSpellAbilityTargets = true; // the spell's arrows are on the stack
             scope.hasStormCount = true;
             break;
@@ -766,6 +922,14 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredPlayer = true;
             scope.hasLifeAmount = true;
             break;
+        case TriggerSpec::Event::PayLife:
+            scope.hasTriggeredPlayer = true;
+            scope.hasLifeAmount = true; // TriggerCount$LifeAmount
+            break;
+        case TriggerSpec::Event::Foretell:
+        case TriggerSpec::Event::CollectEvidence:
+            scope.hasTriggeredPlayer = true;
+            break;
         case TriggerSpec::Event::RingTemptsPlayer:
             scope.hasTriggeredPlayer = true;
             break;
@@ -774,7 +938,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredPlayer = true;
             scope.hasTriggeredCardOwner = true;
-            scope.hasTriggeredCardController = true; // the player who discarded/cycled (the event's controllerId)
+            scope.hasTriggeredCardController = true;  // the player who discarded/cycled (the event's controllerId)
+            scope.hasTriggeredCauseController = true; // the spell or ability that made them discard (ValidCause$)
             break;
         case TriggerSpec::Event::Attacks:
         case TriggerSpec::Event::AttackerBlocked:
@@ -821,6 +986,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::TurnFaceUp:
         case TriggerSpec::Event::DoorUnlocked:
         case TriggerSpec::Event::Transformed:
+        case TriggerSpec::Event::Mutates:
             scope.hasTriggeredCard =
                 true; // the subject is the permanent itself (noteCardEvent), still checked as the same object
             scope.hasTriggeredCardFacts = true;
@@ -849,6 +1015,13 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredPlayer = true;
             break;
         case TriggerSpec::Event::LandPlayed:
+            scope.hasTriggeredCardFacts = true;
+            // The subject is the land played: TriggeredObject(LKICopy) and the counter APIs read it from the
+            // offer's record.
+            scope.hasTriggeredCard = true;
+            scope.hasTriggeredCardController = true;
+            scope.hasTriggeredCardOwner = true;
+            break;
         case TriggerSpec::Event::CounterAddedOnce:
         case TriggerSpec::Event::CounterAdded:
         case TriggerSpec::Event::CounterRemovedOnce:
@@ -873,6 +1046,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredTarget = true;
             scope.hasTriggeredTargetCard = true;
             scope.hasTriggeredSourceController = true;
+            // The damaged player, or the controller of the damaged planeswalker: the offer records it as the
+            // event's defending player, so `TriggeredDefendingPlayer` reads it (Storm the Citadel).
+            scope.hasTriggeredDefendingPlayer = true;
             // LKI-TRIGGERED: the offer's record keeps every source and every damaged thing of a merged batch.
             scope.hasTriggeredSources = true;
             scope.hasTriggeredTargets = true;
@@ -906,12 +1082,11 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCards = true; // Defined$ TriggeredCards: the batch's own ValidCards$ matches
             break;
         case TriggerSpec::Event::Crewed:
-            // The Vehicle is the subject and so the triggered card; ValidCrew$ judges the crewing creature.
-            scope.hasTriggeredCardFacts = true;
-            scope.hasTriggeredCard = true;
-            scope.hasTriggeredCardController = true;
-            break;
         case TriggerSpec::Event::BecomesCrewed:
+        case TriggerSpec::Event::Saddled:
+        case TriggerSpec::Event::BecomesSaddled:
+            // The Vehicle or Mount is the subject and so the triggered card; ValidCrew$ judges the crewing or
+            // saddling creature.
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCard = true;
             scope.hasTriggeredCardController = true;
@@ -970,6 +1145,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         event == TriggerSpec::Event::DiscardedAll; // the discarded cards that matched, as a batch counts them
     // Defined$ TriggeredCards reads a batch: the discarded cards are one too (a DelayedTrigger can read them).
     scope.hasTriggeredCards = scope.hasTriggeredCards || event == TriggerSpec::Event::DiscardedAll;
+    // LKI-TRIGGERED: a Fight event is noted once per fighting creature, with it as the subject, so the event card
+    // is the fighter (`TriggeredFighterLKICopy` of a delayed trigger read it).
+    scope.hasTriggeredCard =
+        scope.hasTriggeredCard || event == TriggerSpec::Event::Fight || event == TriggerSpec::Event::FightOnce;
     // LKI-TRIGGERED: the card in its new zone. For an entering permanent that is the permanent itself; for a card
     // leaving the battlefield (or another zone) it is the object it became where it went, one zone change later.
     // A discarded or sacrificed card is in its owner's graveyard by the time the trigger is offered (DR2a).
@@ -1065,10 +1244,13 @@ static bool unpromptedPick(const ScriptAbility &ability);
 static bool builtInGuardable(const ScriptAbility &ability,
                              const QMap<QString, QString> &svars,
                              bool targetStays = false,
-                             bool rememberedGate = false)
+                             bool rememberedGate = false,
+                             bool imprintedGate = false,
+                             bool memoryReadable = false)
 {
-    static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
-                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone", "Sacrifice"};
+    static const QSet<QString> apis = {"Draw",          "GainLife",  "LoseLife", "Mill",       "PutCounter",
+                                       "RemoveCounter", "Token",     "Pump",     "PumpAll",    "Destroy",
+                                       "ChangeZone",    "Sacrifice", "Counter",  "DealDamage", "DamageAll"};
     static const QSet<QString> asking = {"Optional",      "OptionalDecider", "UnlessCost",      "Choices", "Remember",
                                          "RememberDrawn", "RememberTokens",  "RememberChanged", "Upto"};
     if (!apis.contains(ability.api)) {
@@ -1097,8 +1279,11 @@ static bool builtInGuardable(const ScriptAbility &ability,
         if (pair.first == QLatin1String("SubAbility")) {
             continue;
         }
-        if (asking.contains(pair.first) || value.contains(QLatin1String("Remembered")) ||
-            value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {
+        // A Remembered amount or property is readable when the set it reads is planned (memoryReadable): the
+        // resolver hands the guard those cards when the step is reached.
+        if (asking.contains(pair.first) || (value.contains(QLatin1String("Remembered")) && !memoryReadable) ||
+            (value.contains(QLatin1String("Imprinted")) && !imprintedGate) ||
+            value.contains(QLatin1String("ChosenCard"))) {
             return false;
         }
     }
@@ -1191,7 +1376,9 @@ static bool branchGuardable(const CardFace &face, const ScriptAbility &branch, c
 static bool guardedWhenReached(const CardFace &face,
                                const ScriptAbility &ability,
                                bool targetStays = false,
-                               bool rememberedGate = false)
+                               bool rememberedGate = false,
+                               bool imprintedGate = false,
+                               bool memoryReadable = false)
 {
     // The server resolves the plain forms of these outside their registered handlers (which take only special forms),
     // so no guard exists for them.
@@ -1200,11 +1387,11 @@ static bool guardedWhenReached(const CardFace &face,
                api == QLatin1String("Token") || api == QLatin1String("Draw");
     };
     // F1-5: the plain built-in forms of those APIs are guarded too (Step::guard in the resolver).
-    const auto guardable = [&](const ScriptAbility &link, bool stays = false) {
-        return builtInGuardable(link, face.svars, stays, rememberedGate) ||
+    const auto guardable = [&](const ScriptAbility &link, bool stays = false, bool imprinted = false) {
+        return builtInGuardable(link, face.svars, stays, rememberedGate, imprinted, memoryReadable) ||
                (EffectRegistry::instance().find(link.api) && !plainFormOutsideHandler(link.api));
     };
-    if (!guardable(ability, targetStays)) {
+    if (!guardable(ability, targetStays, imprintedGate)) {
         return false;
     }
     const QString condition = conditionTextOf(ability);
@@ -1218,7 +1405,7 @@ static bool guardedWhenReached(const CardFace &face,
         if (!current.isValid()) {
             return false;
         }
-        if (linkfacts::Writes::isNeutral(current.api)) {
+        if (linkfacts::Writes::tailNeutral(current)) {
             continue;
         }
         // H8: a later link may carry a gate of its own when its amounts are literals (mirrors standsAlone).
@@ -1319,8 +1506,12 @@ static bool readsComputedAmount(const ScriptAbility &ability, const QString &key
     // TOKEN-AMOUNT-EXPR: the token planner reads `Token | TokenAmount$` through amountOf as well (planTokens), so its
     // expression is judged like the other computed amounts even though the token reader owns the parameter.
     const bool tokenAmount = ability.api == QLatin1String("Token") && key == QLatin1String("TokenAmount");
+    // Animate's `Power$ X` / `Toughness$ X` are worked out when the effect resolves, from the board and the link's
+    // target (game/effects/animate_handler.cpp); the chain check re-judges the expression with the chain's target.
+    const bool animatePt = (ability.api == QLatin1String("Animate") || ability.api == QLatin1String("AnimateAll")) &&
+                           (key == QLatin1String("Power") || key == QLatin1String("Toughness"));
     return computedAmountParams().contains(key) || sacrificeAmount || untapAmount || fixedTokenAmount || scalarAmount ||
-           registeredAmount || tokenAmount;
+           registeredAmount || tokenAmount || animatePt;
 }
 
 /// True when the non-integer amount @p value of @p key is one the server computes at resolve time. @p keyIsAmount
@@ -1520,7 +1711,20 @@ QStringList discardDefinedReasons(const ScriptAbility &ability)
     return reasons;
 }
 
-/// LIFE-MANA-SMALL: the parameters of the long-tail APIs Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana,
+/// ChangeX: the X it changes is the X of the spell ability a trigger is about (`Defined$ TriggeredSpellAbility`),
+/// which only a trigger whose event carries a spell has. The server handler reads the same form.
+bool changeXTriggerForm(const ScriptAbility &ability, const TriggerScope &triggerScope)
+{
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    const DefinedSpec spec = DefinedSpec::parse(defined);
+    return spec.kind == DefinedSpec::StackObject && spec.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility &&
+           triggerScope.hasTriggeredSpell;
+}
+
+/// The one `Value$` expression of ChangeX that is more than an integer: twice the X paid for the triggering spell.
+const QString kChangeXTwice = QStringLiteral("TriggeredSpellAbility>Count$xPaid/Twice");
+
+/// LIFE-MANA-SMALL: the parameters of the long-tail APIs BidLife, ChangeX, DrainMana,
 /// ExchangeLifeVariant and ExchangePower. Unused until those APIs have handlers and rejoin the allowed set (#2286).
 /// Returns true when it judged @p key, adding a reason when the value is not one the effect reads.
 bool checkLifeManaSmallParam(const ScriptAbility &ability,
@@ -1531,21 +1735,6 @@ bool checkLifeManaSmallParam(const ScriptAbility &ability,
                              const TriggerScope &triggerScope)
 {
     const QString api = ability.api;
-    if (api == QLatin1String("Balance")) {
-        if (key == QLatin1String("Valid")) {
-            for (const QString &part : ValidSelector::parse(value).unsupported) {
-                reasons.append(QStringLiteral("valid:") + part);
-            }
-        } else if (key == QLatin1String("Zone")) {
-            const QString zone = value.trimmed();
-            if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Hand")) {
-                reasons.append(QStringLiteral("param:Balance.Zone"));
-            }
-        } else {
-            return false;
-        }
-        return true;
-    }
     if (api == QLatin1String("BidLife")) {
         if (key == QLatin1String("StartBidding")) {
             bool ok = false;
@@ -1563,41 +1752,37 @@ bool checkLifeManaSmallParam(const ScriptAbility &ability,
         return true;
     }
     if (api == QLatin1String("ChangeX")) {
+        // The Defined$ form (the spell a trigger is about) is judged for the whole link, so a link without one is
+        // refused too; only Value$ is left here.
         if (key == QLatin1String("Defined")) {
-            const DefinedSpec spec = DefinedSpec::parse(value);
-            const bool triggered =
-                spec.kind == DefinedSpec::StackObject && spec.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
-            if (!triggered || !triggerScope.hasTriggeredSpell) {
-                reasons.append(QStringLiteral("defined:ChangeX.") + value.trimmed());
-            }
-        } else if (key == QLatin1String("Value")) {
+            return true;
+        }
+        if (key == QLatin1String("Value")) {
             bool ok = false;
             value.trimmed().toInt(&ok);
-            if (!ok) {
+            if (!ok && value.trimmed() != kChangeXTwice) {
                 reasons.append(QStringLiteral("expr:ChangeX.Value")); // an expression over X is not read yet
             }
-        } else {
-            return false;
+            return true;
         }
-        return true;
-    }
-    if (api == QLatin1String("ChooseEvenOdd")) {
-        if (key != QLatin1String("Defined")) {
-            return false;
-        }
-        if (value.trimmed() != QLatin1String("You")) {
-            reasons.append(QStringLiteral("param:ChooseEvenOdd.Defined"));
-        }
-        return true;
+        return false;
     }
     if (api == QLatin1String("DrainMana")) {
-        if (key != QLatin1String("DrainMana") && key != QLatin1String("RememberDrainedMana")) {
-            return false; // Defined is a player the shared reader judges
+        if (key == QLatin1String("Defined")) {
+            // Only the forms the handler can name a player with (definedresolver::resolvePlayers): the pool is
+            // emptied for those players.
+            static const QSet<QString> allowed = {"Targeted", "TargetedController", "Player", "You", "Opponent"};
+            if (!allowed.contains(value.trimmed())) {
+                reasons.append(QStringLiteral("defined:DrainMana.") + value.trimmed());
+            }
+            return true;
         }
-        if (value.trimmed() != QLatin1String("True")) {
+        if (key == QLatin1String("DrainMana") || key == QLatin1String("RememberDrainedMana")) {
+            // The mana goes nowhere (DrainMana$ True gives it to the caster) or is read later as an amount.
             reasons.append(QStringLiteral("param:DrainMana.") + key);
+            return true;
         }
-        return true;
+        return false;
     }
     if (api == QLatin1String("ExchangeLifeVariant")) {
         if (key != QLatin1String("Mode")) {
@@ -1610,24 +1795,20 @@ bool checkLifeManaSmallParam(const ScriptAbility &ability,
         return true;
     }
     if (api == QLatin1String("ExchangePower")) {
+        // The handler runs one form: Defined$ Self, one target, UntilEndOfCombat, no BasePower$.
         if (key == QLatin1String("Duration")) {
-            static const QSet<QString> runs = {"UntilEndOfCombat", "Perpetual", "EOT", "EndOfTurn", "UntilEndOfTurn"};
-            if (!runs.contains(value.trimmed())) {
+            if (value.trimmed() != QLatin1String("UntilEndOfCombat")) {
                 reasons.append(QStringLiteral("param:ExchangePower.Duration"));
             }
         } else if (key == QLatin1String("BasePower")) {
-            if (value.trimmed() != QLatin1String("True") && value.trimmed() != QLatin1String("False")) {
-                reasons.append(QStringLiteral("param:ExchangePower.BasePower"));
-            }
+            reasons.append(QStringLiteral("param:ExchangePower.BasePower"));
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
-            if (ability.has(QStringLiteral("ValidTgts")) && value.trimmed() != QLatin1String("2")) {
+            if (ability.has(QStringLiteral("ValidTgts")) && value.trimmed() != QLatin1String("1")) {
                 reasons.append(QStringLiteral("param:ExchangePower.") + key);
             }
         } else if (key == QLatin1String("Defined")) {
-            const DefinedSpec spec = DefinedSpec::parse(value);
-            if (spec.kind != DefinedSpec::Self && spec.kind != DefinedSpec::Targeted &&
-                spec.kind != DefinedSpec::Remembered) {
-                reasons.append(QStringLiteral("defined:ExchangePower.") + value.trimmed());
+            if (DefinedSpec::parse(value).kind != DefinedSpec::Self) {
+                reasons.append(QStringLiteral("param:ExchangePower.Defined"));
             }
         } else {
             return false;
@@ -1642,6 +1823,29 @@ bool rememberZoneReadable(const QString &zone)
 {
     static const QSet<QString> zones = {"Battlefield", "Graveyard", "Exile", "Hand", "Library"};
     return zones.contains(zone);
+}
+
+/// AMOUNT-ALIAS: some effects write their count as `Amount$ N` beside the key they read (`ChangeNum$` for a zone
+/// move, `NumCards$` for a draw). The alias is read only when it names the same number the effect will use, so the
+/// server never runs a different count than the script says.
+bool amountAliasOfCount(const ScriptAbility &ability, const QString &key, const QString &value)
+{
+    if (key != QLatin1String("Amount")) {
+        return false;
+    }
+    static const QHash<QString, QString> countKeys = {
+        {QStringLiteral("ChangeZone"), QStringLiteral("ChangeNum")},
+        {QStringLiteral("Draw"), QStringLiteral("NumCards")},
+    };
+    const QString countKey = countKeys.value(ability.api);
+    if (countKey.isEmpty()) {
+        return false;
+    }
+    bool amountOk = false;
+    const int amount = value.trimmed().toInt(&amountOk);
+    bool countOk = false;
+    const int count = ability.param(countKey, QStringLiteral("1")).trimmed().toInt(&countOk);
+    return amountOk && countOk && amount == count;
 }
 
 void checkParams(const ScriptAbility &ability,
@@ -1671,9 +1875,27 @@ void checkParams(const ScriptAbility &ability,
             if (!hasTarget) {
                 reasons.append(QStringLiteral("token-owner:TargetedController"));
             }
+        } else if (token.owner.kind == PlayerSpec::Kind::TargetedOrController) {
+            // The targeted player, or the targeted card's controller: either needs a target.
+            if (!hasTarget) {
+                reasons.append(QStringLiteral("token-owner:TargetedOrController"));
+            }
         } else if (token.owner.kind == PlayerSpec::Kind::ChosenPlayer) {
             if (!playerChosen) {
                 reasons.append(QStringLiteral("token-owner:ChosenPlayer"));
+            }
+        } else if (token.owner.kind == PlayerSpec::Kind::NotTargetedPlayer) {
+            // `NonTargeted`: every player but this link's target, so the link must take a player target itself.
+            const TargetSpec tgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+            if (!ability.has(QStringLiteral("ValidTgts")) || tgts.players == TargetSpec::None || tgts.hasCards) {
+                reasons.append(QStringLiteral("token-owner:") + token.owner.form);
+            }
+        } else if (token.owner.kind == PlayerSpec::Kind::MostOfType && token.owner.fewest) {
+            // `Player.controlsCreature_EQX`: the players with the fewest creatures. X is the minimum, which only
+            // `PlayerCountPlayers$LowestValid` names; any other X would make the form mean something else.
+            if (!svars || svars->value(QStringLiteral("X")).trimmed() !=
+                              QLatin1String("PlayerCountPlayers$LowestValid Creature.YouCtrl")) {
+                reasons.append(QStringLiteral("token-owner:") + token.owner.form);
             }
         } else if (token.owner.kind != PlayerSpec::Kind::Unsupported &&
                    !definedPlayerSupported(token.owner.form, triggerScope)) {
@@ -1946,7 +2168,7 @@ void checkParams(const ScriptAbility &ability,
         }
         bool sharedTargetKey = false;
         const bool sharedTargetKeyOk =
-            sharedTargetKeySupported(ability, key, triggerScope, hasTarget, loneParentTarget, sharedTargetKey);
+            sharedTargetKeySupported(ability, key, triggerScope, hasTarget, loneParentTarget, svars, sharedTargetKey);
         if (sharedTargetKey) {
             // T5-TARGET-KEYS: judged once for every API by the shared target reader (see the helper).
             if (!sharedTargetKeyOk) {
@@ -1974,7 +2196,8 @@ void checkParams(const ScriptAbility &ability,
         // A flag that only turns the remembering on: True remembers, False (or absent) does not.
         if ((key == QLatin1String("RememberPumped") || key == QLatin1String("RememberAmount") ||
              key == QLatin1String("RememberPut") || key == QLatin1String("RememberAffected") ||
-             key == QLatin1String("RememberValids") || key == QLatin1String("RememberAltered")) &&
+             key == QLatin1String("RememberValids") || key == QLatin1String("RememberAltered") ||
+             key == QLatin1String("RememberClasher")) &&
             allowed.contains(key) && value.trimmed() != QLatin1String("True") &&
             value.trimmed() != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
@@ -2151,20 +2374,75 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("Discover")) {
+            // Discover's Defined$ names the one player who discovers. The server reads it through definedresolver
+            // (discover_handler.cpp), and effects/discover.cpp accepts the single-player forms and keeps
+            // `discover:player` for the rest. A player word the chain's context supplies is judged here, like the
+            // other actors; the card reader below refuses every player part but Pump's.
+            const QString who = value.trimmed();
+            const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+            const bool chosen = kind == PlayerSpec::Kind::ChosenPlayer || kind == PlayerSpec::Kind::ChosenAndYou;
+            if ((chosen && playerChosen) || definedPlayerSupported(who, triggerScope) ||
+                chainTargetPlayerSupported(ability, who, hasTarget) ||
+                parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")),
+                                            loneParentTarget)) {
+                continue;
+            }
+        }
+        if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("Bookkeeping") &&
+            definedPlayerSupported(value.trimmed(), triggerScope)) {
+            // #2460: the Bookkeeping handler never reads Defined$ (it acts on RememberObjects$, resolving a Triggered*
+            // player word as players). A player form the trigger's record fills (`Defined$ TriggeredCardController`)
+            // names no card, so the card reader below must not refuse it.
+            continue;
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api) &&
             !triggeredCounterForm && !triggeredSourceForm) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
             const DefinedSpec defined = DefinedSpec::parse(value);
             reasons.append(defined.reasons(ability.api, definedAllowsValid(ability.api)));
+            // A zone-scoped `Valid<Zone>` form is read by a pump only where its `PumpZone$` reaches: the same zone
+            // list bounds both readers (the default is the battlefield).
+            if (ability.api == QLatin1String("Pump")) {
+                QStringList pumped;
+                if (ability.has(QStringLiteral("PumpZone"))) {
+                    for (const QString &zone :
+                         ability.param(QStringLiteral("PumpZone")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                        pumped.append(zone.trimmed());
+                    }
+                } else {
+                    pumped.append(QStringLiteral("Battlefield"));
+                }
+                const auto zoneReached = [&](const DefinedSpec &part) {
+                    const QString zone = part.kind != DefinedSpec::ValidZone     ? QString()
+                                         : part.zone == QLatin1String("Library") ? QStringLiteral("Library")
+                                                                                 : part.zone; // Hand, Exile
+                    return zone.isEmpty() || pumped.contains(QLatin1String("All")) || pumped.contains(zone);
+                };
+                bool everyZone = zoneReached(defined);
+                for (const DefinedSpec &part : defined.parts) {
+                    everyZone = everyZone && zoneReached(part);
+                }
+                if (!everyZone) {
+                    reasons.append(QStringLiteral("param:Pump.PumpZone"));
+                }
+            }
             // A target-naming form (`Targeted`, `ParentTarget`, ...) and `ValidTgts$` describe the same arrows, so
             // they combine; a form that names anything else would name two subjects. Only the exact own-target form
             // is read the same by a handler that acts on the link's target.
             const bool ownTargetIsCard =
                 !ability.has(QStringLiteral("ValidTgts")) ||
                 TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
+            // AUX-PLAYER-TARGET: a player-only ValidTgts$ beside a Defined$ the handler acts on is read as an actor,
+            // not a second subject. THIS-DEFINED: Pump's ThisDefinedAndTgts$ Self covers a Defined$ Self beside its
+            // targets (the handler appends the source).
+            const bool sourceCoveredByThisDefined =
+                ability.api == QLatin1String("Pump") && defined.kind == DefinedSpec::Self &&
+                ability.param(QStringLiteral("ThisDefinedAndTgts")).trimmed() == QLatin1String("Self");
             if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight") &&
                 !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self")) &&
-                (!namesOwnTargetsExactly(defined) || !ownTargetIsCard)) {
+                !definedBesidePlayerTarget(ability) && !sourceCoveredByThisDefined &&
+                (!namesOwnTargetsExactly(defined, ability) || !ownTargetIsCard)) {
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
             continue;
@@ -2206,12 +2484,18 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (ability.api == QLatin1String("TwoPiles") && allowed.contains(key)) {
-            // MINIGAMES-2: the player words are You and Opponent; the sub-ability SVars are checked as chains.
+            // MINIGAMES-2: the player words are You, Opponent, the RepeatEach iteration player (a pass frames its
+            // player as the remembered one) and any word the trigger's record fills (TriggeredPlayer,
+            // TriggeredDefendingPlayer, ...): the handler resolves a word that names exactly one player through the
+            // chain's player lookup. The sub-ability SVars are checked as chains.
             const QString v = value.trimmed();
-            if (key == QLatin1String("Defined") && v != QLatin1String("You")) {
+            const bool iterationPlayer = isRememberedPlayer(v);
+            const bool triggerPlayer = definedPlayerSupported(v, triggerScope);
+            if (key == QLatin1String("Defined") && v != QLatin1String("You") && !iterationPlayer && !triggerPlayer) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if ((key == QLatin1String("Separator") || key == QLatin1String("Chooser")) &&
-                       v != QLatin1String("You") && v != QLatin1String("Opponent")) {
+                       v != QLatin1String("You") && v != QLatin1String("Opponent") && !iterationPlayer &&
+                       !triggerPlayer) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if (key == QLatin1String("DefinedCards")) {
                 // TWOPILES-ZONES: the cards an earlier link remembered, or the battlefield / graveyard cards an earlier
@@ -2242,7 +2526,10 @@ void checkParams(const ScriptAbility &ability,
             } else if (key == QLatin1String("RememberChosen") && v != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:TwoPiles.RememberChosen"));
             }
-            continue;
+            // ValidCards$ is the card set the piles show: it falls through to the shared selector check below.
+            if (key != QLatin1String("ValidCards")) {
+                continue;
+            }
         }
         if (ability.api == QLatin1String("Vote") && key == QLatin1String("Defined")) {
             const PlayerSpec::Kind voters = PlayerSpec::parse(value.trimmed()).kind;
@@ -2284,6 +2571,23 @@ void checkParams(const ScriptAbility &ability,
         }
         if ((key == QLatin1String("Choices") || key == QLatin1String("VoteTiedAbility")) &&
             ability.api == QLatin1String("Vote")) {
+            continue; // the choice SVars are checked as chains
+        }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("VoteCard")) {
+            // CARD-VOTE: the cards to vote for, one ValidSelector (comma alternatives), judged like ValidTgts$.
+            for (const QString &part : ValidSelector::unsupportedWithSVars(value, svars)) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("AssignGroup") && key == QLatin1String("Defined")) {
+            // The caster groups every player of the game: other Defined$ forms are not read.
+            if (PlayerSpec::parse(value.trimmed()).kind != PlayerSpec::Kind::Each) {
+                reasons.append(QStringLiteral("defined:AssignGroup.") + value.trimmed());
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("AssignGroup") && key == QLatin1String("Choices")) {
             continue; // the choice SVars are checked as chains
         }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("GenericChoice")) {
@@ -2436,13 +2740,20 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("MaxTotalTargetCMC") && ability.api == QLatin1String("Destroy")) {
+            // The Destroy arm enforces the cap when it plans the targets, so the limit it can work out is read.
+            reasons.append(targetLimitReasons(ability, svars, key));
+            continue;
+        }
         if (key == QLatin1String("Mode") && ability.api == QLatin1String("Discard")) {
             // Hand: each affected player discards their whole hand, nothing to choose (wheels).
             // RevealDiscardAll: the hand is revealed and every DiscardValid$ card goes.
             // Random: the server's RNG picks. RevealYouChoose/LookYouChoose/YouChoose: the controller picks.
+            // RevealTgtChoose: the hand is revealed and the link's target picks (Rakdos Augermage).
             // Defined: exactly the cards Defined / DefinedCards names go, nobody picks (discard_sacrifice_arm).
-            static const QSet<QString> modes = {"TgtChoose",     "Hand",      "Random",           "RevealYouChoose",
-                                                "LookYouChoose", "YouChoose", "RevealDiscardAll", "Defined"};
+            static const QSet<QString> modes = {"TgtChoose",        "Hand",          "Random",
+                                                "RevealYouChoose",  "LookYouChoose", "YouChoose",
+                                                "RevealDiscardAll", "Defined",       "RevealTgtChoose"};
             if (!modes.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:Discard.Mode"));
             } else if (value.trimmed() == QLatin1String("Defined") && !ability.has(QStringLiteral("DefinedCards")) &&
@@ -2470,11 +2781,32 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("Destroy") && ability.api == QLatin1String("Sacrifice") && allowed.contains(key)) {
+            // DESTROY-SAC: the picked permanents are destroyed instead of sacrificed (the arm notes them for
+            // Mode$ Destroyed and skips an indestructible pick). Only a plain boolean is read.
+            const QString v = value.trimmed();
+            if (v != QLatin1String("True") && v != QLatin1String("False")) {
+                reasons.append(QStringLiteral("param:Sacrifice.Destroy"));
+            }
+            continue;
+        }
         if (key == QLatin1String("Mode") && ability.api == QLatin1String("Sacrifice")) {
             // T6u: TgtChoose is the pick the arm already asks (each affected player chooses). Other modes
             // (SacEachValid aside) change who picks or how, so they stay manual.
             if (value.trimmed() != QLatin1String("TgtChoose")) {
                 reasons.append(QStringLiteral("param:Sacrifice.Mode"));
+            }
+            continue;
+        }
+        if (key == QLatin1String("ValidCards") && ability.api == QLatin1String("PutCounter")) {
+            // COUNTERS-PUT-VALID: Forge's PutCounter never reads ValidCards$ (CountersPutEffect), so its subject is the
+            // target, the Defined$ set, a Choices$ pick or the source itself. `Self` is exactly the source, which is
+            // the subject when the link names none of the others (parse() fills the implicit Defined$ Self): the line
+            // asks for nothing new. Any other set would be dropped silently, so it stays manual.
+            const QString subject = ability.param(QStringLiteral("Defined")).trimmed();
+            if (value.trimmed() != QLatin1String("Self") || (!subject.isEmpty() && subject != QLatin1String("Self")) ||
+                ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Choices"))) {
+                reasons.append(QStringLiteral("param:PutCounter.ValidCards"));
             }
             continue;
         }
@@ -2501,7 +2833,9 @@ void checkParams(const ScriptAbility &ability,
             static const QHash<QString, QSet<QString>> boundKeys = {
                 {QStringLiteral("DestroyAll"), {QStringLiteral("ValidCards")}},
                 {QStringLiteral("Discard"), {QStringLiteral("DiscardValid")}},
-                {QStringLiteral("Sacrifice"), {QStringLiteral("SacValid")}},
+                // T6u: ValidCard$ is the other name of a Sacrifice's card set, read by the arm when SacValid$ is
+                // absent.
+                {QStringLiteral("Sacrifice"), {QStringLiteral("SacValid"), QStringLiteral("ValidCard")}},
                 {QStringLiteral("PumpAll"), {QStringLiteral("ValidCards")}},
                 {QStringLiteral("TapAll"), {QStringLiteral("ValidCards")}},
                 {QStringLiteral("UntapAll"), {QStringLiteral("ValidCards")}},
@@ -2513,13 +2847,20 @@ void checkParams(const ScriptAbility &ability,
             const bool bindsX = boundKeys.value(ability.api).contains(key);
             // Q1c: these group APIs fill the combat relations for every permanent they scan (the server resolve calls
             // fillCombatRelations and refuses an Unknown answer). A cost that sacrifices the source leaves no combat
-            // entry to read at resolve, so that keeps the refusal.
-            static const QSet<QString> combatGroups = {"PumpAll", "DamageAll", "PutCounterAll", "TapAll", "UntapAll"};
+            // entry to read at resolve, so that keeps the refusal. TapOrUntapAll / TaporUntapAll share
+            // tap_untap_all_handler with TapAll / UntapAll, so they read the same relations.
+            static const QSet<QString> combatGroups = {"PumpAll",  "DamageAll",     "PutCounterAll", "TapAll",
+                                                       "UntapAll", "TapOrUntapAll", "TaporUntapAll"};
             const QString allCost = ability.param(QStringLiteral("Cost"));
             const bool allSacSource =
                 allCost.contains(QStringLiteral("Sac<")) && allCost.contains(QStringLiteral("CARDNAME"));
             const bool groupCombat = combatGroups.contains(ability.api) && !allSacSource;
-            const bool combatRefs = groupCombat || ability.api == QLatin1String("DestroyAll");
+            // t8-194: a Sacrifice's card set is judged against the battlefield pool at resolve, where the arm
+            // fills the combat relations (with the trigger's attacker). A cost that sacrifices the source leaves
+            // no entry to read, and a Discard judges a hand, so both keep the refusal.
+            const bool sacValidCombat =
+                ability.api == QLatin1String("Sacrifice") && key == QLatin1String("SacValid") && !allSacSource;
+            const bool combatRefs = groupCombat || ability.api == QLatin1String("DestroyAll") || sacValidCombat;
             const QStringList badParts = nameFilter ? QStringList()
                                          : bindsX   ? ValidSelector::unsupportedWithSVars(value, svars, combatRefs)
                                                     : ValidSelector::parse(value, false, false, combatRefs).unsupported;
@@ -2531,13 +2872,14 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("ValidTgts") && allowed.contains(key)) {
             // J5c: a single-card target is judged with the source's combat entry (cardTargetLegality fills the
             // relations for a battlefield card), so every API may read the combat-reference forms. An ability whose
-            // cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal.
+            // cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal - except for
+            // the attacking forms, which read the target's attack and the resolving player (TGT-SAC-SOURCE).
             const QString cost = ability.param(QStringLiteral("Cost"));
             const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
             const bool combatRefs = !sacSource;
             // SELX: X, Y and named-value stat tests are read like the Valid group's: the server binds the variable
             // the selector names (valid_selector's shared reader) when it works out the legal targets.
-            for (const QString &part : TargetSpec::parseWithSVars(value, svars, combatRefs).unsupported) {
+            for (const QString &part : TargetSpec::parseWithSVars(value, svars, combatRefs, sacSource).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
             continue;
@@ -2553,6 +2895,14 @@ void checkParams(const ScriptAbility &ability,
                                                "Perpetual",   "UntilHostLeavesPlayOrEOT", "UntilYourNextUpkeep"};
             if (!runs.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:%1.Duration").arg(ability.api));
+            }
+            continue;
+        }
+        if (key == QLatin1String("CanBlockAny") && allowed.contains(key)) {
+            // COMBAT-REQS: `CanBlockAny$ True` lifts the one-blocker limit for the turn; the server reads the buff
+            // when blockers are declared. Any other value is not a form it reads.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.CanBlockAny").arg(ability.api));
             }
             continue;
         }
@@ -2574,6 +2924,14 @@ void checkParams(const ScriptAbility &ability,
                     reasons.append(QStringLiteral("param:%1.PumpZone").arg(ability.api));
                     break;
                 }
+            }
+            continue;
+        }
+        if (key == QLatin1String("ThisDefinedAndTgts") && allowed.contains(key)) {
+            // THIS-DEFINED: the effect acts on its source as well as on its targets. Only `Self` is read, and only
+            // beside a ValidTgts$ the source can join (the handler appends the source permanent).
+            if (value.trimmed() != QLatin1String("Self") || !ability.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
         }
@@ -2663,8 +3021,9 @@ void checkParams(const ScriptAbility &ability,
             const QString cardSet = who.section(QLatin1Char('.'), 0, 0);
             const QString only = who.section(QLatin1Char('.'), 1);
             const bool suffixOk = only.isEmpty() || only == QLatin1String("Creature");
-            const bool targets = (cardSet == QLatin1String("Targeted") || cardSet == QLatin1String("ThisTargetedCard")) &&
-                                 suffixOk && ability.has(QStringLiteral("ValidTgts"));
+            const bool targets =
+                (cardSet == QLatin1String("Targeted") || cardSet == QLatin1String("ThisTargetedCard")) && suffixOk &&
+                ability.has(QStringLiteral("ValidTgts"));
             const bool damaged = (who == QLatin1String("Remembered") || who == QLatin1String("Remembered.Creature")) &&
                                  ability.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
             if (!targets && !damaged) {
@@ -2749,7 +3108,8 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("DividedAsYouChoose") && allowed.contains(key) &&
             !ability.has(QStringLiteral("ValidTgts")) && !pickedCounterSplit) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key)); // only divided among targets
-        } else if (!allowed.contains(key) && !commonParams().contains(key)) {
+        } else if (!allowed.contains(key) && !commonParams().contains(key) &&
+                   !amountAliasOfCount(ability, key, value)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
         } else if (numericParams().contains(key) && !isInteger(value) &&
                    !((ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll")) &&
@@ -2771,7 +3131,9 @@ void checkParams(const ScriptAbility &ability,
         // RememberZone$ (the battlefield when the zone is not given).
         for (const QString &key : {QStringLiteral("ForgetObjects"), QStringLiteral("ImprintCards")}) {
             if (ability.has(key)) {
-                reasons.append(DefinedSpec::parse(ability.param(key)).reasons(ability.api, false));
+                // The resolve reads both through the shared Defined reader over the whole game (ValidAll) or a
+                // named zone (ValidHand...), so a Valid selector is a form this API reads.
+                reasons.append(DefinedSpec::parse(ability.param(key)).reasons(ability.api, true));
             }
         }
         const QString rememberAll = ability.param(QStringLiteral("RememberAll")).trimmed();
@@ -2791,6 +3153,7 @@ void checkParams(const ScriptAbility &ability,
 /// without the face's SVars (its plain `check`), the offered trigger or an earlier link's target, so a reason
 /// that only needed that context is re-judged here. One pass for every family, so none needs a per-API patch.
 static void settleRegisteredReasons(const ScriptAbility &ability,
+                                    const EffectCheck &family,
                                     QStringList &reasons,
                                     bool playerChosen,
                                     const QMap<QString, QString> *svars,
@@ -2838,17 +3201,22 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             // (TriggeredTarget: the damaged permanent, not the damaged player) is left to their own judgment.
             const DefinedSpec named = DefinedSpec::parse(what);
             // LKI-TRIGGERED: the family checked the link without the trigger; the offer's record supplies the
-            // object the form names (the LKICopy spelling reads it like the plain one).
-            const bool supplied = (named.kind == DefinedSpec::Triggered && triggerScope.readsTriggeredCard()) ||
-                                  (named.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
-                                  (named.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
-                                  (named.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
-                                  (named.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
-                                  (named.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource);
+            // object the form names (the LKICopy spelling reads it like the plain one). A family whose Defined$
+            // names players has no use for a card (#2283).
+            const bool supplied =
+                !family.definedNamesPlayers &&
+                ((named.kind == DefinedSpec::Triggered && triggerScope.readsTriggeredCard()) ||
+                 (named.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
+                 (named.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
+                 (named.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
+                 (named.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
+                 (named.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource));
             // A form the trigger's record supplies is settled whatever the API: the family judged the link with
             // no trigger. Otherwise a card-defined API keeps its own judgment of the form.
             const bool cardForm = named.isSupported() && takesDefinedCards(ability.api) && !supplied;
-            if (!cardForm) {
+            // #2283: only a form the family's handler reads; one it refuses at resolve keeps its reason.
+            const bool read = !family.readsDefined || family.readsDefined(ability, what);
+            if (!cardForm && read) {
                 settled = supplied || definedPlayerSupported(what, triggerScope) ||
                           chainTargetPlayerSupported(ability, what, hasTarget) ||
                           parentTargetPlayerSupported(what, hasTarget, ownTarget, loneParentTarget);
@@ -2912,7 +3280,8 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             // judgment reads this form. Keys the shared reader can't read yet keep the family's reason.
             bool shared = false;
             settled =
-                sharedTargetKeySupported(ability, what, triggerScope, hasTarget, loneParentTarget, shared) && shared;
+                sharedTargetKeySupported(ability, what, triggerScope, hasTarget, loneParentTarget, svars, shared) &&
+                shared;
         }
         if (settled) {
             reasons.removeAt(i);
@@ -3016,6 +3385,13 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         if (type.isEmpty() || type == QLatin1String("Any") || type == QLatin1String("All")) {
             reasons.append(QStringLiteral("counter:%1.type").arg(api));
         }
+        // HONE-COUNTER: a hone counter's rules meaning (each one grants +1/+0 to the equipped creature) is not
+        // modelled, so a card that puts one on would read as automated while the bonus never applies.
+        for (const QString &kind : type.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (kind.trimmed().compare(QLatin1String("HONE"), Qt::CaseInsensitive) == 0) {
+                reasons.append(QStringLiteral("counter:%1.hone").arg(api));
+            }
+        }
         if (api == QLatin1String("PutCounterAll")) {
             if (!ability.has(QStringLiteral("ValidCards"))) {
                 reasons.append(QStringLiteral("valid:PutCounterAll.nothing-valid"));
@@ -3040,7 +3416,10 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             if (!ability.has(QStringLiteral("Defined")) && !selfDefault) {
                 reasons.append(QStringLiteral("targets:none"));
             }
-        } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+        } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None &&
+                   // AUX-PLAYER-TARGET: a player the link reads for a count or a cost (Defined$ names the cards) is
+                   // not the counter subject.
+                   !definedBesidePlayerTarget(ability)) {
             reasons.append(QStringLiteral("valid:Player"));
         }
         return;
@@ -3112,6 +3491,12 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     if (api == QLatin1String("Mill") && !ability.has(QStringLiteral("NumCards"))) {
         reasons.append(QStringLiteral("expr:Mill.NumCards"));
     }
+    // Forge's Mill reads no Mode: Mode$ TgtChoose (Vicious Rumors) is a no-op, the top cards are milled. Any other
+    // mode would claim a choice the server does not make.
+    if (api == QLatin1String("Mill") && ability.has(QStringLiteral("Mode")) &&
+        ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose")) {
+        reasons.append(QStringLiteral("param:Mill.Mode"));
+    }
     if (api == QLatin1String("Counter")) {
         // RememberCounteredCMC$ True: the countered spell's mana value is kept for `Count$RememberedNumber` in the
         // later links (and a DelayedTrigger | RememberNumber$ True). Any other value stays manual.
@@ -3150,20 +3535,8 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         // TargetValidTargeting$: "that targets you or a permanent you control". Player words and card selectors (a
         // trailing `inRealZoneBattlefield` read as the battlefield) are read; anything else stays manual.
         if (ability.has(QStringLiteral("TargetValidTargeting"))) {
-            const QString targeting = ability.param(QStringLiteral("TargetValidTargeting")).trimmed();
-            if (targeting.isEmpty()) {
-                reasons.append(QStringLiteral("value:Counter.TargetValidTargeting"));
-            }
-            for (const QString &part : targeting.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                if (ValidSelector::parsePlayerWord(part.trimmed()) != ValidSelector::PlayerWord::None) {
-                    continue;
-                }
-                bool battlefield = false;
-                const ValidSelector selector = ValidSelector::parse(normalizeTargeting(part, battlefield));
-                for (const QString &bad : selector.unsupported) {
-                    reasons.append(QStringLiteral("valid:") + bad);
-                }
-            }
+            reasons.append(targetValidTargetingReasons(ability.param(QStringLiteral("TargetValidTargeting")),
+                                                       QStringLiteral("value:Counter.TargetValidTargeting")));
         }
         // Spells and (an ability token on the stack) activated or triggered abilities; the dotted forms stay manual.
         // With Defined$ Targeted an absent TargetType is any target, like the arrow path's default.
@@ -3203,7 +3576,8 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         reasons.append(QStringLiteral("param:DestroyAll.RememberAllObjects"));
     }
     if (api == QLatin1String("ChangeZone")) {
-        static const QSet<QString> destinations = {"Graveyard", "Exile", "Hand", "Library"};
+        // The zones any ChangeZone shape may name; the per-shape checks in zone.cpp judge the combination.
+        static const QSet<QString> destinations = {"Graveyard", "Exile", "Hand", "Library", "Command"};
         const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
         const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
         if (origin != QLatin1String("Battlefield")) {
@@ -3221,14 +3595,21 @@ struct ChainFlow
 {
     QString hand;
     QString board;
+    /// The latest targeted link may target a player, so ParentTarget may name no card.
+    bool parentMayTargetPlayer = false;
     bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
     bool parentLoneTarget = false; ///< ... and that latest targeted link took one target
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
+    /// an earlier link of the chain imprints cards (`Imprint$ True`, `ImprintChosen$`, ...), which
+    /// `ImprintedController` / `ImprintedOwner` read.
+    bool imprints = false;
     bool remembersPlayers =
-        false;              ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
-    bool choseCard = false; ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
+        false;               ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
+    bool choseCard = false;  ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
+    bool choseColor = false; ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
     bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
+    bool returnRecorded = false;        ///< ... and the card it returns to hand (Returned)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
     bool discardRecorded = false;      ///< an activated ability whose cost records the card it discards (Discarded)
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
@@ -3249,6 +3630,9 @@ struct ChainFlow
     /// T5b: an earlier rememberer's set may not be there when the gate runs: Token remembers the token groups it
     /// makes, which do not exist while the chain is planned.
     bool rememberedPending = false;
+    /// IMPRINT-GATE: an earlier link imprints the card it moves (`Imprint$ True` / `ImprintCards$`), so a later
+    /// `ConditionDefined$ Imprinted` gate reads the imprinted set when its step is reached.
+    bool imprintedPlanned = false;
     /// DR2g: an earlier `RememberDamaged$ True` link can damage a player. The Remembered list holds permanents only,
     /// so its size (`Remembered$Amount`) would miss them.
     bool rememberedMayMissPlayers = false;
@@ -3298,6 +3682,19 @@ static bool plansRememberedCards(const ScriptAbility &ability)
         }
     }
     return remembers;
+}
+
+/// IMPRINT-GATE: whether @p ability imprints the cards it handles (`Imprint$ True` / `ImprintCards$`), so a later
+/// `ConditionDefined$ Imprinted` gate reads a set the plan keeps. Read here and in the chain walk, one place.
+static bool plansImprintedCards(const ScriptAbility &ability)
+{
+    for (const auto &[key, value] : ability.params) {
+        if (key.startsWith(QLatin1String("Imprint")) && !value.trimmed().isEmpty() &&
+            value.trimmed() != QLatin1String("False")) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// DR2g: whether a DealDamage / DamageAll link can damage a player (its list of damaged permanents then omits them).
@@ -3350,6 +3747,11 @@ static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
 static bool costRecordsSacrifice(const ScriptAbility &ability)
 {
     return costRecordsPick(ability, QStringLiteral("Sac"));
+}
+
+static bool costRecordsReturn(const ScriptAbility &ability)
+{
+    return costRecordsPick(ability, QStringLiteral("Return"));
 }
 
 static bool costRecordsDiscard(const ScriptAbility &ability)
@@ -3447,6 +3849,13 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
     static const QSet<QString> followers = {
         "Cleanup",    "Nothing", "PutCounter", "PutCounterAll", "RemoveCounter",    "GainLife",  "LoseLife",
         "DealDamage", "Pump",    "Draw",       "Discard",       "ImmediateTrigger", "RepeatEach"};
+    // The draw targets a player (Laquatus's Creativity): the discarder `Defined$ Targeted` is that same player,
+    // and the server reads the target when the step runs.
+    const TargetSpec drawTarget =
+        draw.has(QStringLiteral("ValidTgts")) ? TargetSpec::parse(draw.param(QStringLiteral("ValidTgts"))) : TargetSpec();
+    const bool drawsToTarget =
+        draw.has(QStringLiteral("ValidTgts")) && drawTarget.isSupported() &&
+        drawTarget.players != TargetSpec::None && !drawTarget.hasCards;
     QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
         const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
@@ -3460,10 +3869,20 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
             return false;
         }
         // S4c2: the drawer discards (of the drawn cards, or as many as were drawn). The server asks the pick against
-        // the hand as the draw leaves it; every other Discard mode or discarder stays manual.
-        if (link.api == QLatin1String("Discard") &&
+        // the hand as the draw leaves it; a `Mode$ Defined` discard of exactly the drawn cards (`DefinedCards$
+        // Remembered`) discards them with nobody asked. A `Mode$ TgtChoose` discard is of the drawer: `Defined$ You`
+        // when nothing was targeted, `Defined$ Targeted` when the draw itself targeted the player who draws.
+        // Every other Discard mode or discarder stays manual.
+        const bool discardsDrawn =
+            link.api == QLatin1String("Discard") &&
+            link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined") &&
+            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You") &&
+            link.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("Remembered") &&
+            !link.has(QStringLiteral("NumCards"));
+        const QString discarder = link.param(QStringLiteral("Defined")).trimmed();
+        if (link.api == QLatin1String("Discard") && !discardsDrawn &&
             (link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
-             link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You"))) {
+             (discarder != QLatin1String("You") && !(drawsToTarget && discarder == QLatin1String("Targeted"))))) {
             return false;
         }
         for (const auto &[key, value] : link.params) {
@@ -3476,12 +3895,18 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
                 text == QLatin1String("Card.IsRemembered")) {
                 continue;
             }
+            if (link.api == QLatin1String("Discard") && key == QLatin1String("DefinedCards") &&
+                text == QLatin1String("Remembered")) {
+                continue; // the drawn cards themselves (discardsDrawn)
+            }
             if (link.api == QLatin1String("RepeatEach") && key == QLatin1String("RepeatCards") &&
                 text == QLatin1String("Card.IsRemembered")) {
                 continue;
             }
+            // A gate on the drawn cards: the guard is read when the step runs, while the cards are in the hand, so
+            // any card filter it names is known then.
             if (key == QLatin1String("ConditionDefined") && text == QLatin1String("Remembered") &&
-                link.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card")) {
+                link.param(QStringLiteral("ConditionPresent")).trimmed().startsWith(QLatin1String("Card"))) {
                 continue;
             }
             if (link.api == QLatin1String("GainLife") && key == QLatin1String("Defined") &&
@@ -3498,6 +3923,12 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
     return true;
 }
 
+/// Whether the `ValidTgts$` of @p ability lets a player be chosen (`Player`, `Opponent`, `Any`, `Creature,Player`).
+bool mayTargetPlayer(const ScriptAbility &ability)
+{
+    return TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true).players != TargetSpec::None;
+}
+
 /// The flow a branch spliced in after @p ability sees: it runs once the link, and the target it took, have been
 /// planned, so `ParentTarget` inside it names that target like the link's own SubAbility$ does.
 ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
@@ -3505,6 +3936,20 @@ ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
     if (ability.has(QStringLiteral("ValidTgts"))) {
         base.parentTargets = true;
         base.parentLoneTarget = !mayTakeSeveralTargets(ability);
+        base.parentMayTargetPlayer = mayTargetPlayer(ability);
+    }
+    // MEMORY-PRODUCERS: a link whose spliced branch runs on the objects it produced. TwoPiles hands each pile to
+    // its ChosenPile$ / UnchosenPile$ branch as the branch's Remembered set (the server writes it the same way), and
+    // a Vote over cards (VoteCard$) remembers the cards with the most votes for VoteSubAbility$.
+    if (ability.api == QLatin1String("TwoPiles") ||
+        (ability.api == QLatin1String("Vote") && ability.has(QStringLiteral("VoteCard")))) {
+        base.remembers = true;
+    }
+    // EFFECT-REMEMBERS-WHAT-IT-MOVED: a Clash with RememberClasher$ hands the opposing clasher to its branch as a
+    // remembered player (minigame_expand.h).
+    if (ability.api == QLatin1String("Clash") &&
+        ability.param(QStringLiteral("RememberClasher")).trimmed() == QLatin1String("True")) {
+        base.remembersPlayers = true;
     }
     return base;
 }
@@ -3533,8 +3978,30 @@ void checkChain(const CardFace &face,
     for (auto it = flow.producedSvars.cbegin(); it != flow.producedSvars.cend(); ++it) {
         chainSvars.insert(it.key(), it.value());
     }
-    reasons.append(checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
-                                           flow.parentTargets && flow.parentLoneTarget));
+    QStringList linkReasons = checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
+                                                      flow.parentTargets && flow.parentLoneTarget);
+    // CHOSEN-COLOR: an earlier ChooseColor link hands its colour to the links after it, so a Protection reading
+    // `Gains$ ChosenColor` is automated there (the handler reads the colour the choice stored on the spell).
+    if (flow.choseColor && ability.api == QLatin1String("Protection") &&
+        ability.param(QStringLiteral("Gains")).trimmed() == QLatin1String("ChosenColor")) {
+        linkReasons.removeAll(QStringLiteral("param:Protection.Gains"));
+    }
+    // EFFECT-REMEMBERS-WHAT-IT-MOVED: `NewController$ Remembered` names the player an earlier link of this chain
+    // remembered (a Clash's RememberClasher$); the defined resolver reads that set at resolve.
+    // `NewController$ RememberedController` names the controller of the cards an earlier link remembered; without
+    // such a producer (or the source permanent's stored memory) there is nobody to name, and the resolve would refuse.
+    if (ability.api == QLatin1String("GainControl") || ability.api == QLatin1String("GainControlVariant")) {
+        const QString newController = ability.param(QStringLiteral("NewController")).trimmed();
+        if (newController == QLatin1String("Remembered")) {
+            if (flow.remembersPlayers) {
+                linkReasons.removeAll(QStringLiteral("newController:Remembered"));
+            }
+        } else if (PlayerSpec::parse(newController).kind == PlayerSpec::Kind::RememberedController && !flow.remembers &&
+                   !readsStoredMemory(face)) {
+            linkReasons.append(QStringLiteral("newController:RememberedController"));
+        }
+    }
+    reasons.append(linkReasons);
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
         ((!flow.earlier.isEmpty() && !flow.branchRoot) || !drawRememberChainSupported(face, ability))) {
         reasons.append(QStringLiteral("param:Draw.RememberDrawn"));
@@ -3547,6 +4014,9 @@ void checkChain(const CardFace &face,
          ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner"))) {
         reasons.append(QStringLiteral("param:Draw.Upto"));
     }
+    // Whether this link's gate can only be read after the earlier links ran (it reads what one of them may
+    // change): the resolver then needs a guard, which refuses an asking link, so an Optional$ one stays manual.
+    bool gateNeedsGuard = false;
     {
         // CONDITION-GATE: the gate is measured when the link is planned, before the earlier links have run.
         const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
@@ -3557,24 +4027,32 @@ void checkChain(const CardFace &face,
             const bool disturbed = linkfacts::conflicts(gate.reads, flow.writes);
             const bool afterBoard = disturbed && !flow.board.isEmpty() &&
                                     (gate.reads.facts.bits & (linkfacts::Members | linkfacts::Control)) != 0;
-            const bool xMayChange =
-                gate.selector.usesX() && !flow.earlier.isEmpty() &&
-                !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar), flow.earlierNotMove.isEmpty());
+            const bool xMayChange = gate.selector.usesX() && !flow.earlier.isEmpty() &&
+                                    !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar),
+                                                            flow.earlierNotMove.isEmpty(), flow.writes);
+            gateNeedsGuard = disturbed || xMayChange;
             const bool remembered = !gate.onBattlefield && gate.defined.needsRemembered();
             // H6/T5b: a gate on the cards an earlier link remembered: the guard reads the planned set when the step
             // is reached (RememberedCards in game/effect_handler.h), so any producer that plans its cards works;
             // only a set that may still be pending (Token's groups) keeps the gate manual.
             const bool rememberedGate = remembered && gate.defined.kind == DefinedSpec::Remembered &&
                                         !gate.parentTarget && flow.rememberedPlanned && !flow.rememberedPending;
+            // IMPRINT-GATE: the same for a gate on the cards an earlier link imprinted: the guard reads the
+            // imprinted set (the source's plus the plan's) when the step is reached.
+            const bool imprinted = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Imprinted;
+            const bool imprintedGate = imprinted && flow.imprintedPlanned;
             // A targeted gate reads the card where the earlier links left it. That is only wrong when it may have
             // left the battlefield (CR 608.2h): a selector that reads what a card keeps in every zone (types,
             // colours, name, mana value) gives the same answer after a move, so the guard may re-read it.
+            // A gate on the link's own target is read live: the target is chosen when this link runs, so no
+            // earlier link can have moved it (a ParentTarget gate is the earlier chain's target, not this one's).
+            const bool ownTargetLink = ability.has(QStringLiteral("ValidTgts")) && !gate.parentTarget;
             const bool targetMoveStable =
                 !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
                 linkfacts::selectorSurvivesMove(ability.param(QStringLiteral("ConditionPresent")));
-            const bool targetMovedGate =
-                !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted && !targetMoveStable &&
-                (flow.targetMoved || flow.writes.targetLinks > 1 || ability.has(QStringLiteral("ValidTgts")));
+            const bool targetMovedGate = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
+                                         !targetMoveStable && !ownTargetLink &&
+                                         (flow.targetMoved || flow.writes.targetLinks > 1);
             const bool isPausingLink = pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                        ability.api == QLatin1String("Surveil");
             const bool pausesConditionHere = flow.plain && !flow.paused && !ability.has(QStringLiteral("Optional")) &&
@@ -3583,13 +4061,19 @@ void checkChain(const CardFace &face,
             // earlier links have run (the target is then as it was before it moved, CR 608.2h), and the saved link
             // carries no gate. Only the first pause of a chain does that (flow.plain); a later one stays manual. What
             // the earlier links write still refuses through `disturbed` above.
-            const bool guardOk =
-                guardedWhenReached(face, ability,
-                                   (!flow.targetMoved || targetMoveStable) && flow.writes.targetLinks <= 1 &&
-                                       !ability.has(QStringLiteral("ValidTgts")),
-                                   rememberedGate);
+            // A link that plans its own remembered or imprinted cards hands them to the guard of the links after it
+            // along SubAbility$, which run once it has: the guard then reads the set the server will have.
+            const bool plansOwnRemembered = plansRememberedCards(ability);
+            const bool plansOwnImprinted = plansImprintedCards(ability);
+            const bool guardOk = guardedWhenReached(
+                face, ability,
+                ownTargetLink || ((!flow.targetMoved || targetMoveStable) && flow.writes.targetLinks <= 1 &&
+                                  !ability.has(QStringLiteral("ValidTgts"))),
+                rememberedGate || plansOwnRemembered, imprintedGate || plansOwnImprinted,
+                (flow.rememberedPlanned || plansOwnRemembered) && !flow.rememberedPending);
             if ((disturbed || xMayChange) &&
-                !((guardOk && (!remembered || rememberedGate) && !targetMovedGate) || pausesConditionHere)) {
+                !((guardOk && (!remembered || rememberedGate) && (!imprinted || imprintedGate) && !targetMovedGate) ||
+                  pausesConditionHere)) {
                 reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
             } else if (targetMovedGate && flow.targetMoved && flow.paused && isPausingLink) {
                 // A second or later pause is a resume-segment link: the server measures no gate there, so it would
@@ -3598,6 +4082,9 @@ void checkChain(const CardFace &face,
             }
             if (gate.sacrificed && !flow.sacRecorded) {
                 reasons.append(QStringLiteral("defined:Sacrificed"));
+            }
+            if (gate.returned && !flow.returnRecorded) {
+                reasons.append(QStringLiteral("defined:Returned"));
             }
             if (!gate.onBattlefield && gate.defined.needsRemembered() && !flow.remembers && !readsStoredMemory(face)) {
                 reasons.append(QStringLiteral("condition:Remembered-without-producer"));
@@ -3658,16 +4145,22 @@ void checkChain(const CardFace &face,
             anyRememberedSize = anyRememberedSize || rememberedSize(operand);
             scopeRemembered = scopeRemembered || readsResolveScope(operand);
         }
+        // F3-5: when no earlier link of this chain remembered, another ability of the face may have stored the
+        // cards on the source permanent; the resolver reads that stored set at step time like a planned one.
+        const bool storedMemory = readsStoredMemory(face);
         // F1-3 / F1-7: the guard re-reads the condition; Level 3 pause evaluates Scry/Surveil/pausedPick live.
-        const bool reread = guardedWhenReached(face, ability);
+        // A Remembered read is handed the planned (or stored) cards, so it is readable by the guard too.
+        const bool reread = guardedWhenReached(face, ability, false, false, false,
+                                               (flow.rememberedPlanned && !flow.rememberedPending) || storedMemory);
         // T5b: a planned remembered list is handed to the guard, so any property of its cards (their power, the cards
         // matching a selector, how many different mana values they have) is read when the step runs, not guessed at
         // planning. A pending set (Token's groups), a selector on the resolve's references, or a guard that is not
         // re-read stays manual, as does a size after damage that may have hit players (the list holds permanents only).
         const bool rememberedReadable =
-            flow.remembers &&
-            (rememberedOnlyBySize ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
-                                  : !scopeRemembered && flow.rememberedPlanned && !flow.rememberedPending && reread);
+            (flow.remembers || storedMemory) &&
+            (rememberedOnlyBySize
+                 ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
+                 : !scopeRemembered && (storedMemory || (flow.rememberedPlanned && !flow.rememberedPending)) && reread);
         if (readsRemembered && !rememberedReadable) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
@@ -3686,9 +4179,6 @@ void checkChain(const CardFace &face,
             ((ability.api == QLatin1String("Dig") || ability.api == QLatin1String("DigMultiple")) &&
              ability.param(QStringLiteral("ChangeNum")) != QLatin1String("All")) ||
             picksOneOfEachFromGraveyard(ability);
-        if (ability.has(QStringLiteral("Optional")) && !optionalAskedByHandler) {
-            reasons.append(QStringLiteral("condition:Optional"));
-        }
         // H4a: a RepeatEach / GenericChoice measures its gate while the chain is expanded, where no trigger event,
         // target or remembered card is in hand yet; it reads the board alone.
         if (ability.api == QLatin1String("RepeatEach") || ability.api == QLatin1String("GenericChoice")) {
@@ -3706,11 +4196,7 @@ void checkChain(const CardFace &face,
                        (flow.remembers && !flow.rememberedMayMissPlayers && rememberedSize(text)) ||
                        text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
                        text.startsWith(QLatin1String("Count$Monarch")) ||
-                       text.startsWith(QLatin1String("Count$PromisedGift")) ||
-                       // The kick count is fixed once the spell is cast; the resolver reads it from the spell
-                       // (effect_support board.timesKicked), so an earlier link cannot change it.
-                       text.startsWith(QLatin1String("Count$TimesKicked")) ||
-                       text.startsWith(QLatin1String("TriggerCount$")) ||
+                       text.startsWith(QLatin1String("Count$PromisedGift")) || linkfacts::eventFixedCount(text) ||
                        linkfacts::svarStableAfter(text, flow.writes) ||
                        text.startsWith(QLatin1String("TriggeredCard$CastTotalManaSpent"));
             };
@@ -3728,9 +4214,26 @@ void checkChain(const CardFace &face,
             const bool pausesSvarHere = flow.plain && !ability.has(QStringLiteral("Optional")) && !anyRememberedText &&
                                         (pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                          ability.api == QLatin1String("Surveil"));
-            if (!pausesSvarHere && ((!reread && !allStable) || !(amount.isEmpty() || isInteger(amount)))) {
+            // The handlers work a non-literal amount out when the link is planned, before the earlier links have run,
+            // so it stands only when none of them can change what it counts.
+            const bool amountReadable =
+                amount.isEmpty() || isInteger(amount) ||
+                (stable(textOf(amount)) &&
+                 amountIsComputable(ability, amountKey, amount, &chainSvars, triggerScope, targeted > 0));
+            if (!pausesSvarHere && ((!reread && !allStable) || !amountReadable)) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }
+            // Whatever the guard could re-read, an asking link can't be guarded: a count that is not stable
+            // when the link is planned keeps the Optional manual too.
+            if (!flow.earlier.isEmpty() && (!allStable || !amountReadable)) {
+                gateNeedsGuard = true;
+            }
+        }
+        // The "may" is asked when the chain is expanded, before the gate is measured. That stands when the gate
+        // can be re-read by a guard (the link is not asking, or its family plans the ask itself); the guard refuses
+        // an asking link, so a gate that is only readable after the earlier links ran keeps the Optional manual.
+        if (ability.has(QStringLiteral("Optional")) && !optionalAskedByHandler && gateNeedsGuard && !reread) {
+            reasons.append(QStringLiteral("condition:Optional"));
         }
     }
     if (ability.api == QLatin1String("ChoosePlayer")) {
@@ -3738,6 +4241,9 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("ChooseCard")) {
         flow.choseCard = true;
+    }
+    if (ability.api == QLatin1String("ChooseColor")) {
+        flow.choseColor = true;
     }
     // BRANCH-SUB: the resolver works the condition out before any link runs, so a Branch after an effect that may
     // change what it counts stays manual.
@@ -3778,8 +4284,6 @@ void checkChain(const CardFace &face,
         ability.api != QLatin1String("ChangeZone")) {
         flow.earlierNotMove = ability.api.toLower();
     }
-    // T6: whether this link itself is reached on a straight-through chain, before the block below updates the flow.
-    const bool plainHere = flow.plain;
     {
         // The planner reads hands and battlefields before any link runs, so a pick that depends on an
         // earlier link's outcome (Draw then Discard) can't be asked and stays manual.
@@ -3858,8 +4362,8 @@ void checkChain(const CardFace &face,
             int subTargeted = clash ? targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0) : 0;
             bool subChosen = playerChosen;
             ChainFlow subFlow = flowAfterLink(flow, ability);
-            // T6: the pile's links are spliced into the chain, so they are reached as plainly as the chain before it.
-            subFlow.plain = plainHere;
+            // #2443: a branch is spliced into the chain, and the server only pauses a chain it can follow link by link
+            // from the first (pausableChain), so the branch keeps the choice's own non-plain flow.
             checkChain(face, subLink, reasons, subTargeted, subChosen, subFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
                 flow.hand = subFlow.hand;
@@ -3877,7 +4381,6 @@ void checkChain(const CardFace &face,
             int subTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool subChosen = playerChosen;
             ChainFlow subFlow = flowAfterLink(flow, ability);
-            subFlow.plain = plainHere; // T6: the bid's chain is spliced in, like a Clash's branch
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
                        depth + 1, triggerScope);
             flow.writes.merge(subFlow.writes);
@@ -3887,7 +4390,8 @@ void checkChain(const CardFace &face,
         // MINIGAMES: like GenericChoice, each choice (and the tie choice) is checked on its own. The votes are asked
         // while the chain is planned, before any arrow could be drawn for a choice, so a targeted choice stays manual.
         QStringList choices = ability.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
-        if (choices.isEmpty()) {
+        const bool voteCard = ability.has(QStringLiteral("VoteCard"));
+        if (choices.isEmpty() && !voteCard) {
             reasons.append(QStringLiteral("param:Vote.Choices"));
         }
         if (ability.has(QStringLiteral("VoteTiedAbility"))) {
@@ -3901,6 +4405,12 @@ void checkChain(const CardFace &face,
         // StoreVoteNum$ True: a Choices$ branch reads its own vote count as `VoteNum`; the server inlines the number
         // into the branch's link, so here it is judged as a number. The tie ability has no count of its own.
         const bool storesVotes = ability.param(QStringLiteral("StoreVoteNum")).trimmed() == QLatin1String("True");
+        if (voteCard && (!choices.isEmpty() || eachVote || storesVotes)) {
+            // CARD-VOTE: a card vote runs one sub-ability on the winners it remembers. The Choices$/tie
+            // branches, the per-vote passes and the inlined counts belong to a player vote, so they stay manual
+            // beside VoteCard$ until a vote reads both.
+            reasons.append(QStringLiteral("param:Vote.VoteCard"));
+        }
         CardFace votedFace = face;
         if (storesVotes && !votedFace.svars.contains(QStringLiteral("VoteNum"))) {
             votedFace.svars.insert(QStringLiteral("VoteNum"), QStringLiteral("Number$0"));
@@ -3918,11 +4428,14 @@ void checkChain(const CardFace &face,
             if (choiceLink.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("param:Vote.targetedChoice"));
             }
-            int choiceTargeted = 0;
+            // The vote's own arrow is available to its choices as `Defined$ Targeted` (the resolver keeps the
+            // chain's targets), so a choice is checked with it counted.
+            int choiceTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool choiceChosen = playerChosen;
             ChainFlow choiceFlow = flowAfterLink(oneChoice ? before : flow, ability);
-            choiceFlow.plain = plainHere; // T6: the voted choice is spliced into the chain
-            choiceFlow.branchRoot = oneChoice && choiceFlow.earlier == QLatin1String("vote");
+            // T6: the branch is spliced from the choice link, which changes nothing by itself: a draw at its head
+            // is planned from the library as it stands. Any other earlier link keeps it manual.
+            choiceFlow.branchRoot = choiceFlow.earlier == QLatin1String("vote");
             // EachVote$: the choice runs once for each vote cast for it, with the voter remembered; the server plans
             // each vote as a RepeatEach iteration over its voter (voteexpand::VotePass), so it is checked as one.
             const ScriptAbility checkedLink =
@@ -3946,10 +4459,9 @@ void checkChain(const CardFace &face,
             if (!face.svars.contains(name)) {
                 reasons.append(QStringLiteral("svar-missing:") + name);
             } else {
-                int subTargeted = 0;
+                int subTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
                 bool subChosen = playerChosen;
                 ChainFlow subFlow = flowAfterLink(flow, ability);
-                subFlow.plain = plainHere;
                 checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
                            depth + 1, triggerScope);
                 if (flow.hand.isEmpty()) {
@@ -3960,6 +4472,39 @@ void checkChain(const CardFace &face,
                 }
                 flow.writes.merge(subFlow.writes);
             }
+        }
+    }
+    if (ability.api == QLatin1String("AssignGroup")) {
+        // ASSIGN-GROUP: the caster puts each player in one of the two Choices$ groups; the server then runs each
+        // choice once per player assigned to it, that player remembered (a RepeatEach iteration over the player),
+        // so each choice is checked as one. A choice that is itself a RepeatEach over Remembered stays manual:
+        // it would nest.
+        const QStringList choices = ability.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+        if (choices.size() != 2) {
+            reasons.append(QStringLiteral("param:AssignGroup.Choices"));
+        }
+        for (const QString &choice : choices) {
+            const QString name = choice.trimmed();
+            if (!face.svars.contains(name)) {
+                reasons.append(QStringLiteral("svar-missing:") + name);
+                continue;
+            }
+            ChainFlow choiceFlow = flowAfterLink(flow, ability);
+            // A choice that is itself a RepeatEach over the group runs its inner chain once per player: the server
+            // plans that pass instead of nesting the two loops (assignGroupPassLink).
+            const QString pass = assignGroupPassLink(ScriptAbility::parse(face.svars.value(name)));
+            checkChain(
+                face,
+                ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ %1")
+                                         .arg(pass.isEmpty() ? name : pass)),
+                reasons, targeted, playerChosen, choiceFlow, depth + 1, triggerScope);
+            if (flow.hand.isEmpty()) {
+                flow.hand = choiceFlow.hand;
+            }
+            if (flow.board.isEmpty()) {
+                flow.board = choiceFlow.board;
+            }
+            flow.writes.merge(choiceFlow.writes);
         }
     }
     if (ability.api == QLatin1String("Charm") || ability.api == QLatin1String("GenericChoice")) {
@@ -3999,14 +4544,15 @@ void checkChain(const CardFace &face,
             }
             bool modeChosen = playerChosen;
             ChainFlow modeFlow = flowAfterLink(oneMode ? before : flow, ability);
-            // T6: the choice is spliced into the chain, not a link of it (the resolver expands it while planning), so a
-            // mode's own chain is as pausable as the chain before the choice -- a later mode asks its pick after an
-            // earlier mode's plain links, exactly the chain the server plans. Links after the choice stay unplain.
-            modeFlow.plain = plainHere;
+            // #2443: the resolver splices the chosen modes into the chain, and the server only pauses a chain it can
+            // follow link by link from the first (pausableChain), so a pick inside a mode after an earlier board or
+            // hand change keeps its prompt:after reason: the mode keeps the choice's own non-plain flow.
             modeFlow.branchRoot = oneMode && modeFlow.earlier == ability.api.toLower();
             ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
-            if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("TempRemember"))) {
-                modeLink = bindTempRememberedChooser(modeLink);
+            if (ability.api == QLatin1String("GenericChoice")) {
+                // The picked mode runs for the chooser: `Player.IsRemembered` in it names that player (a bare
+                // `Remembered` only when TempRemember$ Chooser says the chooser is the remembered one).
+                modeLink = bindTempRememberedChooser(modeLink, -1, ability.has(QStringLiteral("TempRemember")));
             }
             if (ability.api == QLatin1String("Charm") && ability.kind == QLatin1String("SP") &&
                 modeLink.has(QStringLiteral("ModeCost"))) {
@@ -4033,19 +4579,19 @@ void checkChain(const CardFace &face,
         }
     }
     if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("FallbackAbility"))) {
-        // DR2h: the fallback is one more branch, run when no choice can be done. TempRemember$ Chooser also binds
-        // the chooser as `Remembered` inside it; without it the branch is checked unbound.
+        // DR2h: the fallback is one more branch, run when no choice can be done. The chooser is the player the
+        // branch runs for, so `Player.IsRemembered` in it names them (a bare `Remembered` only with TempRemember$).
         const QString fallback = ability.param(QStringLiteral("FallbackAbility")).trimmed();
         if (!face.svars.contains(fallback)) {
             reasons.append(QStringLiteral("svar-missing:") + fallback);
         } else {
-            int fallbackTargeted = ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            // The fallback is spliced in after the link, so it reads the chain's earlier targets too
+            // (`ParentTarget` in it names the latest targeted link's target, as in the choices above).
+            int fallbackTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool fallbackChosen = playerChosen;
             ChainFlow fallbackFlow = flow;
             ScriptAbility fallbackLink = ScriptAbility::parse(face.svars.value(fallback));
-            if (ability.has(QStringLiteral("TempRemember"))) {
-                fallbackLink = bindTempRememberedChooser(fallbackLink);
-            }
+            fallbackLink = bindTempRememberedChooser(fallbackLink, -1, ability.has(QStringLiteral("TempRemember")));
             checkChain(face, fallbackLink, reasons, fallbackTargeted, fallbackChosen, fallbackFlow, depth + 1,
                        triggerScope);
         }
@@ -4065,7 +4611,6 @@ void checkChain(const CardFace &face,
             int branchTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool branchChosen = playerChosen;
             ChainFlow branchFlow = flowAfterLink(before, ability);
-            branchFlow.plain = plainHere; // T6: only the rolled branch is spliced into the chain
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, branchTargeted, branchChosen,
                        branchFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
@@ -4079,11 +4624,15 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("Repeat") || ability.api == QLatin1String("RepeatEach")) {
         // REPEAT-MEMORY: the subchain runs in this resolve, so what it remembers feeds the links after the Repeat
-        // (Dance with Calamity: exiling cards in a Repeat, then casting them from Remembered).
+        // (Dance with Calamity: exiling cards in a Repeat, then casting them from Remembered). The subchain's
+        // remember forms plan the cards themselves, so a later gate may read them at step time.
         const QString sub = ability.param(QStringLiteral("RepeatSubAbility")).trimmed();
         const ScriptAbility subLink = ScriptAbility::parse(face.svars.value(sub));
         if (subLink.isValid() && chainRemembers(face, subLink)) {
             flow.remembers = true;
+            if (plansRememberedCards(subLink)) {
+                flow.rememberedPlanned = true;
+            }
         }
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -4104,7 +4653,9 @@ void checkChain(const CardFace &face,
         }
         const bool carriesSpellCmc =
             ability.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("TriggeredCardLKICopy");
-        if (carriesSpellCmc && !flow.insideSpellCast) {
+        // The spell's mana value rides in only from a SpellCast event; an entering permanent is the event card the
+        // reflexive trigger can carry instead (Remnant of the Rising Star).
+        if (carriesSpellCmc && !flow.insideSpellCast && !triggerScope.hasTriggeredCard) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.RememberObjects"));
         }
         const QString execute = ability.param(QStringLiteral("Execute")).trimmed();
@@ -4114,9 +4665,15 @@ void checkChain(const CardFace &face,
             ChainFlow refFlow;
             refFlow.plain = false; // F1-6: the resolver never pauses an immediate trigger
             refFlow.hasRememberedCmc = carriesSpellCmc && flow.insideSpellCast;
-            // RememberSVarAmount$: the carried number is the reflex chain's remembered amount
-            // (`Count$TriggerRememberAmount`).
-            refFlow.remembers = ability.has(QStringLiteral("RememberSVarAmount"));
+            // The reflexive chain runs inside the same resolve and reads the same resolve memory (the handler is
+            // handed the holder's remembered cards), so what the parent chain already remembered is in hand.
+            // RememberSVarAmount$ carries a number into the reflex trigger as its remembered amount.
+            refFlow.remembers = flow.remembers || ability.has(QStringLiteral("RememberSVarAmount"));
+            // The parent chain's cards are stored on the holder when it runs and the reflex guard reads them from
+            // there, so a planned set's properties are readable too; a pending one stays pending.
+            refFlow.rememberedPlanned = flow.rememberedPlanned;
+            refFlow.rememberedPending = flow.rememberedPending;
+            refFlow.rememberedMayMissPlayers = flow.rememberedMayMissPlayers;
             // The reflexive trigger carries the remembered cards themselves (checkImmediateTrigger vets the chain).
             // DR2j: so does the parent link's target (Targeted), the attacker that set the trigger off, the card
             // chosen earlier (ChosenCard), the sacrificed / discarded cards and the named players; each needs the
@@ -4129,6 +4686,7 @@ void checkChain(const CardFace &face,
             bool anyChosenCard = false;
             bool anySacrificed = false;
             bool anyDiscarded = false;
+            bool anyTriggeredCard = false;
             for (const QString &raw : carried.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
                 const QString form = raw.trimmed().section(QLatin1Char('.'), 0, 0);
                 anyRemembered = anyRemembered || form == QLatin1String("Remembered") ||
@@ -4143,15 +4701,23 @@ void checkChain(const CardFace &face,
                 anyChosenCard = anyChosenCard || form == QLatin1String("ChosenCard");
                 anySacrificed = anySacrificed || form == QLatin1String("Sacrificed");
                 anyDiscarded = anyDiscarded || form == QLatin1String("Discarded");
+                anyTriggeredCard = anyTriggeredCard || form == QLatin1String("TriggeredCardLKICopy");
             }
             if (anyRemembered) {
                 refFlow.remembers = flow.remembers || readsStoredMemory(face);
             }
             if (anyTargeted) {
-                refFlow.remembers = refFlow.remembers || (flow.parentTargets && flow.parentLoneTarget);
+                refFlow.remembers = refFlow.remembers || (flow.parentTargets && flow.parentLoneTarget) ||
+                                    // The reflex link's own target rides along too: RememberObjects$ Targeted
+                                    // gathers it into the offer (Behemoth of Vault 0).
+                                    ability.has(QStringLiteral("ValidTgts"));
             }
             if (anyAttacker) {
                 refFlow.remembers = refFlow.remembers || triggerScope.hasTriggeredAttacker;
+            }
+            if (anyTriggeredCard) {
+                // The entering permanent is the event card the reflexive chain reads as DelayTriggerRememberedLKI.
+                refFlow.remembers = refFlow.remembers || triggerScope.hasTriggeredCard;
             }
             if (anyChosenCard) {
                 refFlow.remembers = refFlow.remembers || flow.choseCard;
@@ -4176,10 +4742,14 @@ void checkChain(const CardFace &face,
         }
     }
     // REMEMBERED-PLAY: a `Valid$` without IsRemembered plus a `ValidZone$` picks from a zone (Baral's Expertise) and
-    // reads no remembering.
+    // reads no remembering. The exiled-with store is the exception: the handler reads it, so a selector naming it
+    // may also filter on IsRemembered (Elite Arcanist).
+    const bool playExiledWith =
+        namesPositiveTerm(ability.param(QStringLiteral("Valid")), QStringLiteral("ExiledWithSource")) &&
+        ability.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String("Exile");
     const bool playZonePool =
         ability.has(QStringLiteral("Valid")) && ability.has(QStringLiteral("ValidZone")) &&
-        !namesPositiveTerm(ability.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered"));
+        (!namesPositiveTerm(ability.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered")) || playExiledWith);
     // PLAY-SELF / PLAY-EXILE: these name the source card or cards kept on it, not a remembering of this chain.
     // PLAY-LINKS: TopOfLibrary, the trigger's own card, the source's attachments and an earlier target are read from
     // the context or the board too; Remembered.ExiledWithSource reads the source's exiled-with records when nothing was
@@ -4197,6 +4767,11 @@ void checkChain(const CardFace &face,
                                          "Remembered.ExiledWithSource"};
     // COPY-FROM-NAME: the card to copy is the one with the name chosen earlier; nothing names it in Defined$.
     const bool playChosenName = ability.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True");
+    // PLAY-VALIDEXILE: a pool of the cards in exile a selector accepts (Spellweaver Helix); the shared Defined
+    // resolver reads it, so it needs no remembering of this chain.
+    const QString playDefined = ability.param(QStringLiteral("Defined")).trimmed();
+    const bool playValidExile =
+        playDefined.startsWith(QLatin1String("ValidExile ")) && DefinedSpec::parse(playDefined).isSupported();
     // PLAY-SELF: a bare Play casts its source (or what an earlier link remembered).
     const bool playBare = ability.param(QStringLiteral("Defined")).isEmpty() && !ability.has(QStringLiteral("Valid")) &&
                           !ability.has(QStringLiteral("ValidZone")) && !ability.has(QStringLiteral("ValidTgts"));
@@ -4217,7 +4792,8 @@ void checkChain(const CardFace &face,
                               !ability.has(QStringLiteral("ValidZone")) &&
                               ability.param(QStringLiteral("CopyCard")).trimmed() != QLatin1String("True");
     if (ability.api == QLatin1String("Play") && !flow.remembers && !playZonePool && !playNoted && !playTargeted &&
-        !playChosenName && !playBare && !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
+        !playChosenName && !playBare && !playValidExile &&
+        !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
     // PLAY-CONTROLLER: the caster Controller$ names must be in the chain: a trigger-named or targeted player from
@@ -4264,7 +4840,7 @@ void checkChain(const CardFace &face,
             // name more (or other) cards than the handler's own-target path.
             const bool ancestorTarget = defined.usesParentTarget() ? flow.parentTargets : targeted > 0;
             const bool ownTarget =
-                ability.has(QStringLiteral("ValidTgts")) && targeted == 0 && namesOwnTargetsExactly(defined) &&
+                ability.has(QStringLiteral("ValidTgts")) && targeted == 0 && namesOwnTargetsExactly(defined, ability) &&
                 TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
             if (!ancestorTarget && !ownTarget) {
                 reasons.append(QStringLiteral("defined:%1.%2-without-target").arg(ability.api, defined.form));
@@ -4298,12 +4874,17 @@ void checkChain(const CardFace &face,
     // name, and the resolve would refuse.
     if (ability.has(QStringLiteral("Defined"))) {
         const PlayerSpec remembered = PlayerSpec::parse(ability.param(QStringLiteral("Defined")));
+        // A Discard in Mode$ Defined throws the remembered CARDS away (`DefinedCards$`, default Remembered), so its
+        // `Defined$ Remembered` is not a player to name (Hint of Insanity: reveal, then discard the revealed set).
+        const bool discardsRememberedCards =
+            ability.api == QLatin1String("Discard") &&
+            ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined");
         // `Remembered` names players only for the player APIs (and DealDamage's is the damaged cards: its own check
         // below).
         const bool rememberedPlayers =
             remembered.kind == PlayerSpec::Kind::IsRemembered ||
             (remembered.kind == PlayerSpec::Kind::RememberedPlayers && playerDefinedApis().contains(ability.api) &&
-             ability.api != QLatin1String("DealDamage"));
+             ability.api != QLatin1String("DealDamage") && !discardsRememberedCards);
         if (rememberedPlayers && !flow.remembersPlayers && !triggerScope.hasRememberedPlayer &&
             !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
@@ -4312,6 +4893,32 @@ void checkChain(const CardFace &face,
              remembered.kind == PlayerSpec::Kind::RememberedController) &&
             !flow.remembers && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
+        }
+        if ((remembered.kind == PlayerSpec::Kind::ImprintedController ||
+             remembered.kind == PlayerSpec::Kind::ImprintedOwner) &&
+            !flow.imprints && !readsStoredMemory(face)) {
+            reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
+        }
+        if (remembered.kind == PlayerSpec::Kind::ChosenCardController && !flow.choseCard && !readsStoredMemory(face)) {
+            reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
+        }
+    }
+    // T5-TARGET-KEYS: TargetingPlayer$ / TargetsWithDefinedController$ read the same player table through
+    // definedPlayerSupported, which has no chain context, so the forms that name an imprinted or chosen card need
+    // the producer check here too (an earlier link, or the source permanent's stored memory).
+    for (const QString &key : {QStringLiteral("TargetingPlayer"), QStringLiteral("TargetsWithDefinedController")}) {
+        if (!ability.has(key) || !ability.has(QStringLiteral("ValidTgts"))) {
+            continue;
+        }
+        if (key == QLatin1String("TargetsWithDefinedController") && ability.api == QLatin1String("ChangeZone")) {
+            continue; // zone.cpp judges its own TargetsWithDefinedController
+        }
+        const PlayerSpec who = PlayerSpec::parse(ability.param(key));
+        const bool needsImprint =
+            who.kind == PlayerSpec::Kind::ImprintedController || who.kind == PlayerSpec::Kind::ImprintedOwner;
+        const bool needsChosen = who.kind == PlayerSpec::Kind::ChosenCardController;
+        if (((needsImprint && !flow.imprints) || (needsChosen && !flow.choseCard)) && !readsStoredMemory(face)) {
+            reasons.append(QStringLiteral("param:%1.%2-without-producer").arg(ability.api, key));
         }
     }
     // DAMAGE-DEFINED: DealDamage is not in takesDefinedCards (its Defined$ also names players), so its own
@@ -4327,10 +4934,29 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("valid:IsRemembered-without-producer"));
     }
     for (const auto &[key, value] : ability.params) {
+        if (key.startsWith(QLatin1String("Imprint")) && value.trimmed() != QLatin1String("False")) {
+            flow.imprints = true; // an earlier link imprints cards a later ImprintedController names
+        }
         if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False")) {
             flow.remembers = true;
+            if (key == QLatin1String("RememberObjects")) {
+                // PLAYER-SUBJECTS: RememberObjects$ may name a player (TargetOnly's TargetedController, a
+                // trigger's player, a chosen player). The resolve keeps those in its remembered-player set, so a
+                // later `Player.IsRemembered` link reads them. Only the forms that name a player and nothing else
+                // count: `Targeted` is a card in most links.
+                const PlayerSpec who = PlayerSpec::parse(value);
+                flow.remembersPlayers =
+                    flow.remembersPlayers || who.kind == PlayerSpec::Kind::TargetedController ||
+                    who.kind == PlayerSpec::Kind::TargetedOwner || who.kind == PlayerSpec::Kind::TriggeredPlayer ||
+                    who.kind == PlayerSpec::Kind::TriggeredActivator || who.kind == PlayerSpec::Kind::ChosenPlayer;
+            }
             if (key == QLatin1String("RememberSacrificed")) {
                 flow.rememberedSacrificed = true;
+            }
+            if (key == QLatin1String("RememberClasher")) {
+                // EFFECT-REMEMBERS-WHAT-IT-MOVED: the clash remembers the opposing clasher in the resolve's
+                // remembered-player set (minigame_expand.h), which a later link names as a player.
+                flow.remembersPlayers = true;
             }
             if (key == QLatin1String("RememberDamaged") && damageMayHitPlayers(ability)) {
                 flow.rememberedMayMissPlayers = true;
@@ -4342,6 +4968,11 @@ void checkChain(const CardFace &face,
             } else {
                 flow.rememberedPending = true;
             }
+        }
+        // IMPRINT-GATE: an earlier link imprints cards the resolver can read at step time (the source's imprinted
+        // cards, plus the ones the plan keeps in game/effect_handler.h).
+        if (plansImprintedCards(ability)) {
+            flow.imprintedPlanned = true;
         }
     }
     if (ability.api == QLatin1String("ChangeZone") &&
@@ -4410,9 +5041,10 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("Animate") &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&
-        (!flow.parentTargets || !flow.parentLoneTarget || ability.has(QStringLiteral("ValidTgts")))) {
-        // ParentTarget is the latest targeted link's own target: only a lone target there is certain to be the
-        // permanent the animate resolves as its target.
+        (!flow.parentTargets || flow.parentMayTargetPlayer || ability.has(QStringLiteral("ValidTgts")))) {
+        // ParentTarget is the latest targeted link's own targets: the handler resolves that exact form, so a parent
+        // link that took several permanents animates every one of them. A parent that may target a player can leave
+        // no permanent to animate, so it stays manual.
         reasons.append(QStringLiteral("defined:Animate.ParentTarget"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -4425,6 +5057,7 @@ void checkChain(const CardFace &face,
         // The latest targeted link, which ParentTarget names even across links that don't target.
         flow.parentTargets = true;
         flow.parentLoneTarget = !mayTakeSeveralTargets(ability);
+        flow.parentMayTargetPlayer = mayTargetPlayer(ability);
     }
     if (sub.isEmpty()) {
         return;
@@ -4460,7 +5093,8 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         return;
     }
     if (ability.api == QLatin1String("CantDraw") || ability.api == QLatin1String("CantSacrifice") ||
-        ability.api == QLatin1String("CantPutCounter") || ability.api == QLatin1String("IgnoreLegendRule")) {
+        ability.api == QLatin1String("CantPutCounter") || ability.api == QLatin1String("IgnoreLegendRule") ||
+        ability.api == QLatin1String("CantPhaseIn") || ability.api == QLatin1String("CantPhaseOut")) {
         // CANT-ACTION: a non-combat "can't" static. The server reads the board each time the action would happen, so
         // nothing is stored and the restriction ends with its source. A form it can't read is a reason.
         QStringList unread;
@@ -4473,7 +5107,13 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         } else if (ability.api == QLatin1String("CantSacrifice")) {
             unread = CantSacrificeStatic::parse(ability).reasons;
         } else if (ability.api == QLatin1String("CantPutCounter")) {
-            unread = CantPutCounterStatic::parse(ability).reasons;
+            const CantPutCounterStatic spec = CantPutCounterStatic::parse(ability);
+            if (spec.rememberedPlayer) {
+                unread.append(QStringLiteral("valid:Player.IsRemembered")); // only an Effect remembers players
+            }
+            unread.append(spec.reasons);
+        } else if (ability.api == QLatin1String("CantPhaseIn") || ability.api == QLatin1String("CantPhaseOut")) {
+            unread = CantPhaseStatic::parse(ability).reasons;
         } else {
             unread = IgnoreLegendRuleStatic::parse(ability).reasons;
         }
@@ -4618,6 +5258,11 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         // prohibition already holds. Only the known shape is vouched for: a card selector in ValidCard$ and a
         // selector in ValidSA$; anything else stays manual.
         for (const auto &[key, value] : ability.params) {
+            if (key == QLatin1String("ValidSA") && value.trimmed() == QLatin1String("Spell.KeywordSource")) {
+                // Nothing in the engine beams a permanent up, so this filter is never tested; the exact word is
+                // vouched for instead of being read as a card selector (which has no KeywordSource property).
+                continue;
+            }
             if (key == QLatin1String("ValidCard") || key == QLatin1String("ValidSA")) {
                 const QString family =
                     key == QLatin1String("ValidCard") ? QStringLiteral("valid:") : QStringLiteral("valid_sa:");
@@ -4710,7 +5355,7 @@ bool staticChainAsksNothing(const CardFace &face,
 {
     static const QSet<QString> apis = {"Effect",     "Animate",     "Pump",       "Draw",      "Intensify",
                                        "PutCounter", "Token",       "ChangeZone", "Sacrifice", "Phases",
-                                       "Cleanup",    "Bookkeeping", "StoreSVar"};
+                                       "Cleanup",    "Bookkeeping", "StoreSVar",  "Reveal",    "ImmediateTrigger"};
     static const QSet<QString> asks = {"OptionalDecider",
                                        "Optional",
                                        "UnlessCost",
@@ -4754,9 +5399,9 @@ bool staticChainAsksNothing(const CardFace &face,
                 continue;
             }
             if (link.api == QLatin1String("Bookkeeping")) {
-                // Only the memory forms the resolve reads; NoteNumber$, RememberAll$ and the noted-card resets
-                // stay manual.
-                static const QSet<QString> memory = {"Defined", "RememberObjects", "ForgetObjects", "SubAbility"};
+                // Only the memory forms the resolve reads; NoteNumber$ and the noted-card resets stay manual.
+                static const QSet<QString> memory = {"Defined",      "RememberObjects", "RememberAll", "RememberZone",
+                                                     "ImprintCards", "ForgetObjects",   "SubAbility"};
                 if (!memory.contains(param.first)) {
                     return false;
                 }
@@ -4768,9 +5413,15 @@ bool staticChainAsksNothing(const CardFace &face,
             }
         }
         if (link.api == QLatin1String("Bookkeeping")) {
+            // A memory form the resolve reads: the trigger's own objects (RememberObjects$), a selector over a
+            // zone (RememberAll$ with RememberZone$, judged by checkChain) or the cards an earlier link made
+            // (ImprintCards$, judged there too). A forget needs no run.
             const QString remember = link.param(QStringLiteral("RememberObjects")).trimmed();
-            if (remember.isEmpty() || link.has(QStringLiteral("ForgetObjects")) ||
-                (!DefinedSpec::parse(remember).isSupported() && !triggerPlayerWord(remember))) {
+            const bool readsRemember =
+                !remember.isEmpty() && (DefinedSpec::parse(remember).isSupported() || triggerPlayerWord(remember));
+            const bool readsRememberAll = !link.param(QStringLiteral("RememberAll")).trimmed().isEmpty();
+            const bool imprints = !link.param(QStringLiteral("ImprintCards")).trimmed().isEmpty();
+            if (link.has(QStringLiteral("ForgetObjects")) || (!readsRemember && !readsRememberAll && !imprints)) {
                 return false;
             }
         }
@@ -4859,6 +5510,16 @@ void checkTrigger(const CardFace &face,
     }
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
+    // X binding (t8-191): a SpellCast ValidCard$ stat test against an SVar (`Card.cmcEQX`) is bound from the
+    // watcher's own card when the cast is judged. An Effect-hosted trigger has no watcher card to count from, and
+    // an SVar the count parser cannot read is no value either: both keep the ValidCard reason.
+    if (spec.spellFilter.usesX() && (effectHosted || !spec.spellFilter.unreadableX(face.svars).isEmpty())) {
+        const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+        const QString reason = QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("Card") : valid);
+        if (!reasons.contains(reason)) {
+            reasons.append(reason);
+        }
+    }
     // F3-10: a Phase trigger on `Player.IsRemembered` is judged by an Effect's own watcher (it alone knows the player).
     // A delayed trigger with `DelayedTriggerDefinedPlayer$ Targeted` carries that player, so it counts as remembering
     // one even when it carries no cards.
@@ -4867,8 +5528,9 @@ void checkTrigger(const CardFace &face,
         reasons.append(QStringLiteral("trigger:remembered"));
     }
     // ACTIVATION-LIMIT: isIgnoredParam lets these through for activated abilities. A whole-number ActivationLimit$ is
-    // counted per turn by the server's offers (TriggerSpec::activationLimit); SorcerySpeed$ and any other limit keep
-    // the trigger manual, and the final-chapter offer judges its own ActivationLimit$.
+    // counted per turn by the server's offers (TriggerSpec::activationLimit), and GameActivationLimit$ for the whole
+    // game (TriggerSpec::gameActivationLimit); SorcerySpeed$ and any other limit keep the trigger manual, and the
+    // final-chapter offer judges its own ActivationLimit$.
     const bool chapter =
         spec.event == TriggerSpec::Event::ChapterResolved || spec.event == TriggerSpec::Event::ChapterTriggered;
     for (const QString &key :
@@ -4876,8 +5538,8 @@ void checkTrigger(const CardFace &face,
           QStringLiteral("Boast"), QStringLiteral("GameActivationLimit"), QStringLiteral("ActivationPhases"),
           QStringLiteral("ActivationFirstCombat")}) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') + key;
-        const bool counted =
-            key == QLatin1String("ActivationLimit") && spec.activationLimit > 0; // offers counted per turn
+        const bool counted = (key == QLatin1String("ActivationLimit") && spec.activationLimit > 0) ||
+                             (key == QLatin1String("GameActivationLimit") && spec.gameActivationLimit > 0);
         if (trigger.has(key) && !counted && !(chapter && key == QLatin1String("ActivationLimit")) &&
             !reasons.contains(reason)) {
             reasons.append(reason);
@@ -4889,8 +5551,11 @@ void checkTrigger(const CardFace &face,
     // (phaseGateHolds); elsewhere a TriggeredPlayer$ count would read as unknown, so it stays unmeasurable.
     if (spec.gate.conditional) {
         const bool phaseGate = spec.event == TriggerSpec::Event::Phase;
-        const QStringList causes =
+        QStringList causes =
             spec.gate.isSupported() ? spec.gate.unmeasurable(face.svars, phaseGate) : spec.gate.reasons;
+        // A trigger gate may look inside its controller's own library: the server lists it for that offer
+        // (serverrules::gateConditionHolds), and only the count leaves. So a library count is measurable here.
+        causes.removeAll(QStringLiteral("count:ValidLibrary"));
         // BLOCKER-ATTRIBUTION: an unreadable CountExpr or selector is that value's gap, not the gate's, so name it
         // instead of the parameter hiding it. An event-level unknown (TriggeredPlayer$ outside a phase, the library
         // the board never lists) stays with the gate.
@@ -5013,6 +5678,26 @@ void checkTrigger(const CardFace &face,
 
 } // namespace
 
+QStringList targetValidTargetingReasons(const QString &targeting, const QString &reasonName)
+{
+    QStringList reasons;
+    const QString text = targeting.trimmed();
+    if (text.isEmpty()) {
+        return {reasonName};
+    }
+    for (const QString &part : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        if (ValidSelector::parsePlayerWord(part.trimmed()) != ValidSelector::PlayerWord::None) {
+            continue;
+        }
+        bool battlefield = false;
+        const ValidSelector selector = ValidSelector::parse(normalizeTargeting(part, battlefield));
+        for (const QString &bad : selector.unsupported) {
+            reasons.append(QStringLiteral("valid:") + bad);
+        }
+    }
+    return reasons;
+}
+
 TriggerScope triggerScopeFor(TriggerSpec::Event event)
 {
     return triggerScopeForEvent(event);
@@ -5036,9 +5721,9 @@ bool isActivationRestrictionKey(const QString &key)
     static const QSet<QString> keys = {
         "PlayerTurn", "OpponentTurn", "ActivationZone", "Activator", "ActivationLimit", "SorcerySpeed",
         "GameActivationLimit", "Activation",
-        // `Activate$ False` marks a sub-ability that is not activated separately (Forge's AlterAttribute
-        // un-suspect/prepare lines); it restricts activation like the keys above.
-        "Activate", "ActivationPhases", "ActivationFirstCombat", "ActivationAfterBlockers"};
+        // Not `Activate$`: on AlterAttribute it is the effect itself (set or clear the attribute), judged by
+        // checkAlterAttribute against what alter_attribute_handler runs (#2464).
+        "ActivationPhases", "ActivationFirstCombat", "ActivationAfterBlockers"};
     return keys.contains(key);
 }
 
@@ -5072,7 +5757,7 @@ bool activationKeyValueReadable(const ScriptAbility &ability, const QString &key
     if (key == QLatin1String("Activation")) {
         return value == QLatin1String("Blessing") || value == QLatin1String("Threshold") ||
                value == QLatin1String("Delirium") || value == QLatin1String("Hellbent") ||
-               value == QLatin1String("Metalcraft");
+               value == QLatin1String("Metalcraft") || value == QLatin1String("Solved");
     }
     if (key == QLatin1String("ActivationLimit")) {
         bool ok = false;
@@ -5342,6 +6027,10 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     QStringList triggeredReasons;
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         const DefinedSpec named = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+        // A player's counter (radiation, energy, ...) goes on the player the form names: the damaged player of a
+        // damage trigger is that player even when the form's card reading has no card.
+        const bool playerCounter =
+            isCounterApi(ability.api) && !playerCounterName(ability.param(QStringLiteral("CounterType"))).isEmpty();
         // A leave trigger's TriggeredCard is the card it became in its new zone (defined_resolver reads the record's
         // new card). A graveyard link reads it there; elsewhere the card is not in the link's zone and stays manual.
         const bool newCardForm = ability.api == QLatin1String("ChangeZone") && named.usesTriggered() &&
@@ -5350,18 +6039,21 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // A spell-cast trigger's TriggeredCard is the spell on the stack; any reader can name it (the handler decides
         // whether it can act on a stack card).
         const bool spellForm = named.usesTriggered() && triggerScope.hasTriggeredSpell;
-        if ((named.usesTriggered() && !triggerScope.readsTriggeredCard() && !newCardForm && !spellForm) ||
-            (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
-            (named.usesTriggeredAttacker() &&
-             !(named.plural ? triggerScope.hasTriggeredAttackers : triggerScope.hasTriggeredAttacker)) ||
-            (named.usesTriggeredBlocker() &&
-             !(named.plural ? triggerScope.hasTriggeredBlockers : triggerScope.hasTriggeredBlocker)) ||
-            (named.usesTriggeredSource() &&
-             !(named.plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) ||
-            (named.usesTriggeredTargetCard() &&
-             !(named.plural ? triggerScope.hasTriggeredTargets : triggerScope.hasTriggeredTargetCard)) ||
-            (named.usesTriggeredSpellAbilityTargets() && !triggerScope.hasTriggeredSpellAbilityTargets) ||
-            (named.usesTriggeredCards() && !triggerScope.hasTriggeredCards)) {
+        if (named.usesOwnTriggered() &&
+            ((named.usesTriggered() && !triggerScope.readsTriggeredCard() && !newCardForm && !spellForm) ||
+             (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
+             (named.usesTriggeredAttacker() &&
+              !(named.plural ? triggerScope.hasTriggeredAttackers : triggerScope.hasTriggeredAttacker)) ||
+             (named.usesTriggeredBlocker() &&
+              !(named.plural ? triggerScope.hasTriggeredBlockers : triggerScope.hasTriggeredBlocker)) ||
+             (named.usesTriggeredSource() &&
+              !(named.plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) ||
+             (named.usesTriggeredTargetCard() &&
+              !(named.plural
+                    ? triggerScope.hasTriggeredTargets
+                    : (triggerScope.hasTriggeredTargetCard || (playerCounter && triggerScope.hasTriggeredTarget)))) ||
+             (named.usesTriggeredSpellAbilityTargets() && !triggerScope.hasTriggeredSpellAbilityTargets) ||
+             (named.usesTriggeredCards() && !triggerScope.hasTriggeredCards))) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         }
     }
@@ -5389,14 +6081,22 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         QStringList registeredReasons;
         if (ability.api == QLatin1String("Branch")) { // the sides read the trigger and target
             registeredReasons = BranchPlan::check(ability, playerChosen, svars, triggerScope, hasTarget);
+        } else if (registered->checkWithTargets) {
+            registeredReasons = registered->checkWithTargets(ability, playerChosen, svars, hasTarget, loneParentTarget);
+            // The family knows the chain's target but still leaves the shared gates (CheckSVar$ of an activation) to
+            // the pass below, like any other.
+            settleRegisteredReasons(ability, *registered, registeredReasons, playerChosen, svars, triggerScope,
+                                    hasTarget, loneParentTarget);
+        } else if (registered->checkWithScope) {
+            registeredReasons = registered->checkWithScope(ability, playerChosen, svars, triggerScope);
         } else {
             registeredReasons = registered->checkWithSvars ? registered->checkWithSvars(ability, playerChosen, svars)
                                                            : registered->check(ability, playerChosen);
             // REG-CONTEXT: the family checked the link without the face's SVars (for `check`), the offered trigger
             // or an earlier link's target. One pass re-judges every family's reasons for those, so a family needs
             // no per-API patch of its own.
-            settleRegisteredReasons(ability, registeredReasons, playerChosen, svars, triggerScope, hasTarget,
-                                    loneParentTarget);
+            settleRegisteredReasons(ability, *registered, registeredReasons, playerChosen, svars, triggerScope,
+                                    hasTarget, loneParentTarget);
         }
         // F1: an Effect that remembers `Targeted` with no ValidTgts of its own keeps the parent link's target (the
         // handler reads the parent's targets); with no earlier target there is nothing to keep.
@@ -5408,6 +6108,15 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             (keptForm == QLatin1String("Targeted") || keptForm == QLatin1String("ParentTarget") ||
              imprintedForm == QLatin1String("Targeted"))) {
             registeredReasons.removeAll(QStringLiteral("targets:none"));
+        }
+        // GAINCONTROL-TRIGGERED-SA-TARGETS: gain control of the triggering spell's targets (Dack Fayden's emblem).
+        // ControlSpec keeps the form out of its card list (it is checked without a trigger), but the shared Defined
+        // reader names those cards, so it stands when this trigger's event put the spell's arrows in the record and
+        // the link takes no target of its own.
+        if ((ability.api == QLatin1String("GainControl") || ability.api == QLatin1String("GainControlVariant")) &&
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredSpellAbilityTargets") &&
+            !ability.has(QStringLiteral("ValidTgts")) && triggerScope.hasTriggeredSpellAbilityTargets) {
+            registeredReasons.removeAll(QStringLiteral("defined:TriggeredSpellAbilityTargets"));
         }
         // GAINCONTROL-TRIGGERED: `NewController$ TriggeredPlayer / TriggeredTarget / TriggeredSourceController` is read
         // from the offered trigger's record, so it is refused where this trigger's event doesn't fill that field.
@@ -5441,6 +6150,12 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         if (ability.api == QLatin1String("CopyPermanent") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
             ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted")) {
             registeredReasons.removeAll(QStringLiteral("defined:CopyPermanent.Targeted"));
+        }
+        // PROTECTION-PARENT-TARGET: `Protection | Defined$ Targeted` with no ValidTgts$ protects the permanent an
+        // earlier targeted link chose (the handler refuses a player or a card that has left, per resolve).
+        if (ability.api == QLatin1String("Protection") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted")) {
+            registeredReasons.removeAll(QStringLiteral("defined:Protection"));
         }
         // SEEK-DEFINED: a Seek reads the earlier target's player's library (seek_handler), so its player reason goes
         // for the forms the handler resolves (Defined$ Targeted / ParentTarget / TargetedController).
@@ -5508,6 +6223,13 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             ability.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("TriggeredDefender") &&
             !triggerScope.hasTriggeredDefendingPlayer) {
             registeredReasons.append(QStringLiteral("param:ChangeZone.Attacking"));
+        }
+        // BLOCKING-TRIGGERED-ATTACKER: `Blocking$ TriggeredAttacker` (Aetherplasm) reads the attacking creature of
+        // the trigger's event, so it stands only in a trigger chain whose event names one.
+        if (ability.api == QLatin1String("ChangeZone") &&
+            ability.param(QStringLiteral("Blocking")).trimmed() == QLatin1String("TriggeredAttacker") &&
+            !triggerScope.hasTriggeredAttacker) {
+            registeredReasons.append(QStringLiteral("param:ChangeZone.Blocking"));
         }
         // REG-COND-SVAR: the resolver's generic ConditionCheckSVar$ gate is read for every registered family
         // (hasRegisteredCondition); SetState's gate is the same one. Judge it as for any built-in effect.
@@ -5621,17 +6343,74 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             }
         }
     }
+    if (ability.api == QLatin1String("ChangeX") && !changeXTriggerForm(ability, triggerScope)) {
+        // ChangeX rewrites the X of the spell a trigger is about; any other subject is not read. Judged for the
+        // whole link so a ChangeX with no Defined$ is refused too.
+        reasons.append(QStringLiteral("defined:ChangeX.") + ability.param(QStringLiteral("Defined")).trimmed());
+    }
     const auto api = supportedApis().constFind(ability.api);
     if (api == supportedApis().constEnd()) {
         reasons.append(QStringLiteral("api:") + ability.api);
     } else {
         checkParams(ability, api.value(), reasons, playerChosen, svars, triggerScope, hasTarget, loneParentTarget);
         checkTargets(ability, reasons);
+        // TGTS-NOT-TRIGGERED-ACTIVATOR: `ValidTgts$ Player.!TriggeredActivator` (The Lord of Pain) drops the player
+        // who activated the trigger, which only a trigger event that names the activator supplies.
+        if (ability.has(QStringLiteral("ValidTgts")) &&
+            TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).notTriggeredActivator &&
+            !triggerScope.hasTriggeredActivator) {
+            reasons.append(QStringLiteral("valid:ValidTgts.Player.!TriggeredActivator"));
+        }
         reasons.append(triggeredReasons);
     }
     dropCostAnnounceReasons(ability, reasons, svars, triggerScope, hasTarget);
     dropUnreadActivationReasons(ability, reasons);
     return attributedZoneReasons(reasons);
+}
+
+QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars, const QString &key)
+{
+    if (!ability.has(key)) {
+        return {};
+    }
+    if (!ability.has(QStringLiteral("ValidTgts")) ||
+        (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true).players != TargetSpec::None &&
+         !TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true).hasCards) ||
+        ability.has(QStringLiteral("Defined"))) {
+        return {QStringLiteral("param:%1.%2").arg(ability.api, key)}; // only a targeted card move reads it
+    }
+    const QString text = ability.param(key).trimmed();
+    bool ok = false;
+    const int amount = text.toInt(&ok);
+    if (ok && amount >= 0) {
+        return {};
+    }
+    if (!ok && svars && !text.isEmpty()) {
+        const CountExpr expr = CountExpr::parseAmount(text, *svars);
+        if (expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget() && !expr.usesTriggeredCard() &&
+            !expr.usesTriggeredAttacker() && !expr.usesTriggeredSpell() && !expr.usesTriggeredDefendingPlayer() &&
+            !expr.usesTriggeredPlayer() && !expr.usesTriggerRememberedCmc() && !expr.usesTriggerLifeAmount() &&
+            !expr.usesTriggerDamageAmount() && !expr.usesTriggerAmount() && !expr.usesTriggerStormCount() &&
+            !expr.usesTriggerAttackerCount()) {
+            return {};
+        }
+    }
+    return {QStringLiteral("param:%1.%2").arg(ability.api, key)};
+}
+
+bool definedBesidePlayerTarget(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("ValidTgts")) || !ability.has(QStringLiteral("Defined")) ||
+        !handlerActsOnDefinedBesidePlayerTarget(ability.api)) {
+        return false;
+    }
+    const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+    if (defined.kind == DefinedSpec::Combined || defined.kind == DefinedSpec::Unsupported || defined.needsTarget() ||
+        defined.hasPlayerPart()) {
+        return false;
+    }
+    const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    return spec.isSupported() && spec.players != TargetSpec::None && !spec.hasCards;
 }
 
 QStringList checkAbilityLink(const ScriptAbility &ability,
@@ -5672,11 +6451,27 @@ bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger,
 
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability)
 {
+    return checkAbilityChain(face, ability, false);
+}
+
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, bool remembers)
+{
     QStringList reasons;
     int targeted = 0;
     bool playerChosen = false;
     ChainFlow flow;
+    flow.remembers = remembers; // a host that keeps cards: the chain reads them as an earlier link's
     checkChain(face, ability, reasons, targeted, playerChosen, flow);
+    return attributedZoneReasons(reasons);
+}
+
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, const TriggerScope &triggerScope)
+{
+    QStringList reasons;
+    int targeted = 0;
+    bool playerChosen = false;
+    ChainFlow flow;
+    checkChain(face, ability, reasons, targeted, playerChosen, flow, 0, triggerScope);
     return attributedZoneReasons(reasons);
 }
 
@@ -5997,7 +6792,7 @@ static QSet<int> activationPhases(const QString &text)
     return phases;
 }
 
-ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
+ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     ActivationRestriction r;
     if (ability.has(QStringLiteral("SorcerySpeed"))) {
@@ -6009,11 +6804,20 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
         }
     }
     if (ability.has(QStringLiteral("ActivationLimit"))) {
+        const QString text = ability.param(QStringLiteral("ActivationLimit")).trimmed();
         bool ok = false;
-        const int n = ability.param(QStringLiteral("ActivationLimit")).trimmed().toInt(&ok);
+        const int n = text.toInt(&ok);
         if (ok && n >= 1) {
             r.limit = n;
-        } else {
+        } else if (!ok && svars) {
+            // ACTIVATION-LIMIT: the limit is a count the server works out at activation (server_abilities.cpp).
+            // A count of a target isn't known then, so it keeps the refusal.
+            const CountExpr expr = CountExpr::parseAmount(text, *svars);
+            if (expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget()) {
+                r.limitText = text;
+            }
+        }
+        if (r.limit == 0 && r.limitText.isEmpty()) {
             r.reasons.append(QStringLiteral("param:%1.ActivationLimit").arg(ability.api));
         }
     }
@@ -6114,7 +6918,7 @@ bool ActivationRestriction::activatorAllows(bool isController, bool isActivePlay
     return isController;
 }
 
-ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId)
+ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId, bool bareRemembered)
 {
     ScriptAbility bound = branch;
     const QString player = playerId >= 0 ? QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId)
@@ -6124,8 +6928,10 @@ ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerI
             continue;
         }
         // `Player.IsRemembered` is Forge's other spelling of the remembered player; both name the chooser here.
+        // A bare `Remembered` may also name cards an earlier link remembered, so it is only the chooser when the
+        // script says so (`TempRemember$ Chooser`).
         const QString value = pair.second.trimmed();
-        if (value == QLatin1String("Remembered") || value == QLatin1String("Player.IsRemembered")) {
+        if (value == QLatin1String("Player.IsRemembered") || (bareRemembered && value == QLatin1String("Remembered"))) {
             pair.second = player;
         }
     }
@@ -6168,6 +6974,42 @@ bool isIgnoredParam(const QString &key)
         "RoomName", "NextRoom"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) || ignored.contains(key);
+}
+
+bool ignoreEffectCostReadable(const QString &text)
+{
+    // The cost is the affected player's option to ignore the static until end of turn; the server never pays it, so
+    // only its shape is judged (a known cost part or mana, no unknown token).
+    const Cost cost = Cost::parse(text.trimmed());
+    return !cost.empty && cost.unknownTokens.isEmpty();
+}
+
+bool staticZoneOk(const ScriptAbility &ability,
+                  const QSet<QString> &allowedZones,
+                  QStringList &reasons,
+                  const QString &key,
+                  bool *everyZone,
+                  bool *commandZone)
+{
+    bool ok = true;
+    const QString text = ability.param(key, QStringLiteral("Battlefield"));
+    for (const QString &raw : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = raw.trimmed();
+        if (everyZone && zone.compare(QLatin1String("All"), Qt::CaseInsensitive) == 0) {
+            *everyZone = true; // active in every zone: no single zone to refuse
+            continue;
+        }
+        const bool allowed = std::any_of(allowedZones.cbegin(), allowedZones.cend(), [&zone](const QString &word) {
+            return word.compare(zone, Qt::CaseInsensitive) == 0;
+        });
+        if (!allowed) {
+            reasons.append(QStringLiteral("zone:") + zone);
+            ok = false;
+        } else if (commandZone && zone.compare(QLatin1String("Command"), Qt::CaseInsensitive) == 0) {
+            *commandZone = true;
+        }
+    }
+    return ok;
 }
 
 QString attributedParamReason(const QString &api, const QString &reason)
@@ -6311,8 +7153,10 @@ bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QStr
         const int amount = rest.toInt(&ok);
         return (ok && amount >= 1) || keywordXAmountReadable(keyword, svars);
     }
-    if (family == QLatin1String("Outlast") || family == QLatin1String("Ward") ||
-        family == QLatin1String("Cumulative upkeep")) {
+    // #2459: a granted Cumulative upkeep is not read. Only a printed `K:` line is expanded into its upkeep trigger
+    // (CardScript::parse), so a granted copy would never add age counters or ask for the upkeep; it stays manual by
+    // name (`keyword:Cumulative upkeep:<cost>`).
+    if (family == QLatin1String("Outlast") || family == QLatin1String("Ward")) {
         // The first field is the cost; whatever follows is Forge's own description text.
         return keywordCostReadable(Cost::parse(rest), svars);
     }
@@ -6851,6 +7695,7 @@ FaceSupport checkSupport(const CardFace &face)
         bool playerChosen = false;
         ChainFlow flow;
         flow.sacRecorded = costRecordsSacrifice(a);
+        flow.returnRecorded = costRecordsReturn(a);
         flow.discardRecorded = costRecordsDiscard(a);
         // GIFT: a spell with `K:Gift` reads the promised player, the gift gate and Count$PromisedGift; its GiftAbility
         // chain runs first when the gift is promised, so it is judged with the spell.
@@ -6879,7 +7724,8 @@ FaceSupport checkSupport(const CardFace &face)
                 }
                 entry.reasons.append(giftReasons);
             }
-            const ActivationRestriction restriction = ActivationRestriction::parse(a);
+            const ActivationRestriction restriction =
+                ActivationRestriction::parse(a, a.kind == QLatin1String("AB") ? &face.svars : nullptr);
             QStringList restrictionReasons = restriction.reasons;
             if (a.kind == QLatin1String("SP")) {
                 // ACTIVATION-PHASES on a spell: judged when the spell is cast (castTimingRefusal).
@@ -6916,7 +7762,8 @@ FaceSupport checkSupport(const CardFace &face)
                     }
                     const QString word = a.param(QStringLiteral("Activation")).trimmed();
                     if (word == QLatin1String("Threshold") || word == QLatin1String("Delirium") ||
-                        word == QLatin1String("Hellbent") || word == QLatin1String("Metalcraft")) {
+                        word == QLatin1String("Hellbent") || word == QLatin1String("Metalcraft") ||
+                        word == QLatin1String("Solved")) {
                         restrictionReasons.removeAll(QStringLiteral("param:%1.Activation").arg(a.api));
                         readKeys.insert(QStringLiteral("Activation"));
                     }

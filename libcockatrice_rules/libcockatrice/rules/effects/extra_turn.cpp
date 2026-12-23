@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // AddTurn, SkipTurn and SkipPhase: the support side. The resolve side is game/effects/extra_turn_handler.cpp in the
 // network library.
 //
@@ -92,6 +94,7 @@ void registerExtraTurnChecks(EffectRegistry &registry)
     };
     check.checkWithSvars = checkExtraTurn;
     check.changesBoard = false;
+    check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("AddTurn"), check);
     registry.add(QStringLiteral("SkipTurn"), check);
 
@@ -101,6 +104,7 @@ void registerExtraTurnChecks(EffectRegistry &registry)
     };
     phaseCheck.checkWithSvars = checkSkipPhase;
     phaseCheck.changesBoard = false;
+    phaseCheck.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("SkipPhase"), phaseCheck);
 }
 

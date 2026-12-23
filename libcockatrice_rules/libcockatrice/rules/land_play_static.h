@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_LAND_PLAY_STATIC_H
 #define COCKATRICE_RULES_LAND_PLAY_STATIC_H
 
@@ -30,12 +32,20 @@ struct LandPlayStatic
     bool unlimited = false;
     bool forbids = false; ///< `Mode$ CantPlayLand | Player$ You|Player|Opponent`: the plays drop to none
     int extra = 0;        ///< additional plays; ignored when unlimited
+    /// `Origin$ <zone>`: the line forbids plays only from that zone (empty: from every zone). The word is a Forge zone
+    /// word ("Hand", "Graveyard", "Exile", "Library", "Battlefield", "Stack", "Command"; `All` is every zone). Read
+    /// where the zone a card is played from is known (the land-play notice); a zone-less count does not apply it.
+    QString originZone;
     /// `EffectZone$ Command`: the static applies from the command zone (a conspiracy), not from the battlefield.
     bool commandZone = false;
     /// `Player$ Player.IsRemembered`: only the players the hosting Effect remembered (read by @ref forEffect; a
     /// printed line keeps its reason).
     bool rememberedPlayer = false;
     ValidSelector::PlayerTerm target;
+    /// `...attackedWithCreaturesThisTurn` in the Player$/Affected$ term: the player must have declared an attack
+    /// with a creature this turn. The shared PlayerTerm reader keeps to the player words, so this static takes the
+    /// property off the text itself and enforces it in @ref affects.
+    bool attackedWithCreaturesThisTurn = false;
     StaticCondition condition; ///< a gate (`IsPresent$`, `CheckSVar$`, ...): the static applies only while it holds
     QStringList reasons;
 
@@ -48,11 +58,22 @@ struct LandPlayStatic
     /// @p moreLands: for a `withMoreLandsThanYou` Player$, whether that player controls more lands than the static's
     /// controller (unset: the board can't be read). An unreadable count never restricts. @p isRememberedPlayer: for a
     /// `Player.IsRemembered` line, whether that player is one the hosting Effect remembered.
-    [[nodiscard]] bool
-    affects(bool isController, std::optional<bool> moreLands = std::nullopt, bool isRememberedPlayer = false) const
+    /// @p attackedWithCreatures: for an `attackedWithCreaturesThisTurn` term, whether that player declared an attack
+    /// with a creature this turn.
+    [[nodiscard]] bool affects(bool isController,
+                               std::optional<bool> moreLands = std::nullopt,
+                               bool isRememberedPlayer = false,
+                               bool attackedWithCreatures = false) const
     {
         return (!rememberedPlayer || isRememberedPlayer) && target.allows(isController) &&
-               target.moreLands(moreLands) == Match::Yes;
+               target.moreLands(moreLands) == Match::Yes && (!attackedWithCreaturesThisTurn || attackedWithCreatures);
+    }
+
+    /// Whether a forbid applies to a play from @p fromZone, a Forge zone word ("Hand", "Graveyard", ...): one without
+    /// an `Origin$` applies to every zone, and an origin-scoped one only when the zone is known and matches.
+    [[nodiscard]] bool appliesFrom(const QString &fromZone) const
+    {
+        return originZone.isEmpty() || (!fromZone.isEmpty() && fromZone.compare(originZone, Qt::CaseInsensitive) == 0);
     }
 
     /// Lines without `AdjustLandPlays$` are not this static (present false).

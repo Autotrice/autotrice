@@ -217,7 +217,8 @@ void collectCandidates(Server_Game *game,
                        int group,
                        QList<PlayPermission> &out,
                        QList<PlayPermission> &fresh,
-                       int forPlayerId)
+                       int forPlayerId,
+                       const EffectStaticSource *effect = nullptr)
 {
     const int epoch = game->getTurnHistoryEpoch();
     // AffectedZone$ may name a list (`Graveyard,Exile`): the permission is listed from every zone it names.
@@ -257,6 +258,9 @@ void collectCandidates(Server_Game *game,
                 facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
                 facts.youOwn = yours;
                 facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
+                if (effect) {
+                    markRemembered(facts, *effect, card); // `Card.IsRemembered` names what the Effect exiled
+                }
                 if (spec.affected.matches(facts) != rules::Match::Yes) {
                     continue;
                 }
@@ -469,12 +473,18 @@ void addEffectPermissions(Server_Game *game,
             return *board;
         };
         if (spec.affected.usesX()) {
-            const rules::CountExpr expr = rules::CountExpr::parseAmount(QStringLiteral("X"), effect.face->svars);
-            const std::optional<int> x = expr.isSupported() ? expr.evaluate(ensureBoard()) : std::nullopt;
-            if (!x) {
-                continue;
+            if (effect.chosenNumber && spec.affected.readsChosenNumber(effect.face->svars)) {
+                // `Card.cmcLTX` with `X:Count$ChosenNumber`: the number this Effect stamped.
+                spec.affected.bindX(*effect.chosenNumber);
+            } else {
+                const rules::CountExpr expr =
+                    rules::CountExpr::parseAmount(spec.affected.xVar, effect.face->svars);
+                const std::optional<int> x = expr.isSupported() ? expr.evaluate(ensureBoard()) : std::nullopt;
+                if (!x) {
+                    continue;
+                }
+                spec.affected.bindX(*x);
             }
-            spec.affected.bindX(*x);
         }
         if (spec.condition.conditional &&
             spec.condition.evaluate(spec.condition.measure(ensureBoard(), effect.face->svars)) != rules::Match::Yes) {
@@ -498,7 +508,7 @@ void addEffectPermissions(Server_Game *game,
         }
         QList<PlayPermission> fresh;
         collectCandidates(game, library, players, effect.controller, effect.card, sourceZoneName, spec, group, out,
-                          fresh, forPlayerId);
+                          fresh, forPlayerId, &effect);
         if (group > 0) {
             book.setLiveLimitGrants(group, fresh);
         }
@@ -880,7 +890,7 @@ void PlayPermissionBook::giveBackLimit(const Server_Card *card)
     }
 }
 
-int maxLandPlays(Server_Game *game, int playerId)
+int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone)
 {
     const rules::CardScriptLibrary *library = libraryOf(game);
     if (!library || !game->getAutomateCardEffects()) {
@@ -895,6 +905,12 @@ int maxLandPlays(Server_Game *game, int playerId)
         if (p->getPlayerId() == playerId) {
             limited = p;
         }
+    }
+    // The attack record of the player whose land plays are counted, for an `attackedWithCreaturesThisTurn` term (the
+    // same record the target legality and the cast restriction read).
+    bool limitedAttacked = false;
+    if (const auto history = game->getTurnHistory()) {
+        limitedAttacked = !history->attackedOpponentsByPlayer.value(playerId).isEmpty();
     }
     // The more-lands answer for @p controller's static: unset when it doesn't ask or the board can't be read, which
     // never restricts.
@@ -932,10 +948,10 @@ int maxLandPlays(Server_Game *game, int playerId)
             const bool rememberedPlayer = spec.rememberedPlayer && permanentMemoryOf(card).players.contains(playerId);
             if (!spec.isSupported() || spec.commandZone != commandZone ||
                 !conditionHolds(spec, *face, controller, card) ||
-                !spec.affects(isController, moreLandsFor(spec, controller), rememberedPlayer)) {
+                !spec.affects(isController, moreLandsFor(spec, controller), rememberedPlayer, limitedAttacked)) {
                 continue;
             }
-            if (spec.forbids) {
+            if (spec.forbids && spec.appliesFrom(fromZone)) {
                 forbidden = true;
             } else if (spec.unlimited) {
                 unlimited = true;
@@ -1006,13 +1022,14 @@ int maxLandPlays(Server_Game *game, int playerId)
             Server_Player *hostController =
                 host->getZone() ? qobject_cast<Server_Player *>(host->getZone()->getPlayer()) : nullptr;
             if (!spec.isSupported() || !conditionHolds(spec, source, hostController, host) ||
-                !spec.affects(buff.targetPlayerId == playerId, moreLandsFor(spec, hostController))) {
+                !spec.affects(buff.targetPlayerId == playerId, moreLandsFor(spec, hostController), false,
+                              limitedAttacked)) {
                 continue;
             }
             if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp) != GrantedSurvival::Survives) {
                 continue; // lost, or only maybe kept: never grant a land play on a guess
             }
-            if (spec.forbids) {
+            if (spec.forbids && spec.appliesFrom(fromZone)) {
                 forbidden = true;
             } else if (spec.unlimited) {
                 unlimited = true;
@@ -1029,10 +1046,10 @@ int maxLandPlays(Server_Game *game, int playerId)
         if (!spec.isSupported() || !effect.controller ||
             !conditionHolds(spec, *effect.face, effect.controller, effect.card) ||
             !spec.affects(effect.controller->getPlayerId() == playerId, moreLandsFor(spec, effect.controller),
-                          rememberedPlayer)) {
+                          rememberedPlayer, limitedAttacked)) {
             continue;
         }
-        if (spec.forbids) {
+        if (spec.forbids && spec.appliesFrom(fromZone)) {
             forbidden = true;
         } else if (spec.unlimited) {
             unlimited = true;
@@ -1376,7 +1393,7 @@ void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, G
             game->noteCardEvent(rules::TriggerSpec::Event::LandPlayed, const_cast<Server_Card *>(card), -1, nullptr,
                                 check.startZone);
         }
-        const int most = maxLandPlays(game, playerId);
+        const int most = maxLandPlays(game, playerId, affectedZoneWordOf(check.startZone));
         if (most != kUnlimitedLandPlays && played > most) {
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::LAND_PLAY_LIMIT);

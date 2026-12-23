@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/trigger_spellcast.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -25,6 +26,7 @@ class CardScriptLibrary;
 struct CardFace;
 struct CardScript;
 struct StaticCondition;
+struct TriggerContext;
 struct TurnHistory;
 } // namespace rules
 
@@ -263,6 +265,25 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *source = nullptr,
                          bool needKeywords = true);
 
+/// DAMAGED-BY: fills `DamagedBy <selector>` on @p facts from this turn's damage history. Each card that damaged
+/// @p card (keyed by @p zoneChanges, or the card's own when negative) becomes a nested source fact, with @p source
+/// marked `Self`, the card @p source is attached to marked for `Equipped` / `Enchanted`, and the cards in
+/// @p remembered marked remembered. The history is not read (the property then answers Unknown) when automation
+/// is off or it was truncated.
+void fillDamagedByFacts(rules::CardFacts &facts,
+                        const rules::CardScriptLibrary &library,
+                        Server_Game *game,
+                        const Server_Card *card,
+                        int zoneChanges,
+                        const Server_Card *source,
+                        int sourceZoneChanges = -1,
+                        const QList<const Server_Card *> *remembered = nullptr);
+
+/// Re-reads the `YouCtrl` / `AttachedTo You` answers of @p facts' nested attachment facts (the host and the cards
+/// attached to it, and the source's facts) for the player @p youId, after factsOf built them for the card's own
+/// controller.
+void rebaseNestedYou(rules::CardFacts &facts, int youId);
+
 /// The cards imprinted on @p source as count facts (`Imprinted$Amount`, `Imprinted$CardManaCost`, ...), owned
 /// relative to @p viewer. Empty when nothing is imprinted; a face-down card keeps its hidden values unknown.
 QList<rules::CardFacts>
@@ -331,12 +352,18 @@ bool conditionReadsKeywords(const rules::StaticCondition &condition, const QMap<
 /// A trigger's intervening-if gate (spec.gate: `CheckSVar$`, `IsPresent$`, `Condition$`) measured from @p controller's
 /// side of the table now. Yes when the trigger has no gate. Unknown when something it reads can't be known; the caller
 /// then still offers or resolves.
+/// @p triggeredCard is the card the event was about (the creature that entered), when the caller has it: the
+/// `Condition$ Evolve` gate compares it with the source.
+/// @p context is the trigger's event facts, when the caller has them: `TriggeredDefender.withMostLife` reads the
+/// attacked player from it.
 rules::Match phaseGateHolds(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const rules::TriggerSpec &spec,
                             const rules::CardFace &face,
                             const Server_Player *controller,
-                            const Server_Card *source);
+                            const Server_Card *source,
+                            const Server_Card *triggeredCard = nullptr,
+                            const rules::TriggerContext *context = nullptr);
 
 /// Just @p condition (one gate expression), measured from @p controller's side now: what `ResolvingCheck$ <key>`
 /// judges again as the trigger resolves, without the trigger's other gate expressions or its zone/designation
@@ -346,10 +373,16 @@ rules::Match gateConditionHolds(Server_Game *game,
                                 const rules::StaticCondition &condition,
                                 const rules::CardFace &face,
                                 const Server_Player *controller,
-                                const Server_Card *source);
+                                const Server_Card *source,
+                                const Server_Card *triggeredCard = nullptr,
+                                const rules::TriggerContext *context = nullptr);
 
 /// True while a Layer 4/5 type or colour walk is judging a selector (printed types/keywords only).
 bool isGrantingTypes();
+
+/// Facts read halfway through a keyword removal or a pair check: the card still has a keyword or a partner that it may
+/// be about to lose, and a selector can ask for either, so they (and what is judged from them) aren't kept.
+bool readingHalfway();
 
 /// True when any face-up permanent has a static that adds, removes or sets types. Then no type test
 /// on a battlefield card can be trusted.
@@ -366,6 +399,16 @@ int countControlledPermanents(const Server_Player *player);
 std::optional<bool> controlsMoreLandsThanYou(const rules::CardScriptLibrary &library,
                                              const Server_Player *player,
                                              const Server_Player *you);
+
+/// Whether @p player has more (or, with @p fewer, fewer) of @p count than @p reference: the comparison a
+/// `Player.OpponentOf TriggeredPlayer+withMoreCreaturesThanTriggeredPlayer` target form carries. Unset when a count
+/// can't be read (a hidden or type-mutable permanent, a graveyard card whose types are hidden): the caller answers
+/// Unknown and a restriction must not apply on Unknown.
+std::optional<bool> playerCompareHolds(const rules::CardScriptLibrary &library,
+                                       rules::PlayerSpec::CompareCount count,
+                                       bool fewer,
+                                       const Server_Player *player,
+                                       const Server_Player *reference);
 
 /// CR 702.131b: grants the city's blessing to any live player controlling 10+ permanents and a face-up Ascend
 /// permanent.

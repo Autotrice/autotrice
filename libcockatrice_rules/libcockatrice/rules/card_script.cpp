@@ -1,6 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "card_script.h"
 
 #include "class_spec.h"
+#include "count_expr.h"
 #include "dice_spec.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
@@ -41,6 +44,39 @@ QString ScriptAbility::param(const QString &key, const QString &fallback) const
 
 namespace
 {
+/// SUPPORT-N (CR 701.41): "support N" puts a +1/+1 counter on each of up to N other target creatures ("other" is the
+/// source itself, so only a permanent's ability says it; an instant or sorcery may target any creature). Written out
+/// as the targeted form it is, so targeting, the count of targets and the counter placement are the built-in
+/// PutCounter's.
+bool expandSupport(ScriptAbility &ability, const QString &countText)
+{
+    if (ability.api != QLatin1String("PutCounter") || !ability.has(QStringLiteral("Support")) ||
+        ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
+        ability.has(QStringLiteral("CounterType")) || ability.has(QStringLiteral("CounterNum")) ||
+        ability.has(QStringLiteral("TargetMax"))) {
+        return false;
+    }
+    ability.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Support"); });
+    const bool spell = ability.kind == QLatin1String("SP");
+    ability.params.append(
+        {QStringLiteral("ValidTgts"), spell ? QStringLiteral("Creature") : QStringLiteral("Creature.Other")});
+    ability.params.append({QStringLiteral("TargetMin"), QStringLiteral("0")});
+    ability.params.append({QStringLiteral("TargetMax"), countText});
+    ability.params.append({QStringLiteral("CounterType"), QStringLiteral("P1P1")});
+    ability.params.append({QStringLiteral("CounterNum"), QStringLiteral("1")});
+    return true;
+}
+
+/// The `Key$ Value | ...` line of @p ability, as ScriptAbility::parse reads it back.
+QString abilityText(const ScriptAbility &ability)
+{
+    QString text = ability.kind + QStringLiteral("$ ") + ability.api;
+    for (const auto &pair : ability.params) {
+        text += QStringLiteral(" | ") + pair.first + QStringLiteral("$ ") + pair.second;
+    }
+    return text;
+}
+
 /// Forge reads a missing Defined$ (with no ValidTgts$) as Self for the effects that act on a card. Make that explicit
 /// so the support check and the resolver see one form. Effects that choose their subject another way (Choices$,
 /// Bolster$, Adapt$ and similar) keep their own refusal reasons.
@@ -101,24 +137,10 @@ void addImplicitSelf(ScriptAbility &ability)
         return;
     }
     if (api == QLatin1String("PutCounter") && ability.has(QStringLiteral("Support"))) {
-        // SUPPORT-N (CR 701.41): "support N" puts a +1/+1 counter on each of up to N other target creatures ("other" is
-        // the source itself, so only a permanent's ability says it; an instant or sorcery may target any creature).
-        // Written out as the targeted form it is, so targeting, the count of targets and the counter placement are
-        // the built-in PutCounter's. A count that is not a plain number (Support$ X) keeps its own refusal.
         bool numeric = false;
         const int count = ability.param(QStringLiteral("Support")).trimmed().toInt(&numeric);
-        if (numeric && count > 0 && !ability.has(QStringLiteral("ValidTgts")) &&
-            !ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("CounterType")) &&
-            !ability.has(QStringLiteral("CounterNum")) && !ability.has(QStringLiteral("TargetMax"))) {
-            ability.params.removeIf(
-                [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Support"); });
-            const bool spell = ability.kind == QLatin1String("SP");
-            ability.params.append(
-                {QStringLiteral("ValidTgts"), spell ? QStringLiteral("Creature") : QStringLiteral("Creature.Other")});
-            ability.params.append({QStringLiteral("TargetMin"), QStringLiteral("0")});
-            ability.params.append({QStringLiteral("TargetMax"), QString::number(count)});
-            ability.params.append({QStringLiteral("CounterType"), QStringLiteral("P1P1")});
-            ability.params.append({QStringLiteral("CounterNum"), QStringLiteral("1")});
+        if (numeric && count > 0) {
+            expandSupport(ability, QString::number(count));
         }
         return;
     }
@@ -568,6 +590,33 @@ CardScript CardScript::parse(const QString &text)
             if (face.abilities[i].api == QLatin1String("Earthbend")) {
                 const ScriptAbility line = face.abilities[i];
                 face.abilities[i] = ScriptAbility::parse(expandEarthbend(face, line, QString::number(i)));
+            }
+        }
+        // SUPPORT-N: a Support$ count is written out as targets once the face's SVars are known; the number of
+        // targets is worked out when targets are picked (TargetMax$ X).
+        const auto expandSupportCount = [&face](ScriptAbility &ability) {
+            if (!ability.has(QStringLiteral("Support"))) {
+                return false;
+            }
+            const QString countText = ability.param(QStringLiteral("Support")).trimmed();
+            bool numeric = false;
+            countText.toInt(&numeric);
+            if (numeric) {
+                return false; // written out at parse time
+            }
+            const CountExpr count = CountExpr::parseAmount(countText, face.svars);
+            if (!count.isSupported() || count.usesTarget() || count.usesParentTarget()) {
+                return false;
+            }
+            return expandSupport(ability, countText);
+        };
+        for (ScriptAbility &ability : face.abilities) {
+            expandSupportCount(ability);
+        }
+        for (const QString &name : names) {
+            ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
+            if (line.isValid() && expandSupportCount(line)) {
+                face.svars.insert(name, abilityText(line));
             }
         }
     }

@@ -3,6 +3,7 @@
 #include "../server.h"
 #include "../server_room.h"
 #include "server_arrow.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
@@ -47,9 +48,9 @@ void clearArrows(GameEventStorage &ges, Server_Card *card)
             if (a->getStartCard() == card || qobject_cast<Server_Card *>(a->getTargetItem()) == card) {
                 ids.append(a->getId());
                 // FIZZLE-SINGLE-TARGET: a target that was legal and phased out is vanished for stack spells.
-                if (a->getTargetItem() == card && a->getStartCard() != card &&
-                    a->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && a->getStartCard() &&
-                    a->getStartCard()->getZone() && a->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
+                if (a->getTargetItem() == card && a->getStartCard() != card && a->getStartCard() &&
+                    a->countsWhenTargetLeaves() && a->getStartCard()->getZone() &&
+                    a->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
                     a->getStartCard()->setVanishedTargets(a->getStartCard()->getVanishedTargets() + 1);
                 }
             }
@@ -201,6 +202,10 @@ int phaseInForPlayer(Server_Game *game, Server_Player *player, GameEventStorage 
     const QList<Server_Card *> cards = table->getCards();
     for (Server_Card *card : cards) {
         if (!card->getPhasedOut()) {
+            continue;
+        }
+        // A `Mode$ CantPhaseIn` static keeps it phased out (with whatever phased out attached to it).
+        if (!serverrules::canPhaseIn(card)) {
             continue;
         }
         if (card->getPhasedOutIndirectly()) {

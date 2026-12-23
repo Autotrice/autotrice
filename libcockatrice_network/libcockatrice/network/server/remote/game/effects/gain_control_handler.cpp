@@ -22,6 +22,9 @@
 // GainControlVariant reads and resolves identically (rules::ControlSpec tells the two apis apart only to keep the
 // one the script was written with); cards use it for a NewController$ other than You.
 //
+// GAINCONTROL-MASS-DURATION: a mass take (`AllValid$`) with the same `LeavesPlay / LoseControl / Untap` LoseControl$
+// gets the same while-source duration on every effect it makes.
+//
 // GAINCONTROL-DIRECTION: `AllValid$ | ChangeController$ NextPlayerInChosenDirection` (after a ChooseDirection link)
 // hands every matching permanent to the previous player in that direction, for good (planAll).
 //
@@ -469,11 +472,56 @@ public:
         }
         // #2306: when `NewController$` names the player this effect targeted (`TargetedPlayer`, and the same form
         // written `Targeted` or `ParentTarget`), every match goes to that player, not to the caster. Any other
-        // NewController$ keeps the caster.
+        // single-player NewController$ (ChosenPlayer, SourceController, a Triggered* player ...) is read like the
+        // single-card take reads it; one that names nobody here refuses instead of handing the cards to the caster.
         const bool takesToTarget = targetedPlayer && (spec.newController == QLatin1String("TargetedPlayer") ||
                                                       spec.newController == QLatin1String("Targeted") ||
                                                       spec.newController == QLatin1String("ParentTarget"));
         Server_Player *massTaker = takesToTarget ? targetedPlayer : ctx.caster;
+        if (massTake && !takesToTarget && spec.newController != QLatin1String("You")) {
+            QString why;
+            massTaker = newControllerOf(spec, ctx, why);
+            if (!massTaker) {
+                return why;
+            }
+        }
+        // GAINCONTROL-MASS-DURATION: `LoseControl$ LeavesPlay / LoseControl / Untap` on a mass take lasts while its
+        // source stays on the battlefield, so the single-card path's checks are repeated here: the source must be an
+        // offered ability or trigger still on the battlefield, under the caster when `LoseControl` asks, and tapped
+        // when `Untap` asks (CR 611.2b: a condition already unmet makes the effect do nothing).
+        const bool whileSourceDuration = massTake && spec.duration == rules::ControlSpec::Duration::WhileSource;
+        Server_Card *whileSourceCard = ctx.sourcePermanent;
+        if (whileSourceDuration) {
+            if (!ctx.spell || (!ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger())) {
+                return QStringLiteral("this change of control lasts as long as another permanent does; do it by hand");
+            }
+            if (!whileSourceCard || !whileSourceCard->getZone() ||
+                whileSourceCard->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+                (ctx.isLeaving && ctx.isLeaving(whileSourceCard))) {
+                return {};
+            }
+            if (spec.loseControlCondition &&
+                (!ctx.caster || !whileSourceCard->getZone()->getPlayer() ||
+                 whileSourceCard->getZone()->getPlayer() != ctx.caster)) {
+                return {};
+            }
+            if (spec.untapCondition && !whileSourceCard->getTapped()) {
+                return {};
+            }
+        }
+        // Every effect of a while-source mass take ends like the single-card one: with the source leaving, and, as
+        // asked, with its controller changing or its untapping.
+        const auto applyWhileSource = [&](const std::shared_ptr<GainControlEffect> &effect) {
+            if (whileSourceDuration) {
+                GainControlEffect::WhileSource duration;
+                duration.source = whileSourceCard;
+                duration.controllerId = ctx.caster->getPlayerId();
+                duration.endOnControlChange = spec.loseControlCondition;
+                duration.endOnUntap = spec.untapCondition;
+                effect->setWhileSource(duration);
+            }
+            return effect;
+        };
         if (!massTake && !spec.toOwner && (!ctx.remembered || !ctx.remembered->chosenRight)) {
             return QStringLiteral("no direction was chosen here; change control by hand");
         }
@@ -519,6 +567,10 @@ public:
                     facts.ownedBy.triggeredTarget = event.damagedPlayer;
                     facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
+                // COMBAT-REFS: the mass scan judges every battlefield permanent, so its combat relations are filled
+                // like the other group scans do (Card.blockingSource for The Wretched's end-of-combat take).
+                serverrules::fillCombatRelations(facts, card, source, nullptr, ctx.game->getCombat(), ctx.caster,
+                                                 ctx.remembered ? &ctx.remembered->cards : nullptr);
                 const rules::Match match = spec.allSelector.matches(facts);
                 if (match == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; change control by hand")
@@ -534,8 +586,8 @@ public:
                         // of turn" still apply to it.
                         const bool untilEot = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn;
                         if (spec.untap || (untilEot && !spec.addKeywords.isEmpty())) {
-                            own.append(std::make_shared<GainControlEffect>(ctx.game, taker, holder, card, spec.untap,
-                                                                           untilEot, spec.addKeywords, sourceName));
+                            own.append(applyWhileSource(std::make_shared<GainControlEffect>(
+                                ctx.game, taker, holder, card, spec.untap, untilEot, spec.addKeywords, sourceName)));
                         }
                         continue;
                     }
@@ -556,10 +608,10 @@ public:
                         continue;
                     }
                 }
-                auto effect = std::make_shared<GainControlEffect>(
+                auto effect = applyWhileSource(std::make_shared<GainControlEffect>(
                     ctx.game, taker, holder, card, massTake && spec.untap,
                     massTake && spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn,
-                    massTake ? spec.addKeywords : QStringList(), sourceName);
+                    massTake ? spec.addKeywords : QStringList(), sourceName));
                 changes.append(effect);
                 changed.append(card);
             }

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ UnlockDoor: a Room's door was unlocked. The server notes the event when a Room enters the battlefield cast as
 // one of its halves, and when a Room on the battlefield is switched to a half that was still locked (the player paid
 // that door's cost by hand). The Room's showing half is the door just unlocked, so ThisDoor$ True holds by

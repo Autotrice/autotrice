@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef PAUSED_PICK_H
 #define PAUSED_PICK_H
 
@@ -19,20 +21,22 @@ namespace rules
 inline bool plainBeforePause(const QString &api)
 {
     static const QSet<QString> apis = {
-        "ChangeZone", "Destroy",       "DestroyAll",    "Token",      "DealDamage",    "DamageAll",      "Draw",
-        "GainLife",   "Tap",           "LoseLife",      "Untap",      "Pump",          "PumpAll",        "Cleanup",
-        "PutCounter", "PutCounterAll", "RemoveCounter", "Mill",       "Discard",       "Sacrifice",      "Scry",
-        "Surveil",    "DamageResolve", "Nothing",       "TargetOnly", "BecomeMonarch", "TakeInitiative", "MakeCard",
-        "Seek",
+        "ChangeZone",    "Destroy",        "DestroyAll",    "Token",   "DealDamage",
+        "DamageAll",     "Draw",           "GainLife",      "Tap",     "LoseLife",
+        "Untap",         "Pump",           "PumpAll",       "Cleanup", "PutCounter",
+        "PutCounterAll", "RemoveCounter",  "Mill",          "Discard", "Sacrifice",
+        "Scry",          "Surveil",        "DamageResolve", "Nothing", "TargetOnly",
+        "BecomeMonarch", "TakeInitiative", "MakeCard",      "Seek",    "CopySpellAbility",
+        "CopyPermanent", "ChooseCard",
     };
     return apis.contains(api);
 }
 
 /// F1-6 / F1-7: a chosen Discard or Sacrifice pick that may pause after an earlier link ran (CR 608.2c): optional /
 /// any-number / remembered-discard / self-sacrifice / other non-TgtChoose discards stay manual behind earlier
-/// hand/board changes; single- and multi-player Mode$ TgtChoose or Random Discard and non-Self Sacrifice (with literal
-/// integer or supported CountExpr amounts, including SubAbility$, LinkGate/ConditionCheckSVar and an UnlessCost$)
-/// pause cleanly.
+/// hand/board changes; single- and multi-player Mode$ TgtChoose, RevealYouChoose, RevealTgtChoose or Random Discard
+/// and non-Self Sacrifice (with literal integer or supported CountExpr amounts, including SubAbility$,
+/// LinkGate/ConditionCheckSVar and an UnlessCost$) pause cleanly.
 inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr)
 {
     const ScriptAbility clean = LinkGate::without(ability);
@@ -104,10 +108,11 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
             continue;
         }
         // P1b: the caster picks from the player's revealed hand (the resolver asks the caster, with the hand shown).
-        // A random discard asks nobody: the resolver takes it when the step runs, against the live hand.
+        // RevealTgtChoose asks the link's target instead, still one prompt. A random discard asks nobody: the resolver
+        // takes it when the step runs, against the live hand.
         if (discard && pair.first == QLatin1String("Mode") &&
             (value == QLatin1String("TgtChoose") || value == QLatin1String("RevealYouChoose") ||
-             value == QLatin1String("Random"))) {
+             value == QLatin1String("RevealTgtChoose") || value == QLatin1String("Random"))) {
             continue;
         }
         return false;

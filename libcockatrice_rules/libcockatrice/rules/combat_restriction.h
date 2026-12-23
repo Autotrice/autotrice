@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_COMBAT_RESTRICTION_H
 #define COCKATRICE_RULES_COMBAT_RESTRICTION_H
 
@@ -193,6 +195,11 @@ struct CombatRestriction
     /// `Cost$ X|Y|Z` whose SVar counts something on the board: the generic mana to pay is that SVar's value. Only set
     /// by the parse that is given the card's SVars.
     QString costVar;
+    /// CantAttackUnless `RememberingAttacker$ True`: the cost is priced from each attacking creature (its own
+    /// counters), not once from the source.
+    bool rememberingAttacker = false;
+    /// `costVar` is a `Remembered$CardCounters.<KIND|ALL>` SVar: price it from the attacker's counters.
+    bool costFromAttacker = false;
     /// `Mode$ CantAttack,CantBlock`: the same ValidCard$ can't attack and can't block (`blocker` equals `attacker`).
     bool alsoCantBlock = false;
     /// Other modes in a combined `Mode$` (CantBeActivated, CantCrew, CantTransform): not enforced by the server,

@@ -25,9 +25,15 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
-/// IGNORE-LANDWALK: whether a face-up permanent's `Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:X` lets creatures with
-/// @p keyword (`Landwalk:X` or `Xwalk`) be blocked as though they didn't have it.
-bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library, const QString &keyword)
+/// IGNORE-LANDWALK: whether a face-up permanent's `Mode$ IgnoreLandWalk` lets creatures with @p keyword
+/// (`Landwalk:X` or `Xwalk`) be blocked as though they didn't have it. `ValidKeyword$ Landwalk:X` names one landwalk,
+/// `Landwalk` every landwalk, and no ValidKeyword at all every landwalk too (Staff of the Ages). A `ValidBlocker$`
+/// line (Street Savvy) only helps the blocking creature it names: it applies when @p blocker is given and matches,
+/// and not at all for the attacker-only advisory checks.
+bool landwalkIgnored(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     const QString &keyword,
+                     const Server_Card *blocker)
 {
     QString type = rules::landwalkSelectorText(keyword);
     if (type.isEmpty() || !game || !game->getAutomateCardEffects()) {
@@ -40,12 +46,33 @@ bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library,
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
+                if (ability.api != QLatin1String("IgnoreLandWalk")) {
+                    continue;
+                }
                 const QString effectZone = ability.param(QStringLiteral("EffectZone")).trimmed();
                 if (!effectZone.isEmpty() && effectZone != QLatin1String("Battlefield")) {
                     continue;
                 }
-                if (ability.api == QLatin1String("IgnoreLandWalk") &&
-                    ability.param(QStringLiteral("ValidKeyword")).trimmed() == QStringLiteral("Landwalk:") + type) {
+                const QString validKeyword = ability.param(QStringLiteral("ValidKeyword")).trimmed();
+                if (!validKeyword.isEmpty() && validKeyword != QLatin1String("Landwalk") &&
+                    validKeyword != QStringLiteral("Landwalk:") + type) {
+                    continue;
+                }
+                const QString validBlocker = ability.param(QStringLiteral("ValidBlocker")).trimmed();
+                if (validBlocker.isEmpty()) {
+                    return true;
+                }
+                if (!blocker) {
+                    continue; // no block to judge: a blocker-scoped line changes no attacker-only verdict
+                }
+                const Server_Player *sourceController =
+                    source->getZone() ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
+                const Server_Player *blockerController =
+                    blocker->getZone() ? qobject_cast<Server_Player *>(blocker->getZone()->getPlayer()) : nullptr;
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, blocker, sourceController && sourceController == blockerController,
+                                         blocker == source, source->getParentCard() == blocker, source, false);
+                if (rules::ValidSelector::parse(validBlocker).matches(facts) == rules::Match::Yes) {
                     return true;
                 }
             }
@@ -201,9 +228,11 @@ QString evasionReason(Server_Game *game,
                       const Server_Card *attacker,
                       const Server_Card *blocker)
 {
-    bool unknown = false;
-    const QStringList attackerKeywords = combatKeywordsOf(library, attacker, &unknown);
-    const QStringList keywords = combatKeywordsOf(library, blocker, &unknown);
+    bool attackerUnknown = false;
+    const QStringList attackerKeywords = combatKeywordsOf(library, attacker, &attackerUnknown);
+    bool blockerUnknown = false;
+    const QStringList keywords = combatKeywordsOf(library, blocker, &blockerUnknown);
+    const bool unknown = attackerUnknown || blockerUnknown;
     if (attackerKeywords.contains(QStringLiteral("Flying")) && !keywords.contains(QStringLiteral("Flying")) &&
         !keywords.contains(QStringLiteral("Reach"))) {
         return QStringLiteral("%1 has flying; %2 needs flying or reach to block it")
@@ -297,7 +326,7 @@ QString evasionReason(Server_Game *game,
             for (const QString &typeText : types) {
                 const rules::ValidSelector selector = rules::ValidSelector::parse(typeText);
                 if (!selector.isSupported() ||
-                    landwalkIgnored(defender->getGame(), library, QStringLiteral("Landwalk:") + typeText)) {
+                    landwalkIgnored(defender->getGame(), library, QStringLiteral("Landwalk:") + typeText, blocker)) {
                     continue;
                 }
                 for (const Server_Card *land : serverrules::permanentsOf(defender)) {
@@ -1218,6 +1247,13 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         ctx.xValue = rules::CountExpr::parseAmount(xName, xFace->svars)
                                          .evaluate(serverrules::buildBoard(livePlayers, library, controller, source,
                                                                            *typesMutable));
+                    } else if (xName == QLatin1String("ChosenNumber") ||
+                               xFace->svars.value(xName).trimmed() == QLatin1String("Count$ChosenNumber")) {
+                        // `X:Count$ChosenNumber` / `cmcEQChosen`: the number the Effect stamped with
+                        // `SetChosenNumber$`.
+                        if (holder.fromEffect && holder.effect && holder.effect->chosenNumber) {
+                            ctx.xValue = *holder.effect->chosenNumber;
+                        }
                     } else if (const rules::CardFacts own =
                                    serverrules::factsOf(library, source, true, true, false, source);
                                own.powerKnown) {
@@ -1233,7 +1269,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         continue;
                     }
                     costText = QStringLiteral("{%1}").arg(*holder.effect->chosenNumber);
-                } else if (!restriction.costVar.isEmpty() && costFace) {
+                } else if (!restriction.costVar.isEmpty() && costFace && !restriction.costFromAttacker) {
                     if (!typesMutable) {
                         typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
                     }
@@ -1295,10 +1331,37 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         case R::AttackCost:
                             if (attackerMatches &&
                                 defenderMatches(ctx, restriction, attack, controllerId, source, holder.effect)) {
+                                QString text = costText;
+                                if (restriction.costFromAttacker) {
+                                    // `RememberingAttacker$ True`: each attacker pays for its own counters.
+                                    const rules::CardFacts own = serverrules::factsOf(library, attacker, true, true);
+                                    QString kind =
+                                        costFace ? costFace->svars.value(restriction.costVar).trimmed() : QString();
+                                    kind = kind.mid(kind.lastIndexOf(QLatin1Char('.')) + 1).toUpper();
+                                    if (kind == QLatin1String("+1/+1")) {
+                                        kind = QStringLiteral("P1P1");
+                                    } else if (kind == QLatin1String("-1/-1")) {
+                                        kind = QStringLiteral("M1M1");
+                                    }
+                                    int amount = 0;
+                                    if (own.countersKnown) {
+                                        if (kind == QLatin1String("ALL")) {
+                                            for (int n : own.counters) {
+                                                amount += n;
+                                            }
+                                        } else {
+                                            amount = own.counters.value(kind, 0);
+                                        }
+                                    }
+                                    if (amount <= 0) {
+                                        break; // zero asks for nothing
+                                    }
+                                    text = QStringLiteral("{%1}").arg(amount);
+                                }
                                 ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                                         QStringLiteral("pay %1 to attack with %2 (%3)")
-                                            .arg(costText, nameOf(attacker), nameOf(source)));
+                                            .arg(text, nameOf(attacker), nameOf(source)));
                             }
                             break;
                         case R::BlockCost:

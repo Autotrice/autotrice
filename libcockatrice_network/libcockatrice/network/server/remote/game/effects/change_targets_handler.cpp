@@ -2,7 +2,8 @@
 //
 // Changes the targets of spells on the stack, one arrow at a time: the spell named by the link's own target (an arrow
 // from the resolving card to a card on any stack; TargetType$ says which kinds, YouCtrl whose) or by `Defined$`
-// TriggeredSpellAbility (the spell a SpellCast trigger is about), Targeted (what an earlier link of the chain targeted)
+// TriggeredSpellAbility (the spell a SpellCast trigger is about), TriggeredSourceSA (the source spell ability of the
+// trigger's event), Targeted (what an earlier link of the chain targeted)
 // or Remembered (what an earlier link of this resolve remembered, while it is still on the stack). The link's
 // controller picks the new target of every arrow (a pick prompt per arrow; "you may" is the resolver's own yes / no
 // first) from what the spell could legally target (the same query a client's target highlight uses,
@@ -13,9 +14,14 @@
 // restrictions). The arrow says what kind of thing it points at, and the new target is another public object of that
 // kind (players for a player arrow, battlefield / stack cards for a card arrow). Generic: no card name is looked at.
 //
-// Stays manual: the random / magnet / chooser / unless-cost variants (the support check refuses their parameters), a
-// `TargetType$ ...IsTargeting...` filter, and a spell whose legal targets the server cannot work out.
+// `DefinedMagnet$` names the new target itself (the source, an Aura's host, ...): the first arrow is changed to it
+// when it is a legal target, with no prompt, and stays otherwise.
+//
+// Stays manual: the chooser / unless-cost variants (the support check refuses their parameters) and a spell whose
+// legal targets the server cannot work out. The `TargetType$` shape (kinds, whose object, card words, one target,
+// `+IsTargeting Self|You`) is judged per alternative before the arrows are changed.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_arrow.h"
@@ -35,6 +41,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/change_targets.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -310,12 +317,16 @@ public:
                 return QStringLiteral("draw an arrow from this to the spell on the stack, then resolve");
             }
             addSpell(ctx.targetCard);
-        } else if (spec.defined == QLatin1String("TriggeredSpellAbility")) {
-            if (!ctx.triggeredSpell || !ctx.triggeredSpell->getZone() ||
-                ctx.triggeredSpell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+        } else if (spec.defined == QLatin1String("TriggeredSpellAbility") ||
+                   spec.defined == QLatin1String("TriggeredSourceSA")) {
+            // The spell a SpellCast trigger is about, or the source spell ability of the event (a targeting spell
+            // or ability, an activated ability).
+            Server_Card *named =
+                spec.defined == QLatin1String("TriggeredSourceSA") ? ctx.triggeredSourceSa : ctx.triggeredSpell;
+            if (!named || !named->getZone() || named->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
                 return QStringLiteral("the spell is no longer on the stack; change its target by hand");
             }
-            addSpell(ctx.triggeredSpell);
+            addSpell(named);
         } else if (spec.defined == QLatin1String("Targeted")) {
             // What an earlier link of this chain targeted (this link has no target of its own: the support check
             // refuses Defined$ together with ValidTgts$).
@@ -342,6 +353,26 @@ public:
         }
         if (spells.isEmpty()) {
             return {}; // nothing named (it has left the stack): nothing to change
+        }
+
+        // DefinedMagnet$: the arrow's new target is this permanent itself, no choice asked. It is changed only when
+        // it is one of the spell's legal targets ("change the target to CARDNAME if able").
+        QList<TargetRef> magnet;
+        if (!spec.definedMagnet.isEmpty()) {
+            QList<EffectTarget> named;
+            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.definedMagnet), ctx,
+                                                                     ZoneNames::TABLE, named);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : named) {
+                if (each.card && each.controller && !(ctx.isLeaving && ctx.isLeaving(each.card))) {
+                    magnet.append({each.controller->getPlayerId(), ZoneNames::TABLE, each.card->getId()});
+                }
+            }
+            if (magnet.isEmpty()) {
+                return {}; // the magnet has left the battlefield: there is nothing to change to
+            }
         }
 
         for (Server_Card *spell : spells) {
@@ -376,6 +407,32 @@ public:
             }
             if (spec.singleTarget && arrows.size() > 1) {
                 return QStringLiteral("%1 has several targets; choose new ones by hand").arg(nameOf(spell));
+            }
+            // The TargetType$ shape, judged per alternative: kind, whose stack object it is, card words on a spell,
+            // one target, and what it targets (+IsTargeting Self|You).
+            if (!spec.validTgts.isEmpty()) {
+                rules::StackTargetFacts facts;
+                facts.kind = stackKindOf(spell);
+                facts.youControl = controller == ctx.caster;
+                if (facts.kind == QLatin1String("Spell") && ctx.library) {
+                    facts.card = serverrules::factsOf(*ctx.library, spell, facts.youControl);
+                }
+                facts.targetCount = arrows.size();
+                for (const ArrowChange &each : arrows) {
+                    const TargetRef ref = refOf(each.arrow->getTargetItem());
+                    if (ref.cardId < 0 && ref.playerId == ctx.caster->getPlayerId()) {
+                        facts.targetsYou = true;
+                    }
+                    if (ctx.sourcePermanent && ref.cardId >= 0 && ref.cardId == ctx.sourcePermanent->getId() &&
+                        ref.playerId == ctx.sourcePermanent->getZone()->getPlayer()->getPlayerId() &&
+                        ref.zone == ctx.sourcePermanent->getZone()->getName()) {
+                        facts.targetsSelf = true;
+                    }
+                }
+                if (!rules::targetTypeMatches(spec.targetTypeSpec, facts)) {
+                    return QStringLiteral("%1 is not a legal target (%2)")
+                        .arg(nameOf(spell), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
+                }
             }
 
             // What a new target may be. A face-down spell's own restrictions are hidden, so only its public arrows
@@ -460,7 +517,16 @@ public:
                 }
                 TargetRef pick;
                 bool picked = false;
-                if (spec.randomTarget) {
+                if (!magnet.isEmpty()) {
+                    // DefinedMagnet$: the named permanent, when it is a legal target; otherwise the arrow stays.
+                    for (const TargetRef &named : magnet) {
+                        if (candidates.contains(named)) {
+                            pick = named;
+                            picked = true;
+                            break;
+                        }
+                    }
+                } else if (spec.randomTarget) {
                     // RandomTarget$ True: the server picks, on its RNG (a test fixes it to the lowest index).
                     pick = candidates.at(static_cast<int>(rng->rand(0, static_cast<int>(candidates.size()) - 1)));
                     picked = true;
@@ -476,9 +542,8 @@ public:
                                                        : PromptSpec::PickPlayer;
                     prompt.min = 0; // CR 115.7: any or all of the targets may stay unchanged
                     prompt.max = 1;
-                    prompt.text =
-                        QStringLiteral("Choose a new target for %1 (%2), or none to leave it unchanged")
-                            .arg(nameOf(spell), labelOf(ctx.game, current));
+                    prompt.text = QStringLiteral("Choose a new target for %1 (%2), or none to leave it unchanged")
+                                      .arg(nameOf(spell), labelOf(ctx.game, current));
                     for (const TargetRef &c : candidates) {
                         PromptOption o;
                         o.key = keyOf(c);

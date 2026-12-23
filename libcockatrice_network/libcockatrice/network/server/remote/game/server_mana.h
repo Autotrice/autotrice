@@ -40,9 +40,9 @@ QString producingReplacer(Server_Game *game,
 /// MANA-PRODUCE-REPLACE: what the readable ProduceMana lines do to the mana @p source makes for @p activator.
 struct ManaReplacement
 {
-    QString own;       ///< the ability's own mana after the replacement
-    QString bonus;     ///< the bonus mana (a suffix of the produced string) after it
-    QString refuse;    ///< non-empty: a line applies that the server can't judge or apply; the tap is refused
+    QString own;    ///< the ability's own mana after the replacement
+    QString bonus;  ///< the bonus mana (a suffix of the produced string) after it
+    QString refuse; ///< non-empty: a line applies that the server can't judge or apply; the tap is refused
 };
 /// Applies every ProduceMana replacement that covers @p source's mana (own and bonus kept apart for provenance).
 /// @p amount: how much the ability makes, nullopt when unknown. A replacement that needs a choice among several
@@ -125,6 +125,9 @@ struct ManaRecord
         bool fromGrave = false;  ///< Escape: exiled from the graveyard (undone back to it), not from the hand
     };
     QList<AltExiled> altExiled;
+    /// TapForMana: the card pick was `CollectEvidence<N>`: the picks were exiled as collecting evidence, which the
+    /// `Mode$ CollectEvidence` trigger hears (the amount is their summed mana value).
+    bool collectEvidence = false;
     QList<ResolveUndoStep> altLeft;
     struct AltLifeGain
     {
@@ -132,6 +135,17 @@ struct ManaRecord
         int amount = 0; ///< what they really gained (a replacement may change it)
     };
     QList<AltLifeGain> altLifeGains;
+    /// PayCost (UNATTACH-COST): a card taken off its host to pay a granted ability's `Unattach<OriginalHost/...>`
+    /// cost, put back on that host by undo.
+    struct UnattachedForCost
+    {
+        int attachedPlayerId = -1;
+        int attachedCardId = -1;
+        int hostPlayerId = -1;
+        int hostCardId = -1;
+        quint64 timestamp = 0;
+    };
+    QList<UnattachedForCost> unattachedForCost;
     bool giftRecorded =
         false; ///< PayCost (GIFT): the payment recorded who the gift was promised to; undoing it forgets that
     bool overloadRecorded = false; ///< PayCost: the payment marked the spell overloaded; undoing it clears the mark
@@ -141,6 +155,9 @@ struct ManaRecord
     bool turnedUpRecorded = false;
     /// PayCost (Megamorph): the turn-up put a +1/+1 counter on `cardId`; undoing it takes the counter off again.
     bool megamorphRecorded = false;
+    /// PayCost (T8-412): the counters a `Event$ TurnFaceUp` replacement put on `cardId` as it turned up; undoing the
+    /// payment takes them off again (one unit with the turn-down).
+    QList<std::pair<QString, int>> turnUpCounters;
     bool manaSpentRecorded =
         false; ///< PayCost (K-TAIL): the payment recorded the mana spent on the spell; undoing it forgets it
     /// CS3: the payment recorded whether the alternative cost was the one paid (`Count$AltCost`); undoing it forgets

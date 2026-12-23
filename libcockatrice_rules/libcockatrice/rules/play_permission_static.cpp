@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "play_permission_static.h"
 
 #include "cost.h"
@@ -12,9 +14,21 @@ namespace rules
 
 bool isFlashbackPump(const ScriptAbility &ability)
 {
-    return (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll")) &&
-           ability.param(QStringLiteral("PumpZone")).trimmed() == QLatin1String("Graveyard") &&
-           ability.param(QStringLiteral("KW")).trimmed() == QLatin1String("Flashback");
+    if ((ability.api != QLatin1String("Pump") && ability.api != QLatin1String("PumpAll")) ||
+        ability.param(QStringLiteral("PumpZone")).trimmed() != QLatin1String("Graveyard")) {
+        return false;
+    }
+    const QString keyword = ability.param(QStringLiteral("KW")).trimmed();
+    if (keyword == QLatin1String("Flashback")) {
+        return true;
+    }
+    // FLASHBACK-GRANT: `Flashback:<plain mana>` (The Fugitive Doctor) prices the cast instead of the card's own cost,
+    // the same form a continuous grant reads. A cost with anything but plain mana stays out.
+    if (!keyword.startsWith(QLatin1String("Flashback:"))) {
+        return false;
+    }
+    const ManaCost cost = ManaCost::parse(keyword.mid(10).trimmed());
+    return cost.valid && !cost.noCost && !cost.isEmpty() && cost.xCount() == 0;
 }
 
 bool hasPayableManaCost(const QString &manaCost)

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ ManaExpend (CR 700.14): a player paid a cost to cast a spell and the mana they spent this turn to cast spells
 // went from strictly less than Amount$ N to at least N. Player$ filters who spent the mana (You / Opponent / any);
 // TriggerZones$ Battlefield / Graveyard / Command and the central intervening-if gate are supported.

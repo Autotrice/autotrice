@@ -38,9 +38,11 @@ TEST(AttachShapesTest, UnattachDefinedCardForms)
     // A sub-step detaches the host (an Aura's enchanted Equipment) or the card an earlier link chose.
     EXPECT_EQ(reasons("DB$ Unattach | Defined$ Enchanted"), QStringList{});
     EXPECT_EQ(reasons("DB$ Unattach | Defined$ ChosenCard"), QStringList{});
-    // An activated ability only detaches its own source, and a form the handler can't find stays manual.
+    // An activated ability only detaches its own source, and a form the handler can't find stays manual. #2207 reads
+    // every DefinedSpec card form (Disarm's `Valid` selector); an unreadable selector property still is not.
     EXPECT_FALSE(reasons("AB$ Unattach | Cost$ 1 | Defined$ Enchanted").isEmpty());
-    EXPECT_FALSE(reasons("DB$ Unattach | Defined$ Valid Equipment.AttachedTo Card.targetedBy").isEmpty());
+    EXPECT_EQ(reasons("DB$ Unattach | Defined$ Valid Equipment.AttachedTo Card.targetedBy"), QStringList{});
+    EXPECT_FALSE(reasons("DB$ Unattach | Defined$ Valid Equipment.NoSuchProperty").isEmpty());
     // Unattach is only read as an ability a chain runs.
     EXPECT_FALSE(reasons("A$ Unattach | Defined$ Self").isEmpty());
 }

@@ -89,9 +89,9 @@ TEST(TriggerSpec, WatcherShapesTheServerCannotJudgeNameTheirReason)
                        "TriggerZones$ Exile | Execute$ X")
                     .unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "
-                     "TriggerZones$ Hand | Execute$ X")
+                     "TriggerZones$ Ante | Execute$ X")
                   .unsupported,
-              QStringList{"trigger-zone:TriggerZones.Hand"});
+              QStringList{"trigger-zone:TriggerZones.Ante"});
     // A graveyard or command-zone watcher is judged (TRIGGER-PARAMS-REST); the zone list says where it may sit.
     const TriggerSpec grave = specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "
                                      "TriggerZones$ Graveyard | NoResolvingCheck$ True | Execute$ X");
@@ -331,8 +331,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             }
         }
     }
-    // #2138 added Destroyed, ManifestDread and SearchedLibrary, and the AttackerUnblockedOnce, BlockersDeclared,
-    // ManaAdded and SpellAbilityCopy spellings of existing modes.
+    // #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and SearchedLibrary, and the
+    // AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of existing modes.
     EXPECT_EQ(lines(names), lines(QSet<QString>{"AbilityCast",
                                                 "Adapt",
                                                 "Always",
@@ -383,6 +383,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "FinalChapter",
                                                 "FlippedCoin",
                                                 "FlippedCoinOnce",
+                                                "Foretell",
                                                 "FullyUnlock",
                                                 "GiveGift",
                                                 "Investigated",
@@ -393,6 +394,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "ManaExpend",
                                                 "ManifestDread",
                                                 "Mutates",
+                                                "PayLife",
                                                 "Phase",
                                                 "PhaseIn",
                                                 "PhaseOut",
@@ -481,6 +483,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "FightOnce",
                                                "FlippedCoin",
                                                "FlippedCoinOnce",
+                                               "Foretell",
                                                "FullyUnlock",
                                                "GiveGift",
                                                "Investigated",
@@ -496,6 +499,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "MilledAll",
                                                "MilledOnce",
                                                "Mutates",
+                                               "PayLife",
                                                "Phase",
                                                "PhaseIn",
                                                "PhaseOut",
@@ -572,7 +576,9 @@ TEST(TriggerModeTable, CycledReadsItsParametersAndKeepsLimitsManual)
     EXPECT_TRUE(first.unsupported.isEmpty());
     EXPECT_EQ(first.activationLimit, 1);
     EXPECT_TRUE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported.isEmpty());
-    EXPECT_FALSE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").unsupported.isEmpty());
+    // A hand watcher is a watcher too (t8-147): a card can carry a static trigger while it waits in hand.
+    EXPECT_TRUE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Ante | Execute$ X").unsupported.isEmpty());
 }
 
 TEST(AltCastSpecTypeCycling, SearchLinkIsSupported)
@@ -724,7 +730,9 @@ TEST(TriggerModeTable, DiscardedReadsCardAndPlayerAndKeepsCauseManual)
     EXPECT_EQ(other.player, TriggerSpec::PlayerFilter::Opponent);
     EXPECT_TRUE(other.supported()) << other.unsupported.join(",").toStdString();
     EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").supported());
-    EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").supported());
+    // A hand watcher is a watcher too (t8-147); Ante is a Forge zone the server has no place for.
+    EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").supported());
+    EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Ante | Execute$ X").supported());
 }
 
 TEST(TriggerSpecGate, EveryModeReadsTheSharedInterveningIf)

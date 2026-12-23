@@ -236,6 +236,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         altCostPaid = -1;
         timesKicked = -1;
         optionalCostPaid = -1;
+        bargained = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;
@@ -243,8 +244,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
+        paidReturned.reset();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
+        paidExiledObjects.clear();
         castModes.clear();
         castModesChosen = false;
     } else if (!toStack) {
@@ -261,6 +264,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         altCostPaid = -1;
         timesKicked = -1;
         optionalCostPaid = -1;
+        bargained = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;
@@ -268,8 +272,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
+        paidReturned.reset();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
+        paidExiledObjects.clear();
     }
     if (!toTable) {
         unearthed = false;
@@ -311,6 +317,7 @@ void CardRulesState::clearActivations()
 {
     activationEpoch = -1;
     activationCounts.clear();
+    gameActivationCounts.clear();
 }
 
 QString CardRulesState::chosenSummary() const
@@ -499,6 +506,14 @@ std::optional<Server_Card::DepartedView> Server_Card::departedMemoryAt(int zoneC
         }
     }
     return std::nullopt;
+}
+
+void Server_Card::setDepartedAttachedTo(Server_Card *host)
+{
+    // ATTACHED-BY-LKI: kept for a leaves-the-battlefield trigger of this card, read back at this zone-change count.
+    rules.departedAttachedTo = host;
+    rules.departedAttachedToZoneChanges = getZoneChanges();
+    rules.departedAttachedToHostZoneChanges = host ? host->getZoneChanges() : -1;
 }
 
 void Server_Card::setRemembered(const QList<Server_Card *> &cards, const QList<int> &players, bool known)

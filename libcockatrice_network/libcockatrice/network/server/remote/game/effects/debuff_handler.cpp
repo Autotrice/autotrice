@@ -9,10 +9,13 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -73,6 +76,119 @@ private:
     bool permanent;
 };
 
+const QString kPowerFamily = QStringLiteral("ExchangePower");
+
+/// Exchanges two permanents' powers until end of combat. Undo drops both buffs.
+class ExchangePowerEffect : public PlannedEffect
+{
+public:
+    ExchangePowerEffect(Server_Game *_game, QList<EndOfTurnBuff> _buffs) : game(_game), buffs(std::move(_buffs))
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        game->addEotBuffs(buffs);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kPowerFamily;
+        step.playerId = buffs.value(0).targetPlayerId;
+        step.cardId = buffs.value(0).targetCardId;
+        step.addedBuffs = buffs;
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Game *game;
+    QList<EndOfTurnBuff> buffs;
+};
+
+class ExchangePowerHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kPowerFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("ExchangePower")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        auto onBattlefield = [](const Server_Card *card) {
+            return card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
+        };
+        Server_Card *a = ctx.sourcePermanent;
+        Server_Card *b = ctx.targetCard;
+        if (!onBattlefield(a) || !onBattlefield(b)) {
+            out.counts = false; // nothing to exchange
+            return {};
+        }
+        if (!ctx.library) {
+            return refuseExchangePower(ctx, link, a);
+        }
+        Server_Player *ac = qobject_cast<Server_Player *>(a->getZone()->getPlayer());
+        Server_Player *bc = ctx.targetController;
+        if (!ac || !bc) {
+            out.counts = false;
+            return {};
+        }
+        const rules::CardFacts af = serverrules::factsOf(*ctx.library, a, ac == ctx.caster);
+        const rules::CardFacts bf = serverrules::factsOf(*ctx.library, b, bc == ctx.caster);
+        if (!af.powerKnown || !bf.powerKnown) {
+            return refuseExchangePower(ctx, link, !af.powerKnown ? a : b);
+        }
+        const QString sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        EndOfTurnBuff toA;
+        toA.targetPlayerId = ac->getPlayerId();
+        toA.targetCardId = a->getId();
+        toA.sourceName = sourceName;
+        toA.setsPT = true;
+        toA.setsPower = true;
+        toA.setsToughness = false;
+        toA.setPower = bf.power;
+        toA.duration = serverrules::Duration::endOfCombat();
+        EndOfTurnBuff toB = toA;
+        toB.targetPlayerId = bc->getPlayerId();
+        toB.targetCardId = b->getId();
+        toB.setPower = af.power;
+        out.effects.append(std::make_shared<ExchangePowerEffect>(ctx.game, QList<EndOfTurnBuff>{toA, toB}));
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        for (const EndOfTurnBuff &buff : step.addedBuffs) {
+            bool found = false;
+            for (const EndOfTurnBuff &live : game->getEotBuffs()) {
+                found = found || live == buff;
+            }
+            if (!found) {
+                return QStringLiteral("the power exchange has already lapsed or been undone");
+            }
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
+    {
+        game->removeEotBuffs(step.addedBuffs);
+    }
+
+private:
+    static QString
+    refuseExchangePower(const EffectPlanContext &ctx, const rules::ScriptAbility &link, const Server_Card *card)
+    {
+        const QString why = QStringLiteral("the power of %1 is not known; do it by hand").arg(nameOf(card));
+        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                          QStringLiteral("resolve"));
+        return why;
+    }
+};
+
 class Handler : public EffectHandler
 {
 public:
@@ -80,7 +196,6 @@ public:
     {
         return kFamily;
     }
-
     QStringList apis() const override
     {
         return {QStringLiteral("Debuff")};
@@ -121,6 +236,14 @@ public:
              link.param(QStringLiteral("Keywords")).split(QStringLiteral(" & "), Qt::SkipEmptyParts)) {
             keywords.append(part.trimmed());
         }
+        // AllSuffixKeywords$ walk: the shared removal matcher takes every keyword ending with the suffix, so the
+        // family is stored as one marker and stays dynamic for keywords granted later.
+        for (const QString &part :
+             link.param(QStringLiteral("AllSuffixKeywords")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+            if (const QString suffix = part.trimmed(); !suffix.isEmpty()) {
+                keywords.append(QStringLiteral("AllSuffixKeywords:") + suffix);
+            }
+        }
         if (keywords.isEmpty()) {
             return QStringLiteral("this effect names no keyword to remove");
         }
@@ -157,4 +280,9 @@ public:
 std::shared_ptr<const EffectHandler> effecthandlers::makeDebuffHandler()
 {
     return std::make_shared<Handler>();
+}
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeExchangePowerHandler()
+{
+    return std::make_shared<ExchangePowerHandler>();
 }

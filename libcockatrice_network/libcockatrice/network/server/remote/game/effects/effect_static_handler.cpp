@@ -22,6 +22,7 @@
 #include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -101,6 +102,8 @@ EffectStatic entryOf(const ResolveUndoStep &step)
         step.data.value(QStringLiteral("replacements")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     entry.id = step.data.value(QStringLiteral("effectId")).toInt();
     entry.triggers = step.data.value(QStringLiteral("triggers")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    entry.abilities =
+        step.data.value(QStringLiteral("abilities")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     if (step.data.contains(QStringLiteral("duration"))) {
         entry.duration = serverrules::durationFrom(step.data.value(QStringLiteral("duration")));
     } else if (step.data.value(QStringLiteral("permanent")).toBool()) { // a step written before durations were recorded
@@ -146,6 +149,7 @@ struct MayPlayGrant
     serverrules::PlayDuration duration = serverrules::PlayDuration::ThisTurn;
     std::shared_ptr<const serverrules::PlayGate> gate; ///< the static's own condition, judged when it is listed
     const Server_Card *whileControlled = nullptr;      ///< `Duration$ AsLongAsControl`: the source it is tied to
+    const Server_Card *host = nullptr; ///< `Duration$ UntilHostLeavesPlay`: the permanent it lasts with, by identity
 };
 
 class EffectStaticEffect : public PlannedEffect
@@ -227,7 +231,8 @@ public:
             }
         }
         bool deduped = false;
-        if (!entry.statics.isEmpty() || !entry.triggers.isEmpty() || !entry.replacements.isEmpty()) {
+        if (!entry.statics.isEmpty() || !entry.triggers.isEmpty() || !entry.replacements.isEmpty() ||
+            !entry.abilities.isEmpty()) {
             if (!stackable) {
                 // The same effect is the same script from a card of the same name, held by the same controller.
                 const Server_Card *self =
@@ -244,9 +249,36 @@ public:
                     }
                 }
             }
-            if (!deduped) {
-                entry.id = game->addEffectStatic(entry);
+        }
+        // EFFECT-ABILITIES: the abilities live on the effect object's card, so an ability-carrying effect gets one even
+        // when it is not shown as an emblem. It is made before the entry is stored, so the entry names it.
+        Server_Card *emblem = nullptr;
+        if (!deduped && !emblemName.isEmpty() && (entry.isPermanent() || !entry.abilities.isEmpty())) {
+            // Display only: the stored effect stays the rules. The token has no script, so nothing reads it.
+            auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
+            Server_CardZone *command = owner ? owner->getZones().value(ZoneNames::COMMAND) : nullptr;
+            if (command) {
+                emblem = owner->createTokenCard(command, {emblemName, QString()}, int(command->getCards().size()), 0,
+                                                emblemText, true, ges, false);
             }
+        }
+        if (emblem && !entry.abilities.isEmpty()) {
+            entry.emblemCardId = emblem->getId();
+            if (entry.remembers || entry.remembersPlayer) {
+                // The carried abilities read the effect's memory as their own (`Defined$ Remembered`): the card keeps
+                // the same set, by object identity.
+                QList<Server_Card *> rememberedCards;
+                for (const RememberedObject &object : entry.remembered) {
+                    if (Server_Card *found = serverrules::rememberedCard(game, object)) {
+                        rememberedCards.append(found);
+                    }
+                }
+                emblem->setRemembered(rememberedCards, entry.rememberedPlayers, true);
+            }
+        }
+        if (!deduped && (!entry.statics.isEmpty() || !entry.triggers.isEmpty() || !entry.replacements.isEmpty() ||
+                         !entry.abilities.isEmpty())) {
+            entry.id = game->addEffectStatic(entry);
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -259,18 +291,12 @@ public:
         undoStep.data.insert(QStringLiteral("effectId"), deduped ? -1 : entry.id);
         undoStep.data.insert(QStringLiteral("deduped"), deduped);
         undoStep.data.insert(QStringLiteral("triggers"), entry.triggers.join(QLatin1Char(',')));
+        undoStep.data.insert(QStringLiteral("abilities"), entry.abilities.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
         undoStep.data.insert(QStringLiteral("grants"), grantKeys.join(QLatin1Char(';')));
         undoStep.data.insert(QStringLiteral("castKeywords"), castIds.join(QLatin1Char(',')));
-        if (!deduped && !emblemName.isEmpty() && entry.isPermanent()) {
-            // Display only: the stored effect stays the rules. The token has no script, so nothing reads it.
-            auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
-            Server_CardZone *command = owner ? owner->getZones().value(ZoneNames::COMMAND) : nullptr;
-            if (command) {
-                Server_Card *shown = owner->createTokenCard(
-                    command, {emblemName, QString()}, int(command->getCards().size()), 0, emblemText, true, ges, false);
-                undoStep.data.insert(QStringLiteral("emblemCard"), shown->getId());
-            }
+        if (emblem) {
+            undoStep.data.insert(QStringLiteral("emblemCard"), emblem->getId());
         }
         undoSteps.append(undoStep);
     }
@@ -346,6 +372,12 @@ private:
                     -1; // outlives its source card (a spell goes to the graveyard): the card's zone is the limit
                 g.sourceZone = QString();
                 g.duration = m.duration;
+                if (m.host) {
+                    // UntilHostLeavesPlay: the host itself, by identity and zone-change count; sourceCardId stays -1
+                    // so the lapse needs no controller and no zone.
+                    g.source = const_cast<Server_Card *>(m.host);
+                    g.sourceZoneChanges = m.host->getZoneChanges();
+                }
                 g.epoch = game->getTurnHistoryEpoch();
                 if (g.duration == serverrules::PlayDuration::UntilYourNextEndStep) {
                     g.lapseEpoch = serverrules::endStepEpochFor(game, g.playerId);
@@ -397,9 +429,10 @@ public:
                              bool _once,
                              Server_Card *_victim = nullptr,
                              Server_Player *_victimController = nullptr,
-                             bool _gainsLife = false)
+                             bool _gainsLife = false,
+                             bool _anyVictim = false)
         : game(_game), player(_player), source(_source), name(_name), once(_once), victim(_victim),
-          victimController(_victimController), gainsLife(_gainsLife)
+          victimController(_victimController), gainsLife(_gainsLife), anyVictim(_anyVictim)
     {
     }
 
@@ -409,6 +442,8 @@ public:
         // RX1: a shield on the caster, or on the one card the effect imprinted ("damage dealt to that creature").
         shield.targetPlayerId = victim ? victimController->getPlayerId() : player->getPlayerId();
         shield.targetCardId = victim ? victim->getId() : -1;
+        // t8-407: a line with no ValidTarget$ stops the chosen source's damage to any victim.
+        shield.preventAnyVictim = anyVictim;
         shield.sourceName = name;
         shield.preventAmount = EndOfTurnBuff::kPreventAll;
         shield.preventOnce = once;
@@ -436,6 +471,7 @@ private:
     Server_Card *victim;
     Server_Player *victimController;
     bool gainsLife;
+    bool anyVictim;
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -538,7 +574,7 @@ public:
                 const QString by = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
                 out.effects.append(std::make_shared<ChosenSourceShieldEffect>(
                     ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController,
-                    line.prevention.gainsLife));
+                    line.prevention.gainsLife, line.prevention.anyTarget));
                 return {};
             }
         }
@@ -608,6 +644,11 @@ public:
                     .arg(spec.chosenNumber);
             }
             entry.chosenNumber = chosen;
+            if (ctx.remembered) {
+                // Later links of this resolve read the stamped number as `Count$ChosenNumber` (a MayPlay grant's
+                // `cmcLTX` selector binds X from it).
+                ctx.remembered->chosenNumber = chosen;
+            }
         }
         if (ctx.chosenPlayer) {
             // The player an earlier ChoosePlayer link picked: a combat static reads it as `MustAttack$ ChosenPlayer`.
@@ -629,6 +670,16 @@ public:
         }
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
+        // The carried abilities live on the effect's emblem card in the command zone, which only a Commander game
+        // has (Server_Player::setupZones). Without it nothing could ever offer or activate them: refuse, don't
+        // silently drop them.
+        if (!spec.effectAbilities.isEmpty() && !ctx.game->getCommanderRules()) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                              link.api, QStringLiteral("param:Effect.Abilities.no-command-zone"),
+                              QStringLiteral("resolve"));
+            return QStringLiteral("the effect's activated abilities need the command zone, which this game has not; "
+                                  "apply it by hand");
+        }
         const bool tiedEntry = spec.tiedToSource() && spec.mayPlay.isEmpty() && fromAbility;
         if ((spec.untilHostLeaves && fromAbility) || tiedEntry) {
             entry.sourceCard = source;
@@ -661,8 +712,13 @@ public:
                              : link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextEndStep")
                                  ? serverrules::PlayDuration::UntilYourNextEndStep
                              : spec.untilNextTurn || spec.untilNextUpkeep ? serverrules::PlayDuration::UntilYourNextTurn
-                             : spec.permanent || spec.whileControlled     ? serverrules::PlayDuration::WhileSource
-                                                                          : serverrules::PlayDuration::ThisTurn;
+                             : spec.permanent || spec.whileControlled || spec.asLongAsInPlay
+                                 ? serverrules::PlayDuration::WhileSource
+                                 : serverrules::PlayDuration::ThisTurn;
+            if (spec.asLongAsInPlay) {
+                // UntilHostLeavesPlay: the grant ends with its host, whatever controls it (no controller test).
+                grant.host = ctx.sourcePermanent;
+            }
             if (grant.spec.condition.conditional) {
                 auto gate = std::make_shared<serverrules::PlayGate>();
                 gate->condition = std::make_shared<const rules::StaticCondition>(grant.spec.condition);
@@ -674,12 +730,17 @@ public:
         }
         entry.replacements = spec.replacements;
         entry.triggers = spec.triggers;
+        entry.abilities = spec.effectAbilities;
         entry.boon = spec.boon;
-        // `ExileOnMoved$` with nothing remembered watches the card its lines read as `EffectSource`: the effect ends
-        // when that card leaves the named zone. A source that isn't in that zone has nothing to watch, and the
-        // effect keeps its ordinary duration.
+        entry.boonRemaining = spec.boon ? spec.boonCount : 0;
+        // `ExileOnMoved$` / `ForgetOnMoved$` with nothing remembered watches the card its lines read as
+        // `EffectSource`: the effect ends when that card leaves the named zone. A source that isn't in that zone has
+        // nothing to watch, and the effect keeps its ordinary duration.
         if (spec.watchesEffectSource) {
-            const QStringList watched = zoneNamesOf(link.param(QStringLiteral("ExileOnMoved")));
+            const QString watches = !link.param(QStringLiteral("ExileOnMoved")).trimmed().isEmpty()
+                                        ? link.param(QStringLiteral("ExileOnMoved"))
+                                        : link.param(QStringLiteral("ForgetOnMoved"));
+            const QStringList watched = zoneNamesOf(watches);
             const Server_CardZone *sourceZone = source->getZone();
             if (!watched.isEmpty() && sourceZone && watched.contains(sourceZone->getName())) {
                 entry.exileOnMovedSource = true;
@@ -687,8 +748,10 @@ public:
                 entry.watchedSourceZoneChanges = source->getZoneChanges();
             }
         }
-        // A permission-only effect keeps no entry of its own, so the lapse flags belong to the stored grants.
-        const bool permissionsOnly = entry.statics.isEmpty() && spec.triggers.isEmpty() && spec.replacements.isEmpty();
+        // A permission-only effect keeps no entry of its own, so the lapse flags belong to the stored grants. An
+        // ability-carrying effect does keep one (its emblem card is what offers them), so its duration is its own.
+        const bool permissionsOnly = entry.statics.isEmpty() && spec.triggers.isEmpty() &&
+                                     spec.replacements.isEmpty() && spec.effectAbilities.isEmpty();
         // "Your" in UntilTheEndOfYourNextTurn / UntilYourNextUpkeep is the effect's owner: the EffectOwner$ player when
         // the link names one, else the source card's owner (not whoever controls it now).
         const auto yourPlayer = [&](const EffectStatic &e) {
@@ -722,7 +785,7 @@ public:
             }
         };
         applyDuration(entry);
-        entry.oneOff = spec.oneOff;
+        entry.oneOffTriggers = spec.oneOffTriggers;
         // F3-9/CE5: `ImprintCards$` keeps its cards in the imprinted set, read as `IsImprinted`, beside the remembered
         // set `RememberObjects$` makes (a link may do both).
         const QString form = spec.rememberObjects;
@@ -739,7 +802,7 @@ public:
                 emblemName = QStringLiteral("Emblem - %1").arg(source->getName());
             }
             QStringList lines;
-            for (const QString &svar : entry.statics + entry.triggers + entry.replacements) {
+            for (const QString &svar : entry.statics + entry.triggers + entry.replacements + spec.effectAbilities) {
                 const rules::ScriptAbility line = rules::ScriptAbility::parse(svars->value(svar));
                 for (const char *key : {"Description", "TriggerDescription"}) {
                     QString text = line.param(QLatin1String(key)).trimmed();
@@ -770,43 +833,58 @@ public:
             return {};
         }
         // M2-1: `ValidTgts$ Any` + `RememberObjects$ Targeted` remembers a targeted player as it would for a
-        // player-only target; a targeted card takes the card path below.
-        const bool targetedPlayerOnly = !spec.remembersPlayer && form == QLatin1String("Targeted") &&
-                                        link.has(QStringLiteral("ValidTgts")) && !ctx.targets.isEmpty() &&
+        // player-only target; a targeted card takes the card path below. A `&` value may name both kinds: each goes
+        // into the one remembered set (cards and players). F3-10: a `ValidTgts$ Player` link (spec.remembersPlayer)
+        // takes the same player path: the shared Defined reader would read `Targeted` as a card form.
+        const bool targetedPlayerOnly = form == QLatin1String("Targeted") && link.has(QStringLiteral("ValidTgts")) &&
+                                        !ctx.targets.isEmpty() &&
                                         std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
                                                     [](const EffectTarget &t) { return t.player && !t.card; });
-        if (spec.remembersPlayer || targetedPlayerOnly) {
-            // FX-S4-PLAYER: the effect remembers the triggering event's player (no card list to carry).
-            QList<int> playerIds;
-            if (form == QLatin1String("Targeted")) {
-                // F3-10: the player the link targets.
+        QStringList cardForms;
+        QStringList playerForms;
+        if (targetedPlayerOnly) {
+            playerForms.append(QStringLiteral("Targeted"));
+        } else {
+            for (const rules::RememberObjectPart &part : rules::rememberObjectParts(form)) {
+                if (part.player) {
+                    playerForms.append(part.form);
+                } else {
+                    cardForms.append(part.form);
+                }
+            }
+        }
+        QList<int> playerIds;
+        for (const QString &who : playerForms) {
+            if (who == QLatin1String("Targeted")) {
+                // F3-10: the players the link targets.
                 for (const EffectTarget &target : ctx.targets) {
-                    if (target.player && !target.card) {
+                    if (target.player && !target.card && !playerIds.contains(target.player->getPlayerId())) {
                         playerIds.append(target.player->getPlayerId());
                     }
                 }
-                if (playerIds.isEmpty()) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
-                                      {}, link.api, QStringLiteral("targets:none"), QStringLiteral("resolve"));
-                    return QStringLiteral("this effect remembers a targeted player, but there is none; apply it by "
-                                          "hand");
-                }
-            } else {
-                const int playerId =
-                    ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEventPlayer() : -1;
-                if (playerId < 0) {
-                    return QStringLiteral(
-                        "this effect remembers the triggering player, which is not known here; apply it by hand");
-                }
-                playerIds = {playerId};
+                continue;
             }
-            entry.remembersPlayer = true;
-            entry.rememberedPlayers = playerIds;
-            auto playerEffect = std::make_shared<EffectStaticEffect>(ctx.game, entry);
-            playerEffect->setEmblemCard(emblemName, emblemText);
-            out.effects.append(playerEffect);
-            return {};
+            QList<Server_Player *> named;
+            const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
+            if (!reason.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  link.api, QStringLiteral("param:Effect.RememberObjects.") + who,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            for (Server_Player *p : named) {
+                if (p && !playerIds.contains(p->getPlayerId())) {
+                    playerIds.append(p->getPlayerId());
+                }
+            }
         }
+        if (!playerForms.isEmpty() && playerIds.isEmpty()) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                              link.api, QStringLiteral("targets:none"), QStringLiteral("resolve"));
+            return QStringLiteral("this effect remembers a player, but none is known; apply it by hand");
+        }
+        entry.remembersPlayer = !playerIds.isEmpty();
+        entry.rememberedPlayers = playerIds;
 
         // The source is where its own effect can name it: on the battlefield, or (an ability that exiled it as its
         // cost) in exile.
@@ -954,8 +1032,8 @@ public:
         };
         QList<Server_Card *> cards;
         QList<Server_Card *> imprintCards;
-        if (!form.isEmpty()) {
-            if (const QString error = gather(form, true, cards); !error.isEmpty()) {
+        for (const QString &part : cardForms) {
+            if (const QString error = gather(part, true, cards); !error.isEmpty()) {
                 return error;
             }
         }
@@ -964,7 +1042,7 @@ public:
                 return error;
             }
         }
-        entry.remembers = !form.isEmpty();
+        entry.remembers = !cardForms.isEmpty();
         entry.forgetCounter = spec.forgetCounter;
         // EFFECT-REMEMBERED: a "when it leaves" trigger must still see the card after it moved, so the set is not
         // pruned; the zone-change count keeps a card that came back from counting.
@@ -972,7 +1050,7 @@ public:
                              ((!spec.exileOnMoved.isEmpty() && !spec.watchesLeaving) || spec.endsWhenRememberedLeave);
         // CE6: an end trigger on `IsImprinted` cards leaving the battlefield: the imprinted set is watched too.
         entry.exileOnImprintedMoved = spec.endsWhenImprintedLeave;
-        entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty() && !spec.watchesLeaving;
+        entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty() && !spec.watchesLeaving && !spec.watchesEffectSource;
         QString moved = !spec.exileOnMoved.isEmpty() ? spec.exileOnMoved : spec.forgetOnMoved;
         if (moved.isEmpty() && (spec.endsWhenRememberedLeave || spec.endsWhenImprintedLeave)) {
             moved = QStringLiteral("Battlefield");
@@ -1108,6 +1186,11 @@ public:
             g.duration = serverrules::PlayDuration::ThisTurn;
             g.epoch = game->getTurnHistoryEpoch();
             g.exileAfter = true;
+            // FLASHBACK-GRANT: a `Flashback:<plain mana>` prices the cast instead of the card's own cost.
+            const QString keyword = link.param(QStringLiteral("KW")).trimmed();
+            if (keyword.startsWith(QLatin1String("Flashback:"))) {
+                g.altManaCost = keyword.mid(10).trimmed();
+            }
             g.card = card;
             g.cardZoneChanges = card->getZoneChanges();
             const QString key = grantKey(g);

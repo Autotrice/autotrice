@@ -102,11 +102,13 @@ public:
                   bool _tapped = false,
                   int _libraryX = -1,
                   rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None,
-                  bool _exileFaceDown = false)
+                  bool _exileFaceDown = false,
+                  QString _counterType = QString(),
+                  int _counterAmount = 0)
         : moves(std::move(_moves)), origin(std::move(_origin)), gainControl(_gainControl), isSacrifice(_isSacrifice),
           destination(std::move(_destination)), omitted(_omitted), auras(_auras), game(_game), library(_library),
           caster(_caster), spellName(std::move(_spellName)), tapped(_tapped), libraryX(_libraryX), atEot(_atEot),
-          exileFaceDown(_exileFaceDown)
+          exileFaceDown(_exileFaceDown), counterType(std::move(_counterType)), counterAmount(_counterAmount)
     {
     }
 
@@ -306,6 +308,15 @@ private:
                 // `Tapped$ True`: state of this battlefield visit, so undo moving the card back clears it.
                 mutators::setCardTapped(destPlayer, ges, m.card->getId(), true, false);
             }
+            if (!counterType.isEmpty() && counterAmount > 0 && destination == ZoneNames::TABLE &&
+                m.card->getZone() == to) {
+                // `WithCountersType$`: like Tapped$, state of this battlefield visit: undo moves the card back and
+                // that clears the counters, so the step needs no counter undo of its own.
+                for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    (void)mutators::setCardCounterByType(ges, destPlayer->getPlayerId(), to, m.card, eachType.trimmed(),
+                                                         counterAmount);
+                }
+            }
             if (origin != QLatin1String(ZoneNames::EXILE)) {
                 moved << owner->getPlayerId() << m.card->getId() << slot;
                 continue;
@@ -353,7 +364,9 @@ private:
     bool tapped;
     int libraryX;
     rules::TokenEffect::EndStep atEot;
-    bool exileFaceDown; ///< ZONE-MOVE-OPTIONS `ExileFaceDown$ True`: the cards arrive in exile face down.
+    bool exileFaceDown;  ///< ZONE-MOVE-OPTIONS `ExileFaceDown$ True`: the cards arrive in exile face down.
+    QString counterType; ///< ZONE-MOVE-OPTIONS `WithCountersType$`: counters each moved card enters with.
+    int counterAmount;   ///< `WithCountersAmount$` (1 when only the type is given).
 };
 
 QString zoneNamed(rules::ZoneMoveSpec::Zone zone)
@@ -535,6 +548,28 @@ public:
         if (ctx.targeted && ctx.targets.size() > 1) {
             return recordRefusal(QStringLiteral("%1 takes one target here; resolve it by hand").arg(link.api));
         }
+        // A targeted player acting on several origin zones at once (Identity Crisis: hand + graveyard to exile):
+        // one move per origin, each with its own undo step (the support check pairs every origin with the
+        // destination).
+        if (link.api == QLatin1String("ChangeZoneAll") && link.has(QStringLiteral("ValidTgts")) &&
+            !link.has(QStringLiteral("UseAllOriginZones")) &&
+            link.param(QStringLiteral("Origin")).contains(QLatin1Char(','))) {
+            const QStringList origins = link.param(QStringLiteral("Origin")).split(QLatin1Char(','));
+            return recordRefusal(effecthandlers::planRecordingExile(link, ctx, out, [&]() -> QString {
+                for (const QString &origin : origins) {
+                    rules::ScriptAbility one = link;
+                    for (auto &param : one.params) {
+                        if (param.first == QLatin1String("Origin")) {
+                            param.second = origin.trimmed();
+                        }
+                    }
+                    if (const QString why = planMoveAll(one, ctx, out); !why.isEmpty()) {
+                        return why;
+                    }
+                }
+                return {};
+            }));
+        }
         // UseAllOriginZones$ True with one origin zone (Origin$ Battlefield, "all artifacts target player owns") is the
         // plain single-origin move.
         const bool singleOrigin = link.api == QLatin1String("ChangeZoneAll") &&
@@ -660,7 +695,10 @@ public:
         bool gainControl = false;
         bool tapped = false;
         bool exileFaceDown = false;
+        QString counterType;   ///< ZONE-MOVE-OPTIONS `WithCountersType$`: counters each moved card enters with.
+        int counterAmount = 0; ///< `WithCountersAmount$` (1 when only the type is given).
         QString destination = ZoneNames::GRAVE;
+        rules::ZoneMoveSpec zoneSpec; ///< the ChangeZoneAll's parsed options (unset for SacrificeAll)
         if (link.api == QLatin1String("SacrificeAll")) {
             valid = link.param(QStringLiteral("ValidCards"));
             // Controller$ You: only the caster's own permanents (SACRIFICE-PARAMS; the checker admits no other form).
@@ -681,7 +719,8 @@ public:
                 useDefined = true;
             }
         } else {
-            const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
+            zoneSpec = rules::ZoneMoveSpec::parse(link);
+            const rules::ZoneMoveSpec &spec = zoneSpec;
             destination = zoneNamed(spec.destination);
             // ZONE-MOVE-OPTIONS: `ExileFaceDown$ True`, already checked to end in exile.
             exileFaceDown = spec.exileFaceDown;
@@ -738,6 +777,22 @@ public:
             tapped = spec.tapped;
             if (tapped && (destination != ZoneNames::TABLE || fromBattlefield)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+            }
+            // ZONE-MOVE-OPTIONS: `WithCountersType$` / `WithCountersAmount$`: each card enters with these counters
+            // (only a move onto the battlefield carries them; the support check judges the names and the amount).
+            if (!spec.withCountersType.isEmpty()) {
+                if (destination != ZoneNames::TABLE) {
+                    return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+                }
+                counterType = spec.withCountersType;
+                counterAmount = spec.withCountersAmount;
+                if (!spec.withCountersAmountExpr.isEmpty() &&
+                    !effectsupport::evalAmount(spec.withCountersAmountExpr, ctx, &counterAmount)) {
+                    return QStringLiteral("ChangeZoneAll can't work out the counter amount; resolve it by hand");
+                }
+                if (counterAmount < 1) {
+                    return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+                }
             }
             valid = spec.changeType;
         }
@@ -872,6 +927,7 @@ public:
                 *ctx.library, card, holder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
                 ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
             effectsupport::applySpellChosenType(facts, ctx.remembered);
+            effectsupport::applyRememberedPlayers(facts, ctx.remembered, holder);
             facts.offBattlefield = !fromBattlefield;
             cardOwner = fromBattlefield ? ownerOfCard(ctx.game, card, holder) : holder;
             if (cardOwner) {
@@ -1180,9 +1236,22 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
-        out.effects.append(std::make_shared<ZoneAllEffect>(
-            moves, originZone, gainControl, isSacrifice, destination, omitted, auras, ctx.game, ctx.library, ctx.caster,
-            ctx.spell ? ctx.spell->getName() : QString(), tapped, libraryX, atEot, exileFaceDown));
+        out.effects.append(std::make_shared<ZoneAllEffect>(moves, originZone, gainControl, isSacrifice, destination,
+                                                           omitted, auras, ctx.game, ctx.library, ctx.caster,
+                                                           ctx.spell ? ctx.spell->getName() : QString(), tapped,
+                                                           libraryX, atEot, exileFaceDown, counterType, counterAmount));
+        // CHANGEZONE-STATIC: after the move, the cards that reached the battlefield get the permanent animation a
+        // `StaticEffect$` SVar names. The buff effect sits after the move, so one undo takes back both.
+        if (!zoneSpec.staticEffect.isEmpty()) {
+            QList<Server_Card *> movedCards;
+            for (const Move &m : moves) {
+                movedCards.append(m.card);
+            }
+            if (const QString reason = effecthandlers::planStaticEffectBuff(zoneSpec, ctx, movedCards, out);
+                !reason.isEmpty()) {
+                return reason;
+            }
+        }
         if (untilHost) {
             for (const Move &m : moves) {
                 if (m.card != host) {

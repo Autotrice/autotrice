@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // RemoveCounter and MoveCounter where the player picks the kind of counter (CNT-S5): the support side. The resolve
 // side is game/effects/counter_pick_handler.cpp in the network library.
 //
@@ -135,9 +137,9 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
                                                 "UpTo",           "Choices",    "ChoiceAmount",    "MinChoiceAmount",
                                                 "ChoiceOptional", "ChoiceZone"};
     static const QSet<QString> moveAllowed = {
-        "CounterType", "CounterNum", "Defined",     "Source",         "ValidTgts",    "TargetMin",
-        "TargetMax",   "NonZero",    "RememberPut", "RememberAmount", "TargetUnique", "TargetsWithSameController",
-        "ValidDefined"};
+        "CounterType",  "CounterNum", "Defined",     "Source",         "ValidTgts",    "TargetMin",
+        "TargetMax",    "NonZero",    "RememberPut", "RememberAmount", "TargetUnique", "TargetsWithSameController",
+        "ValidDefined", "ValidSource"};
     QStringList reasons = checkLinkParams(ability, move ? moveAllowed : removeAllowed, playerChosen, svars);
     const QString counterType = ability.param(QStringLiteral("CounterType")).trimmed();
     const QString num = ability.param(QStringLiteral("CounterNum")).trimmed();
@@ -281,6 +283,22 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     if (twoTargets || parentTarget) {
         return reasons;
     }
+    if (ability.has(QStringLiteral("ValidSource"))) {
+        // No target: ValidSource$ <selector> + Defined$ Self, one fixed kind and CounterNum$ All. Every matching
+        // permanent gives all its counters of the kind to the effect's own permanent, with no prompt.
+        const bool fixedKind = !counterType.isEmpty() && counterType != QLatin1String("Any") &&
+                               counterType != QLatin1String("All") && counterType != QLatin1String("EachNotOn") &&
+                               !counterType.contains(QLatin1Char(','));
+        const bool validSourceRead =
+            !targeted && definedSelf && !ability.has(QStringLiteral("Source")) && allNum && fixedKind &&
+            !ability.has(QStringLiteral("NonZero")) && !ability.has(QStringLiteral("RememberPut")) &&
+            !ability.has(QStringLiteral("RememberAmount")) && !ability.has(QStringLiteral("ValidDefined")) &&
+            ValidSelector::parse(ability.param(QStringLiteral("ValidSource"))).isSupported();
+        if (!validSourceRead) {
+            reasons.append(QStringLiteral("targets:MoveCounter"));
+        }
+        return reasons;
+    }
     if (ability.has(QStringLiteral("ValidDefined"))) {
         // Source$ Self, CounterNum$ Any of one fixed kind, spread over the permanents ValidDefined$ names: the player
         // says how many go to each.
@@ -328,6 +346,11 @@ void registerCounterPickChecks(EffectRegistry &registry)
                 ability.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("False")) ||
                (ability.api == QLatin1String("RemoveCounter") && ability.has(QStringLiteral("RememberAmount")) &&
                 ability.param(QStringLiteral("RememberAmount")).trimmed() != QLatin1String("False"));
+    };
+    // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); counters on a
+    // Defined$ player stay manual.
+    check.readsDefined = [](const ScriptAbility &, const QString &form) {
+        return DefinedSpec::parse(form).isSupported();
     };
     registry.add(QStringLiteral("RemoveCounter"), check);
     registry.add(QStringLiteral("MoveCounter"), check);

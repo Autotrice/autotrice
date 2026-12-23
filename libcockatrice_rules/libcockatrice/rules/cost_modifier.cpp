@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "cost_modifier.h"
 
 #include <QSet>
@@ -198,11 +200,39 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     if (mod.validSpell == QLatin1String("Spell") && mod.applies == Applies::Any) {
         mod.applies = Applies::Spell;
     }
-
-    // W23-1: a spell filter the server can't test would price every spell: `ValidSpell$ Spell.Buyback` stays manual.
-    if (!mod.validSpell.isEmpty() && mod.applies != Applies::Ability &&
-        !(mod.applies == Applies::Spell && mod.validSpell == QLatin1String("Spell"))) {
-        mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
+    // The shared spell/ability selector reads a `Spell.<prop>` / `Activated.<prop>` filter against the spell or
+    // ability being priced (a union like `Spell,Activated.!ManaAbility` covers both). A form it does not know keeps
+    // the reason: a filter the server can't test would price every spell or ability.
+    if (!mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
+        mod.validSpellSelector = SpellAbilitySelector::parse(mod.validSpell);
+        const bool spellOnly = mod.validSpellSelector.namesSpell() && !mod.validSpellSelector.namesActivated() &&
+                               !mod.validSpellSelector.namesSpecialAction();
+        const bool activatedOnly = mod.validSpellSelector.namesActivated() && !mod.validSpellSelector.namesSpell() &&
+                                   !mod.validSpellSelector.namesSpecialAction();
+        const bool specialOnly = mod.validSpellSelector.namesSpecialAction() && !mod.validSpellSelector.namesSpell() &&
+                                 !mod.validSpellSelector.namesActivated();
+        const bool xCost =
+            mod.validSpell.contains(QLatin1String(".XCost")) || mod.validSpell.contains(QLatin1String("+XCost"));
+        if (activatedOnly && mod.applies == Applies::Ability) {
+            // An activated-ability filter: the pricing seam reads it, and vetoes when it can't.
+        } else if (spellOnly && mod.validSpellSelector.isSupported() && !xCost) {
+            // (`Spell.XCost<op><n>` stays manual, #2533: the X isn't known where a cost is priced.)
+            // A `Spell.<prop>` filter prices spells; the pricing seam matches it against the spell being priced.
+            mod.applies = Applies::Spell;
+        } else if (specialOnly && mod.validSpellSelector.isSupported()) {
+            // `Static.MorphUp`: a special action's cost, not a spell's or an ability's. The turn-face-up payment
+            // matches it; ordinary spell pricing skips it.
+            mod.applies = Applies::SpecialAction;
+        } else if (!spellOnly && !activatedOnly && !specialOnly && mod.applies == Applies::Any &&
+                   mod.validSpellSelector.isSupported() && !xCost) {
+            // A union of a spell and an ability filter (`Spell,Activated.!ManaAbility`, Tithe Taker): the pricing seam
+            // judges the spell half, but never charges the ability half (paid by hand), so the static stays manual.
+            mod.abilityHalfUnpriced = true;
+            mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
+        } else {
+            // A filter the server can't test would price every spell or ability: the static stays manual.
+            mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
+        }
     }
     mod.activatorText = ability.param(key("Activator")).trimmed();
     if (mod.activatorText.isEmpty()) {
@@ -375,9 +405,6 @@ QStringList CostModifier::staticReasons(const ScriptAbility &ability, const QMap
     QStringList why = mod.reasons;
     if (mod.activator == Activator::Other) {
         why.append(QStringLiteral("activator:") + mod.activatorText);
-    }
-    if (mod.applies == Applies::Spell && !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
-        why.append(QStringLiteral("validSpell:") + mod.validSpell);
     }
     why.removeDuplicates();
     return why;

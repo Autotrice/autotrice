@@ -35,10 +35,10 @@ TEST(LinkGateConditionTest, NamedConditionIsReadAsTheStaticGate)
 
 TEST(LinkGateConditionTest, AnUnreadableNamedConditionKeepsItsOwnReason)
 {
+    // KW-BARGAIN: the bargain cost is paid by hand, so the server asks the caster and the gate reads the answer.
     const LinkGate g = gate("DB$ GainLife | LifeAmount$ 2 | Condition$ Bargain");
-    EXPECT_FALSE(g.isSupported());
-    EXPECT_TRUE(g.reasons.contains(QStringLiteral("param:GainLife.Condition")));
-    EXPECT_TRUE(g.reasons.contains(QStringLiteral("condition:Bargain")));
+    EXPECT_TRUE(g.isSupported()) << g.reasons.join(' ').toStdString();
+    EXPECT_EQ(g.named.named, QStringLiteral("Bargain"));
 }
 
 TEST(LinkGateConditionTest, KickedAndOptionalCostAreTheCastTimes)
@@ -96,8 +96,11 @@ TEST(LinkGateConditionTest, PlayerConditionReadsBothSides)
     EXPECT_EQ(g.playerDefined, QStringLiteral("TargetedController"));
     EXPECT_EQ(g.playerContains, QStringLiteral("Player.Chosen"));
     EXPECT_TRUE(g.isSupported());
-    // A remembered player is not kept across links.
-    EXPECT_FALSE(gate("DB$ Tap | Defined$ Self | ConditionPlayerDefined$ Remembered | ConditionPlayerContains$ You")
+    // The players this resolve remembered are read from its remembered set (#2684).
+    EXPECT_TRUE(gate("DB$ Tap | Defined$ Self | ConditionPlayerDefined$ Remembered | ConditionPlayerContains$ You")
+                    .isSupported());
+    // A player form nothing resolves stays manual.
+    EXPECT_FALSE(gate("DB$ Tap | Defined$ Self | ConditionPlayerDefined$ NoSuchPlayer | ConditionPlayerContains$ You")
                      .isSupported());
 }
 

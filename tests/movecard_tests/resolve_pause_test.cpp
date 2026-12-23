@@ -1006,6 +1006,9 @@ TEST_F(ResolvePauseTest, TimeoutFlushesHeldTriggersOnce)
     ASSERT_EQ(moveByHand(players[1], ZoneNames::DECK, ZoneNames::EXILE, 0), Response::RespOk);
     EXPECT_EQ(offers(players[0]), 1) << "not again with the next command";
     EXPECT_EQ(offers(players[2]), 1);
+    // #2131: player 1's hand move is an undo entry of its own on top of the resolve; player 0's undo would only ask
+    // them to approve rewinding it, so player 1 takes it back first.
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(offers(players[0]), 0) << "withdrawn with the part that ran";
     EXPECT_EQ(offers(players[2]), 0);
