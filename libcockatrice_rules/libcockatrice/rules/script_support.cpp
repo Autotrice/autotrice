@@ -172,7 +172,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode", "ValidTgts", "TempRemember",
           "FallbackAbility", "Secretly", "AtRandom", "TargetMin", "TargetMax", "Guess", "NumRandomChoices",
           "DamageMap"}},
-        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random"}},
+        // RememberChosen$: the chosen player joins the resolve's remembered players (a later Choices$
+        // Player.!IsRemembered or Player.IsRemembered reads it); the server writes it, see server_card_effects.
+        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random", "RememberChosen"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secretly$ True hides the votes so far.
@@ -2284,6 +2286,14 @@ void checkParams(const ScriptAbility &ability,
             // RANDOM-PICKS: True picks one of the choosable players with the server's RNG instead of asking.
             if (value.trimmed() != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:ChoosePlayer.Random"));
+            }
+            continue;
+        }
+        if (key == QLatin1String("RememberChosen") && ability.api == QLatin1String("ChoosePlayer")) {
+            // CHOICES-PLAYER: the flag that keeps the chosen player; only True (remember) and False (don't) mean
+            // anything to the server.
+            if (value.trimmed() != QLatin1String("True") && value.trimmed() != QLatin1String("False")) {
+                reasons.append(QStringLiteral("param:ChoosePlayer.RememberChosen"));
             }
             continue;
         }
@@ -4993,7 +5003,10 @@ void checkChain(const CardFace &face,
         if (key.startsWith(QLatin1String("Imprint")) && value.trimmed() != QLatin1String("False")) {
             flow.imprints = true; // an earlier link imprints cards a later ImprintedController names
         }
-        if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False")) {
+        if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False") &&
+            // ChoosePlayer's RememberChosen writes a player, not a card: `Defined$ Remembered` (cards) is not
+            // produced by it, so a later card read stays without a producer.
+            !(ability.api == QLatin1String("ChoosePlayer") && key == QLatin1String("RememberChosen"))) {
             flow.remembers = true;
             if (key == QLatin1String("RememberObjects")) {
                 // PLAYER-SUBJECTS: RememberObjects$ may name a player (TargetOnly's TargetedController, a

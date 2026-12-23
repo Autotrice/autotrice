@@ -387,6 +387,27 @@ public:
                 }
             }
         }
+        if (spec.remembersAffected) {
+            // MEMORY-PRODUCERS: `RememberAnimated$` / `RememberTargets$` hand the cards this link animates to the
+            // later links of the resolve as `Defined$ Remembered` (Rise and Shine's counters, Flourishing Grapple's
+            // damage). The cards exist already (a battlefield permanent, or a card about to enter), so they are
+            // remembered by pointer like a RememberChanged move's.
+            if (!ctx.remembered) {
+                return QStringLiteral("the server can't keep the animated cards remembered; animate by hand");
+            }
+            for (Server_Card *card : arriving) {
+                if (card && !ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+            }
+            for (const auto &entry : chosen) {
+                if (entry.second && !ctx.remembered->cards.contains(entry.second)) {
+                    ctx.remembered->cards.append(entry.second);
+                }
+            }
+            ctx.remembered->produced = true;
+            ctx.remembered->producedExplicitly = true;
+        }
         EndOfTurnBuff buff;
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = spec.keywords;

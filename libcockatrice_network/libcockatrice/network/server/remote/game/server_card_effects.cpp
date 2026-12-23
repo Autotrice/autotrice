@@ -3796,6 +3796,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                               !game->hasCitysBlessing(caster->getPlayerId()) &&
                               serverrules::countControlledPermanents(caster) >= 10;
     Server_Player *chosenPlayer = nullptr;
+    // The players a ChoosePlayer link with RememberChosen$ picked while the chain expands; a later Choices$
+    // `Player.!IsRemembered` reads them, and the segment starts with them in its remembered-player set.
+    RememberedCards expansionRemembered;
     Server_Player *targetedController = nullptr;
     Server_Player *targetedOwner = nullptr; // DIG-TARGETED-OWNER: the owner of the latest link's single targeted card
     // PLAYER-SUBJECTS S1: definedresolver::resolvePlayers does the reading; this shim hands it the planning state. A
@@ -3809,6 +3812,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         playersContext.sourcePermanent = sourcePermanent; // EnchantedController and kin read the host
         playersContext.players = players;
         playersContext.chosenPlayer = chosenPlayer;
+        playersContext.remembered = &expansionRemembered;
         playersContext.targetedController = targetedController;
         playersContext.targetedOwner = targetedOwner;
         playersContext.library = &library; // the board scans (ControlsCreature, ControlsPermanent) read card scripts
@@ -5387,6 +5391,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 chosenPlayer = findLivePlayer(game, keys.first().mid(1).toInt());
             }
             playerWasChosen = true;
+            if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True")) {
+                // CHOICES-PLAYER: the chosen player joins the resolve's remembered players, so a later
+                // `Choices$ Player.!IsRemembered`, `Player.IsRemembered` or `Defined$ Remembered` reads it.
+                expansionRemembered.players.append(chosenPlayer);
+                expansionRemembered.playersProduced = true;
+            }
         } else {
             bool run = true;
             // LKI-PAID: an Optional$ Sacrifice with SacValid$ asks its own "up to Amount" pick instead.
@@ -7195,6 +7205,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
     }
     seg.remembered.playersProduced = !delayedPlayers.isEmpty();
+    // The players a ChoosePlayer link with RememberChosen$ picked while the chain expanded.
+    for (Server_Player *p : std::as_const(expansionRemembered.players)) {
+        if (!seg.remembered.players.contains(p)) {
+            seg.remembered.players.append(p);
+        }
+    }
+    seg.remembered.playersProduced = seg.remembered.playersProduced || expansionRemembered.playersProduced;
     seg.remembered.damageSkipped = unlessRememberDamaged;
     seg.remembered.chosen = delayedChosen;
     seg.remembered.chosenProduced = !delayedChosen.isEmpty();

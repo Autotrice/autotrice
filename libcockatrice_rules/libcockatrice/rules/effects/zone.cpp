@@ -44,6 +44,12 @@ QStringList imprintReasons(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("Imprint")) && !imprints(ability)) {
         return {QStringLiteral("param:ChangeZone.Imprint")};
     }
+    // ImprintLast$ narrows what Imprint$ keeps: without an Imprint$ on the same link there is nothing to narrow, and
+    // the server would silently ignore it.
+    if (ability.has(QStringLiteral("ImprintLast")) &&
+        ability.param(QStringLiteral("ImprintLast")).trimmed() != QLatin1String("False") && !imprints(ability)) {
+        return {QStringLiteral("param:ChangeZone.ImprintLast")};
+    }
     return {};
 }
 
@@ -2182,6 +2188,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                                           "Defined",
                                           "RememberChanged",
                                           "Imprint",
+                                          "ImprintLast",
                                           "TgtZone",
                                           "RememberTargets",
                                           "GainControl",
