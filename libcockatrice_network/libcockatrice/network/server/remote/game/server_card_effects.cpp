@@ -15080,6 +15080,9 @@ QString umbraSave(Server_Game *game,
     if (!card || !aura || !aura->getZone()) {
         return QStringLiteral("the Umbra armor Aura is gone; do it by hand");
     }
+    if (aura->getZone()->getName() != QLatin1String(ZoneNames::TABLE) || aura->getParentCard() != card) {
+        return QStringLiteral("the Umbra armor Aura is no longer attached; do it by hand");
+    }
     auto *auraController = qobject_cast<Server_Player *>(aura->getZone()->getPlayer());
     auto *controller = qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr);
     if (!auraController || !controller) {
