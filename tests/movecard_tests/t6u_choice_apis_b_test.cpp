@@ -408,17 +408,23 @@ TEST_F(ChoiceApisBTest, EachVoteRunsEveryVotedChoice)
     EXPECT_EQ(players[0]->getLifeTotal(), 44) << "Gain ran twice (1 + 1) and Lose once (2)";
 }
 
-// Expropriate stays manual (#2255): its money vote takes "a permanent owned by the voter", and the server doesn't track
-// who owns a permanent, so nothing is asked and nothing happens.
-TEST_F(ChoiceApisBTest, ExpropriateStaysManual)
+// Expropriate's money vote (#2255) takes "a permanent owned by the voter". The owner is recorded on the
+// battlefield now, so the vote is asked and the chosen permanent changes controller.
+TEST_F(ChoiceApisBTest, ExpropriateMoneyVoteTakesAnOwnedPermanent)
 {
     startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(bear, nullptr);
     CAST(spell, "Test Sorcery Alpha", players[0]);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_FALSE(requestOf(ges).has_prompt()) << "no vote is asked for a card that can't finish";
-    EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // A: Time
+    ASSERT_EQ(answerPending({1}), Response::RespOk); // B: Money
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "a prompt is left after B's money vote";
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // C: Time
+    EXPECT_EQ(bear->getZone()->getPlayer(), players[0]) << "the money vote gave B's permanent to the caster";
+    EXPECT_EQ(bear->getOwnerPlayerId(), players[1]->getPlayerId()) << "a control change leaves the owner";
 }
 
 // EachVote$ with a creature each voter controls: every take vote has its own voter choose one of their creatures, and

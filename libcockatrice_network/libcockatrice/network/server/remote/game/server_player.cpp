@@ -187,6 +187,7 @@ void Server_Player::setupZones()
         for (auto card : cards) {
             for (int k = 0; k < card->getNumber(); ++k) {
                 auto *gameCard = new Server_Card(card->toCardRef(), nextCardId++, 0, 0, zone);
+                gameCard->setOwnerPlayerId(getPlayerId());
                 gameCard->setFoil(card->getFoil());
                 zone->insertCard(gameCard, -1, 0);
             }

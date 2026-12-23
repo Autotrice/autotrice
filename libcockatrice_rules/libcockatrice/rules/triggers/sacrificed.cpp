@@ -3,7 +3,9 @@
 // Mode$ Sacrificed: a permanent was sacrificed by an effect (Sacrifice, SacrificeAll) or as the cost of a mana
 // ability. ValidCard$ is judged against the permanent as it last was; ValidPlayer$ (You, Opponent, Player) against
 // whoever sacrificed it, who is always its controller. A permanent a player drags to the graveyard by hand is not a
-// sacrifice and offers nothing. Origin$, Destination$ and the rest keep the trigger manual.
+// sacrifice and offers nothing. Origin$ and Destination$ are accepted but inert: Forge's Sacrificed trigger takes only
+// ValidPlayer$ and ValidCard$, and the scripts that write them (often mirroring the adjacent ETB line, with an
+// impossible `Destination$ Battlefield`) expect no filtering; the rest keeps the trigger manual.
 // Mode$ SacrificedOnce: one or more permanents were sacrificed in one command; offered once
 // (TriggerSpec::BatchScope::Watcher), ValidCard$ matching any of them.
 
@@ -23,8 +25,9 @@ void parseSacrificed(const ScriptAbility &trigger, TriggerSpec &spec, bool once)
         spec.batchScope = TriggerSpec::BatchScope::Watcher;
     }
     const QString mode = once ? QStringLiteral("SacrificedOnce") : QStringLiteral("Sacrificed");
-    eventparams::checkParams(trigger, spec, mode,
-                             {"ValidCard", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
+    eventparams::checkParams(
+        trigger, spec, mode,
+        {"ValidCard", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "Origin", "Destination"});
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
     }
