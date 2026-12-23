@@ -17,9 +17,9 @@
 // VoteMessage$ replaces the prompt's text, and VoteSubAbility$ is spliced in after the vote's branches.
 //
 // CARD-VOTE: with `VoteCard$` the vote is over cards instead of Choices$ SVars: each voter picks one card from the
-// ValidSelector pool, judged as that voter sees it ("you" is the voter), the cards with the most votes are
-// remembered for VoteSubAbility$ (all of a tie), and a voter with no card to vote for casts no vote. The caller
-// gathers the pool and writes the memory (cardVote's poolOf / remember).
+// ValidSelector pool, judged as the effect's controller sees it ("you" is the controller, CR 701.38), the cards with
+// the most votes are remembered for VoteSubAbility$ (all of a tie), and a voter with no card to vote for casts no
+// vote. The caller gathers the pool and writes the memory (cardVote's poolOf / remember).
 //
 // ASSIGN-GROUP: AssignGroup puts every player in one of two groups instead of voting. The caster (only the caster)
 // answers one PICK_MODE prompt per player ("<player>: friend or foe"), then each Choices$ SVar runs once per player
@@ -313,10 +313,10 @@ bool splice(const rules::ScriptAbility &link,
 }
 
 /// CARD-VOTE: a `VoteCard$` vote. @p poolOf names, for one voter, the cards that voter may vote for (the selector is
-/// judged as that voter sees it, "you" being the voter, CR 701.38) and fills a refusal when a card can't be judged;
-/// each voter picks one through @p ask. The cards with the most votes are handed to @p remember, then the vote's
-/// `VoteSubAbility$` is spliced in. A voter with no card to vote for casts no vote. Returns false (doing nothing) for
-/// any other link.
+/// judged as the effect's controller sees it, "you" being the controller, CR 701.38) and fills a refusal when a card
+/// can't be judged; each voter picks one through @p ask. The cards with the most votes are handed to @p remember, then
+/// the vote's `VoteSubAbility$` is spliced in. A voter with no card to vote for casts no vote. Returns false (doing
+/// nothing) for any other link.
 template <typename Ask, typename Splice, typename Pool, typename Remember>
 bool cardVote(const rules::ScriptAbility &link,
               const rules::CardFace &face,

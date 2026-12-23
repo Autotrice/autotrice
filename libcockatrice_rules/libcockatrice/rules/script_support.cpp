@@ -186,10 +186,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // (`ValidTgts$ Instant,Sorcery | TgtZone$ Stack | TargetType$ Spell`): its arrow is read like any other
         // link's, in the zones the shared TgtZone$ reader routes for Vote.
         // CARD-VOTE: VoteCard$ is a ValidSelector pool instead of Choices$: each player votes for one card of it,
-        // judged as that voter sees it, and the cards with the most votes are remembered for VoteSubAbility$.
+        // judged as the effect's controller sees it ("you" is the controller, CR 701.38), and the cards with the most
+        // votes are remembered for VoteSubAbility$. Zone$ is where that pool is read: the battlefield (the default)
+        // or a graveyard.
         {"Vote",
          {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
-          "VoteSubAbility", "ValidTgts", "TargetType", "VoteCard"}},
+          "VoteSubAbility", "ValidTgts", "TargetType", "VoteCard", "Zone"}},
         // ASSIGN-GROUP: the caster puts every player in one of the two Choices$ groups (friend / foe), then each
         // choice runs once per player of its group, that player remembered (DefinedPlayer$ Remembered).
         {"AssignGroup", {"Defined", "Choices"}},
@@ -2616,6 +2618,16 @@ void checkParams(const ScriptAbility &ability,
             // CARD-VOTE: the cards to vote for, one ValidSelector (comma alternatives), judged like ValidTgts$.
             for (const QString &part : ValidSelector::unsupportedWithSVars(value, svars)) {
                 reasons.append(QStringLiteral("valid:") + part);
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("Zone")) {
+            // CARD-VOTE: where the card vote reads its pool. Only a card vote reads it, and the server reads the
+            // battlefield (the default) and a graveyard.
+            const QString zone = value.trimmed();
+            if (!ability.has(QStringLiteral("VoteCard")) ||
+                (zone != QLatin1String("Battlefield") && zone != QLatin1String("Graveyard"))) {
+                reasons.append(QStringLiteral("param:Vote.Zone"));
             }
             continue;
         }
