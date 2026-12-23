@@ -1094,8 +1094,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
                 if (auto *card = qobject_cast<Server_Card *>(arrow->getTargetItem())) {
                     targets.append(serverrules::factsOf(
-                        library, card,
-                        ctx.caster && card->getZone() && card->getZone()->getPlayer() == ctx.caster));
+                        library, card, ctx.caster && card->getZone() && card->getZone()->getPlayer() == ctx.caster));
                 }
             }
             board.triggeredSpellAbilityTargets = targets;

@@ -172,12 +172,12 @@ struct CountExpr::Node
         TriggeredTargetStat, ///< TriggeredTarget$LifeTotal / $CardsInHand: the player a DamageDone trigger hit
                              ///< (listProp)
         TriggeredPlayerStat, ///< TriggeredPlayer$CardsInHand / $LifeTotal: the player whose phase began (listProp)
-        TriggeredPlayerDomain, ///< TriggeredPlayer$DomainPlayer: basic land types among that player's lands
+        TriggeredPlayerDomain,       ///< TriggeredPlayer$DomainPlayer: basic land types among that player's lands
         TriggeredPlayerDamageToOpps, ///< TriggeredPlayer$DamageToOppsThisTurn: damage taken by that player's opponents
         TriggeredPlayerLifeStarted,  ///< TriggeredPlayer$LifeStartedThisTurnWith: that player's life as the turn began
-        HighestNonTriggered,   ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
-                               ///< any other player controls
-        HistoryLandsPlayed,    ///< PlayerCountPropertyYou$LandsPlayed
+        HighestNonTriggered, ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
+                             ///< any other player controls
+        HistoryLandsPlayed,  ///< PlayerCountPropertyYou$LandsPlayed
         HistoryOpponentsAttacked,     ///< PlayerCountPropertyYou$OpponentsAttackedThisTurn
         HistoryBeenAttacked,          ///< PlayerCountPropertyYou$HasPropertyBeenAttackedThisCombat
         DungeonsCompleted,            ///< DungeonsCompleted$Amount / $DifferentCardNames / $Valid Card.named<Name>
@@ -5871,8 +5871,8 @@ bool CountExpr::usesTriggeredPlayerNamed() const
 {
     return root && anyNode(*root, [](const Node &node) {
                return node.kind == Node::TriggeredPlayerStat || node.kind == Node::TriggeredPlayerDomain ||
-                      node.kind == Node::TriggeredPlayerDamageToOpps ||
-                      node.kind == Node::TriggeredPlayerLifeStarted || node.kind == Node::HighestNonTriggered ||
+                      node.kind == Node::TriggeredPlayerDamageToOpps || node.kind == Node::TriggeredPlayerLifeStarted ||
+                      node.kind == Node::HighestNonTriggered ||
                       (node.kind == Node::HistoryCast && node.castByTriggeredPlayer);
            });
 }

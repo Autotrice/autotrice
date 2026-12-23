@@ -165,8 +165,7 @@ TEST(T8_322CountForms, ExploitTriggerChainIsSupported)
         "exploits a non-Human creature, you gain life equal to its power.\n"
         "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
         "SVar:X:TriggeredExploited$CardPower\n"));
-    EXPECT_FALSE(namesReason(reasons, QStringLiteral("count:TriggeredExploited")))
-        << reasons.join(", ").toStdString();
+    EXPECT_FALSE(namesReason(reasons, QStringLiteral("count:TriggeredExploited"))) << reasons.join(", ").toStdString();
 }
 
 TEST(T8_322CountForms, TriggeredPlayerCountsInAPhaseTriggerAreSupported)
