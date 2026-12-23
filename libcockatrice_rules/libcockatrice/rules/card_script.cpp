@@ -1024,8 +1024,8 @@ CardScript CardScript::parse(const QString &text)
                 instance == 0 ? QStringLiteral("RampageTrig") : QStringLiteral("RampageTrig%1").arg(instance);
             const QString countSvar =
                 instance == 0 ? QStringLiteral("RampageX") : QStringLiteral("RampageX%1").arg(instance);
-            const QString subSvar =
-                instance == 0 ? QStringLiteral("RampageSub") : QStringLiteral("RampageSub%1").arg(instance);
+            const QString extraSvar =
+                instance == 0 ? QStringLiteral("RampageExtra") : QStringLiteral("RampageExtra%1").arg(instance);
             face.triggers.append(ScriptAbility::parse(
                 QStringLiteral("Mode$ AttackerBlocked | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
                                "Execute$ %1 | TriggerDescription$ Rampage %2 (Whenever this creature becomes "
@@ -1033,15 +1033,14 @@ CardScript CardScript::parse(const QString &text)
                                "first.)")
                     .arg(svar)
                     .arg(amount)));
-            // Two pumps: one per blocking creature (the count expression reads one operation), then N taken back, so
-            // one blocker nets 0 without a +0/+0 pump (a pump with nothing to give is not a resolved action).
+            // One pump, given only when a creature beyond the first is blocking as it resolves: with one blocker or
+            // none left, the condition fails and the trigger is done without a change. The amount takes two SVars
+            // because a count expression reads one operation.
             face.svars.insert(svar, QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ +%1 | NumDef$ +%1 | "
-                                                   "SubAbility$ %2")
-                                        .arg(countSvar, subSvar));
-            face.svars.insert(countSvar,
-                              QStringLiteral("Count$Valid Creature.blockingTriggeredAttacker/Times.%1").arg(amount));
-            face.svars.insert(subSvar,
-                              QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ -%1 | NumDef$ -%1").arg(amount));
+                                                   "ConditionCheckSVar$ %1 | ConditionSVarCompare$ GE1")
+                                        .arg(countSvar));
+            face.svars.insert(countSvar, QStringLiteral("SVar$%1/Times.%2").arg(extraSvar).arg(amount));
+            face.svars.insert(extraSvar, QStringLiteral("Count$Valid Creature.blockingTriggeredAttacker/Minus.1"));
             ++instance;
         }
     }
@@ -1216,9 +1215,11 @@ CardScript CardScript::parse(const QString &text)
                                   .arg(amount);
             } else if (family == QLatin1String("Training") && bare) {
                 prefix = QStringLiteral("Training");
+                // The bigger attacker is part of the trigger event (CR 702.149a), so it is not looked for again as the
+                // trigger resolves.
                 trigger = QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | "
                                          "IsPresent$ Creature.attacking+Other+powerGT%1X%2 | "
-                                         "TriggerZones$ Battlefield | Execute$ %1Trig%2");
+                                         "NoResolvingCheck$ True | TriggerZones$ Battlefield | Execute$ %1Trig%2");
                 effect = QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1");
                 extraText = QStringLiteral("Count$CardPower");
                 description = QStringLiteral("Training (Whenever this creature attacks with another creature with "
@@ -1227,9 +1228,10 @@ CardScript CardScript::parse(const QString &text)
                 prefix = QStringLiteral("Mentor");
                 // The target is an attacking creature with lesser power; the gate keeps the trigger from being
                 // offered when there is none (a trigger with no legal target is not put on the stack).
+                // Only the target is checked again as it resolves.
                 trigger = QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | "
                                          "IsPresent$ Creature.attacking+Other+powerLT%1X%2 | "
-                                         "TriggerZones$ Battlefield | Execute$ %1Trig%2");
+                                         "NoResolvingCheck$ True | TriggerZones$ Battlefield | Execute$ %1Trig%2");
                 effect = QStringLiteral("DB$ PutCounter | ValidTgts$ Creature.attacking+powerLT%1X%2 | "
                                         "TgtPrompt$ Select target attacking creature with lesser power | "
                                         "CounterType$ P1P1 | CounterNum$ 1");
