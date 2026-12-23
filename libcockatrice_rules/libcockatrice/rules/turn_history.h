@@ -67,6 +67,28 @@ struct TurnDamage
     CardFacts facts;
 };
 
+/// One damage event this turn, with both sides as they were when it happened: the source (identity, controller and
+/// facts at that moment) and what it damaged (a player, or a card with its identity, controller and facts). The
+/// server notes one for every DamageDone event, so the counts that look back over damage (`DamageThisTurn`,
+/// `NumDamageThisTurn`, `TotalDamageThisTurn`, ...) all read this one list. A card that later died or changed
+/// controller still reads as it was here.
+struct TurnDamageEvent
+{
+    QPair<quintptr, int> source; ///< identity and zone-change count of the source
+    int sourceControllerId = -1;
+    CardFacts sourceFacts;          ///< the source's facts when it dealt the damage (an emblem included)
+    int recipientPlayerId = -1;     ///< the damaged player, or -1 when a card was damaged
+    QPair<quintptr, int> recipient; ///< identity and zone-change count of the damaged card
+    int recipientControllerId = -1; ///< the controller of the damaged card then
+    CardFacts recipientFacts;
+    bool combat = false;
+    int amount = 0;
+    /// Damage beyond lethal, and whether the server could tell. A count that needs it answers unknown, never 0,
+    /// when excessKnown is false.
+    int excess = 0;
+    bool excessKnown = false;
+};
+
 /// Counters put on a permanent this turn, with the permanent as it was then.
 struct TurnCounters
 {
@@ -153,6 +175,8 @@ struct TurnHistory
     QList<TurnCast> casts;
     QList<TurnSacrifice> sacrifices;
     QList<TurnDamage> nonCombatDamage;
+    /// Every damage event this turn (combat and noncombat), in order; the counts that look back over damage read it.
+    QList<TurnDamageEvent> damageEvents;
     QList<TurnCounters> countersAdded;
     /// Attacking creatures this turn, as declared (`Count$CreaturesAttackedThisTurn <sel>`).
     QList<TurnAttacker> attackers;
@@ -233,6 +257,7 @@ struct TurnHistory
     void addCast(const TurnCast &cast);
     void addSacrifice(const TurnSacrifice &sac);
     void addNonCombatDamage(const TurnDamage &damage);
+    void addDamageEvent(const TurnDamageEvent &event);
     void addCounters(const TurnCounters &counters);
     /// Counters of @p kind (`Any`: every kind) put this turn, by @p viewerId only when @p byViewer, on permanents
     /// matching @p selector (@p source is `Self`); nullopt when one could not be judged or entries were dropped.

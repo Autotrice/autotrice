@@ -880,6 +880,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     // TRIG-CTX-b: the permanent that set an Entered trigger off, read live while it is still face-up on a battlefield.
     if (ctx.spell) {
         const Server_Card *entered = ctx.spell->getOfferedEvent().cardPtr();
+        if (entered) {
+            board.triggeredCardIdentity = reinterpret_cast<quintptr>(entered);
+        }
         if (entered && !entered->getFaceDown() && entered->getZone() &&
             entered->getZone()->getName() == ZoneNames::TABLE) {
             const bool mine = entered->getZone()->getPlayer() == ctx.caster;

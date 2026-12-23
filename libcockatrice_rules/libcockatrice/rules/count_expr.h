@@ -180,6 +180,9 @@ struct BoardView
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
     /// `CardToughness`, `CardManaCost`); unset when the trigger has none or it has since left.
     std::optional<CardFacts> triggeredCard;
+    /// The identity of that card (only compared), for the damage record counts that read it after it left
+    /// (`TriggeredCard$TotalDamageThisTurn`); unset when the event carried no card.
+    std::optional<quintptr> triggeredCardIdentity;
     /// TRIG-CTX-c: the attacking creature of an attack or block trigger, read live while it is still on a
     /// battlefield (`TriggeredAttacker$CardPower`, `CardToughness`, `CardManaCost`; TriggerEventRecord::attackerPtr());
     /// unset when the trigger has none or it has since left.
