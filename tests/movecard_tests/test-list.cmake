@@ -709,6 +709,7 @@ set(MOVECARD_STANDARD_TESTS
   tap_remember_tapped_test
   tap_untap_all_test
   t8_471_destroy_all_and_tap_all_relative_to_test
+  t8_478_one_when_you_do_trigger_per_remembered_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test

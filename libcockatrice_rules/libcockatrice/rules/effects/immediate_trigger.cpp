@@ -144,6 +144,9 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
 {
     static const QSet<QString> allowed = {"Execute", "ConditionDefined", "ConditionPresent", "ConditionCompare",
                                           "RememberObjects", "TriggerAmount", "RememberSVarAmount",
+                                          // REMEMBER-EACH: one "when you do" trigger per remembered object; the
+                                          // handler builds one offer per carried object.
+                                          "RememberEach",
                                           // Markers that change nothing the server does: Secondary$ True only says
                                           // the text is printed as a secondary part of the card, and
                                           // XAnnounceTitle$ is the prompt title for the X the cost announces (the

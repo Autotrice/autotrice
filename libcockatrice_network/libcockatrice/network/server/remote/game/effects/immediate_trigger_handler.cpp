@@ -600,13 +600,39 @@ public:
                             : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
                 .left(kMaxAnnotationLength);
 
-        auto effect = std::make_shared<ImmediateTriggerEffect>(
-            ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
-            execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount, rememberedAmount, annotation,
-            carried, carriedPlayers, carriedChosen,
-            ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent());
-        effect->carriedKnown = carriesCards || carriesPlayers;
-        out.effects.append(effect);
+        const auto makeEffect = [&](const QList<QPointer<Server_ArrowTarget>> &cards,
+                                    const QList<int> &playerIds, const QList<QPointer<Server_ArrowTarget>> &chosen,
+                                    bool known) {
+            auto effect = std::make_shared<ImmediateTriggerEffect>(
+                ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
+                execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount, rememberedAmount,
+                annotation, cards, playerIds, chosen,
+                ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent());
+            effect->carriedKnown = known;
+            out.effects.append(effect);
+        };
+
+        if (link.param(QStringLiteral("RememberEach")).trimmed() == QLatin1String("True")) {
+            // REMEMBER-EACH: one "when you do" trigger per remembered object, each carrying only that object. The
+            // remembered amount is not used again to multiply them: TriggerAmount$ is a number the chain reads, not
+            // a count of triggers here. Nothing remembered makes no trigger at all.
+            for (const QPointer<Server_ArrowTarget> &target : carried) {
+                if (target) {
+                    makeEffect({target}, {}, {}, true);
+                }
+            }
+            for (const int playerId : carriedPlayers) {
+                makeEffect({}, {playerId}, {}, true);
+            }
+            for (const QPointer<Server_ArrowTarget> &target : carriedChosen) {
+                if (target) {
+                    makeEffect({}, {}, {target}, true);
+                }
+            }
+            return {};
+        }
+
+        makeEffect(carried, carriedPlayers, carriedChosen, carriesCards || carriesPlayers);
         return {};
     }
 
