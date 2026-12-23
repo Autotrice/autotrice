@@ -22,12 +22,12 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -117,8 +117,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Swans", "Test Swans", "Test Healer", "Test Shuffler", "Test Shuffler",
-                             "Test Bolt", "Test Bolt", "Test Torment"}) {
+    for (const char *name : {"Test Swans", "Test Swans", "Test Healer", "Test Shuffler", "Test Shuffler", "Test Bolt",
+                             "Test Bolt", "Test Torment"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -261,8 +261,8 @@ protected:
     }
 
     /// Casts @p name from @p caster at @p target and resolves it.
-    Response::ResponseCode cast(Server_Player *caster, const char *name, Server_ArrowTarget *target,
-                                GameEventStorage &ges)
+    Response::ResponseCode
+    cast(Server_Player *caster, const char *name, Server_ArrowTarget *target, GameEventStorage &ges)
     {
         Server_Card *spell = put(caster, name, ZoneNames::STACK);
         if (!spell) {
@@ -279,8 +279,7 @@ protected:
     }
 
     /// Player 0's @p attackers attack player 1, the first one blocked by @p blocker when given; damage is dealt.
-    Response::ResponseCode
-    fight(const QList<Server_Card *> &attackers, Server_Card *blocker, GameEventStorage &out)
+    Response::ResponseCode fight(const QList<Server_Card *> &attackers, Server_Card *blocker, GameEventStorage &out)
     {
         ResponseContainer rc(0);
         Command_ConfirmCombat confirm;

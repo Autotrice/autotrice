@@ -2861,8 +2861,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
             Server_Card *victimCard =
                 a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
-            if (a.amount() <= 0 || !victim || !controller || !source ||
-                (a.target_card_id() != -1 && !victimCard)) {
+            if (a.amount() <= 0 || !victim || !controller || !source || (a.target_card_id() != -1 && !victimCard)) {
                 continue;
             }
             effectsupport::DamageBodyHit hit = effectsupport::damageBody(
@@ -2897,10 +2896,9 @@ QString CombatResolver::deal(Server_Player *dealer,
                 outer.library = &library;
                 outer.players = players;
                 outer.ask = [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); };
-                effecthandlers::DamageRedirectBodyPlan planned =
-                    effecthandlers::planDamageRedirectBody(game, library, players, outer, hit.holder,
-                                                           controller->getPlayerId(), victim, victimCard, a.amount(),
-                                                           true, source);
+                effecthandlers::DamageRedirectBodyPlan planned = effecthandlers::planDamageRedirectBody(
+                    game, library, players, outer, hit.holder, controller->getPlayerId(), victim, victimCard,
+                    a.amount(), true, source);
                 if (!planned.refusal.isEmpty()) {
                     return planned.refusal;
                 }
@@ -3188,71 +3186,72 @@ QString CombatResolver::deal(Server_Player *dealer,
                 // ReplacementResult$ Updated: the body ran and the damage is still dealt (Wolverine heals what he
                 // had, then takes this damage). Fall through to the damage below.
             } else {
-            QStringList told;
-            for (Server_Player *p : body->targets) {
-                if (body->hit.body.api == Body::PutCounter) {
-                    // The counters go on the holder; "that many plus one" / doubling lines apply (CR 614.5).
-                    Server_Card *holder = body->hit.holder;
-                    Server_CardZone *holderTable = p->getZones().value(ZoneNames::TABLE);
-                    const QString kind = Server_Card::normalizeCounterType(body->hit.body.counterType);
-                    QList<Server_Player *> livePlayers;
-                    for (Server_AbstractPlayer *each : game->getPlayers()) {
-                        if (auto *live = qobject_cast<Server_Player *>(each)) {
-                            livePlayers.append(live);
+                QStringList told;
+                for (Server_Player *p : body->targets) {
+                    if (body->hit.body.api == Body::PutCounter) {
+                        // The counters go on the holder; "that many plus one" / doubling lines apply (CR 614.5).
+                        Server_Card *holder = body->hit.holder;
+                        Server_CardZone *holderTable = p->getZones().value(ZoneNames::TABLE);
+                        const QString kind = Server_Card::normalizeCounterType(body->hit.body.counterType);
+                        QList<Server_Player *> livePlayers;
+                        for (Server_AbstractPlayer *each : game->getPlayers()) {
+                            if (auto *live = qobject_cast<Server_Player *>(each)) {
+                                livePlayers.append(live);
+                            }
                         }
+                        const int landing =
+                            effectsupport::replacedCounterCount(library, livePlayers, holder, p, kind, body->amount, p);
+                        const int before = holder->getCounter(holder->counterIdForType(kind));
+                        ResolveUndoStep counterStep;
+                        counterStep.kind = ResolveUndoStep::CardCounter;
+                        counterStep.playerId = p->getPlayerId();
+                        if (holderTable && landing > 0 &&
+                            mutators::setCardCounterByType(ges, p->getPlayerId(), holderTable, holder, kind,
+                                                           before + landing, &counterStep)) {
+                            record.steps.append(counterStep);
+                            told.append(
+                                QStringLiteral("%1 gets %2 %3 counter(s)").arg(nameOf(holder)).arg(landing).arg(kind));
+                        }
+                        continue;
                     }
-                    const int landing =
-                        effectsupport::replacedCounterCount(library, livePlayers, holder, p, kind, body->amount, p);
-                    const int before = holder->getCounter(holder->counterIdForType(kind));
-                    ResolveUndoStep counterStep;
-                    counterStep.kind = ResolveUndoStep::CardCounter;
-                    counterStep.playerId = p->getPlayerId();
-                    if (holderTable && landing > 0 &&
-                        mutators::setCardCounterByType(ges, p->getPlayerId(), holderTable, holder, kind,
-                                                       before + landing, &counterStep)) {
-                        record.steps.append(counterStep);
-                        told.append(
-                            QStringLiteral("%1 gets %2 %3 counter(s)").arg(nameOf(holder)).arg(landing).arg(kind));
+                    if (body->hit.body.api == Body::GainLife) {
+                        ResolveUndoStep gain;
+                        mutators::changeLife(p, ges, body->amount, &gain);
+                        record.steps.append(gain);
+                        told.append(QStringLiteral("%1 gains %2 life").arg(p->getPlayerName()).arg(body->amount));
+                        continue;
                     }
-                    continue;
-                }
-                if (body->hit.body.api == Body::GainLife) {
-                    ResolveUndoStep gain;
-                    mutators::changeLife(p, ges, body->amount, &gain);
-                    record.steps.append(gain);
-                    told.append(QStringLiteral("%1 gains %2 life").arg(p->getPlayerName()).arg(body->amount));
-                    continue;
-                }
-                Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-                Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
-                if (!deck || !grave) {
-                    continue;
-                }
-                const int n = qMin(body->amount, int(deck->getCards().size()));
-                ResolveUndoStep undoStep;
-                undoStep.kind = ResolveUndoStep::Mill;
-                undoStep.playerId = p->getPlayerId();
-                for (int c = 0; c < n; ++c) {
-                    Server_Card *milled = deck->getCards().at(0);
-                    CardToMove top;
-                    top.set_card_id(0); // the library is addressed by position, not card id
-                    const int milledId = milled->getId();
-                    if (mutators::moveCard(p, ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
-                        break;
+                    Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+                    Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+                    if (!deck || !grave) {
+                        continue;
                     }
-                    undoStep.milledCardIds.append(milledId);
+                    const int n = qMin(body->amount, int(deck->getCards().size()));
+                    ResolveUndoStep undoStep;
+                    undoStep.kind = ResolveUndoStep::Mill;
+                    undoStep.playerId = p->getPlayerId();
+                    for (int c = 0; c < n; ++c) {
+                        Server_Card *milled = deck->getCards().at(0);
+                        CardToMove top;
+                        top.set_card_id(0); // the library is addressed by position, not card id
+                        const int milledId = milled->getId();
+                        if (mutators::moveCard(p, ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
+                            break;
+                        }
+                        undoStep.milledCardIds.append(milledId);
+                    }
+                    if (!undoStep.milledCardIds.isEmpty()) {
+                        record.steps.append(undoStep);
+                    }
+                    told.append(QStringLiteral("%1 mills %2 card(s)")
+                                    .arg(p->getPlayerName())
+                                    .arg(undoStep.milledCardIds.size()));
                 }
-                if (!undoStep.milledCardIds.isEmpty()) {
-                    record.steps.append(undoStep);
-                }
-                told.append(
-                    QStringLiteral("%1 mills %2 card(s)").arg(p->getPlayerName()).arg(undoStep.milledCardIds.size()));
-            }
-            summary += QStringLiteral("; %1 replaces %2's %3 damage: %4")
-                           .arg(body->hit.holder->getName(), victim->getPlayerName())
-                           .arg(a.amount())
-                           .arg(told.join(QStringLiteral(", ")));
-            continue;
+                summary += QStringLiteral("; %1 replaces %2's %3 damage: %4")
+                               .arg(body->hit.holder->getName(), victim->getPlayerName())
+                               .arg(a.amount())
+                               .arg(told.join(QStringLiteral(", ")));
+                continue;
             }
         }
         if (targetCardId != -1) {

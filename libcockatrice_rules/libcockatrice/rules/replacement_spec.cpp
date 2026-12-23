@@ -1795,8 +1795,7 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     QStringList &perm = out.permanentReasons;
     static const QSet<QString> keys = {"Event",       "Prevent",       "IsCombat",  "ActiveZones", "ValidSource",
                                        "ValidTarget", "Description",   "Secondary", "PlayerTurn",  "DamageAmount",
-                                       "Hellbent",    "RetiresEffect", "GainsLife", "RedirectTo",
-                                       "ReplacementResult"};
+                                       "Hellbent",    "RetiresEffect", "GainsLife", "RedirectTo",  "ReplacementResult"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !((!amountForm || allowGate) && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
@@ -2965,8 +2964,8 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
             "Shuffle",    "NoShuffle",        "LibraryPosition",  "Mandatory",      "ChangeType", "ChangeNum",
             "SubAbility", "SpellDescription", "StackDescription", "RememberChanged"};
         // ReplacedTarget: a damage victim that is a card (Weeping Angel shuffles the damaged creature away).
-        static const QStringList forms = {"Self", "EffectSource", "Equipped", "Enchanted", "Remembered",
-                                          "ReplacedTarget"};
+        static const QStringList forms = {"Self",      "EffectSource", "Equipped",
+                                          "Enchanted", "Remembered",   "ReplacedTarget"};
         TriggerScope scope;
         scope.replacementBody = true;
         return onlyKeys(link, keys) && (who.isEmpty() || forms.contains(who)) &&
@@ -3152,8 +3151,7 @@ static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, Repla
     out.filter = parsePrevention(filterLine, true);
     const ReplacementSpec::Prevention &f = out.filter;
     // A player or a card can be the damaged victim (a creature is a card).
-    if (!f.permanentSupported() ||
-        !(f.targetYou || f.targetPlayer || f.targetOpponent || f.hasTargetCard)) {
+    if (!f.permanentSupported() || !(f.targetYou || f.targetPlayer || f.targetOpponent || f.hasTargetCard)) {
         return false;
     }
     out.api = ReplacementSpec::DamageBody::Chain;

@@ -1078,8 +1078,8 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
             const std::optional<CombatBlockSnapshot> &stored = targeting->getCombatBlockSnapshot();
             snapshot = stored ? &*stored : nullptr;
         }
-        serverrules::fillCombatRelations(facts, card, source, nullptr, caster->getGame()->getCombat(), caster,
-                                         nullptr, snapshot);
+        serverrules::fillCombatRelations(facts, card, source, nullptr, caster->getGame()->getCombat(), caster, nullptr,
+                                         snapshot);
     }
     const rules::Match m = spec.cards.matches(facts);
     if (m == rules::Match::No) {
@@ -3989,8 +3989,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const QString zoneWord = link.param(QStringLiteral("Zone")).trimmed();
         const char *zoneName = zoneWord.isEmpty() || zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
-                              : zoneWord == QLatin1String("Graveyard")                       ? ZoneNames::GRAVE
-                                                                                            : nullptr;
+                               : zoneWord == QLatin1String("Graveyard")                       ? ZoneNames::GRAVE
+                                                                                              : nullptr;
         if (!zoneName) {
             why = QStringLiteral("this vote reads cards from a zone the server does not read; resolve it by hand");
             return false;
@@ -4000,9 +4000,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             Server_CardZone *zone = player->getZones().value(zoneName);
             const bool yours = player == caster;
             for (Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {
-                rules::CardFacts facts =
-                    serverrules::factsOf(library, each, battlefield && yours, each == sourcePermanent, false,
-                                         sourcePermanent);
+                rules::CardFacts facts = serverrules::factsOf(library, each, battlefield && yours,
+                                                              each == sourcePermanent, false, sourcePermanent);
                 if (!battlefield) {
                     facts.ownerKnown = true; // a graveyard (like a hand or exile) belongs to its owner
                     facts.ownerId = player->getPlayerId();

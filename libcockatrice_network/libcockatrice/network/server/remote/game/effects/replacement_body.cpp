@@ -421,8 +421,7 @@ public:
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Damage;
         step.playerId = controller->getPlayerId();
-        if (mutators::setCardDamage(controller, ges, card->getId(), 0, &step) == Response::RespOk &&
-            step.delta != 0) {
+        if (mutators::setCardDamage(controller, ges, card->getId(), 0, &step) == Response::RespOk && step.delta != 0) {
             undoSteps.append(step);
         }
     }
@@ -616,14 +615,16 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
         const bool infect = keywords.contains(QStringLiteral("Infect"));
         const bool wither = keywords.contains(QStringLiteral("Wither"));
         if (infect || damageSource->isCommander()) {
-            return refuse(request, {}, QStringLiteral("this redirected damage from %1 needs infect or commander "
-                                                      "damage, which the server doesn't apply; deal it by hand")
-                                          .arg(nameOf(damageSource)));
+            return refuse(request, {},
+                          QStringLiteral("this redirected damage from %1 needs infect or commander "
+                                         "damage, which the server doesn't apply; deal it by hand")
+                              .arg(nameOf(damageSource)));
         }
         if (wither && request.spec.damageBody.redirectTo == Body::Holder) {
-            return refuse(request, {}, QStringLiteral("this redirected damage from %1 puts -1/-1 counters instead; "
-                                                      "deal it by hand")
-                                          .arg(nameOf(damageSource)));
+            return refuse(request, {},
+                          QStringLiteral("this redirected damage from %1 puts -1/-1 counters instead; "
+                                         "deal it by hand")
+                              .arg(nameOf(damageSource)));
         }
     }
     const auto planFor = [&](Server_Player *player) {
@@ -874,7 +875,7 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
             return QStringLiteral("this healing names %1 cards; heal them by hand").arg(cards.size());
         }
         out.append(std::make_shared<BodyEffect>(request.outer.game,
-                                               std::make_shared<HealDamageBodyEffect>(cards.first().card)));
+                                                std::make_shared<HealDamageBodyEffect>(cards.first().card)));
         return {};
     }
     if (link.api == QLatin1String("RemoveCounter")) {
@@ -1508,10 +1509,9 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     const rules::CardFace *face = serverrules::faceOf(library, hit.holder);
     // S5b: an Effect's line came from its own face; a permanent's line is looked up on the holder again (a granted line
     // lives on the grantor's face, not the receiver's).
-    std::optional<rules::ReplacementSpec> spec = hit.effectId >= 0
-                                                    ? std::optional<rules::ReplacementSpec>(hit.spec)
-                                                : face ? redirectSpecOf(*face, hit.body)
-                                                       : std::nullopt;
+    std::optional<rules::ReplacementSpec> spec = hit.effectId >= 0 ? std::optional<rules::ReplacementSpec>(hit.spec)
+                                                 : face            ? redirectSpecOf(*face, hit.body)
+                                                                   : std::nullopt;
     if (!spec || !face) {
         return refuse(QStringLiteral("%1 changes this damage in a way the server can't read; deal it by hand")
                           .arg(nameOf(hit.holder)));

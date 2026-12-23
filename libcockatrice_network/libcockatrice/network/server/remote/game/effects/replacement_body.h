@@ -118,7 +118,7 @@ struct DamageRedirectBodyPlan
     /// t8-482: the body updates the event instead of replacing it (`ReplacementResult$ Updated`): its effects run
     /// and the damage is still dealt afterwards.
     bool updated = false;
-    QString refusal;      ///< why the damage stays manual (already in the gap log)
+    QString refusal; ///< why the damage stays manual (already in the gap log)
     QList<std::shared_ptr<PlannedEffect>> effects;
 };
 
