@@ -4335,7 +4335,9 @@ void checkChain(const CardFace &face,
             int choiceTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool choiceChosen = playerChosen;
             ChainFlow choiceFlow = flowAfterLink(oneChoice ? before : flow, ability);
-            choiceFlow.branchRoot = oneChoice && choiceFlow.earlier == QLatin1String("vote");
+            // T6: the branch is spliced from the choice link, which changes nothing by itself: a draw at its head
+            // is planned from the library as it stands. Any other earlier link keeps it manual.
+            choiceFlow.branchRoot = choiceFlow.earlier == QLatin1String("vote");
             // EachVote$: the choice runs once for each vote cast for it, with the voter remembered; the server plans
             // each vote as a RepeatEach iteration over its voter (voteexpand::VotePass), so it is checked as one.
             const ScriptAbility checkedLink =

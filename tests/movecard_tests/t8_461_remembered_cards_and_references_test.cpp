@@ -362,6 +362,28 @@ TEST(T8461Support, DigRevealOptionalRemembersTheOneCardItShows)
                     .contains(QStringLiteral("param:Dig.RevealOptional")));
 }
 
+TEST(T8461Support, DrawRememberedInAVoteBranchDiscardsAsManyAsDrawn)
+{
+    const auto reasons = [](const char *text) {
+        const rules::CardFace face = rules::CardScript::parse(QString::fromUtf8(text)).faces.value(0);
+        return rules::checkSupport(face).abilities.value(0).reasons;
+    };
+    // Messenger Jays: the quill branch draws its votes and discards that many.
+    EXPECT_FALSE(reasons("Name:Test Jays\nManaCost:4 U\nTypes:Creature Bird\nPT:2/1\n"
+                         "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                         "Execute$ TrigVote\n"
+                         "SVar:TrigVote:DB$ Vote | Defined$ Player | Choices$ DBVoteFeather,DBVoteQuill | "
+                         "StoreVoteNum$ True\n"
+                         "SVar:DBVoteFeather:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ VoteNum\n"
+                         "SVar:DBVoteQuill:DB$ Draw | NumCards$ VoteNum | SubAbility$ DBDiscard | "
+                         "RememberDrawn$ AllReplaced\n"
+                         "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ X | Mode$ TgtChoose | "
+                         "SubAbility$ DBCleanup\n"
+                         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                         "SVar:X:Remembered$Amount\n")
+                         .contains(QStringLiteral("param:Draw.RememberDrawn")));
+}
+
 TEST(T8461Support, DrawRememberedLetsTheTargetedPlayerDiscard)
 {
     const auto reasons = [](const char *text) {

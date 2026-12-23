@@ -116,23 +116,24 @@ TEST(T6RememberZoneMoveProducersB, SingleModeCharmDrawReadsTheDrawnCards)
                          "param:Draw.RememberDrawn"));
 }
 
-TEST(T6RememberZoneMoveProducersB, VoteChoiceDrawStaysManual)
+TEST(T6RememberZoneMoveProducersB, VoteChoiceDrawReadsTheDrawnCards)
 {
-    // Messenger Jays: several vote choices can run, so the draw may follow another choice's changes.
-    EXPECT_TRUE(hasReason("Name:Test Jays\nManaCost:4 U\nTypes:Creature Bird\nPT:2/1\n"
-                          "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-                          "Execute$ TrigVote\n"
-                          "SVar:TrigVote:DB$ Vote | Defined$ Player | Choices$ DBVoteFeather,DBVoteQuill | "
-                          "StoreVoteNum$ True\n"
-                          "SVar:DBVoteFeather:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | "
-                          "CounterNum$ VoteNum\n"
-                          "SVar:DBVoteQuill:DB$ Draw | NumCards$ VoteNum | SubAbility$ DBDiscard | "
-                          "RememberDrawn$ AllReplaced\n"
-                          "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ X | Mode$ TgtChoose | "
-                          "SubAbility$ DBCleanup\n"
-                          "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-                          "SVar:X:Remembered$Amount\n",
-                          "param:Draw.RememberDrawn"));
+    // Messenger Jays: the vote is the branch's only earlier link, so the quill draw is planned from the library as
+    // it stands and the discard reads the drawn cards.
+    EXPECT_TRUE(noReason("Name:Test Jays\nManaCost:4 U\nTypes:Creature Bird\nPT:2/1\n"
+                         "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                         "Execute$ TrigVote\n"
+                         "SVar:TrigVote:DB$ Vote | Defined$ Player | Choices$ DBVoteFeather,DBVoteQuill | "
+                         "StoreVoteNum$ True\n"
+                         "SVar:DBVoteFeather:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | "
+                         "CounterNum$ VoteNum\n"
+                         "SVar:DBVoteQuill:DB$ Draw | NumCards$ VoteNum | SubAbility$ DBDiscard | "
+                         "RememberDrawn$ AllReplaced\n"
+                         "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ X | Mode$ TgtChoose | "
+                         "SubAbility$ DBCleanup\n"
+                         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                         "SVar:X:Remembered$Amount\n",
+                         "param:Draw.RememberDrawn"));
 }
 
 // --- Draw: what stays manual ------------------------------------------------------------------------
@@ -151,17 +152,18 @@ TEST(T6RememberZoneMoveProducersB, UpToDrawWithRememberedStaysManual)
                           "param:Draw.RememberDrawn"));
 }
 
-TEST(T6RememberZoneMoveProducersB, DiscardOfATargetedPlayerAfterADrawStaysManual)
+TEST(T6RememberZoneMoveProducersB, DiscardOfATargetedPlayerAfterADrawIsRead)
 {
-    // Laquatus's Creativity: the discard takes from the targeted player, not from the drawer's hand.
-    EXPECT_TRUE(hasReason("Name:Test Creativity\nManaCost:4 U\nTypes:Sorcery\n"
-                          "A:SP$ Draw | NumCards$ X | ValidTgts$ Player | RememberDrawn$ AllReplaced | "
-                          "SubAbility$ DBDiscard\n"
-                          "SVar:DBDiscard:DB$ Discard | Defined$ Targeted | Mode$ TgtChoose | NumCards$ 1 | "
-                          "SubAbility$ DBCleanup\n"
-                          "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-                          "SVar:X:TargetedPlayer$CardsInHand\n",
-                          "param:Draw.RememberDrawn"));
+    // Laquatus's Creativity: the draw targets the player, so `Defined$ Targeted` is the drawer and the discard can
+    // read the drawn cards.
+    EXPECT_TRUE(noReason("Name:Test Creativity\nManaCost:4 U\nTypes:Sorcery\n"
+                         "A:SP$ Draw | NumCards$ X | ValidTgts$ Player | RememberDrawn$ AllReplaced | "
+                         "SubAbility$ DBDiscard\n"
+                         "SVar:DBDiscard:DB$ Discard | Defined$ Targeted | Mode$ TgtChoose | NumCards$ 1 | "
+                         "SubAbility$ DBCleanup\n"
+                         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                         "SVar:X:TargetedPlayer$CardsInHand\n",
+                         "param:Draw.RememberDrawn"));
 }
 
 // --- Dig: RememberRevealed needs a full reveal ------------------------------------------------------
