@@ -3868,10 +3868,18 @@ void checkChain(const CardFace &face,
     }
     // EFFECT-REMEMBERS-WHAT-IT-MOVED: `NewController$ Remembered` names the player an earlier link of this chain
     // remembered (a Clash's RememberClasher$); the defined resolver reads that set at resolve.
-    if ((ability.api == QLatin1String("GainControl") || ability.api == QLatin1String("GainControlVariant")) &&
-        ability.param(QStringLiteral("NewController")).trimmed() == QLatin1String("Remembered") &&
-        flow.remembersPlayers) {
-        linkReasons.removeAll(QStringLiteral("newController:Remembered"));
+    // `NewController$ RememberedController` names the controller of the cards an earlier link remembered; without
+    // such a producer (or the source permanent's stored memory) there is nobody to name, and the resolve would refuse.
+    if (ability.api == QLatin1String("GainControl") || ability.api == QLatin1String("GainControlVariant")) {
+        const QString newController = ability.param(QStringLiteral("NewController")).trimmed();
+        if (newController == QLatin1String("Remembered")) {
+            if (flow.remembersPlayers) {
+                linkReasons.removeAll(QStringLiteral("newController:Remembered"));
+            }
+        } else if (PlayerSpec::parse(newController).kind == PlayerSpec::Kind::RememberedController &&
+                   !flow.remembers && !readsStoredMemory(face)) {
+            linkReasons.append(QStringLiteral("newController:RememberedController"));
+        }
     }
     reasons.append(linkReasons);
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
