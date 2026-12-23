@@ -232,6 +232,10 @@ struct EndOfTurnBuff
     bool changesColors = false;
     bool overwriteColors = false;
     QStringList colors;
+    /// NAME-IN-EFFECT: an Animate's `Name$`: the permanent has this name while the buff stands. When several buffs set
+    /// one, the latest (by timestamp) wins; serverrules::nameInEffect reads it for name checks and the legend rule,
+    /// never for a script lookup (that keeps the card's own getName()).
+    QString newName;
     /// DURATION-RECORD: how long the buff lasts: until the turn ends (default), Permanent (`Duration$ Permanent`: kept
     /// past the turn's end until the permanent leaves the battlefield), until a player's next turn begins
     /// (`UntilYourNextTurn`, goad, detain), until the combat phase ends (`UntilEndOfCombat`), Perpetual (follows a
@@ -302,7 +306,7 @@ struct EndOfTurnBuff
                removeTypes == o.removeTypes && allCreatureTypes == o.allCreatureTypes &&
                removedAbilityIndex == o.removedAbilityIndex && revertCost == o.revertCost &&
                enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
-               overwriteColors == o.overwriteColors && colors == o.colors;
+               overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName;
     }
 };
 

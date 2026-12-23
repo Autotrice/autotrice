@@ -1601,7 +1601,11 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
         for (const QString &keyword : facts.keywords) {
             facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
         }
-        if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
+        const QString effectName = serverrules::nameInEffect(card);
+        if (!effectName.isEmpty()) {
+            facts.nameKnown = true;
+            facts.name = effectName;
+        } else if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
             facts.nameKnown = true;
             facts.name = card->getName();
         }
