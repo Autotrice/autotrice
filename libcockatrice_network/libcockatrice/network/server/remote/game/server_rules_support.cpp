@@ -1928,6 +1928,11 @@ void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
     if (objects->xValue) {
         facts.xValue = objects->xValue; // the trigger's count value, for `cmcEQX`-style tests
     }
+    // `TriggeredProduced`: the mana the triggering tap produced (unknown for every other event).
+    if (objects->producedKnown) {
+        facts.triggeredProducedManaKnown = true;
+        facts.triggeredProducedMana = objects->producedMana;
+    }
     // `TriggeredCards`: the card is one of the ChangesZoneAll trigger's batch cards.
     if (objects->triggeredCardsKnown) {
         facts.triggeredCardsKnown = true;
@@ -3662,6 +3667,34 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         Q_UNUSED(cache_unused);
         const Server_Player *youPlayer = sourcePlayer ? sourcePlayer : (youControl ? cardPlayer : nullptr);
         if (youPlayer) {
+            // TOP-OF-LIBRARY: `SharesColorWith TopOfLibrary` reads the colours of the top card of the source
+            // controller's library. Read once per player and command when a cache is active.
+            const auto readTopLibrary = [&](rules::CardFacts::ColorRef &out) {
+                out.known = true;
+                const Server_CardZone *deck = youPlayer->getZones().value(ZoneNames::DECK, nullptr);
+                const Server_Card *top = deck && !deck->getCards().isEmpty() ? deck->getCards().first() : nullptr;
+                if (!top) {
+                    return; // an empty library: no top card shares a colour
+                }
+                if (top->getFaceDown()) {
+                    out.known = false; // a face-down card's colours are hidden
+                    return;
+                }
+                const rules::CardFacts topFacts =
+                    buildFacts(library, top, false, false, false, nullptr, false, nullptr, false);
+                out.known = topFacts.colorsKnown;
+                out.colors = topFacts.colors;
+            };
+            if (cache) {
+                BoardEvalCache::PlayerNameCache &topCache = cache->playerNames[youPlayer];
+                if (!topCache.topLibraryBuilt) {
+                    topCache.topLibraryBuilt = true;
+                    readTopLibrary(topCache.topLibraryColorRef);
+                }
+                facts.topOfLibraryColorRef = topCache.topLibraryColorRef;
+            } else {
+                readTopLibrary(facts.topOfLibraryColorRef);
+            }
             if (cache) {
                 BoardEvalCache::PlayerNameCache &pCache = cache->playerNames[youPlayer];
                 if (!pCache.built) {
@@ -3835,10 +3868,13 @@ TriggeredObjectsScope::TriggeredObjectsScope(const Server_Card *triggeredCard,
                                              bool triggeredTargetKnown,
                                              const QList<Server_Card *> &triggeredCards,
                                              bool triggeredCardsKnown,
-                                             std::optional<int> xValue)
+                                             std::optional<int> xValue,
+                                             const QString &producedMana,
+                                             bool producedKnown)
     : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker), triggeredNewCard(triggeredNewCard),
       triggeredTarget(triggeredTarget), triggeredTargetKnown(triggeredTargetKnown),
-      triggeredCardsKnown(triggeredCardsKnown), xValue(xValue), previous(activeTriggeredObjects)
+      triggeredCardsKnown(triggeredCardsKnown), xValue(xValue), producedMana(producedMana),
+      producedKnown(producedKnown), previous(activeTriggeredObjects)
 {
     for (const Server_Card *batchCard : triggeredCards) {
         this->triggeredCards.append(batchCard);
