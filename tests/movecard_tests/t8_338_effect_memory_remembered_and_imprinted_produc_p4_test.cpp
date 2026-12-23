@@ -291,8 +291,7 @@ TEST_F(T8338EffectMemoryRememberedAndImprintedProducP4Test, SupportCheckAcceptsR
     // The chain never reads the carried cards: nothing to carry is fine.
     EXPECT_FALSE(reasons("DB$ ImmediateTrigger | Execute$ Go | RememberDiscarded$ True", {}).contains(key));
     // A value that is not a flag stays manual.
-    EXPECT_TRUE(
-        reasons("DB$ ImmediateTrigger | Execute$ Go | RememberDiscarded$ Targeted", reads).contains(key));
+    EXPECT_TRUE(reasons("DB$ ImmediateTrigger | Execute$ Go | RememberDiscarded$ Targeted", reads).contains(key));
 }
 
 TEST_F(T8338EffectMemoryRememberedAndImprintedProducP4Test, ReflexiveTriggerCarriesTheDiscardedCard)
@@ -329,8 +328,7 @@ TEST_F(T8338EffectMemoryRememberedAndImprintedProducP4Test, SupportCheckAcceptsR
     };
     const QString key = QStringLiteral("param:Investigate.RememberInvestigatingPlayers");
     const QMap<QString, QString> draws{{"Go", "DB$ Draw | Defined$ Remembered | NumCards$ 1"}};
-    EXPECT_FALSE(
-        reasons("DB$ Investigate | RememberInvestigatingPlayers$ True | SubAbility$ Go", draws).contains(key));
+    EXPECT_FALSE(reasons("DB$ Investigate | RememberInvestigatingPlayers$ True | SubAbility$ Go", draws).contains(key));
     // A value that is not a flag stays manual.
     EXPECT_TRUE(
         reasons("DB$ Investigate | RememberInvestigatingPlayers$ Targeted | SubAbility$ Go", draws).contains(key));
@@ -375,12 +373,12 @@ TEST_F(T8338EffectMemoryRememberedAndImprintedProducP4Test, SupportCheckAcceptsF
     // A card target still keeps the effect manual: the binding reads a controller, not a remembered card set.
     const QMap<QString, QString> svars{{"RaiseCost", "Mode$ RaiseCost | Type$ Spell | ValidCard$ Card.nonCreature | "
                                                      "Activator$ You | Amount$ 2"}};
-    EXPECT_TRUE(rules::checkAbilityLink(
-                    rules::ScriptAbility::parse(
-                        "DB$ Effect | StaticAbilities$ RaiseCost | ValidTgts$ Creature | ForgetOnCast$ "
-                        "Card.nonCreature+YouCtrl | Duration$ Permanent"),
-                    false, &svars)
-                    .contains(QStringLiteral("param:Effect.ForgetOnCast.shape")));
+    EXPECT_TRUE(
+        rules::checkAbilityLink(
+            rules::ScriptAbility::parse("DB$ Effect | StaticAbilities$ RaiseCost | ValidTgts$ Creature | ForgetOnCast$ "
+                                        "Card.nonCreature+YouCtrl | Duration$ Permanent"),
+            false, &svars)
+            .contains(QStringLiteral("param:Effect.ForgetOnCast.shape")));
 }
 
 } // namespace

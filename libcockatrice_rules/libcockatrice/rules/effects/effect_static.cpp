@@ -1352,8 +1352,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const bool cardTarget = link.has(QStringLiteral("ValidTgts")) &&
                                     (forgetTarget.hasCards || forgetTarget.players == TargetSpec::None ||
                                      !forgetTarget.unsupported.isEmpty());
-            if (cardTarget || link.has(QStringLiteral("RememberObjects")) ||
-                link.has(QStringLiteral("ImprintCards")) ||
+            if (cardTarget || link.has(QStringLiteral("RememberObjects")) || link.has(QStringLiteral("ImprintCards")) ||
                 (link.has(QStringLiteral("Duration")) &&
                  link.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) ||
                 link.has(QStringLiteral("Triggers")) || link.has(QStringLiteral("ReplacementEffects"))) {

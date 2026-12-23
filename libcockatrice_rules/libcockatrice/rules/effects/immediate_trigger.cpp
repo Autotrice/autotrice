@@ -143,8 +143,7 @@ CarriedObjects carriedObjects(const QString &value)
 QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Execute", "ConditionDefined", "ConditionPresent", "ConditionCompare",
-                                          "RememberObjects", "RememberDiscarded", "TriggerAmount",
-                                          "RememberSVarAmount",
+                                          "RememberObjects", "RememberDiscarded", "TriggerAmount", "RememberSVarAmount",
                                           // REMEMBER-EACH: one "when you do" trigger per remembered object; the
                                           // handler builds one offer per carried object.
                                           "RememberEach",
