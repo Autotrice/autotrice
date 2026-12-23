@@ -67,11 +67,51 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
 /// shares no name and is skipped.
 void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered);
 
+/// #2527: the players this resolve remembered (a RepeatEach pass frames its player as one), for `RememberedPlayerCtrl`
+/// on a card @p controller controls. Left Unknown when nothing remembered a player.
+void applyRememberedPlayers(rules::CardFacts &facts,
+                            const RememberedCards *remembered,
+                            const Server_Player *controller);
+
 /// True when a battlefield bare `Event$ Untap | Layer$ CantHappen` line holds @p card tapped against an untap effect.
 bool untapEffectBlocked(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         const Server_Card *card,
                         const Server_Player *cardController);
+
+/// True when a battlefield `Event$ TurnFaceUp | Layer$ CantHappen` line (Karlov Watchdog, Unable to Scream) keeps
+/// @p card from being turned face up by @p cardController.
+bool turnFaceUpBlocked(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *card,
+                       const Server_AbstractPlayer *cardController);
+
+/// Why turning @p card face up by @p controller is refused right now: a `Layer$ CantHappen` line keeps it down, or
+/// the counters its turn-face-up line would put on it can't be read. Empty when the turn-up can be automated.
+QString turnFaceUpRefusal(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *card,
+                          Server_Player *controller);
+
+/// The counters a `Event$ TurnFaceUp | ValidCard$ Card.Self` line puts on @p card as it is turned face up, read
+/// against the board (a computed amount and the counter doublers). std::nullopt when such a line's amount can't be
+/// read; an empty list when the face has none.
+std::optional<QList<std::pair<QString, int>>> turnFaceUpCounters(Server_Game *game,
+                                                                 const rules::CardScriptLibrary &library,
+                                                                 Server_Card *card,
+                                                                 Server_Player *controller);
+
+/// Adds @p counters to @p card (one mutator call per type), or takes them off again for an undo.
+void applyTurnFaceUpCounters(GameEventStorage &ges,
+                             int playerId,
+                             Server_CardZone *table,
+                             Server_Card *card,
+                             const QList<std::pair<QString, int>> &counters);
+void undoTurnFaceUpCounters(GameEventStorage &ges,
+                            int playerId,
+                            Server_CardZone *table,
+                            Server_Card *card,
+                            const QList<std::pair<QString, int>> &counters);
 
 /// Shows @p owner's @p hand (only @p cardIds when not empty) to the table, or privately to @p lookerId.
 void showHand(Server_AbstractPlayer *owner,

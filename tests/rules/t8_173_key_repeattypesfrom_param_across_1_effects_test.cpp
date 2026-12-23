@@ -49,23 +49,23 @@ TEST(RepeatTypesFrom, ValidZonePoolsNameTheirZone)
     const RepeatEachPlan library = planFor(QStringLiteral("RepeatTypesFrom$ ValidLibrary Card.IsImprinted"));
     EXPECT_TRUE(library.isSupported()) << library.reasons.join(",").toStdString();
     EXPECT_EQ(library.over, RepeatEachPlan::Over::Types);
-    EXPECT_EQ(library.zone, QStringLiteral("deck"));
+    EXPECT_EQ(library.zones, QStringList{QStringLiteral("deck")});
     EXPECT_EQ(library.typesValid, QStringLiteral("Card.IsImprinted"));
 
     // Grime Gorger: a graveyard pool owned by the defending player.
     const RepeatEachPlan graveyard =
         planFor(QStringLiteral("RepeatTypesFrom$ ValidGraveyard Card.OwnedBy TriggeredDefendingPlayer"));
     EXPECT_TRUE(graveyard.isSupported()) << graveyard.reasons.join(",").toStdString();
-    EXPECT_EQ(graveyard.zone, QStringLiteral("grave"));
+    EXPECT_EQ(graveyard.zones, QStringList{QStringLiteral("grave")});
 
     // Only I Know What Awaits: a bare `Valid` is the battlefield.
     const RepeatEachPlan battlefield = planFor(QStringLiteral("RepeatTypesFrom$ Valid Permanent.OppCtrl"));
     EXPECT_TRUE(battlefield.isSupported()) << battlefield.reasons.join(",").toStdString();
-    EXPECT_EQ(battlefield.zone, QStringLiteral("table"));
+    EXPECT_EQ(battlefield.zones, QStringList{QStringLiteral("table")});
 
     const RepeatEachPlan exile = planFor(QStringLiteral("RepeatTypesFrom$ ValidExile Card"));
     EXPECT_TRUE(exile.isSupported()) << exile.reasons.join(",").toStdString();
-    EXPECT_EQ(exile.zone, QStringLiteral("rfg"));
+    EXPECT_EQ(exile.zones, QStringList{QStringLiteral("rfg")});
 }
 
 TEST(RepeatTypesFrom, ChosenTypeInTheBodyIsThePassType)
@@ -85,7 +85,7 @@ TEST(RepeatTypesFrom, ThisTurnCastPoolReadsTheCastCards)
         planFor(QStringLiteral("RepeatTypesFrom$ ThisTurnCast_Card.nonCreature+YouCtrl+sharesCardTypeWith Remembered"));
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     EXPECT_TRUE(plan.typesFromCast);
-    EXPECT_TRUE(plan.zone.isEmpty());
+    EXPECT_TRUE(plan.zones.isEmpty());
     EXPECT_EQ(plan.typesValid, QStringLiteral("Card.nonCreature+YouCtrl+sharesCardTypeWith Remembered"));
 }
 
@@ -107,14 +107,29 @@ TEST(RepeatTypesFrom, TwoLoopSourcesAreAmbiguous)
 TEST(RepeatTypesFrom, SecondCardTypePassChoicesAreOrdinaryLinks)
 {
     // The type pass frames a type, not a card: the chain's `Remembered` words stay the chain's own set, judged by the
-    // ordinary check of each link.
+    // ordinary check of each link, which adds nothing here. #2523: the resolver can't run a pass per type yet, so the
+    // only reason left is that gap, the key the resolver refuses with.
     const FaceSupport s = supportOf(
         "SP$ RepeatEach | RepeatTypesFrom$ ValidGraveyard Card.OwnedBy TriggeredDefendingPlayer | "
         "RepeatSubAbility$ DBChoose | SubAbility$ DBCleanup",
         "SVar:DBChoose:DB$ ChooseCard | ChoiceZone$ Graveyard | Choices$ Card.ChosenType | RememberChosen$ True\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearChosenCard$ True\n");
     ASSERT_EQ(s.abilities.size(), 1);
-    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
+    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_EQ(s.abilities[0].reasons, QStringList{QStringLiteral("repeat:RepeatEach.types")})
+        << s.abilities[0].reasons.join(",").toStdString();
+}
+
+TEST(RepeatTypesFrom, TheSupportCheckKeepsTheLoopManualUntilTheResolverRunsIt)
+{
+    // #2523: the issue's scenario. The parser reads the pool, but checkSupport reports the resolver's gap.
+    const FaceSupport s = supportOf("SP$ RepeatEach | RepeatTypesFrom$ ValidGraveyard Card.YouOwn | "
+                                    "RepeatSubAbility$ DBPump",
+                                    "SVar:DBPump:DB$ PumpAll | ValidCards$ Creature.ChosenType+YouCtrl | NumAtt$ +1\n");
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_TRUE(s.abilities[0].reasons.contains(QStringLiteral("repeat:RepeatEach.types")))
+        << s.abilities[0].reasons.join(",").toStdString();
 }
 
 TEST(RepeatTypesFrom, FlowSpecReadsRepeatTypesAsALoopSource)

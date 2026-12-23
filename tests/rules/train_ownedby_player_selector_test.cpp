@@ -139,7 +139,9 @@ TEST(OwnedBySelector, PlayerSpecNamesTheOwnerForms)
           "TriggeredDefendingPlayer", "TriggeredPlayer", "Targeted", "ParentTarget"}) {
         EXPECT_TRUE(PlayerSpec::parse(QString::fromLatin1(form)).namesOwner()) << form;
     }
-    for (const char *form : {"TriggeredCardOwner", "Remembered", "TargetedOwner", "Player.Active"}) {
+    // #2511: Player.Active names the owner too (OwnedBy Player.Active is the active player's card).
+    EXPECT_TRUE(PlayerSpec::parse(QStringLiteral("Player.Active")).namesOwner());
+    for (const char *form : {"TriggeredCardOwner", "Remembered", "TargetedOwner", "Player.Bogus"}) {
         EXPECT_FALSE(PlayerSpec::parse(QString::fromLatin1(form)).namesOwner()) << form;
     }
 }

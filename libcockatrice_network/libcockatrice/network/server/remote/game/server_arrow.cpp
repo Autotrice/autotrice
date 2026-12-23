@@ -40,3 +40,9 @@ void Server_Arrow::getInfo(ServerInfo_Arrow *info)
         info->set_target_player_id(static_cast<Server_Player *>(targetItem)->getPlayerId());
     }
 }
+
+bool Server_Arrow::countsWhenTargetLeaves() const
+{
+    return drawnLegality == DrawnLegality::Legal ||
+           (drawnLegality == DrawnLegality::Unknown && startCard && startCard->isOfferedTrigger());
+}

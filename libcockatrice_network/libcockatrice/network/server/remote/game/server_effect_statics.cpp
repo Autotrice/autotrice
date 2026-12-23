@@ -434,6 +434,11 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
         if (entry.triggers.isEmpty() || !entry.armed || entry.fired) {
             continue;
         }
+        // A boon offers one use at a time (BoonAmount$ is spent per offer), so no second offer is made while the
+        // first is still on a stack: the same pending-offer test the delayed triggers use.
+        if (entry.boon && game->delayedOfferPending(entry.id)) {
+            continue;
+        }
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
         Server_Card *card = effectSourceCard(game, entry);
         if (!controller || controller->getConceded() || !card) {
