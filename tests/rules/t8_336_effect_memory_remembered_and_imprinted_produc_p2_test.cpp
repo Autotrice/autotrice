@@ -170,6 +170,15 @@ TEST(T8336EffectMemoryP2, ChangeZoneImprintLastUnreadableValueStaysManual)
     EXPECT_FALSE(spec.unsupported.isEmpty());
 }
 
+TEST(T8336EffectMemoryP2, DuplicantImprintLastChainLeavesNoImprintLastReason)
+{
+    // Duplicant: the targeted creature is exiled and imprinted; Unimprint is another key and may stay manual.
+    const QStringList reasons =
+        linkReasons("DB$ ChangeZone | Unimprint$ True | Imprint$ True | ImprintLast$ True | Origin$ Battlefield | "
+                    "Destination$ Exile | ValidTgts$ Creature.!token");
+    EXPECT_FALSE(has(reasons, "param:ChangeZone.ImprintLast")) << reasons.join(',').toStdString();
+}
+
 TEST(T8336EffectMemoryP2, ChangeZoneImprintLastWithoutImprintIsRefused)
 {
     // Nothing imprints, so "the last one imprinted" names nothing: the server would silently do nothing.
