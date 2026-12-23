@@ -108,14 +108,14 @@ TEST(T8_282TriggerMatchingSmallSingleEffectPiecesP2, UnreadModesStayRefused)
 // stack; the AddPhase handler runs such a chain directly today, so it stays refused.
 TEST(T8_282TriggerMatchingSmallSingleEffectPiecesP2, AddPhaseDelayedTriggerThatUsesTheStackStaysRefused)
 {
-    const FaceSupport support = spellSupportOf(
-        "AddPhase | ExtraPhase$ Combat | AfterPhase$ Main2 | FollowedBy$ Main2 | "
-        "ExtraPhaseDelayedTrigger$ DelTrigUntap | ExtraPhaseDelayedTriggerExecute$ TrigUntapAll",
-        "SVar:DelTrigUntap:Mode$ Phase | Phase$ BeginCombat\n"
-        "SVar:TrigUntapAll:DB$ UntapAll | ValidCards$ Creature.attackedThisTurn\n");
+    const FaceSupport support =
+        spellSupportOf("AddPhase | ExtraPhase$ Combat | AfterPhase$ Main2 | FollowedBy$ Main2 | "
+                       "ExtraPhaseDelayedTrigger$ DelTrigUntap | ExtraPhaseDelayedTriggerExecute$ TrigUntapAll",
+                       "SVar:DelTrigUntap:Mode$ Phase | Phase$ BeginCombat\n"
+                       "SVar:TrigUntapAll:DB$ UntapAll | ValidCards$ Creature.attackedThisTurn\n");
     ASSERT_FALSE(support.abilities.isEmpty());
     EXPECT_FALSE(support.abilities[0].supported);
-    EXPECT_TRUE(support.abilities[0].reasons.contains(
-        QStringLiteral("trigger:AddPhase.ExtraPhaseDelayedTrigger.stack")))
+    EXPECT_TRUE(
+        support.abilities[0].reasons.contains(QStringLiteral("trigger:AddPhase.ExtraPhaseDelayedTrigger.stack")))
         << support.abilities[0].reasons.join(", ").toStdString();
 }
