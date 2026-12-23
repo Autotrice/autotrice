@@ -125,6 +125,26 @@ bool linkTouchesLibrary(const rules::ScriptAbility &other)
            other.param(QStringLiteral("Destination")).contains(QLatin1String("Library"));
 }
 
+/// #2790: whether @p link only moves the resolving spell off the stack (`Origin$ Stack | Defined$ Parent`). Such a link
+/// may put the spell into a library, but it reads no card there.
+bool linkMovesOwnSpell(const rules::ScriptAbility &link)
+{
+    const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+    return link.api == QLatin1String("ChangeZone") && !link.has(QStringLiteral("ValidTgts")) &&
+           !link.has(QStringLiteral("ChangeType")) &&
+           link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Stack") &&
+           (defined.isEmpty() || defined == QLatin1String("Parent"));
+}
+
+/// #2790: whether @p link moves whole graveyards, picked by what is in them when it runs. A selector that reads the
+/// remembered cards is left out: the handler already adds a milled card it names.
+bool linkSweepsGraveyard(const rules::ScriptAbility &link)
+{
+    return link.api == QLatin1String("ChangeZoneAll") &&
+           link.param(QStringLiteral("Origin")).contains(QLatin1String("Graveyard")) &&
+           !link.param(QStringLiteral("ChangeType")).contains(QLatin1String("IsRemembered"));
+}
+
 /// T8-480: whether @p link shuffles a library when it runs: an explicit Shuffle, a move into or out of a library
 /// that shuffles, or a plain library search (it shuffles unless it says not to).
 bool linkShufflesLibrary(const rules::ScriptAbility &link)
@@ -8813,10 +8833,17 @@ QString runResolveSegment(SegmentContext &seg,
                 // Planned in the resumed segment, once the remembered cards are where the earlier link puts them.
                 shouldPause = true;
             }
-            if (!shouldPause && !seg.repeatPass.contains(linkIndex) && libraryShuffled && linkTouchesLibrary(link)) {
+            if (!shouldPause && !seg.repeatPass.contains(linkIndex) && libraryShuffled && linkTouchesLibrary(link) &&
+                !linkMovesOwnSpell(link)) {
                 // T8-480: an earlier link of this chain shuffles a library and this link reads one, so it is planned
                 // in the resumed segment, on the library the shuffle leaves.
                 shouldPause = true;
+            }
+            if (!shouldPause && !seg.repeatPass.contains(linkIndex) && linkSweepsGraveyard(link)) {
+                // #2790: the cards an earlier link mills are in the graveyard only once it has run.
+                for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
+                    shouldPause = shouldPause || supportedLinks.at(earlier).api == QLatin1String("Mill");
+                }
             }
             if (shouldPause && !seg.isResume && !targetedLink) {
                 const rules::LinkGate pauseGate = rules::LinkGate::parse(linkGates.at(linkIndex));
@@ -11848,6 +11875,10 @@ QString runResolveSegment(SegmentContext &seg,
         }
     }
 
+    if (seg.isResume && spellPlaced) {
+        record.spellPlaced = true; // #2790: a link behind the pause moved the spell; undo must not look for it
+    }
+
     QMap<const Server_Card *, int> dealt; // damage actually marked by this resolve, per card
     for (const auto &prior : seg.priorDealt) {
         if (prior.first) {
@@ -12745,6 +12776,11 @@ QString runResolveSegment(SegmentContext &seg,
         seg.paused->resume = resume;
         prompts.paused = seg.paused;
     } else if (seg.isResume && seg.paused) {
+        if (seg.paused->resume) {
+            // #2790: a self-exile link behind the pause was read here; finishSpellOffStack reads it from the state.
+            seg.paused->resume->spellSelfExile = spellSelfExile;
+            seg.paused->resume->exileCounters = exileCounters;
+        }
         seg.paused->damageEvents.append(damageEvents);
         seg.paused->dealt.clear();
         for (auto it = dealt.cbegin(); it != dealt.cend(); ++it) {
@@ -13993,6 +14029,38 @@ bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
     }
 }
 
+/// #2790: a ChangeZoneAll's cards that went into a library may have been drawn or milled by a later step of the same
+/// resolve (Time Reversal). Undoing that step puts them back in the library first, and it is checked on its own, so
+/// step @p at is checked without them.
+void withoutTakenFromLibrary(ResolveUndoStep &step, const QList<ResolveUndoStep> &steps, int at)
+{
+    if (step.handler != QLatin1String("ZoneAll") || step.cardId >= 0 ||
+        step.data.value(QStringLiteral("zone")).toString() != QLatin1String(ZoneNames::DECK)) {
+        return;
+    }
+    QSet<std::pair<int, int>> taken; // (player, card id)
+    for (int later = at + 1; later < int(steps.size()); ++later) {
+        const ResolveUndoStep &each = steps.at(later);
+        if (each.kind == ResolveUndoStep::Draw) {
+            for (int id : each.drawnCardIds) {
+                taken.insert({each.playerId, id});
+            }
+        } else if (each.kind == ResolveUndoStep::Mill || each.kind == ResolveUndoStep::MillExile) {
+            for (int id : each.milledCardIds) {
+                taken.insert({each.playerId, id});
+            }
+        }
+    }
+    const QVariantList cards = step.data.value(QStringLiteral("cards")).toList(); // owner, card id, old position
+    QVariantList kept;
+    for (int i = 0; i + 2 < cards.size(); i += 3) {
+        if (!taken.contains({cards.at(i).toInt(), cards.at(i + 1).toInt()})) {
+            kept << cards.at(i) << cards.at(i + 1) << cards.at(i + 2);
+        }
+    }
+    step.data.insert(QStringLiteral("cards"), kept);
+}
+
 /// The step with the ids of cards an undone move put back under a new id replaced by the new ones.
 void remapRestoredIds(ResolveUndoStep &step, const QHash<CardIdKey, int> &remap)
 {
@@ -14286,6 +14354,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     return QStringLiteral("this resolve used an effect (%1) the server no longer has")
                         .arg(step.handler);
                 }
+                withoutTakenFromLibrary(step, record.steps, stepIndex);
                 if (const QString reason = handler->checkUndo(game, step); !reason.isEmpty()) {
                     return reason;
                 }
@@ -14315,7 +14384,24 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     if (snap.destinationZone == QLatin1String(ZoneNames::DECK)) {
                         const QList<Server_Card *> &deckCards = destZone->getCards();
                         const int idx = snap.destinationX == -1 ? deckCards.size() - 1 : 0;
-                        if (deckCards.isEmpty() || idx < 0 || deckCards.at(idx)->getName() != snap.name) {
+                        const Server_Card *moved = deckCards.value(idx, nullptr);
+                        // #2790: a shuffle after the move is undone first and puts the card back where the move left
+                        // it, so look for the card that was there when the shuffle started, wherever it is now.
+                        for (int later = stepIndex + 1; later < int(record.steps.size()); ++later) {
+                            const ResolveUndoStep &laterStep = record.steps.at(later);
+                            const QVariantList order = laterStep.data.value(QStringLiteral("order")).toList();
+                            if (laterStep.kind != ResolveUndoStep::Handler ||
+                                laterStep.handler != QLatin1String("Shuffle") || laterStep.playerId != snap.ownerId ||
+                                order.isEmpty()) {
+                                continue;
+                            }
+                            const int movedId = (snap.destinationX == -1 ? order.last() : order.first()).toInt();
+                            const auto at = std::find_if(deckCards.cbegin(), deckCards.cend(),
+                                                         [&](const Server_Card *c) { return c->getId() == movedId; });
+                            moved = at == deckCards.cend() ? nullptr : *at;
+                            break;
+                        }
+                        if (!moved || moved->getName() != snap.name) {
                             return QStringLiteral("%1 is no longer at its expected position in %2's library")
                                 .arg(snap.name, holder->getPlayerName());
                         }
