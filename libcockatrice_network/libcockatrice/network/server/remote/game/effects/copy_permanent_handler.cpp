@@ -404,6 +404,14 @@ public:
         hasteUntilNextTurn = _untilNextTurn;
     }
 
+    /// `RemoveKeywords$`: each new token loses these keywords for as long as it stays on the battlefield (a
+    /// permanent-duration buff, so undo takes it back with the tokens).
+    void armKeywordRemoval(Server_Game *_game, const QStringList &_keywords)
+    {
+        game = _game;
+        removeKeywords = _keywords;
+    }
+
     /// `TokenAttacking$ True`: the new tokens join the combat attacking this defender (rule 508.4).
     void armAttack(Server_Game *_game, int _defenderPlayerId, int _defenderCardId)
     {
@@ -460,6 +468,15 @@ public:
             }
             undoStep.createdTokenIds.append(token->getId());
             made.append(token);
+            if (game && !removeKeywords.isEmpty()) {
+                EndOfTurnBuff buff;
+                buff.targetPlayerId = caster->getPlayerId();
+                buff.targetCardId = token->getId();
+                buff.removeKeywords = removeKeywords;
+                buff.duration = serverrules::Duration::permanent(); // kept until the token leaves the battlefield
+                game->addEotBuffs({buff});
+                undoStep.addedBuffs.append(buff);
+            }
             if (game && attackPlayerId >= 0) {
                 combat::enterAttacking(game, ges, caster, token, attackPlayerId, attackCardId);
             }
@@ -516,6 +533,7 @@ private:
     QList<Server_Player *> players;                    ///< armCounters: every player, as the replacement scan wants
     QString countersType;                              ///< armCounters: `WithCountersType$`, normalized
     int countersAmount = 0;                            ///< armCounters: `WithCountersAmount$` (1 when absent)
+    QStringList removeKeywords;                        ///< armKeywordRemoval: `RemoveKeywords$`
 };
 
 class CloneEffect : public PlannedEffect
@@ -725,9 +743,14 @@ namespace
 {
 
 /// `TokenAttacking$ True` (rule 508.4): who the new tokens attack, chosen at plan time. What the source attacks, else
-/// the only opponent, else asked. Outside combat the tokens just enter. Sets @p pending when the question is open.
-QString
-chooseTokenDefender(const EffectPlanContext &ctx, Server_Player *controller, int &playerId, int &cardId, bool &pending)
+/// the only opponent, else asked. `TokenAttacking$ TriggeredAttackedTarget`: the player the trigger saw attacked.
+/// Outside combat the tokens just enter. Sets @p pending when the question is open.
+QString chooseTokenDefender(const EffectPlanContext &ctx,
+                            Server_Player *controller,
+                            bool fromTrigger,
+                            int &playerId,
+                            int &cardId,
+                            bool &pending)
 {
     playerId = -1;
     cardId = -1;
@@ -736,6 +759,15 @@ chooseTokenDefender(const EffectPlanContext &ctx, Server_Player *controller, int
     if (ctx.game->getActivePlayer() != controller->getPlayerId() || ctx.game->getActivePhase() < combat::FIRST_PHASE ||
         ctx.game->getActivePhase() > combat::LAST_PHASE || !ctx.game->getCombat().isActive()) {
         return {};
+    }
+    if (fromTrigger) {
+        // `TokenAttacking$ TriggeredAttackedTarget`: the player the trigger saw attacked (the event record's
+        // defending player; the controller of an attacked planeswalker for the AttackedTarget$ form).
+        if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().defendingPlayer >= 0) {
+            playerId = ctx.spell->getOfferedEvent().defendingPlayer;
+            return {};
+        }
+        return QStringLiteral("the attacked player of this trigger is not known; make the token attack by hand");
     }
     if (const Server_Card *src = ctx.sourcePermanent; src && src->getZone()) {
         if (const auto *srcCtl = qobject_cast<Server_Player *>(src->getZone()->getPlayer())) {
@@ -785,6 +817,9 @@ void appendTokens(const rules::CopySpec &spec,
         effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
     }
     effect->armEndStep(ctx.game, spec.atEot, source);
+    if (!spec.removeKeywords.isEmpty()) {
+        effect->armKeywordRemoval(ctx.game, spec.removeKeywords);
+    }
     if (spec.pumpIsHasteUntilEot() || spec.pumpIsHasteUntilNextTurn() || spec.populatePumpsHasteAtEot()) {
         // A populate's Haste is a real keyword ("gains haste"), armed as the same end-of-turn buff: the token is
         // sacrificed at the next end step anyway, so the shorter duration only shows if that sacrifice is stopped.
@@ -882,7 +917,8 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         // `TokenAttacking$ True` on a populate (Ghired): the token enters tapped and attacking, the same choice the
         // other copy forms make.
         bool pending = false;
-        if (const QString reason = chooseTokenDefender(ctx, ctx.caster, attackPlayer, attackCard, pending);
+        if (const QString reason =
+                chooseTokenDefender(ctx, ctx.caster, spec.attackingTriggeredTarget, attackPlayer, attackCard, pending);
             !reason.isEmpty()) {
             return reason;
         }
@@ -1113,7 +1149,8 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
     int attackCard = -1;
     if (spec.attacking) {
         bool pending = false;
-        if (const QString reason = chooseTokenDefender(ctx, controller, attackPlayer, attackCard, pending);
+        if (const QString reason =
+                chooseTokenDefender(ctx, controller, spec.attackingTriggeredTarget, attackPlayer, attackCard, pending);
             !reason.isEmpty()) {
             return reason;
         }
@@ -1816,8 +1853,8 @@ public:
             int attackCard = -1;
             if (spec.attacking) {
                 bool pending = false;
-                if (const QString reason =
-                        chooseTokenDefender(ctx, controllers.first(), attackPlayer, attackCard, pending);
+                if (const QString reason = chooseTokenDefender(ctx, controllers.first(), spec.attackingTriggeredTarget,
+                                                               attackPlayer, attackCard, pending);
                     !reason.isEmpty()) {
                     return reason;
                 }
