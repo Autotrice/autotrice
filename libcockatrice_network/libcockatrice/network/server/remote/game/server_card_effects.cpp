@@ -8692,6 +8692,25 @@ QString runResolveSegment(SegmentContext &seg,
             } else {
                 why = QStringLiteral("repeat:Repeat.unspliced");
             }
+            if (verdict == effectsupport::RepeatVerdict::Again &&
+                markerLink.param(QStringLiteral("RepeatOptional")).trimmed() == QLatin1String("True")) {
+                // T8-514: the stop condition still allows a pass, so the caster decides ("you may roll again").
+                // A RepeatOptional$ without a stop asked the same question while its passes were planned.
+                PromptSpec spec;
+                spec.kind = PromptSpec::Confirm;
+                const QString text = markerLink.param(QStringLiteral("RepeatOptionalMessage")).trimmed();
+                spec.text = text.isEmpty() ? QStringLiteral("Repeat this effect?") : text;
+                spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                {QStringLiteral("no"), QStringLiteral("No")}};
+                spec.responderId = caster->getPlayerId();
+                QStringList keys;
+                if (!ask(spec, keys)) {
+                    return prompts.refusal; // the question is open: the resolve is planned again with the answer
+                }
+                if (keys.value(0) != QLatin1String("yes")) {
+                    verdict = effectsupport::RepeatVerdict::Stop;
+                }
+            }
             QList<rules::ScriptAbility> spliced;
             if (verdict == effectsupport::RepeatVerdict::Again) {
                 for (QString key = markerLink.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {

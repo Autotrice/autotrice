@@ -42,10 +42,10 @@ void repeatPasses(const rules::ScriptAbility &link,
     // T8-514: `RepeatOptional$ True` runs a pass, then asks whether to run another (Forge asks after each pass).
     // It is a do-while: the first pass always runs, as Ad Nauseam's "you may repeat this process" does.
     const bool optional = link.param(QStringLiteral("RepeatOptional")).trimmed() == QLatin1String("True") &&
-                          link.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True") && !stops;
+                          link.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True");
     int times = 0;
     bool unbounded = false;
-    if (optional && !link.has(QStringLiteral("MaxRepeat"))) {
+    if (optional && !stops && !link.has(QStringLiteral("MaxRepeat"))) {
         times = 1; // the first pass; each yes plans one more
         unbounded = true;
     } else if (stops && first.isValid() && !link.has(QStringLiteral("MaxRepeat"))) {

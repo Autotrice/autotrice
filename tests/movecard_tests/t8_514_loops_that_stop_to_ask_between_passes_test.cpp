@@ -119,6 +119,11 @@ const char *kScripts[][2] = {
     {"maxTwo", "Name:Test Max Two\nManaCost:B\nTypes:Sorcery\n"
                "A:SP$ Repeat | MaxRepeat$ 2 | RepeatOptional$ True | RepeatSubAbility$ DBLose\n"
                "SVar:DBLose:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 1\n"},
+    {"stopAsk", "Name:Test Stop Ask\nManaCost:B\nTypes:Sorcery\n"
+                "A:SP$ Repeat | RepeatSubAbility$ DBHit | RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1 | "
+                "RepeatOptional$ True\n"
+                "SVar:DBHit:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 1\n"
+                "SVar:Z:Number$1\n"},
     {"asked", "Name:Test Asked\nManaCost:B\nTypes:Sorcery\n"
               "A:SP$ Repeat | RepeatSubAbility$ DBLose | RepeatOptional$ True | "
               "RepeatOptionalMessage$ Lose 1 life again?\n"
@@ -128,7 +133,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Nauseam", "Test Kindle", "Test Max Two", "Test Asked"}) {
+    for (const char *name : {"Test Nauseam", "Test Kindle", "Test Max Two", "Test Asked", "Test Stop Ask"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -461,6 +466,17 @@ TEST_F(T8_514LoopsTest, UndoTakesTheWholeLoopBack)
     ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
     EXPECT_EQ(handSize(players[0]), hand);
     EXPECT_EQ(players[0]->getLifeTotal(), life);
+}
+
+TEST_F(T8_514LoopsTest, OptionalRepeatWithAStopConditionAsks)
+{
+    // The stop condition still allows a pass, so the caster is asked; a no ends the loop.
+    startGame();
+    ASSERT_EQ(cast("Test Stop Ask"), Response::RespOk);
+    answerRepeat(players[0], true);
+    answerRepeat(players[0], false);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
 }
 
 TEST_F(T8_514LoopsTest, RepeatOptionalWithoutAStopIsSupported)

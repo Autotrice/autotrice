@@ -427,9 +427,6 @@ QStringList checkRepeat(const ScriptAbility &ability,
     if (ability.has(QStringLiteral("RepeatOptional")) && !repeatOptional) {
         reasons << QStringLiteral("param:Repeat.RepeatOptional:%1").arg(optional);
     }
-    if (repeatOptional && stopParam) {
-        reasons << QStringLiteral("repeat:optional.with-stop");
-    }
     if (repeatOptional && ability.has(QStringLiteral("RepeatOptionalDecider"))) {
         // who answers the between-passes question is not read yet
         reasons << QStringLiteral("param:Repeat.RepeatOptionalDecider");
