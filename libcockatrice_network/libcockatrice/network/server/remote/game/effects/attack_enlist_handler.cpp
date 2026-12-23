@@ -15,13 +15,84 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
 
-using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 
 namespace
 {
 
 const QString kFamily = QStringLiteral("AttackEnlist");
+
+} // namespace
+
+namespace effecthandlers
+{
+QList<Server_Card *>
+enlistCandidates(const rules::CardScriptLibrary &library, Server_Player *controller, const Server_Card *attacker)
+{
+    QList<Server_Card *> candidates;
+    Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (!table) {
+        return candidates;
+    }
+    for (Server_Card *card : table->getCards()) {
+        // CR 702.154a: another untapped creature you control that isn't attacking and doesn't have summoning sickness.
+        // The attacker itself is attacking, so it is never one of them.
+        if (card == attacker || card->getTapped() || card->getAttacking() || card->getFaceDown() ||
+            !serverrules::exists(card)) {
+            continue;
+        }
+        const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
+        if (facts.typesKnown && !facts.types.contains(QStringLiteral("Creature"))) {
+            continue;
+        }
+        if (card->getSummoningSick() && !facts.keywords.contains(QStringLiteral("Haste"))) {
+            continue;
+        }
+        candidates.append(card);
+    }
+    return candidates;
+}
+} // namespace effecthandlers
+
+namespace
+{
+
+/// The +X/+0 the attacker keeps until end of turn, as a Pump would give it: one end-of-turn buff, removed by the
+/// framework's EotBuff undo step.
+class EnlistPowerEffect : public PlannedEffect
+{
+public:
+    EnlistPowerEffect(Server_Card *_attacker, Server_Player *_controller, int _power)
+        : attacker(_attacker), controller(_controller), power(_power)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (power == 0) {
+            return;
+        }
+        EndOfTurnBuff buff;
+        buff.targetPlayerId = controller->getPlayerId();
+        buff.targetCardId = attacker->getId();
+        buff.targetCard = attacker;
+        buff.targetZoneChanges = attacker->getZoneChanges();
+        buff.sourceName = attacker->getName();
+        buff.addPower = power; // the duration default is until end of turn
+        controller->getGame()->addEotBuffs({buff});
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::EotBuff;
+        step.playerId = controller->getPlayerId();
+        step.cardId = attacker->getId();
+        step.addedBuffs = {buff};
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Card *attacker;
+    Server_Player *controller;
+    int power;
+};
 
 class AttackEnlistHandler : public EffectHandler
 {
@@ -48,22 +119,13 @@ public:
         if (attacker->getFaceDown()) {
             return QStringLiteral("a face-down creature enlists by hand");
         }
-        // CR 702.154a: another untapped creature you control that isn't attacking and doesn't have summoning sickness.
-        // The attacker itself is attacking, so it is never one of them.
         QList<Server_Card *> candidates;
         QMap<int, int> powerOf;
-        for (Server_Card *card : table->getCards()) {
-            if (card == attacker || card->getTapped() || card->getAttacking() || card->getFaceDown() ||
-                (ctx.isLeaving && ctx.isLeaving(card)) || !serverrules::exists(card)) {
+        for (Server_Card *card : effecthandlers::enlistCandidates(*ctx.library, ctx.caster, attacker)) {
+            if (ctx.isLeaving && ctx.isLeaving(card)) {
                 continue;
             }
             const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
-            if (facts.typesKnown && !facts.types.contains(QStringLiteral("Creature"))) {
-                continue;
-            }
-            if (card->getSummoningSick() && !facts.keywords.contains(QStringLiteral("Haste"))) {
-                continue;
-            }
             if (!facts.powerKnown) {
                 return QStringLiteral("can't tell %1's power; enlist by hand").arg(nameOf(card));
             }
@@ -119,17 +181,8 @@ public:
             !reason.isEmpty()) {
             return reason;
         }
-        const int power = powerOf.value(chosen->getId());
-        if (power == 0) {
-            return {};
-        }
-        const EffectHandler *pump = EffectHandlerRegistry::instance().find(QStringLiteral("Pump"));
-        if (!pump) {
-            return QStringLiteral("Pump is not available; enlist by hand");
-        }
-        const QString amount = (power > 0 ? QStringLiteral("+") : QString()) + QString::number(power);
-        return pump->plan(
-            rules::ScriptAbility::parse(QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ %1").arg(amount)), ctx, out);
+        out.effects.append(std::make_shared<EnlistPowerEffect>(attacker, ctx.caster, powerOf.value(chosen->getId())));
+        return {};
     }
 
     QString checkUndo(Server_Game *, const ResolveUndoStep &) const override

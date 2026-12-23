@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -3025,6 +3026,10 @@ void offerAttackCosts(Server_Game *game,
         for (const rules::ScriptAbility &line : face->statics) {
             const rules::OptionalAttackCost cost = rules::OptionalAttackCost::parse(line);
             if (!cost.isSupported() || (!cost.triggerSvar.isEmpty() && !face->svars.contains(cost.triggerSvar))) {
+                continue;
+            }
+            // KW-ENLIST: with no creature on the battlefield to tap there is nothing to offer.
+            if (cost.enlist && effecthandlers::enlistCandidates(*library, controller, card).isEmpty()) {
                 continue;
             }
             // OPT-ATTACK-COST: the gate ("if CARDNAME hasn't been exerted this turn") must provably hold before the
