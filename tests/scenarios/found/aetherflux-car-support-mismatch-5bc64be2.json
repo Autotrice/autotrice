@@ -134,6 +134,5 @@
             "do": "undo",
             "what": "mana"
         }
-    ],
-    "xfail": "5bc64be2"
+    ]
 }

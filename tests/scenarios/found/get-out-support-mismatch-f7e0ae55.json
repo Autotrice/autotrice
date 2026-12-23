@@ -175,6 +175,5 @@
                 "accepted": true
             }
         }
-    ],
-    "xfail": "f7e0ae55"
+    ]
 }

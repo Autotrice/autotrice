@@ -185,6 +185,5 @@
             "do": "undo",
             "what": "mana"
         }
-    ],
-    "xfail": "c7a46fa8"
+    ]
 }

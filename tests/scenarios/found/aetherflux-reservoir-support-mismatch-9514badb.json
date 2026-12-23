@@ -173,6 +173,5 @@
             "do": "undo",
             "what": "mana"
         }
-    ],
-    "xfail": "9514badb"
+    ]
 }

@@ -119,6 +119,5 @@
     ],
     "tokens": [
         "c_1_1_a_servo"
-    ],
-    "xfail": "7cc6d4ab"
+    ]
 }

@@ -190,6 +190,5 @@
             "do": "undo",
             "what": "mana"
         }
-    ],
-    "xfail": "dfda3cc3"
+    ]
 }

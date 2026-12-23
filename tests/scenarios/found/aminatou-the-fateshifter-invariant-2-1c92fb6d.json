@@ -200,6 +200,5 @@
             "do": "set_counter",
             "value": 6
         }
-    ],
-    "xfail": "1c92fb6d"
+    ]
 }

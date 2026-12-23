@@ -44,6 +44,7 @@
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
+#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -707,6 +708,19 @@ private:
             cmd->set_target_zone(zoneOf(s["to"].toString()));
             cmd->set_x(s["x"].toInt(0));
             cmd->set_y(s["y"].toInt(0));
+        } else if (verb == "flip") {
+            // Command_FlipCard: turn_up (default) is a morph or disguise permanent turned face up as the special
+            // action, its cost paid from the mana pool (pay_cost, default true); turn_down is a manual flip face down.
+            Server_Card *card = find(s, "card", by, "battlefield");
+            if (!card) {
+                return "no card " + s["card"].toString() + " on the battlefield";
+            }
+            const bool down = s["face_down"].toBool(false);
+            auto *cmd = command.MutableExtension(Command_FlipCard::ext);
+            cmd->set_zone(ZoneNames::TABLE);
+            cmd->set_card_id(card->getId());
+            cmd->set_face_down(down);
+            cmd->set_pay_cost(!down && s["pay_cost"].toBool(true));
         } else if (verb == "declare_attacker") {
             Server_Card *card = find(s, "card", by, "battlefield");
             Server_Player *defender = playerOf(s["defender"].toObject()["player"].toString());

@@ -153,6 +153,5 @@
             "do": "undo",
             "what": "mana"
         }
-    ],
-    "xfail": "bd878cdb"
+    ]
 }

@@ -192,6 +192,5 @@
                 "accepted": true
             }
         }
-    ],
-    "xfail": "a26fd71c"
+    ]
 }

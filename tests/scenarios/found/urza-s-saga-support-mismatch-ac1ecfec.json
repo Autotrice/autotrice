@@ -92,6 +92,5 @@
             "key": "A:0:{id:Urza's Saga}:Urza's Saga:ABToken",
             "pay_cost": true
         }
-    ],
-    "xfail": "ac1ecfec"
+    ]
 }

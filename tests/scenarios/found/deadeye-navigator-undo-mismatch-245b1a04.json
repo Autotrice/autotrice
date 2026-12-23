@@ -302,6 +302,5 @@
             "do": "resolve_offer",
             "source": "Deadeye Navigator"
         }
-    ],
-    "xfail": "245b1a04"
+    ]
 }

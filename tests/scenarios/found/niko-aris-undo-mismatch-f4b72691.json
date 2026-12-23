@@ -227,6 +227,5 @@
     ],
     "tokens": [
         "c_e_shard_draw"
-    ],
-    "xfail": "f4b72691"
+    ]
 }
