@@ -48,9 +48,8 @@ TEST(T8423CountsFromSpellOrRemembered, AttackedTargetAndYouCountsPlayersWithInit
     bystander.initiative = true;
     view.playerStats = {you, attacked, bystander};
 
-    const CountExpr expr =
-        CountExpr::parseAmount(QStringLiteral("PlayerCountDefinedTriggeredAttackedTargetAndYou$HasPropertyhasInitiative"),
-                               {});
+    const CountExpr expr = CountExpr::parseAmount(
+        QStringLiteral("PlayerCountDefinedTriggeredAttackedTargetAndYou$HasPropertyhasInitiative"), {});
     ASSERT_TRUE(expr.isSupported());
     // The attacked players are unknown until the declaration supplies them.
     EXPECT_EQ(expr.evaluate(view), std::nullopt);
