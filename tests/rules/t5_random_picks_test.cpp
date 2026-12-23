@@ -114,11 +114,16 @@ TEST(RandomPicks, SacrificePicksItsPermanentsAtRandom)
 
 TEST(RandomPicks, ZoneMoveRandomFormsStillManual)
 {
-    // Kept for a later seam: a random pick out of a library shuffles, and ChangeZone does not read RandomOrder$.
-    EXPECT_TRUE(
+    // #2763 reads a random pick out of a library, but not one with different names, which a player would shape.
+    EXPECT_FALSE(
         reasonsOf(QStringLiteral("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | "
                                  "AtRandom$ True"))
             .contains(QStringLiteral("param:ChangeZone.AtRandom")));
+    EXPECT_TRUE(
+        reasonsOf(QStringLiteral("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | "
+                                 "ChangeNum$ 2 | AtRandom$ True | DifferentNames$ True"))
+            .contains(QStringLiteral("param:ChangeZone.AtRandom")));
+    // ChangeZone does not read RandomOrder$.
     EXPECT_TRUE(reasonsOf(QStringLiteral("SP$ ChangeZone | Defined$ Imprinted | Origin$ Library | "
                                          "Destination$ Library | LibraryPosition$ -1 | RandomOrder$ True"))
                     .contains(QStringLiteral("param:ChangeZone.RandomOrder")));

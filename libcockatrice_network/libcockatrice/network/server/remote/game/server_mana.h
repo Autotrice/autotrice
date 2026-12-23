@@ -106,6 +106,15 @@ struct ManaRecord
     /// permanent a `tapXType<1/Valid>` cost tapped (`cardId` itself is listed only when its cost has no `T`).
     QList<int> tappedIds;
     QStringList tappedNames;
+    /// TapForMana (MANA-UNTAP-PICK): the permanents an `untapYType<N/Valid>` cost untapped, which may be another
+    /// player's; undo taps them again.
+    struct UntappedPick
+    {
+        int playerId = -1;
+        int cardId = -1;
+        QString name;
+    };
+    QList<UntappedPick> untappedPicks;
     /// TapForMana: the life the cost itself paid (a `PayLife<N>` cost, or life a payment spent). `lifePaid` is measured
     /// after apply() too, so it also carries what self-damage really cost; undo gives all of it back.
     int lifePaid = 0;
