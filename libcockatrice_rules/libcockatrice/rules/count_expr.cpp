@@ -2337,8 +2337,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::HistoryLandsPlayed:
             if (board.turnHistory) {
-                value = node.selectorGiven ? board.turnHistory->countLandPlays(node.selector, board.viewerId)
-                                           : std::optional<int>(board.turnHistory->landPlays.value(board.viewerId, 0));
+                // PlayerCountPropertyYou$ is viewer-scoped: only the viewer's own land plays count.
+                value = node.selectorGiven
+                            ? board.turnHistory->countLandPlays(node.selector, board.viewerId,
+                                                               TurnHistory::SacrificeScope::You)
+                            : std::optional<int>(board.turnHistory->landPlays.value(board.viewerId, 0));
             }
             break;
         case Node::HistoryActivated:

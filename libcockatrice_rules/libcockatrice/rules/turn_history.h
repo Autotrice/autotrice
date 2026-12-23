@@ -306,9 +306,15 @@ struct TurnHistory
     /// Activated abilities this turn matching @p selector as seen by @p viewerId; nullopt when one could not be
     /// judged or entries were dropped.
     [[nodiscard]] std::optional<int> countActivations(const ValidSelector &selector, int viewerId) const;
-    /// Land plays this turn matching @p selector as seen by @p viewerId (every land play when it matches all);
-    /// nullopt when one could not be judged or entries were dropped.
-    [[nodiscard]] std::optional<int> countLandPlays(const ValidSelector &selector, int viewerId) const;
+    /// Land plays this turn matching @p selector as seen by @p viewerId, kept to @p scope relative to them (the
+    /// `PlayerCountPropertyYou$` form is viewer-scoped, like countSacrifices); nullopt when one could not be judged
+    /// or entries were dropped.
+    [[nodiscard]] std::optional<int> countLandPlays(const ValidSelector &selector,
+                                                   int viewerId,
+                                                   SacrificeScope scope = SacrificeScope::You) const;
+    /// Drops the newest cast by @p playerId from `casts` and from every per-player window that kept it (a cast
+    /// taken back). The caller has already checked it is the newest.
+    void forgetLastCast(int playerId);
     /// Spells @p viewerId cast since their own last turn began that match @p filter; nullopt when a matching spell's
     /// facts could not be judged or entries were dropped.
     [[nodiscard]] std::optional<int> countCastsSinceLastTurn(const SpellFilter &filter, int viewerId) const;

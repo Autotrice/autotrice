@@ -449,6 +449,13 @@ TEST_F(WhatHappenedThisTurnTest, LandPlaysKeepTheirOriginAndOwner)
     EXPECT_EQ(eval(players[0], "PlayerCountPropertyYou$LandsPlayed Card.inRealZoneHand"), 1);
     EXPECT_EQ(eval(players[0], "PlayerCountPropertyYou$LandsPlayed Card.inRealZoneExile"), 0);
 
+    // Another player's land play is not yours: PlayerCountPropertyYou$ is viewer-scoped.
+    Server_Card *theirHand = place(players[1], "Forest", ZoneNames::HAND);
+    ASSERT_NE(theirHand, nullptr);
+    ASSERT_EQ(move(players[1], players[1], ZoneNames::HAND, theirHand, players[1], ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(eval(players[0], "PlayerCountPropertyYou$LandsPlayed Card.inRealZoneHand"), 1);
+    EXPECT_EQ(eval(players[1], "PlayerCountPropertyYou$LandsPlayed Card.inRealZoneHand"), 1);
+
     // Another player's land played from exile through a permission.
     Server_Card *theirs = place(players[1], "Forest", ZoneNames::EXILE);
     ASSERT_NE(theirs, nullptr);
@@ -456,11 +463,17 @@ TEST_F(WhatHappenedThisTurnTest, LandPlaysKeepTheirOriginAndOwner)
     ASSERT_EQ(move(players[0], players[1], ZoneNames::EXILE, theirs, players[0], ZoneNames::TABLE), Response::RespOk);
     EXPECT_EQ(eval(players[0], "PlayerCountPropertyYou$LandsPlayed Card.inRealZoneExile"), 1);
     EXPECT_EQ(eval(players[0], "PlayerCountPropertyYou$LandsPlayed Card.!inRealZoneHand,Card.YouDontOwn"), 1);
+    // Their land played by you is your play, not theirs.
+    EXPECT_EQ(eval(players[1], "PlayerCountPropertyYou$LandsPlayed Card.inRealZoneExile"), 0);
+    EXPECT_EQ(eval(players[1], "PlayerCountPropertyYou$LandsPlayed Card.YouDontOwn"), 0);
 
     // Taken back: the entry is given back with the count.
     ASSERT_EQ(move(players[0], players[0], ZoneNames::TABLE, theirs, players[1], ZoneNames::EXILE), Response::RespOk);
     EXPECT_EQ(eval(players[0], "PlayerCountPropertyYou$LandsPlayed Card.inRealZoneExile"), 0);
-    EXPECT_EQ(game->getTurnHistory()->landPlayList.size(), 1) << "the hand play stays";
+    EXPECT_EQ(game->getTurnHistory()->landPlayList.size(), 2) << "the two hand plays stay";
+    for (const rules::TurnLandPlay &play : game->getTurnHistory()->landPlayList) {
+        EXPECT_NE(play.fromZone, QString(ZoneNames::EXILE)) << "the taken-back play left";
+    }
 }
 
 TEST_F(WhatHappenedThisTurnTest, CastsSinceYourLastTurnSpanTurnsAndResetOnYours)
@@ -487,6 +500,21 @@ TEST_F(WhatHappenedThisTurnTest, CastsSinceYourLastTurnSpanTurnsAndResetOnYours)
     EXPECT_EQ(eval(players[0], "Count$CastSinceBeginningOfYourLastTurn_Card"), 0);
     EXPECT_EQ(eval(players[1], "Count$CastSinceBeginningOfYourLastTurn_Card"), 1)
         << "player 1's window spans their last turn, including what player 0 cast during it";
+}
+
+TEST_F(WhatHappenedThisTurnTest, ATakenBackCastLeavesThePerPlayerWindows)
+{
+    startGame();
+    Server_Card *borrowed = place(players[1], "Test Gain", ZoneNames::EXILE);
+    ASSERT_NE(borrowed, nullptr);
+    grant(players[0], borrowed);
+    ASSERT_EQ(move(players[0], players[1], ZoneNames::EXILE, borrowed, players[0], ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(eval(players[0], "Count$CastSinceBeginningOfYourLastTurn_Card"), 1);
+    EXPECT_EQ(eval(players[1], "Count$CastSinceBeginningOfYourLastTurn_Card"), 1);
+    // Taking the cast back is one undo: it leaves the turn's casts and every player's window.
+    ASSERT_EQ(move(players[0], players[0], ZoneNames::STACK, borrowed, players[1], ZoneNames::EXILE), Response::RespOk);
+    EXPECT_EQ(eval(players[0], "Count$CastSinceBeginningOfYourLastTurn_Card"), 0);
+    EXPECT_EQ(eval(players[1], "Count$CastSinceBeginningOfYourLastTurn_Card"), 0);
 }
 
 TEST_F(WhatHappenedThisTurnTest, LandsTappedForManaAreRecordedForTheTurn)

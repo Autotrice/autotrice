@@ -59,6 +59,25 @@ void TurnHistory::addCast(const TurnCast &cast)
     }
 }
 
+void TurnHistory::forgetLastCast(int playerId)
+{
+    if (casts.isEmpty() || casts.last().casterId != playerId) {
+        return;
+    }
+    const TurnCast taken = casts.takeLast();
+    // The same cast is the newest entry of every window that kept it (a truncated window dropped it).
+    for (auto it = castsSinceLastTurn.begin(); it != castsSinceLastTurn.end(); ++it) {
+        if (it->truncated || it->casts.isEmpty()) {
+            continue;
+        }
+        const TurnCast &last = it->casts.last();
+        if (last.casterId == taken.casterId && last.card == taken.card &&
+            last.cardZoneChanges == taken.cardZoneChanges) {
+            it->casts.removeLast();
+        }
+    }
+}
+
 void TurnHistory::addActivation(const TurnActivation &activation)
 {
     if (activations.size() >= kMaxEntries) {
@@ -320,10 +339,16 @@ std::optional<int> TurnHistory::countActivations(const ValidSelector &selector, 
     return total;
 }
 
-std::optional<int> TurnHistory::countLandPlays(const ValidSelector &selector, int viewerId) const
+std::optional<int> TurnHistory::countLandPlays(const ValidSelector &selector,
+                                              int viewerId,
+                                              SacrificeScope scope) const
 {
     int total = 0;
     for (const TurnLandPlay &play : landPlayList) {
+        if ((scope == SacrificeScope::You && play.playerId != viewerId) ||
+            (scope == SacrificeScope::Opponents && play.playerId == viewerId)) {
+            continue;
+        }
         CardFacts facts = play.facts;
         facts.youControl = play.playerId == viewerId;
         facts.ownerKnown = play.ownerId >= 0;
