@@ -3549,6 +3549,9 @@ QString playerCountSetName(const QString &setText)
         {QStringLiteral("You"), QStringLiteral("You")},
         {QStringLiteral("Remembered"), QStringLiteral("Remembered")},
         {QStringLiteral("RememberedPlayer"), QStringLiteral("Remembered")},
+        // The controllers of the cards an earlier link remembered: the same player set, read by the shared
+        // Defined$ reader (Tempt with Mayhem's "each opponent who copied the spell").
+        {QStringLiteral("RememberedController"), QStringLiteral("Remembered")},
         {QStringLiteral("RegisteredPlayers"), QStringLiteral("RegisteredPlayers")},
         {QStringLiteral("RegisteredOpponents"), QStringLiteral("RegisteredOpponents")},
         {QStringLiteral("DefinedRegistered"), QStringLiteral("RegisteredPlayers")},
@@ -5124,7 +5127,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::CommanderCasts;
         return node;
     }
-    for (const char *name : {"wasCastFromYourHandByYou.", "Revolt."}) {
+    for (const char *name : {"wasCastFromYourHandByYou.", "wasCastFromYourHand.", "Revolt."}) {
         const QString prefix = QLatin1String(name);
         if (keyword.startsWith(prefix) && arg.isEmpty()) {
             // Count$<name>.<if so>.<if not>

@@ -566,6 +566,9 @@ bool retireEffectStatic(Server_Game *game, int effectId, ResolveUndoStep &step);
 /// UNPREVENTABLE-EFFECTS: when the damage can't be prevented (CR 615.12) that line prevents nothing: with
 /// `AlwaysReplace$ True` ("that many") the damage is dealt in full and @p counters gets the same number, once per
 /// event; without it ("for each 1 damage prevented this way") the damage is dealt and no counters come.
+/// Several such lines with the same result put the counters once. When the result depends on the order a player picks
+/// (CR 616.1), @p refusal gets the reason (already in the gap log), no counters are reported and the caller must refuse
+/// the damage: every caller that passes @p counters passes @p refusal too.
 /// F2-2: @p shield is what the victim's prevention shields can still stop. It is one more prevention line, applied
 /// after the permanents' "prevent N" lines and before any doubling (CR 616.1: the damaged side picks the order, and
 /// this one deals least and keeps the most shield). @p shieldUsed gets how much of it the damage uses; the caller
@@ -585,7 +588,8 @@ int replacedDamageAmount(Server_Game *game,
                          QString *counterType = nullptr,
                          int shield = 0,
                          int *shieldUsed = nullptr,
-                         bool forceUnpreventable = false);
+                         bool forceUnpreventable = false,
+                         QString *refusal = nullptr);
 
 /// C3a: the permanent whose supported `DamageDone | DamageTarget$ Self` line (rules::ReplacementSpec::
 /// DamageRedirectLine) takes this damage instead of @p victim / @p victimCard ("all damage that would be dealt to you
