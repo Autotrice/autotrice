@@ -2100,13 +2100,14 @@ void judgeSources(Server_Game *game, const rules::CardScriptLibrary &library, QL
             line.uncertain = true;
         }
     }
-    lines.removeIf([&](AbilityChange &line) {
-        if (line.effect || !lost.contains(line.source)) {
-            return false;
-        }
-        line.uncertain = true;
-        return !line.landTypes && !typesInDoubt;
-    });
+    const auto isLost = [&lost](const AbilityChange &line) { return !line.effect && lost.contains(line.source); };
+    if (!typesInDoubt) {
+        lines.removeIf(isLost); // none of them changes land types
+        return;
+    }
+    for (AbilityChange &line : lines) {
+        line.uncertain = line.uncertain || isLost(line);
+    }
 }
 
 /// The lines on the board that change abilities, parsed once per BoardEvalScope.
