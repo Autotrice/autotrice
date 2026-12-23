@@ -68,7 +68,9 @@ TEST(CantbecastFormsSpecTest, UnsupportedFormsStayManual)
     EXPECT_TRUE(reasonsOf("Mode$ CantBeActivated | ValidCard$ Card.!wasCastFromTheirHand").isEmpty());
     EXPECT_TRUE(reasonsOf("Mode$ CantBeCast | ValidCard$ Creature.!wasCastFromTheirHand,Artifact").isEmpty());
     EXPECT_FALSE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card.NamedCardFoo | Caster$ Player.Opponent").isEmpty());
-    EXPECT_FALSE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card.SharesColorWith LastCastThisTurn").isEmpty());
+    // Mana Maze reads since #2594 (played in cast_restrict_test); a reference nothing can answer is still manual.
+    EXPECT_TRUE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card.SharesColorWith LastCastThisTurn").isEmpty());
+    EXPECT_FALSE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card.SharesColorWith NoSuchReference").isEmpty());
     EXPECT_TRUE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.attackedBySourceThisCombat").isEmpty());
     EXPECT_FALSE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card | cmcGT$ Turns | Caster$ Opponent").isEmpty());
 }

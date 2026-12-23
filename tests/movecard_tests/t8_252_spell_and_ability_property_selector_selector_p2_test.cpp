@@ -126,12 +126,14 @@ TEST(T8252SpellAndAbilityPropertySelectorSelectorP2Test, FormsTheServerCannotRun
         EXPECT_TRUE(reasons(line.constData()).contains(QStringLiteral("validSpell:") + word)) << mode;
         EXPECT_FALSE(mod(line.constData()).isSupported()) << mode;
     }
-    // A union of a spell and an ability filter is priced where the selector can answer (a spell); an ability whose
-    // kind the pricing seam cannot tell is vetoed and paid by hand (t8-253-p3, carried from t8-251).
+    // A union of a spell and an ability filter is priced for a spell only; its ability half is paid by hand, so the
+    // static stays manual (#2598).
     const rules::CostModifier unionMod =
         mod("Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | ValidSpell$ Spell,Activated.!ManaAbility | "
             "Amount$ 1");
-    EXPECT_TRUE(unionMod.isSupported()) << unionMod.reasons.join(',').toStdString();
+    EXPECT_FALSE(unionMod.isSupported());
+    EXPECT_EQ(unionMod.reasons, QStringList{QStringLiteral("validSpell:Spell,Activated.!ManaAbility")});
+    EXPECT_TRUE(unionMod.pricesSpells());
     EXPECT_EQ(unionMod.applies, rules::CostModifier::Applies::Any);
 }
 
