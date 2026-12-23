@@ -306,6 +306,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (!resolving && fromZone == ZoneNames::STACK && !toStack) {
         exhaustKey.clear();
     }
+    if (fromZone == ZoneNames::STACK && !toStack) {
+        combatBlockSnapshot.reset(); // COMBAT-SAC-SOURCE: the snapshot belongs to the stack entry
+    }
 }
 
 void CardRulesState::resetOnEnterBattlefield()
