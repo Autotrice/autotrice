@@ -59,6 +59,9 @@ struct CostModifier
     /// The shared spell/ability selector for `ValidSpell$ Spell.<prop>` / `Activated.<prop>` (and unions of them).
     /// The server judges it against the spell or ability it is pricing; a form it cannot read keeps the reason.
     SpellAbilitySelector validSpellSelector;
+    /// `ValidSpell$` is a readable union of a spell and an ability filter. Only its spell half is priced, so @ref
+    /// reasons names the filter and the static stays manual, while @ref pricesSpells can still hold.
+    bool abilityHalfUnpriced = false;
     QString affectedZone; ///< `AffectedZone$` as written; empty means the default
     /// Reduce: how many times `colors` (or one generic mana when there is none) is removed. Raise: the
     /// extra generic mana. Always 0 when amountReason is set.
@@ -117,6 +120,11 @@ struct CostModifier
     [[nodiscard]] bool isSupported() const
     {
         return reasons.isEmpty();
+    }
+    /// Whether the server can price a spell with this: it reads all of it, or all but the ability half of a union.
+    [[nodiscard]] bool pricesSpells() const
+    {
+        return reasons.isEmpty() || (abilityHalfUnpriced && reasons.size() == 1);
     }
 
     /// Parses an `S:` line with `Mode$ ReduceCost` or `RaiseCost`. kind-less (not valid) otherwise: check
