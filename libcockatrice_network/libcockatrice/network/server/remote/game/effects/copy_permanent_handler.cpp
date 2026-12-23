@@ -1248,6 +1248,26 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
     if (const QString reason = becomeCopyBlock(becomer); !reason.isEmpty()) {
         return reason;
     }
+    if (spec.choices.isEmpty() && !spec.defined.isEmpty()) {
+        // `Defined$` names the card being copied while this link's own target is the permanent that becomes it
+        // (`CloneTarget$ ThisTargetedCard`): the same reader the untargeted Clone uses resolves it.
+        bool lastKnown = false;
+        bool checked = false;
+        if (const QString reason = planCloneDefinedSource(spec, ctx, ctx.sourcePermanent, copied, lastKnown, checked);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (!copied) {
+            return {}; // nothing named, or an optional "you may" declined: nothing is copied
+        }
+        if (ctx.isLeaving && (ctx.isLeaving(copied) || ctx.isLeaving(becomer))) {
+            return QStringLiteral("%1 is leaving the battlefield; copy by hand")
+                .arg(nameOf(ctx.isLeaving(copied) ? copied : becomer));
+        }
+        out.effects.append(std::make_shared<CloneEffect>(
+            becomer, qobject_cast<Server_Player *>(becomer->getZone()->getPlayer()), copied->getName(), spec));
+        return {};
+    }
     // The copied permanent is picked from `Choices$` (never the permanent that becomes the copy).
     QList<Server_Card *> candidates;
     for (Server_Player *player : ctx.players) {

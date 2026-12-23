@@ -136,7 +136,15 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         reasons.append(QStringLiteral("duration:%1").arg(ability.api));
     }
     if (targeted && !spec.targetsController() && spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
-        reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, spec.defined));
+        // A Clone whose own target is the permanent that becomes the copy (`CloneTarget$ ThisTargetedCard`, ...)
+        // reads `Defined$` as the card being copied: the two name different permanents, so it is not ambiguous.
+        const bool cloneReadsDefined =
+            spec.api == CopySpec::Api::Clone && !spec.cloneTarget.isEmpty() &&
+            spec.cloneTarget != QLatin1String("ParentTarget") && spec.cloneTarget != QLatin1String("Self") &&
+            !spec.cloneTargetIsValid && spec.choices.isEmpty() && DefinedSpec::parse(spec.defined).isSupported();
+        if (!cloneReadsDefined) {
+            reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, spec.defined));
+        }
     }
     if (spec.api == CopySpec::Api::CopyPermanent) {
         if (spec.populate && (targeted || !spec.defined.isEmpty())) {

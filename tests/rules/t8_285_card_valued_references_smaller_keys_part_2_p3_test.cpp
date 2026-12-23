@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -47,6 +48,33 @@ TEST(T8_285CardValuedReferencesPart2P3, AnimateReadsEveryParentTarget)
             "SVar:X:Count$xPaid"));
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
+}
+
+// The Animus: the Clone's own target becomes the copy (`CloneTarget$ ThisTargetedCard`) of the card an
+// earlier link targeted (`Defined$ ParentTarget`). The two name different permanents, so naming both is
+// not ambiguous.
+TEST(T8_285CardValuedReferencesPart2P3, CloneCopiesADefinedParentTargetBesideItsOwnTarget)
+{
+    const FaceSupport support = checkCard(QStringLiteral(
+        "A:AB$ TargetOnly | Cost$ T | ValidTgts$ Creature.Legendary+counters_GE1_MEMORY | TgtZone$ Exile | "
+        "SorcerySpeed$ True | SubAbility$ DBClone\n"
+        "SVar:DBClone:DB$ Clone | Defined$ ParentTarget | ValidTgts$ Creature.Legendary+YouCtrl | "
+        "CloneTarget$ ThisTargetedCard | Duration$ UntilYourNextTurn"));
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
+}
+
+// The two names stay separate in the spec: `Defined$` is the card being copied, `CloneTarget$` the permanent
+// that becomes the copy.
+TEST(T8_285CardValuedReferencesPart2P3, CloneSpecKeepsDefinedAndCloneTargetSeparate)
+{
+    CopySpec spec;
+    ASSERT_TRUE(CopySpec::parse(
+        ScriptAbility::parse(QStringLiteral("DB$ Clone | Defined$ ParentTarget | ValidTgts$ Creature.Legendary+YouCtrl "
+                                            "| CloneTarget$ ThisTargetedCard | Duration$ UntilYourNextTurn")),
+        {}, spec));
+    EXPECT_EQ(spec.defined, QStringLiteral("ParentTarget"));
+    EXPECT_EQ(spec.cloneTarget, QStringLiteral("ThisTargetedCard"));
 }
 
 // A ParentTarget with no targeted link before it names nothing.
