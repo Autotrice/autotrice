@@ -64,8 +64,10 @@ TEST(PlayerTargetOtherApisSpecTest, GainControlPlayerOtherThanOwnerIsSupported)
 {
     // #2511: the target reader models "another player than the source card's owner" (Crown of Doom).
     EXPECT_TRUE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.!CardOwner"));
+    // A player who lost life this turn can be targeted too, but only in the plain player form.
+    EXPECT_TRUE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.LostLifeThisTurn"));
+    EXPECT_FALSE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Opponent.LostLifeThisTurn"));
     // A player property no target check models still keeps the line manual.
-    EXPECT_FALSE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.LostLifeThisTurn"));
     EXPECT_FALSE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.Bogus"));
 }
 
