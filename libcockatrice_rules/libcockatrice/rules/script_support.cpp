@@ -1819,6 +1819,29 @@ bool rememberZoneReadable(const QString &zone)
     return zones.contains(zone);
 }
 
+/// AMOUNT-ALIAS: some effects write their count as `Amount$ N` beside the key they read (`ChangeNum$` for a zone
+/// move, `NumCards$` for a draw). The alias is read only when it names the same number the effect will use, so the
+/// server never runs a different count than the script says.
+bool amountAliasOfCount(const ScriptAbility &ability, const QString &key, const QString &value)
+{
+    if (key != QLatin1String("Amount")) {
+        return false;
+    }
+    static const QHash<QString, QString> countKeys = {
+        {QStringLiteral("ChangeZone"), QStringLiteral("ChangeNum")},
+        {QStringLiteral("Draw"), QStringLiteral("NumCards")},
+    };
+    const QString countKey = countKeys.value(ability.api);
+    if (countKey.isEmpty()) {
+        return false;
+    }
+    bool amountOk = false;
+    const int amount = value.trimmed().toInt(&amountOk);
+    bool countOk = false;
+    const int count = ability.param(countKey, QStringLiteral("1")).trimmed().toInt(&countOk);
+    return amountOk && countOk && amount == count;
+}
+
 void checkParams(const ScriptAbility &ability,
                  const QSet<QString> &allowed,
                  QStringList &reasons,
@@ -3074,7 +3097,8 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("DividedAsYouChoose") && allowed.contains(key) &&
             !ability.has(QStringLiteral("ValidTgts")) && !pickedCounterSplit) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key)); // only divided among targets
-        } else if (!allowed.contains(key) && !commonParams().contains(key)) {
+        } else if (!allowed.contains(key) && !commonParams().contains(key) &&
+                   !amountAliasOfCount(ability, key, value)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
         } else if (numericParams().contains(key) && !isInteger(value) &&
                    !((ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll")) &&
@@ -3559,6 +3583,8 @@ struct ChainFlow
 {
     QString hand;
     QString board;
+    /// The latest targeted link may target a player, so ParentTarget may name no card.
+    bool parentMayTargetPlayer = false;
     bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
     bool parentLoneTarget = false; ///< ... and that latest targeted link took one target
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
@@ -3866,6 +3892,12 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
     return true;
 }
 
+/// Whether the `ValidTgts$` of @p ability lets a player be chosen (`Player`, `Opponent`, `Any`, `Creature,Player`).
+bool mayTargetPlayer(const ScriptAbility &ability)
+{
+    return TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true).players != TargetSpec::None;
+}
+
 /// The flow a branch spliced in after @p ability sees: it runs once the link, and the target it took, have been
 /// planned, so `ParentTarget` inside it names that target like the link's own SubAbility$ does.
 ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
@@ -3873,6 +3905,7 @@ ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
     if (ability.has(QStringLiteral("ValidTgts"))) {
         base.parentTargets = true;
         base.parentLoneTarget = !mayTakeSeveralTargets(ability);
+        base.parentMayTargetPlayer = mayTargetPlayer(ability);
     }
     // MEMORY-PRODUCERS: a link whose spliced branch runs on the objects it produced. TwoPiles hands each pile to
     // its ChosenPile$ / UnchosenPile$ branch as the branch's Remembered set (the server writes it the same way), and
@@ -4943,9 +4976,10 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("Animate") &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&
-        (!flow.parentTargets || ability.has(QStringLiteral("ValidTgts")))) {
+        (!flow.parentTargets || flow.parentMayTargetPlayer || ability.has(QStringLiteral("ValidTgts")))) {
         // ParentTarget is the latest targeted link's own targets: the handler resolves that exact form, so a parent
-        // link that took several permanents animates every one of them.
+        // link that took several permanents animates every one of them. A parent that may target a player can leave
+        // no permanent to animate, so it stays manual.
         reasons.append(QStringLiteral("defined:Animate.ParentTarget"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -4958,6 +4992,7 @@ void checkChain(const CardFace &face,
         // The latest targeted link, which ParentTarget names even across links that don't target.
         flow.parentTargets = true;
         flow.parentLoneTarget = !mayTakeSeveralTargets(ability);
+        flow.parentMayTargetPlayer = mayTargetPlayer(ability);
     }
     if (sub.isEmpty()) {
         return;
@@ -6305,8 +6340,8 @@ bool definedBesidePlayerTarget(const ScriptAbility &ability)
         return false;
     }
     const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-    if (defined.kind == DefinedSpec::Combined || defined.kind == DefinedSpec::Unsupported ||
-        defined.needsTarget() || defined.hasPlayerPart()) {
+    if (defined.kind == DefinedSpec::Combined || defined.kind == DefinedSpec::Unsupported || defined.needsTarget() ||
+        defined.hasPlayerPart()) {
         return false;
     }
     const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));

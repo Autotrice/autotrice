@@ -187,6 +187,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_1940_tgt_constraints_enforcement_test
   fix_2106_archon_valor_cast_test
   fix_2121_charm_targets_test
+  fix_2579_mana_ability_facts_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test
@@ -856,6 +857,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_421_counts_over_this_turn_history_test
   train_t8_409_destroy_and_counter_replacements_test
   train_t8_425_new_controllers_and_token_owners_test
+  t8_430_attach_choices_and_targets_test
   train_t8_431_mana_ability_costs_with_x_test
   t8_420_target_count_and_target_forms_test
   t8_432_mana_ability_costs_with_fixed_parts_test

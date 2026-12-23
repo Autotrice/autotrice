@@ -916,7 +916,16 @@ public:
             return reason;
         }
         const QString valid = link.param(QStringLiteral("Choices"));
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        // ATTACH-CHOICES: `Choices$ <sel>.sharesControllerWith AttachedBy Targeted` (Simic Guildmage) is the plain
+        // selector plus "same controller as the card the target is attached to": the reference is judged here, from
+        // the fixed card's host, not by ValidSelector (which has no facts for it).
+        static const QString kSharesControllerWithHost = QStringLiteral(".sharesControllerWith AttachedBy Targeted");
+        QString choicesText = valid;
+        const bool sharesControllerWithHost = choicesText.endsWith(kSharesControllerWithHost);
+        if (sharesControllerWithHost) {
+            choicesText.chop(kSharesControllerWithHost.size());
+        }
+        const rules::ValidSelector selector = rules::ValidSelector::parse(choicesText);
         if (!ctx.library || !selector.unsupported.isEmpty()) {
             return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
         }
@@ -970,6 +979,15 @@ public:
                 if (card == fixed || (ctx.isLeaving && ctx.isLeaving(card)) || card->isOfferedTrigger() ||
                     card->getFaceDown()) {
                     continue;
+                }
+                if (sharesControllerWithHost) {
+                    // ATTACH-CHOICES: only a permanent the controller of the Aura's host controls.
+                    const Server_Card *host = fixed->getParentCard();
+                    Server_Player *hostController =
+                        host && host->getZone() ? qobject_cast<Server_Player *>(host->getZone()->getPlayer()) : nullptr;
+                    if (!hostController || p != hostController) {
+                        continue;
+                    }
                 }
                 const rules::Match m = selector.matches(serverrules::factsOf(
                     *ctx.library, card, p == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
