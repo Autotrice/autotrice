@@ -745,6 +745,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_505_attach_to_where_a_sacrificed_aura_was_test
   t8_525_provoke_test
   train_t8_501_mana_abilities_that_target_test
+  t8_531_counters_that_run_out_vanishing_and_fading_test
   t8_545_living_metal_creature_during_your_turn_test
   t8_559_required_extra_cost_with_a_choice_stop_test
   twisted_fates_test
