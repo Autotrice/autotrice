@@ -115,6 +115,13 @@ const char *kScripts[][2] = {
                 "SVar:DamageEvent:Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Send | DamageTarget$ "
                 "Remembered\n"
                 "SVar:Send:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Player\n"},
+    // T8-402: Mirror Strike's shape: the remembered creature's damage to you goes to its controller.
+    {"mirror", "Name:Test Mirror\nManaCost:W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+               "Targeted | ExileOnMoved$ Battlefield | ReplacementEffects$ DamageEvent\n"
+               "SVar:DamageEvent:Event$ DamageDone | ValidSource$ Creature.IsRemembered | ValidTarget$ You | "
+               "ReplaceWith$ MirrorDmg | DamageTarget$ ReplacedSourceController\n"
+               "SVar:MirrorDmg:DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | VarType$ "
+               "Player\n"},
     // #2292: a card's own DamageDone amount line, active from the command zone (a Vanguard / Plane commander-style
     // card), and the same body restricted to the battlefield.
     {"cmdoubler", "Name:Test Command Doubler\nManaCost:2 R\nTypes:Vanguard\n"
@@ -145,8 +152,8 @@ const std::pair<const char *, const char *> kRealCards[] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Muzzle", "Test Lendguard", "Test Sacrifice", "Test Deflect", "Test Command Doubler",
-                             "Test Table Doubler", "Test Molten Realm"}) {
+    for (const char *name : {"Test Muzzle", "Test Lendguard", "Test Sacrifice", "Test Deflect", "Test Mirror",
+                             "Test Command Doubler", "Test Table Doubler", "Test Molten Realm"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -558,6 +565,38 @@ TEST_F(DamagePlusTest, CombatDamageIsRedirectedToTheRememberedCreatureAndUndoes)
 
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
     EXPECT_EQ(remembered->getDamage(), 0);
+}
+
+// T8-402: an Effect's redirect to the damage source's controller (Mirror Strike) sends the remembered creature's
+// combat damage to its controller instead of to the Effect's controller, and undo gives the life back.
+TEST_F(DamagePlusTest, EffectRedirectsRememberedSourceDamageToItsControllerAndUndoes)
+{
+    startGame();
+    Server_Card *attacker = put(players[1], "Test Bear", ZoneNames::TABLE);
+    attacker->setPT("2/2");
+    game->setActivePlayer(1);
+    game->setActivePhase(5); // declare attackers
+    GameEventStorage attackers;
+    ASSERT_EQ(declare(players[1], attacker, 0, attackers), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], attackers), Response::RespOk);
+    game->setActivePhase(6); // declare blockers
+    GameEventStorage blockers;
+    ASSERT_EQ(confirmBlocks(players[0], blockers), Response::RespOk);
+
+    // The shield is made during combat: an end-of-turn Effect would have lapsed when the turn changed above.
+    Server_Card *mirror = put(players[0], "Test Mirror", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], mirror, attacker), Response::RespOk);
+    GameEventStorage route;
+    ASSERT_EQ(resolve(players[0], mirror, route), Response::RespOk) << refusalOf(route).toStdString();
+
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[1], ges, rc), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(life(players[1]), 38);
+
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
 }
 
 // #2292: a card's own DamageDone amount line is read from the command zone when it says ActiveZones$ Command (a
