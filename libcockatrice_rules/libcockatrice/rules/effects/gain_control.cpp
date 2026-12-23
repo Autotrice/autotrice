@@ -27,7 +27,9 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
 {
     const bool allowX = svars && svars->contains(QStringLiteral("X")) &&
                         CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
-    const ControlSpec spec = ControlSpec::parse(ability, allowX);
+    // SELX: the face's SVars let ValidTgts$ read Y and named values too (`powerLTZ` with `Z:Count$CardPower`),
+    // matching what the target picker binds at resolve.
+    const ControlSpec spec = ControlSpec::parse(ability, allowX, svars);
     if (spec.api != ControlSpec::Api::GainControl && spec.api != ControlSpec::Api::GainControlVariant) {
         return {QStringLiteral("unparsed")};
     }

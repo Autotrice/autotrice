@@ -1647,7 +1647,9 @@ Legality readTarget(const rules::CardScriptLibrary &library,
                     std::optional<int> xValue = std::nullopt)
 {
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
-    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true);
+    // SELX: with an X bound, Y and named-value stat tests are read too (`Creature.powerLTZ`), the same parse the
+    // offered-trigger target list uses (collectLegalTargets).
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true, allowX, allowX);
     Server_ArrowTarget *item = arrow->getTargetItem();
     if (auto *player = dynamic_cast<Server_Player *>(item)) {
         const Legality legality = playerTargetLegality(spec, valid, caster, player, reasonOut, &library, spell);
