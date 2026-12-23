@@ -7816,6 +7816,15 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             } else if (entry.family == QLatin1String("Extort")) {
                 entry.reasons.append(QStringLiteral("keyword:Extort.aflifelost"));
             }
+        } else if (entry.family == QLatin1String("Evolve") || entry.family == QLatin1String("Job select") ||
+                   entry.family == QLatin1String("For Mirrodin")) {
+            // KW-EVOLVE / KW-JOB-SELECT / KW-FOR-MIRRODIN: CardScript::parse expands the keyword into its enters
+            // trigger and SVars, which the `T:` and effect checks judge (Evolve's gate is `Condition$ Evolve`).
+            // Only the bare keyword is a shape.
+            entry.recognised = true;
+            if (line.trimmed() != entry.family) {
+                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+            }
         } else if (combatTextKeyword(face, line, reason)) {
             // KW-COMBAT-TEXT: the numbered combat families, `MustBeBlockedBy` and the sentence keywords. The line is
             // understood; what the keyword stands for (a trigger, a restriction, a shield) stays with the players.

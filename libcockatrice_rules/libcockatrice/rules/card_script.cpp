@@ -186,6 +186,33 @@ void canonicalizeAlias(ScriptAbility &ability)
 }
 } // namespace
 
+/// KW-ATTACH-TOKEN: the "when this Equipment enters, create a <token>, then attach this to it" shape shared by Living
+/// weapon (CR 702.92a), Job select and For Mirrodin. Written as the enters trigger, the token remembered and the Attach
+/// that puts the source onto it: one resolve chain, so the token is never on the battlefield unattached (a state-based
+/// action would bin a 0/0 Germ). @p prefix keeps each keyword's SVars its own, so two of them on one card do not share
+/// Remembered or a cleanup, and @p tokenScript is the token's Forge script.
+static void expandAttachTokenKeyword(CardFace &face,
+                                     const QString &keyword,
+                                     const QString &prefix,
+                                     const QString &tokenScript,
+                                     const QString &description)
+{
+    if (!face.keywords.contains(keyword) || face.svars.contains(prefix + QStringLiteral("Token"))) {
+        return;
+    }
+    face.triggers.append(ScriptAbility::parse(
+        QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                       "Execute$ %1Token | TriggerDescription$ %2")
+            .arg(prefix, description)));
+    face.svars.insert(prefix + QStringLiteral("Token"),
+                      QStringLiteral("DB$ Token | TokenScript$ %1 | TokenOwner$ You | RememberTokens$ True | "
+                                     "SubAbility$ %2Attach")
+                          .arg(tokenScript, prefix));
+    face.svars.insert(prefix + QStringLiteral("Attach"),
+                      QStringLiteral("DB$ Attach | Defined$ Remembered | SubAbility$ %1Cleanup").arg(prefix));
+    face.svars.insert(prefix + QStringLiteral("Cleanup"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
+}
+
 bool ScriptAbility::isSpellSelfExile() const
 {
     if ((kind != QLatin1String("SP") && kind != QLatin1String("DB")) || api != QLatin1String("ChangeZone") ||
@@ -752,25 +779,39 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
-    // KW-LIVING-WEAPON (CR 702.92a): "when this Equipment enters, create a 0/0 black Phyrexian Germ creature token,
-    // then attach this Equipment to it". Written as the enters trigger, the token remembered and the Attach that puts
-    // the Equipment onto it: one resolve chain, so the 0/0 Germ is never on the battlefield unattached (an SBA would
-    // bin it). The Germ is Forge's token script; its stats and abilities come from the token script, not from here.
+    // KW-EVOLVE (CR 702.100a): "whenever a creature enters the battlefield under your control, if that creature's
+    // power is greater than this creature's power or that creature's toughness is greater than this creature's
+    // toughness, put a +1/+1 counter on this creature". The comparison is the existing `Condition$ Evolve` (the server
+    // fills the entering card and the source's P/T); the counter is an ordinary PutCounter.
     for (CardFace &face : script.faces) {
-        if (!face.keywords.contains(QStringLiteral("Living Weapon")) ||
-            face.svars.contains(QStringLiteral("LivingWeaponToken"))) {
+        if (!face.keywords.contains(QStringLiteral("Evolve")) || face.svars.contains(QStringLiteral("EvolvePut"))) {
             continue;
         }
         face.triggers.append(ScriptAbility::parse(
-            QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-                           "Execute$ LivingWeaponToken | TriggerDescription$ Living weapon (When this Equipment "
-                           "enters, create a 0/0 black Phyrexian Germ creature token, then attach this to it.)")));
-        face.svars.insert(QStringLiteral("LivingWeaponToken"),
-                          QStringLiteral("DB$ Token | TokenScript$ b_0_0_phyrexian_germ | TokenOwner$ You | "
-                                         "RememberTokens$ True | SubAbility$ LivingWeaponAttach"));
-        face.svars.insert(QStringLiteral("LivingWeaponAttach"),
-                          QStringLiteral("DB$ Attach | Defined$ Remembered | SubAbility$ LivingWeaponCleanup"));
-        face.svars.insert(QStringLiteral("LivingWeaponCleanup"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
+            QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ "
+                           "Creature.YouCtrl+Other | Condition$ Evolve | TriggerZones$ Battlefield | Execute$ "
+                           "EvolvePut | TriggerDescription$ Evolve (Whenever a creature enters the battlefield under "
+                           "your control, if that creature has greater power or toughness than this creature, put a "
+                           "+1/+1 counter on this creature.)")));
+        face.svars.insert(QStringLiteral("EvolvePut"),
+                          QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1"));
+    }
+    // KW-LIVING-WEAPON (CR 702.92a): "when this Equipment enters, create a 0/0 black Phyrexian Germ creature token,
+    // then attach this Equipment to it". KW-JOB-SELECT and KW-FOR-MIRRODIN are the same shape with their own token
+    // (a 1/1 Hero, a 2/2 red Rebel). The token's stats and abilities come from the token script, not from here.
+    for (CardFace &face : script.faces) {
+        expandAttachTokenKeyword(face, QStringLiteral("Living Weapon"), QStringLiteral("LivingWeapon"),
+                                 QStringLiteral("b_0_0_phyrexian_germ"),
+                                 QStringLiteral("Living weapon (When this Equipment enters, create a 0/0 black "
+                                                "Phyrexian Germ creature token, then attach this to it.)"));
+        expandAttachTokenKeyword(face, QStringLiteral("Job select"), QStringLiteral("JobSelect"),
+                                 QStringLiteral("c_1_1_hero"),
+                                 QStringLiteral("Job select (When this Equipment enters, create a 1/1 colorless Hero "
+                                                "creature token, then attach this to it.)"));
+        expandAttachTokenKeyword(face, QStringLiteral("For Mirrodin"), QStringLiteral("ForMirrodin"),
+                                 QStringLiteral("r_2_2_rebel"),
+                                 QStringLiteral("For Mirrodin! (When this Equipment enters, create a 2/2 red Rebel "
+                                                "creature token, then attach this to it.)"));
     }
     // KW-LIVING-METAL (CR 702.148): "During your turn, this permanent is a creature in addition to its other types."
     // The printed type line stays and the existing AddType static adds Creature while its controller's turn it is, so
