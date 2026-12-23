@@ -215,10 +215,12 @@ struct CostShape
     int tapAmount = 1;
     QString tapDescription;
     /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` part: cards the
-    /// player picks from their hand or graveyard.
+    /// player picks from their hand or graveyard. `CollectEvidence<N>` is read as an `ExileFromGrave` pick whose
+    /// `N` is the least summed mana value of the picks (pickTotalManaValue), not their count.
     QString pickKind;
     QString pickValid;
     int pickAmount = 0;
+    bool pickTotalManaValue = false;
     QString pickDescription;
     QString pickRaw;
     QString xCounter;    ///< STORAGE-MANA: `SubCounter<X/TYPE>` from the permanent itself
@@ -342,6 +344,15 @@ CostShape costShape(const ScriptAbility &ability)
             shape.tapAmount = part.amount;
             shape.tapDescription = part.description;
             tapRaw = part.raw;
+        } else if (part.kind == QLatin1String("CollectEvidence") && shape.pickKind.isEmpty() && !part.amountIsX &&
+                   part.amount >= 1 && part.selector.isEmpty()) {
+            // MANA-COST-PICK: collect evidence N: exile any number of graveyard cards whose mana values total N.
+            shape.pickKind = QStringLiteral("ExileFromGrave");
+            shape.pickValid = QStringLiteral("Card");
+            shape.pickAmount = part.amount;
+            shape.pickTotalManaValue = true;
+            shape.pickDescription = part.description;
+            shape.pickRaw = part.raw;
         } else if (part.kind == QLatin1String("Discard") && part.selector == QLatin1String("Hand") &&
                    part.amountText.trimmed() == QLatin1String("0") && shape.pickKind.isEmpty()) {
             // `Discard<0/Hand>`: discard your whole hand (Lion's Eye Diamond); nothing is picked.
@@ -732,6 +743,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         mana.cardPick.kind = shape.pickKind;
         mana.cardPick.valid = shape.pickValid;
         mana.cardPick.amount = shape.pickAmount;
+        mana.cardPick.totalManaValue = shape.pickTotalManaValue;
         mana.cardPick.wholeHand = shape.pickValid == QLatin1String("Hand") && shape.pickAmount == 0;
         if (!mana.cardPick.wholeHand) {
             mana.cardPick.selector = ValidSelector::parse(shape.pickValid);

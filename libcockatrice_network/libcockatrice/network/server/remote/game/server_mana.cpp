@@ -869,6 +869,10 @@ QString pickCostText(const rules::ManaAbility &ability)
     }
     if (!ability.cardPick.kind.isEmpty()) {
         // MANA-COST-PICK: the field is named for a sacrifice, so the text says which card it takes.
+        if (ability.cardPick.totalManaValue) {
+            // CollectEvidence: any number of cards whose mana values add up to the amount.
+            return QStringLiteral("cards to exile: total mana value %1 or more").arg(ability.cardPick.amount);
+        }
         const QString words =
             ability.cardPick.description.isEmpty() ? ability.cardPick.valid : ability.cardPick.description;
         return ability.cardPick.kind == QLatin1String("Discard") ? QStringLiteral("card to discard: %1").arg(words)
@@ -1789,27 +1793,40 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         }
     }
     // MANA-COST-PICK: `Discard<N/Valid>`, `ExileFromGrave<N/Valid>`, `ExileFromHand<N/Valid>`: N matching cards
-    // from the hand (or graveyard) the player picks, sent like the tap picks above.
+    // from the hand (or graveyard) the player picks, sent like the tap picks above. `CollectEvidence<N>` is the same
+    // graveyard pick, except that the picks' mana values must total N (any number of cards).
     QList<Server_Card *> cardPickCandidates;
     QList<Server_Card *> cardPickChosen;
     QSet<int> discardToExile; ///< the discarded cards a replacement sends to exile instead
+    int cardPickChosenValue = 0; ///< CollectEvidence: the summed mana value of the picks
     if (!ability.cardPick.kind.isEmpty()) {
         const bool fromGrave = ability.cardPick.kind == QLatin1String("ExileFromGrave");
+        const bool byManaValue = ability.cardPick.totalManaValue;
         // `Discard<0/Hand>` discards the whole hand: every card in it, with nothing to pick.
         const bool wholeHand = ability.cardPick.wholeHand;
         Server_CardZone *fromZone = player->getZones().value(fromGrave ? ZoneNames::GRAVE : ZoneNames::HAND, nullptr);
+        int available = 0;
+        bool availableKnown = true;
         if (fromZone) {
             for (Server_Card *candidate : fromZone->getCards()) {
-                if (wholeHand || ability.cardPick.selector.matches(serverrules::factsOf(library, candidate, true)) ==
-                                     rules::Match::Yes) {
+                const rules::CardFacts facts = serverrules::factsOf(library, candidate, true);
+                if (wholeHand || ability.cardPick.selector.matches(facts) == rules::Match::Yes) {
                     cardPickCandidates.append(candidate);
+                    if (byManaValue) {
+                        if (facts.cmcKnown) {
+                            available += facts.cmc;
+                        } else {
+                            availableKnown = false;
+                        }
+                    }
                 }
             }
         }
         const int need = wholeHand ? 0 : qMax(1, ability.cardPick.amount);
-        if (cardPickCandidates.size() < need) {
+        if (byManaValue ? (availableKnown && available < need) : cardPickCandidates.size() < need) {
             return refused(QStringLiteral("you have %1 it can use, not %2 (%3)")
-                               .arg(cardPickCandidates.size())
+                               .arg(byManaValue ? QStringLiteral("mana value %1").arg(available)
+                                                : QString::number(cardPickCandidates.size()))
                                .arg(need)
                                .arg(ability.cardPick.description.isEmpty() ? ability.cardPick.valid
                                                                            : ability.cardPick.description));
@@ -1830,9 +1847,20 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                 }
                 seen.insert(id);
                 cardPickChosen.append(chosen);
+                if (byManaValue) {
+                    const rules::CardFacts facts = serverrules::factsOf(library, chosen, true);
+                    if (facts.cmcKnown) {
+                        cardPickChosenValue += facts.cmc;
+                    }
+                }
             }
-            if (pickIds.size() > need) {
+            if (!byManaValue && pickIds.size() > need) {
                 return refused(QStringLiteral("pick %1 card(s) for this cost, not %2").arg(need).arg(pickIds.size()));
+            }
+            if (byManaValue && !cardPickChosen.isEmpty() && cardPickChosenValue < need) {
+                return refused(QStringLiteral("those cards' mana values total %1, not %2")
+                                   .arg(cardPickChosenValue)
+                                   .arg(need));
             }
         }
         // The move each pick makes is judged now: a replacement the server can't apply refuses the tap.
@@ -2279,7 +2307,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if ((!ability.sacValid.isEmpty() && !victim) ||
         (!ability.tapValid.isEmpty() && tapChosen.size() < qMax(1, ability.tapAmount)) ||
         (!ability.cardPick.kind.isEmpty() && !ability.cardPick.wholeHand &&
-         cardPickChosen.size() < qMax(1, ability.cardPick.amount))) {
+         (ability.cardPick.totalManaValue ? cardPickChosenValue < ability.cardPick.amount
+                                          : cardPickChosen.size() < qMax(1, ability.cardPick.amount)))) {
         ManaTapResult r;
         r.status = ManaTapResult::NeedsChoice;
         r.amount = produced.size();
