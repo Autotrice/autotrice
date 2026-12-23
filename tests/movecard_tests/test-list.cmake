@@ -855,6 +855,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_421_counts_over_this_turn_history_test
   train_t8_409_destroy_and_counter_replacements_test
   train_t8_425_new_controllers_and_token_owners_test
+  t8_430_attach_choices_and_targets_test
   train_t8_431_mana_ability_costs_with_x_test
   t8_420_target_count_and_target_forms_test
   t8_432_mana_ability_costs_with_fixed_parts_test
