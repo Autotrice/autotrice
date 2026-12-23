@@ -51,10 +51,10 @@ TEST(T8_286CardValuedReferencesPart2P4, RepeatTargetIsTheParentTargetOfItsPassAn
 // A fallback with no targeted link before it has no parent target to name: the form stays manual.
 TEST(T8_286CardValuedReferencesPart2P4, FallbackParentTargetNeedsATargetedParent)
 {
-    const FaceSupport support = checkCard(QStringLiteral(
-        "A:SP$ GenericChoice | Defined$ You | Choices$ Lose | FallbackAbility$ DBFallback\n"
-        "SVar:Lose:DB$ LoseLife | Defined$ You | LifeAmount$ 5\n"
-        "SVar:DBFallback:DB$ LoseLife | Defined$ ParentTarget | LifeAmount$ 5"));
+    const FaceSupport support =
+        checkCard(QStringLiteral("A:SP$ GenericChoice | Defined$ You | Choices$ Lose | FallbackAbility$ DBFallback\n"
+                                 "SVar:Lose:DB$ LoseLife | Defined$ You | LifeAmount$ 5\n"
+                                 "SVar:DBFallback:DB$ LoseLife | Defined$ ParentTarget | LifeAmount$ 5"));
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_FALSE(support.abilities[0].supported);
     EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("defined:LoseLife.ParentTarget")))
@@ -65,11 +65,11 @@ TEST(T8_286CardValuedReferencesPart2P4, FallbackParentTargetNeedsATargetedParent
 // one player where the effect asks for one.
 TEST(T8_286CardValuedReferencesPart2P4, FallbackParentTargetNeedsALoneParentTarget)
 {
-    const FaceSupport support = checkCard(QStringLiteral(
-        "A:SP$ TargetOnly | ValidTgts$ Player | TargetMax$ 2 | SubAbility$ DBChoose\n"
-        "SVar:DBChoose:DB$ GenericChoice | Defined$ You | Choices$ Lose | FallbackAbility$ DBFallback\n"
-        "SVar:Lose:DB$ LoseLife | Defined$ You | LifeAmount$ 5\n"
-        "SVar:DBFallback:DB$ LoseLife | Defined$ ParentTarget | LifeAmount$ 5"));
+    const FaceSupport support = checkCard(
+        QStringLiteral("A:SP$ TargetOnly | ValidTgts$ Player | TargetMax$ 2 | SubAbility$ DBChoose\n"
+                       "SVar:DBChoose:DB$ GenericChoice | Defined$ You | Choices$ Lose | FallbackAbility$ DBFallback\n"
+                       "SVar:Lose:DB$ LoseLife | Defined$ You | LifeAmount$ 5\n"
+                       "SVar:DBFallback:DB$ LoseLife | Defined$ ParentTarget | LifeAmount$ 5"));
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_FALSE(support.abilities[0].supported);
     EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("defined:LoseLife.ParentTarget")))
@@ -81,10 +81,10 @@ TEST(T8_286CardValuedReferencesPart2P4, FallbackParentTargetNeedsALoneParentTarg
 // remembers its chooser.
 TEST(T8_286CardValuedReferencesPart2P4, GenericChoiceTakesThePlayersWhoLostEnoughLife)
 {
-    const FaceSupport support = checkCard(QStringLiteral(
-        "A:SP$ VillainousChoice | Defined$ Opponent.LostLifeThisTurn GE3 | Choices$ Draw,Discard\n"
-        "SVar:Draw:DB$ Draw | Defined$ You | NumCards$ 1\n"
-        "SVar:Discard:DB$ Discard | Defined$ Remembered | NumCards$ 1 | Mode$ TgtChoose"));
+    const FaceSupport support = checkCard(
+        QStringLiteral("A:SP$ VillainousChoice | Defined$ Opponent.LostLifeThisTurn GE3 | Choices$ Draw,Discard\n"
+                       "SVar:Draw:DB$ Draw | Defined$ You | NumCards$ 1\n"
+                       "SVar:Discard:DB$ Discard | Defined$ Remembered | NumCards$ 1 | Mode$ TgtChoose"));
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
 }
@@ -113,17 +113,16 @@ TEST(T8_286CardValuedReferencesPart2P4, LostLifeThisTurnKeepsItsBaseAndCount)
 TEST(T8_286CardValuedReferencesPart2P4, NotedForPlayersStayManual)
 {
     for (const char *noter : {"Player.NotedForExileDraw", "Player.NotedForStargate"}) {
-        const FaceSupport support = checkCard(
-            QStringLiteral("A:SP$ Draw | Defined$ %1 | NumCards$ 1").arg(QString::fromLatin1(noter)));
+        const FaceSupport support =
+            checkCard(QStringLiteral("A:SP$ Draw | Defined$ %1 | NumCards$ 1").arg(QString::fromLatin1(noter)));
         ASSERT_EQ(support.abilities.size(), 1);
         EXPECT_FALSE(support.abilities[0].supported) << noter;
-        EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("defined:Draw.") +
-                                                          QString::fromLatin1(noter)))
+        EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("defined:Draw.") + QString::fromLatin1(noter)))
             << noter << ": " << reasonsOf(support).toStdString();
     }
     // The Bookkeeping note itself is not read: without it there is no noted player to name.
-    const FaceSupport note = checkCard(
-        QStringLiteral("A:SP$ Bookkeeping | Defined$ You | NoteCards$ Self | NoteCardsFor$ ExileDraw"));
+    const FaceSupport note =
+        checkCard(QStringLiteral("A:SP$ Bookkeeping | Defined$ You | NoteCards$ Self | NoteCardsFor$ ExileDraw"));
     ASSERT_EQ(note.abilities.size(), 1);
     EXPECT_FALSE(note.abilities[0].supported) << reasonsOf(note).toStdString();
 }
@@ -132,10 +131,10 @@ TEST(T8_286CardValuedReferencesPart2P4, NotedForPlayersStayManual)
 // command zone, which the server does not track. The whole player property stays manual.
 TEST(T8_286CardValuedReferencesPart2P4, NamedEffectInCommandStaysManual)
 {
-    const FaceSupport support = checkCard(QStringLiteral(
-        "A:SP$ LoseLife | LifeAmount$ X | Defined$ Opponent.HasCardsInCommand_Effect.namedDamaged by "
-        "Gollum; Obsessed Stalker_GE1\n"
-        "SVar:X:Count$LifeYouGainedThisTurn"));
+    const FaceSupport support = checkCard(
+        QStringLiteral("A:SP$ LoseLife | LifeAmount$ X | Defined$ Opponent.HasCardsInCommand_Effect.namedDamaged by "
+                       "Gollum; Obsessed Stalker_GE1\n"
+                       "SVar:X:Count$LifeYouGainedThisTurn"));
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_FALSE(support.abilities[0].supported);
     EXPECT_TRUE(support.abilities[0].reasons.contains(
