@@ -768,6 +768,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_560_required_extra_cost_ask_which_cost_at_test
   t8_554_cast_from_graveyard_with_an_extra_discard_test
   t8_582_delve_and_improvise_a_count_pick_that_test
+  t8_556_jump_start_and_harmonize_granted_to_a_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test

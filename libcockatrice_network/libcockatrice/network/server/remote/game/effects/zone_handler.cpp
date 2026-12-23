@@ -1252,7 +1252,8 @@ bool stackTargetOk(const EffectPlanContext &ctx, const Server_Card *card, const 
 /// A spell cast from the graveyard with Flashback or Harmonize (or one a Play marked to be exiled instead of going to
 /// the graveyard) is exiled instead of going anywhere else when it leaves the stack (CR 702.34a). Its owner may still
 /// send it to the command zone instead (CR 903.9), so a command zone move is kept. Any other graveyard cast (Escape)
-/// moves on as the script says. Returns the destination to use.
+/// moves on as the script says. GRAVEYARD-KEYWORDS: a Harmonize or Jump-start granted to the card in the graveyard
+/// counts too. Returns the destination to use.
 QString stackLeaveDestination(const EffectPlanContext &ctx, const Server_Card *card, const QString &destination)
 {
     if (!card || card->getFaceDown() || destination == QLatin1String(ZoneNames::EXILE) ||
@@ -1262,10 +1263,15 @@ QString stackLeaveDestination(const EffectPlanContext &ctx, const Server_Card *c
     }
     const rules::CardFace *face = ctx.library ? serverrules::faceOf(*ctx.library, card) : nullptr;
     const bool graveyardKeyword =
-        face &&
-        (rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
-         rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None ||
-         rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None);
+        (face &&
+         (rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
+          rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None ||
+          rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None)) ||
+        (ctx.library && ctx.game &&
+         (grantedGraveyardAltOf(ctx.game, *ctx.library, card, rules::AltCastSpec::Harmonize).kind !=
+              rules::AltCastSpec::None ||
+          grantedGraveyardAltOf(ctx.game, *ctx.library, card, rules::AltCastSpec::JumpStart).kind !=
+              rules::AltCastSpec::None));
     return graveyardKeyword || card->getExileInsteadOfGrave() ? QString(ZoneNames::EXILE) : destination;
 }
 
