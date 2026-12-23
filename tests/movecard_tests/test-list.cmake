@@ -723,6 +723,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_478_one_when_you_do_trigger_per_remembered_test
   tap_untap_chosen_test
   t8_516_votes_who_voted_alike_and_votes_on_test
+  train_t8_481_names_a_permanent_has_already_chosen_test
   train_t8_487_prevention_that_gains_life_and_two_rewrites_test
   t8_477_removing_counters_of_any_kind_from_chosen_test
   t8_518_acting_on_several_cards_at_once_test
