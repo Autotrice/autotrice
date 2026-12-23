@@ -570,9 +570,9 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     if (trigger.has(QStringLiteral("IsSingleTarget"))) {
-        // Only `True` on a TargetsValid$ trigger (the one that sees targets); anything else stays manual.
-        if (trigger.param(QStringLiteral("IsSingleTarget")).trimmed() == QLatin1String("True") &&
-            spec.hasTargetsValid) {
+        // `True`: the spell has one target and can have no other. The target event says so (spellOnlyTarget), so
+        // the trigger waits for it like a TargetsValid$ one; anything else stays manual.
+        if (trigger.param(QStringLiteral("IsSingleTarget")).trimmed() == QLatin1String("True")) {
             spec.singleTarget = true;
         } else {
             spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.IsSingleTarget"));

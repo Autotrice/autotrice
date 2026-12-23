@@ -403,6 +403,7 @@ bool takesCountAmount(const QString &api, const QString &key)
            (api == QLatin1String("Dig") && key == QLatin1String("DigNum")) ||
            (api == QLatin1String("Mana") && key == QLatin1String("Amount")) ||
            (api == QLatin1String("PeekAndReveal") && key == QLatin1String("PeekAmount")) ||
+           (api == QLatin1String("ChooseCard") && key == QLatin1String("Amount")) ||
            (api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum"));
 }
 
@@ -941,8 +942,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                      (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner") && plan.useImprinted)) &&
                     controllerForm) {
                     value = QString::fromLatin1(kRememberedController);
-                } else if (namesIterationPlayer(key) && isRememberedPlayerForm(trimmed)) {
-                    // The iteration card's controller stands in for the remembered player (as Defined above).
+                } else if (namesIterationPlayer(key) &&
+                           (isRememberedPlayerForm(trimmed) ||
+                            (plan.useImprinted && trimmed == QLatin1String("ImprintedController")))) {
+                    // The iteration card's controller stands in for the remembered player (as Defined above); with
+                    // UseImprinted$ the iteration card is the imprinted one, so its controller is that player.
                     value = QString::fromLatin1(kRememberedController);
                 } else if (key == QLatin1String("AlternativeDecider") &&
                            (trimmed == QLatin1String("RememberedOwner") ||
@@ -1122,6 +1126,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // Phyresis Outbreak: `-X` from the pass player's counters. It is worked out when the resolve is
                 // planned, before an earlier link (`Poison`) gives them, and no check here sees that link.
                 r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+            } else if (Amount amount; takesCountAmount(sub.api, key) && parseCountAmount(value, svars, amount)) {
+                // A count written out on the link itself (not an SVar name), measured per pass: the iteration player
+                // stands in for the remembered one and the number is baked like every other amount
+                // (Killing Wave's ChooseCard | Amount$ Count$Valid Creature.RememberedPlayerCtrl).
+                amount.link = linkIndex;
+                amount.key = key;
+                plan.amounts.append(amount);
             } else if ((key == QLatin1String("DefinedCards") ||
                         (readsIterationPlayerSelector(key) && ValidSelector::parse(value).isSupported())) &&
                        playerPassWords(value)) {
