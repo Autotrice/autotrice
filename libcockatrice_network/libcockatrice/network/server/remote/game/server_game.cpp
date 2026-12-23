@@ -2254,7 +2254,7 @@ void Server_Game::showDayNightBoundFaces(GameEventStorage &ges, bool noteEvents)
             }
             const QString before = card->getActiveFace();
             if (participant->setCardAttrHelper(ges, participant->getPlayerId(), ZoneNames::TABLE, card->getId(),
-                                              AttrActiveFace, wanted) == Response::RespOk) {
+                                               AttrActiveFace, wanted) == Response::RespOk) {
                 changed = true;
                 if (noteEvents) {
                     noteTransformed(card, before);

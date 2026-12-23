@@ -101,8 +101,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cathar", "Test Cathar", "Test Bear", "Test Bolt", "Test Bolt", "Test Night",
-                             "Test Day"}) {
+    for (const char *name :
+         {"Test Cathar", "Test Cathar", "Test Bear", "Test Bolt", "Test Bolt", "Test Night", "Test Day"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -201,8 +201,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(index); // hidden zones address a card by position
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         return card;
