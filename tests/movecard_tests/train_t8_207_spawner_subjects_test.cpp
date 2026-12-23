@@ -4,8 +4,10 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -372,6 +374,34 @@ TEST_F(SpawnerSubjectsTest, PlainTriggeredCardInADelayedTriggerNamesNothing)
     game->setActivePhase(kEndCombat);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_EQ(where(attacker), QString(ZoneNames::TABLE));
+}
+
+// The CounterSpell undo step snapshots an offer before it leaves the stack and recreates it from the snapshot. Both
+// must keep the spawning trigger's record, or the restored offer refuses its Spawner> subject later.
+TEST_F(SpawnerSubjectsTest, SnapshotAndRecreateKeepTheSpawnerRecord)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *attacker = place(players[0], "Test Bouncer", ZoneNames::TABLE);
+    ASSERT_EQ(declare(players[0], attacker, 1), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    resolveOnly(players[0]);
+    ASSERT_EQ(delayedCount(), 1);
+
+    game->setActivePhase(kEndCombat);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *offer = offers(players[0]).first();
+    ASSERT_TRUE(offer->hasSpawnerEvent());
+    const ResolveSnapshotCard snap =
+        effectsupport::snapshotCard(offer, players[0]->getPlayerId(), players[0]->getPlayerId(), ZoneNames::GRAVE, 0);
+    ASSERT_TRUE(snap.spawnerEventSet) << "the snapshot keeps the spawning trigger's record";
+    EXPECT_EQ(snap.spawnerEvent.attackerPtr(), attacker);
+
+    GameEventStorage ges;
+    Server_Card *restored = effectsupport::recreateToken(players[0], ZoneNames::STACK, snap, ges);
+    ASSERT_NE(restored, nullptr);
+    EXPECT_TRUE(restored->hasSpawnerEvent()) << "the recreated offer keeps the spawning trigger's record";
+    EXPECT_EQ(restored->getSpawnerEvent().attackerPtr(), attacker);
 }
 
 } // namespace
