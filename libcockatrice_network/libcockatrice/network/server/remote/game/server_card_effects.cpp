@@ -1156,8 +1156,8 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
             const std::optional<CombatBlockSnapshot> &stored = targeting->getCombatBlockSnapshot();
             snapshot = stored ? &*stored : nullptr;
         }
-        serverrules::fillCombatRelations(facts, card, source, nullptr, caster->getGame()->getCombat(), caster,
-                                         nullptr, snapshot);
+        serverrules::fillCombatRelations(facts, card, source, nullptr, caster->getGame()->getCombat(), caster, nullptr,
+                                         snapshot);
     }
     const rules::Match m = spec.cards.matches(facts);
     if (m == rules::Match::No) {
@@ -4067,8 +4067,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const QString zoneWord = link.param(QStringLiteral("Zone")).trimmed();
         const char *zoneName = zoneWord.isEmpty() || zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
-                              : zoneWord == QLatin1String("Graveyard")                       ? ZoneNames::GRAVE
-                                                                                            : nullptr;
+                               : zoneWord == QLatin1String("Graveyard")                       ? ZoneNames::GRAVE
+                                                                                              : nullptr;
         if (!zoneName) {
             why = QStringLiteral("this vote reads cards from a zone the server does not read; resolve it by hand");
             return false;
@@ -4078,9 +4078,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             Server_CardZone *zone = player->getZones().value(zoneName);
             const bool yours = player == caster;
             for (Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {
-                rules::CardFacts facts =
-                    serverrules::factsOf(library, each, battlefield && yours, each == sourcePermanent, false,
-                                         sourcePermanent);
+                rules::CardFacts facts = serverrules::factsOf(library, each, battlefield && yours,
+                                                              each == sourcePermanent, false, sourcePermanent);
                 if (!battlefield) {
                     facts.ownerKnown = true; // a graveyard (like a hand or exile) belongs to its owner
                     facts.ownerId = player->getPlayerId();
@@ -7974,12 +7973,31 @@ QString runResolveSegment(SegmentContext &seg,
     };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (amount > 0 && bodyFirst) {
-            // S2b: redirect bodies are planned for player victims only, so a permanent one replaces stays manual.
-            // One that does not match this permanent replaces nothing, and the damage is dealt as usual.
-            const effectsupport::DamageBodyHit body = effectsupport::damageBody(
-                game, library, effectDamageSource, effectDamageSourceController, battlefield, permanent, amount, false);
+            // S2b/t8-482: a DamageBodyLine of a permanent or Effect replaces damage to a card too. The body's links
+            // read the damaged card as `Remembered` when they name `Defined$ ReplacedTarget`.
+            EffectPlanContext bodyContext;
+            bodyContext.game = game;
+            bodyContext.library = &library;
+            bodyContext.players = players;
+            bodyContext.caster = caster;
+            bodyContext.spell = card;
+            bodyContext.sourcePermanent = sourcePermanent;
+            bodyContext.svars = &face.svars;
+            effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
+                game, library, players, bodyContext, effectDamageSource, effectDamageSourceController, battlefield,
+                permanent, amount, false, effectDamageSource);
             if (!body.refusal.isEmpty()) {
                 return body.refusal;
+            }
+            if (body.applied) {
+                for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
+                    Step step{Step::Handler, {}, 0};
+                    step.effect = effect;
+                    steps.append(step);
+                }
+                if (!body.updated) {
+                    return QString(); // replaced: the damage is not dealt
+                }
             }
         }
         if (amount > 0) {
@@ -10779,7 +10797,7 @@ QString runResolveSegment(SegmentContext &seg,
                         // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
                         effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
                             game, library, players, handlerContext, effectDamageSource, effectDamageSourceController, p,
-                            hurtAmount, false, effectDamageSource);
+                            nullptr, hurtAmount, false, effectDamageSource);
                         if (!body.refusal.isEmpty()) {
                             return body.refusal;
                         }
@@ -15097,10 +15115,10 @@ QString umbraSave(Server_Game *game,
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Damage;
         undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
-        undoStep.delta = -card->getDamage();
-        record.steps.append(undoStep);
-        mutators::setCardDamage(controller, ges, card->getId(), 0);
+        if (mutators::setCardDamage(controller, ges, card->getId(), 0, &undoStep) == Response::RespOk &&
+            undoStep.delta != 0) {
+            record.steps.append(undoStep);
+        }
     }
     moveDying(ges, record, dying, nullptr, noticePlayerId, true);
     return {};
@@ -15477,8 +15495,8 @@ void creaturedamage::undoDamageStep(Server_Game *game, const ResolveUndoStep &st
     Server_Player *p = findLivePlayer(game, step.playerId);
     Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
     const Server_Card *c = table ? table->getCard(step.cardId) : nullptr;
-    // A negative delta is damage a replacement removed (Umbra armor): it goes back even from zero.
-    if (c && (step.delta < 0 || c->getDamage() > 0)) {
+    // A heal step has a negative delta and must be undone even when the damage is 0 again.
+    if (c && (c->getDamage() > 0 || step.delta < 0)) {
         mutators::setCardDamage(p, ges, step.cardId, qMax(0, c->getDamage() - step.delta));
     }
 }

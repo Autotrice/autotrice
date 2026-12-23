@@ -678,9 +678,10 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
         if (selector == QLatin1String("Card.StrictlySelf")) {
             selector = QStringLiteral("Card.Self");
         }
-        // The X of `counters_GEX_CHARGE` reads the face's own SVar, which measure() binds from svars.
+        // The X of `counters_GEX_CHARGE` reads the face's own SVar, which measure() binds from svars. A named SVar
+        // (`powerGTTrainingX`) is the same value under another name (a keyword's X, e.g. Training's power check).
         result.presentSelector = ValidSelector::parse(selector, /*allowX=*/true, /*allowY=*/false,
-                                                      /*allowCombatRefs=*/true);
+                                                      /*allowCombatRefs=*/true, /*allowNamedVar=*/true);
         for (const QString &part : result.presentSelector.unsupported) {
             result.reasons.append(QStringLiteral("selector:") + part);
         }
