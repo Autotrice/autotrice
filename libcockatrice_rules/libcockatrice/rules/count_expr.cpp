@@ -214,6 +214,8 @@ struct CountExpr::Node
     /// The selector asks whether a card is remembered (`Permanent.IsRemembered`), so the count depends on the zone each
     /// remembered card is in.
     bool readsRemembered = false;
+    /// The selector asks which zone a card is in (`Creature.inZoneGraveyard`).
+    bool readsZone = false;
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
     QString namedCard;   ///< Cards: `Card.namedAncestral Anger`: only cards with exactly this name count
     QString keywordName; ///< ListProp `KeywordValue`: the keyword whose values are summed (`TotalValue Bushido`)
@@ -3027,6 +3029,7 @@ bool parseCountSelector(const QString &arg,
     // `Player.IsRemembered` names a player, not a card.
     node.readsRemembered =
         QString(arg).remove(QStringLiteral("Player.IsRemembered")).contains(QLatin1String("IsRemembered"));
+    node.readsZone = arg.contains(QLatin1String("inZone"));
     // Count$Valid reads a board the server fills the combat references of and refuses an Unknown answer.
     node.selector =
         svars ? ValidSelector::parseWithSVars(arg, svars, true) : ValidSelector::parse(arg, false, false, true);
@@ -4799,6 +4802,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
                                     : QStringLiteral("count:ThisTurnEntered"));
             return nullptr;
         }
+        // A recorded move doesn't say whether the card is remembered now, so a count of the remembered ones (Werewolf
+        // Ransacker) would always be 0.
+        static const QRegularExpression rememberedOnly{QStringLiteral("(?<!!)\\bIsRemembered\\b")};
+        if (validText.contains(rememberedOnly)) {
+            reasons.append(QStringLiteral("count:ThisTurnEntered"));
+            return nullptr;
+        }
         node->kind = Node::HistoryEntered;
         node->lastTurn = lastTurn;
         node->toZone = zones.value(parts[0]);
@@ -5822,7 +5832,11 @@ bool CountExpr::usesLibraryCards() const
 
 bool CountExpr::countsRememberedInZone() const
 {
-    return root && anyNode(*root, [](const Node &node) { return node.readsRemembered && node.kind != Node::ListProp; });
+    return root && anyNode(*root, [](const Node &node) {
+               // `Remembered$Valid Creature.inZoneGraveyard` walks the list, but asks where each card is.
+               return node.kind == Node::ListProp ? node.readsZone && node.listName == QLatin1String("Remembered")
+                                                  : node.readsRemembered;
+           });
 }
 
 bool CountExpr::usesRevealedHand() const

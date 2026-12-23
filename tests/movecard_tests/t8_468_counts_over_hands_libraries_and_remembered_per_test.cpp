@@ -141,6 +141,11 @@ const char *kScripts[][2] = {
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
      "SVar:X:PlayerCountOpponents$HasPropertycontrolsPermanent.IsRemembered\n"},
     // Mills, then counts the milled lands where they landed.
+    {"confession", "Name:Test Confession\nManaCost:4 U\nTypes:Sorcery\n"
+                   "A:SP$ Mill | NumCards$ 3 | ValidTgts$ Player | RememberMilled$ True | SubAbility$ DBDraw\n"
+                   "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\n"
+                   "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                   "SVar:X:Remembered$Valid Land.inZoneGraveyard\n"},
     {"rebuilder", "Name:Test Rebuilder\nManaCost:3 U\nTypes:Sorcery\n"
                   "A:SP$ Mill | NumCards$ 3 | ValidTgts$ Opponent | RememberMilled$ True | SubAbility$ DBDraw\n"
                   "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\n"
@@ -151,8 +156,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Rememberer", "Test Training Relic", "Test Counter Bear",
-                             "Test Revealer", "Test Peeker", "Test Goblin", "Test Salvation", "Test Rebuilder"}) {
+    for (const char *name :
+         {"Test Bear", "Test Rememberer", "Test Training Relic", "Test Counter Bear", "Test Revealer", "Test Peeker",
+          "Test Goblin", "Test Salvation", "Test Rebuilder", "Test Confession"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -264,6 +270,30 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    /// Resolves @p spellName, which mills three cards of player 1 and draws a card for each land among them.
+    void expectDrawPerMilledLand(const char *spellName)
+    {
+        ASSERT_TRUE(moveOneFromDeck(players[1], "Mountain", ZoneNames::GRAVE)); // an old land: not milled by this
+        // Two lands and a creature on top of the library.
+        for (const char *name : {"Mountain", "Mountain", "Test Bear"}) {
+            ASSERT_TRUE(moveOneFromDeck(players[1], name, ZoneNames::DECK));
+        }
+        int lands = 0;
+        for (int i = 0; i < 3; ++i) {
+            lands +=
+                zone(players[1], ZoneNames::DECK)->getCards().at(i)->getName() == QLatin1String("Mountain") ? 1 : 0;
+        }
+        ASSERT_GE(lands, 1);
+        Server_Card *spell = put(players[0], spellName, ZoneNames::STACK);
+        ASSERT_TRUE(spell);
+        ASSERT_EQ(arrowAtPlayer(players[0], spell, players[1]), Response::RespOk);
+        const int before = handSize(players[0]);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+        EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 4);
+        EXPECT_EQ(handSize(players[0]), before + lands);
     }
 
     /// Moves @p card from the battlefield to its owner's graveyard.
@@ -595,24 +625,14 @@ TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, OneOpponentWithTwoRetu
 TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, MilledCardsAreCountedWhereTheyLanded)
 {
     startGame();
-    ASSERT_TRUE(moveOneFromDeck(players[1], "Mountain", ZoneNames::GRAVE)); // an old land: not milled by this
-    // Two lands and a creature on top of the library.
-    for (const char *name : {"Mountain", "Mountain", "Test Bear"}) {
-        ASSERT_TRUE(moveOneFromDeck(players[1], name, ZoneNames::DECK));
-    }
-    int lands = 0;
-    for (int i = 0; i < 3; ++i) {
-        lands += zone(players[1], ZoneNames::DECK)->getCards().at(i)->getName() == QLatin1String("Mountain") ? 1 : 0;
-    }
-    ASSERT_GE(lands, 1);
-    Server_Card *spell = put(players[0], "Test Rebuilder", ZoneNames::STACK);
-    ASSERT_TRUE(spell);
-    ASSERT_EQ(arrowAtPlayer(players[0], spell, players[1]), Response::RespOk);
-    const int before = handSize(players[0]);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
-    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 4);
-    EXPECT_EQ(handSize(players[0]), before + lands);
+    expectDrawPerMilledLand("Test Rebuilder");
+}
+
+// `Remembered$Valid Land.inZoneGraveyard` (Coerced Confession, Dread Summons) asks where each remembered card is.
+TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, RememberedCardsAreAskedForTheirZoneAfterTheMill)
+{
+    startGame();
+    expectDrawPerMilledLand("Test Confession");
 }
 
 // #2758: which chains the server says it can run.
@@ -635,6 +655,14 @@ TEST(RememberedCountsAfterAMove, OnlyAChainTheResolverCanPauseIsAccepted)
     // The resolver can't pause behind a Dig (Discerning Taste, Dihada's -3): it would count 0.
     EXPECT_EQ(reasons(inGrave, dig, "DB$ GainLife | LifeAmount$ X"), "amount:after-dig");
     EXPECT_EQ(reasons(inGrave, dig, "DB$ GainLife | LifeAmount$ 3 | ConditionCheckSVar$ X"), "amount:after-dig");
+    EXPECT_EQ(reasons("Remembered$Valid Creature.inZoneGraveyard", mill, "DB$ GainLife | LifeAmount$ X"), "");
+    EXPECT_EQ(reasons("Remembered$Valid Creature.inZoneGraveyard", dig, "DB$ GainLife | LifeAmount$ X"),
+              "amount:after-dig");
+    // Recorded moves don't know which cards are remembered (Werewolf Ransacker).
+    EXPECT_EQ(reasons("Count$ThisTurnEntered_Graveyard_from_Battlefield_Artifact.IsRemembered",
+                      "SP$ Destroy | ValidTgts$ Artifact | RememberTargets$ True | SubAbility$ Next",
+                      "DB$ GainLife | LifeAmount$ 3 | ConditionCheckSVar$ X"),
+              "count:ThisTurnEntered");
     // The size of the remembered list doesn't depend on where the cards are.
     EXPECT_EQ(reasons("Remembered$Amount", dig, "DB$ GainLife | LifeAmount$ X"), "");
     // Ellywick Tumblestrum's -2: the picked card is not in the hand yet, so the condition stays manual.
