@@ -1,4 +1,4 @@
-# name: TBD Ashling (duplicated from Quynhtessance)
+# name: TBD Ashling
 # commander: Ashling, Rekindled
 # tier: seed
 # votes: 2

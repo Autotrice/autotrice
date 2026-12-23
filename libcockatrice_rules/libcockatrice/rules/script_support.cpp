@@ -137,9 +137,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
         // ValidCards$ is not a subject Forge's PutCounter reads (CountersPutEffect), so the ValidCards group below
         // only takes it when it repeats the link's default subject.
+        // Choices$ with Chooser$: the named player picks the permanent the counters go on (Choices$ alone: the caster).
         {"PutCounter",
          {"CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
-          "DividedAsYouChoose", "Subtract"}},
+          "DividedAsYouChoose", "Subtract", "Choices", "Chooser"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
@@ -1308,9 +1309,9 @@ static bool builtInGuardable(const ScriptAbility &ability,
                              bool imprintedGate = false,
                              bool memoryReadable = false)
 {
-    static const QSet<QString> apis = {"Draw",          "GainLife",  "LoseLife", "Mill",       "PutCounter",
-                                       "RemoveCounter", "Token",     "Pump",     "PumpAll",    "Destroy",
-                                       "ChangeZone",    "Sacrifice", "Counter",  "DealDamage", "DamageAll"};
+    static const QSet<QString> apis = {"Draw",      "GainLife", "LoseLife",   "Mill",     "PutCounter", "RemoveCounter",
+                                       "Token",     "Pump",     "PumpAll",    "Destroy",  "DestroyAll", "ChangeZone",
+                                       "Sacrifice", "Counter",  "DealDamage", "DamageAll"};
     static const QSet<QString> asking = {"Optional",      "OptionalDecider", "UnlessCost",      "Choices", "Remember",
                                          "RememberDrawn", "RememberTokens",  "RememberChanged", "Upto"};
     if (!apis.contains(ability.api)) {
@@ -3244,6 +3245,19 @@ void checkParams(const ScriptAbility &ability,
         // EXCHANGE-LIFE-VARIANT: what of the source is exchanged with the life total.
         reasons.append(QStringLiteral("param:ExchangeLifeVariant.Mode"));
     }
+    if (ability.api == QLatin1String("PutCounter")) {
+        // ACTING-PLAYER: `Choices$` names the permanents to pick from and `Chooser$` who answers the pick (the caster
+        // when it is left out). One player must be able to answer, and there must be something to pick.
+        if (ability.has(QStringLiteral("Chooser")) &&
+            (!chooserNamesOnePlayer(ability.param(QStringLiteral("Chooser"))) ||
+             !ability.has(QStringLiteral("Choices")))) {
+            reasons.append(QStringLiteral("param:PutCounter.Chooser"));
+        }
+        if (ability.has(QStringLiteral("Choices")) &&
+            !ValidSelector::unsupportedWithSVars(ability.param(QStringLiteral("Choices")).trimmed(), svars).isEmpty()) {
+            reasons.append(QStringLiteral("param:PutCounter.Choices"));
+        }
+    }
     if (ability.api == QLatin1String("Bookkeeping")) {
         // MEMORY-BOOKKEEPING: the extra memory links read a named set. ImprintCards$ names what to keep as
         // imprinted through the same Defined forms as RememberObjects$; RememberAll$ is a card selector over
@@ -4241,7 +4255,12 @@ void checkChain(const CardFace &face,
         // F1-3: the resolver reads it again when the step runs, except a Remembered count (the guard is handed the
         // cards as planned).
         const bool reread = guardedWhenReached(face, ability) && !count.contains(QLatin1String("Remembered"));
-        if (!reread && !linkfacts::svarStableAfter(count, flow.writes) &&
+        // F1: a remembered list's size is fixed once its producer planned it, and no later link changes a list's
+        // size (the same rule the registered gate below reads).
+        const bool rememberedSizeReadable =
+            (count == QLatin1String("Remembered$Amount") || count == QLatin1String("Count$RememberedSize")) &&
+            flow.remembers && !flow.rememberedMayMissPlayers;
+        if (!reread && !rememberedSizeReadable && !linkfacts::svarStableAfter(count, flow.writes) &&
             (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty())) {
             reasons.append(QStringLiteral("condition:after-") + flow.earlier);
         }
@@ -6613,6 +6632,23 @@ QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString,
     return {QStringLiteral("param:%1.%2").arg(ability.api, key)};
 }
 
+bool chooserNamesOnePlayer(const QString &who)
+{
+    const QString form = who.trimmed();
+    if (form.isEmpty()) {
+        return false;
+    }
+    // One opponent at the table: the server asks the caster which one when several are left (chooserOrAsk). The
+    // PlayerSpec form is a set (all opponents), so it is read here instead.
+    if (form == QLatin1String("Opponent") || form == QLatin1String("Player.Opponent")) {
+        return true;
+    }
+    // The server reads Forge's spelling of the attacked player as the trigger's defending player.
+    const QString specForm =
+        form == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : form;
+    return PlayerSpec::parse(specForm).namesOnePlayer();
+}
+
 bool definedBesidePlayerTarget(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("ValidTgts")) || !ability.has(QStringLiteral("Defined")) ||
@@ -7616,6 +7652,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (line.trimmed() != QLatin1String("Exalted")) {
                 entry.reasons.append(QStringLiteral("keyword:Exalted.shape"));
             }
+        } else if (entry.family == QLatin1String("Enlist")) {
+            // KW-ENLIST: CardScript::parse expands the plain keyword into an `OptionalAttackCost | Cost$ Enlist`
+            // static, which the `S:` check judges; the server's offer resolves it as `DB$ AttackEnlist`. A parameter is
+            // another shape and stays manual.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Enlist")) {
+                entry.reasons.append(QStringLiteral("keyword:Enlist.shape"));
+            }
         } else if (entry.family == QLatin1String("Bushido")) {
             // KW-BUSHIDO: CardScript::parse expands Bushido:<N> (a plain positive integer) into Blocks and
             // AttackerBlocked triggers sharing one Pump SVar, which the `T:` and effect checks judge. X or any
@@ -7777,6 +7821,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                     QStringLiteral("keyword:%1.%2")
                         .arg(entry.family, numbered ? QStringLiteral("amount") : QStringLiteral("shape")));
             }
+        } else if (entry.family == QLatin1String("Myriad")) {
+            // KW-MYRIAD: CardScript::parse expands the plain keyword into an Attacks trigger running RepeatEach
+            // over the opponents other than the defending player and a CopyPermanent, which the `T:` and effect
+            // checks judge. Any parameter is another shape and stays a bare keyword.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Myriad")) {
+                entry.reasons.append(QStringLiteral("keyword:Myriad.shape"));
+            }
         } else if (entry.family == QLatin1String("Persist") || entry.family == QLatin1String("Undying")) {
             // KW-PERSIST / KW-UNDYING: CardScript::parse expands the plain keyword into a dies trigger returning the
             // card with the opposite counter, which the `T:` and effect checks judge. A parameter is another shape.
@@ -7817,6 +7869,17 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-UMBRA (CR 702.88a): the server replaces the destruction of the enchanted permanent by destroying
             // the Aura (server_card_effects.cpp), so the line is understood and runs. Any other shape is manual.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Hideaway")) {
+            // KW-HIDEAWAY: CardScript::parse expands Hideaway:<N> (a plain positive integer) into a ChangesZone
+            // trigger running a Dig, which the `T:` and effect checks judge. X or another shape is not expanded and
+            // stays manual by name.
+            entry.recognised = true;
+            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (!ok || amount < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Hideaway.amount"));
+            }
         } else if (entry.family == QLatin1String("Ingest") || entry.family == QLatin1String("Increment") ||
                    entry.family == QLatin1String("Extort")) {
             // KW-INGEST / KW-INCREMENT / KW-EXTORT: CardScript::parse expands Ingest and Increment into their

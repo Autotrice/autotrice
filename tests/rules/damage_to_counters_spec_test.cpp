@@ -58,6 +58,19 @@ TEST(DamageToCounters, AnotherKindOfCounterIsReadAsAPlainBody)
     EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Chain);
 }
 
+TEST(DamageToCounters, CountersOnTheHolderForOtherDamageAreABody)
+{
+    // The damage is not dealt to the holder, so this is not the counter line above: the damage body path runs it.
+    CardFace face;
+    face.replacements.append(ScriptAbility::parse("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | "
+                                                  "ReplaceWith$ Counters | PreventionEffect$ True"));
+    face.svars.insert("Counters", "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X");
+    face.svars.insert("X", "ReplaceCount$DamageAmount");
+    const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements[0]);
+    EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::PutCounter);
+}
+
 TEST(DamageToCounters, UnreadableShapesStayUnsupported)
 {
     // A removal naming the victim without preventing the damage, an amount that is not the damage, and a card the

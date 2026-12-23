@@ -607,6 +607,12 @@ struct Parser
             static const QSet<QString> named = {"TargetedController", "RememberedController", "RememberedOwner",
                                                 "ChosenPlayer", "ParentTarget"};
             ok = named.contains(who) || (iterationPlayer && spec.defined == QLatin1String("Remembered"));
+            if (!ok && who == QLatin1String("NonTargetedController")) {
+                // Every player but the target's controller (Fractured Identity): the target is this link's own or
+                // one an earlier link took (Defined$ Targeted).
+                ok = spec.api == CopySpec::Api::CopyPermanent &&
+                     (!spec.validTgts.isEmpty() || spec.defined == QLatin1String("Targeted"));
+            }
         }
         if (!ok || spec.populate) {
             refuse(QStringLiteral("param:%1.Controller").arg(api));
@@ -727,6 +733,20 @@ struct Parser
                 // The defender is the player the trigger saw attacked: the handler reads it from the event record.
                 spec.attacking = true;
                 spec.attackingTriggeredTarget = true;
+            } else if (value.startsWith(QLatin1String("RepeatEachPlayer"))) {
+                // The player the RepeatEach pass is on (Myriad): repeat_each.cpp rewrites `Remembered` to this name
+                // and instantiate() appends the player's id. A plain `Remembered` outside a pass never gets here.
+                spec.attacking = true;
+                const qsizetype colon = value.indexOf(QLatin1Char(':'));
+                if (colon >= 0) {
+                    bool ok = false;
+                    const int id = value.mid(colon + 1).section(QLatin1Char('&'), 0, 0).toInt(&ok);
+                    if (!ok) {
+                        refuse(QStringLiteral("value:%1.TokenAttacking").arg(api));
+                    } else {
+                        spec.attackingRememberedPlayerId = id;
+                    }
+                }
             } else {
                 boolFlag(key, value, spec.attacking);
             }
@@ -960,9 +980,9 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
               : line.api == QLatin1String("CopySpellAbility") ? Api::CopySpellAbility
                                                               : Api::CopyPermanent;
     Parser p{out, svars, apiName(out.api)};
-    if (out.api == Api::CopyPermanent) {
-        out.controller = line.param(QStringLiteral("Controller")).trimmed();
-    }
+    // Controller$ is judged by Parser::controller below (which player makes the copy / token). The copy spell reads
+    // it at resolve, so it is kept for every copy API.
+    out.controller = line.param(QStringLiteral("Controller")).trimmed();
     for (const auto &[key, rawValue] : line.params) {
         const QString value = rawValue.trimmed();
         if (isIgnoredParam(key) || isAbilityLevel(key)) {

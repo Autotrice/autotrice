@@ -21,7 +21,7 @@ add_library(
                              libcockatrice/rules/card_script_library.cpp libcockatrice/rules/combat_restriction.cpp libcockatrice/rules/static_condition.cpp
                              libcockatrice/rules/commander_pairing.cpp libcockatrice/rules/commander_party.cpp libcockatrice/rules/commander_party_data.cpp libcockatrice/rules/cost.cpp libcockatrice/rules/craft_spec.cpp
                              libcockatrice/rules/effects/multiply_counter.cpp
-                             libcockatrice/rules/optional_attack_cost.cpp libcockatrice/rules/effects/attack_exert.cpp
+                             libcockatrice/rules/optional_attack_cost.cpp libcockatrice/rules/effects/attack_enlist.cpp libcockatrice/rules/effects/attack_exert.cpp
                              libcockatrice/rules/cost_modifier.cpp libcockatrice/rules/count_expr.cpp libcockatrice/rules/defined_spec.cpp libcockatrice/rules/player_spec.cpp
                              libcockatrice/rules/control_spec.cpp libcockatrice/rules/copy_spec.cpp
                              libcockatrice/rules/effects/amass.cpp libcockatrice/rules/effects/assimilate.cpp libcockatrice/rules/effects/protection.cpp

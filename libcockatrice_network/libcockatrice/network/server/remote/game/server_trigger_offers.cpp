@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -286,6 +287,11 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
             record.batch.append(card);
             record.batchZoneChanges.append(card ? card->getZoneChanges() : -1);
         }
+    }
+    // `SharesColorWith TriggeredProduced`: the mana the tap added, read from the event the trigger is about.
+    if (event.kind == rules::TriggerSpec::Event::TapsForMana) {
+        record.produced = event.produced;
+        record.producedKnown = true;
     }
     return record;
 }
@@ -832,12 +838,46 @@ void offerTriggers(Server_Game *game,
                         }
                     }
                 }
-                if (!names) {
-                    continue;
+                if (names) {
+                    Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
+                    watcher.zone = QLatin1String(zoneName);
+                    watchers.append(watcher);
                 }
-                Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
-                watcher.zone = QLatin1String(zoneName);
-                watchers.append(watcher);
+                // KEPT-IN-EXILE (t8-507): a trigger an Animate granted to the card while it is kept in a zone
+                // (exile) watches from there too, like a printed one, and is named after the granting card.
+                for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                    if (buff.addTriggers.isEmpty() || buff.keptOnZoneChanges < 0 ||
+                        buff.targetCardId != card->getId() || buff.targetPlayerId != player->getPlayerId()) {
+                        continue;
+                    }
+                    const Prepared &granter = prepare(buff.sourceName, QString());
+                    if (!granter.face) {
+                        continue;
+                    }
+                    Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
+                    watcher.zone = QLatin1String(zoneName);
+                    watcher.granted = true;
+                    watcher.grantSvars = buff.addTriggers;
+                    watcher.grantName = buff.sourceName;
+                    watcher.grantProviderId = buff.grantProviderId;
+                    watcher.effectPrep.face = granter.face;
+                    for (const QString &name : buff.addTriggers) {
+                        const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
+                        rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
+                        bool here = false; // only the trigger that names this zone watches from it
+                        for (const QString &raw : line.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','))) {
+                            here = here || raw.trimmed() == forgeZone;
+                        }
+                        if (!here) {
+                            spec.unsupported.append(QStringLiteral("zone")); // never matches here
+                        }
+                        if (!rules::checkTriggerLine(*granter.face, line).isEmpty()) {
+                            spec.unsupported.append(QStringLiteral("chain")); // never matches
+                        }
+                        watcher.effectPrep.specs.append(spec);
+                    }
+                    watchers.append(watcher);
+                }
             }
         }
     }
@@ -3028,6 +3068,10 @@ void offerAttackCosts(Server_Game *game,
             if (!cost.isSupported() || (!cost.triggerSvar.isEmpty() && !face->svars.contains(cost.triggerSvar))) {
                 continue;
             }
+            // KW-ENLIST: with no creature on the battlefield to tap there is nothing to offer.
+            if (cost.enlist && effecthandlers::enlistCandidates(*library, controller, card).isEmpty()) {
+                continue;
+            }
             // OPT-ATTACK-COST: the gate ("if CARDNAME hasn't been exerted this turn") must provably hold before the
             // cost is offered: a wrong offer is worse than none.
             if (cost.condition.conditional && serverrules::gateConditionHolds(game, *library, cost.condition, *face,
@@ -3036,9 +3080,13 @@ void offerAttackCosts(Server_Game *game,
             }
             QString text = line.param(QStringLiteral("Description")).trimmed();
             text.replace(QLatin1String("CARDNAME"), card->getName());
-            text = QStringLiteral("Exert: %1 Resolve to exert it and run the effect, or move it away to decline.")
-                       .arg(text)
-                       .left(MAX_TEXT_LENGTH);
+            // KW-ENLIST: the same offer carries the Enlist cost, whose effect taps another creature.
+            const QString what =
+                cost.enlist
+                    ? QStringLiteral(
+                          "Enlist: %1 Resolve to tap a creature and add its power, or move it away to decline.")
+                    : QStringLiteral("Exert: %1 Resolve to exert it and run the effect, or move it away to decline.");
+            text = what.arg(text).left(MAX_TEXT_LENGTH);
             Server_Card *offer = controller->createTokenCard(
                 stack, {card->getName(), card->getProviderId()}, stack->getCards().size(), 0, text, true, ges, false,
                 QString(), QString(), AbilityTokenMark{card, -1, rules::kAttackCostOffer});

@@ -1592,16 +1592,25 @@ void fillCombatRelations(rules::CardFacts &facts,
             : (source && source->getZone() ? source->getZone()->getPlayer() : nullptr); // the resolving controller
     if (youPlayer) {
         const CombatAttack *attack = combat.findAttack(keyOf(card).first, keyOf(card).second);
-        facts.attackingYouKnown = true;
-        facts.attackingYou = attack && attack->defenderPlayerId == youPlayer->getPlayerId();
+        bool attackingYou = attack && attack->defenderPlayerId == youPlayer->getPlayerId();
+        bool attackingYouKnown = true;
         // COMBAT-REFS: `attackedYouThisTurn` from the turn history's attack record (the key factsOf reads too).
         if (Server_Game *game = youPlayer->getGame(); game && game->getTurnHistory()) {
+            const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+            const QSet<int> attacked =
+                history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()));
             facts.combat.attackedYouThisTurnKnown = true;
-            facts.combat.attackedYouThisTurn =
-                game->getTurnHistory()
-                    ->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()))
-                    .contains(youPlayer->getPlayerId());
+            facts.combat.attackedYouThisTurn = attacked.contains(youPlayer->getPlayerId());
+            if (!attack) {
+                // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
+                // history kept the declaration (`attackingYouOrYourPWLKI`). A truncated history may have lost it:
+                // refuse rather than answer No.
+                attackingYou = attacked.contains(youPlayer->getPlayerId());
+                attackingYouKnown = !history->attackersTruncated || !attacked.isEmpty();
+            }
         }
+        facts.attackingYouKnown = attackingYouKnown;
+        facts.attackingYou = attackingYou;
     }
     if (!combat.getBlockersConfirmed() && !combat.getAttacks().isEmpty()) {
         return; // blockers are still being chosen
@@ -1927,6 +1936,11 @@ void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
     }
     if (objects->xValue) {
         facts.xValue = objects->xValue; // the trigger's count value, for `cmcEQX`-style tests
+    }
+    // `TriggeredProduced`: the mana the triggering tap produced (unknown for every other event).
+    if (objects->producedKnown) {
+        facts.triggeredProducedManaKnown = true;
+        facts.triggeredProducedMana = objects->producedMana;
     }
     // `TriggeredCards`: the card is one of the ChangesZoneAll trigger's batch cards.
     if (objects->triggeredCardsKnown) {
@@ -2743,8 +2757,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.renowned = card->isRenowned();
         facts.faceDownKnown = true; // FACEDOWN-SELECTOR
         facts.faceDown = card->getFaceDown();
-        // `firstTurnControlled`: a permanent is summoning sick until its controller's turn begins (CR 302.6), so one
-        // that is not has been controlled since that turn began. Read only for a battlefield card.
+        // `firstTurnControlled`: a permanent is summoning sick until its controller's turn begins (CR 302.6), so
+        // one that is sick came under its controller's control this turn. Read only for a battlefield card.
         if (card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
             facts.controlledSinceTurnKnown = true;
             facts.controlledSinceTurnStart = !card->getSummoningSick();
@@ -3662,6 +3676,34 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         Q_UNUSED(cache_unused);
         const Server_Player *youPlayer = sourcePlayer ? sourcePlayer : (youControl ? cardPlayer : nullptr);
         if (youPlayer) {
+            // TOP-OF-LIBRARY: `SharesColorWith TopOfLibrary` reads the colours of the top card of the source
+            // controller's library. Read once per player and command when a cache is active.
+            const auto readTopLibrary = [&](rules::CardFacts::ColorRef &out) {
+                out.known = true;
+                const Server_CardZone *deck = youPlayer->getZones().value(ZoneNames::DECK, nullptr);
+                const Server_Card *top = deck && !deck->getCards().isEmpty() ? deck->getCards().first() : nullptr;
+                if (!top) {
+                    return; // an empty library: no top card shares a colour
+                }
+                if (top->getFaceDown()) {
+                    out.known = false; // a face-down card's colours are hidden
+                    return;
+                }
+                const rules::CardFacts topFacts =
+                    buildFacts(library, top, false, false, false, nullptr, false, nullptr, false);
+                out.known = topFacts.colorsKnown;
+                out.colors = topFacts.colors;
+            };
+            if (cache) {
+                BoardEvalCache::PlayerNameCache &topCache = cache->playerNames[youPlayer];
+                if (!topCache.topLibraryBuilt) {
+                    topCache.topLibraryBuilt = true;
+                    readTopLibrary(topCache.topLibraryColorRef);
+                }
+                facts.topOfLibraryColorRef = topCache.topLibraryColorRef;
+            } else {
+                readTopLibrary(facts.topOfLibraryColorRef);
+            }
             if (cache) {
                 BoardEvalCache::PlayerNameCache &pCache = cache->playerNames[youPlayer];
                 if (!pCache.built) {
@@ -3835,10 +3877,13 @@ TriggeredObjectsScope::TriggeredObjectsScope(const Server_Card *triggeredCard,
                                              bool triggeredTargetKnown,
                                              const QList<Server_Card *> &triggeredCards,
                                              bool triggeredCardsKnown,
-                                             std::optional<int> xValue)
+                                             std::optional<int> xValue,
+                                             const QString &producedMana,
+                                             bool producedKnown)
     : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker), triggeredNewCard(triggeredNewCard),
       triggeredTarget(triggeredTarget), triggeredTargetKnown(triggeredTargetKnown),
-      triggeredCardsKnown(triggeredCardsKnown), xValue(xValue), previous(activeTriggeredObjects)
+      triggeredCardsKnown(triggeredCardsKnown), xValue(xValue), producedMana(producedMana),
+      producedKnown(producedKnown), previous(activeTriggeredObjects)
 {
     for (const Server_Card *batchCard : triggeredCards) {
         this->triggeredCards.append(batchCard);

@@ -231,6 +231,7 @@ void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
 void registerAttackExertChecks(EffectRegistry &registry);
+void registerAttackEnlistChecks(EffectRegistry &registry);
 void registerPeekAndRevealChecks(EffectRegistry &registry);
 void registerRearrangeTopChecks(EffectRegistry &registry);
 void registerPlayChecks(EffectRegistry &registry);

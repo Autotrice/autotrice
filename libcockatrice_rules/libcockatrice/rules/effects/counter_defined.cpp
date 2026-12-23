@@ -56,11 +56,11 @@ bool targetsPlayerForCounters(const ScriptAbility &ability)
 QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {
-        "CounterType",   "CounterNum",     "Defined",         "ValidTgts",          "Subtract",
-        "TargetMin",     "TargetMax",      "Adapt",           "Monstrosity",        "Choices",
-        "Bolster",       "CounterTypes",   "EachFromSource",  "ChoiceTitle",        "RememberCards",
-        "RememberPut",   "ChoiceAmount",   "MinChoiceAmount", "DividedAsYouChoose", "UpTo",
-        "MaxFromEffect", "ChoiceOptional", "RememberAmount",  "EachExistingCounter"};
+        "CounterType",   "CounterNum",     "Defined",         "ValidTgts",           "Subtract",
+        "TargetMin",     "TargetMax",      "Adapt",           "Monstrosity",         "Choices",
+        "Bolster",       "CounterTypes",   "EachFromSource",  "ChoiceTitle",         "RememberCards",
+        "RememberPut",   "ChoiceAmount",   "MinChoiceAmount", "DividedAsYouChoose",  "UpTo",
+        "MaxFromEffect", "ChoiceOptional", "RememberAmount",  "EachExistingCounter", "Chooser"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
@@ -153,7 +153,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         }
         if (ability.param(key).trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:PutCounter.%1").arg(key));
-        } else if (key != QLatin1String("RememberAmount") && (onPlayers || adapt || monstrosity)) {
+        } else if (key != QLatin1String("RememberAmount") && (adapt || monstrosity)) {
             // The remembered list holds permanents; Adapt/Monstrosity may skip a permanent when they resolve.
             // RememberAmount is a number, which the handler records after the counters land.
             reasons.append(QStringLiteral("param:PutCounter.%1-with-form").arg(key));

@@ -145,8 +145,8 @@ void addImplicitSelf(ScriptAbility &ability)
         }
         return;
     }
-    static const QStringList other = {"ValidTgts",   "Defined",     "Choices", "Bolster", "Adapt",
-                                      "Monstrosity", "Proliferate", "Tgt",     "Placer",  "AllDefined"};
+    static const QStringList other = {"ValidTgts",   "Defined", "Choices", "Bolster",    "Adapt",  "Monstrosity",
+                                      "Proliferate", "Tgt",     "Placer",  "AllDefined", "Chooser"};
     for (const auto &pair : ability.params) {
         if (other.contains(pair.first)) {
             return;
@@ -810,8 +810,7 @@ CardScript CardScript::parse(const QString &text)
                                                 "creature token, then attach this to it.)"));
         expandAttachTokenKeyword(face, QStringLiteral("For Mirrodin"), QStringLiteral("ForMirrodin"),
                                  QStringLiteral("r_2_2_rebel"),
-                                 QStringLiteral("For Mirrodin! (When this Equipment enters, create a 2/2 red Rebel "
-                                                "creature token, then attach this to it.)"));
+                                 QStringLiteral("For Mirrodin! On entering, make a 2/2 red Rebel and attach this Equipment to it."));
     }
     // KW-LIVING-METAL (CR 702.148): "During your turn, this permanent is a creature in addition to its other types."
     // The printed type line stays and the existing AddType static adds Creature while its controller's turn it is, so
@@ -1346,6 +1345,32 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-HIDEAWAY (CR 702.75a): `K:Hideaway:<N>` is "when this permanent enters, look at the top N cards of your
+    // library, exile one face down, then put the rest on the bottom in a random order". Written the way Forge scripts
+    // it, so the generic ChangesZone trigger path and Dig play it. Several instances (Evercoat Ursine has two
+    // Hideaway:3) are separate triggers, each with its own SVar.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (parts[0].trimmed() != QLatin1String("Hideaway") || !ok || amount < 1) {
+                continue;
+            }
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                               "Execute$ HideawayDig%1")
+                    .arg(suffix)));
+            face.svars.insert(QStringLiteral("HideawayDig") + suffix,
+                              QStringLiteral("DB$ Dig | Defined$ You | DigNum$ %1 | ChangeNum$ 1 | DestinationZone$ "
+                                             "Exile | ExileFaceDown$ True | WithMayLook$ True | NoReveal$ True | "
+                                             "DestinationZone2$ Library | LibraryPosition2$ -1 | RestRandomOrder$ True")
+                                  .arg(amount));
+            ++instance;
+        }
+    }
     // KW-FLANKING: each plain `K:Flanking` line is "whenever a creature without flanking blocks this
     // creature, the blocking creature gets -1/-1 until end of turn". AttackerBlockedByCreature offers one event per
     // blocker, so each blocking creature is pumped on its own.
@@ -1598,6 +1623,48 @@ CardScript CardScript::parse(const QString &text)
                 face.svars.insert(prefix + QStringLiteral("X") + suffix, extraText);
             }
         }
+    }
+    // KW-MYRIAD (CR 702.116): each plain `K:Myriad` line is "whenever this creature attacks, for each opponent other
+    // than defending player, you may create a token that's a copy of this creature tapped and attacking that player
+    // or a planeswalker they control; exile the tokens at end of combat". Written the way Forge scripts it, so the
+    // generic Attacks trigger, RepeatEach over players and CopyPermanent run it. Any parameter is another shape and
+    // stays a bare keyword (manual). Several instances are separate triggers.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Myriad")) {
+                continue;
+            }
+            const QString trig =
+                instance == 0 ? QStringLiteral("MyriadTrig") : QStringLiteral("MyriadTrig%1").arg(instance);
+            const QString copy =
+                instance == 0 ? QStringLiteral("MyriadCopy") : QStringLiteral("MyriadCopy%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ %1 | "
+                               "TriggerDescription$ Myriad (Whenever this creature attacks, for each opponent other "
+                               "than defending player, you may create a token that's a copy of this creature tapped "
+                               "and attacking that player or a planeswalker they control. Exile the tokens at end of "
+                               "combat.)")
+                    .arg(trig)));
+            face.svars.insert(trig, QStringLiteral("DB$ RepeatEach | RepeatPlayers$ OppNonDefendingPlayer | "
+                                                   "StartingWith$ Opponent | RepeatSubAbility$ %1")
+                                        .arg(copy));
+            face.svars.insert(copy, QStringLiteral("DB$ CopyPermanent | Defined$ Self | TokenTapped$ True | "
+                                                   "TokenAttacking$ Remembered | AtEOT$ ExileCombat"));
+            ++instance;
+        }
+    }
+    // KW-ENLIST (CR 702.154): each plain `K:Enlist` line is the optional attack cost it stands for: as this creature
+    // attacks, you may tap a nonattacking creature you control without summoning sickness; if you do, this creature
+    // gets +X/+0 until end of turn, X being the tapped creature's power. Written as Forge's attack-cost static
+    // (`Mode$ OptionalAttackCost | Cost$ Enlist`), so the attack-cost offer path runs it; the server resolves it as
+    // `DB$ AttackEnlist` (attack_enlist_handler.cpp).
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QLatin1String("Enlist"))) {
+            continue;
+        }
+        face.statics.append(
+            ScriptAbility::parse(QStringLiteral("Mode$ OptionalAttackCost | ValidCard$ Card.Self | Cost$ Enlist")));
     }
     // KW-CASCADE: each plain `K:Cascade` line is the triggered ability it stands for (CR 702.85): when this spell is
     // cast, its controller exiles from the top of their library until a nonland card with a lesser mana value, may cast

@@ -17,6 +17,7 @@
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
 #include "../server_sba.h"
+#include "defined_choosers.h"
 #include "server_response_containers.h"
 
 #include <algorithm>
@@ -445,6 +446,16 @@ public:
                                        : count);
         }
         rememberTotal(amounts);
+        if (link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True") && ctx.remembered) {
+            // RememberPut$ on a player counter remembers the players the counters landed on: a later link reads
+            // them as `Remembered` players, and the source keeps them after the resolve.
+            ctx.remembered->playersProduced = true;
+            for (int i = 0; i < who.size() && i < amounts.size(); ++i) {
+                if (amounts.at(i) > 0 && !ctx.remembered->players.contains(who.at(i))) {
+                    ctx.remembered->players.append(who.at(i));
+                }
+            }
+        }
         out.effects.append(std::make_shared<PlayerCounterEffect>(who, kind, amounts));
         return {};
     }
@@ -723,9 +734,19 @@ public:
             if (!ctx.library || !selector.unsupported.isEmpty()) {
                 return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
             }
+            // ACTING-PLAYER: `Chooser$` names the player who answers the pick (the caster when it is left out).
+            Server_Player *pickChooser = nullptr;
+            bool chooserPending = false;
+            if (const QString why = effecthandlers::chooserOrAsk(link, ctx, ctx.caster, pickChooser, chooserPending);
+                !why.isEmpty()) {
+                return why;
+            }
+            if (chooserPending) {
+                return {}; // asked: the resolver reports the question
+            }
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
-            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.responderId = pickChooser ? pickChooser->getPlayerId() : ctx.caster->getPlayerId();
             prompt.text = link.has(QStringLiteral("ChoiceTitle"))
                               ? link.param(QStringLiteral("ChoiceTitle")).trimmed()
                               : QStringLiteral("Choose a permanent to put the counters on");
@@ -815,7 +836,7 @@ public:
                 // The split: one amount per picked permanent, each at least splitMin, together the total.
                 PromptSpec divide;
                 divide.kind = PromptSpec::Divide;
-                divide.responderId = ctx.caster->getPlayerId();
+                divide.responderId = pickChooser ? pickChooser->getPlayerId() : ctx.caster->getPlayerId();
                 divide.total = total;
                 divide.min = splitMin;
                 divide.text = QStringLiteral("Divide %1 counters among the chosen permanents").arg(total);

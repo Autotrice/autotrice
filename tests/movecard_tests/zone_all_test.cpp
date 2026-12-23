@@ -292,6 +292,9 @@ TEST_F(ZoneAllTest, SupportCheck)
              // remembered cards (#1857), which the parser rewrites to Remembered.
              "SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature",
              "SP$ SacrificeAll | Defined$ DelayTriggerRememberedLKI",
+             // The triggering player (Archfiend of Depravity): the server resolves Controller$ through the shared
+             // player reader and keeps only that player's permanents.
+             "SP$ SacrificeAll | ValidCards$ Creature | Controller$ TriggeredPlayer",
          }) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(ok)), QStringList{}) << ok;
     }
@@ -300,7 +303,6 @@ TEST_F(ZoneAllTest, SupportCheck)
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Hand | ChangeNum$ 2",
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Graveyard",
              "SP$ SacrificeAll | Defined$ Self | ValidCards$ Creature",
-             "SP$ SacrificeAll | ValidCards$ Creature | Controller$ TriggeredPlayer",
              "SP$ SacrificeAll",
          }) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(manual)).isEmpty()) << manual;

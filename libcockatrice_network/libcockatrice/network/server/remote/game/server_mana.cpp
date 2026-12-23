@@ -3601,6 +3601,21 @@ rules::BoardView costBoard(Server_Game *game,
     const int phase = game->getActivePhase(); // the two main phases are 3 and 9
     board.inOwnMainPhase = game->getActivePlayer() == controller->getPlayerId() && (phase == 3 || phase == 9);
     board.isNight = game->getDayTime() == Server_Game::DayTime::Night;
+    // A hand is hidden from everyone but its owner: the caster's own cards are listed so a typed condition such as
+    // `IsPresent$ Land.YouOwn | PresentZone$ Hand` can be matched (the selector itself keeps to your own hand).
+    if (const Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND, nullptr)) {
+        QList<rules::CardFacts> handFacts;
+        for (const Server_Card *card : hand->getCards()) {
+            if (card->getFaceDown() || card->getDestroyOnZoneChange()) {
+                continue;
+            }
+            rules::CardFacts facts = serverrules::factsOf(library, card, true, card == source, false, source);
+            facts.ownerKnown = true; // a hand belongs to its owner
+            facts.youOwn = true;
+            handFacts.append(facts);
+        }
+        board.yourHand = handFacts;
+    }
     return board;
 }
 
@@ -4029,10 +4044,14 @@ void considerCostStatic(CostChanges &out,
                     (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::STACK))) {
                     m = rules::Match::No;
                 }
-            } else if (dynamic_cast<const Server_Player *>(item) &&
-                       !mod.validTargetText.contains(QLatin1String("Player")) &&
-                       !mod.validTargetText.contains(QLatin1String("Any"))) {
-                m = rules::Match::No; // a card selector never matches a player
+            } else if (const auto *targetPlayer = dynamic_cast<const Server_Player *>(item)) {
+                if (mod.validTargetEnchantedPlayer && source->getEnchantedPlayerId() == targetPlayer->getPlayerId()) {
+                    // `ValidTarget$ Player.EnchantedBy`: the player the source Aura is attached to.
+                    m = rules::Match::Yes;
+                } else if (!mod.validTargetEnchantedPlayer && !mod.validTargetText.contains(QLatin1String("Player")) &&
+                           !mod.validTargetText.contains(QLatin1String("Any"))) {
+                    m = rules::Match::No; // a card selector never matches a player
+                }
             }
             any = any || m == rules::Match::Yes;
             unknown = unknown || m == rules::Match::Unknown;
@@ -5576,6 +5595,83 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     cost.mana.shards.prepend(shard);
                 }
             }
+        }
+    }
+    // 20: the extra cost per mode or target (W22-15's neighbour). Entwine charges once when the caster chose all modes
+    // through the entwine option, Escalate once per mode beyond the first, Strive once per target beyond the first
+    // (CR 702.41, 702.119, 702.38). Added before the pick part below, so a non-mana extra cost (Escalate's discard) is
+    // asked as one pick of the whole count.
+    if (spellFace && !spell->isOfferedAbility() && !request.hasCost && costProblems.isEmpty()) {
+        for (const rules::ModeOrTargetCost::Kind kind :
+             {rules::ModeOrTargetCost::Escalate, rules::ModeOrTargetCost::Entwine, rules::ModeOrTargetCost::Strive}) {
+            const rules::ModeOrTargetCost spec = rules::ModeOrTargetCost::firstSupported(*spellFace, kind);
+            if (spec.kind == rules::ModeOrTargetCost::None) {
+                continue;
+            }
+            int times = 0;
+            if (kind == rules::ModeOrTargetCost::Strive) {
+                int targets = 0;
+                for (const Server_Arrow *arrow : player->getArrows()) {
+                    if (arrow->getStartCard() == spell) {
+                        ++targets;
+                    }
+                }
+                if (targets == 0) {
+                    // The target count is not known yet: never charge the printed cost for it.
+                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                      QStringLiteral("the targets are not drawn yet"), QStringLiteral("mana"));
+                    costProblems << QStringLiteral("cost:targets");
+                    result.issues << QStringLiteral("draw the targets first");
+                    break;
+                }
+                times = targets - 1;
+            } else {
+                if (!spell->getCastModesChosen()) {
+                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                      QStringLiteral("the modes are not chosen yet"), QStringLiteral("mana"));
+                    costProblems << QStringLiteral("cost:modes");
+                    result.issues << QStringLiteral("choose the spell's modes first");
+                    break;
+                }
+                if (kind == rules::ModeOrTargetCost::Entwine) {
+                    times = spell->getCastModes().contains(rules::kEntwineModeKey) ? 1 : 0;
+                } else {
+                    int modes = 0;
+                    for (const QString &mode : spell->getCastModes()) {
+                        modes += mode == rules::kEntwineModeKey ? 0 : 1;
+                    }
+                    times = qMax(0, modes - 1);
+                }
+            }
+            if (times > 0) {
+                cost = rules::addExtraUseCost(cost, spec.cost, times);
+            }
+        }
+    }
+    // SPLICE (CR 702.46): each card spliced onto this spell adds its splice cost to the total; the cards stay in
+    // hand. The offer matched them when the spell was cast; their lines are read again here for the costs.
+    if (spellFace && library && !spell->isOfferedAbility() && !request.hasCost && costProblems.isEmpty() &&
+        !spell->getSplicedCardIds().isEmpty()) {
+        const rules::CardFacts spliceFacts = serverrules::factsOf(*library, spell, true);
+        Server_CardZone *spliceHand = player->getZones().value(ZoneNames::HAND, nullptr);
+        for (const int splicedId : spell->getSplicedCardIds()) {
+            const Server_Card *spliced = spliceHand ? spliceHand->getCard(splicedId) : nullptr;
+            const serverrules::FaceChoice splicedChoice =
+                spliced ? serverrules::chooseFace(*library, spliced) : serverrules::FaceChoice();
+            const rules::AltCastSpec spec =
+                splicedChoice && spliceFacts.typesKnown
+                    ? rules::AltCastSpec::firstSpliceFor(splicedChoice.script->faces[splicedChoice.face],
+                                                         spliceFacts.types)
+                    : rules::AltCastSpec();
+            if (spec.kind != rules::AltCastSpec::Splice) {
+                gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                  QStringLiteral("a card spliced onto it can't be read"), QStringLiteral("mana"));
+                costProblems << QStringLiteral("cost:splice");
+                result.issues
+                    << QStringLiteral("a card spliced onto %1 is no longer in hand: pay by hand").arg(result.cardName);
+                break;
+            }
+            cost = cost.plus(spec.cost);
         }
     }
     // COST-PAID-LKI: an activated ability whose cost sacrifices or discards cards, or a spell whose own cost has

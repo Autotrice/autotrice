@@ -29,7 +29,8 @@ constexpr int kTypeCyclingOfferLimit = 90032; ///< at most this many TypeCycling
 
 /**
  * What one `K:` line for an alternative or additional cast says (plan-wave3.md track 14): Cycling,
- * TypeCycling (Landcycling and friends), Flashback, Unearth, Escape, Kicker, Multikicker, Buyback.
+ * TypeCycling (Landcycling and friends), Flashback, Unearth, Escape, Kicker, Multikicker, Buyback, and the
+ * additional cost of a Splice (CR 702.46).
  * Parser only: nothing here casts, cycles or pays.
  *
  * Lines of any other keyword come back as None. A recognised keyword whose shape the parser does not
@@ -65,6 +66,8 @@ struct AltCastSpec
         Retrace,     ///< `Retrace`: cast from the graveyard for its own cost plus discarding a land (CR 702.81)
         JumpStart,   ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
                      ///< (CR 702.133)
+        Splice,      ///< `Splice:<types>:<cost>`: as you cast a spell of one of the types, reveal this card from your
+                     ///< hand and pay the cost to add its effect to that spell (CR 702.46)
     };
 
     Kind kind = None;
@@ -100,7 +103,48 @@ struct AltCastSpec
 
     /// The first supported line of @p wanted among @p face's keywords; kind None when there is none.
     static AltCastSpec firstSupported(const CardFace &face, Kind wanted);
+
+    /// SPLICE: whether a spell with @p spellTypes may be spliced onto by this line (kind Splice). The written types
+    /// are a comma list ("Arcane", "Instant,Sorcery"): the spell must have one of them.
+    [[nodiscard]] bool spliceMatches(const QStringList &spellTypes) const;
+
+    /// SPLICE: the first supported Splice line of @p face a spell with @p spellTypes may be spliced onto; kind None
+    /// when there is none.
+    static AltCastSpec firstSpliceFor(const CardFace &face, const QStringList &spellTypes);
 };
+
+/**
+ * 20: the extra cost per mode or target of `K:Entwine:<cost>`, `K:Escalate:<cost>` and `K:Strive:<cost>`
+ * (CR 702.41, 702.119, 702.38). Entwine is paid once to choose all modes, Escalate once per mode beyond the first,
+ * Strive once per target beyond the first. Parser only: the cast payment charges it.
+ */
+struct ModeOrTargetCost
+{
+    enum Kind
+    {
+        None,
+        Entwine,
+        Escalate,
+        Strive,
+    };
+    Kind kind = None;
+    Cost cost;
+    QStringList reasons; ///< why the line can't be used (`field:cost`, `cost:unknown`, ...)
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return kind != None && reasons.isEmpty();
+    }
+
+    /// Parses one `K:` value (without the `K:` prefix).
+    static ModeOrTargetCost parse(const QString &keyword);
+    /// The first supported line of @p wanted among @p face's keywords; kind None when there is none.
+    static ModeOrTargetCost firstSupported(const CardFace &face, Kind wanted);
+};
+
+/// 20: the mode-pick key that stands for "all modes, paying the entwine cost". The cast answer keeps it in the spell's
+/// cast modes (the resolver reads only the real mode names), so the payment knows the entwine cost was chosen.
+inline const QString kEntwineModeKey = QStringLiteral("$entwine$");
 
 /**
  * 17b: the required additional cost choice of `K:AlternateAdditionalCost:<A>:<B>[:<C>]` ("as an additional cost to

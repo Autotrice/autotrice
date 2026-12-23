@@ -109,6 +109,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeChangeTextHandler());
     add(effecthandlers::makeImmediateTriggerHandler());
     add(effecthandlers::makeAttackExertHandler());
+    add(effecthandlers::makeAttackEnlistHandler());
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
     add(effecthandlers::makeRevealLookHandler());

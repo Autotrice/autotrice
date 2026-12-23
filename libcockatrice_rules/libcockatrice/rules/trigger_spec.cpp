@@ -301,10 +301,13 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
                 words.append({name, name});
             }
         }
-        // `OpponentTurn$ True` is "not your turn", the same named condition as `Condition$ NotPlayerTurn`.
-        if (trigger.param(QStringLiteral("OpponentTurn")).trimmed() == QLatin1String("True") &&
-            modeListsUnknown(spec, QStringLiteral("OpponentTurn"))) {
-            words.append({QStringLiteral("OpponentTurn"), QStringLiteral("NotPlayerTurn")});
+        // `OpponentTurn$ True` / `NotPlayerTurn$ True` are "not your turn", the same named condition as
+        // `Condition$ NotPlayerTurn`.
+        for (const char *key : {"OpponentTurn", "NotPlayerTurn"}) {
+            const QString name = QString::fromLatin1(key);
+            if (trigger.param(name).trimmed() == QLatin1String("True") && modeListsUnknown(spec, name)) {
+                words.append({name, QStringLiteral("NotPlayerTurn")});
+            }
         }
         // The Phase player conditions: a player has strictly the most life / the most cards in hand (the named
         // conditions count the players the board lists).

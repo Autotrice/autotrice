@@ -123,6 +123,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Retrace; // KW-RETRACE
     } else if (name == QLatin1String("Jump-start")) {
         spec.kind = JumpStart; // KW-JUMPSTART
+    } else if (name == QLatin1String("Splice")) {
+        spec.kind = Splice; // SPLICE: an additional cost of the spell it is spliced onto
     } else {
         return spec;
     }
@@ -136,7 +138,13 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         return spec;
     }
 
-    if (spec.kind == TypeCycling) {
+    if (spec.kind == Splice) {
+        // SPLICE: `Splice:<types>:<cost>`, e.g. `Splice:Arcane:1 R` or `Splice:Instant,Sorcery:2 U`.
+        firstCost = 2;
+        maxFields = 3;
+    }
+
+    if (spec.kind == TypeCycling || spec.kind == Splice) {
         spec.cardType = fields.value(1).trimmed();
         if (spec.cardType.isEmpty()) {
             spec.reasons.append(QStringLiteral("field:type"));
@@ -188,6 +196,12 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.reasons.append(QStringLiteral("sneak:cost:") + spec.cost.parts.first().kind);
     }
 
+    // SPLICE: this slice charges a mana cost; a non-mana splice cost (pay life, discard, ...) stays manual until the
+    // shared non-mana cost pick handles it.
+    if (spec.kind == Splice && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("splice:cost:") + spec.cost.parts.first().kind);
+    }
+
     if (spec.kind == Escape) {
         bool found = false;
         QList<CostPart> rest;
@@ -220,6 +234,69 @@ AltCastSpec AltCastSpec::firstSupported(const CardFace &face, Kind wanted)
         }
     }
     return AltCastSpec();
+}
+
+bool AltCastSpec::spliceMatches(const QStringList &spellTypes) const
+{
+    if (kind != Splice) {
+        return false;
+    }
+    for (const QString &word : cardType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString type = word.trimmed();
+        for (const QString &spellType : spellTypes) {
+            if (spellType.compare(type, Qt::CaseInsensitive) == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+AltCastSpec AltCastSpec::firstSpliceFor(const CardFace &face, const QStringList &spellTypes)
+{
+    for (const QString &line : face.keywords) {
+        const AltCastSpec spec = parse(line);
+        if (spec.kind == Splice && spec.isSupported() && spec.spliceMatches(spellTypes)) {
+            return spec;
+        }
+    }
+    return AltCastSpec();
+}
+
+ModeOrTargetCost ModeOrTargetCost::parse(const QString &keyword)
+{
+    ModeOrTargetCost spec;
+    const QStringList fields = keyword.split(QLatin1Char(':'));
+    const QString &name = fields.first().trimmed();
+    if (name == QLatin1String("Entwine")) {
+        spec.kind = Entwine;
+    } else if (name == QLatin1String("Escalate")) {
+        spec.kind = Escalate;
+    } else if (name == QLatin1String("Strive")) {
+        spec.kind = Strive;
+    } else {
+        return spec;
+    }
+    if (fields.size() < 2) {
+        spec.reasons.append(QStringLiteral("field:cost"));
+        return spec;
+    }
+    takeCost(fields.at(1), spec.cost, spec.reasons);
+    if (fields.size() > 2) {
+        spec.reasons.append(QStringLiteral("field:extra"));
+    }
+    return spec;
+}
+
+ModeOrTargetCost ModeOrTargetCost::firstSupported(const CardFace &face, Kind wanted)
+{
+    for (const QString &line : face.keywords) {
+        const ModeOrTargetCost spec = parse(line);
+        if (spec.kind == wanted && spec.isSupported()) {
+            return spec;
+        }
+    }
+    return ModeOrTargetCost();
 }
 
 ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)

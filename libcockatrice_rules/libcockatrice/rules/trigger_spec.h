@@ -467,6 +467,11 @@ struct TriggerSpec
     /// "grave", ...); empty means any.
     QStringList originZones;
     QStringList destinationZones;
+    /// ChangesZoneAll: `ValidCause$ LandAbility`, the cards moved because a land was played (false: no cause
+    /// parameter was read).
+    bool validCauseLandAbility = false;
+    /// ChangesZoneAll: `InvertValidCause$ True`, the trigger wants the moves that were NOT for the cause.
+    bool invertValidCause = false;
     /// ChangesZone: `ExcludedDestinations$` as zone names; a card that moves to one of these does not trigger it.
     QStringList excludedDestinations;
     /// ChangesZone: `ExcludedOrigins$` as zone names; a card that moves from one of these does not trigger it.

@@ -1,4 +1,4 @@
-# name: Planeswalker Combo - Tam, the Possibility (duplicated from tribalkai)
+# name: Planeswalker Combo - Tam, the Possibility
 # commander: Tam, the Possibility
 # tier: seed
 1 Tam, the Possibility

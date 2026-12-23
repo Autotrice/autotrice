@@ -379,6 +379,15 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("RememberSource")) {
+            // TOKEN-REMEMBER-SOURCE: the token remembers the permanent that made it, so its own static
+            // (`Remembered$CardCounters.<KIND>`) reads that card's counters. The memory is written on the
+            // token when it enters (the token handler), not merged into this resolve's remembered set.
+            if (value == QLatin1String("True")) {
+                effect.rememberSource = true;
+            } else if (value != QLatin1String("False")) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("ImprintTokens")) {
             // IMPRINT-TOKENS: the new tokens are imprinted on the source permanent, where a later link reads them as
             // `Defined$ Imprinted` (the resolve pauses and plans that link on the real tokens).
