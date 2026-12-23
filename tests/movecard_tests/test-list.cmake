@@ -845,6 +845,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_407_damage_prevention_filters_test
   t8_417_zone_moves_that_leave_a_static_effect_test
   t8_412_turn_face_up_replacements_test
+  train_t8_409_destroy_and_counter_replacements_test
   train_t8_425_new_controllers_and_token_owners_test
   train_t8_431_mana_ability_costs_with_x_test
   t8_420_target_count_and_target_forms_test
