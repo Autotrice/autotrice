@@ -646,6 +646,9 @@ void regenerateCard(Server_Game *game,
         return;
     }
     game->removeEotBuffs({shield});
+    // REGEN-THIS-TURN: the shield was used, so this permanent regenerated once more this turn. The resolve's history
+    // snapshot puts it back if the resolve is undone.
+    game->noteRegenerated(qMakePair(quintptr(card), card->getZoneChanges()));
     ResolveUndoStep undoStep;
     undoStep.kind = ResolveUndoStep::Handler;
     undoStep.handler = QStringLiteral("Regenerate");

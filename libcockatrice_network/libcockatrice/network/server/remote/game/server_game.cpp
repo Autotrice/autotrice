@@ -7117,6 +7117,11 @@ void Server_Game::noteAttackedPlayer(QPair<quintptr, int> source, int playerId, 
     }
 }
 
+void Server_Game::noteRegenerated(QPair<quintptr, int> source)
+{
+    ++editTurnHistory().regeneratedThisTurn[source];
+}
+
 void Server_Game::forgetDeclaredAttackers()
 {
     if (!automateCardEffects) {
