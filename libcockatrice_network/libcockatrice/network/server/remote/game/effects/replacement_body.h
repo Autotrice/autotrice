@@ -124,6 +124,8 @@ struct DamageRedirectBodyPlan
 /// body (`DamageBody::Chain`) here, with the damage bound as `ReplaceCount$DamageAmount`. A plain redirect to the
 /// holder (C3a) and the Mill/GainLife/PutCounter bodies (C3b) are not planned here: they keep their own paths.
 /// @p combat: the damage is combat damage (the line's `IsCombat$` filter).
+/// @p damageSource: the card that deals the damage, when it is not @p source (an Effect-held line's holder is the
+/// Effect's card, not the damage's source): the held-set selectors are matched against it.
 DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               const rules::CardScriptLibrary &library,
                                               const QList<Server_Player *> &players,
@@ -132,7 +134,8 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               int sourceControllerId,
                                               Server_Player *victim,
                                               int amount,
-                                              bool combat = false);
+                                              bool combat = false,
+                                              const Server_Card *damageSource = nullptr);
 
 /// S2b: true when a permanent holds a redirect DamageBodyLine (and no Effect holds one, which stays manual). Callers
 /// use it to decide whether the damage gate may let the event through to planDamageRedirectBody.
