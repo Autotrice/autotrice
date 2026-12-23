@@ -228,9 +228,11 @@ QString evasionReason(Server_Game *game,
                       const Server_Card *attacker,
                       const Server_Card *blocker)
 {
-    bool unknown = false;
-    const QStringList attackerKeywords = combatKeywordsOf(library, attacker, &unknown);
-    const QStringList keywords = combatKeywordsOf(library, blocker, &unknown);
+    bool attackerUnknown = false;
+    const QStringList attackerKeywords = combatKeywordsOf(library, attacker, &attackerUnknown);
+    bool blockerUnknown = false;
+    const QStringList keywords = combatKeywordsOf(library, blocker, &blockerUnknown);
+    const bool unknown = attackerUnknown || blockerUnknown;
     if (attackerKeywords.contains(QStringLiteral("Flying")) && !keywords.contains(QStringLiteral("Flying")) &&
         !keywords.contains(QStringLiteral("Reach"))) {
         return QStringLiteral("%1 has flying; %2 needs flying or reach to block it")
