@@ -89,8 +89,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Destroy",
          {"ValidTgts", "Defined", "NoRegen", "TargetMin", "TargetMax", "RememberDestroyed", "RememberLKI",
           "ForgetOtherTargets", "MaxTotalTargetCMC"}},
-        {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax",
-                        "TargetValidTargeting"}},
+        {"ChangeZone",
+         {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax", "TargetValidTargeting"}},
         // KW-CRAFT: the synthetic `AB$ Craft` of a `K:Craft` keyword. Craft$ carries the keyword's
         // cost/materials text, judged by CraftSpec (craft_spec.h).
         {"Craft", {"Craft"}},
@@ -3451,8 +3451,8 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         // TargetValidTargeting$: "that targets you or a permanent you control". Player words and card selectors (a
         // trailing `inRealZoneBattlefield` read as the battlefield) are read; anything else stays manual.
         if (ability.has(QStringLiteral("TargetValidTargeting"))) {
-            reasons.append(targetValidTargetingReasons(
-                ability.param(QStringLiteral("TargetValidTargeting")), QStringLiteral("value:Counter.TargetValidTargeting")));
+            reasons.append(targetValidTargetingReasons(ability.param(QStringLiteral("TargetValidTargeting")),
+                                                       QStringLiteral("value:Counter.TargetValidTargeting")));
         }
         // Spells and (an ability token on the stack) activated or triggered abilities; the dotted forms stay manual.
         // With Defined$ Targeted an absent TargetType is any target, like the arrow path's default.

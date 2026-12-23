@@ -2340,10 +2340,9 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         // sorcery spell that targets you", Shell of the Last Kappa). Only a stack move has such a spell; the server
         // checks the filter on every offered spell and on the drawn arrow.
         const bool filterRead =
-            fromStack &&
-            targetValidTargetingReasons(ability.param(QStringLiteral("TargetValidTargeting")),
-                                        QStringLiteral("param:ChangeZone.TargetValidTargeting"))
-                .isEmpty();
+            fromStack && targetValidTargetingReasons(ability.param(QStringLiteral("TargetValidTargeting")),
+                                                     QStringLiteral("param:ChangeZone.TargetValidTargeting"))
+                             .isEmpty();
         if (!filterRead) {
             reasons.append(QStringLiteral("param:ChangeZone.TargetValidTargeting"));
         }

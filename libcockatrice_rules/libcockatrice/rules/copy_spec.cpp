@@ -135,8 +135,8 @@ struct Parser
             "IntoPlayTapped", "ChoiceZone",   "NewName",  "TargetUnique",     "TgtZone"};
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
-        static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType", "NonLegendary",
-                                            "RememberNewCard", "RememberCopies", "TargetValidTargeting"};
+        static const QSet<QString> spell = {"Amount",          "MayChooseTarget", "TargetType",          "NonLegendary",
+                                            "RememberNewCard", "RememberCopies",  "TargetValidTargeting"};
         if (common.contains(key)) {
             return true;
         }

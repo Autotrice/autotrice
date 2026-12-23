@@ -1248,11 +1248,11 @@ TargetingFilter parseTargetingFilter(const QString &filter)
 }
 
 Legality targetValidTargetingLegality(const rules::CardScriptLibrary &library,
-                                  const Server_Player *caster,
-                                  const rules::ScriptAbility &link,
-                                  const Server_Card *spell,
-                                  Server_Player *controller,
-                                  QString &reason)
+                                      const Server_Player *caster,
+                                      const rules::ScriptAbility &link,
+                                      const Server_Card *spell,
+                                      Server_Player *controller,
+                                      QString &reason)
 {
     const QString filter = link.param(QStringLiteral("TargetValidTargeting")).trimmed();
     if (filter.isEmpty() || !controller) {
@@ -13110,8 +13110,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                     if (legality == Legality::Legal && zoneName == QLatin1String(ZoneNames::STACK) &&
                         link.has(QStringLiteral("TargetValidTargeting")) &&
                         (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("CopySpellAbility"))) {
-                        legality =
-                            targetValidTargetingLegality(library, caster, link, card, controller, ignored);
+                        legality = targetValidTargetingLegality(library, caster, link, card, controller, ignored);
                     }
                     if (legality == Legality::Legal && zoneName == QLatin1String(ZoneNames::STACK) &&
                         !changeZoneStackTypeReason(link, caster, card, controller).isEmpty()) {

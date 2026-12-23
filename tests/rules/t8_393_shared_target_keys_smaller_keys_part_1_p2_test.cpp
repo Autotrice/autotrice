@@ -84,9 +84,9 @@ TEST(SharedTargetKeysSmaller, CopySpellReadsTargetValidTargeting)
                                           "TargetType$ Spell | TargetValidTargeting$ You | MayChooseTarget$ True");
     EXPECT_TRUE(supported(mirror)) << joined(reasonsOf(mirror)).toStdString();
 
-    const QString radiate = QStringLiteral(
-        "A:SP$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | "
-        "TargetValidTargeting$ Permanent.inRealZoneBattlefield,Player | Controller$ You");
+    const QString radiate =
+        QStringLiteral("A:SP$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | "
+                       "TargetValidTargeting$ Permanent.inRealZoneBattlefield,Player | Controller$ You");
     EXPECT_TRUE(supported(radiate)) << joined(reasonsOf(radiate)).toStdString();
 
     // A selector the server cannot judge keeps the key's reason.
