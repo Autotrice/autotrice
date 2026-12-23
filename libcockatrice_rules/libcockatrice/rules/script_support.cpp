@@ -1192,7 +1192,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         event == TriggerSpec::Event::CounterAddedOnce || event == TriggerSpec::Event::CounterRemovedOnce ||
         event == TriggerSpec::Event::BecomeMonstrous || event == TriggerSpec::Event::Adapt ||
         event == TriggerSpec::Event::ChangesZoneAll ||
-        event == TriggerSpec::Event::DiscardedAll; // the discarded cards that matched, as a batch counts them
+        event == TriggerSpec::Event::DiscardedAll || // the discarded cards that matched, as a batch counts them
+        event == TriggerSpec::Event::Discover;       // the value discovered for (discover_handler records it)
     // Defined$ TriggeredCards reads a batch: the discarded cards are one too (a DelayedTrigger can read them).
     scope.hasTriggeredCards = scope.hasTriggeredCards || event == TriggerSpec::Event::DiscardedAll;
     // LKI-TRIGGERED: a Fight event is noted once per fighting creature, with it as the subject, so the event card

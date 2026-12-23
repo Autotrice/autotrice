@@ -7,7 +7,9 @@
  */
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 
 using rules::BoardView;
@@ -85,4 +87,20 @@ TEST(T8_241AmountAndCountReaderSmallerKeysPartP1, AttackersListIsAttackersDeclar
     EXPECT_TRUE(declared.hasAttackerCount);
     const TriggerScope entered = rules::triggerScopeFor(TriggerSpec::Event::Entered);
     EXPECT_FALSE(entered.hasAttackerCount);
+}
+
+// Curator of Sun's Creation: "whenever you discover, discover again for the same value" --
+// `SVar:X:TriggerCount$Amount` reads the N of the Discover event that set the trigger off.
+TEST(T8_241AmountAndCountReaderSmallerKeysPartP1, DiscoverTriggerExposesItsAmount)
+{
+    EXPECT_TRUE(rules::triggerScopeFor(TriggerSpec::Event::Discover).hasTriggerAmount);
+    rules::CardFace face;
+    face.svars.insert(QStringLiteral("X"), QStringLiteral("TriggerCount$Amount"));
+    const rules::ScriptAbility discover = rules::ScriptAbility::parse(QStringLiteral("DB$ Discover | Num$ X"));
+    const QStringList reasons =
+        rules::checkAbilityChain(face, discover, rules::triggerScopeFor(TriggerSpec::Event::Discover));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
+    // Another event carries no amount, so the same link stays manual there.
+    EXPECT_FALSE(
+        rules::checkAbilityChain(face, discover, rules::triggerScopeFor(TriggerSpec::Event::Entered)).isEmpty());
 }
