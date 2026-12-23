@@ -49,8 +49,7 @@ TEST(T8_197PlayerFilters, CopyPermanentPlayerTargetIsSupported)
 TEST(T8_197PlayerFilters, CopyPermanentPlayerTargetNeedsTargetedPlayerSelector)
 {
     const QStringList reasons =
-        faceReasons(QString::fromLatin1(kCreature) +
-                    "A:SP$ CopyPermanent | ValidTgts$ Player | Defined$ Self\n");
+        faceReasons(QString::fromLatin1(kCreature) + "A:SP$ CopyPermanent | ValidTgts$ Player | Defined$ Self\n");
     EXPECT_TRUE(reasons.contains(QStringLiteral("valid:Player"))) << reasons.join(",").toStdString();
 }
 
