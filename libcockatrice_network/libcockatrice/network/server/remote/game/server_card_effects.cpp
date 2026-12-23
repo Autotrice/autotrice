@@ -9801,12 +9801,15 @@ QString runResolveSegment(SegmentContext &seg,
             ++supportedEffects;
         } else if (api == QLatin1String("DestroyAll")) {
             // L6a: "all <cards> target player controls": the one targeted player's permanents only.
+            // t8-471: a card target is what `AttachedTo Targeted` and `Targeted$CardPower` read.
             Server_Player *onlyPlayer = nullptr;
+            Server_Card *targetCard = nullptr;
             if (targeted) {
-                if (allTargets.size() != 1 || !allTargets.first().player || allTargets.first().card) {
-                    return QStringLiteral("DestroyAll needs one targeted player; resolve it by hand");
+                if (allTargets.size() != 1 || (!allTargets.first().player && !allTargets.first().card)) {
+                    return QStringLiteral("DestroyAll needs one targeted player or card; resolve it by hand");
                 }
                 onlyPlayer = allTargets.first().player;
+                targetCard = allTargets.first().card;
             }
             const QString valid = link.param(QStringLiteral("ValidCards"));
             rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, true, true, true);
@@ -9841,6 +9844,18 @@ QString runResolveSegment(SegmentContext &seg,
                     if (onlyPlayer) {
                         facts.targetPlayerKnown = true;
                         facts.controlledByTarget = true;
+                    }
+                    if (targetCard) {
+                        // t8-471: the target card, and the host of every attachment judged with its facts, so
+                        // `AttachedTo Targeted` answers Yes for the target's attachments and No for the rest.
+                        facts.targetedCardKnown = true;
+                        facts.isTargetedCard = permanent == targetCard;
+                        if (facts.attachedToFacts) {
+                            auto host = std::make_shared<rules::CardFacts>(*facts.attachedToFacts);
+                            host->targetedCardKnown = true;
+                            host->isTargetedCard = permanent->getParentCard() == targetCard;
+                            facts.attachedToFacts = std::move(host);
+                        }
                     }
                     effectsupport::applySpellChosenType(facts, &remembered); // E7: a name chosen earlier in this chain
                     effectsupport::applyRememberedPlayers(facts, &remembered, p);

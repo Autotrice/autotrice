@@ -221,7 +221,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // public one, so the server already shows them to everyone (the resolve arm ignores it).
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
-          "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards", "Destroy"}},
+          "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards", "Destroy", "SacEachValid"}},
         // LIFE-MANA-SMALL (#2059) API BidLife is not listed: no server handler resolves it yet, so its cards stay
         // manual (#2286). checkLifeManaSmallParam keeps its parameter reader for when the handler lands. ChangeX and
         // DrainMana have handlers now: ChangeX is judged at the link and by checkLifeManaSmallParam (only the spell a
@@ -2784,6 +2784,16 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("SacEachValid") && ability.api == QLatin1String("Sacrifice") &&
+            allowed.contains(key)) {
+            // SAC-EACH-VALID: one card of each `&` part of the sacrificed set is picked (discard_sacrifice_arm).
+            // Only a plain boolean is read.
+            const QString v = value.trimmed();
+            if (v != QLatin1String("True") && v != QLatin1String("False")) {
+                reasons.append(QStringLiteral("param:Sacrifice.SacEachValid"));
+            }
+            continue;
+        }
         if (key == QLatin1String("Destroy") && ability.api == QLatin1String("Sacrifice") && allowed.contains(key)) {
             // DESTROY-SAC: the picked permanents are destroyed instead of sacrificed (the arm notes them for
             // Mode$ Destroyed and skips an indestructible pick). Only a plain boolean is read.
@@ -2864,11 +2874,26 @@ void checkParams(const ScriptAbility &ability,
             const bool sacValidCombat =
                 ability.api == QLatin1String("Sacrifice") && key == QLatin1String("SacValid") && !allSacSource;
             const bool combatRefs = groupCombat || ability.api == QLatin1String("DestroyAll") || sacValidCombat;
-            const QStringList badParts = nameFilter ? QStringList()
-                                         : bindsX   ? ValidSelector::unsupportedWithSVars(value, svars, combatRefs)
-                                                    : ValidSelector::parse(value, false, false, combatRefs).unsupported;
-            for (const QString &part : badParts) {
-                reasons.append(QStringLiteral("valid:") + part);
+            // SAC-EACH-VALID: with SacEachValid$ the set is several `&` parts and one card of each is picked, so
+            // each part is judged on its own (the `&` is not a selector operator).
+            QStringList sets = {value};
+            if (ability.api == QLatin1String("Sacrifice") &&
+                ability.param(QStringLiteral("SacEachValid")).trimmed() == QLatin1String("True") &&
+                (key == QLatin1String("SacValid") || key == QLatin1String("ValidCard")) &&
+                value.contains(QLatin1Char('&'))) {
+                sets = value.split(QLatin1Char('&'), Qt::SkipEmptyParts);
+            }
+            for (const QString &raw : sets) {
+                const QString set = raw.trimmed();
+                if (set.isEmpty()) {
+                    continue;
+                }
+                const QStringList badParts = nameFilter ? QStringList()
+                                             : bindsX   ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
+                                                      : ValidSelector::parse(set, false, false, combatRefs).unsupported;
+                for (const QString &part : badParts) {
+                    reasons.append(QStringLiteral("valid:") + part);
+                }
             }
             continue;
         }
@@ -3361,14 +3386,25 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     const bool damages = api == QLatin1String("DealDamage");
     // W20: "<all> target player controls": ValidTgts$ names a player, and ValidCards$ is limited to that player's
     // permanents. A card target (Creature.attacking...) keeps the link manual.
-    // L6a: DamageAll and DestroyAll take the same player target ("each creature target player controls").
+    // L6a: DamageAll takes the same player target ("each creature target player controls").
     if ((api == QLatin1String("PumpAll") || api == QLatin1String("PutCounterAll") ||
-         api == QLatin1String("DamageAll") || api == QLatin1String("DestroyAll")) &&
+         api == QLatin1String("DamageAll")) &&
         ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         // t8-023: activeOnly (`Player.Opponent+Active`) and moreLandsThanYou are enforced by the shared picker
         // (server_card_effects playerTargetLegality), so they don't keep the mass effect manual.
         if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() || !spec.isSupported()) {
+            reasons.append(QStringLiteral("targets:%1").arg(api));
+        }
+    }
+    if (api == QLatin1String("DestroyAll") && ability.has(QStringLiteral("ValidTgts"))) {
+        // L6a/t8-471: one player target limits the sweep to that player's permanents; one card target is what
+        // `AttachedTo Targeted` (Strip Bare, Street Sweeper) and `Targeted$CardPower` (Fell the Mighty) read.
+        // A list naming both kinds is not one target.
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        const bool playerForm = spec.players != TargetSpec::None && spec.cardTerms.isEmpty();
+        const bool cardForm = spec.players == TargetSpec::None && !spec.cardTerms.isEmpty();
+        if ((!playerForm && !cardForm) || !spec.isSupported()) {
             reasons.append(QStringLiteral("targets:%1").arg(api));
         }
     }
