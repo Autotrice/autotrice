@@ -5226,44 +5226,37 @@ QString effecthandlers::attachedToRefusal(const EffectPlanContext &ctx,
                                           Server_Player *owner,
                                           Server_Card *host,
                                           Server_Player *hostController,
-                                          const rules::CardFace *enterFace)
+                                          const rules::CardFace *enterFace,
+                                          bool *unsure)
 {
+    if (unsure) {
+        *unsure = false;
+    }
     Server_CardZone *hostTable = hostController ? hostController->getZones().value(ZoneNames::TABLE) : nullptr;
     if (!hostTable || hostTable->getCard(host->getId()) != host || host == card) {
         return QStringLiteral("%1 is not on the battlefield to attach %2 to; resolve it by hand")
             .arg(nameOf(host), nameOf(card));
     }
+    // The first check the server can't answer. A later check that surely forbids the host wins over it.
+    QString uncertain;
     // cmdAttachCard refuses a host that is itself attached to a permanent
     if (host->getParentCard()) {
-        return QStringLiteral("%1 is attached to another permanent, so %2 can't be attached to it; attach it by hand")
-            .arg(nameOf(host), nameOf(card));
+        uncertain = QStringLiteral("%1 is attached to another permanent, so %2 can't be attached to it; attach it by "
+                                   "hand")
+                        .arg(nameOf(host), nameOf(card));
     }
     const rules::CardFace *face = enterFace ? enterFace : serverrules::faceOf(*ctx.library, card);
     const QString types = face ? face->types : QString();
     const rules::CardFacts facts = serverrules::factsOf(*ctx.library, host, hostController == owner);
     rules::Match match = rules::Match::Unknown;
-    if (types.contains(QLatin1String("Equipment")) && !types.contains(QLatin1String("Creature"))) {
-        // An Equipment's own Equip restriction (K:Equip:<cost>:<valid>) narrows the creatures it can go on; the
-        // lines are ORed. Without one, any creature (the behaviour before the restriction was read).
-        match = rules::Match::No;
-        bool restricted = false;
-        for (const QString &keyword : face ? face->keywords : QStringList()) {
-            rules::AttachSpec::Equip equip;
-            if (!rules::AttachSpec::parseEquip(keyword, equip) || equip.valid.isEmpty()) {
-                continue;
-            }
-            restricted = true;
-            const rules::Match m = equip.selector.isSupported() ? equip.selector.matches(facts) : rules::Match::Unknown;
-            if (m == rules::Match::Yes) {
-                match = rules::Match::Yes;
-                break;
-            }
-            if (m == rules::Match::Unknown) {
-                match = rules::Match::Unknown;
-            }
-        }
-        if (!restricted) {
+    if (types.contains(QLatin1String("Equipment"))) {
+        // Any creature: `K:Equip:<cost>:<valid>` only limits what that equip ability can target (CR 702.6), not what
+        // another effect attaches the Equipment to. An Equipment that is a creature can't equip (CR 301.5c), except
+        // with reconfigure, which is left to the player.
+        if (!types.contains(QLatin1String("Creature"))) {
             match = rules::ValidSelector::parse(QStringLiteral("Creature")).matches(facts);
+        } else if (face->keywords.filter(QStringLiteral("Reconfigure")).isEmpty()) {
+            match = rules::Match::No;
         }
     } else if (types.contains(QLatin1String("Aura")) && face) {
         const rules::AttachSpec attach = rules::AttachSpec::parse(*face);
@@ -5272,14 +5265,38 @@ QString effecthandlers::attachedToRefusal(const EffectPlanContext &ctx,
             match = attach.enchants.first().selector.matches(facts);
         }
     }
-    if (match != rules::Match::Yes) {
-        return QStringLiteral("the server can't tell that %1 can be attached to %2; attach it by hand")
-            .arg(nameOf(card), nameOf(host));
+    if (match == rules::Match::No) {
+        return QStringLiteral("%1 can't be attached to %2; attach it by hand").arg(nameOf(card), nameOf(host));
     }
-    if (protectedFrom(*ctx.library, host, card) != rules::Match::No) {
-        return QStringLiteral("%1 may have protection from %2; attach it by hand").arg(nameOf(host), nameOf(card));
+    if (match == rules::Match::Unknown && uncertain.isEmpty()) {
+        uncertain = QStringLiteral("the server can't tell that %1 can be attached to %2; attach it by hand")
+                        .arg(nameOf(card), nameOf(host));
     }
-    return {};
+    const rules::Match protection = protectedFrom(*ctx.library, host, card);
+    if (protection != rules::Match::No) {
+        const QString reason =
+            QStringLiteral("%1 may have protection from %2; attach it by hand").arg(nameOf(host), nameOf(card));
+        if (protection == rules::Match::Yes) {
+            return reason;
+        }
+        if (uncertain.isEmpty()) {
+            uncertain = reason;
+        }
+    }
+    bool staticUnsure = false;
+    if (const QString reason = enteringCantAttachRefusal(ctx, card, face, owner, host, &staticUnsure);
+        !reason.isEmpty()) {
+        if (!staticUnsure) {
+            return reason;
+        }
+        if (uncertain.isEmpty()) {
+            uncertain = reason;
+        }
+    }
+    if (unsure) {
+        *unsure = !uncertain.isEmpty();
+    }
+    return uncertain;
 }
 
 QString effecthandlers::entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card, bool attaching)

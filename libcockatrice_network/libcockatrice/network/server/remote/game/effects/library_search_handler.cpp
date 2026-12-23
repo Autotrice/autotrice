@@ -922,8 +922,16 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 if (m != rules::Match::Yes) {
                     continue;
                 }
-                if (!effecthandlers::attachedToRefusal(ctx, chosenCards.first(), searcher, permanent, p).isEmpty()) {
-                    continue; // an illegal host (enchant/equip restriction, protection): never offered
+                bool unsure = false;
+                if (!effecthandlers::attachedToRefusal(ctx, chosenCards.first(), searcher, permanent, p, nullptr,
+                                                       &unsure)
+                         .isEmpty()) {
+                    if (unsure) {
+                        // The found card is private until it enters, so the reason doesn't name it.
+                        return QStringLiteral("can't tell whether %1 can host the found card; resolve it by hand")
+                            .arg(nameOf(permanent));
+                    }
+                    continue; // an illegal host (an Aura's Enchant, protection, "can't be equipped"): never offered
                 }
                 PromptOption option;
                 option.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(permanent->getId());
