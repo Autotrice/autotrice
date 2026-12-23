@@ -17,6 +17,7 @@
 #include "../server_rules_support.h"
 
 #include <algorithm>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost_modifier.h>
@@ -1108,6 +1109,33 @@ public:
 
 const QString kFlashbackFamily = QStringLiteral("FlashbackGrant");
 
+/// GRAVEYARD-KEYWORDS: the `Escape:` or `Unearth:` keyword a `PumpZone$ Graveyard` Pump grants, as written
+/// (`CardManaCost` included), or empty. The same form graveyardKeywordPump in rules/script_support.cpp accepts.
+QString graveyardKeywordOf(const rules::ScriptAbility &link)
+{
+    if ((link.api != QLatin1String("Pump") && link.api != QLatin1String("PumpAll")) ||
+        link.param(QStringLiteral("PumpZone")).trimmed() != QLatin1String("Graveyard")) {
+        return {};
+    }
+    if (link.has(QStringLiteral("ValidTgts")) &&
+        link.param(QStringLiteral("TgtZone")).trimmed() != QLatin1String("Graveyard")) {
+        return {};
+    }
+    const QString duration = link.param(QStringLiteral("Duration")).trimmed();
+    if (!duration.isEmpty() && duration != QLatin1String("EOT") && duration != QLatin1String("EndOfTurn") &&
+        duration != QLatin1String("UntilEndOfTurn")) {
+        return {};
+    }
+    const QString keyword = link.param(QStringLiteral("KW")).trimmed();
+    QString text = keyword;
+    text.replace(QLatin1String("CardManaCost"), QLatin1String("1")); // the card's own cost, substituted when read
+    const rules::AltCastSpec spec = rules::AltCastSpec::parse(text);
+    if ((spec.kind != rules::AltCastSpec::Escape && spec.kind != rules::AltCastSpec::Unearth) || !spec.isSupported()) {
+        return {};
+    }
+    return keyword;
+}
+
 /// FLASHBACK-GRANT: the cards in the graveyards that @p link's ValidCards$ takes, as they are now. @p unknown is set
 /// when one can't be judged.
 QList<Server_Card *> flashbackCards(const rules::ScriptAbility &link,
@@ -1168,12 +1196,31 @@ public:
             }
         }
         QStringList keys;
+        QStringList keywordIds;
+        // GRAVEYARD-KEYWORDS: Escape or Unearth granted to the cards; empty for a Flashback pump.
+        const QString graveyardKeyword = graveyardKeywordOf(link);
         for (Server_Card *card : cards) {
             const Server_CardZone *zone = card->getZone();
+            if (!zone || zone->getName() != QLatin1String(ZoneNames::GRAVE) || card->getFaceDown()) {
+                continue;
+            }
+            if (!graveyardKeyword.isEmpty()) {
+                // Kept as a cast keyword, which outlives the card leaving the graveyard: the spell cast from there
+                // is priced from it (grantedGraveyardKeywordsOf) and the unearth activation reads it in the
+                // graveyard. It ends with the turn, and a card that left and came back is a new object (CR 400.7).
+                serverrules::CastKeyword grant;
+                grant.playerId = caster->getPlayerId();
+                grant.zone = zone->getName();
+                grant.card = card;
+                grant.zoneChanges = card->getZoneChanges();
+                grant.epoch = game->getTurnHistoryEpoch();
+                grant.keyword = graveyardKeyword;
+                keywordIds.append(QString::number(game->getPlayBook().addCastKeyword(grant)));
+                continue;
+            }
             const rules::CardFace *face = serverrules::faceOf(*library, card);
             // A card without a mana cost has a Flashback nobody can pay (CR 118.6): it isn't offered.
-            if (!zone || zone->getName() != QLatin1String(ZoneNames::GRAVE) || card->getFaceDown() || !face ||
-                !rules::hasPayableManaCost(face->manaCost)) {
+            if (!face || !rules::hasPayableManaCost(face->manaCost)) {
                 continue;
             }
             serverrules::PlayPermission g;
@@ -1208,6 +1255,7 @@ public:
         step.handler = kFlashbackFamily;
         step.playerId = caster->getPlayerId();
         step.data.insert(QStringLiteral("grants"), keys.join(QLatin1Char(';')));
+        step.data.insert(QStringLiteral("castKeywords"), keywordIds.join(QLatin1Char(',')));
         undoSteps.append(step);
     }
 
@@ -1223,6 +1271,8 @@ private:
 
 /// FLASHBACK-GRANT: `PumpZone$ Graveyard | KW$ Flashback` on a Pump (its targets) or a PumpAll (every matching card):
 /// the cards may be cast from their graveyard this turn, and the spell is exiled afterwards.
+/// GRAVEYARD-KEYWORDS: the same pump with `KW$ Escape:...` or `KW$ Unearth:...` keeps that keyword where
+/// grantedGraveyardKeywordsOf reads it (the play book's cast keywords), so the card may be cast or unearthed.
 class FlashbackGrantHandler : public EffectHandler
 {
 public:
@@ -1238,7 +1288,7 @@ public:
 
     bool handles(const rules::ScriptAbility &link) const override
     {
-        return rules::isFlashbackPump(link);
+        return rules::isFlashbackPump(link) || !graveyardKeywordOf(link).isEmpty();
     }
 
     /// Every other pump keeps the built-in targeting (no list of its own).
@@ -1301,6 +1351,10 @@ public:
         for (const QString &key :
              step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
             game->getPlayBook().remove(grantOfKey(key));
+        }
+        for (const QString &id :
+             step.data.value(QStringLiteral("castKeywords")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            game->getPlayBook().removeCastKeyword(id.toInt()); // GRAVEYARD-KEYWORDS: the granted Escape / Unearth
         }
     }
 };

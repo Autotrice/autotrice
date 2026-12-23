@@ -536,8 +536,12 @@ TEST_F(LibrarySearchTest, SupportCheck)
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeNum$ X"))
             .contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
-    EXPECT_TRUE(checkAbilityLink(
-                    ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Land"))
+    // #2731: a found card may stay in the library; it can't enter tapped there.
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Land")),
+              QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | "
+                                                      "ChangeType$ Land | Tapped$ True"))
                     .contains(QStringLiteral("zone:ChangeZone.Destination.Library")));
     // T6-LIBPOS-SHUFFLE (#2159): the search handler reads `Shuffle$ False`, so it no longer needs a later shuffle link.
     EXPECT_TRUE(

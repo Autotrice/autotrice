@@ -50,7 +50,10 @@ TEST(GainedAbilitiesParse, EveryOtherFormStaysManual)
     const QList<QPair<const char *, const char *>> cases = {
         {"GainsAbilitiesOf$ Creature.ExiledWithSource | GainsAbilitiesOfZones$ Exile",
          "valid:Creature.ExiledWithSource"},
-        {"GainsAbilitiesOf$ Card.IsImprinted+ExiledWithSource | GainsAbilitiesOfZones$ Exile", "valid:"},
+        // Only the exact pair below is read: neither half alone, nor a narrower card.
+        {"GainsAbilitiesOf$ Card.IsImprinted | GainsAbilitiesOfZones$ Exile", "valid:Card.IsImprinted"},
+        {"GainsAbilitiesOf$ Creature.IsImprinted+ExiledWithSource | GainsAbilitiesOfZones$ Exile",
+         "valid:Creature.IsImprinted+ExiledWithSource"},
         {"GainsAbilitiesOf$ Creature.TopLibrary+YouCtrl | GainsAbilitiesOfZones$ Library", "zone:Library"},
         {"GainsAbilitiesOf$ Creature | GainsAbilitiesOfZones$ Graveyard,Hand", "zone:Hand"},
         {"GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1",
@@ -62,6 +65,9 @@ TEST(GainedAbilitiesParse, EveryOtherFormStaysManual)
         const std::string reasons = reasonsOf(kGains + QLatin1String(rest));
         EXPECT_NE(reasons.find(expected), std::string::npos) << rest << " -> " << reasons;
     }
+    // #2722: Myr Welder's exiled cards are the ones the source keeps as imprinted.
+    EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Card.IsImprinted+ExiledWithSource | GainsAbilitiesOfZones$ Exile"),
+              "");
     // The ChosenCard selector reads the source's chosen cards, and P/T beside a gain is its own reader: both run.
     EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Card.ChosenCard | GainsAbilitiesOfZones$ Exile"), "");
     EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Creature | AddPower$ 1"), "");

@@ -173,16 +173,17 @@ TEST(RepeatEachImprinted, UseImprintedOverRepeatCardsReadsTheCardsController)
     EXPECT_EQ(plan.instantiateCard(3).first().param("Defined"), "RepeatEachPlayer:3");
 }
 
-TEST(RepeatEachImprinted, ImprintedSelectorOverCardsIsReadAndOverPlayersStaysRefused)
+TEST(RepeatEachImprinted, ImprintedSelectorOverCardsAndImprintedOverPlayersStayRefused)
 {
     // #2415 reads `Defined$ Imprinted` as the iteration card (the Draw link's own check still refuses a card there,
-    // defined:Draw.Imprinted). With UseImprinted the pass is framed with the iteration card as the imprinted one, so
-    // a selector over it is read too; over players there is no iteration card to name.
+    // defined:Draw.Imprinted). A selector is not read that way (#2656): the handlers match IsImprinted against the
+    // cards stored on the source, not the iteration card. Over players there is no iteration card to name.
     const QMap<QString, QString> card{{"DBA", "DB$ DestroyAll | ValidCards$ Creature.IsImprinted"}};
-    EXPECT_TRUE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | "
-                                                                         "UseImprinted$ True | RepeatSubAbility$ DBA"),
-                                             card)
-                    .isSupported());
+    const auto selector = rules::RepeatEachPlan::parse(
+        rules::ScriptAbility::parse(
+            "DB$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | RepeatSubAbility$ DBA"),
+        card);
+    EXPECT_TRUE(selector.reasons.contains("repeat:DestroyAll.ValidCards")) << selector.reasons.join(",").toStdString();
     const QMap<QString, QString> who{{"DBA", "DB$ LoseLife | Defined$ ImprintedController | LifeAmount$ 2"}};
     EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse("DB$ RepeatEach | RepeatPlayers$ Player | "
                                                                           "UseImprinted$ True | RepeatSubAbility$ DBA"),
