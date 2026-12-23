@@ -634,8 +634,7 @@ public:
                 return QStringLiteral("the player whose card was manifested is no longer in the game");
             }
             if (!card || !card->getFaceDown()) {
-                return QStringLiteral(
-                    "a card manifested from the Remembered set has left the battlefield or was turned face up");
+                return QStringLiteral("a manifested card has left the battlefield or was turned face up");
             }
             return {};
         }

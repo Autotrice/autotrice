@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -74,9 +75,16 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_RevealCards::ext) &&
+                event.GetExtension(Event_RevealCards::ext).zone_name() == ZoneNames::DECK) {
+                revealedLibraries.append(event.player_id());
+            }
+        }
     }
+    QList<int> revealedLibraries; ///< whose library each top card this player was shown is on
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -377,6 +385,27 @@ TEST_F(ActingPlayerDefinedTest, YouCloakTheTopCardOfTheDamagedPlayersLibrary)
     put(players[0], "Test Veil Banner");
     hit(2);
     expectPlayer0TakesTheTopCardOf(2, true, 0);
+}
+
+// A player who may look at the top card of their library sees the next one after the manifest; the caster doesn't.
+TEST_F(ActingPlayerDefinedTest, OnlyTheLibrarysPlayerSeesItsNextTopCard)
+{
+    startGame();
+    put(players[0], "Test Library Thief");
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(1);
+    zone(players[1], ZoneNames::DECK)->setAlwaysLookAtTopCard(true);
+    for (auto *ui : uis) {
+        ui->revealedLibraries.clear();
+    }
+    Server_Card *trigger = offer(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_TRUE(uis[0]->revealedLibraries.isEmpty());
+    EXPECT_EQ(uis[1]->revealedLibraries, QList<int>{players[1]->getPlayerId()});
+    EXPECT_TRUE(uis[2]->revealedLibraries.isEmpty());
 }
 
 // The top-of-library form is read only where the caster manifests that one card; everything else stays manual.
