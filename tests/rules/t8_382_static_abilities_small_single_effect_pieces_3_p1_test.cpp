@@ -4,8 +4,8 @@
 // Suncleanser: an Effect remembering a player it locks counters on; an Aura that locks its enchanted player's life).
 
 #include <gtest/gtest.h>
-#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/cant_prevent_static.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/combat_restriction.h>
 #include <libcockatrice/rules/life_static.h>
 #include <libcockatrice/rules/script_support.h>

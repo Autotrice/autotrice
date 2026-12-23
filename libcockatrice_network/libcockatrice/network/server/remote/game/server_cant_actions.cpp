@@ -393,11 +393,10 @@ bool canPutPlayerCounter(const Server_Player *player, const QString &counterName
                   }
                   const bool controllerIsTarget = controller == player;
                   using W = rules::ValidSelector::PlayerWord;
-                  const bool whoMatches =
-                      spec.rememberedPlayer
-                          ? effect && effect->rememberedPlayers.contains(player->getPlayerId())
-                          : (spec.who == W::Player || (spec.who == W::You && controllerIsTarget) ||
-                             (spec.who == W::Opponent && !controllerIsTarget));
+                  const bool whoMatches = spec.rememberedPlayer
+                                              ? effect && effect->rememberedPlayers.contains(player->getPlayerId())
+                                              : (spec.who == W::Player || (spec.who == W::You && controllerIsTarget) ||
+                                                 (spec.who == W::Opponent && !controllerIsTarget));
                   if (!whoMatches ||
                       !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
                       return false;

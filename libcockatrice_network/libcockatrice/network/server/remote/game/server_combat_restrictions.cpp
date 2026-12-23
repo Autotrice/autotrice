@@ -1298,11 +1298,9 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                 QString text = costText;
                                 if (restriction.costFromAttacker) {
                                     // `RememberingAttacker$ True`: each attacker pays for its own counters.
-                                    const rules::CardFacts own =
-                                        serverrules::factsOf(library, attacker, true, true);
-                                    QString kind = costFace
-                                                       ? costFace->svars.value(restriction.costVar).trimmed()
-                                                       : QString();
+                                    const rules::CardFacts own = serverrules::factsOf(library, attacker, true, true);
+                                    QString kind =
+                                        costFace ? costFace->svars.value(restriction.costVar).trimmed() : QString();
                                     kind = kind.mid(kind.lastIndexOf(QLatin1Char('.')) + 1).toUpper();
                                     if (kind == QLatin1String("+1/+1")) {
                                         kind = QStringLiteral("P1P1");
