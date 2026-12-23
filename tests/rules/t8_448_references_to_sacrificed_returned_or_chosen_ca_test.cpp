@@ -72,16 +72,14 @@ TEST(T8_448References, GrantedSacrificeAllReadsTheGrantorAndItsController)
 TEST(T8_448References, OriginalHostControllerNeedsOriginalHost)
 {
     const CardFace f = relic("A:AB$ SacrificeAll | Cost$ 7 | Defined$ Self | Controller$ OriginalHostController\n");
-    EXPECT_TRUE(hasReason(checkSupport(f).abilities.value(0).reasons,
-                          QStringLiteral("param:SacrificeAll.Controller")));
+    EXPECT_TRUE(hasReason(checkSupport(f).abilities.value(0).reasons, QStringLiteral("param:SacrificeAll.Controller")));
 }
 
 // Any other Controller$ form on SacrificeAll still stays manual.
 TEST(T8_448References, SacrificeAllStillRefusesAnotherController)
 {
     const CardFace f = relic("A:AB$ SacrificeAll | Cost$ 7 | Defined$ Self | Controller$ TargetedController\n");
-    EXPECT_TRUE(hasReason(checkSupport(f).abilities.value(0).reasons,
-                          QStringLiteral("param:SacrificeAll.Controller")));
+    EXPECT_TRUE(hasReason(checkSupport(f).abilities.value(0).reasons, QStringLiteral("param:SacrificeAll.Controller")));
 }
 
 // ConditionDefined$ Returned stays manual until the card a cost returned is recorded for the gate: the parser

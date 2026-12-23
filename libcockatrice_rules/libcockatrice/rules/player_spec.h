@@ -92,8 +92,8 @@ struct PlayerSpec
         /// `OriginalHostController`: the controller of the card the ability was originally printed on (R6a's
         /// OriginalHost, read from the granted ability token's grantor).
         OriginalHostController,
-        EquippedController,  ///< the controller of the permanent the source (an Equipment) is attached to
-        EquippedOwner,       ///< the owner of the permanent the source (an Equipment) is attached to
+        EquippedController, ///< the controller of the permanent the source (an Equipment) is attached to
+        EquippedOwner,      ///< the owner of the permanent the source (an Equipment) is attached to
         /// D4: `Player.lifeEQX` read with SVar X = `PlayerCountPlayers$HighestLifeTotal`: every player tied for the
         /// highest life total. The parser can't see the SVar, so script_support accepts the form only for the APIs and
         /// X values the server resolves this way; anywhere else it stays refused.
