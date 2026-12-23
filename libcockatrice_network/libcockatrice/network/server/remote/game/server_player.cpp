@@ -551,8 +551,11 @@ void Server_Player::endCombatMana()
     combatMana = rules::ManaPool{};
 }
 
-int Server_Player::takePersistentMana(int type, int spent, int counterBefore)
+int Server_Player::takePersistentMana(int type, int spent, int counterBefore, int *combatSpent)
 {
+    if (combatSpent) {
+        *combatSpent = 0;
+    }
     if (type < 0 || type >= rules::ManaPool::TypeCount || spent <= 0) {
         return 0;
     }
@@ -561,7 +564,11 @@ int Server_Player::takePersistentMana(int type, int spent, int counterBefore)
     const int fromPersistent = qMin(keep, qMax(0, spent - nonPersistent));
     persistentMana.at(type) = keep - fromPersistent;
     // The combat-bound mana is spent first: it is the part that would expire soonest.
-    combatMana.at(type) = qMax(0, combatMana.at(type) - fromPersistent);
+    const int fromCombat = qMin(qMax(0, combatMana.at(type)), fromPersistent);
+    combatMana.at(type) -= fromCombat;
+    if (combatSpent) {
+        *combatSpent = fromCombat;
+    }
     return fromPersistent;
 }
 

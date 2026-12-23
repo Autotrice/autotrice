@@ -23,7 +23,9 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -97,6 +99,9 @@ const char *kRoku = "Name:Test Roku\nManaCost:3 R\nTypes:Creature Human Avatar\n
                     "SVar:TrigMana:DB$ Mana | Produced$ R | Amount$ 2 | CombatMana$ True\n";
 const char *kLasting = "Name:Test Lasting\nManaCost:R\nTypes:Instant\n"
                        "A:SP$ Mana | Produced$ R | Amount$ 1 | PersistentMana$ True\n";
+const char *kCombatSurge = "Name:Test Combat Surge\nManaCost:R\nTypes:Instant\n"
+                           "A:SP$ Mana | Produced$ R | Amount$ 1 | CombatMana$ True\n";
+const char *kEmber = "Name:Test Ember\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n";
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 
 std::string makeDeck()
@@ -104,7 +109,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Firebender", "Test Firebender", "Test Fire Sage", "Test Fire Sage", "Test Fire Novice",
-          "Test Fire Novice", "Test Roku", "Test Roku", "Test Lasting", "Test Lasting", "Test Bear"}) {
+          "Test Fire Novice", "Test Roku", "Test Roku", "Test Lasting", "Test Lasting", "Test Combat Surge",
+          "Test Combat Surge", "Test Ember", "Test Ember", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -132,6 +138,8 @@ protected:
         server.library.addScript("firenox", kFireNoX);
         server.library.addScript("roku", kRoku);
         server.library.addScript("lasting", kLasting);
+        server.library.addScript("combatsurge", kCombatSurge);
+        server.library.addScript("ember", kEmber);
         server.library.addScript("bear", kBear);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 2; ++i) {
@@ -250,6 +258,21 @@ protected:
         const Response::ResponseCode code = players[0]->cmdUndoResolve(cmd, rc, ges);
         ges.sendToGame(game);
         return code;
+    }
+
+    Response::ResponseCode payCost(Server_Card *spell)
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(spell->getId());
+        GameEventStorage ges;
+        return players[0]->cmdPayCost(cmd, rc, ges);
+    }
+
+    Response::ResponseCode undoMana()
+    {
+        Command_UndoMana cmd;
+        GameEventStorage ges;
+        return players[0]->cmdUndoMana(cmd, rc, ges);
     }
 
     Response::ResponseCode declare(Server_Player *player, const Server_Card *card, int defender)
@@ -420,6 +443,25 @@ TEST_F(CombatManaFirebendingTest, PersistentManaOutlivesCombatMana)
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 2);
     game->setActivePhase(kMainTwo);
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 1) << "only the PersistentMana$ True mana is left";
+}
+
+TEST_F(CombatManaFirebendingTest, UndoingAPaymentRestoresTheCombatBound)
+{
+    // The payment spent combat-bound mana; undoing it must give back combat-bound mana, not ordinary
+    // PersistentMana, or it would survive the end of combat.
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *surge = put(players[0], "Test Combat Surge", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], surge), Response::RespOk);
+    ASSERT_EQ(pool(players[0], QLatin1Char('R')), 1);
+    Server_Card *ember = put(players[0], "Test Ember", ZoneNames::STACK);
+    ASSERT_EQ(payCost(ember), Response::RespOk);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0);
+
+    ASSERT_EQ(undoMana(), Response::RespOk);
+    ASSERT_EQ(pool(players[0], QLatin1Char('R')), 1);
+    game->setActivePhase(kMainTwo);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0) << "the restored mana is still CombatMana";
 }
 
 TEST_F(CombatManaFirebendingTest, OrdinaryFloatingManaStillEmptiesAtTheStepEnd)
