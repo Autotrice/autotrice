@@ -18,6 +18,10 @@ namespace linkgate
 /// The value check() returns when the link's condition fails: the link does nothing.
 const QString &skip();
 
+/// The server's zone name (ZoneNames) for a Forge `ConditionZone$` word other than Battlefield: the server keys its
+/// zones `grave`, `hand` and so on, so the Forge word itself finds no zone.
+const char *conditionZoneName(const QString &forgeZone);
+
 /// Measures the gate of @p links[@p index] (the resolve's supported links as written, before
 /// rules::LinkGate::without) when the resolver plans it. Returns an empty string when the link runs (or has no gate
 /// the generic reader owns), skip() when the condition fails, or the refusal reason (the resolve stays manual). A

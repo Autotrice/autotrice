@@ -56,7 +56,7 @@ TEST(PlayerTargetFormsTest, OpponentWhoseTurnItIs)
 
 TEST(PlayerTargetFormsTest, OtherPlayerQualifiersStayUnsupported)
 {
-    for (const char *form : {"Player.LostLifeThisTurn", "Opponent.IsCorrupted"}) {
+    for (const char *form : {"Player.wasDealtDamageThisTurn", "Opponent.IsCorrupted"}) {
         EXPECT_FALSE(TargetSpec::parse(form).isSupported()) << form;
     }
     // `Player.!CardOwner` is a target restriction the picker enforces (Crown of Doom).

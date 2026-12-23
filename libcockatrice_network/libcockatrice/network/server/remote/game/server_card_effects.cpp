@@ -895,6 +895,33 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
             return Legality::Illegal;
         }
     }
+    if (spec.lostLifeThisTurn) {
+        // The player must have lost life this turn; the history keeps it per player. Without a history the answer
+        // is Unknown, never a silent No.
+        const auto history = player->getGame() ? player->getGame()->getTurnHistory() : nullptr;
+        if (!history) {
+            reason = QStringLiteral("can't read this turn's life loss; resolve it by hand");
+            return Legality::Unknown;
+        }
+        if (history->lifeLost.value(player->getPlayerId(), 0) <= 0) {
+            reason = QStringLiteral("%1 did not lose life this turn")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Illegal;
+        }
+    }
+    if (spec.wasDealtDamageThisTurn) {
+        // The player must have been dealt damage this turn; the history keeps the total per player.
+        const auto history = player->getGame() ? player->getGame()->getTurnHistory() : nullptr;
+        if (!history) {
+            reason = QStringLiteral("can't read this turn's damage; resolve it by hand");
+            return Legality::Unknown;
+        }
+        if (history->damageTaken.value(player->getPlayerId(), 0) <= 0) {
+            reason = QStringLiteral("%1 was not dealt damage this turn")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Illegal;
+        }
+    }
     if (spec.notTriggeredActivator) {
         // `Player.!TriggeredActivator` (The Lord of Pain): another player than the one who activated the trigger.
         // The offer's record names the activator; without it the answer is Unknown, never a silent Yes.
@@ -3823,6 +3850,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // even when the player declines.
     bool optionalRememberCards = false;
     bool optionalRememberAmount = false;
+    bool unlessRememberDamaged = false; // a paid UnlessCost$ skipped a RememberDamaged$ link: it damaged nobody
     int rollsPlanned =
         0; // DICE-AND-COINS: rolls made so far in this plan (their results are kept on the spell by number)
     int offersPlanned =
@@ -5879,6 +5907,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 run = unless.switched ? paid : !paid;
                 if (!run) {
                     choiceResolvedToNoOp = true;
+                    unlessRememberDamaged =
+                        unlessRememberDamaged ||
+                        link.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
                     stopChain = unless.stopsChain;
                 }
                 // S3a2: UnlessResolveSubs$ WhenPaid / WhenNotPaid: the SubAbility$ links follow only that answer.
@@ -7063,6 +7094,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
         if (unless.switched ? !paid : paid) {
+            unlessRememberDamaged =
+                unlessRememberDamaged ||
+                withUnless.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
             if (withUnless.has(QStringLiteral("ValidTgts"))) {
                 linkTargets[index].clear(); // the link is skipped like one whose targets all became illegal
             } else {
@@ -7160,6 +7194,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
     }
     seg.remembered.playersProduced = !delayedPlayers.isEmpty();
+    seg.remembered.damageSkipped = unlessRememberDamaged;
     seg.remembered.chosen = delayedChosen;
     seg.remembered.chosenProduced = !delayedChosen.isEmpty();
     seg.definedRefusal = definedRefusal;
@@ -8690,6 +8725,7 @@ QString runResolveSegment(SegmentContext &seg,
                 // EFFECT-REMEMBERS-WHAT-IT-MOVED: a clash's remembered clasher is forgotten too.
                 remembered.players.clear();
                 remembered.playersProduced = false;
+                remembered.damageSkipped = false;
             }
             if (link.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True")) {
                 remembered.imprinted.clear(); // RP1: a Repeat pass that starts clean

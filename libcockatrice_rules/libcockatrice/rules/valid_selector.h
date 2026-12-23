@@ -614,6 +614,9 @@ struct CardFacts
     /// `FullyUnlocked`: a Room whose doors are all unlocked (CR 709.5), from the permanent's unlocked doors.
     bool fullyUnlockedKnown = false;
     bool fullyUnlocked = false;
+    /// `UnlockedDoors`: how many doors of a Room permanent are unlocked (CR 709.5), from the same record.
+    bool unlockedDoorsKnown = false;
+    int unlockedDoors = 0;
     /// `IsSuspected`: the permanent is suspected (CR 701.58, a designation the server keeps on the card).
     bool suspectedKnown = false;
     bool isSuspected = false;

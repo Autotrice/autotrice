@@ -58,6 +58,7 @@ struct CountExpr::Node
         SourceToughness,
         YourLife,
         YourSpeed,
+        UnlockedDoors,  ///< Count$UnlockedDoors: the unlocked doors of the Rooms you control
         YourTurns,      ///< Count$YourTurns
         StartingPlayer, ///< Count$StartingPlayer.A.B
         Night,          ///< Count$Night.A.B
@@ -2685,6 +2686,26 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::YourSpeed:
             value = board.yourSpeed;
             break;
+        case Node::UnlockedDoors: {
+            // Unlocked doors among the Rooms you control; one card whose doors the server did not record makes
+            // the count unknown.
+            int doors = 0;
+            bool known = true;
+            for (const CardFacts &card : board.battlefield) {
+                if (!card.youControl) {
+                    continue;
+                }
+                if (!card.unlockedDoorsKnown) {
+                    known = false;
+                    continue;
+                }
+                doors += card.unlockedDoors;
+            }
+            if (known) {
+                value = doors;
+            }
+            break;
+        }
         case Node::StartingLife:
             value = board.startingLife;
             break;
@@ -4810,6 +4831,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("YourSpeed") && arg.isEmpty()) { // SPEED: 0 when the player has none
         node->kind = Node::YourSpeed;
+        return node;
+    }
+    if (keyword == QLatin1String("UnlockedDoors") && arg.isEmpty()) {
+        node->kind = Node::UnlockedDoors;
         return node;
     }
     if (keyword == QLatin1String("YourTurns") && arg.isEmpty()) {
