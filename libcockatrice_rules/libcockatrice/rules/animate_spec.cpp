@@ -553,8 +553,8 @@ void applyTypeChange(QStringList &types,
 
 /// The params of the SVar @p name without its kind key or Description$; empty when the line is not of the wanted
 /// kind and api.
-QMap<QString, QString> lineParams(const QMap<QString, QString> &svars, const QString &name, const char *kind,
-                                 const char *api)
+QMap<QString, QString>
+lineParams(const QMap<QString, QString> &svars, const QString &name, const char *kind, const char *api)
 {
     const ScriptAbility line = svars.contains(name) ? ScriptAbility::parse(svars.value(name)) : ScriptAbility();
     QMap<QString, QString> params;
@@ -599,10 +599,9 @@ void parseReplacements(AnimateSpec &spec, const QString &value, const QMap<QStri
     const QMap<QString, QString> wantedEvent = {{QStringLiteral("Origin"), QStringLiteral("Battlefield")},
                                                 {QStringLiteral("ValidCard"), QStringLiteral("Card.Self")}};
     const QMap<QString, QString> wantedBody = {{QStringLiteral("Origin"), QStringLiteral("Battlefield")},
-                                              {QStringLiteral("Destination"), QStringLiteral("Exile")},
-                                              {QStringLiteral("Defined"), QStringLiteral("ReplacedCard")}};
-    if (event != wantedEvent ||
-        lineParams(svars, bodyName, "DB", "ChangeZone") != wantedBody ||
+                                               {QStringLiteral("Destination"), QStringLiteral("Exile")},
+                                               {QStringLiteral("Defined"), QStringLiteral("ReplacedCard")}};
+    if (event != wantedEvent || lineParams(svars, bodyName, "DB", "ChangeZone") != wantedBody ||
         (!destination.isEmpty() && destination != QLatin1String("Graveyard"))) {
         refuse(spec, QStringLiteral("grants:Replacements"));
         return;

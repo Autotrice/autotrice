@@ -16,13 +16,15 @@ AnimateSpec parse(const char *line, const QMap<QString, QString> &svars = {})
 }
 
 const QMap<QString, QString> leaveSvars = {
-    {"ReplaceLeaves", "Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | ValidCard$ Card.Self | "
-                      "ReplaceWith$ Exile | Description$ If this creature would leave the battlefield, exile it instead."},
+    {"ReplaceLeaves",
+     "Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | ValidCard$ Card.Self | "
+     "ReplaceWith$ Exile | Description$ If this creature would leave the battlefield, exile it instead."},
     {"Exile", "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard"}};
 
 const QMap<QString, QString> diesSvars = {
-    {"ReplaceDies", "Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
-                    "ValidCard$ Card.Self | ReplaceWith$ Exile | Description$ If this creature would die, exile it instead."},
+    {"ReplaceDies",
+     "Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
+     "ValidCard$ Card.Self | ReplaceWith$ Exile | Description$ If this creature would die, exile it instead."},
     {"Exile", "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard"}};
 
 const char *kAnimate = "DB$ Animate | Defined$ Targeted | Duration$ Permanent | Replacements$ ";
@@ -30,8 +32,8 @@ const char *kAnimate = "DB$ Animate | Defined$ Targeted | Duration$ Permanent | 
 
 TEST(T8_437GrantedAbilityForms, LeaveFormSetsExileIfLeaves)
 {
-    const AnimateSpec s = parse("DB$ Animate | Defined$ Targeted | Duration$ Permanent | Replacements$ ReplaceLeaves",
-                                leaveSvars);
+    const AnimateSpec s =
+        parse("DB$ Animate | Defined$ Targeted | Duration$ Permanent | Replacements$ ReplaceLeaves", leaveSvars);
     EXPECT_TRUE(s.isSupported()) << s.unsupported.join(QLatin1String(", ")).toStdString();
     EXPECT_TRUE(s.exileIfLeaves);
     EXPECT_FALSE(s.exileIfDies);
@@ -107,8 +109,8 @@ TEST(T8_437GrantedAbilityForms, ReplacementsNeedsOneKnownSVar)
 {
     // Two names: the animation would hand over two replacements.
     {
-        const AnimateSpec s = parse("DB$ Animate | Defined$ Self | Replacements$ ReplaceLeaves,ReplaceDies",
-                                    leaveSvars);
+        const AnimateSpec s =
+            parse("DB$ Animate | Defined$ Self | Replacements$ ReplaceLeaves,ReplaceDies", leaveSvars);
         EXPECT_FALSE(s.isSupported());
         EXPECT_TRUE(s.unsupported.contains(QStringLiteral("grants:Replacements")));
     }
