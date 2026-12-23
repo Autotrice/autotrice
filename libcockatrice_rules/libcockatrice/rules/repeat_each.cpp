@@ -1020,8 +1020,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                          svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
                         r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                     } else if (value.trimmed() != QLatin1String("False") &&
-                               !(sub.api == QLatin1String("ChoosePlayer") &&
-                                 key == QLatin1String("RememberChosen"))) {
+                               !(sub.api == QLatin1String("ChoosePlayer") && key == QLatin1String("RememberChosen"))) {
                         // A ChoosePlayer's RememberChosen writes the chosen player, not a card: a framed card read
                         // of a later pass misses nothing.
                         cardPassWritesSet = true; // a planned write a later pass's framed read would miss
