@@ -103,6 +103,22 @@ function(cockatrice_add_test)
     message(FATAL_ERROR "cockatrice_add_test requires at least NAME and SOURCES")
   endif()
 
+  # A repeated NAME in the same directory adds its new sources to the existing test. Every rules PR edits the one
+  # long `card_script_test` line, and a merge that kept both versions used to stop the whole configure.
+  if(TARGET ${ARG_NAME})
+    get_target_property(_first_dir ${ARG_NAME} SOURCE_DIR)
+    if(NOT _first_dir STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+      message(FATAL_ERROR "${ARG_NAME}: already registered in ${_first_dir}")
+    endif()
+    get_target_property(_known_sources ${ARG_NAME} SOURCES)
+    list(REMOVE_ITEM ARG_SOURCES ${_known_sources})
+    message(WARNING "${ARG_NAME} is registered more than once; its source lists were combined. Please merge the lines.")
+    if(ARG_SOURCES)
+      target_sources(${ARG_NAME} PRIVATE ${ARG_SOURCES})
+    endif()
+    return()
+  endif()
+
   add_executable(${ARG_NAME} ${ARG_SOURCES})
 
   # Windows: no modal CRT/crash dialogs (abort, assert, qFatal) that hang an unattended run. The object
