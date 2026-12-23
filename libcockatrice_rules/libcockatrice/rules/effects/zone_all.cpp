@@ -26,6 +26,37 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
     static const QSet<QString> safe = {"Draw",       "GainLife",      "LoseLife",   "Fog",         "Cleanup",
                                        "Nothing",    "SetLife",       "Untap",      "Tap",         "Effect",
                                        "PutCounter", "RemoveCounter", "DealDamage", "Bookkeeping", "EndTurn"};
+    // A move that empties a library into a hand before a later shuffle reads no order: the cards it takes were
+    // already there while planning, and the shuffle discards the order the earlier move left (Mordenkainen's
+    // "exchange your hand and library, then shuffle").
+    auto takesLibraryIntoHand = [](const ScriptAbility &link) {
+        if (link.api != QLatin1String("ChangeZone") && link.api != QLatin1String("ChangeZoneAll")) {
+            return false;
+        }
+        if (link.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Library") ||
+            link.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Hand")) {
+            return false;
+        }
+        const QString named = link.param(QStringLiteral("ChangeType")) + QLatin1Char(' ') +
+                              link.param(QStringLiteral("ValidCards")) + QLatin1Char(' ') +
+                              link.param(QStringLiteral("Defined"));
+        return named.contains(QLatin1String("!IsRemembered"));
+    };
+    // Whether a later link of the same chain shuffles the library.
+    auto laterShuffles = [&](const ScriptAbility &from) {
+        QString next = from.param(QStringLiteral("SubAbility")).trimmed();
+        for (int depth = 0; !next.isEmpty() && depth < 8; ++depth) {
+            if (!svars || !svars->contains(next)) {
+                return false;
+            }
+            const ScriptAbility link = ScriptAbility::parse(svars->value(next));
+            if (link.api == QLatin1String("Shuffle")) {
+                return true;
+            }
+            next = link.param(QStringLiteral("SubAbility")).trimmed();
+        }
+        return false;
+    };
     QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
     for (int depth = 0; !next.isEmpty(); ++depth) {
         if (!svars || !svars->contains(next) || depth >= 8) {
@@ -58,7 +89,9 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
         // the Draw after it runs in the resumed part too. DigUntil reveals from the shuffled library the same way.
         const bool digAfterShuffle =
             shuffled && (link.api == QLatin1String("Dig") || link.api == QLatin1String("DigUntil"));
-        if (!safe.contains(link.api) && !nonLibMove && !millAfterShuffle && !digAfterShuffle) {
+        const bool exchangeBeforeShuffle = takesLibraryIntoHand(link) && laterShuffles(link);
+        if (!safe.contains(link.api) && !nonLibMove && !millAfterShuffle && !digAfterShuffle &&
+            !exchangeBeforeShuffle) {
             return false;
         }
         next = link.param(QStringLiteral("SubAbility")).trimmed();

@@ -668,6 +668,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                         facts.ownerId = player->getPlayerId();
                         facts.youOwn = mine;
                         facts.ownedBy.targeted = player->getPlayerId();
+                        facts.targetPlayerKnown = true;
+                        facts.controlledByTarget = true;
                         facts.targetedControllerKnown = true;
                         facts.controlledByTargetedController = true;
                         targetFacts.append(facts);
@@ -1342,6 +1344,12 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out)
         }
         return false;
     }
+    if (ctx.rememberedMoved && expr.countsRememberedInZone()) {
+        if (!gaplog::QuietProbe::active()) {
+            rules::reportGap(QStringLiteral("amount:uncomputable"), text);
+        }
+        return false;
+    }
     const bool listLibrary = expr.usesLibraryCards();
     if (listLibrary && ctx.readLibraryCards) {
         *ctx.readLibraryCards = true;
@@ -1392,7 +1400,8 @@ std::function<std::optional<int>(const QString &)> chosenColorAmount(const QStri
         return {};
     }
     const rules::CountExpr expr = rules::CountExpr::parseAmount(text.trimmed(), *svars);
-    if (!expr.isSupported() || !expr.usesChosenColor() || expr.usesLibraryCards()) {
+    if (!expr.isSupported() || !expr.usesChosenColor() || expr.usesLibraryCards() ||
+        (ctx.rememberedMoved && expr.countsRememberedInZone())) {
         return {};
     }
     int unsure = 0;
