@@ -14384,6 +14384,13 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     // Destroy all created tokens in one batched move so LKI snapshot work shares one BoardEvalScope.
                     moveCards(ges, p, table, tokensToRemove, p->getZones().value(ZoneNames::GRAVE), 0);
                 }
+                if (step.combatBefore) {
+                    // A TokenBlocking step snapshotted the combat before it added the tokens as blockers. Removing
+                    // a token drops its blocker entry but keeps the attacker flagged as blocked (removeCard), so
+                    // put the snapshot back: the attacker is blocked again exactly as it was.
+                    game->getCombat() = *step.combatBefore;
+                    combat::sendChanged(game, ges);
+                }
                 break;
             }
             case ResolveUndoStep::Discard: {

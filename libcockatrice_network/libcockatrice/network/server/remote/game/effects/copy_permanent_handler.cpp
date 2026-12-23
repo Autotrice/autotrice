@@ -455,6 +455,14 @@ public:
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::CreateTokens;
         undoStep.playerId = caster->getPlayerId();
+        // `TokenBlocking$`: adding a blocker changes the combat, and the ordinary CreateTokens undo only moves
+        // the tokens away (CombatState::removeCard drops their blocker entries but keeps the attacker flagged as
+        // blocked). Snapshot the combat first so undoing the resolve puts it back as it was.
+        const bool willBlock = game && blockAttackerPlayerId >= 0 &&
+                               game->getCombat().findAttack(blockAttackerPlayerId, blockAttackerCardId);
+        if (willBlock) {
+            undoStep.combatBefore = std::make_shared<CombatState>(game->getCombat());
+        }
         for (int i = 0; i < amount; ++i) {
             const int x = qMax(0, table->getFreeGridColumn(-1, row, name, false));
             Server_Card *token = caster->createTokenCard(table, {name, providerId, tokenScript}, x, row, annotation,
@@ -489,12 +497,14 @@ public:
             if (game && attackPlayerId >= 0) {
                 combat::enterAttacking(game, ges, caster, token, attackPlayerId, attackCardId);
             }
-            if (game && blockAttackerPlayerId >= 0 &&
-                game->getCombat().setBlocker(blockAttackerPlayerId, blockAttackerCardId, caster->getPlayerId(),
-                                             token->getId())) {
-                // The token is a blocker without a declaration: the entry is set directly, so no block trigger
-                // is offered (rule 509.1a is about declared blockers).
+            if (willBlock && game->getCombat().setBlocker(blockAttackerPlayerId, blockAttackerCardId,
+                                                          caster->getPlayerId(), token->getId())) {
+                // The token is a blocker without a declaration (rule 509.1a is about declared blockers): no block
+                // trigger is offered for it now, and noting the pair keeps the later blocker confirmation from
+                // offering one either.
                 blocked = true;
+                game->getCombat().noteEffectOfferedBlockPair({blockAttackerPlayerId, blockAttackerCardId},
+                                                             {caster->getPlayerId(), token->getId()});
             }
             if (game && endStep != rules::TokenEffect::EndStep::None) {
                 EndStepDuty duty;

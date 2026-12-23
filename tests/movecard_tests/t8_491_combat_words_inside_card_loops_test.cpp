@@ -223,7 +223,7 @@ protected:
     }
 
     static constexpr int kDeclareAttackers = 5;
-    static constexpr int kDeclareBlockers = 7;
+    static constexpr int kDeclareBlockers = 6;
 
     Response::ResponseCode declare(Server_Player *player, const Server_Card *card, int defender)
     {
@@ -244,6 +244,27 @@ protected:
         const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
         ges.sendToGame(game);
         return response;
+    }
+
+    Response::ResponseCode confirmBlockers(Server_Player *player)
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::BLOCKERS);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    static QList<Server_Card *> offeredTriggers(Server_Player *player)
+    {
+        QList<Server_Card *> offers;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                offers.append(card);
+            }
+        }
+        return offers;
     }
 
     /// Puts @p name on @p owner's battlefield and declares it attacking @p defender.
@@ -353,6 +374,7 @@ TEST_F(T8_491_CombatWordsTest, MirrorMatchTokenBlocksTheAttackerWithoutABlockTri
     const QList<CombatAttack> attacks = game->getCombat().getAttacks();
     ASSERT_EQ(attacks.size(), 1);
     ASSERT_EQ(attacks.first().blockers.size(), 1) << "the copy blocks the attacker";
+    EXPECT_TRUE(attacks.first().blocked);
     const QPair<int, int> blocker = attacks.first().blockers.first();
     EXPECT_EQ(blocker.first, players[1]->getPlayerId());
     Server_Card *token = zone(players[1], ZoneNames::TABLE)->getCard(blocker.second);
@@ -360,18 +382,38 @@ TEST_F(T8_491_CombatWordsTest, MirrorMatchTokenBlocksTheAttackerWithoutABlockTri
     EXPECT_TRUE(token->getDestroyOnZoneChange()) << "it is the token copy";
     EXPECT_EQ(token->getName(), QStringLiteral("Test Bear"));
     // The token was not declared as a blocker: the "whenever blocks" trigger of the copied creature is not offered.
-    for (Server_Card *card : zone(players[1], ZoneNames::STACK)->getCards()) {
-        EXPECT_FALSE(card->isOfferedTrigger()) << "a block trigger must not fire for a token put in blocking";
-    }
+    EXPECT_TRUE(offeredTriggers(players[1]).isEmpty()) << "a block trigger must not fire for a token put in blocking";
 
-    // Undo takes the block and the token back together.
+    // Undo takes the block and the token back together, and the attacker is not left flagged as blocked.
     Command_UndoResolve undo;
     GameEventStorage undone;
     ASSERT_EQ(players[1]->cmdUndoResolve(undo, rc, undone), Response::RespOk);
     undone.sendToGame(game);
     EXPECT_TRUE(game->getCombat().getAttacks().first().blockers.isEmpty()) << "undo takes the block back";
+    EXPECT_FALSE(game->getCombat().getAttacks().first().blocked)
+        << "removeCard keeps the blocked flag, so the step restores the combat snapshot";
     EXPECT_EQ(tokensOf(players[1]), 0);
     EXPECT_TRUE(bear->getAttacking());
+}
+
+TEST_F(T8_491_CombatWordsTest, MirrorMatchTokenIsNotOfferedABlockTriggerOnConfirmation)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
+    ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+
+    Server_Card *mirror = place(players[1], QStringLiteral("Test Mirror"), ZoneNames::TABLE);
+    ASSERT_TRUE(activateAndResolveAs(players[1], mirror, 0));
+    ASSERT_EQ(game->getCombat().getAttacks().first().blockers.size(), 1);
+
+    // Confirming the blockers offers the whole combat's block triggers; the token's own "whenever blocks"
+    // ability must not be among them, since the token was never declared as a blocker.
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    EXPECT_TRUE(game->getCombat().getBlockersConfirmed());
+    EXPECT_TRUE(offeredTriggers(players[1]).isEmpty())
+        << "the token's blocks trigger must not be offered when the blockers are confirmed";
 }
 
 } // namespace
