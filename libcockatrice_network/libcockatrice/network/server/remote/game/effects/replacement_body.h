@@ -73,6 +73,9 @@ struct ReplacementBodyRequest
     /// S2a1: cards an earlier step of this resolve already remembered (a Moved replacement's exiled card, named
     /// `Remembered` by its follow-up links). They count as produced, so a link may read them.
     QList<Server_Card *> seededRemembered;
+    /// t8-484: the number an earlier part of the replacement remembered (the counters a damage-removal line took
+    /// off), read by the body's `Count$RememberedNumber` / `Count$RememberedSize` / `Remembered$Amount`. -1: none.
+    int seededRememberedAmount = -1;
     /// S2b: the damage a DamageBodyLine replaces, and the controller of its source (a redirect body sends it
     /// elsewhere).
     int replacedAmount = 0;

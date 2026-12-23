@@ -7994,7 +7994,7 @@ QString runResolveSegment(SegmentContext &seg,
                 Step lose{Step::NamedCounter, {}, -removal.removed};
                 lose.card = permanent;
                 lose.controller = battlefield;
-                lose.counterType = QStringLiteral("P1P1");
+                lose.counterType = removal.counterType;
                 steps.append(lose);
                 plannedCounterLoss[permanent] += removal.removed;
                 if (permanent->getDamage() > 0 && !plannedDamage.contains(permanent)) {
@@ -8003,6 +8003,13 @@ QString runResolveSegment(SegmentContext &seg,
                     damageOrder.append(permanent);
                     damageController.insert(permanent, battlefield);
                 }
+            }
+            // t8-484: the rest of the removal line's body (a token, a reflexive trigger, a sacrifice) runs after
+            // the counters come off, with the removed count remembered.
+            for (const std::shared_ptr<PlannedEffect> &effect : removal.followUp) {
+                Step step{Step::Handler, {}, 0};
+                step.effect = effect;
+                steps.append(step);
             }
         }
         // REPL-S4: prevention shields on the permanent were used above, ordered with the other lines.

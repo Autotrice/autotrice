@@ -297,6 +297,9 @@ struct PendingResolve
     {
         NoCastChoice = 0,
         CastModes = 1,
+        /// 17b: which `K:AlternateAdditionalCost` option to pay (PICK_MODE, one option per cost field, keyed by
+        /// index). Asked first; answering it reopens the question for the modes.
+        CastExtraCost = 2,
     } castChoice = NoCastChoice;
 };
 
