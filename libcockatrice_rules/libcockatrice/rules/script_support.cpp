@@ -546,7 +546,9 @@ bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::LifeEquals:
         case PlayerSpec::Kind::LostLifeThisTurn:
         case PlayerSpec::Kind::EnchantedPlayer:
+        case PlayerSpec::Kind::IsRemembered:
             // `Player.Opponent+!EnchantedBy`: the source Aura's enchanted player is known when the prompt is asked.
+            // `Player.Opponent+!IsRemembered`: the source permanent's stored memory names the remembered players.
             return true;
         case PlayerSpec::Kind::OpponentOf:
             return choosePlayerChoicesSupported(spec.innerForm, scope);
@@ -5590,7 +5592,7 @@ bool activationKeyValueReadable(const ScriptAbility &ability, const QString &key
     if (key == QLatin1String("Activation")) {
         return value == QLatin1String("Blessing") || value == QLatin1String("Threshold") ||
                value == QLatin1String("Delirium") || value == QLatin1String("Hellbent") ||
-               value == QLatin1String("Metalcraft");
+               value == QLatin1String("Metalcraft") || value == QLatin1String("Solved");
     }
     if (key == QLatin1String("ActivationLimit")) {
         bool ok = false;
@@ -7546,7 +7548,8 @@ FaceSupport checkSupport(const CardFace &face)
                     }
                     const QString word = a.param(QStringLiteral("Activation")).trimmed();
                     if (word == QLatin1String("Threshold") || word == QLatin1String("Delirium") ||
-                        word == QLatin1String("Hellbent") || word == QLatin1String("Metalcraft")) {
+                        word == QLatin1String("Hellbent") || word == QLatin1String("Metalcraft") ||
+                        word == QLatin1String("Solved")) {
                         restrictionReasons.removeAll(QStringLiteral("param:%1.Activation").arg(a.api));
                         readKeys.insert(QStringLiteral("Activation"));
                     }
