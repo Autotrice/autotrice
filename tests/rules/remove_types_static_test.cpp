@@ -176,9 +176,13 @@ TEST(RemoveTypesStatic, WithPowerOrKeywordsOnlyWhenTheSelectorTestsNoType)
     EXPECT_FALSE(TypeGrant::parse(line).supported());
     EXPECT_FALSE(rules::KeywordGrant::parse(line).supported());
     EXPECT_EQ(rules::PtStatic::parse(line).kind, rules::PtStatic::Unsupported);
-    // A keyword the server can't grant refuses the type change too.
-    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Vehicle | AddKeyword$ "
-                         "Crew:5 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
+    // Cost-bearing keywords (`Crew:5`) are read on battlefield type-removal statics (#2699) as by the keyword walk.
+    EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Vehicle | AddKeyword$ "
+                        "Crew:5 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
+                    .supported());
+    // A keyword the server still can't grant (Cumulative upkeep, #2459) refuses the type change too.
+    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact | AddKeyword$ "
+                         "Cumulative upkeep:1 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
                      .supported());
     // An ability grant is another layer read by its own server path, so it no longer blocks the type change
     // (automated by #1791); a granted static, which may itself change types, still does.
