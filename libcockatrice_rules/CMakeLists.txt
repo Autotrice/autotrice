@@ -1,4 +1,4 @@
-set(HEADERS libcockatrice/rules/class_spec.h libcockatrice/rules/alt_cast_spec.h libcockatrice/rules/animate_spec.h libcockatrice/rules/attach_spec.h libcockatrice/rules/choose_spec.h
+set(HEADERS libcockatrice/rules/ability_change.h libcockatrice/rules/ability_facts.h libcockatrice/rules/class_spec.h libcockatrice/rules/alt_cast_spec.h libcockatrice/rules/animate_spec.h libcockatrice/rules/attach_spec.h libcockatrice/rules/choose_spec.h
             libcockatrice/rules/card_script.h
             libcockatrice/rules/card_script_library.h libcockatrice/rules/combat_restriction.h libcockatrice/rules/attack_restrict.h libcockatrice/rules/static_condition.h
             libcockatrice/rules/commander_pairing.h libcockatrice/rules/commander_party.h libcockatrice/rules/cost.h libcockatrice/rules/cost_modifier.h
@@ -15,7 +15,7 @@ set(HEADERS libcockatrice/rules/class_spec.h libcockatrice/rules/alt_cast_spec.h
 )
 
 add_library(
-  libcockatrice_rules STATIC ${HEADERS} libcockatrice/rules/alt_cast_spec.cpp libcockatrice/rules/animate_spec.cpp
+  libcockatrice_rules STATIC ${HEADERS} libcockatrice/rules/ability_change.cpp libcockatrice/rules/ability_facts.cpp libcockatrice/rules/alt_cast_spec.cpp libcockatrice/rules/animate_spec.cpp
                              libcockatrice/rules/attach_spec.cpp libcockatrice/rules/card_script.cpp
                              libcockatrice/rules/effects/explore.cpp
                              libcockatrice/rules/card_script_library.cpp libcockatrice/rules/combat_restriction.cpp libcockatrice/rules/static_condition.cpp
