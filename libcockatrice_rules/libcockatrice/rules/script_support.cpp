@@ -3679,12 +3679,13 @@ static bool damageMayHitPlayers(const ScriptAbility &ability)
            kind != Kind::TriggeredTarget;
 }
 
-/// COST-PAID-LKI: the server records the facts of the cards an activated ability's cost sacrifices or discards only
-/// when the cost has exactly one Sac/Discard/Return part of @p kind and the pick reader accepts it (server_mana.cpp,
-/// abilityPicked). A spell's sacrifice isn't recorded.
+/// COST-PAID-LKI: the server records the facts of the cards a spell or activated ability's cost sacrifices or
+/// discards only when the cost has exactly one Sac/Discard/Return part of @p kind and the pick reader accepts it
+/// (server_mana.cpp, abilityPicked).
 static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
 {
-    if (ability.kind != QLatin1String("AB") || !ability.has(QStringLiteral("Cost"))) {
+    if ((ability.kind != QLatin1String("AB") && ability.kind != QLatin1String("SP")) ||
+        !ability.has(QStringLiteral("Cost"))) {
         return false;
     }
     int picks = 0;
@@ -3697,9 +3698,27 @@ static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
             named = part.kind == kind ? &part : nullptr;
         }
     }
+    if (picks != 1 || !named) {
+        return false;
+    }
+    // A `;` in a pick selector is Forge's "or" (Hellish Sideswipe's `Sac<1/Artifact;Creature>`): every kind must be
+    // readable, as the server's pick loop requires.
+    const QStringList alternatives = named->selector.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+    if (alternatives.size() > 1) {
+        for (const QString &alternative : alternatives) {
+            CostPart one = *named;
+            one.selector = alternative.trimmed();
+            AltCostPick pick;
+            QStringList why;
+            if (!AltCostPick::fromAbilityCostPart(one, pick, why) || !why.isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
     AltCostPick pick;
     QStringList why;
-    return picks == 1 && named && AltCostPick::fromAbilityCostPart(*named, pick, why);
+    return AltCostPick::fromAbilityCostPart(*named, pick, why);
 }
 
 static bool costRecordsSacrifice(const ScriptAbility &ability)
@@ -6305,8 +6324,8 @@ bool definedBesidePlayerTarget(const ScriptAbility &ability)
         return false;
     }
     const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-    if (defined.kind == DefinedSpec::Combined || defined.kind == DefinedSpec::Unsupported ||
-        defined.needsTarget() || defined.hasPlayerPart()) {
+    if (defined.kind == DefinedSpec::Combined || defined.kind == DefinedSpec::Unsupported || defined.needsTarget() ||
+        defined.hasPlayerPart()) {
         return false;
     }
     const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));

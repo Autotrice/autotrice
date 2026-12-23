@@ -696,6 +696,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_436_host_tied_durations_test
   t8_449_durations_and_effect_bookkeeping_test
   t8_455_small_statics_and_player_selectors_test
+  t8_469_sacrificed_as_a_spell_cost_and_self_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test

@@ -571,9 +571,9 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             sel.bindX(x);
         }
         if (gate.sacrificed) {
-            // COST-PAID-LKI: the facts recorded when the ability's cost was paid. Not recorded (a spell, a cost the
+            // COST-PAID-LKI: the facts recorded when the spell or ability's cost was paid. Not recorded (a cost the
             // picker didn't take, a payment by hand): manual, never false.
-            if (!ctx.spell || !ctx.spell->isOfferedAbility() || !ctx.spell->getPaidSacrificed()) {
+            if (!ctx.spell || !ctx.spell->getPaidSacrificed()) {
                 return manual;
             }
             for (const rules::CardFacts &facts : *ctx.spell->getPaidSacrificed()) {
