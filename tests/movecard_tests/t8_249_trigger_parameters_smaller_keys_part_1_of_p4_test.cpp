@@ -1,6 +1,6 @@
 /** @file t8_249_trigger_parameters_smaller_keys_part_1_of_p4_test.cpp
  *  @brief TRAIN-T8-249-TRIGGER-PARAMETERS-SMALLER-KEYS-PART-1-OF-P4: DamageDealtOnce AtLeastOneInstance is judged per
- *         damage instance, not on the offer's total.
+ *         damage instance, not on the offer's total; ChangesZoneAll ValidCause$ LandAbility with InvertValidCause$.
  *  @ingroup Tests
  */
 
@@ -21,8 +21,10 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -96,16 +98,34 @@ const char *kScripts[][2] = {
                        "T:Mode$ DamageDealtOnce | ValidSource$ Card.YouCtrl | AtLeastOneInstance$ EQ2 | "
                        "TriggerZones$ Battlefield | Execute$ TrigLife\n"
                        "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // Deep Gnome Terramancer's shape: lands entering an opponent's battlefield, but only when NOT played.
+    {"unplayed_land_watcher", "Name:Test Unplayed Land Watcher\nManaCost:2\nTypes:Enchantment\n"
+                              "T:Mode$ ChangesZoneAll | ValidCards$ Land.OppCtrl | ValidCause$ LandAbility | "
+                              "InvertValidCause$ True | Destination$ Battlefield | TriggerZones$ Battlefield | "
+                              "ResolvedLimit$ 1 | Execute$ TrigLife\n"
+                              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"played_land_watcher", "Name:Test Played Land Watcher\nManaCost:2\nTypes:Enchantment\n"
+                            "T:Mode$ ChangesZoneAll | ValidCards$ Land.OppCtrl | ValidCause$ LandAbility | "
+                            "Destination$ Battlefield | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"any_land_watcher", "Name:Test Any Land Watcher\nManaCost:2\nTypes:Enchantment\n"
+                         "T:Mode$ ChangesZoneAll | ValidCards$ Land | Destination$ Battlefield | "
+                         "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                         "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"ramp", "Name:Test Ramp\nManaCost:G\nTypes:Instant\n"
+             "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land | ChangeNum$ 1\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Pinger", "Test Damage Watcher"}) {
+    for (const char *name : {"Test Bear", "Test Pinger", "Test Damage Watcher", "Test Unplayed Land Watcher",
+                             "Test Played Land Watcher", "Test Any Land Watcher", "Test Ramp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
-        deck.addCard("Test Bear", "main");
+        deck.addCard("Forest", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -226,6 +246,54 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    /// A client's Command_MoveCard of @p card from @p from to the same player's @p to.
+    Response::ResponseCode moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(from);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(to);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        return send(player, command);
+    }
+
+    Response::ResponseCode resolveCmd(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        return send(player, command);
+    }
+
+    /// Resolves @p card and, when it asks which card to take (a library search), takes the first option.
+    void resolveAndTakeFirst(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        unsigned promptId = 0;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+                promptId = event.GetExtension(Event_PromptRequest::ext).prompt().prompt_id();
+            }
+        }
+        ges.sendToGame(game);
+        ASSERT_NE(promptId, 0u) << "the search asks which land to take";
+        GameCommand answer;
+        auto *pick = answer.MutableExtension(Command_PromptResponse::ext);
+        pick->set_prompt_id(promptId);
+        pick->add_option(0);
+        GameEventStorage done;
+        ASSERT_EQ(player->processGameCommand(answer, rc, done), Response::RespOk);
+        done.sendToGame(game);
+    }
+
     /// Activates ability @p index of @p card and resolves the ability on the stack.
     void activateAndResolve(Server_Player *player, Server_Card *card, int index)
     {
@@ -283,6 +351,54 @@ TEST_F(T8249TriggerParametersSmallerKeysPart1OfP4Test, AtLeastOneInstanceDoesNot
     ASSERT_NE(pinger, nullptr);
     activateAndResolve(players[0], pinger, 2); // 3 to each opponent
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// ChangesZoneAll ValidCause$ LandAbility: a land a player plays has that cause. The watcher sits on the non-active
+// player, so the active player's land is an opponent's.
+TEST_F(T8249TriggerParametersSmallerKeysPart1OfP4Test, APlayedLandHasTheLandAbilityCause)
+{
+    startGame();
+    put(players[1], "Test Played Land Watcher");
+    Server_Card *land = put(players[0], "Forest", ZoneNames::HAND);
+    ASSERT_NE(land, nullptr);
+    ASSERT_EQ(moveCmd(players[0], land, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[1]).size(), 1);
+}
+
+// A land an effect puts onto the battlefield is not played.
+TEST_F(T8249TriggerParametersSmallerKeysPart1OfP4Test, ALandPutByAnEffectIsNotAPlayedLand)
+{
+    startGame();
+    put(players[1], "Test Played Land Watcher");
+    Server_Card *spell = put(players[0], "Test Ramp", ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(moveCmd(players[0], spell, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    resolveAndTakeFirst(players[0], spell);
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+// InvertValidCause$ True: the played land is the cause the trigger does not want.
+TEST_F(T8249TriggerParametersSmallerKeysPart1OfP4Test, InvertedLandCauseSkipsAPlayedLand)
+{
+    startGame();
+    put(players[1], "Test Unplayed Land Watcher");
+    Server_Card *land = put(players[0], "Forest", ZoneNames::HAND);
+    ASSERT_NE(land, nullptr);
+    ASSERT_EQ(moveCmd(players[0], land, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(T8249TriggerParametersSmallerKeysPart1OfP4Test, InvertedLandCauseOffersALandPutByAnEffect)
+{
+    startGame();
+    put(players[1], "Test Unplayed Land Watcher");
+    put(players[1], "Test Any Land Watcher");
+    Server_Card *spell = put(players[0], "Test Ramp", ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(moveCmd(players[0], spell, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    resolveAndTakeFirst(players[0], spell);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1) << "the land entered";
+    EXPECT_EQ(offers(players[1]).size(), 2) << "the plain watcher and the inverted-cause one";
 }
 
 } // namespace

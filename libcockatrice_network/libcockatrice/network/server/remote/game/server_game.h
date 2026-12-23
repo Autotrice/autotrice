@@ -857,6 +857,22 @@ public:
     /// Remembers a ChangesZoneAll batch. Cards one command moves from and to the same zone names in several calls
     /// (an effect moving a graveyard one card at a time) are one batch.
     void noteZoneBatch(const TriggerEvent &batch);
+    /// Marks the pending ChangesZoneAll batch of @p card leaving @p originZone as a land play: `ValidCause$
+    /// LandAbility` and its `InvertValidCause$` negation read it on the batch's facts (Server_Play_Permissions knows a
+    /// play once the move is done). Defined here because the events are private to this class.
+    void markLandPlayBatch(QObject *card, const QString &originZone)
+    {
+        for (TriggerEvent &event : pendingTriggerEvents) {
+            if (event.kind != rules::TriggerSpec::Event::ChangesZoneAll || event.originZone != originZone) {
+                continue;
+            }
+            for (ZoneBatchCard &entry : event.batch) {
+                if (entry.card == card) {
+                    entry.facts.landPlayCause = true;
+                }
+            }
+        }
+    }
     /// Offers the automated-command events (ChangesZoneAll, ZoneChanged, Discarded, Cycled, LifeLost, Untaps, a
     /// created token entering) and forgets every other event. Appends created (playerId, cardId) offers to
     /// @p createdOut when provided.

@@ -1405,6 +1405,8 @@ void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, G
             continue;
         }
         const int played = game->noteLandPlayed(playerId);
+        // The ChangesZoneAll batch of this move is a land play: `ValidCause$ LandAbility` and its inversion read it.
+        game->markLandPlayBatch(const_cast<Server_Card *>(card), check.startZone);
         if (game->getAutomateCardEffects()) {
             game->noteCardEvent(rules::TriggerSpec::Event::LandPlayed, const_cast<Server_Card *>(card), -1, nullptr,
                                 check.startZone);
