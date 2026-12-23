@@ -175,16 +175,15 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.cloaked, b.cloaked) && same(a.suspendCastBy, b.suspendCastBy) &&
            same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) && same(a.enteredCastFrom, b.enteredCastFrom) &&
            same(a.castModes, b.castModes) && same(a.castModesChosen, b.castModesChosen) &&
-           same(a.extraCostChoice, b.extraCostChoice) &&
-           same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) && same(a.manaSpent, b.manaSpent) &&
-           same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) && same(a.timesKicked, b.timesKicked) &&
-           same(a.optionalCostPaid, b.optionalCostPaid) && same(a.bargained, b.bargained) &&
-           same(a.giftPromisedTo, b.giftPromisedTo) && same(a.rolledResults, b.rolledResults) &&
-           same(a.randomChoiceOffers, b.randomChoiceOffers) && same(a.vanishedTargets, b.vanishedTargets) &&
-           same(a.buybackPaid, b.buybackPaid) && same(a.evoked, b.evoked) && same(a.overloaded, b.overloaded) &&
-           same(a.paidSacrificed, b.paidSacrificed) && same(a.paidDiscarded, b.paidDiscarded) &&
-           same(a.paidExiled, b.paidExiled) && same(a.paidReturned, b.paidReturned) &&
-           same(a.paidSacrificedObjects, b.paidSacrificedObjects) &&
+           same(a.extraCostChoice, b.extraCostChoice) && same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) &&
+           same(a.manaSpent, b.manaSpent) && same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) &&
+           same(a.timesKicked, b.timesKicked) && same(a.optionalCostPaid, b.optionalCostPaid) &&
+           same(a.bargained, b.bargained) && same(a.giftPromisedTo, b.giftPromisedTo) &&
+           same(a.rolledResults, b.rolledResults) && same(a.randomChoiceOffers, b.randomChoiceOffers) &&
+           same(a.vanishedTargets, b.vanishedTargets) && same(a.buybackPaid, b.buybackPaid) &&
+           same(a.evoked, b.evoked) && same(a.overloaded, b.overloaded) && same(a.paidSacrificed, b.paidSacrificed) &&
+           same(a.paidDiscarded, b.paidDiscarded) && same(a.paidExiled, b.paidExiled) &&
+           same(a.paidReturned, b.paidReturned) && same(a.paidSacrificedObjects, b.paidSacrificedObjects) &&
            same(a.paidDiscardedObjects, b.paidDiscardedObjects) && same(a.paidExiledObjects, b.paidExiledObjects) &&
            same(a.loyaltyPaidEpoch, b.loyaltyPaidEpoch) && same(a.loyaltyPaidCount, b.loyaltyPaidCount) &&
            same(a.activationEpoch, b.activationEpoch) && same(a.activationCounts, b.activationCounts) &&
