@@ -256,8 +256,9 @@ ControlSpec parseGainControl(const ScriptAbility &line,
     // ATTACHED-TO: the cards attached to the object the nested defined names (Fumble, Murderous Spoils) are read by
     // the shared Defined reader; the handler resolves them through definedresolver.
     const bool attachedTo = named.kind == DefinedSpec::AttachedTo && named.isSupported();
-    if (!s.defined.isEmpty() && !isCardRef(s.defined) && s.defined != QLatin1String("Remembered") && !combinedOk &&
-        !triggeredSpellTargets && !attachedTo) {
+    if (!s.defined.isEmpty() && !isCardRef(s.defined) &&
+        !(named.kind == DefinedSpec::Remembered && named.isSupported()) && !combinedOk && !triggeredSpellTargets &&
+        !attachedTo) {
         addReason(s, QStringLiteral("defined:") + s.defined);
     }
     if (s.targetsPlayer) {
@@ -632,6 +633,9 @@ bool isSinglePlayerRef(const QString &value)
         // The controller of the cards an earlier link of the chain remembered: script_support keeps it to a chain
         // with such a producer, and definedresolver reads the set at resolve.
         case PlayerSpec::Kind::RememberedController:
+        // The controller of a card imprinted on the source (Sudden Substitution's exchange): definedresolver names
+        // it from the imprinted set.
+        case PlayerSpec::Kind::ImprintedController:
             return true;
         default:
             return false;

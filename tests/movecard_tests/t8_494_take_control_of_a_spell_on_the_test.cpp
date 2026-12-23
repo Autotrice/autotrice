@@ -20,6 +20,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -29,6 +30,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/control_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -96,12 +98,15 @@ const char *kScripts[][2] = {
      "A:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | SubAbility$ DBTake\n"
      "SVar:DBTake:DB$ ControlSpell | Defined$ Targeted | Mode$ Gain\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"exchanger", "Name:Test Exchanger\nManaCost:2 U\nTypes:Creature Human Wizard\nPT:2/2\n"
+                  "A:AB$ ControlSpell | Cost$ T | ValidTgts$ Card | TargetType$ Spell | Mode$ Exchange | "
+                  "Remember$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear"}) {
+    for (const char *name : {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear", "Test Exchanger"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -283,6 +288,25 @@ protected:
     {
         return zone(player, ZoneNames::TABLE)->getCards().size();
     }
+
+    /// Activates ability 0 of @p source aimed at @p target and resolves it.
+    Response::ResponseCode activateAt(Server_Player *player, Server_Card *source, Server_Card *target)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_ability_index(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->cmdActivateAbility(cmd, rc, ges);
+        ges.sendToGame(game);
+        if (code != Response::RespOk) {
+            return code;
+        }
+        Server_Card *token = zone(player, ZoneNames::STACK)->getCards().last();
+        if (arrowTo(player, token, player, target) != Response::RespOk) {
+            return Response::RespContextError;
+        }
+        return resolveCmd(player, token);
+    }
 };
 
 QStringList reasonsFor(const char *ability)
@@ -308,6 +332,10 @@ TEST(ControlSpellSupportTest, ReadsTheTargetCardFormsAndRefusesTheRest)
     EXPECT_FALSE(reasonsFor("ControlSpell | ValidTgts$ Card | Mode$ Bogus").isEmpty());
     EXPECT_FALSE(reasonsFor("ControlSpell | Defined$ SourceFirstSpell | Mode$ Gain").isEmpty());
     EXPECT_FALSE(reasonsFor("ControlSpell | ValidTgts$ Card | Mode$ Gain | TargetValidTargeting$ Creature").isEmpty());
+    // The GainControl half of Sudden Substitution: a filtered remembering and the imprinted card's controller.
+    const rules::ControlSpec gain = rules::ControlSpec::parse(
+        rules::ScriptAbility::parse("DB$ GainControl | Defined$ Remembered.Creature | NewController$ ImprintedController"));
+    EXPECT_TRUE(gain.isSupported()) << gain.reasons.join(',').toStdString();
 }
 
 TEST_F(ControlSpellTest, StealsASpellKeepingItsXAndArrows)
@@ -423,4 +451,24 @@ TEST_F(ControlSpellTest, StealsWhatAnEarlierLinkTargeted)
 
     ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
     EXPECT_EQ(bolt->getZone()->getPlayer(), players[0]);
+}
+
+// Mode$ Exchange (Perplexing Chimera): the spell and the source permanent swap controllers in one step.
+TEST_F(ControlSpellTest, ExchangeSwapsTheSpellAndThePermanentAndUndoRestoresBoth)
+{
+    startGame();
+    Server_Card *exchanger = place(players[0], "Test Exchanger", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    ASSERT_TRUE(exchanger && bolt);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], bolt, players[2], nullptr), Response::RespOk);
+
+    ASSERT_EQ(activateAt(players[0], exchanger, bolt), Response::RespOk);
+    EXPECT_EQ(bolt->getZone()->getPlayer(), players[0]) << "the spell goes to the permanent's controller";
+    ASSERT_EQ(exchanger->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(exchanger->getZone()->getPlayer(), players[1]) << "the permanent goes to the spell's controller";
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(bolt->getZone()->getPlayer(), players[1]);
+    EXPECT_EQ(exchanger->getZone()->getPlayer(), players[0]);
 }
