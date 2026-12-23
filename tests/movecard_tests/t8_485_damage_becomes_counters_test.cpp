@@ -108,66 +108,60 @@ const char *kScripts[][2] = {
      "PreventionEffect$ True | ExecuteMode$ PerTarget | Description$ x\n"
      "SVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
      "SVar:X:ReplaceCount$DamageAmount\n"},
-    {"soulscar",
-     "Name:Test Soul-Scar\nManaCost:R\nTypes:Creature Human Wizard\nPT:1/2\n"
-     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card.YouCtrl,Emblem.YouCtrl | "
-     "ValidTarget$ Creature.OppCtrl | ReplaceWith$ Counters | IsCombat$ False | ExecuteMode$ PerTarget | "
-     "Description$ x\n"
-     "SVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ M1M1 | CounterNum$ X\n"
-     "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"soulscar", "Name:Test Soul-Scar\nManaCost:R\nTypes:Creature Human Wizard\nPT:1/2\n"
+                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card.YouCtrl,Emblem.YouCtrl | "
+                 "ValidTarget$ Creature.OppCtrl | ReplaceWith$ Counters | IsCombat$ False | ExecuteMode$ PerTarget | "
+                 "Description$ x\n"
+                 "SVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ M1M1 | CounterNum$ X\n"
+                 "SVar:X:ReplaceCount$DamageAmount\n"},
     {"habit",
      "Name:Test Habit\nManaCost:4\nTypes:Artifact Equipment\nK:Equip:2\n"
      "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.EquippedBy | ReplaceWith$ DBPutCounter | "
      "PreventionEffect$ True | AlwaysReplace$ True | Description$ x\n"
      "SVar:DBPutCounter:DB$ PutCounter | Defined$ Equipped | CounterType$ P1P1 | CounterNum$ X\n"
      "SVar:X:ReplaceCount$DamageAmount\n"},
-    {"ironscale",
-     "Name:Test Ironscale\nManaCost:3 G G\nTypes:Creature Hydra\nPT:5/5\n"
-     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ValidSource$ Creature | "
-     "IsCombat$ True | ReplaceWith$ Counters | PreventionEffect$ True | AlwaysReplace$ True | "
-     "ExecuteMode$ PerSource | Description$ x\n"
-     "SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"ironscale", "Name:Test Ironscale\nManaCost:3 G G\nTypes:Creature Hydra\nPT:5/5\n"
+                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ValidSource$ Creature | "
+                  "IsCombat$ True | ReplaceWith$ Counters | PreventionEffect$ True | AlwaysReplace$ True | "
+                  "ExecuteMode$ PerSource | Description$ x\n"
+                  "SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"jared",
      "Name:Test Jared\nManaCost:R G W\nTypes:Creature Human Warrior\nPT:3/3\n"
      "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | CheckDefinedPlayer$ You.isMonarch "
      "| ReplaceWith$ Counters | PreventionEffect$ True | AlwaysReplace$ True | Description$ x\n"
      "SVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ Y\n"
      "SVar:Y:ReplaceCount$DamageAmount\n"},
-    {"brace",
-     "Name:Test Brace\nManaCost:1 W\nTypes:Instant\n"
-     "A:SP$ Effect | ValidTgts$ Creature | ReplacementEffects$ BraceReplace | RememberObjects$ Targeted | "
-     "ExileOnMoved$ Battlefield\n"
-     "SVar:BraceReplace:Event$ DamageDone | ValidTarget$ Card.IsRemembered | ReplaceWith$ ImpactCounters | "
-     "PreventionEffect$ True | Description$ x\n"
-     "SVar:ImpactCounters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
-     "SVar:X:ReplaceCount$DamageAmount\n"},
-    {"gatta",
-     "Name:Test Gatta\nManaCost:2 W\nTypes:Instant\n"
-     "A:SP$ Effect | ValidTgts$ Creature | ReplacementEffects$ GattaReplace | RememberObjects$ Targeted | "
-     "ExileOnMoved$ Battlefield\n"
-     "SVar:GattaReplace:Event$ DamageDone | Prevent$ True | ActiveZones$ Command | "
-     "ValidTarget$ Card.IsRemembered | ReplaceWith$ GattaCounters | Description$ x\n"
-     "SVar:GattaCounters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
-     "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"brace", "Name:Test Brace\nManaCost:1 W\nTypes:Instant\n"
+              "A:SP$ Effect | ValidTgts$ Creature | ReplacementEffects$ BraceReplace | RememberObjects$ Targeted | "
+              "ExileOnMoved$ Battlefield\n"
+              "SVar:BraceReplace:Event$ DamageDone | ValidTarget$ Card.IsRemembered | ReplaceWith$ ImpactCounters | "
+              "PreventionEffect$ True | Description$ x\n"
+              "SVar:ImpactCounters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
+              "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"gatta", "Name:Test Gatta\nManaCost:2 W\nTypes:Instant\n"
+              "A:SP$ Effect | ValidTgts$ Creature | ReplacementEffects$ GattaReplace | RememberObjects$ Targeted | "
+              "ExileOnMoved$ Battlefield\n"
+              "SVar:GattaReplace:Event$ DamageDone | Prevent$ True | ActiveZones$ Command | "
+              "ValidTarget$ Card.IsRemembered | ReplaceWith$ GattaCounters | Description$ x\n"
+              "SVar:GattaCounters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
+              "SVar:X:ReplaceCount$DamageAmount\n"},
     {"torment", "Name:Test Torment\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
-    {"twolines",
-     "Name:Test Two Lines\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\n"
-     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ CountersA | "
-     "PreventionEffect$ True | Description$ x\n"
-     "SVar:CountersA:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
-     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ CountersB | "
-     "PreventionEffect$ True | Description$ x\n"
-     "SVar:CountersB:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
-     "SVar:X:ReplaceCount$DamageAmount\n"},
-    {"doubling",
-     "Name:Test Doubling\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\n"
-     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
-     "PreventionEffect$ True | Description$ x\n"
-     "SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
-     "SVar:X:ReplaceCount$DamageAmount\n"
-     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Dbl | "
-     "PreventionEffect$ True | Description$ x\n"
-     "SVar:Dbl:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ ReplaceCount$DamageAmount/Twice\n"},
+    {"twolines", "Name:Test Two Lines\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\n"
+                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ CountersA | "
+                 "PreventionEffect$ True | Description$ x\n"
+                 "SVar:CountersA:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
+                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ CountersB | "
+                 "PreventionEffect$ True | Description$ x\n"
+                 "SVar:CountersB:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
+                 "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"doubling", "Name:Test Doubling\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\n"
+                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
+                 "PreventionEffect$ True | Description$ x\n"
+                 "SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
+                 "SVar:X:ReplaceCount$DamageAmount\n"
+                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Dbl | "
+                 "PreventionEffect$ True | Description$ x\n"
+                 "SVar:Dbl:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ ReplaceCount$DamageAmount/Twice\n"},
 };
 
 std::string makeDeck()

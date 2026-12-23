@@ -3685,8 +3685,7 @@ int replacedDamageAmount(Server_Game *game,
                     const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                     if (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
                         spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
-                        (!counters || !victimCard ||
-                         (spec.damageAmount.countersOnHolder && holder != victimCard) ||
+                        (!counters || !victimCard || (spec.damageAmount.countersOnHolder && holder != victimCard) ||
                          (spec.damageAmount.filter.anyTarget && holder != victimCard))) {
                         // The counters go on the damaged card (or on the holder when it is the damaged one); only a
                         // caller that puts them takes these lines.
@@ -3719,8 +3718,7 @@ int replacedDamageAmount(Server_Game *game,
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
                 (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
-                 (!counters || !victimCard ||
-                  (spec.damageAmount.countersOnHolder && entry.card != victimCard) ||
+                 (!counters || !victimCard || (spec.damageAmount.countersOnHolder && entry.card != victimCard) ||
                   (spec.damageAmount.filter.anyTarget && entry.card != victimCard))) ||
                 (unpreventable && (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN ||
                                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfUp ||

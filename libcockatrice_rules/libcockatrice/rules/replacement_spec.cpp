@@ -2480,8 +2480,7 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
     }
     ScriptAbility line = r;
     line.params.removeIf([&](const QPair<QString, QString> &pair) {
-        return pair.first == QLatin1String("ExecuteMode") ||
-               (counterBody && pair.first == QLatin1String("Prevent"));
+        return pair.first == QLatin1String("ExecuteMode") || (counterBody && pair.first == QLatin1String("Prevent"));
     });
     out.filter = parsePrevention(line, true, true);
     if (!out.filter.present) {
