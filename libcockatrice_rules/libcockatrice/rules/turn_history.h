@@ -178,6 +178,10 @@ struct TurnHistory
     /// Every damage event this turn (combat and noncombat), in order; the counts that look back over damage read it.
     QList<TurnDamageEvent> damageEvents;
     QList<TurnCounters> countersAdded;
+    /// Counters removed from players this turn, by player id then counter kind (uppercase, as the script names it):
+    /// `Count$CountersRemovedThisTurn ENERGY You` (energy paid or lost). A tally, not a list: only the total is
+    /// read, and an undo of a payment puts the amount back.
+    QHash<int, QHash<QString, int>> countersRemoved;
     /// Attacking creatures this turn, as declared (`Count$CreaturesAttackedThisTurn <sel>`).
     QList<TurnAttacker> attackers;
     /// Damage dealt to each player this turn, and the combat part of it.
@@ -259,6 +263,13 @@ struct TurnHistory
     void addNonCombatDamage(const TurnDamage &damage);
     void addDamageEvent(const TurnDamageEvent &event);
     void addCounters(const TurnCounters &counters);
+    /// Notes @p change counters of @p kind removed from player @p playerId this turn: positive for a removal, negative
+    /// as an undo puts them back (never below zero).
+    void noteCountersRemoved(int playerId, const QString &kind, int change);
+    /// Counters of @p kind removed from player @p playerId this turn.
+    [[nodiscard]] int countersRemovedOf(int playerId, const QString &kind) const;
+    /// Counters of @p kind removed from every player this turn.
+    [[nodiscard]] int countersRemovedOfAll(const QString &kind) const;
     /// Counters of @p kind (`Any`: every kind) put this turn, by @p viewerId only when @p byViewer, on permanents
     /// matching @p selector (@p source is `Self`); nullopt when one could not be judged or entries were dropped.
     [[nodiscard]] std::optional<int> countCounters(const QString &kind,
