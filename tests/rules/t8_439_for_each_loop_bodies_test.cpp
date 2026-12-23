@@ -189,8 +189,15 @@ TEST(T8_439ForEachLoopBodies, ShapesStillManual)
     // Grothama: the amount is this turn's damage on the triggering card per damage source's controller, which the
     // amount reader doesn't track.
     EXPECT_EQ(reasonsForCard(QStringLiteral("Grothama, All-Devouring")), QStringLiteral("repeat:Draw.NumCards.expr"));
-    // Olórin's Searing Light: the remembered list's filtered power sum (`RememberedLKI$Valid <sel>$CardPower`) needs
-    // count_expr.cpp, which another slice owns (t8-397).
-    EXPECT_EQ(reasonsForCard(QStringLiteral("Olórin's Searing Light")),
-              QStringLiteral("repeat:DealDamage.NumDmg.expr"));
+    // #2779 reads a property summed over a filtered remembered list (Olórin's Searing Light), so that card is no
+    // longer listed here. A property, or a filter, that nobody can read still keeps the amount manual.
+    for (const char *amount : {"RememberedLKI$Valid Card.RememberedPlayerCtrl$NoSuchProperty",
+                               "RememberedLKI$Valid Card.noSuchFilter$CardPower"}) {
+        const rules::RepeatEachPlan plan = planFor(
+            QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player.Opponent | RepeatSubAbility$ DBDmg"),
+            {{QStringLiteral("DBDmg"), QStringLiteral("DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ X")},
+             {QStringLiteral("X"), QString::fromUtf8(amount)}});
+        EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:DealDamage.NumDmg.expr")))
+            << amount << ": " << plan.reasons.join(",").toStdString();
+    }
 }
