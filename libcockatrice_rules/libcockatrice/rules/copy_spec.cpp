@@ -113,6 +113,7 @@ struct Parser
                                                 "PumpDuration",
                                                 "Populate",
                                                 "AddKeywords",
+                                                "RemoveKeywords",
                                                 "NonLegendary",
                                                 "AtEOT",
                                                 "Controller",
@@ -712,6 +713,16 @@ struct Parser
             for (const QString &k : spec.addKeywords) {
                 if (!word.match(k).hasMatch() && !isGrantableParamKeyword(k)) {
                     refuse(QStringLiteral("value:%1.AddKeywords").arg(api));
+                    break;
+                }
+            }
+        } else if (key == QLatin1String("RemoveKeywords")) {
+            // The same keyword forms AddKeywords$ reads, taken away from the copy instead.
+            static const QRegularExpression word(QStringLiteral("^[A-Za-z]+( [A-Za-z]+)?$"));
+            spec.removeKeywords = splitAmp(value);
+            for (const QString &k : spec.removeKeywords) {
+                if (!word.match(k).hasMatch() && !isGrantableParamKeyword(k)) {
+                    refuse(QStringLiteral("value:%1.RemoveKeywords").arg(api));
                     break;
                 }
             }

@@ -78,7 +78,8 @@ struct CopySpec
     bool populate = false;    ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
     QStringList pumpKeywords; ///< `PumpKeywords$ Haste & Flying`, in order
     QStringList addTypes;     ///< `AddTypes$ Artifact & Legendary`, in order
-    QStringList addKeywords;  ///< `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
+    QStringList addKeywords;    ///< `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
+    QStringList removeKeywords; ///< `RemoveKeywords$ Soulbond & Flying`: the copy loses these keywords
     /// Clone `NewName$ <name>`: "except its name is X" (CR 707.9b). The copy keeps that name, and a copy of the copy
     /// has it too.
     QString newName;

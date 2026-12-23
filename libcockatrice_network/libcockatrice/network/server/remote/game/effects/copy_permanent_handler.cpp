@@ -404,6 +404,14 @@ public:
         hasteUntilNextTurn = _untilNextTurn;
     }
 
+    /// `RemoveKeywords$`: each new token loses these keywords for as long as it stays on the battlefield (a
+    /// permanent-duration buff, so undo takes it back with the tokens).
+    void armKeywordRemoval(Server_Game *_game, const QStringList &_keywords)
+    {
+        game = _game;
+        removeKeywords = _keywords;
+    }
+
     /// `TokenAttacking$ True`: the new tokens join the combat attacking this defender (rule 508.4).
     void armAttack(Server_Game *_game, int _defenderPlayerId, int _defenderCardId)
     {
@@ -460,6 +468,15 @@ public:
             }
             undoStep.createdTokenIds.append(token->getId());
             made.append(token);
+            if (game && !removeKeywords.isEmpty()) {
+                EndOfTurnBuff buff;
+                buff.targetPlayerId = caster->getPlayerId();
+                buff.targetCardId = token->getId();
+                buff.removeKeywords = removeKeywords;
+                buff.duration = serverrules::Duration::permanent(); // kept until the token leaves the battlefield
+                game->addEotBuffs({buff});
+                undoStep.addedBuffs.append(buff);
+            }
             if (game && attackPlayerId >= 0) {
                 combat::enterAttacking(game, ges, caster, token, attackPlayerId, attackCardId);
             }
@@ -516,6 +533,7 @@ private:
     QList<Server_Player *> players;                    ///< armCounters: every player, as the replacement scan wants
     QString countersType;                              ///< armCounters: `WithCountersType$`, normalized
     int countersAmount = 0;                            ///< armCounters: `WithCountersAmount$` (1 when absent)
+    QStringList removeKeywords;                        ///< armKeywordRemoval: `RemoveKeywords$`
 };
 
 class CloneEffect : public PlannedEffect
@@ -780,6 +798,9 @@ void appendTokens(const rules::CopySpec &spec,
         effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
     }
     effect->armEndStep(ctx.game, spec.atEot, source);
+    if (!spec.removeKeywords.isEmpty()) {
+        effect->armKeywordRemoval(ctx.game, spec.removeKeywords);
+    }
     if (spec.pumpIsHasteUntilEot() || spec.pumpIsHasteUntilNextTurn() || spec.populatePumpsHasteAtEot()) {
         // A populate's Haste is a real keyword ("gains haste"), armed as the same end-of-turn buff: the token is
         // sacrificed at the next end step anyway, so the shorter duration only shows if that sacrifice is stopped.
