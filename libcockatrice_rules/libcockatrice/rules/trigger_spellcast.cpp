@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "trigger_spellcast.h"
 
+#include "count_expr.h"
 #include "gap_report.h"
 #include "script_support.h"
 #include "trigger_spec.h"
@@ -210,7 +211,7 @@ bool readsUnrecordedAltCostKind(const QString &raw)
 
 } // namespace
 
-SpellFilter SpellFilter::parse(const QString &text)
+SpellFilter SpellFilter::parse(const QString &text, bool allowX)
 {
     SpellFilter filter;
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
@@ -231,8 +232,9 @@ SpellFilter SpellFilter::parse(const QString &text)
             }
         }
         const QString base = dot < 0 ? part : part.left(dot);
-        alt.selector =
-            ValidSelector::parse(rest.isEmpty() ? base : base + QLatin1Char('.') + rest.join(QLatin1Char('+')));
+        // X and Y stat tests keep their SVar name in the selector (xVar); the caller binds the value.
+        alt.selector = ValidSelector::parse(
+            rest.isEmpty() ? base : base + QLatin1Char('.') + rest.join(QLatin1Char('+')), allowX, allowX);
         filter.unsupported.append(alt.selector.unsupported);
         filter.alternatives.append(alt);
     }
@@ -287,6 +289,48 @@ bool SpellFilter::usesSource() const
         }
     }
     return false;
+}
+
+bool SpellFilter::usesX() const
+{
+    for (const Alternative &alt : alternatives) {
+        if (alt.selector.usesX()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString SpellFilter::xVar() const
+{
+    QString name;
+    for (const Alternative &alt : alternatives) {
+        if (!alt.selector.usesX()) {
+            continue;
+        }
+        if (name.isEmpty()) {
+            name = alt.selector.xVar;
+        } else if (name != alt.selector.xVar) {
+            return {}; // one value can be bound per spell; two names cannot share it
+        }
+    }
+    return name;
+}
+
+QStringList SpellFilter::unreadableX(const QMap<QString, QString> &svars) const
+{
+    QStringList out;
+    if (usesX() && xVar().isEmpty()) {
+        out.append(QStringLiteral("x:multiple"));
+        return out;
+    }
+    for (const Alternative &alt : alternatives) {
+        if (alt.selector.usesX() && !CountExpr::parseAmount(alt.selector.xVar, svars).isSupported()) {
+            out.append(QStringLiteral("x:") + alt.selector.xVar);
+        }
+    }
+    out.removeDuplicates();
+    return out;
 }
 
 TargetsFilter TargetsFilter::parse(const QString &text)
@@ -456,7 +500,8 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     // Omitted ValidCard$ matches any spell in Forge (Kraum, Mangara, Monologue Tax, Lotho, ...).
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.spellFilter = SpellFilter::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
+    // An X test (`Card.cmcEQX`) keeps its SVar name; the offer binds the watcher's value before matching.
+    spec.spellFilter = SpellFilter::parse(valid.isEmpty() ? QStringLiteral("Card") : valid, true);
     // The spell is not a permanent: attachment props mean nothing. Cast-from zones (`wasCastFromExile`) are judged
     // from where the server saw the spell cast.
     static const QRegularExpression attachment(QStringLiteral("EquippedBy|EnchantedBy|AttachedBy"));
