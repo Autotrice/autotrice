@@ -108,6 +108,9 @@ struct Step
     /// IMPRINT-TOKENS: the tokens this CreateTokens step makes are imprinted on the resolving source permanent, where
     /// a later link of the resolve reads them as `Defined$ Imprinted` (`ImprintTokens$ True`).
     bool imprintOnSource = false;
+    /// TOKEN-REMEMBER-SOURCE: the tokens this CreateTokens step makes remember the resolving source permanent
+    /// (`RememberSource$ True`), so their own static reads that card as `Remembered`.
+    bool rememberSourceOnTokens = false;
     QSet<QString> tokenScripts = {};
     /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;
