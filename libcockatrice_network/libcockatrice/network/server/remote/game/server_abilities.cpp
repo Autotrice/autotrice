@@ -21,6 +21,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -218,10 +219,18 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
     }
     if (face.abilities[abilityIndex].api == QLatin1String("Mana") ||
         face.abilities[abilityIndex].api == QLatin1String("ManaReflected")) {
-        r.mana = true;
-        r.unsupported = true;
-        r.reason = QStringLiteral("a mana ability: tap it for mana instead");
-        return r;
+        // MANA-TARGET: a mana ability that targets is not a mana ability (CR 605.1a): it is activated on the stack
+        // like any other ability, where its target is chosen and its cost paid (the Mana effect resolves there).
+        bool isManaAbility = false;
+        for (const rules::ManaAbility &mana : rules::manaAbilities(face)) {
+            isManaAbility = isManaAbility || mana.source == QStringLiteral("A:%1").arg(abilityIndex);
+        }
+        if (isManaAbility) {
+            r.mana = true;
+            r.unsupported = true;
+            r.reason = QStringLiteral("a mana ability: tap it for mana instead");
+            return r;
+        }
     }
     const rules::FaceSupport support = rules::checkSupport(face);
     if (support.abilitiesVetoed) {
