@@ -4608,14 +4608,38 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             } else {
                 QList<Server_Player *> each;
-                for (Server_Player *p : players) {
-                    if (plan.who == rules::RepeatEachPlan::Who::Players || p != caster) {
-                        each.append(p);
+                int defendingId = -1;
+                if (plan.who == rules::RepeatEachPlan::Who::OpponentsExceptDefender) {
+                    // MYRIAD: every opponent but the one the attacker is attacking. The attack event carries that
+                    // player; a trigger copied with no event of its own has none, so it stays manual.
+                    defendingId = card && card->isOfferedTrigger() ? card->getOfferedEvent().defendingPlayer : -1;
+                    if (defendingId < 0) {
+                        gaplog::recordGap(
+                            game, QStringLiteral("refused:resolve"), nameOf(card), {}, QStringLiteral("RepeatEach"),
+                            QStringLiteral("repeat:RepeatEach.no-defending-player"), QStringLiteral("resolve"));
+                        halted = true;
+                        prompts.refusal =
+                            QStringLiteral("the player this attacker is attacking isn't known; resolve it by hand");
+                        return;
                     }
+                }
+                for (Server_Player *p : players) {
+                    if (plan.who != rules::RepeatEachPlan::Who::Players && p == caster) {
+                        continue;
+                    }
+                    if (defendingId >= 0 && p->getPlayerId() == defendingId) {
+                        continue;
+                    }
+                    each.append(p);
                 }
                 if (!plan.startingWith.isEmpty()) {
                     each = effectsupport::inTurnOrderFrom(game, each, caster,
                                                           plan.startingWith == QLatin1String("Opponent"));
+                }
+                if (each.isEmpty()) {
+                    // No pass runs (a Myriad creature attacking the only opponent makes no copy): the loop resolves
+                    // to nothing, so the trigger is still automated rather than refused as having no effect.
+                    choiceResolvedToNoOp = true;
                 }
                 if (each.size() * plan.chain.size() > 64) {
                     halted = true;
