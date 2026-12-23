@@ -1,0 +1,119 @@
+{
+  "name": "issue-2968-heroic-return-no-discount-after-combat",
+  "origin": "#2968: a creature attacked me in combat; in the second main phase nothing is attacking me, so Heroic Return ({5}{W}) must cost the full 6, not 4",
+  "cards": [
+    "Heroic Return",
+    "Grizzly Bears",
+    "Air Elemental",
+    "Plains"
+  ],
+  "setup": {
+    "active": "B",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Heroic Return"
+      ],
+      "graveyard": [
+        "Air Elemental"
+      ],
+      "battlefield": [
+        "Plains",
+        "Plains",
+        "Plains",
+        "Plains"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Grizzly Bears",
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "B",
+      "do": "declare_attacker",
+      "card": "Grizzly Bears",
+      "defender": {
+        "player": "A"
+      }
+    },
+    {
+      "by": "B",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "main2"
+    },
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Heroic Return",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "create_arrow",
+      "card": "Heroic Return",
+      "from": "stack",
+      "target": {
+        "player": "A",
+        "card": "Air Elemental",
+        "zone": "graveyard"
+      }
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Plains",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Plains",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Plains",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Plains",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Heroic Return",
+      "from": "stack",
+      "payment": {
+        "w": 4
+      },
+      "expect": {
+        "mana_pool": {
+          "A": {
+            "w": 4
+          }
+        }
+      }
+    }
+  ],
+  "xfail": "#2968 (open): attackingYou stays true after combat ends (turn attack history), so Heroic Return is still discounted by {2} in main2: four Plains pay the whole cost and the pool is emptied"
+}
