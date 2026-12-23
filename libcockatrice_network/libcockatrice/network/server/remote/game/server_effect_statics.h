@@ -60,8 +60,11 @@ struct EffectStatic
     QStringList exileOnMovedSourceZones; ///< the zone names (ZoneNames) the source is watched in
     /// The source's zone-change count when the effect was made: a card that left and came back is a new object.
     int watchedSourceZoneChanges = -1;
-    /// `Boon$ True`: the effect's one-shot trigger; once it resolves the effect is removed (undo puts it back).
+    /// `Boon$ True`: the effect's trigger; once its last use resolves the effect is removed (undo puts it back).
     bool boon = false;
+    /// `BoonAmount$ N`: the boon's remaining offers (0 when not a boon). Each offer spends one; the effect is
+    /// removed when the last one resolves (server_card_effects BOON).
+    int boonRemaining = 0;
     /// CE6: the effect ends when an imprinted card leaves the zone it was imprinted in (an end trigger on
     /// `IsImprinted`; `exileOnMoved` is the same for the remembered set).
     bool exileOnImprintedMoved = false;

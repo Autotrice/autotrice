@@ -28,8 +28,8 @@ AbilitySupport triggerOf(const char *trigger, const char *subLine, const char *e
 TEST(DigDefinedPlayerSpecTest, UnscopedPlayerFormsSupportedOnDigUntilAndDig)
 {
     for (const char *who :
-         {"You", "Player", "Opponent", "Player.Opponent", "Player.Other", "EnchantedPlayer", "Player.EnchantedBy",
-          "EnchantedController", "EnchantedOwner", "EquippedController", "EquippedOwner"}) {
+         {"You", "Player", "Opponent", "Player.Opponent", "Player.Other", "Player.Active", "EnchantedPlayer",
+          "Player.EnchantedBy", "EnchantedController", "EnchantedOwner", "EquippedController", "EquippedOwner"}) {
         const QString digUntil = QStringLiteral("SP$ DigUntil | Defined$ %1 | Valid$ Card.Land").arg(who);
         EXPECT_TRUE(abilityOf(digUntil.toUtf8().constData()).supported) << who;
 
@@ -167,8 +167,8 @@ TEST(DigDefinedPlayerSpecTest, TriggeredPlayerFormsFollowTriggerScope)
 
 TEST(DigDefinedPlayerSpecTest, UnsupportedPlayerFormsStayManual)
 {
-    for (const char *bad : {"TriggeredController", "NonTriggeredCardController", "NextOpponentToYourLeft",
-                            "Player.Active", "BogusPlayer"}) {
+    for (const char *bad :
+         {"TriggeredController", "NonTriggeredCardController", "NextOpponentToYourLeft", "BogusPlayer"}) {
         const AbilitySupport untilSup =
             abilityOf(QStringLiteral("SP$ DigUntil | Defined$ %1 | Valid$ Card.Land").arg(bad).toUtf8().constData());
         EXPECT_FALSE(untilSup.supported) << bad;

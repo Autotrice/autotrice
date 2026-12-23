@@ -10,7 +10,7 @@ namespace rules
 {
 struct DefinedSpec;
 struct PlayerSpec;
-}
+} // namespace rules
 
 /**
  * One reader for the card-valued `Defined$` forms (DEFINED-S1; the parser is rules::DefinedSpec). It works on the
@@ -33,6 +33,13 @@ QString resolveCards(const rules::DefinedSpec &spec,
 /// accepted in any zone it is in (hand, graveyard, exile, library, the stack...), not only one expected zone. Forms
 /// that need a particular zone on the link (ValidGraveyard, TopOfLibrary) still refuse.
 QString resolveCardsAnywhere(const rules::DefinedSpec &spec, const EffectPlanContext &ctx, QList<EffectTarget> &out);
+
+/// The cards a Combined `Defined$` of @p link names beside the link's own targets (`Self & Targeted`: the source), for
+/// a handler that already acted on those targets. Nothing for any other form; the return is as for resolveCards.
+QString resolvePartsBesideTargets(const rules::ScriptAbility &link,
+                                  const EffectPlanContext &ctx,
+                                  const QString &zoneName,
+                                  QList<EffectTarget> &out);
 
 /// Players @p spec names, in the order of ctx.players (turn order), conceded players dropped. An empty @p out with an
 /// empty return is not a refusal (the named player left). Returns a refusal reason, with @p out empty, for a form

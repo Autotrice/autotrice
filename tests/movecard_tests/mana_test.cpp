@@ -188,6 +188,14 @@ const char *kScripts[][2] = {
     {"counting", "Name:Test Counting\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ TapsForMana | ValidCard$ Forest | Execute$ TrigMana | Static$ True\n"
                  "SVar:TrigMana:DB$ Mana | Produced$ G | Amount$ X\nSVar:X:Count$Valid Forest.YouCtrl\n"},
+    // t8-433: a bonus held by a card in the command zone (Sisay, a plane), and one that watches from the battlefield.
+    {"vanguard", "Name:Test Vanguard\nTypes:Vanguard\n"
+                 "T:Mode$ TapsForMana | TriggerZones$ Command | ValidCard$ Land | Activator$ You | Execute$ TrigMana | "
+                 "Static$ True\n"
+                 "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | Defined$ You\n"},
+    {"banneret", "Name:Test Banneret\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
+                 "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ TrigMana | Static$ True\n"
+                 "SVar:TrigMana:DB$ Mana | Produced$ G\n"},
     {"scorch", "Name:Test Scorch\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ TapsForMana | ValidCard$ Land | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 2\n"},
@@ -224,7 +232,7 @@ std::string makeDeck()
                              "Test Mill",       "Test Heart",          "Test Banner",       "Test Ashnod",
                              "Test PTower",     "Test PAltar",         "Test Prospector",   "Test Discardland",
                              "Test GraveExile", "Test HandExile",      "Test Charger",      "Test Sylex",
-                             "Test Shockland",  "Test Life Act"}) {
+                             "Test Shockland",  "Test Life Act",       "Test Vanguard",     "Test Banneret"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -279,7 +287,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame(bool automate = true)
+    void startGame(bool automate = true, bool commander = false)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -296,7 +304,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commander,
                           .automateCardEffects = automate};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
@@ -1035,6 +1043,30 @@ TEST_F(ManaTest, ATapsForManaBonusRepeatsACountedAmount)
     GameEventStorage ges;
     EXPECT_EQ(tap(players[0], forest, ges).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 3); // the Forest's own G and one more per Forest
+}
+
+// t8-433: a `TriggerZones$ Command` bonus (Sisay, a plane) applies while its card sits in the command zone, and stops
+// once it is on the battlefield; a battlefield trigger held by a command-zone card never applies from there.
+TEST_F(ManaTest, ACommandZoneBonusAppliesOnlyFromTheCommandZone)
+{
+    startGame(true, true); // command-zone cards need commander rules to be moved there
+    Server_Card *vanguard = put(players[0], "Test Vanguard", ZoneNames::COMMAND);
+    ASSERT_NE(vanguard, nullptr);
+    Server_Card *first = put(players[0], "Forest");
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], first, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 2); // the Forest's own G and the reflected G
+
+    moveZone(players[0], vanguard, ZoneNames::COMMAND, ZoneNames::TABLE);
+    Server_Card *second = put(players[0], "Forest");
+    ASSERT_EQ(tap(players[0], second, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 3); // on the battlefield the Command-zone bonus does not apply
+
+    Server_Card *banneret = put(players[0], "Test Banneret", ZoneNames::COMMAND);
+    ASSERT_NE(banneret, nullptr);
+    Server_Card *third = put(players[0], "Forest");
+    ASSERT_EQ(tap(players[0], third, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 4); // a battlefield trigger in the command zone adds nothing
 }
 
 TEST_F(ManaTest, CommandTowerUsesTheCommandersIdentity)

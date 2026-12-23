@@ -1,5 +1,5 @@
-// CantPlayLand statics: `S:Mode$ CantPlayLand | Player$ You|Player|Opponent` is read; a card set, a chosen name,
-// Origin$ and conditions stay manual with a reason.
+// CantPlayLand statics: `S:Mode$ CantPlayLand | Player$ You|Player|Opponent` is read, and so is a single `Origin$`
+// zone; a card set, a chosen name and conditions stay manual with a reason.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -58,13 +58,26 @@ TEST(CantplaylandSpecTest, OtherFormsStayManual)
 {
     for (const char *line :
          {"Mode$ CantPlayLand | ValidCard$ Card.setARN", "Mode$ CantPlayLand | ValidCard$ Card.NamedCard",
-          "Mode$ CantPlayLand | Player$ You | Origin$ Hand", "Mode$ CantPlayLand | Player$ Player.IsRemembered"}) {
+          "Mode$ CantPlayLand | Player$ Player.IsRemembered"}) {
         const LandPlayStatic spec = parse(line);
         EXPECT_TRUE(spec.present) << line;
         EXPECT_FALSE(spec.isSupported()) << line;
         EXPECT_FALSE(spec.reasons.isEmpty()) << line;
     }
     EXPECT_FALSE(parse("Mode$ CantPlayLand | Player$ You | EffectZone$ Command").isSupported());
+}
+
+TEST(CantplaylandSpecTest, OriginIsReadAsOneZoneWord)
+{
+    const LandPlayStatic spec = parse("Mode$ CantPlayLand | Player$ You | Origin$ Hand");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_EQ(spec.originZone, QStringLiteral("Hand"));
+    EXPECT_TRUE(spec.appliesFrom(QStringLiteral("Hand")));
+    EXPECT_FALSE(spec.appliesFrom(QStringLiteral("Graveyard")));
+    EXPECT_FALSE(spec.appliesFrom(QString())); // a zone-less count does not apply it
+    EXPECT_TRUE(parse("Mode$ CantPlayLand | Player$ You").appliesFrom(QString()));
+    // A list of zones is not one zone word.
+    EXPECT_FALSE(parse("Mode$ CantPlayLand | Player$ You | Origin$ Hand,Graveyard").isSupported());
 }
 
 TEST(CantplaylandSpecTest, GateIsCarriedAndJudgedLater)

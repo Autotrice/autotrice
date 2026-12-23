@@ -103,13 +103,20 @@ const char *kScripts[][2] = {
     {"diffnames", "Name:Test DiffNames\nManaCost:B\nTypes:Sorcery\n"
                   "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | TargetMin$ 0 | TargetMax$ 3 | "
                   "TargetsWithDifferentNames$ True | ValidTgts$ Creature.YouOwn\n"},
+    {"shifter", "Name:Test Shifter\nManaCost:1\nTypes:Creature Shapeshifter\nPT:1/1\nK:Changeling\n"},
+    {"wizard", "Name:Test Wizard\nManaCost:U\nTypes:Creature Wizard\nPT:1/1\n"},
+    {"goblin", "Name:Test Goblin\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
+    {"sametypecounter", "Name:Test SameTypeCounter\nManaCost:B\nTypes:Sorcery\n"
+                        "A:SP$ PutCounter | ValidTgts$ Creature | TgtZone$ Graveyard | TargetMin$ 2 | TargetMax$ 3 | "
+                        "TargetsWithSameCreatureType$ True | CounterType$ P1P1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Power", "Test SameType", "Test DiffNames", "Test Imp", "Test Cub", "Test Bear", "Test Zombie"}) {
+         {"Test Power", "Test SameType", "Test DiffNames", "Test SameTypeCounter", "Test Shifter", "Test Wizard",
+          "Test Goblin", "Test Imp", "Test Cub", "Test Bear", "Test Zombie"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -435,4 +442,49 @@ TEST_F(T6TgtConstraintsBTest, TargetsWithDifferentNames)
     ASSERT_EQ(castAtAll(p, QStringLiteral("Test DiffNames"), {bear, zombie}), Response::RespOk);
     EXPECT_EQ(zoneOf(bear), QString(ZoneNames::HAND));
     EXPECT_EQ(zoneOf(zombie), QString(ZoneNames::HAND));
+}
+
+// A changeling is every creature type, but it must not make two disjointly typed creatures share one: with
+// {changeling, Wizard, Goblin} the Wizard and the Goblin still share nothing.
+TEST_F(T6TgtConstraintsBTest, ChangelingDoesNotJoinDisjointTargets)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *shifter = put(p, QStringLiteral("Test Shifter"), ZoneNames::GRAVE);
+    Server_Card *wizard = put(p, QStringLiteral("Test Wizard"), ZoneNames::GRAVE);
+    Server_Card *goblin = put(p, QStringLiteral("Test Goblin"), ZoneNames::GRAVE);
+    ASSERT_TRUE(shifter && wizard && goblin);
+    // Wizard and Goblin share no creature type, and the changeling can't join them: the resolve is refused.
+    (void)castAtAll(p, QStringLiteral("Test SameTypeCounter"), {shifter, wizard, goblin});
+    for (Server_Card *each : {shifter, wizard, goblin}) {
+        EXPECT_EQ(each->getCounters().value(each->counterIdForType(QStringLiteral("P1P1")), 0), 0);
+    }
+}
+
+// The changeling itself shares a type with any creature, so a pair with one is accepted.
+TEST_F(T6TgtConstraintsBTest, ChangelingSharesWithAnyCreature)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *shifter = put(p, QStringLiteral("Test Shifter"), ZoneNames::GRAVE);
+    Server_Card *wizard = put(p, QStringLiteral("Test Wizard"), ZoneNames::GRAVE);
+    ASSERT_TRUE(shifter && wizard);
+    ASSERT_EQ(castAtAll(p, QStringLiteral("Test SameTypeCounter"), {shifter, wizard}), Response::RespOk);
+    for (Server_Card *each : {shifter, wizard}) {
+        EXPECT_EQ(each->getCounters().value(each->counterIdForType(QStringLiteral("P1P1")), 0), 1);
+    }
+}
+
+// Two plain creatures sharing nothing are refused.
+TEST_F(T6TgtConstraintsBTest, DisjointCreatureTypesRefused)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *wizard = put(p, QStringLiteral("Test Wizard"), ZoneNames::GRAVE);
+    Server_Card *goblin = put(p, QStringLiteral("Test Goblin"), ZoneNames::GRAVE);
+    ASSERT_TRUE(wizard && goblin);
+    (void)castAtAll(p, QStringLiteral("Test SameTypeCounter"), {wizard, goblin});
+    for (Server_Card *each : {wizard, goblin}) {
+        EXPECT_EQ(each->getCounters().value(each->counterIdForType(QStringLiteral("P1P1")), 0), 0);
+    }
 }

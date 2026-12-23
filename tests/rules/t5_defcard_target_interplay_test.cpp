@@ -62,8 +62,22 @@ TEST(DefcardTargetInterplay, AValidTgtsSuppliesTheDefinedTarget)
         << reasons(card(QStringLiteral("Pump | ValidTgts$ Creature | Defined$ Targeted | NumAtt$ 1")))
                .join(QStringLiteral(", "))
                .toStdString();
-    // A combined or filtered form names more than the link's own target, which the handler's target path ignores.
-    EXPECT_TRUE(reasons(card(QStringLiteral("PutCounter | ValidTgts$ Creature | Defined$ Self & Targeted | "
+    // #2563: PutCounter acts on the other parts of a combined form too (resolved in a game by DealDamageDefinedTest's
+    // SelfAndTargetEachGetTheCounter); another API's target path ignores them, and a filtered form names other cards.
+    EXPECT_EQ(reasons(card(QStringLiteral("PutCounter | ValidTgts$ Creature | Defined$ Self & Targeted | "
+                                          "CounterType$ P1P1 | CounterNum$ 1"))),
+              QStringList{});
+    EXPECT_TRUE(reasons(card(QStringLiteral("Pump | ValidTgts$ Creature | Defined$ Self & Targeted | NumAtt$ 1")))
+                    .contains(QStringLiteral("defined:Pump.with-ValidTgts")));
+    // Counters of several kinds or a divided total go through handlers that read the arrows alone.
+    for (const char *amount : {"CounterType$ P1P1,LIFELINK | CounterNum$ 1", "CounterType$ Any | CounterNum$ 1",
+                               "CounterType$ P1P1 | CounterNum$ 2 | DividedAsYouChoose$ 2"}) {
+        EXPECT_TRUE(reasons(card(QStringLiteral("PutCounter | ValidTgts$ Creature | Defined$ Self & Targeted | ") +
+                                 QLatin1String(amount)))
+                        .contains(QStringLiteral("defined:PutCounter.with-ValidTgts")))
+            << amount;
+    }
+    EXPECT_TRUE(reasons(card(QStringLiteral("PutCounter | ValidTgts$ Creature | Defined$ Self & Targeted.Goblin | "
                                             "CounterType$ P1P1 | CounterNum$ 1")))
                     .contains(QStringLiteral("defined:PutCounter.with-ValidTgts")));
     // A form that names something other than the target still names two subjects next to ValidTgts$.

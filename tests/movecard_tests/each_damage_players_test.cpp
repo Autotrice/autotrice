@@ -111,6 +111,9 @@ const char *kScripts[][2] = {
                 "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ Count$CardPower | Defined$ Opponent\n"},
     {"selfhit", "Name:Test Self Hit\nManaCost:1 R\nTypes:Sorcery\n"
                 "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | Defined$ You\n"},
+    {"zaptarget", "Name:Test Zap Target\nManaCost:1 R\nTypes:Sorcery\n"
+                  "A:SP$ EachDamage | ValidTgts$ Creature | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | "
+                  "Defined$ Targeted\n"},
     {"duel", "Name:Test Duel\nManaCost:1 G\nTypes:Instant\n"
              "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBEach\n"
              "SVar:DBEach:DB$ EachDamage | ValidTgts$ Creature.OppCtrl | ToEachOther$ Targeted | "
@@ -121,7 +124,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Zap", "Test Zap Walker", "Test Zap Battle", "Test Burn All", "Test Self Hit",
-                             "Test Duel", "Test Doubler"}) {
+                             "Test Duel", "Test Doubler", "Test Zap Target"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -368,6 +371,25 @@ TEST_F(EachDamagePlayersTest, TwoTargetedCreaturesDamageEachOtherByToughness)
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(golem->getDamage(), 0);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+// #2454: `Defined$ Targeted` beside `ValidTgts$ Creature` restates the arrow (Case of the Gateway Express): the
+// targeted creature is damaged, not refused as "a player".
+TEST_F(EachDamagePlayersTest, DefinedTargetedBesideACreatureTargetDamagesThatCreatureAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Zap Target", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
+    EXPECT_EQ(bear->getDamage(), 1);
+    EXPECT_EQ(life(players[1]), 40);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(bear->getDamage(), 0);
 }
 
 static int counterOf(const Server_Card *card, const char *kind)

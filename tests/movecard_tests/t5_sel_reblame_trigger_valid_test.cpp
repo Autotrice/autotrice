@@ -65,9 +65,12 @@ TEST(TriggerValidReblame, EmptySelectorGetsItsOwnTag)
 
 TEST(TriggerValidReblame, AttachedSelectorsAreReblamed)
 {
-    const QStringList source = reasons(QStringLiteral("Mode$ Attached | ValidSource$ Spell.Aura | Execute$ X"));
-    EXPECT_EQ(source, QStringList{QStringLiteral("valid:Spell")});
+    // The Spell base is read by every caller since #2170, so the source names an unreadable property of its own.
+    const QStringList source = reasons(QStringLiteral("Mode$ Attached | ValidSource$ Aura.nonPurple | Execute$ X"));
+    EXPECT_EQ(source, QStringList{QStringLiteral("valid:nonPurple")});
     expectNoTriggerValid(source);
+    EXPECT_TRUE(reasons(QStringLiteral("Mode$ Attached | ValidSource$ Aura.YouCtrl | Execute$ X")).isEmpty());
+    EXPECT_TRUE(reasons(QStringLiteral("Mode$ Attached | ValidSource$ Spell.Aura | Execute$ X")).isEmpty());
 
     const QStringList target = reasons(QStringLiteral("Mode$ Attached | ValidTarget$ Creature.nonPurple | Execute$ X"));
     EXPECT_EQ(target, QStringList{QStringLiteral("valid:nonPurple")});

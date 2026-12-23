@@ -421,8 +421,9 @@ struct LinkGate
                 out.named = StaticCondition::parseParams(namedOnly);
                 out.reasons.append(out.named.reasons);
                 // A named condition counts the board (graveyard, artifacts, hand ...): an earlier link may change it.
-                // A cast flag (`Kicked <n>`) is fixed when the spell was cast, so no link of the resolve can.
-                if (StaticCondition::kickedCount(out.named.named) == 0) {
+                // A cast flag (`Kicked <n>`, `Bargain`) is fixed when the spell was cast, so no link of the resolve
+                // can.
+                if (!StaticCondition::isCastFlag(out.named.named)) {
                     out.reads.facts.add(linkfacts::Facts::everything());
                 }
             }
@@ -622,8 +623,11 @@ struct LinkGate
             out.compare.op = ConditionCompare::EQ;
             out.compare.value = 0;
         }
-        out.selector =
-            ValidSelector::parse(present, true, false, false, false, true); // J5e: `Spell.Blue` on a targeted spell
+        // SELX: the selector may read an SVar the ability carries (`Card.cmcLEX`, `Permanent.cmcLEY`); the caller
+        // checks that the named value can be counted, and the resolver binds it before matching.
+        out.selector = ValidSelector::parse(present, /*allowX=*/true, /*allowY=*/true, /*allowCombatRefs=*/false,
+                                            /*allowNamedVar=*/false,
+                                            /*allowSpellBase=*/true); // J5e: `Spell.Blue` on a targeted spell
         for (const QString &part : out.selector.unsupported) {
             out.reasons.append(QStringLiteral("valid:") + part);
         }
@@ -733,7 +737,8 @@ struct LinkGate
     static bool xStableAfter(const QString &svar, bool onlyMovesEarlier, const linkfacts::Writes &writes)
     {
         const QString expr = svar.trimmed();
-        return linkfacts::castFixedCount(expr) || // P6a: counts fixed at cast read no board fact
+        return linkfacts::castFixedCount(expr) ||  // P6a: counts fixed at cast read no board fact
+               linkfacts::eventFixedCount(expr) || // the trigger event's record is not changed by a link
                linkfacts::svarStableAfter(expr, writes) ||
                (onlyMovesEarlier && expr.startsWith(QLatin1String("Count$YourCounters")));
     }

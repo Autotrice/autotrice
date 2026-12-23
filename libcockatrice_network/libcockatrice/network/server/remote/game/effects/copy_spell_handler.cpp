@@ -138,10 +138,12 @@ public:
             if (original->isOfferedAbility()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar()); // a granted ability's line
             }
-            // A copy copies the choices made for the original: X, kicker and chosen modes (707.10).
+            // A copy copies the choices made for the original: X, kicker, gift and the foretell state, and the chosen
+            // modes (707.10).
             copy->setXPaid(original->getXPaid());
             copy->setKickerPaid(original->getTimesKicked(), false);
             copy->setGiftPromisedTo(original->getGiftPromisedTo());
+            copy->setForetoldEpoch(original->getForetoldEpoch());
             if (original->getCastModesChosen()) {
                 copy->setCastModes(original->getCastModes());
             }

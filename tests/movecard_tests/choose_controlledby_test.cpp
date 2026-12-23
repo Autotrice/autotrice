@@ -1,6 +1,7 @@
 /** @file choose_controlledby_test.cpp
  *  @brief `ChooseCard | ControlledByPlayer$ Chooser/You`: only the chooser's own permanents are offered, the pick is
- *         remembered for the next link, and undo restores it. Left/Right/Remembered stay by hand. Made-up cards.
+ *         remembered for the next link, and undo restores it. Left/Right name the chooser's neighbour; other
+ *         relative players stay by hand. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -60,6 +61,7 @@
 
 #include <libcockatrice/rules/script_support.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -402,7 +404,7 @@ TEST_F(ChooserCardsTest, YouOffersOnlyTheCastersCreatures)
     checkOffersOnlyMine(1);
 }
 
-TEST_F(ChooserCardsTest, SupportCheckAcceptsChooserAndYouOnly)
+TEST_F(ChooserCardsTest, SupportCheckAcceptsChooserYouAndNeighbours)
 {
     using rules::ScriptAbility;
     const auto reasons = [](const char *who) {
@@ -412,8 +414,17 @@ TEST_F(ChooserCardsTest, SupportCheckAcceptsChooserAndYouOnly)
     };
     EXPECT_TRUE(reasons("Chooser").isEmpty());
     EXPECT_TRUE(reasons("You").isEmpty());
-    for (const char *who : {"Left", "Right", "Remembered", "Opponent"}) {
+    for (const char *who : {"Remembered", "Opponent"}) {
         EXPECT_FALSE(reasons(who).isEmpty()) << who;
+    }
+    // Left and Right name the chooser's neighbour (#2578), never the chooser's own cards.
+    for (const char *who : {"Left", "Right"}) {
+        EXPECT_TRUE(reasons(who).isEmpty()) << who;
+        const rules::ChooseCardSpec spec = rules::ChooseCardSpec::parse(ScriptAbility::parse(
+            QString("DB$ ChooseCard | Defined$ You | Choices$ Creature | ControlledByPlayer$ %1 | Mandatory$ True")
+                .arg(who)));
+        EXPECT_EQ(spec.controlledByRelative, QString(who));
+        EXPECT_FALSE(spec.chooserCards) << who;
     }
     // a different chooser makes "You" ambiguous
     EXPECT_FALSE(rules::checkAbilityLink(ScriptAbility::parse(
