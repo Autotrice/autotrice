@@ -697,6 +697,7 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
         if (ManaTapper::counterIdFor(this, rules::ManaPool::letter(i)) == counterId) {
             restrictedLots.clamp(i, newValue);
             persistentMana.at(i) = qMin(persistentMana.at(i), qMax(0, newValue));
+            combatMana.at(i) = qMin(combatMana.at(i), persistentMana.at(i));
         }
     }
     if (!game->getCommanderRules()) {
