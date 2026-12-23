@@ -125,7 +125,14 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
         }
         facts.keywords = list;
     }
-    const rules::Match match = affected.matches(facts);
+    rules::Match match = rules::Match::No;
+    rules::ValidSelector selector = affected;
+    if (line.effect && line.effect->chosenNumber && selector.readsChosenNumber(line.face->svars)) {
+        // `Creature.cmcEQChosen`, `Card.cmcLTX` with `X:Count$ChosenNumber`: the Effect stamped the number, so the
+        // selector's X is that number (a card's own xValue still wins in ValidSelector::matches).
+        selector.bindX(*line.effect->chosenNumber);
+    }
+    match = selector.matches(facts);
     // GRANT-STATIC: the grantor's own gate or selector was undecidable, so a Yes here is only a maybe.
     return line.uncertain && match == rules::Match::Yes ? rules::Match::Unknown : match;
 }
@@ -625,6 +632,13 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             if (!table) {
                 facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
                 facts.youOwn = player == line.player;
+                // MYR-WELDER: a card in exile that the source imprinted was exiled with it. Only the imprint record
+                // is kept, so other off-battlefield zones leave `ExiledWithSource` unanswerable.
+                if (from->getZone() && from->getZone()->getName() == QLatin1String(ZoneNames::EXILE) &&
+                    facts.imprintedKnown) {
+                    facts.exiledWithSourceKnown = true;
+                    facts.exiledWithSource = facts.isImprinted;
+                }
             }
             bool gainsActivated = gains.hasFrom;
             if (gainsActivated) {

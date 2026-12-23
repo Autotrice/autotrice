@@ -162,6 +162,12 @@ struct TurnHistory
     /// Damage each object dealt and was dealt this turn, keyed by card identity and zone-change count.
     QHash<QPair<quintptr, int>, int> damageDoneBy;
     QHash<QPair<quintptr, int>, int> damageReceived;
+    /// COMPAT-DAMAGE: the combat part of damageDoneBy, and the objects that dealt combat damage to a creature
+    /// (`dealtCombatDamageThisTurn` / `dealtCombatDamageThisTurn Creature`).
+    QHash<QPair<quintptr, int>, int> combatDamageDoneBy;
+    QSet<QPair<quintptr, int>> combatDamageToCreatureBy;
+    /// A combat damage recipient's type could not be read, so the to-a-creature record answers nothing.
+    bool combatDamageRecipientUnknown = false;
     /// THIS-TURN-ENTERED: the zone each object that changed zone this turn came from (ZoneNames; empty: no zone, as a
     /// token), keyed by the card's identity (its address, which is only compared, never followed). A card absent here
     /// did not enter its zone this turn. Being part of the history it is cleared when a turn begins and put back with
@@ -180,6 +186,9 @@ struct TurnHistory
     /// How many attacks each source (identity and zone-change count) has declared this turn, raised when one is
     /// declared and lowered when it is taken back (`FirstAttack$`).
     QHash<QPair<quintptr, int>, int> attacksDeclaredBySource;
+    /// How many times each source (identity and zone-change count) has regenerated this turn, raised when a
+    /// regeneration shield is used on it (`Count$RegeneratedThisTurn`).
+    QHash<QPair<quintptr, int>, int> regeneratedThisTurn;
     /// Distinct opponent player ids each player declared an attack against this turn (persists if attackers die or
     /// change controllers, cleared if undeclared; `PlayerCountPropertyYou$OpponentsAttackedThisTurn`).
     QHash<int, QHash<int, QSet<QPair<quintptr, int>>>> attackedOpponentsByPlayer;

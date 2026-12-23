@@ -60,7 +60,11 @@ TEST(GainControlMass, OtherShapesStayManual)
             .contains("newController:TargetedController"));
     EXPECT_TRUE(reasons("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature | NewController$ TargetedPlayer")
                     .isEmpty());
-    EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | LoseControl$ LeavesPlay").isEmpty());
+    // GAINCONTROL-MASS-DURATION: the while-source durations run (the handler gives those effects the same
+    // while-source duration as a single-card take); a static command check and a mix with EOT stay manual.
+    EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | LoseControl$ LeavesPlay").isEmpty());
+    EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | LoseControl$ StaticCommandCheck").isEmpty());
+    EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | LoseControl$ EOT,LeavesPlay").isEmpty());
     // RememberControlled$ is read: the permanent taken is the chain's Remembered card.
     EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | RememberControlled$ True").isEmpty());
     // AllValid with a targeted player is supported since M2-2 (#1578).

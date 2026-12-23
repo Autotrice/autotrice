@@ -73,6 +73,16 @@ Match both(Match a, Match b)
     return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
 }
 
+/// COMPAT-DAMAGE: `dealtCombatDamageThisTurn` names the combat damage the card dealt this turn, and Forge glues a
+/// recipient selector on with a space (`dealtCombatDamageThisTurn Creature`). Only the creature recipient is read
+/// here; the bare `dealtCombatDamagetoAny` is a state property beside `dealtDamagetoAny`.
+bool parseDealtCombatDamageProp(const QString &prop, bool &toCreature)
+{
+    static const QLatin1String creatureForm("dealtCombatDamageThisTurn Creature");
+    toCreature = prop == creatureForm;
+    return toCreature || prop == QLatin1String("dealtCombatDamageThisTurn");
+}
+
 /// DAMAGED-BY: `DamagedBy` and `DamagedBy <selector>` name the cards that damaged this card this turn. Forge also
 /// glues the selector on (`DamagedBySpider.YouCtrl`), and a bare `DamagedBy` means the resolving source itself.
 bool parseDamagedByProp(const QString &prop, QString &nested)
@@ -2532,15 +2542,15 @@ ValidSelector ValidSelector::parse(const QString &text,
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {
         "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast", "SecondSpellCastThisTurn", "prowled", "sneaked",
-        "spectacle", "activated", "wasDealtDamageThisTurn", "dealtDamageThisTurn", "dealtDamagetoAny", "Damaged",
-        "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn",
-        "firstTurnControlled", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged", "IsRingbearer",
-        "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn", "!attackedLastTurn",
-        "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp",
-        "!faceUp", "equipped", "Attached", "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters",
-        "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "FullyUnlocked", "foretold", "prepared",
-        "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard",
-        "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard",
+        "spectacle", "activated", "wasDealtDamageThisTurn", "dealtDamageThisTurn", "dealtDamagetoAny",
+        "dealtCombatDamagetoAny", "Damaged", "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned",
+        "Transformed", "milledThisTurn", "firstTurnControlled", "CastSaSource", "CastSaSource$CardManaCost",
+        "isDamaged", "!isDamaged", "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn",
+        "attackedLastTurn", "!attackedLastTurn", "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou",
+        "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached", "!equipped", "!Attached", "enchanted",
+        "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "FullyUnlocked",
+        "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary",
+        "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved",
         // OPT-ATTACK-COST: the exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
@@ -2681,6 +2691,7 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString bottomZone;
             QString bottomType;
             QString damagedNested;
+            bool dealtToCreature = false;
             QString manaColor;
             QString abilitySpec;
             QString controllerControlsSel;
@@ -2701,6 +2712,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                    (parseIsTargetingProp(p, isTargetingNested) &&
                     (isTargetingPlayerForm(isTargetingNested) ||
                      ValidSelector::parse(isTargetingNestedText(isTargetingNested)).isSupported())) ||
+                   parseDealtCombatDamageProp(p, dealtToCreature) ||
                    (parseDamagedByProp(p, damagedNested) &&
                     ValidSelector::parse(damagedByNested(damagedNested), xOk).isSupported()) ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
@@ -3662,6 +3674,15 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         } else if (prop == QLatin1String("dealtDamageThisTurn")) {
             // Damage the card dealt (not received), from the turn history's per-object record.
             m = !card.dealtDamageByKnown ? Match::Unknown : card.dealtDamageByThisTurn ? Match::Yes : Match::No;
+        } else if (bool toCreature = false; parseDealtCombatDamageProp(prop, toCreature)) {
+            // COMPAT-DAMAGE: the combat part of the same record; the ` Creature` form asks whether it hit a creature.
+            const bool recordKnown = toCreature ? card.dealtCombatDamageToCreatureKnown : card.dealtCombatDamageByKnown;
+            const bool dealt = toCreature ? card.dealtCombatDamageToCreatureThisTurn : card.dealtCombatDamageByThisTurn;
+            m = !recordKnown ? Match::Unknown : dealt ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("dealtCombatDamagetoAny")) {
+            m = !card.dealtCombatDamageByKnown     ? Match::Unknown
+                : card.dealtCombatDamageByThisTurn ? Match::Yes
+                                                   : Match::No;
         } else if (prop == QLatin1String("equipped") || prop == QLatin1String("!equipped")) {
             m = !card.equippedKnown                                      ? Match::Unknown
                 : (card.equipped == (prop == QLatin1String("equipped"))) ? Match::Yes
@@ -4356,6 +4377,17 @@ Match ValidSelector::matches(const CardFacts &card) const
         reportGap(QStringLiteral("valid:unknown"), source); // GAP-LOG
     }
     return result;
+}
+
+bool ValidSelector::readsChosenNumber(const QMap<QString, QString> &svars) const
+{
+    if (!usesX()) {
+        return false;
+    }
+    if (xVar == QLatin1String("ChosenNumber")) {
+        return true; // `cmcEQChosen`: the Chosen suffix is the built-in ChosenNumber count
+    }
+    return svars.value(xVar).trimmed() == QLatin1String("Count$ChosenNumber");
 }
 
 bool isCreatureTypeWord(const QString &word)

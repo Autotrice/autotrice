@@ -843,6 +843,14 @@ void parseForetell(const ScriptAbility &trigger, TriggerSpec &spec)
     parsePlayerSubject(trigger, spec, QStringLiteral("Foretell"));
 }
 
+/// Mode$ CollectEvidence: a player collected evidence, exiling cards from their graveyard whose mana values total the
+/// amount as a cost (CR 701.59). ValidPlayer$ names who.
+void parseCollectEvidence(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::CollectEvidence;
+    parsePlayerSubject(trigger, spec, QStringLiteral("CollectEvidence"));
+}
+
 /// Mode$ Shuffled: a player shuffled their library. ValidPlayer$ names who.
 void parseShuffled(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -1001,6 +1009,22 @@ void registerForetellTrigger(TriggerModeRegistry &registry)
     rule.matches = playerSubjectMatches;
     rule.subjectIsPlayer = true; // the player who foretold is the subject
     rule.defaultText = QStringLiteral("Whenever a player foretells a card.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerCollectEvidenceTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("CollectEvidence");
+    mode.apis = {QStringLiteral("CollectEvidence")};
+    mode.parse = parseCollectEvidence;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::CollectEvidence;
+    rule.matches = playerSubjectMatches;
+    rule.subjectIsPlayer = true; // the player who collected is the subject
+    rule.defaultText = QStringLiteral("Whenever a player collects evidence.");
     mode.events.append(rule);
     registry.add(mode);
 }
@@ -1493,6 +1517,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerTurnBeginTrigger(*this);
     registerPayLifeTrigger(*this);
     registerForetellTrigger(*this);
+    registerCollectEvidenceTrigger(*this);
     registerShuffledTrigger(*this);
     registerChangesControllerTrigger(*this);
     registerDayTimeChangesTrigger(*this);

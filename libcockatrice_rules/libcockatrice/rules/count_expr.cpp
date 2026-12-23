@@ -32,6 +32,8 @@ enum class OpKind
     Thrice,
     HalfUp,
     HalfDown,
+    ThirdUp,
+    ThirdDown,
     DivideDown,
     DivideUp,
     Mod,
@@ -117,6 +119,7 @@ struct CountExpr::Node
         HistoryScried,       ///< Count$YouScryThisTurn
         PlayersAttackedYouLastTurn, ///< PlayerCount*$HasPropertyattackedYouTheirLastTurn
         SourceAttacksThisTurn,      ///< Count$CardNumAttacksThisTurn: attacks by the source card
+        SourceRegeneratedThisTurn,  ///< Count$RegeneratedThisTurn: regenerations of the source card this turn
         TopOfLibraryCmc,            ///< Count$TopOfLibraryCMC: mana value of the top card of your library
         ManaPoolAmount,             ///< Count$ManaPool:All / Count$ManaPool:<color>: mana in your pool
         TeamworkPaid,               ///< Count$Teamwork.<if cast with teamwork>.<if not>
@@ -203,6 +206,7 @@ struct CountExpr::Node
     bool graveyard = false;
     bool hand = false;    ///< `Valid...,Hand <selector>`: count the caster's own hand cards
     bool library = false; ///< `Valid...,Library <selector>`: count the caster's own library cards
+    bool command = false; ///< `ValidCommand`: count the cards in the command zones (a public zone)
     bool oppHands = false;
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
     QString namedCard;   ///< Cards: `Card.namedAncestral Anger`: only cards with exactly this name count
@@ -743,8 +747,11 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
         if (node.library && (!board.yourLibrary || !scan(*board.yourLibrary, true))) {
             return std::nullopt; // the server didn't list the caster's library
         }
+        if (node.command && !board.commandKnown) {
+            return std::nullopt; // the server didn't list the command zones, so a count would be a guess
+        }
         if ((node.battlefield && !scan(board.battlefield)) || (node.graveyard && !scan(board.yourGraveyard, true)) ||
-            (node.graveyard && !scan(board.oppGraveyards, true))) {
+            (node.graveyard && !scan(board.oppGraveyards, true)) || (node.command && !scan(board.commandZone, true))) {
             return std::nullopt;
         }
     }
@@ -1660,6 +1667,11 @@ std::optional<int> applyOp(const Node::Op &op, int value, const BoardView &board
             return value < 0 ? std::nullopt : std::optional<int>((value + 1) / 2);
         case OpKind::HalfDown:
             return value < 0 ? std::nullopt : std::optional<int>(value / 2);
+        case OpKind::ThirdUp:
+            // Pox-style "a third, rounded up": the same non-negative limit as the halves.
+            return value < 0 ? std::nullopt : std::optional<int>((value + 2) / 3);
+        case OpKind::ThirdDown:
+            return value < 0 ? std::nullopt : std::optional<int>(value / 3);
         case OpKind::DivideDown:
             // `/DivideEvenlyDown.N`: whole division, rounding down; only non-negative values over a positive N.
             return (value < 0 || n <= 0) ? std::nullopt : std::optional<int>(value / n);
@@ -2429,6 +2441,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->attackersTruncated ? std::nullopt : std::optional<int>(total);
             }
             break;
+        case Node::SourceRegeneratedThisTurn:
+            if (board.sourceKey && board.turnHistory) {
+                value = board.turnHistory->regeneratedThisTurn.value(*board.sourceKey, 0);
+            }
+            break;
         case Node::TopOfLibraryCmc:
             if (board.yourLibrary) {
                 if (board.yourLibrary->isEmpty()) {
@@ -2928,6 +2945,8 @@ bool parseSuffix(const QString &suffix,
         {"Thrice", OpKind::Thrice, false},
         {"HalfUp", OpKind::HalfUp, false},
         {"HalfDown", OpKind::HalfDown, false},
+        {"ThirdUp", OpKind::ThirdUp, false},
+        {"ThirdDown", OpKind::ThirdDown, false},
         {"DivideEvenlyDown", OpKind::DivideDown, true},
         {"DivideEvenlyUp", OpKind::DivideUp, true},
         {"Mod", OpKind::Mod, true},
@@ -3402,6 +3421,12 @@ bool parsePlayerCountFamily(const QString &head,
         if (rest.startsWith(QLatin1String("Valid "))) {
             parsed.playerMode = highest ? QStringLiteral("HighestValid") : QStringLiteral("LowestValid");
             known = parseCountSelector(rest.mid(6).trimmed(), false, parsed, reasons);
+        } else if (rest == QLatin1String("ValidHand Card.YouOwn")) {
+            // A hand's cards are its holder's, so the extreme over the matching hand cards is the extreme hand size
+            // (the same reading the Library form above takes, and hands are hidden: only their sizes are known).
+            parsed.playerMode = highest ? QStringLiteral("Highest") : QStringLiteral("Lowest");
+            parsed.listProp = QStringLiteral("Hand");
+            known = true;
         } else {
             const QString stat = playerCountStat(rest);
             if (!stat.isEmpty() && stat != QLatin1String("LifeLostThisTurn") &&
@@ -3743,7 +3768,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::YouActive;
         return node;
     }
-    if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisCombat")) {
+    if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisCombat") ||
+        head == QLatin1String("TriggeredPlayersAttackedTarget$Amount")) {
+        // The distinct players the triggering declaration attacked: Forge's PlayerCount form, and the
+        // `TriggeredPlayersAttackedTarget$Amount` count Commander Liara Portyr reads.
         node->kind = Node::TriggerOpponentsAttackedCount;
         return node;
     }
@@ -3883,20 +3911,20 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::OpponentCount;
         return node;
     }
-    if (head.startsWith(QLatin1String("PlayerCountPlayers$HighestValid"))) {
+    // The two `PlayerCountPlayers$HighestValid` forms that read a list the board keeps as one node. Every other
+    // extreme over a `Valid <selector>` is one entry of the family table (parsePlayerCountFamily), so it is not
+    // refused here.
+    if (head == QLatin1String("PlayerCountPlayers$HighestValidGraveyard Card.YouOwn")) {
         // The most cards of the remembered (discarded) set any one player owns: Windfall. Only the remembered set is
         // understood; the zone list in front of it names where Forge looks for the cards and does not change the count.
-        if (head == QLatin1String("PlayerCountPlayers$HighestValidGraveyard Card.YouOwn")) {
-            // Every card in a graveyard is its owner's, so the count is the size of the biggest graveyard.
-            node->kind = Node::HighestGraveyard;
-            return node;
-        }
-        if (head.endsWith(QLatin1String(" Card.IsRemembered+YouOwn"))) {
-            node->kind = Node::HighestDiscarded;
-            return node;
-        }
-        reasons.append(QStringLiteral("count:PlayerCountPlayers$HighestValid"));
-        return nullptr;
+        // Every card in a graveyard is its owner's, so the count is the size of the biggest graveyard.
+        node->kind = Node::HighestGraveyard;
+        return node;
+    }
+    if (head.startsWith(QLatin1String("PlayerCountPlayers$HighestValid")) &&
+        head.endsWith(QLatin1String(" Card.IsRemembered+YouOwn"))) {
+        node->kind = Node::HighestDiscarded;
+        return node;
     }
     {
         static const QRegularExpression moreLands{
@@ -4599,6 +4627,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::SourceAttacksThisTurn;
         return node;
     }
+    if (keyword == QLatin1String("RegeneratedThisTurn") && arg.isEmpty()) {
+        // How often the source permanent has regenerated this turn (Spiny Starfish).
+        node->kind = Node::SourceRegeneratedThisTurn;
+        return node;
+    }
     if (keyword == QLatin1String("TopOfLibraryCMC") && arg.isEmpty()) {
         // The mana value of the top card of your library; the server lists the library only when an expression needs
         // it (usesLibraryCards).
@@ -4982,6 +5015,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     bool stackZone = false;
     bool handZone = false;
     bool libraryZone = false;
+    bool commandZone = false;
     bool selfOnly = false;
     bool zonesKnown = true;
     for (const QString &part : keyword.split(QLatin1Char(','))) {
@@ -5008,8 +5042,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             handZone = true;
         } else if (zone == QLatin1String("Library")) {
             libraryZone = true;
+        } else if (zone == QLatin1String("Command")) {
+            commandZone = true;
         } else {
-            zonesKnown = false; // a zone the board does not carry (Command, Sideboard, ...)
+            zonesKnown = false; // a zone the board does not carry (Sideboard, ...)
         }
     }
     // Only the caster's own hand and library are listed: a selector another player's cards could match there stays
@@ -5018,7 +5054,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
         return nullptr;
     }
-    const bool plain = battlefieldZone && !graveyardZone && !exileZone && !stackZone && !handZone && !libraryZone;
+    const bool plain =
+        battlefieldZone && !graveyardZone && !exileZone && !stackZone && !handZone && !libraryZone && !commandZone;
     const bool grave = graveyardZone && !battlefieldZone;
     node->kind = Node::Cards;
     node->battlefield = battlefieldZone;
@@ -5027,6 +5064,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     node->exile = exileZone;
     node->hand = handZone;
     node->library = libraryZone;
+    node->command = commandZone;
     node->selfOnly = selfOnly;
     // `Count$Valid Saga.YouCtrl$CardCounters.LORE`: the counters of one type on the matching permanents.
     QString selectorText = arg;
@@ -5412,6 +5450,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("TargetedPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredDefendingPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredPlayer$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredPlayersAttackedTarget$")) ||
         trimmed.startsWith(QLatin1String("TriggeredTarget$")) ||
         trimmed.startsWith(QLatin1String("TriggeredAttacker$")) ||
         trimmed.startsWith(QLatin1String("TriggeredBlocker$")) ||

@@ -373,6 +373,13 @@ bool namesOwnTargetsExactly(const DefinedSpec &defined, const ScriptAbility &abi
     return defined.kind == DefinedSpec::Targeted && !defined.usesParentTarget() && defined.selector.source.isEmpty();
 }
 
+/// APIs whose handler acts on `Defined$` even when the link also names a player with `ValidTgts$`: the player is an
+/// actor the effect reads (an X count, an unless-cost payer, a chooser), not a card subject.
+bool handlerActsOnDefinedBesidePlayerTarget(const QString &api)
+{
+    return api == QLatin1String("ChangeZone") || api == QLatin1String("PutCounter");
+}
+
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
 bool definedAllowsValid(const QString &api)
 {
@@ -914,6 +921,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasLifeAmount = true; // TriggerCount$LifeAmount
             break;
         case TriggerSpec::Event::Foretell:
+        case TriggerSpec::Event::CollectEvidence:
             scope.hasTriggeredPlayer = true;
             break;
         case TriggerSpec::Event::RingTemptsPlayer:
@@ -1811,6 +1819,29 @@ bool rememberZoneReadable(const QString &zone)
     return zones.contains(zone);
 }
 
+/// AMOUNT-ALIAS: some effects write their count as `Amount$ N` beside the key they read (`ChangeNum$` for a zone
+/// move, `NumCards$` for a draw). The alias is read only when it names the same number the effect will use, so the
+/// server never runs a different count than the script says.
+bool amountAliasOfCount(const ScriptAbility &ability, const QString &key, const QString &value)
+{
+    if (key != QLatin1String("Amount")) {
+        return false;
+    }
+    static const QHash<QString, QString> countKeys = {
+        {QStringLiteral("ChangeZone"), QStringLiteral("ChangeNum")},
+        {QStringLiteral("Draw"), QStringLiteral("NumCards")},
+    };
+    const QString countKey = countKeys.value(ability.api);
+    if (countKey.isEmpty()) {
+        return false;
+    }
+    bool amountOk = false;
+    const int amount = value.trimmed().toInt(&amountOk);
+    bool countOk = false;
+    const int count = ability.param(countKey, QStringLiteral("1")).trimmed().toInt(&countOk);
+    return amountOk && countOk && amount == count;
+}
+
 void checkParams(const ScriptAbility &ability,
                  const QSet<QString> &allowed,
                  QStringList &reasons,
@@ -2391,8 +2422,15 @@ void checkParams(const ScriptAbility &ability,
             const bool ownTargetIsCard =
                 !ability.has(QStringLiteral("ValidTgts")) ||
                 TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
+            // AUX-PLAYER-TARGET: a player-only ValidTgts$ beside a Defined$ the handler acts on is read as an actor,
+            // not a second subject. THIS-DEFINED: Pump's ThisDefinedAndTgts$ Self covers a Defined$ Self beside its
+            // targets (the handler appends the source).
+            const bool sourceCoveredByThisDefined =
+                ability.api == QLatin1String("Pump") && defined.kind == DefinedSpec::Self &&
+                ability.param(QStringLiteral("ThisDefinedAndTgts")).trimmed() == QLatin1String("Self");
             if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight") &&
                 !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self")) &&
+                !definedBesidePlayerTarget(ability) && !sourceCoveredByThisDefined &&
                 (!namesOwnTargetsExactly(defined, ability) || !ownTargetIsCard)) {
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
@@ -3059,7 +3097,8 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("DividedAsYouChoose") && allowed.contains(key) &&
             !ability.has(QStringLiteral("ValidTgts")) && !pickedCounterSplit) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key)); // only divided among targets
-        } else if (!allowed.contains(key) && !commonParams().contains(key)) {
+        } else if (!allowed.contains(key) && !commonParams().contains(key) &&
+                   !amountAliasOfCount(ability, key, value)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
         } else if (numericParams().contains(key) && !isInteger(value) &&
                    !((ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll")) &&
@@ -3335,6 +3374,13 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         if (type.isEmpty() || type == QLatin1String("Any") || type == QLatin1String("All")) {
             reasons.append(QStringLiteral("counter:%1.type").arg(api));
         }
+        // HONE-COUNTER: a hone counter's rules meaning (each one grants +1/+0 to the equipped creature) is not
+        // modelled, so a card that puts one on would read as automated while the bonus never applies.
+        for (const QString &kind : type.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (kind.trimmed().compare(QLatin1String("HONE"), Qt::CaseInsensitive) == 0) {
+                reasons.append(QStringLiteral("counter:%1.hone").arg(api));
+            }
+        }
         if (api == QLatin1String("PutCounterAll")) {
             if (!ability.has(QStringLiteral("ValidCards"))) {
                 reasons.append(QStringLiteral("valid:PutCounterAll.nothing-valid"));
@@ -3359,7 +3405,10 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             if (!ability.has(QStringLiteral("Defined")) && !selfDefault) {
                 reasons.append(QStringLiteral("targets:none"));
             }
-        } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+        } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None &&
+                   // AUX-PLAYER-TARGET: a player the link reads for a count or a cost (Defined$ names the cards) is
+                   // not the counter subject.
+                   !definedBesidePlayerTarget(ability)) {
             reasons.append(QStringLiteral("valid:Player"));
         }
         return;
@@ -3925,6 +3974,9 @@ void checkChain(const CardFace &face,
          ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner"))) {
         reasons.append(QStringLiteral("param:Draw.Upto"));
     }
+    // Whether this link's gate can only be read after the earlier links ran (it reads what one of them may
+    // change): the resolver then needs a guard, which refuses an asking link, so an Optional$ one stays manual.
+    bool gateNeedsGuard = false;
     {
         // CONDITION-GATE: the gate is measured when the link is planned, before the earlier links have run.
         const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
@@ -3938,6 +3990,7 @@ void checkChain(const CardFace &face,
             const bool xMayChange = gate.selector.usesX() && !flow.earlier.isEmpty() &&
                                     !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar),
                                                             flow.earlierNotMove.isEmpty(), flow.writes);
+            gateNeedsGuard = disturbed || xMayChange;
             const bool remembered = !gate.onBattlefield && gate.defined.needsRemembered();
             // H6/T5b: a gate on the cards an earlier link remembered: the guard reads the planned set when the step
             // is reached (RememberedCards in game/effect_handler.h), so any producer that plans its cards works;
@@ -4083,9 +4136,6 @@ void checkChain(const CardFace &face,
             ((ability.api == QLatin1String("Dig") || ability.api == QLatin1String("DigMultiple")) &&
              ability.param(QStringLiteral("ChangeNum")) != QLatin1String("All")) ||
             picksOneOfEachFromGraveyard(ability);
-        if (ability.has(QStringLiteral("Optional")) && !optionalAskedByHandler) {
-            reasons.append(QStringLiteral("condition:Optional"));
-        }
         // H4a: a RepeatEach / GenericChoice measures its gate while the chain is expanded, where no trigger event,
         // target or remembered card is in hand yet; it reads the board alone.
         if (ability.api == QLatin1String("RepeatEach") || ability.api == QLatin1String("GenericChoice")) {
@@ -4130,6 +4180,17 @@ void checkChain(const CardFace &face,
             if (!pausesSvarHere && ((!reread && !allStable) || !amountReadable)) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }
+            // Whatever the guard could re-read, an asking link can't be guarded: a count that is not stable
+            // when the link is planned keeps the Optional manual too.
+            if (!flow.earlier.isEmpty() && (!allStable || !amountReadable)) {
+                gateNeedsGuard = true;
+            }
+        }
+        // The "may" is asked when the chain is expanded, before the gate is measured. That stands when the gate
+        // can be re-read by a guard (the link is not asking, or its family plans the ask itself); the guard refuses
+        // an asking link, so a gate that is only readable after the earlier links ran keeps the Optional manual.
+        if (ability.has(QStringLiteral("Optional")) && !optionalAskedByHandler && gateNeedsGuard && !reread) {
+            reasons.append(QStringLiteral("condition:Optional"));
         }
     }
     if (ability.api == QLatin1String("ChoosePlayer")) {
@@ -6261,6 +6322,21 @@ QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString,
     return {QStringLiteral("param:%1.%2").arg(ability.api, key)};
 }
 
+bool definedBesidePlayerTarget(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("ValidTgts")) || !ability.has(QStringLiteral("Defined")) ||
+        !handlerActsOnDefinedBesidePlayerTarget(ability.api)) {
+        return false;
+    }
+    const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+    if (defined.kind == DefinedSpec::Combined || defined.kind == DefinedSpec::Unsupported || defined.needsTarget() ||
+        defined.hasPlayerPart()) {
+        return false;
+    }
+    const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    return spec.isSupported() && spec.players != TargetSpec::None && !spec.hasCards;
+}
+
 QStringList checkAbilityLink(const ScriptAbility &ability,
                              bool playerChosen,
                              const QMap<QString, QString> *svars,
@@ -6830,6 +6906,34 @@ bool ignoreEffectCostReadable(const QString &text)
     // only its shape is judged (a known cost part or mana, no unknown token).
     const Cost cost = Cost::parse(text.trimmed());
     return !cost.empty && cost.unknownTokens.isEmpty();
+}
+
+bool staticZoneOk(const ScriptAbility &ability,
+                  const QSet<QString> &allowedZones,
+                  QStringList &reasons,
+                  const QString &key,
+                  bool *everyZone,
+                  bool *commandZone)
+{
+    bool ok = true;
+    const QString text = ability.param(key, QStringLiteral("Battlefield"));
+    for (const QString &raw : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = raw.trimmed();
+        if (everyZone && zone.compare(QLatin1String("All"), Qt::CaseInsensitive) == 0) {
+            *everyZone = true; // active in every zone: no single zone to refuse
+            continue;
+        }
+        const bool allowed = std::any_of(allowedZones.cbegin(), allowedZones.cend(), [&zone](const QString &word) {
+            return word.compare(zone, Qt::CaseInsensitive) == 0;
+        });
+        if (!allowed) {
+            reasons.append(QStringLiteral("zone:") + zone);
+            ok = false;
+        } else if (commandZone && zone.compare(QLatin1String("Command"), Qt::CaseInsensitive) == 0) {
+            *commandZone = true;
+        }
+    }
+    return ok;
 }
 
 QString attributedParamReason(const QString &api, const QString &reason)

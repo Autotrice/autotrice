@@ -430,6 +430,14 @@ struct CardFacts
     /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
     bool dealtDamageByKnown = false;
     bool dealtDamageByThisTurn = false;
+    /// COMPAT-DAMAGE: the combat part of the same record (`dealtCombatDamageThisTurn`, `dealtCombatDamagetoAny`).
+    /// dealtCombatDamageByKnown is false where the history is not kept or was truncated.
+    bool dealtCombatDamageByKnown = false;
+    bool dealtCombatDamageByThisTurn = false;
+    /// The same record narrowed to combat damage dealt to a creature (`dealtCombatDamageThisTurn Creature`);
+    /// dealtCombatDamageToCreatureKnown is false while a recipient's type could not be read.
+    bool dealtCombatDamageToCreatureKnown = false;
+    bool dealtCombatDamageToCreatureThisTurn = false;
     /// DAMAGED-BY: the cards that damaged this card this turn (`DamagedBy <selector>`), as facts of those cards so
     /// the nested selector is judged like any other card (a bare `DamagedBy` is `DamagedBy Self`). damagedByKnown is
     /// false where the turn history is not read (automation off, or truncated), which makes the property
@@ -847,6 +855,9 @@ public:
     {
         return hasX;
     }
+    /// Whether the `X` test reads the number an Effect stamped with `SetChosenNumber$` (`cmcEQChosen`, or `powerLEX`
+    /// with `X:Count$ChosenNumber`): the caller binds it with bindX(). @p svars is the face holding the line.
+    [[nodiscard]] bool readsChosenNumber(const QMap<QString, QString> &svars) const;
     /// CANT-BLOCK-BY: the SVar a dynamic numeric test names ("X", "Y" or, with allowNamedVar, any SVar; empty without
     /// one).
     QString xVar;

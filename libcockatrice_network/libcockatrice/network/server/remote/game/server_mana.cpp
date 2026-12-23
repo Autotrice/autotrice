@@ -1487,6 +1487,10 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
                 }
             }
         }
+        if (checked.record.collectEvidence) {
+            // Mode$ CollectEvidence: the picks were exiled as collecting evidence (CR 701.59).
+            game->notePlayerEvent(rules::TriggerSpec::Event::CollectEvidence, player->getPlayerId());
+        }
     }
     if (!checked.record.exhaustKey.isEmpty()) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
@@ -2367,6 +2371,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         // MANA-COST-PICK: the cards move in apply(); the record says where each came from so undo puts it back.
         const bool discard = ability.cardPick.kind == QLatin1String("Discard");
         const bool fromGrave = ability.cardPick.kind == QLatin1String("ExileFromGrave");
+        record.collectEvidence = ability.cardPick.totalManaValue;
         Server_CardZone *fromZone = player->getZones().value(fromGrave ? ZoneNames::GRAVE : ZoneNames::HAND, nullptr);
         ManaRecord::AltExiled moved;
         moved.cardId = picked->getId();
