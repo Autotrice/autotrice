@@ -1408,6 +1408,33 @@ QString controllerPropertyReason(const rules::CardScriptLibrary &library,
     return {};
 }
 
+/// `TargetType$ Spell.YouCtrl` / `Spell.OppCtrl` on a ChangeZone off the stack (Smirking Spelljacker): the targeted
+/// spell must be controlled by the caster (or by an opponent). A plain `Spell` has no controller filter here, and the
+/// counter family reads its own TargetType. Empty when the spell may be taken.
+QString changeZoneStackTypeReason(const rules::ScriptAbility &link,
+                                  const Server_Player *caster,
+                                  const Server_Card *card,
+                                  const Server_Player *controller)
+{
+    if (link.api != QLatin1String("ChangeZone") || !card || !card->getZone() ||
+        card->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+        return {};
+    }
+    const QString type = link.param(QStringLiteral("TargetType")).trimmed();
+    const bool youCtrl = type == QLatin1String("Spell.YouCtrl");
+    const bool oppCtrl = type == QLatin1String("Spell.OppCtrl");
+    if (!youCtrl && !oppCtrl) {
+        return {};
+    }
+    if (!controller) {
+        return QStringLiteral("can't tell who controls %1; resolve it by hand").arg(nameOf(card));
+    }
+    if ((youCtrl && controller != caster) || (oppCtrl && controller == caster)) {
+        return QStringLiteral("%1 is controlled by the wrong player").arg(nameOf(card));
+    }
+    return {};
+}
+
 Legality readTarget(const rules::CardScriptLibrary &library,
                     Server_Player *caster,
                     const Server_Card *spell,
@@ -1468,6 +1495,10 @@ Legality readTarget(const rules::CardScriptLibrary &library,
             reasonOut = propertyReason;
             return Legality::Illegal;
         }
+    }
+    if (const QString typeReason = changeZoneStackTypeReason(link, caster, card, controller); !typeReason.isEmpty()) {
+        reasonOut = typeReason;
+        return Legality::Illegal;
     }
     target.card = card;
     target.controller = controller;
@@ -13081,6 +13112,10 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                         (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("CopySpellAbility"))) {
                         legality =
                             targetValidTargetingLegality(library, caster, link, card, controller, ignored);
+                    }
+                    if (legality == Legality::Legal && zoneName == QLatin1String(ZoneNames::STACK) &&
+                        !changeZoneStackTypeReason(link, caster, card, controller).isEmpty()) {
+                        continue; // Spell.YouCtrl / Spell.OppCtrl: only the right controller's spells
                     }
                     if (legality == Legality::Illegal) {
                         continue;

@@ -53,8 +53,31 @@ TEST(SharedTargetKeysSmaller, ChangeZoneFromStackReadsTargetValidTargeting)
         << joined(reasonsOf(unreadable)).toStdString();
 }
 
-// CopySpellAbility reads the same filter: "copy target instant or sorcery spell that targets you" (Mirror Sheen), and
-// the battlefield-permanent-or-player form of Radiate.
+// The stack move's TargetType$ folds the controller word into the stack filter: "exile target spell an opponent
+// controls" (Smirking Spelljacker) is the same shape as a plain Spell, with one controller restriction.
+TEST(SharedTargetKeysSmaller, ChangeZoneStackTypeReadsController)
+{
+    const QString opp = QStringLiteral("A:DB$ ChangeZone | TargetType$ Spell.OppCtrl | ValidTgts$ Card | "
+                                       "TgtZone$ Stack | Origin$ Stack | Destination$ Exile | IsCurse$ True");
+    EXPECT_TRUE(supported(opp)) << joined(reasonsOf(opp)).toStdString();
+
+    const QString own = QStringLiteral("A:DB$ ChangeZone | TargetType$ Spell.YouCtrl | ValidTgts$ Card | "
+                                       "TgtZone$ Stack | Origin$ Stack | Destination$ Exile");
+    EXPECT_TRUE(supported(own)) << joined(reasonsOf(own)).toStdString();
+
+    // A dotted form the server does not filter is not dropped.
+    const QString single = QStringLiteral("A:DB$ ChangeZone | TargetType$ Spell.singleTarget | ValidTgts$ Card | "
+                                          "TgtZone$ Stack | Origin$ Stack | Destination$ Exile");
+    EXPECT_TRUE(reasonsOf(single).contains(QStringLiteral("targets:ChangeZone.TargetType")))
+        << joined(reasonsOf(single)).toStdString();
+
+    // TargetType$ is for a stack move only.
+    const QString permanent = QStringLiteral("A:SP$ ChangeZone | TargetType$ Spell.OppCtrl | ValidTgts$ Creature | "
+                                             "Origin$ Battlefield | Destination$ Exile");
+    EXPECT_TRUE(reasonsOf(permanent).contains(QStringLiteral("targets:ChangeZone.TargetType")))
+        << joined(reasonsOf(permanent)).toStdString();
+}
+
 TEST(SharedTargetKeysSmaller, CopySpellReadsTargetValidTargeting)
 {
     const QString mirror = QStringLiteral("A:AB$ CopySpellAbility | Cost$ 1 UR UR | ValidTgts$ Instant,Sorcery | "

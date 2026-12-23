@@ -2326,8 +2326,12 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.append(QStringLiteral("targets:ChangeZone.TgtZone"));
     }
     if (ability.has(QStringLiteral("TargetType"))) {
-        // A spell only: moving an ability off the stack is not resolved.
-        if (!fromStack || ability.param(QStringLiteral("TargetType")).trimmed() != QLatin1String("Spell")) {
+        // A spell only: moving an ability off the stack is not resolved. The controller word (`Spell.OppCtrl`,
+        // `Spell.YouCtrl`) narrows which spells, and the server filters the offered stack cards by it.
+        const QString type = ability.param(QStringLiteral("TargetType")).trimmed();
+        const bool spellForm = type == QLatin1String("Spell") || type == QLatin1String("Spell.OppCtrl") ||
+                               type == QLatin1String("Spell.YouCtrl");
+        if (!fromStack || !spellForm) {
             reasons.append(QStringLiteral("targets:ChangeZone.TargetType"));
         }
     }
