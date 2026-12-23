@@ -166,6 +166,27 @@ TEST(AbilityFacts, AskingLineIsNotItsOwnOtherAbility)
     EXPECT_TRUE(facts.hasOther);
 }
 
+// The line kept on the face reads the same as one parsed afresh, and is parsed once.
+TEST(AbilityFacts, CachedAbilityChangeMatchesAFreshParse)
+{
+    const CardFace face = faceOf("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1\n"
+                                 "S:Mode$ Continuous | Affected$ Creature.EquippedBy | AddAbility$ Tap\n"
+                                 "SVar:Tap:AB$ Mana | Cost$ T | Produced$ G\n");
+    ASSERT_EQ(face.statics.size(), 2);
+    EXPECT_EQ(cachedAbilityChange(face, face.statics[0]), nullptr);
+    const auto cached = cachedAbilityChange(face, face.statics[1]);
+    const auto fresh = AbilityChangeSpec::of(face, face.statics[1]);
+    ASSERT_TRUE(cached && fresh);
+    EXPECT_EQ(cached, cachedAbilityChange(face, face.statics[1]));
+    EXPECT_EQ(cached->pointer, AbilityChangeSpec::Host);
+    EXPECT_EQ(cached->pointer, fresh->pointer);
+    EXPECT_EQ(cached->cardTypes, fresh->cardTypes);
+    EXPECT_EQ(cached->abilities, QStringList{QStringLiteral("Tap")});
+    EXPECT_EQ(cached->abilities, fresh->abilities);
+    EXPECT_TRUE(cached->readable);
+    EXPECT_EQ(cached->readable, fresh->readable);
+}
+
 // Caged Sun: CR 605.1b counts a trigger on mana being added.
 TEST(AbilityFacts, ManaAddedTriggerIsAManaAbility)
 {

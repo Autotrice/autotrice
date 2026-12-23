@@ -1172,7 +1172,7 @@ TEST_F(RulesRecomputePerfTest, AbilityFactsParityAndLatency)
         std::cout << "[PERF] ability facts of " << sample.size() << " permanents outside a scope: " << unscopedMs
                   << " ms\n";
         EXPECT_EQ(unscoped, uncached);
-        EXPECT_LT(unscopedMs, 3000.0); // Debug build margin
+        EXPECT_LT(unscopedMs, 1000.0); // about 1600 ms in a Debug build when each read parsed the lines again
         serverrules::BoardEvalScope scope(game, server.library);
         const auto start = std::chrono::steady_clock::now();
         const auto cached = read(cards, true);
