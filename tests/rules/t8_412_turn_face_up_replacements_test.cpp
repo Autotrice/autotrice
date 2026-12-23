@@ -71,12 +71,14 @@ TEST(TurnFaceUpReplacements, ComputedCounterAmountIsRead)
 
 TEST(TurnFaceUpReplacements, OtherBodiesStayManual)
 {
-    // A morph choice is a question, not a counter line: it stays manual for now.
+    // T8-511: a morph choice is now read as a turn-up question (the server asks and applies it).
     EXPECT_EQ(parseLine("R:Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ MorphChoice | Layer$ Copy | "
                         "Secondary$ True",
-                        "SVar:MorphChoice:DB$ GenericChoice | Defined$ You | Choices$ BigTough,BigPower")
+                        "SVar:MorphChoice:DB$ GenericChoice | Defined$ You | Choices$ BigTough,BigPower\n"
+                        "SVar:BigPower:DB$ Clone | Defined$ Self | SetPower$ 5 | SetToughness$ 1\n"
+                        "SVar:BigTough:DB$ Clone | Defined$ Self | SetPower$ 1 | SetToughness$ 5")
                   .kind,
-              ReplacementSpec::Unsupported);
+              ReplacementSpec::TurnFaceUpPromptLine);
     // Counters defined on something other than the permanent itself are not read here.
     EXPECT_EQ(parseLine("R:Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ AddCounters",
                         "SVar:AddCounters:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 2")
