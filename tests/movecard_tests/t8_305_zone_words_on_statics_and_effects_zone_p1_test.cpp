@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -101,6 +102,11 @@ const char *kScripts[][2] = {
     {"commit", "Name:Test Commit\nManaCost:3 U\nTypes:Instant\nA:SP$ ChangeZone | TgtZone$ Stack,Battlefield | "
                "Origin$ Battlefield,Stack | Destination$ Library | ValidTgts$ Permanent.nonLand,Card.inZoneStack | "
                "LibraryPosition$ 1\n"},
+    {"returner", "Name:Test Returner\nManaCost:1\nTypes:Creature\nPT:1/1\n"
+                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | TriggerZones$ Battlefield | "
+                 "ValidCard$ Card.Self | Execute$ TrigReturn\n"
+                 "SVar:TrigReturn:DB$ ChangeZone | Defined$ TriggeredNewCardLKICopy | Origin$ All | Destination$ "
+                 "Battlefield\n"},
 };
 
 std::string makeDeck()
@@ -109,6 +115,7 @@ std::string makeDeck()
     deck.addCard("Test Grave Pick", "main");
     deck.addCard("Test Sirens Ruse", "main");
     deck.addCard("Test Commit", "main");
+    deck.addCard("Test Returner", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -250,6 +257,34 @@ protected:
         return n;
     }
 
+    /// Puts @p name onto the battlefield, has it die and returns the offered dies trigger.
+    Server_Card *die(const QString &name)
+    {
+        Server_Card *card = put(players[0], name, ZoneNames::TABLE);
+        if (!card) {
+            return nullptr;
+        }
+        CommandContainer container;
+        container.set_game_id(1);
+        Command_MoveCard *cmd = container.add_game_command()->MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::GRAVE);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->processGameCommand(container.game_command(0), rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+        for (Server_Card *offer : zone(players[0], ZoneNames::STACK)->getCards()) {
+            if (offer->isOfferedTrigger()) {
+                return offer;
+            }
+        }
+        ADD_FAILURE() << "no dies trigger offered";
+        return nullptr;
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
     {
         Command_UndoResolve cmd;
@@ -356,6 +391,20 @@ TEST_F(T8_305ZoneWordsP1ServerTest, TargetedSpellGoesIntoLibrarySecondFromTopAnd
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::DECK), deckBefore);
     EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Bear"), 1);
+}
+
+TEST_F(T8_305ZoneWordsP1ServerTest, TriggeredCardReturnsFromAnyZone)
+{
+    // Edea, Possessed Sorceress: the card that died comes back from wherever the trigger left it (`Origin$ All`).
+    startGame();
+    Server_Card *offer = die("Test Returner");
+    ASSERT_NE(offer, nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Returner"), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << notices(ges).toStdString() << "\n"
+                                                                 << gaps(game).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Returner"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Returner"), 0);
 }
 
 } // namespace

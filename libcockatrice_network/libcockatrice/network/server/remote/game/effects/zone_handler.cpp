@@ -2608,7 +2608,7 @@ public:
         if (!rememberedLeaves && !ctx.targeted && spec.defined == QLatin1String("Remembered")) {
             return planRemembered(spec, ctx, origin, destination, libraryX(spec), out);
         }
-        if (anyOrigin) {
+        if (anyOrigin && spec.defined.isEmpty()) {
             return QStringLiteral("ChangeZone from any zone is not resolved by the server yet");
         }
         if (!ctx.targeted && spec.defined.isEmpty() && spec.changeType.isEmpty() &&
