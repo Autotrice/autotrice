@@ -274,6 +274,10 @@ struct TurnHistory
     /// last upkeep (both parties of a block, keyed by identity and zone-change count). Carried across turns; one
     /// player's set is dropped when their upkeep ends (`blockedOrBeenBlockedSinceYourLastUpkeep`).
     QHash<int, QSet<QPair<quintptr, int>>> blockedSinceUpkeep;
+    /// COMBAT-DAMAGE-SINCE-LAST-TURN: the players dealt combat damage since the end of their own last turn
+    /// (`PlayerCountPropertyYou$BeenDealtCombatDamageSinceLastTurn`). Carried across turns; a player's mark is
+    /// dropped as their own turn ends.
+    QSet<int> playersDealtCombatDamageSinceLastTurn;
     /// BLOCKED-THIS-TURN: the blockers of each combat this turn, keyed by `combatsBegun` and holding the blocker's
     /// identity and zone-change count. A set only grows while its combat is locked (a blocker that leaves combat
     /// still blocked this turn); it is dropped when the blocks are unconfirmed.
@@ -309,9 +313,8 @@ struct TurnHistory
     /// Land plays this turn matching @p selector as seen by @p viewerId, kept to @p scope relative to them (the
     /// `PlayerCountPropertyYou$` form is viewer-scoped, like countSacrifices); nullopt when one could not be judged
     /// or entries were dropped.
-    [[nodiscard]] std::optional<int> countLandPlays(const ValidSelector &selector,
-                                                   int viewerId,
-                                                   SacrificeScope scope = SacrificeScope::You) const;
+    [[nodiscard]] std::optional<int>
+    countLandPlays(const ValidSelector &selector, int viewerId, SacrificeScope scope = SacrificeScope::You) const;
     /// Drops the newest cast by @p playerId from `casts` and from every per-player window that kept it (a cast
     /// taken back). The caller has already checked it is the newest.
     void forgetLastCast(int playerId);

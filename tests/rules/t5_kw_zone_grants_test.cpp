@@ -109,8 +109,8 @@ TEST(T5KwZoneGrantsTest, AReaderKeywordWithABadShapeStaysManual)
 // Families outside the informational set still keep their own reason: this slice widens the set, it does not drop it.
 TEST(T5KwZoneGrantsTest, OtherKeywordsStillRefuse)
 {
-    for (const auto &[zone, keyword] : {std::pair<const char *, const char *>{"Hand", "Foretell"},
-                                        {"Hand", "Madness:ManaCost"},
+    for (const auto &[zone, keyword] : {std::pair<const char *, const char *>{"Hand", "Madness:ManaCost"},
+                                        {"Hand", "Embalm:3 W"},
                                         {"Stack", "Flash"},
                                         {"Graveyard", "Embalm:3 W"}}) {
         const QString line = zoneLine(zone, keyword);
