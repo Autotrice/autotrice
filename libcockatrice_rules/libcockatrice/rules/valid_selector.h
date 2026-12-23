@@ -433,6 +433,10 @@ struct CardFacts
     /// which makes the property unanswerable.
     bool exiledWithSourceKnown = false;
     bool exiledWithSource = false;
+    /// KW-HAUNT `HauntedBy`: the card is haunted by the selector's source (an exiled card linked to it). Known only
+    /// where the server reads the haunt links for a trigger of the haunting card; elsewhere unanswerable.
+    bool hauntedBySourceKnown = false;
+    bool hauntedBySource = false;
     /// Counters on the card by Forge name (`P1P1`, `LORE`, upper case); only counters registered by name appear.
     QMap<QString, int> counters;
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.
@@ -946,6 +950,12 @@ public:
     [[nodiscard]] bool readsDamagedBy() const
     {
         return source.contains(QLatin1String("DamagedBy"));
+    }
+    /// KW-HAUNT: the selector reads the haunt link (`HauntedBy`), so the caller has to fill
+    /// CardFacts::hauntedBySource (the trigger offer reads the game's haunt links) before matching.
+    [[nodiscard]] bool readsHauntedBy() const
+    {
+        return source.contains(QLatin1String("HauntedBy"));
     }
     /// SHARES-VALID-REF: the nested `Valid <selector>` references the shares-with tests name (e.g.
     /// "Valid Creature.YouCtrl"), so a caller can fill CardFacts::selectorRefs for each of them.

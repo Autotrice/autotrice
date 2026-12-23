@@ -1703,6 +1703,27 @@ void offerTriggers(Server_Game *game,
                 context.upkeepPaid = event.kind == rules::TriggerSpec::Event::PayCumulativeUpkeep && event.upkeepPaid;
                 serverrules::rebaseNestedYou(context.facts, watcher.controller->getPlayerId());
                 context.facts.isSource = isSource;
+                const bool readsHauntedBy =
+                    std::any_of(prep.specs.cbegin(), prep.specs.cend(), [](const rules::TriggerSpec &judged) {
+                        return judged.validCard.readsHauntedBy();
+                    });
+                if (readsHauntedBy) {
+                    // KW-HAUNT: the card is haunted by this watcher when a haunt link remembers the watcher and
+                    // names the card as its host.
+                    context.facts.hauntedBySourceKnown = watcher.card != nullptr;
+                    context.facts.hauntedBySource = false;
+                    for (const EffectStatic &entry : game->getEffectStatics()) {
+                        if (!entry.hauntLink || !watcher.card || entry.sourceCard != subject) {
+                            continue;
+                        }
+                        for (const RememberedObject &held : entry.remembered) {
+                            if (held.card == watcher.card.data() &&
+                                serverrules::rememberedObjectPresent(game, held)) {
+                                context.facts.hauntedBySource = true;
+                            }
+                        }
+                    }
+                }
                 // ChangesController: ValidOriginalController$ judges the controller the card had before the change.
                 context.originalControllerKnown =
                     event.kind == rules::TriggerSpec::Event::ChangesController && event.originalControllerId >= 0;
