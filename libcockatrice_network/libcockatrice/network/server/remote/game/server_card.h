@@ -327,10 +327,10 @@ struct CardRulesState
     /// no longer paired). Z: any reset; R: no; U: yes (whole-struct snapshot; the pairing step undoes it).
     RememberedObject pairedWith;
     /// CHARM-CHOICE-TAIL: the modes this permanent's `Charm` abilities with `ChoiceRestriction$` chose ("choose one
-    /// that hasn't been chosen"), oldest first. `ability` is the Charm's `Choices$` text, `epoch` the game's turn epoch,
-    /// `combat` the combat of that turn it was chosen in (0 outside combat) and `playerId` who chose. Z: any reset (a
-    /// new object remembers nothing); R: no (server-only, the prompt only offers the modes still allowed); U: yes
-    /// (whole-struct snapshot; the CharmMemory step's own undo pops its entry).
+    /// that hasn't been chosen"), oldest first. `ability` is the Charm's `Choices$` text, `epoch` the game's turn
+    /// epoch, `combat` the combat of that turn it was chosen in (0 outside combat) and `playerId` who chose. Z: any
+    /// reset (a new object remembers nothing); R: no (server-only, the prompt only offers the modes still allowed); U:
+    /// yes (whole-struct snapshot; the CharmMemory step's own undo pops its entry).
     struct CharmPick
     {
         QString ability;

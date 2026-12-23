@@ -1,7 +1,7 @@
 // CHARM-CHOICE-TAIL: Charm's `ChoiceRestriction$` ("choose one that hasn't been chosen [this turn / during your last
 // combat]"). The source permanent remembers the modes each of its restricted Charm abilities chose and the combat each
-// pick was made in (CardRulesState::charmPicks, cleared when it changes zone: a new object remembers nothing). The Charm
-// prompt drops the modes the restriction bars (charmModeBarred), and once the answer is in the resolver splices a
+// pick was made in (CardRulesState::charmPicks, cleared when it changes zone: a new object remembers nothing). The
+// Charm prompt drops the modes the restriction bars (charmModeBarred), and once the answer is in the resolver splices a
 // CharmMemory link ahead of the chosen modes; its effect records the picks and undo takes them back out again. The
 // memory is server-only.
 #include "../effect_handler.h"
@@ -13,7 +13,6 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/zone_names.h>
-
 #include <limits>
 
 namespace
