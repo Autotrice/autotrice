@@ -937,6 +937,64 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-VANISHING (CR 702.62) / KW-FADING (CR 702.31): `K:Vanishing:N` is "enters with N time counters", "at the
+    // beginning of your upkeep remove a time counter" and "when the last time counter is removed, sacrifice it";
+    // `K:Fading:N` is the same with fade counters, except that the upkeep checks first and sacrifices when there is
+    // none left to remove. The counters are the `etbCounter` keyword the server already applies as the permanent
+    // enters; a bare `K:Vanishing` (Tidewalker) has its own and only needs the triggers. The sacrifice is a
+    // CounterRemoved trigger for Vanishing (any removal of the last counter counts) and the second of two gated
+    // upkeep triggers for Fading (checked when offered, before a removal runs: a Branch arm's gate is measured again
+    // after the other arm, which would sacrifice at the last counter instead of the next upkeep).
+    for (CardFace &face : script.faces) {
+        QStringList etbKeywords;
+        bool vanishing = false;
+        bool fading = false;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
+            const QString family = parts.value(0).trimmed();
+            if (family != QLatin1String("Vanishing") && family != QLatin1String("Fading")) {
+                continue;
+            }
+            bool isInt = false;
+            const int amount = parts.size() == 2 ? parts.value(1).trimmed().toInt(&isInt) : 0;
+            const int counters = isInt && amount >= 1 ? amount : 0; // bare: the card's own etbCounter says how many
+            if (family == QLatin1String("Vanishing") && !vanishing) {
+                vanishing = true;
+                if (counters > 0) {
+                    etbKeywords.append(QStringLiteral("etbCounter:TIME:%1").arg(counters));
+                }
+                face.triggers.append(ScriptAbility::parse(
+                    QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                                   "Execute$ VanishingRemove")));
+                face.svars.insert(
+                    QStringLiteral("VanishingRemove"),
+                    QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1"));
+                face.triggers.append(ScriptAbility::parse(
+                    QStringLiteral("Mode$ CounterRemoved | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
+                                   "CounterType$ TIME | NewCounterAmount$ 0 | Execute$ VanishingSac")));
+                face.svars.insert(QStringLiteral("VanishingSac"), QStringLiteral("DB$ Sacrifice"));
+            } else if (family == QLatin1String("Fading") && !fading) {
+                fading = true;
+                if (counters > 0) {
+                    etbKeywords.append(QStringLiteral("etbCounter:FADE:%1").arg(counters));
+                }
+                face.triggers.append(ScriptAbility::parse(
+                    QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                                   "CheckSVar$ FadingLeft | SVarCompare$ GE1 | Execute$ FadingRemove")));
+                face.triggers.append(ScriptAbility::parse(
+                    QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                                   "CheckSVar$ FadingLeft | SVarCompare$ LT1 | Execute$ FadingSac")));
+                face.svars.insert(QStringLiteral("FadingLeft"), QStringLiteral("Count$CardCounters.FADE"));
+                face.svars.insert(
+                    QStringLiteral("FadingRemove"),
+                    QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ FADE | CounterNum$ 1"));
+                face.svars.insert(QStringLiteral("FadingSac"), QStringLiteral("DB$ Sacrifice"));
+            }
+        }
+        for (const QString &keyword : std::as_const(etbKeywords)) {
+            face.keywords.append(keyword);
+        }
+    }
     // KW-STORM (CR 702.40a): `K:Storm` is "when you cast this spell, copy it for each other spell cast before it this
     // turn", by any player. A SpellCast trigger the spell has while on the stack (the same shape SPELLCAST-SELF
     // offers). The count is taken when the spell is cast (TriggerCount$CurrentStormCount), so spells cast in response

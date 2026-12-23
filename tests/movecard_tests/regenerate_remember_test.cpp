@@ -89,7 +89,7 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\nA:SP$ Regenerate | ValidTgts$ Creature\n"},
-    // RegenerationAbility$ runs a sub-ability when the shield is used; the server doesn't, so it stays manual.
+    // RegenerationAbility$ runs a sub-ability when the shield is used; the shield now carries it.
     {"shieldsub", "Name:Test Shield Sub\nManaCost:G\nTypes:Instant\n"
                   "A:SP$ Regenerate | ValidTgts$ Creature | RegenerationAbility$ TrigGain\n"
                   "SVar:TrigGain:DB$ GainControl | Defined$ ReplacedCard | NewController$ You\n"},
@@ -270,13 +270,13 @@ TEST_F(RegenerateRememberTest, PlainRegenerateStillGrantsAShield)
     EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
 }
 
-TEST_F(RegenerateRememberTest, RegenerationAbilityIsRefusedAndGrantsNothing)
+TEST_F(RegenerateRememberTest, RegenerationAbilityGrantsTheShield)
 {
     startGame();
     GameEventStorage ges;
     Server_Card *bear = castAtBear("Test Shield Sub", ges);
-    EXPECT_TRUE(refused(ges));
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 0);
+    EXPECT_FALSE(refused(ges));
+    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
 }
 
 TEST_F(RegenerateRememberTest, RememberObjectsIsRefusedAndGrantsNothing)

@@ -2642,6 +2642,11 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         bool literal = false;
         const int fixed = num.toInt(&literal);
         const QString target = r.param(QStringLiteral("ValidTarget")).trimmed();
+        // The counters go on a card: a body naming the replaced target can't put them on a player, so the damaged
+        // victim must be able to be a card (a bare `ValidTarget$ Player` is the damage run chain's line instead).
+        if (defined == QLatin1String("ReplacedTarget") && !out.filter.hasTargetCard) {
+            return false;
+        }
         if (!onlyKeys(replace, keys) ||
             (defined != QLatin1String("Self") && defined != QLatin1String("ReplacedTarget") &&
              !(defined == QLatin1String("Equipped") && target.contains(QLatin1String("EquippedBy")))) ||
