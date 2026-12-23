@@ -110,6 +110,9 @@ struct RememberedCards
     /// Planning-time only: cards an earlier link of this resolve plans to put onto a player's battlefield (e.g., Dig
     /// DestinationZone$ Battlefield) so later links (Pump Defined$ Remembered) find them on the battlefield.
     QHash<const Server_Card *, Server_Player *> enteringBattlefield;
+    /// #2555: every card an earlier ChangeZone link of this resolve returns from a graveyard to a player's battlefield,
+    /// remembered or not, so an AlterAttribute that names the same card (Presumed Dead's "and suspect it") finds it.
+    QHash<const Server_Card *, Server_Player *> returningToBattlefield;
     /// M5c: what an earlier Animate link of this resolve makes a card become: its types after the type change and the
     /// Enchant restrictions it gains. A later Attach link judges the animated Aura by them, since the buff that will
     /// carry them only exists once the plan runs.
@@ -379,6 +382,14 @@ QString planLibraryRemembered(const rules::ScriptAbility &link,
                               const rules::ZoneMoveSpec &spec,
                               const EffectPlanContext &ctx,
                               EffectPlan &out);
+/// CHANGEZONE-STATIC: appends to @p out the permanent animation a `StaticEffect$` SVar names, for @p cards once they
+/// are on the battlefield (ChangeZone and ChangeZoneAll share it). @p moved, when set, are the cards a move of this
+/// plan really moved, so only those get it. Returns the refusal reason, or an empty string.
+QString planStaticEffectBuff(const rules::ZoneMoveSpec &spec,
+                             const EffectPlanContext &ctx,
+                             const QList<Server_Card *> &cards,
+                             EffectPlan &out,
+                             std::shared_ptr<QSet<const Server_Card *>> moved = nullptr);
 /// `DB$ Shuffle` (library_search_handler.cpp): the caster shuffles their library.
 std::shared_ptr<const EffectHandler> makeShuffleHandler();
 /// Why a card can't be put onto the battlefield automatically (an Aura, counters, a veto), or an empty string

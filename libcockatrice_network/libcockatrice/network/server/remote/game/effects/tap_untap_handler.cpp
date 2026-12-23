@@ -3,8 +3,10 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_abilities.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -96,6 +98,53 @@ bool untapEffectBlocked(Server_Game *game,
                     serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
                                          holder->getParentCard() == card, holder);
                 if (spec.untapBlock.validCard.matches(facts) == rules::Match::Yes) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+/// True when a battlefield `Event$ TurnFaceUp | Layer$ CantHappen` line keeps @p card from being turned face up: the
+/// scan walks every table permanent that carries such a line and matches its selector against @p card, as the untap
+/// block does for untaps.
+bool turnFaceUpBlocked(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *card,
+                       const Server_AbstractPlayer *cardController)
+{
+    if (!game || !game->getAutomateCardEffects() || !card) {
+        return false;
+    }
+    serverrules::BoardEvalScope evalScope(game, library);
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *holderPlayer = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
+            if (!printed || printed->replacements.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                if (spec.kind != rules::ReplacementSpec::TurnFaceUpPrevention) {
+                    continue;
+                }
+                if (spec.turnFaceUpBlock.condition.conditional &&
+                    serverrules::gateConditionHolds(game, library, spec.turnFaceUpBlock.condition, *face, holderPlayer,
+                                                    holder) != rules::Match::Yes) {
+                    continue;
+                }
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
+                                         holder->getParentCard() == card, holder);
+                if (spec.turnFaceUpBlock.validCard.matches(facts) == rules::Match::Yes) {
                     return true;
                 }
             }
@@ -408,6 +457,11 @@ public:
         static const rules::ValidSelector creature =
             rules::ValidSelector::parse(QStringLiteral("Creature.untapped+Other"));
         Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
+        // TAP-POWER-VALUE: a creature's own statics can raise (or replace) the power it stations with. The
+        // `Activated.Station+Spacecraft` form applies only when the permanent being stationed is a Spacecraft.
+        const bool spacecraftType =
+            serverrules::factsOf(*ctx.library, spacecraft, true, false).types.contains(QStringLiteral("Spacecraft"));
+        const int stationKinds = 4 | (spacecraftType ? 8 : 0);
         QList<Server_Card *> candidates;
         QMap<int, int> powerOf;
         for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
@@ -426,8 +480,14 @@ public:
             if (!facts.powerKnown) {
                 return QStringLiteral("can't tell %1's power; station by hand").arg(nameOf(c));
             }
+            int power = qMax(0, facts.power);
+            bool useToughness = false;
+            const int bonus = tapPowerValueBonus(*ctx.library, c, stationKinds, useToughness);
+            if (useToughness) {
+                power = facts.toughness;
+            }
             candidates.append(c);
-            powerOf.insert(c->getId(), qMax(0, facts.power));
+            powerOf.insert(c->getId(), qMax(0, power + bonus));
         }
         if (candidates.isEmpty()) {
             return QStringLiteral("you control no other untapped creature to station with");

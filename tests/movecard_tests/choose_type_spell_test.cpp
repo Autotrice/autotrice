@@ -217,6 +217,19 @@ protected:
                 server.library.addScript(real.file, text);
             }
         }
+        // The deck holds two real cards. Without FORGE_CARDSFOLDER they get a made-up script of the same name and
+        // types, so the deck (and its shuffled order) is the same either way and no library card is one the server
+        // has no script for (a dig-until would stop to ask about it). The tests that read the real text skip then.
+        const char *kRealStandIns[][3] = {
+            {"p/pact_of_the_serpent.txt", "pact_stand_in",
+             "Name:Pact of the Serpent\nManaCost:1 B B\nTypes:Kindred Sorcery Serpent\n"},
+            {"r/raise_the_palisade.txt", "palisade_stand_in", "Name:Raise the Palisade\nManaCost:4 G\nTypes:Sorcery\n"},
+        };
+        for (const auto &standIn : kRealStandIns) {
+            if (realScript(standIn[0]).isEmpty()) {
+                server.library.addScript(standIn[1], standIn[2]);
+            }
+        }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);

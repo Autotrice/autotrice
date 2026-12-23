@@ -23,6 +23,7 @@
 #include "server_prompt.h"
 #include "server_rules_support.h"
 #include "server_saga.h"
+#include "undo_entries.h"
 
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/event_attach_card.pb.h>
@@ -1513,6 +1514,12 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
     // attaches only offers to the resolve that put the card there (whose own undo removes the card).
     if (entry.cardAnswerRecord > 0) {
         game->addToResolve(entry.cardAnswerRecord, offers, steps);
+        // The answer's tap, counters and offers now ride on that record: the command answering the prompt makes no
+        // Snapshot entry of them too, or undo would take them back twice (#2458). Only when something was joined, so
+        // a command that merely cancelled the prompt (the card left the battlefield) keeps its own entry.
+        if (!steps.isEmpty() || !offers.isEmpty()) {
+            undoentries::noteJoinedRecord(game);
+        }
     } else {
         game->addToResolve(entry.originRecord, offers, {});
     }

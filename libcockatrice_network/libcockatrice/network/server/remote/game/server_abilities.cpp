@@ -374,6 +374,27 @@ bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness
 } // namespace statics
 } // namespace rules
 
+int tapPowerValueBonus(const rules::CardScriptLibrary &library, const Server_Card *card, int kinds, bool &toughness)
+{
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face) {
+        return 0;
+    }
+    int bonus = 0;
+    for (const rules::ScriptAbility &ability : face->statics) {
+        int readKinds = 0;
+        int add = 0;
+        bool tough = false;
+        QStringList unread;
+        if (ability.api == QLatin1String("TapPowerValue") &&
+            rules::statics::readTapPowerValue(ability, readKinds, tough, add, unread) && (readKinds & kinds)) {
+            bonus += add;
+            toughness = toughness || tough;
+        }
+    }
+    return bonus;
+}
+
 QString crewCandidates(Server_Player *player,
                        const rules::CardScriptLibrary &library,
                        const Server_Card *vehicle,
@@ -410,21 +431,8 @@ QString crewCandidates(Server_Player *player,
         }
         // TAP-POWER-VALUE: a face-up creature's own `Mode$ TapPowerValue` statics for this kind of payment.
         int power = facts.power;
-        int bonus = 0;
         bool useToughness = false;
-        if (const rules::CardFace *face = serverrules::faceOf(library, c)) {
-            for (const rules::ScriptAbility &ability : face->statics) {
-                int kinds = 0;
-                int add = 0;
-                bool toughness = false;
-                QStringList unread;
-                if (ability.api == QLatin1String("TapPowerValue") &&
-                    rules::statics::readTapPowerValue(ability, kinds, toughness, add, unread) && (kinds & kind)) {
-                    bonus += add;
-                    useToughness = useToughness || toughness;
-                }
-            }
-        }
+        const int bonus = tapPowerValueBonus(library, c, kind, useToughness);
         if (useToughness) {
             power = facts.toughness;
         }
@@ -717,8 +725,10 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         for (const StackRef &ref : game->getStackOrder()) {
             otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
         }
-        const bool instantSpeed = loyaltyAbility && serverrules::activationHasFlash(player->getGame(), library,
-                                                                                    player->getPlayerId(), source);
+        const bool equipAbility = abilityIndex >= face.abilities.size(); // an Equip keyword ability
+        const bool instantSpeed =
+            (loyaltyAbility || equipAbility) &&
+            serverrules::activationHasFlash(player->getGame(), library, player->getPlayerId(), source, equipAbility);
         if (!instantSpeed &&
             (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack)) {
             result.advisory = QStringLiteral("sorcery speed: normally only in your main phase with an empty stack");

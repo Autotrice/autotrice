@@ -149,6 +149,7 @@ struct MayPlayGrant
     serverrules::PlayDuration duration = serverrules::PlayDuration::ThisTurn;
     std::shared_ptr<const serverrules::PlayGate> gate; ///< the static's own condition, judged when it is listed
     const Server_Card *whileControlled = nullptr;      ///< `Duration$ AsLongAsControl`: the source it is tied to
+    const Server_Card *host = nullptr; ///< `Duration$ UntilHostLeavesPlay`: the permanent it lasts with, by identity
 };
 
 class EffectStaticEffect : public PlannedEffect
@@ -371,6 +372,12 @@ private:
                     -1; // outlives its source card (a spell goes to the graveyard): the card's zone is the limit
                 g.sourceZone = QString();
                 g.duration = m.duration;
+                if (m.host) {
+                    // UntilHostLeavesPlay: the host itself, by identity and zone-change count; sourceCardId stays -1
+                    // so the lapse needs no controller and no zone.
+                    g.source = const_cast<Server_Card *>(m.host);
+                    g.sourceZoneChanges = m.host->getZoneChanges();
+                }
                 g.epoch = game->getTurnHistoryEpoch();
                 if (g.duration == serverrules::PlayDuration::UntilYourNextEndStep) {
                     g.lapseEpoch = serverrules::endStepEpochFor(game, g.playerId);
@@ -696,8 +703,13 @@ public:
                              : link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextEndStep")
                                  ? serverrules::PlayDuration::UntilYourNextEndStep
                              : spec.untilNextTurn || spec.untilNextUpkeep ? serverrules::PlayDuration::UntilYourNextTurn
-                             : spec.permanent || spec.whileControlled     ? serverrules::PlayDuration::WhileSource
-                                                                          : serverrules::PlayDuration::ThisTurn;
+                             : spec.permanent || spec.whileControlled || spec.asLongAsInPlay
+                                 ? serverrules::PlayDuration::WhileSource
+                                 : serverrules::PlayDuration::ThisTurn;
+            if (spec.asLongAsInPlay) {
+                // UntilHostLeavesPlay: the grant ends with its host, whatever controls it (no controller test).
+                grant.host = ctx.sourcePermanent;
+            }
             if (grant.spec.condition.conditional) {
                 auto gate = std::make_shared<serverrules::PlayGate>();
                 gate->condition = std::make_shared<const rules::StaticCondition>(grant.spec.condition);
@@ -711,6 +723,7 @@ public:
         entry.triggers = spec.triggers;
         entry.abilities = spec.effectAbilities;
         entry.boon = spec.boon;
+        entry.boonRemaining = spec.boon ? spec.boonCount : 0;
         // `ExileOnMoved$` with nothing remembered watches the card its lines read as `EffectSource`: the effect ends
         // when that card leaves the named zone. A source that isn't in that zone has nothing to watch, and the
         // effect keeps its ordinary duration.
@@ -809,9 +822,10 @@ public:
         }
         // M2-1: `ValidTgts$ Any` + `RememberObjects$ Targeted` remembers a targeted player as it would for a
         // player-only target; a targeted card takes the card path below. A `&` value may name both kinds: each goes
-        // into the one remembered set (cards and players).
-        const bool targetedPlayerOnly = !spec.remembersPlayer && form == QLatin1String("Targeted") &&
-                                        link.has(QStringLiteral("ValidTgts")) && !ctx.targets.isEmpty() &&
+        // into the one remembered set (cards and players). F3-10: a `ValidTgts$ Player` link (spec.remembersPlayer)
+        // takes the same player path: the shared Defined reader would read `Targeted` as a card form.
+        const bool targetedPlayerOnly = form == QLatin1String("Targeted") && link.has(QStringLiteral("ValidTgts")) &&
+                                        !ctx.targets.isEmpty() &&
                                         std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
                                                     [](const EffectTarget &t) { return t.player && !t.card; });
         QStringList cardForms;
@@ -1160,6 +1174,11 @@ public:
             g.duration = serverrules::PlayDuration::ThisTurn;
             g.epoch = game->getTurnHistoryEpoch();
             g.exileAfter = true;
+            // FLASHBACK-GRANT: a `Flashback:<plain mana>` prices the cast instead of the card's own cost.
+            const QString keyword = link.param(QStringLiteral("KW")).trimmed();
+            if (keyword.startsWith(QLatin1String("Flashback:"))) {
+                g.altManaCost = keyword.mid(10).trimmed();
+            }
             g.card = card;
             g.cardZoneChanges = card->getZoneChanges();
             const QString key = grantKey(g);

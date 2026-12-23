@@ -87,6 +87,9 @@ public:
     {
         drawnLegality = legality;
     }
+    /// Whether the stack object remembers this target once it leaves (Server_Card::getVanishedTargets): a target that
+    /// was legal when drawn, or any target of an ability or trigger, whose legality isn't read as the arrow is drawn.
+    bool countsWhenTargetLeaves() const;
 
     void getInfo(ServerInfo_Arrow *info);
 };

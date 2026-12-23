@@ -134,7 +134,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "ExileFaceDown",
                                           "Hidden",
                                           "WithCountersType",
-                                          "WithCountersAmount"};
+                                          "WithCountersAmount",
+                                          "StaticEffect"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
     // nothing. Any other value would name them to the table.
@@ -161,7 +162,10 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                  spec.usesTriggered();
         if (ability.has(QStringLiteral("ValidTgts")) || (!namedPlayer && !chainPlayer)) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.Defined"));
-        } else {
+        } else if (namedPlayer) {
+            // #2456: a target or trigger player form keeps its `defined:` reason here; the chain check
+            // (settleRegisteredReasons) clears it only where an earlier target or the trigger's event supplies the
+            // player, so a lone `Defined$ TargetedPlayer` is not counted as automated and then refused at resolve.
             reasons.removeAll(QStringLiteral("defined:ChangeZoneAll.") + who);
         }
     }
@@ -228,6 +232,19 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                             {QStringLiteral("Hand"), QStringLiteral("Graveyard"), QStringLiteral("Battlefield"),
                              QStringLiteral("Exile"), QStringLiteral("Library")},
                             QStringLiteral("Battlefield"), svars, QStringLiteral("ChangeZoneAll")));
+    // CHANGEZONE-STATIC: `StaticEffect$ <SVar>` on a mass move onto the battlefield: the moved cards get the
+    // permanent animation the SVar names. The shared reader judges the SVar; every refusal is reported under
+    // ChangeZoneAll, the reason the coverage dump knows.
+    if (ability.has(QStringLiteral("StaticEffect"))) {
+        QStringList staticReasons;
+        static const QMap<QString, QString> none;
+        (void)ZoneMoveSpec::animateOfStaticEffect(ability.param(QStringLiteral("StaticEffect")).trimmed(),
+                                                  svars ? *svars : none, staticReasons);
+        if (!staticReasons.isEmpty() ||
+            ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("param:ChangeZoneAll.StaticEffect"));
+        }
+    }
     if (ability.has(QStringLiteral("GainControl"))) {
         const QString val = ability.param(QStringLiteral("GainControl")).trimmed();
         if ((val != QLatin1String("True") && val != QLatin1String("False")) ||

@@ -13,6 +13,7 @@
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/protection_choices.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -105,6 +106,19 @@ public:
             }
             if (subjects.isEmpty()) {
                 subjects.append({ctx.targetController, ctx.targetCard});
+            }
+        } else if (rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))).kind ==
+                   rules::DefinedSpec::Targeted) {
+            // `Defined$ Targeted` with no arrow of its own: the target an earlier link of the chain took.
+            if (ctx.targets.isEmpty()) {
+                if (!ctx.targetCard) {
+                    return {}; // TargetMin$ 0 with nothing chosen: nothing to protect
+                }
+                subjects.append({ctx.targetController, ctx.targetCard});
+            } else {
+                for (const EffectTarget &target : ctx.targets) {
+                    subjects.append({target.controller, target.card});
+                }
             }
         } else {
             Server_Card *card = ctx.sourcePermanent;

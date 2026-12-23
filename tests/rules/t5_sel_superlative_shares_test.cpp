@@ -192,12 +192,20 @@ TEST(SuperlativeShares, GreatestRememberedCMC)
     CardFacts f = makeCard();
     f.cmc = 5;
     EXPECT_EQ(test("Card.greatestRememberedCMC", f), Match::Unknown); // no remembered set
+    f.rememberedKnown = true;
+    f.isRemembered = true;
     f.rememberedRef.names.manaValues.known = true;
     f.rememberedRef.names.manaValues.values = {2, 5};
     EXPECT_EQ(test("Card.greatestRememberedCMC", f), Match::Yes); // ties are greatest too
     f.cmc = 4;
     EXPECT_EQ(test("Card.greatestRememberedCMC", f), Match::No);
     EXPECT_EQ(test("Card.!greatestRememberedCMC", f), Match::Yes);
+    // A card outside the remembered set never matches, however large its mana value (Forge filters the set first).
+    f.cmc = 9;
+    f.isRemembered = false;
+    EXPECT_EQ(test("Card.greatestRememberedCMC", f), Match::No);
+    f.isRemembered = true;
+    f.cmc = 4;
     // A partially known set can still say No (a greater value was read), but never Yes.
     f.rememberedRef.names.manaValues.known = false;
     EXPECT_EQ(test("Card.greatestRememberedCMC", f), Match::No);
