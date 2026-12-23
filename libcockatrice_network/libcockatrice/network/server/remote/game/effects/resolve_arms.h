@@ -92,6 +92,10 @@ struct Step
     int endStepAction = 0;
     /// CreateTokens: EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` worked out at plan time ("3/3"); empty keeps the script's P/T.
     QString tokenPt;
+    /// CreateTokens: TOKEN-COUNTERS: the counters each new token enters with (`WithCountersType$`/`Amount$`); empty
+    /// means none. They are put on within this step, so undo removes them with the tokens.
+    QString tokenCounterType;
+    int tokenCounterAmount = 0;
     /// CreateTokens / NamedCounter / Pump: TOKEN-ATEOT & PumpAll: a CreateTokens step files the tokens it made under
     /// `tokenGroup`; a NamedCounter or Pump step with the same id (no card) puts its counters or template buff on each
     /// matching token (if `tokenScripts` is non-empty, only tokens whose script is in `tokenScripts`).
