@@ -91,9 +91,9 @@ TEST(T8_193BlockingAndBlockedByTheSource, ZoneKeywordGrantKeepsTheCombatReferenc
 // Baneclaw Marauder's shapes: a PumpAll on the source's blockers and a dies trigger watching them.
 TEST(T8_193BlockingAndBlockedByTheSource, BlockingSourceEffectsAndTriggersAreSupported)
 {
-    EXPECT_TRUE(linkReasons(QStringLiteral(
-                                "DB$ PumpAll | ValidCards$ Creature.blockingSource | NumAtt$ -1 | NumDef$ -1"))
-                    .isEmpty());
+    EXPECT_TRUE(
+        linkReasons(QStringLiteral("DB$ PumpAll | ValidCards$ Creature.blockingSource | NumAtt$ -1 | NumDef$ -1"))
+            .isEmpty());
 
     CardFace face;
     face.triggers.append(ScriptAbility::parse("Mode$ AttackerBlocked | ValidCard$ Card.Self | "
@@ -114,10 +114,11 @@ TEST(T8_193BlockingAndBlockedByTheSource, BlockingSourceEffectsAndTriggersAreSup
 TEST(T8_193BlockingAndBlockedByTheSource, SacrificingTheSourceKeepsTheLkiFormsManual)
 {
     EXPECT_FALSE(
-        linkReasons(QStringLiteral(
-                        "AB$ DealDamage | Cost$ R Sac<1/CARDNAME> | ValidTgts$ Creature.blockedBySourceLKI | NumDmg$ 2"))
+        linkReasons(
+            QStringLiteral(
+                "AB$ DealDamage | Cost$ R Sac<1/CARDNAME> | ValidTgts$ Creature.blockedBySourceLKI | NumDmg$ 2"))
             .isEmpty());
-    EXPECT_FALSE(linkReasons(QStringLiteral(
-                                 "AB$ Destroy | Cost$ B Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        linkReasons(QStringLiteral("AB$ Destroy | Cost$ B Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource"))
+            .isEmpty());
 }
