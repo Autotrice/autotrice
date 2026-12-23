@@ -108,7 +108,8 @@ TEST(T8_123ForEachLoopBodiesValidCards, CardPassReadsBlockingRemembered)
 TEST(T8_123ForEachLoopBodiesValidCards, ImprintedValidCardsStaysManualUntilTheSelectorReadsIt)
 {
     // Maelstrom Archangel Avatar: a random card with the mana cost of the imprinted (iteration) card. The pass frames
-    // the iteration card, so the selector is read; what stays manual is NameCard's own chooser.
+    // its own card (repeat_each.cpp), but the NameCard's own check still does not read `ManaCost=<reference>` in a
+    // selector.
     const QStringList reasons = reasonsOf(QStringLiteral(
         "A:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | RepeatSubAbility$ DBA\n"
         "SVar:DBA:DB$ NameCard | Defined$ You | AtRandom$ True | ValidCards$ Card.ManaCost=Imprinted\n"));
