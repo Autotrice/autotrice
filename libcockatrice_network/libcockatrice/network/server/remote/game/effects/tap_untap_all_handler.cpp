@@ -156,11 +156,28 @@ public:
         if (const QString bad = effectsupport::bindSelectorX(selector, valid, ctx); !bad.isEmpty()) {
             return bad;
         }
+        // ACTING-PLAYER: `Defined$` names the player whose permanents are swept (Power Sink: the target spell's
+        // controller; Sands of Time: the upkeep's player), read through the shared player resolver. It replaces the
+        // arrow restriction: Reins of Power names the target and the caster.
+        QList<Server_Player *> acting;
+        const QString definedWho = link.param(QStringLiteral("Defined")).trimmed();
+        if (!definedWho.isEmpty()) {
+            if (!ctx.definedPlayers) {
+                return QStringLiteral("%1 for %2 is not resolved by the server yet").arg(link.api, definedWho);
+            }
+            acting = ctx.definedPlayers(definedWho);
+            if (acting.isEmpty()) {
+                return QStringLiteral("%1 names no player the server can find; resolve it by hand").arg(link.api);
+            }
+        }
         QList<TapAllEffect::Entry> entries;
         int omitted = 0;
         for (Server_Player *p : ctx.players) {
-            if (ctx.targeted && p != ctx.targetPlayer) {
+            if (ctx.targeted && p != ctx.targetPlayer && acting.isEmpty()) {
                 continue; // "all permanents target player controls"
+            }
+            if (!acting.isEmpty() && !acting.contains(p)) {
+                continue; // "all permanents that player controls"
             }
             Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
             for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {

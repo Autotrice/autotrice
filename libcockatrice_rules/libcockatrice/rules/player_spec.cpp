@@ -638,6 +638,19 @@ bool PlayerSpec::namesOnePlayer() const
     }
 }
 
+QString PlayerSpec::topOfLibraryPlayer(const QString &defined)
+{
+    const QString value = defined.trimmed();
+    for (const QString &prefix : {QStringLiteral("ValidLibrary Card.TopLibrary+ControlledBy "),
+                                  QStringLiteral("ValidLibrary Card.TopLibrary+OwnedBy ")}) {
+        if (value.startsWith(prefix)) {
+            const QString who = value.mid(prefix.size()).trimmed();
+            return PlayerSpec::parse(who).namesOnePlayer() ? who : QString();
+        }
+    }
+    return {};
+}
+
 bool PlayerSpec::namesOwner() const
 {
     switch (kind) {

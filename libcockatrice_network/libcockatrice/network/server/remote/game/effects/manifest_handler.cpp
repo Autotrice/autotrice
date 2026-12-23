@@ -32,6 +32,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -357,8 +358,21 @@ public:
                 manifesters.append(each.player);
             }
         }
-        const QString who = link.param(QStringLiteral("DefinedPlayer")).trimmed();
-        if (who == QLatin1String("Targeted")) {
+        QString who = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+        // ACTING-PLAYER: `Defined$ ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) is `DefinedPlayer$ P`:
+        // the top card of P's library is manifested (Thieving Amalgam, Orochi Soul-Reaver, Etrata).
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        const QString topPlayer = rules::PlayerSpec::topOfLibraryPlayer(defined);
+        if (who.isEmpty() && !topPlayer.isEmpty()) {
+            who = topPlayer;
+            if (!ctx.definedPlayers) {
+                return QStringLiteral("%1 can't name its players here yet").arg(link.api);
+            }
+            manifesters = ctx.definedPlayers(who);
+            if (manifesters.isEmpty()) {
+                return QStringLiteral("%1 names no player to manifest for").arg(link.api);
+            }
+        } else if (who == QLatin1String("Targeted")) {
             // MANIFEST-TARGETS: the link's own player targets are the manifesters, set above.
             if (!targetsPlayers) {
                 return QStringLiteral("%1 names its targets but takes none").arg(link.api);
@@ -388,9 +402,8 @@ public:
         const bool dread = link.api == QLatin1String("ManifestDread");
         // MANIFEST-DEFINED: `Defined$ Remembered` manifests the cards an earlier link remembered instead of the top
         // of the library, `Amount$` limiting how many (all of them without it). Cloak's default source is the top of
-        // the library, which it may name (`Defined$ TopOfLibrary`).
-        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
-        if (!defined.isEmpty() && !(cloak && defined == QLatin1String("TopOfLibrary"))) {
+        // the library, which it may name (`Defined$ TopOfLibrary`). A top-of-library player form was read above.
+        if (!defined.isEmpty() && !(cloak && defined == QLatin1String("TopOfLibrary")) && topPlayer.isEmpty()) {
             if (defined != QLatin1String("Remembered")) {
                 return QStringLiteral("%1 can't manifest %2 yet").arg(link.api, defined);
             }
