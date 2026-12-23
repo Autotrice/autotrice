@@ -287,6 +287,15 @@ void TurnHistory::addNonCombatDamage(const TurnDamage &damage)
     nonCombatDamage.append(damage);
 }
 
+void TurnHistory::addDamageEvent(const TurnDamageEvent &event)
+{
+    if (damageEvents.size() >= kMaxEntries) {
+        damageTruncated = true;
+        return;
+    }
+    damageEvents.append(event);
+}
+
 void TurnHistory::addCounters(const TurnCounters &counters)
 {
     if (countersAdded.size() >= kMaxEntries) {
