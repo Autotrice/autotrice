@@ -1053,8 +1053,8 @@ bool parseHasAbilityProp(const QString &prop, QString &spec)
     spec = prop.mid(prefix.size()).trimmed();
     return spec == QLatin1String("Activated") || spec == QLatin1String("Activated.hasTapCost") ||
            spec == QLatin1String("Activated.!hasTapCost") ||
-           // `Activated.otherAbility`: an activated ability other than the one being granted. The card's facts count
-           // only its own abilities (a granted one is not part of them), so any activated ability is an "other" one.
+           // `Activated.otherAbility`: an activated ability other than the one whose gate asks. The facts count
+           // granted abilities too, so they keep that answer apart (CardFacts::hasOtherActivatedAbility).
            spec == QLatin1String("Activated.otherAbility");
 }
 
@@ -3393,7 +3393,10 @@ QChar manaLetter(const QString &color)
 /// certain; a No needs the whole list.
 Match matchHasAbility(const QString &spec, const CardFacts &card)
 {
-    if (spec == QLatin1String("Activated") || spec == QLatin1String("Activated.otherAbility")) {
+    if (spec == QLatin1String("Activated.otherAbility")) {
+        return card.hasOtherActivatedAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
+    }
+    if (spec == QLatin1String("Activated")) {
         return card.hasActivatedAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
     }
     // hasTapCost / !hasTapCost each ask for one kind of activated ability: a card with both kinds answers Yes to

@@ -473,8 +473,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     }
     const bool onTable = cardZone && cardZone->getName() == ZoneNames::TABLE;
     // A card in another zone is judged on every call: the cached grant entries are battlefield lines only.
-    const bool canCache =
-        onTable && !keywordWalkActive() && !abilityLossWalkActive() && !serverrules::isGrantingTypes();
+    const bool canCache = onTable && !serverrules::readingHalfway() && !keywordWalkActive() &&
+                          !abilityLossWalkActive() && !serverrules::isGrantingTypes();
     serverrules::BoardEvalCache *cache = canCache ? serverrules::activeEvalCache(game, library) : nullptr;
     if (cache) {
         if (const auto it = cache->grantedKeywords.constFind(card); it != cache->grantedKeywords.cend()) {
