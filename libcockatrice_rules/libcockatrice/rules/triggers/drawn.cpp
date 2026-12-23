@@ -22,7 +22,7 @@ void parseDrawn(const ScriptAbility &trigger, TriggerSpec &spec)
         trigger, spec, QStringLiteral("Drawn"),
         {"ValidCard", "ValidPlayer", "Number", "Execute", "TriggerZones", "OptionalDecider", "FirstCardInDrawStep"});
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive,
-                                   &spec.playerControls)) {
+                                   &spec.playerControls, eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Drawn.ValidPlayer"));
     }
     if (trigger.has(QStringLiteral("FirstCardInDrawStep"))) {
@@ -79,8 +79,10 @@ bool drawnMatches(const TriggerSpec &spec, const TriggerContext &context)
     eventparams::PlayerFacts facts;
     facts.isController = context.subjectIsController;
     facts.isTurnPlayer = context.subjectIsTurnPlayer;
+    facts.isMonarch = context.subjectIsMonarch;
     facts.isEnchantedPlayer = context.subjectIsEnchantedPlayer;
     facts.isRemembered = context.subjectIsRemembered;
+    facts.controlsRememberedCard = context.subjectControlsRemembered;
     return eventparams::playerFilterAccepts(spec, facts, context.subjectControlled) &&
            filterAccepts(spec.activator, context.subjectIsController) &&
            (!spec.activatorEnchantedBy || context.subjectIsEnchantedPlayer) &&

@@ -229,6 +229,7 @@ struct CardRulesState
         QStringList addKeywords;
         bool setsColor = false; ///< "except it's red": `colors` replaces the copied colours (empty = colourless)
         QStringList colors;
+        QStringList addColors;          ///< "in addition to its other colors": added to the copied colours
         bool removeCardTypes = false;   ///< "except it's no longer an X": the copied card types are dropped (CR 707.9b)
         bool removeSubTypes = false;    ///< the copied subtypes are dropped
         bool setsCreatureTypes = false; ///< `creatureTypes` replace the copied creature subtypes
@@ -246,8 +247,8 @@ struct CardRulesState
         [[nodiscard]] bool isEmpty() const
         {
             return grantedAbility.isEmpty() && addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower &&
-                   !setsToughness && !nonLegendary && !setsColor && !removeCardTypes && !removeSubTypes &&
-                   !setsCreatureTypes && newName.isEmpty();
+                   !setsToughness && !nonLegendary && !setsColor && addColors.isEmpty() && !removeCardTypes &&
+                   !removeSubTypes && !setsCreatureTypes && newName.isEmpty();
         }
         /// The copied flat type list (supertypes, card types, subtypes) as the copy has it: the copied types go
         /// (RemoveCardTypes/RemoveSubTypes/SetCreatureTypes), then AddTypes and the new creature types are added.
@@ -418,6 +419,9 @@ struct CardRulesState
     /// STATIC-OPTIONAL-COST, server-only: the caster's answer, asked as the spell resolves, to whether its optional
     /// additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
     int optionalCostPaid = -1;
+    /// KW-BARGAIN, server-only: the caster's answer, asked as the spell with K:Bargain resolves, to whether the
+    /// bargain additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
+    int bargained = -1;
     /// GIFT, server-only: who the caster promised the gift to when CostPayer asked (-2: unknown, a manual cast; -1: no
     /// gift; otherwise the opponent's player id). Z, R, U as timesKicked; copied by a copied spell (707.10).
     int giftPromisedTo = -2;
@@ -1279,6 +1283,14 @@ public:
     void setOptionalCostPaid(int paid)
     {
         rules.optionalCostPaid = paid;
+    }
+    int getBargained() const
+    {
+        return rules.bargained;
+    }
+    void setBargained(int bargained)
+    {
+        rules.bargained = bargained;
     }
     void setKickerPaid(int kicks, bool buyback)
     {

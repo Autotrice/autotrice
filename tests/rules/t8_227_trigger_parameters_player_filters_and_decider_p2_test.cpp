@@ -93,9 +93,10 @@ TEST(T8_227TriggerPlayers, DamageDoneCheckDefinedPlayerReadsCommittedCrime)
 
 TEST(T8_227TriggerPlayers, CheckDefinedPlayerOtherConditionsStayManual)
 {
-    // A type count is not a designation the gate can judge.
+    // A remembered player's counters are not a designation the gate can judge.
     const QString line = QStringLiteral("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | "
-                                        "CheckDefinedPlayer$ Player.withMostTypeWizardOnly | Execute$ TrigDraw");
+                                        "CheckDefinedPlayer$ Player.IsRemembered+counters_EQ0_Contract | "
+                                        "Execute$ TrigDraw");
     EXPECT_EQ(reasonsOf(line), QStringList{"trigger-param:DamageDone.CheckDefinedPlayer"});
 }
 

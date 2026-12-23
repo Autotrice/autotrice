@@ -175,6 +175,10 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
         // MANA-REFLECT-SELF: the permanent's own colours (Katilda, Dawnhart Prime). The server scans the board for
         // the selector, and `Card.Self` matches only the source, so that is the same set.
         out.reflectValid = ValidSelector::parse(QStringLiteral("Card.Self"));
+    } else if (valid == QLatin1String("Defined.ExiledWith") && out.reflectIs) {
+        // MANA-REFLECT-EXILED-WITH: the colours of the cards the source's own ability exiled with it (Pit of
+        // Offerings), read by the server from the exiled-with records at tap time.
+        out.reflectExiledWith = true;
     } else if (valid.startsWith(QLatin1String("Defined")) || valid.isEmpty()) {
         out.unsupported << QStringLiteral("reflect-valid:%1").arg(valid);
         return;
@@ -1224,10 +1228,13 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             bonus.unsupported << QStringLiteral("activator:") + activator;
         }
         bonus.activatorYou = activator == QLatin1String("You");
-        if (trigger.has(QStringLiteral("TriggerZones")) &&
-            trigger.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Battlefield")) {
-            bonus.unsupported << attributedParamReason(
-                trigger.api, QStringLiteral("param:TriggerZones")); // an Effect object in the command zone
+        if (trigger.has(QStringLiteral("TriggerZones"))) {
+            const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
+            if (zones == QLatin1String("Command")) {
+                bonus.commandZone = true; // a vanguard or plane's trigger, applied only while it sits there
+            } else if (zones != QLatin1String("Battlefield")) {
+                bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:TriggerZones"));
+            }
         }
         // The intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$, ...) is re-read here: the bonus applies
         // only while it holds, and the server judges it on the board at tap time.

@@ -209,9 +209,14 @@ protected:
             if (cards[i]->getName() == name) {
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
+                const QList<Server_Card *> before = to->getCards();
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                for (Server_Card *moved : to->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved; // the stack puts a new spell first, so it isn't simply the last card
+                    }
+                }
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -345,10 +350,25 @@ TEST_F(FlowConditionAfterTest, AGateThatAsksStaysManual)
         << reasonsOf("Test Loom").join(' ').toStdString();
 }
 
-TEST_F(FlowConditionAfterTest, AGateOnTheRememberedSelectorStaysManual)
+TEST_F(FlowConditionAfterTest, AGateOnTheRememberedSelectorReadsWhatTheDestroyRemembered)
 {
-    EXPECT_TRUE(reasonsOf("Test Namer").contains(QStringLiteral("condition:after-destroy")))
-        << reasonsOf("Test Namer").join(' ').toStdString();
+    // #2554: the destroy before the gate plans the remembered set, so `IsRemembered` is read when the draw runs.
+    EXPECT_EQ(reasonsOf("Test Namer"), QStringList{});
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *colossus = put(players[0], "Test Colossus", ZoneNames::TABLE);
+    const int before = handSize(players[0]);
+    ASSERT_EQ(castAt(players[0], "Test Namer", mine), Response::RespOk);
+    EXPECT_EQ(mine->getZone()->getName(), ZoneNames::GRAVE);
+    EXPECT_EQ(handSize(players[0]), before + 1) << "a card of mine was remembered";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), before);
+    ASSERT_EQ(castAt(players[0], "Test Namer", theirs), Response::RespOk);
+    EXPECT_EQ(theirs->getZone()->getName(), ZoneNames::GRAVE);
+    EXPECT_EQ(handSize(players[0]), before) << "YouCtrl: an opponent's card does not count";
+    ASSERT_EQ(castAt(players[0], "Test Namer", colossus), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), before) << "nothing was destroyed, so nothing was remembered";
 }
 
 TEST_F(FlowConditionAfterTest, APlainRememberedGateIsSupported)

@@ -245,6 +245,13 @@ QStringList eachPlayer(const char *put)
         (QByteArray("A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ Put\nSVar:Put:") + put + "\n")
             .constData());
 }
+
+QStringList eachCard(const char *put)
+{
+    return chainReasons(
+        (QByteArray("A:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ Put\nSVar:Put:") + put + "\n")
+            .constData());
+}
 } // namespace
 
 // J4c: inside a RepeatEach over players the remembered player is the iteration's player: each of them picks from their
@@ -276,10 +283,14 @@ TEST(ZoneMoveSupport, RememberedPlayerOutsideARepeatStaysManual)
     EXPECT_FALSE(chainReasons("A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
                               "DefinedPlayer$ Player.IsRemembered | ChangeNum$ 1\n")
                      .isEmpty());
-    // A card's owner or controller is not the iteration's player.
+    // A card's owner or controller is not the iteration's player: a player pass has no iteration card to own.
     EXPECT_FALSE(eachPlayer("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | "
                             "DefinedPlayer$ RememberedOwner")
                      .isEmpty());
+    // Over cards the iteration card is the remembered one, so its owner is read.
+    EXPECT_TRUE(eachCard("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | "
+                         "DefinedPlayer$ RememberedOwner")
+                    .isEmpty());
 }
 
 // J4c: `DefinedPlayer$ ChosenPlayer` names the player an earlier ChoosePlayer link picked.
