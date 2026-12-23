@@ -28,8 +28,15 @@ namespace
 class RollEffect : public PlannedEffect
 {
 public:
-    RollEffect(Server_Player *_roller, int _sides, int _value, bool _isDie, QList<int> _dice, bool _called)
-        : roller(_roller), sides(_sides), value(_value), isDie(_isDie), dice(std::move(_dice)), called(_called)
+    RollEffect(Server_Player *_roller,
+               int _sides,
+               int _value,
+               bool _isDie,
+               QList<int> _dice,
+               QList<int> _kept,
+               bool _called)
+        : roller(_roller), sides(_sides), value(_value), isDie(_isDie), dice(std::move(_dice)), kept(std::move(_kept)),
+          called(_called)
     {
     }
 
@@ -46,13 +53,16 @@ public:
         }
         ges.enqueueGameEvent(event, roller->getPlayerId());
         // Mode$ RolledDie: a die was rolled (a coin flip is not one). The result rides as the event amount.
-        // Each die of a multi-die roll is a roll of its own for the trigger.
+        // Each kept die of a multi-die roll is a roll of its own for the trigger: an ignored die (advantage,
+        // IgnoreLower$) was announced but is considered never to have happened (CR 706.6), so it neither triggers
+        // nor advances the Number$ ordinal.
         Server_Game *game = roller->getGame();
         if (isDie && game && game->getAutomateCardEffects()) {
             if (dice.isEmpty()) {
                 noteRoll(game, rules::TriggerSpec::Event::RolledDie, value);
             }
-            for (const int one : std::as_const(dice)) {
+            const QList<int> &counted = kept.isEmpty() ? dice : kept;
+            for (const int one : std::as_const(counted)) {
                 noteRoll(game, rules::TriggerSpec::Event::RolledDie, one);
             }
             // Mode$ RolledDieOnce: the whole roll is one event, however many dice it had.
@@ -80,6 +90,7 @@ private:
     int value;
     bool isDie;
     QList<int> dice;
+    QList<int> kept; ///< the dice that count after ignored ones are dropped; empty for a single-die roll
     bool called;
 };
 
@@ -124,6 +135,12 @@ public:
                 each.append(part.toInt());
             }
         }
+        QList<int> kept;
+        if (!dice.isCoin) {
+            for (const QString &part : link.param(rules::rolledKeptParam()).split(',', Qt::SkipEmptyParts)) {
+                kept.append(part.toInt());
+            }
+        }
         // The roll announces every die as rolled (an ignored die was still rolled): Modifier$ only shifts the total
         // that picks the branch (and can take it below zero, which an unsigned die value can't carry).
         int announced = value;
@@ -136,9 +153,9 @@ public:
         if (!dice.isCoin && each.isEmpty() && link.has(rules::rolledDiceParam())) {
             return {}; // no dice were rolled
         }
-        out.effects.append(
-            std::make_shared<RollEffect>(ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each,
-                                         link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True")));
+        out.effects.append(std::make_shared<RollEffect>(
+            ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each, kept,
+            link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True")));
         return {};
     }
 

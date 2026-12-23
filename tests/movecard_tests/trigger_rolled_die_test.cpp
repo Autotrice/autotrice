@@ -165,6 +165,16 @@ const char *kScripts[][2] = {
                     "T:Mode$ RolledDie | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
                     "SVar:TrigToken:DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_herd | TokenOwner$ You\n"
                     "SVar:X:TriggerCount$Result\n"},
+    {"number_watcher",
+     "Name:Test Number Roll\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ RolledDie | ValidPlayer$ You | Number$ 3 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"number2_watcher",
+     "Name:Test Number Two Roll\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ RolledDie | ValidPlayer$ You | Number$ 2 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"ignore_low", "Name:Test Roll Ignore\nManaCost:R\nTypes:Sorcery\n"
+                   "A:SP$ RollDice | Amount$ 2 | Sides$ 6 | IgnoreLower$ 1\n"},
     {"once_roll_tokens", "Name:Test Once Roll Tokens\nManaCost:2\nTypes:Artifact\n"
                          "T:Mode$ RolledDieOnce | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
                          "SVar:TrigToken:DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_herd | TokenOwner$ You\n"
@@ -180,11 +190,18 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Any Roll", "Test Six Roll", "Test High Roll", "Test Low Roll", "Test Opp Roll",
-                             "Test Roll", "Test Flip", "Test Once Roll", "Test Coin Win", "Test Coin Lose",
-                             "Test Coin Any", "Test Sides", "Test Grave Roll", "Test Roll Tokens",
-                             "Test Once Roll Tokens", "Test Roll Three", "Test Roll Twenty", "Test Flip NoCall"}) {
+    for (const char *name :
+         {"Test Any Roll",   "Test Six Roll",    "Test High Roll",   "Test Low Roll",    "Test Opp Roll",
+          "Test Roll",       "Test Flip",        "Test Once Roll",   "Test Coin Win",    "Test Coin Lose",
+          "Test Coin Any",   "Test Sides",       "Test Grave Roll",  "Test Roll Tokens", "Test Once Roll Tokens",
+          "Test Roll Three", "Test Roll Twenty", "Test Flip NoCall", "Test Number Roll", "Test Number Two Roll"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Test Roll", "main"); // several plain rolls in one test
+    }
+    for (int i = 0; i < 2; ++i) {
+        deck.addCard("Test Roll Ignore", "main");
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Forest", "main");
@@ -658,4 +675,59 @@ TEST_F(RolledDieTest, OnceTriggerResultIsTheWholeRollAndUndoRemovesTheTokens)
     command.MutableExtension(Command_UndoResolve::ext);
     EXPECT_EQ(send(players[0], command), Response::RespOk);
     EXPECT_EQ(herdTokens(players[0]), 0);
+}
+
+TEST_F(RolledDieTest, NumberWatcherOffersOnTheNthDieOfTheTurn)
+{
+    startGame();
+    place(players[0], "Test Number Roll", ZoneNames::TABLE);
+    rollWith(*this, 2);
+    EXPECT_EQ(offers(players[0]).size(), 0) << "the first die is not the third";
+
+    gRoll = 4;
+    Server_Card *three = place(players[0], "Test Roll Three", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], three), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the third die of the turn";
+
+    // An undo restores the count, so resolving the same roll again is the third die again.
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 0);
+    ASSERT_EQ(resolveCmd(players[0], three), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the same third die after undo";
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 41);
+
+    // Another player's dice are that player's ordinal, not yours.
+    gRoll = 5;
+    Server_Card *opponent = place(players[1], "Test Roll", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[1], opponent), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 0);
+
+    // The ordinal starts over each turn: the first die of the next turn is not the third.
+    for (int i = 0; i < 3; ++i) {
+        GameCommand next;
+        next.MutableExtension(Command_NextTurn::ext);
+        ASSERT_EQ(send(players[game->getActivePlayer()], next), Response::RespOk);
+    }
+    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    rollWith(*this, 3);
+    EXPECT_EQ(offers(players[0]).size(), 0) << "the new turn's first die is not the third";
+}
+
+TEST_F(RolledDieTest, NumberWatcherCountsOnlyTheDiceThatCount)
+{
+    startGame();
+    place(players[0], "Test Number Two Roll", ZoneNames::TABLE);
+    // Two dice rolled and the lowest ignored: the kept die is die one, not die two.
+    gRoll = 3;
+    Server_Card *first = place(players[0], "Test Roll Ignore", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], first), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 0) << "the ignored die is not counted";
+    // Again: the kept die is die two now, not die four.
+    Server_Card *second = place(players[0], "Test Roll Ignore", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], second), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the second kept die";
 }
