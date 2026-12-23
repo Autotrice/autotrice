@@ -12071,11 +12071,16 @@ QString runResolveSegment(SegmentContext &seg,
         // ALT-S2: a spell cast from the graveyard with Flashback or Harmonize is exiled instead of going to the
         // graveyard. A redirect to exile that already applies stays the one that is announced.
         // PLAY-REPLACE-GRAVEYARD: a spell cast by a Play with `ReplaceGraveyard$ Exile` takes the same exile.
+        // GRAVEYARD-KEYWORDS: a Harmonize or Jump-start the card was granted in the graveyard counts too.
         const bool graveyardKeywordCast =
             card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !card->getFaceDown() &&
             (rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
              rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None ||
-             rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None);
+             rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None ||
+             grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::Harmonize).kind !=
+                 rules::AltCastSpec::None ||
+             grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::JumpStart).kind !=
+                 rules::AltCastSpec::None);
         if (!spellPlaced && (graveyardKeywordCast || card->getExileInsteadOfGrave()) &&
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
             spellVerdict.redirector = nullptr;
@@ -13377,6 +13382,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
         spellVerdict =
             moveVerdict(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
                         QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, false, planSpellFollowUp);
+        // GRAVEYARD-KEYWORDS: a Harmonize or Jump-start granted to the card in the graveyard exiles it too.
         const bool graveyardKeywordCast =
             st && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !spell->getFaceDown() &&
             (rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Flashback).kind !=
@@ -13384,6 +13390,10 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
              rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Harmonize).kind !=
                  rules::AltCastSpec::None ||
              rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::JumpStart).kind !=
+                 rules::AltCastSpec::None ||
+             grantedGraveyardAltOf(game, *libraryPtr, spell, rules::AltCastSpec::Harmonize).kind !=
+                 rules::AltCastSpec::None ||
+             grantedGraveyardAltOf(game, *libraryPtr, spell, rules::AltCastSpec::JumpStart).kind !=
                  rules::AltCastSpec::None);
         if ((graveyardKeywordCast || spell->getExileInsteadOfGrave()) &&
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {

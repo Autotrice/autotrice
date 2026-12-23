@@ -407,7 +407,7 @@ bool definedAllowsValid(const QString &api)
 /// (FlashbackGrantHandler in game/effects/effect_static_handler.cpp) keeps the keyword where
 /// grantedGraveyardKeywordsOf reads it, so the card may be cast (Escape) or unearthed (Unearth) from the graveyard.
 /// Only the exact form the handler runs is read: PumpZone$ Graveyard alone, a targeted link aimed at a graveyard card,
-/// an until-end-of-turn duration (the default) and a supported Escape/Unearth cost.
+/// an until-end-of-turn duration (the default) and a supported Escape/Unearth/Harmonize/Jump-start cost.
 bool graveyardKeywordPump(const ScriptAbility &ability)
 {
     if ((ability.api != QLatin1String("Pump") && ability.api != QLatin1String("PumpAll")) ||
@@ -425,8 +425,13 @@ bool graveyardKeywordPump(const ScriptAbility &ability)
     }
     QString text = ability.param(QStringLiteral("KW")).trimmed();
     text.replace(QLatin1String("CardManaCost"), QLatin1String("1")); // the card's own cost, read at resolve
+    if (text == QLatin1String("Harmonize")) {
+        text = QStringLiteral("Harmonize:1"); // a bare Harmonize is priced with the card's own cost
+    }
     const AltCastSpec spec = AltCastSpec::parse(text);
-    return (spec.kind == AltCastSpec::Escape || spec.kind == AltCastSpec::Unearth) && spec.isSupported();
+    return (spec.kind == AltCastSpec::Escape || spec.kind == AltCastSpec::Unearth ||
+            spec.kind == AltCastSpec::Harmonize || spec.kind == AltCastSpec::JumpStart) &&
+           spec.isSupported();
 }
 
 /// Players a non-targeted effect may name with Defined$.
