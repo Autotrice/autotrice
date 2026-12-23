@@ -50,6 +50,8 @@ struct Step
         Handler,
         Regenerate, ///< a regeneration shield replaces the destruction of `card` on `controller`'s battlefield
         Prevent,    ///< prevention shields on `card` (on `controller`'s battlefield) stop `amount` damage (REPL-S4)
+        Umbra,      ///< an Aura with Umbra armor replaces the destruction of `card` (its damage is removed and
+                    ///< `umbraAura` is destroyed); not regeneration, so nothing taps (CR 702.88a)
     } kind;
     QList<Server_Player *> players = {};
     int amount = 0;
@@ -59,6 +61,8 @@ struct Step
     int counterId = 0;
     /// Prevent: the card dealing the damage, for a shield tied to one chosen source (null: unknown)
     const Server_Card *source = nullptr;
+    /// Umbra: the Aura with Umbra armor attached to `card`, which is destroyed instead of it.
+    Server_Card *umbraAura = nullptr;
     /// Discard: the chosen cards in players.first()'s hand
     QList<Server_Card *> discarded = {};
     /// Discard: who controls the spell or ability that made them discard (ValidCause$); -1 unknown.
