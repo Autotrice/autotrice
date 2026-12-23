@@ -34,7 +34,7 @@ LinkGate gate(const char *text)
 DelayedTriggerSpec delayed(const QString &remember, const QString &condition)
 {
     const QString line = QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Act | "
-                                       "RememberObjects$ %1 | %2")
+                                        "RememberObjects$ %1 | %2")
                              .arg(remember, condition);
     const QMap<QString, QString> svars = {{"Delay", line}, {"Act", "DB$ Destroy | Defined$ Remembered"}};
     return DelayedTriggerSpec::parse(ScriptAbility::parse(line), svars);
@@ -46,10 +46,9 @@ TEST(T8_089ConditionDefined, ImmediateTriggerWithoutConditionDefinedCountsTheBat
     // Ajani, Nacatl Avenger: a bare ConditionPresent$ on an ImmediateTrigger counts the board, not the remembered
     // cards. No ConditionDefined$ is not a reason.
     const auto svars = chain("DB$ DealDamage | NumDmg$ X | ValidTgts$ Any");
-    const QStringList reasons = reasonsFor(
-        "DB$ ImmediateTrigger | Execute$ Go | TriggerAmount$ Remembered$Amount | "
-        "ConditionPresent$ Permanent.Red+YouCtrl+Other",
-        svars);
+    const QStringList reasons = reasonsFor("DB$ ImmediateTrigger | Execute$ Go | TriggerAmount$ Remembered$Amount | "
+                                           "ConditionPresent$ Permanent.Red+YouCtrl+Other",
+                                           svars);
     EXPECT_FALSE(reasons.contains(kImmediateDefined)) << reasons.join(",").toStdString();
 }
 
@@ -58,10 +57,10 @@ TEST(T8_089ConditionDefined, ImmediateTriggerReadsSelfAndParentTarget)
     // Yes Man, Personal Securitron: after the target opponent gains control, `Self` is the source permanent and
     // `Card.ControlledBy ParentTarget` names that opponent.
     const auto svars = chain("DB$ Draw | NumCards$ 2");
-    const QStringList reasons = reasonsFor(
-        "DB$ ImmediateTrigger | ConditionDefined$ Self | ConditionPresent$ Card.ControlledBy ParentTarget | "
-        "Execute$ Go",
-        svars);
+    const QStringList reasons =
+        reasonsFor("DB$ ImmediateTrigger | ConditionDefined$ Self | ConditionPresent$ Card.ControlledBy ParentTarget | "
+                   "Execute$ Go",
+                   svars);
     EXPECT_FALSE(reasons.contains(kImmediateDefined)) << reasons.join(",").toStdString();
     EXPECT_FALSE(reasons.contains(QStringLiteral("param:ImmediateTrigger.ConditionPresent")))
         << reasons.join(",").toStdString();
@@ -72,8 +71,8 @@ TEST(T8_089ConditionDefined, ImmediateTriggerAcceptsTheSharedForms)
     const auto svars = chain("DB$ Draw | NumCards$ 1");
     for (const char *form : {"RememberedCard", "ChosenCard", "TriggeredCard", "TriggeredCardLKICopy", "Sacrificed",
                              "Discarded", "Imprinted", "Targeted"}) {
-        const QByteArray line = QByteArray("DB$ ImmediateTrigger | Execute$ Go | ConditionDefined$ ") + form +
-                               " | ConditionPresent$ Card";
+        const QByteArray line =
+            QByteArray("DB$ ImmediateTrigger | Execute$ Go | ConditionDefined$ ") + form + " | ConditionPresent$ Card";
         EXPECT_FALSE(reasonsFor(line.constData(), svars).contains(kImmediateDefined)) << form;
     }
 }
@@ -85,10 +84,9 @@ TEST(T8_089ConditionDefined, ImmediateTriggerRefusesFormsNothingReads)
         reasonsFor("DB$ ImmediateTrigger | Execute$ Go | ConditionDefined$ Bogus | ConditionPresent$ Card", svars)
             .contains(kImmediateDefined));
     // ImprintedController names no cards the resolve can hand over.
-    EXPECT_TRUE(reasonsFor(
-                    "DB$ ImmediateTrigger | Execute$ Go | ConditionDefined$ ImprintedController | "
-                    "ConditionPresent$ Card",
-                    svars)
+    EXPECT_TRUE(reasonsFor("DB$ ImmediateTrigger | Execute$ Go | ConditionDefined$ ImprintedController | "
+                           "ConditionPresent$ Card",
+                           svars)
                     .contains(kImmediateDefined));
 }
 
@@ -127,8 +125,7 @@ TEST(T8_089ConditionDefined, TheGenericGateReadsTheSharedForms)
     EXPECT_TRUE(self.present);
     EXPECT_TRUE(self.isSupported()) << self.reasons.join(',').toStdString();
     EXPECT_EQ(self.defined.kind, DefinedSpec::Kind::Self);
-    const LinkGate chosen =
-        gate("DB$ DealDamage | NumDmg$ 1 | ConditionDefined$ ChosenCard | ConditionPresent$ Card");
+    const LinkGate chosen = gate("DB$ DealDamage | NumDmg$ 1 | ConditionDefined$ ChosenCard | ConditionPresent$ Card");
     EXPECT_TRUE(chosen.isSupported()) << chosen.reasons.join(',').toStdString();
     const LinkGate bogus = gate("DB$ DealDamage | NumDmg$ 1 | ConditionDefined$ Bogus | ConditionPresent$ Card");
     EXPECT_FALSE(bogus.isSupported());

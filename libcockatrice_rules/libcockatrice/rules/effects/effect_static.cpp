@@ -1169,8 +1169,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         // The same carried set also when the two spellings differ only by an LKI suffix (TriggeredCard against
         // TriggeredCardLKICopy): the one Defined form names the same cards.
         const bool sameKind =
-            !conditionDefined.isEmpty() && !spec.rememberObjects.isEmpty() &&
-            LinkGate::definedForm(conditionDefined) && LinkGate::definedForm(spec.rememberObjects) &&
+            !conditionDefined.isEmpty() && !spec.rememberObjects.isEmpty() && LinkGate::definedForm(conditionDefined) &&
+            LinkGate::definedForm(spec.rememberObjects) &&
             DefinedSpec::parse(conditionDefined).kind == DefinedSpec::parse(spec.rememberObjects).kind;
         if (present.isEmpty() || !(sameSet || sameKind || chainOnly || zoneOnly) || !compareOk || !zoneOk ||
             (present != QLatin1String("Card") && !selector.isSupported())) {

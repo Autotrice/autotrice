@@ -362,12 +362,23 @@ struct LinkGate
     static bool definedForm(const DefinedSpec &spec)
     {
         using Kind = DefinedSpec::Kind;
-        static const QList<Kind> readable = {
-            Kind::Self,          Kind::Targeted,   Kind::Enchanted,  Kind::Equipped,
-            Kind::Remembered,    Kind::Triggered,  Kind::TriggeredNew, Kind::TriggeredAttacker,
-            Kind::TriggeredBlocker, Kind::TriggeredTarget, Kind::TriggeredSource,
-            Kind::TriggeredSpellAbilityTargets, Kind::ChosenCard, Kind::Imprinted,
-            Kind::OriginalHost,  Kind::Sacrificed, Kind::DiscardedCards};
+        static const QList<Kind> readable = {Kind::Self,
+                                             Kind::Targeted,
+                                             Kind::Enchanted,
+                                             Kind::Equipped,
+                                             Kind::Remembered,
+                                             Kind::Triggered,
+                                             Kind::TriggeredNew,
+                                             Kind::TriggeredAttacker,
+                                             Kind::TriggeredBlocker,
+                                             Kind::TriggeredTarget,
+                                             Kind::TriggeredSource,
+                                             Kind::TriggeredSpellAbilityTargets,
+                                             Kind::ChosenCard,
+                                             Kind::Imprinted,
+                                             Kind::OriginalHost,
+                                             Kind::Sacrificed,
+                                             Kind::DiscardedCards};
         if (spec.kind == Kind::StackObject) {
             // STACK-OBJECTS: the spell a SpellCast trigger is about.
             return spec.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
