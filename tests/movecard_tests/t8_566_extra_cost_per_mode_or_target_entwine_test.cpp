@@ -126,7 +126,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Entwine Tide", "Test Escalate Drain", "Test Escalate Discard", "Test Strive Darts"}) {
+    for (const char *name :
+         {"Test Entwine Tide", "Test Escalate Drain", "Test Escalate Discard", "Test Strive Darts"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -463,8 +464,8 @@ TEST_F(ExtraCostPerModeOrTargetTest, EntwineOffersAllModesAndChargesTheEntwineCo
 
     GameEventStorage resGes;
     ASSERT_EQ(resolve(p, spell, resGes), Response::RespOk) << refusalOf(resGes).toStdString();
-    EXPECT_TRUE(zone(opp, ZoneNames::TABLE)->getCards().isEmpty());  // all creatures are gone
-    EXPECT_TRUE(zone(p, ZoneNames::TABLE)->getCards().isEmpty());    // all lands are gone
+    EXPECT_TRUE(zone(opp, ZoneNames::TABLE)->getCards().isEmpty()); // all creatures are gone
+    EXPECT_TRUE(zone(p, ZoneNames::TABLE)->getCards().isEmpty());   // all lands are gone
 }
 
 TEST_F(ExtraCostPerModeOrTargetTest, EntwineIsNotChargedForASingleMode)

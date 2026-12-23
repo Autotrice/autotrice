@@ -5583,9 +5583,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // (CR 702.41, 702.119, 702.38). Added before the pick part below, so a non-mana extra cost (Escalate's discard) is
     // asked as one pick of the whole count.
     if (spellFace && !spell->isOfferedAbility() && !request.hasCost && costProblems.isEmpty()) {
-        for (const rules::ModeOrTargetCost::Kind kind : {rules::ModeOrTargetCost::Escalate,
-                                                         rules::ModeOrTargetCost::Entwine,
-                                                         rules::ModeOrTargetCost::Strive}) {
+        for (const rules::ModeOrTargetCost::Kind kind :
+             {rules::ModeOrTargetCost::Escalate, rules::ModeOrTargetCost::Entwine, rules::ModeOrTargetCost::Strive}) {
             const rules::ModeOrTargetCost spec = rules::ModeOrTargetCost::firstSupported(*spellFace, kind);
             if (spec.kind == rules::ModeOrTargetCost::None) {
                 continue;
