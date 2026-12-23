@@ -508,6 +508,86 @@ ControlSpec parseStatic(const ScriptAbility &line)
 }
 } // namespace
 
+bool ControlSpellSpec::parse(const ScriptAbility &line, ControlSpellSpec &out)
+{
+    if (!line.isValid() || line.api != QLatin1String("ControlSpell") ||
+        (line.kind != QLatin1String("SP") && line.kind != QLatin1String("AB") && line.kind != QLatin1String("DB"))) {
+        return false;
+    }
+    out = ControlSpellSpec();
+    out.kind = line.kind;
+    auto refuse = [&out](const QString &reason) {
+        if (!out.reasons.contains(reason)) {
+            out.reasons.append(reason);
+        }
+    };
+    for (const auto &[key, rawValue] : line.params) {
+        const QString value = rawValue.trimmed();
+        if (isIgnoredParam(key) || isBenignParam(key) || isActivationOnlyParam(line, key)) {
+            continue;
+        }
+        if (key == QLatin1String("ValidTgts")) {
+            out.validTgts = value;
+            out.tgts = TargetSpec::parse(value);
+            for (const QString &part : out.tgts.unsupported) {
+                refuse(QStringLiteral("valid:") + part);
+            }
+        } else if (key == QLatin1String("TargetType")) {
+            out.targetType = value;
+            StackTargetKinds::Options options;
+            options.singleTarget = true;
+            out.targetKinds = StackTargetKinds::parse(value, options);
+            for (const QString &part : out.targetKinds.unsupported) {
+                refuse(QStringLiteral("targettype:") + part);
+            }
+        } else if (key == QLatin1String("Defined")) {
+            out.defined = value;
+            // The spell an earlier link targeted, the spell a SpellCast trigger is about, or what the resolve
+            // remembered. Everything else stays manual.
+            if (value != QLatin1String("Targeted") && value != QLatin1String("TriggeredSpellAbility") &&
+                value != QLatin1String("Remembered")) {
+                refuse(QStringLiteral("defined:ControlSpell.%1").arg(value));
+            }
+        } else if (key == QLatin1String("Mode")) {
+            out.mode = value;
+            if (value != QLatin1String("Gain") && value != QLatin1String("Exchange")) {
+                refuse(QStringLiteral("value:ControlSpell.Mode"));
+            }
+        } else if (key == QLatin1String("NewController")) {
+            out.newController = value;
+            if (!isSinglePlayerRef(value)) {
+                refuse(QStringLiteral("newController:") + value);
+            }
+        } else if (key == QLatin1String("Remember") || key == QLatin1String("RememberTargets")) {
+            bool &flag = key == QLatin1String("Remember") ? out.remember : out.rememberTargets;
+            if (value.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+                flag = true;
+            } else if (value.compare(QLatin1String("False"), Qt::CaseInsensitive) != 0) {
+                refuse(QStringLiteral("value:ControlSpell.%1").arg(key));
+            }
+        } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
+            bool ok = false;
+            const int amount = value.toInt(&ok);
+            if (!ok || amount < 0) {
+                refuse(attributedParamReason(line.api, QStringLiteral("param:") + key));
+            } else if (key == QLatin1String("TargetMin")) {
+                out.targetMin = amount;
+            } else {
+                out.targetMax = amount;
+            }
+        } else {
+            refuse(QStringLiteral("param:ControlSpell.%1").arg(key));
+        }
+    }
+    if (out.validTgts.isEmpty() && out.defined.isEmpty()) {
+        refuse(QStringLiteral("source:ControlSpell"));
+    }
+    if (!out.validTgts.isEmpty() && !out.defined.isEmpty()) {
+        refuse(QStringLiteral("defined:ControlSpell.%1").arg(out.defined));
+    }
+    return true;
+}
+
 bool isSinglePlayerRef(const QString &value)
 {
     static const QStringList refs = {

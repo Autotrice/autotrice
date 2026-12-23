@@ -738,6 +738,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_503_six_one_card_casting_and_cost_pieces_test
   t8_512_after_the_shuffle_pause_test
   t8_513_loops_that_change_a_different_player_each_test
+  t8_494_take_control_of_a_spell_on_the_test
   train_t8_498_choices_inside_mana_ability_costs_test
   t8_519_four_one_card_loop_and_choice_pieces_test
   train_t8_546_umbra_armor_destroy_replacement_test
