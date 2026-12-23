@@ -985,10 +985,13 @@ TEST_F(SpliceSecrecyTest, AnUndoOfALaterCastPutsNoOldDeadlineBack)
 {
     Table table(true);
     ASSERT_EQ(table.cast(table.caster, "Test Quiet Host"), Response::RespOk);
-    const quint32 promptId = table.uis[0]->openPrompt().prompt_id();
+    const ServerInfo_Prompt prompt = table.uis[0]->openPrompt();
+    const quint32 promptId = prompt.prompt_id();
+    const int ray = Table::optionOf(prompt, "Test Quiet Ray");
+    ASSERT_GE(ray, 0);
     table.tick(60);
     ASSERT_EQ(table.cast(table.caster, "Test Quiet Echo"), Response::RespOk);
-    ASSERT_EQ(table.respond(table.caster, promptId, {0}), Response::RespOk);
+    ASSERT_EQ(table.respond(table.caster, promptId, {unsigned(ray)}), Response::RespOk);
     ASSERT_EQ(table.undo(table.caster), Response::RespOk); // the answer
     table.tick(table.server.getPromptTimeoutSeconds() - 1);
     ASSERT_EQ(table.undo(table.caster), Response::RespOk); // the later cast

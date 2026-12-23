@@ -556,11 +556,11 @@ void Server_Game::closeSpliceOffer(int promptId, int reason, const QString &why,
     closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
     ges.enqueuePrivateAside(closed, offer.casterId, offer.responderId);
     if (!why.isEmpty()) {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-        notice.set_card_name(offer.cardName.toStdString());
-        notice.set_reason(why.toStdString());
-        ges.enqueuePrivateAside(notice, offer.casterId, offer.responderId);
+        Event_GameLogNotice offerNotice;
+        offerNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        offerNotice.set_card_name(offer.cardName.toStdString());
+        offerNotice.set_reason(why.toStdString());
+        ges.enqueuePrivateAside(offerNotice, offer.casterId, offer.responderId);
     }
     rules->spliceOfferHidden = true;
     // Turned down or run out: it is settled, so no undo of something else asks it again.
