@@ -613,6 +613,23 @@ bool PlayerSpec::usesTriggered() const
            kind == Kind::TriggeredCauseController;
 }
 
+bool PlayerSpec::namesOnePlayer() const
+{
+    if (form.isEmpty() || hasPlayerCompare()) {
+        return false;
+    }
+    // The kinds that always name several players (or none): the same ones the server's shared chooser refuses.
+    switch (kind) {
+        case Kind::Unsupported:
+        case Kind::Each:
+        case Kind::Opponents:
+        case Kind::OppNonTriggeredTarget:
+            return false;
+        default:
+            return true;
+    }
+}
+
 bool PlayerSpec::namesOwner() const
 {
     switch (kind) {
