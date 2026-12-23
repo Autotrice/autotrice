@@ -23,8 +23,8 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -232,8 +232,8 @@ protected:
 // The keyword is expanded by CardScript::parse into the static the type-grant walk already reads.
 TEST(LivingMetalExpansionTest, LivingMetalBecomesTheTurnScopedCreatureStatic)
 {
-    const rules::CardScript script = rules::CardScript::parse(
-        QStringLiteral("Name:Test Coupe\nTypes:Artifact Vehicle\nPT:3/3\nK:Living metal\n"));
+    const rules::CardScript script =
+        rules::CardScript::parse(QStringLiteral("Name:Test Coupe\nTypes:Artifact Vehicle\nPT:3/3\nK:Living metal\n"));
     ASSERT_EQ(script.faces.size(), 1);
     const rules::CardFace &face = script.faces[0];
     ASSERT_EQ(face.statics.size(), 1);
