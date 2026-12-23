@@ -1,0 +1,298 @@
+/** @file t8_338_effect_memory_remembered_and_imprinted_produc_p4_test.cpp
+ *  @brief TRAIN-T8-338-EFFECT-MEMORY-REMEMBERED-AND-IMPRINTED-PRODUC-P4: Focused slice tests
+ *         Uses made-up scripts only.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QMap>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class QuietRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // The Discard link remembers the cards it discarded; the reflexive trigger carries them into its own
+    // memory, where its Execute$ chain reads them as `Remembered`.
+    {"exploder", "Name:Test Exploder\n"
+                 "ManaCost:2 R\n"
+                 "Types:Sorcery\n"
+                 "A:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ Hand | RememberDiscarded$ True | "
+                 "SubAbility$ DBImm\n"
+                 "SVar:DBImm:DB$ ImmediateTrigger | RememberDiscarded$ True | Execute$ TrigBack\n"
+                 "SVar:TrigBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    deck.addCard("Test Exploder", "main");
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class T8338EffectMemoryRememberedAndImprintedProducP4Test : public ::testing::Test
+{
+protected:
+    QuietRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool commander = false, bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = commander,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const QString &name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the topmost @p name of the deck to @p destZoneName (the deck index is its card id there).
+    static Server_Card *moveFromDeck(Server_Player *player, const QString &name, const QString &destZoneName)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        Server_CardZone *dest = zone(player, destZoneName);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, dest, dest->getCards().size(), 0), Response::RespOk);
+                return dest->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static Server_Card *castFromHand(Server_Player *player, Server_Card *card)
+    {
+        const QString name = card->getName();
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::STACK);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
+        for (Server_Card *c : stack->getCards()) {
+            if (c->getName() == name && !c->isOfferedTrigger()) {
+                return c;
+            }
+        }
+        return nullptr;
+    }
+
+    static Server_Card *reflexiveOnStack(Server_Player *player)
+    {
+        for (Server_Card *c : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (c->isOfferedTrigger() && c->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
+                return c;
+            }
+        }
+        return nullptr;
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+};
+
+TEST_F(T8338EffectMemoryRememberedAndImprintedProducP4Test, SupportCheckAcceptsRememberDiscarded)
+{
+    const auto reasons = [](const char *line, const QMap<QString, QString> &svars) {
+        return rules::checkAbilityLink(rules::ScriptAbility::parse(line), false, &svars);
+    };
+    const QString key = QStringLiteral("param:ImmediateTrigger.RememberDiscarded");
+    const QMap<QString, QString> reads{{"Go", "DB$ ChangeZone | Defined$ Remembered | Destination$ Hand"}};
+    EXPECT_FALSE(reasons("DB$ ImmediateTrigger | Execute$ Go | RememberDiscarded$ True", reads).contains(key));
+    // The chain never reads the carried cards: nothing to carry is fine.
+    EXPECT_FALSE(reasons("DB$ ImmediateTrigger | Execute$ Go | RememberDiscarded$ True", {}).contains(key));
+    // A value that is not a flag stays manual.
+    EXPECT_TRUE(
+        reasons("DB$ ImmediateTrigger | Execute$ Go | RememberDiscarded$ Targeted", reads).contains(key));
+}
+
+TEST_F(T8338EffectMemoryRememberedAndImprintedProducP4Test, ReflexiveTriggerCarriesTheDiscardedCard)
+{
+    Server_Player *p0 = nullptr;
+    startGame();
+    p0 = players[0];
+    Server_Card *exploder = moveFromDeck(p0, QStringLiteral("Test Exploder"), ZoneNames::HAND);
+    Server_Card *bear = moveFromDeck(p0, QStringLiteral("Test Bear"), ZoneNames::HAND);
+    ASSERT_NE(exploder, nullptr);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = castFromHand(p0, exploder);
+    ASSERT_NE(spell, nullptr);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p0, spell, ges), Response::RespOk);
+    EXPECT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::GRAVE));
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_TRUE(reflex->isRememberedKnown());
+    ASSERT_EQ(reflex->getRememberedCards().size(), 1);
+    EXPECT_EQ(reflex->getRememberedCards().first(), bear);
+
+    // The reflexive chain reads the carried card as `Defined$ Remembered`: it returns it from the graveyard.
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(p0, reflex, ges2), Response::RespOk);
+    EXPECT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::HAND));
+}
+
+} // namespace
