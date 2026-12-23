@@ -311,6 +311,10 @@ struct CardRulesState
     /// E6: the card name a NameCard effect chose for this permanent. Z: any reset except onto the stack; R: chosen
     /// (summary); U: yes.
     QString chosenName;
+    /// EXCLUDE-CHOSEN: every name this permanent has chosen, oldest first, so a later `ExcludeChosen$` NameCard drops
+    /// them from its options. The last one is also in @ref chosenName. Z: any reset except onto the stack; R: no;
+    /// U: yes (the Choose undo step restores the list).
+    QStringList chosenNames;
     /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded (statics and triggers read `ChosenMode<Name>`).
     /// Z: any reset except onto the stack; R: no; U: yes (the ChosenModeRecord step restores it).
     QString chosenMode;
@@ -1585,6 +1589,22 @@ public:
     void setChosenName(const QString &value)
     {
         rules.chosenName = value;
+    }
+    /// EXCLUDE-CHOSEN: the names this permanent has chosen, oldest first.
+    const QStringList &getChosenNames() const
+    {
+        return rules.chosenNames;
+    }
+    void setChosenNames(const QStringList &names)
+    {
+        rules.chosenNames = names;
+    }
+    /// Adds @p name to the chosen names once; chosenName keeps only the last.
+    void addChosenName(const QString &name)
+    {
+        if (!name.isEmpty() && !rules.chosenNames.contains(name)) {
+            rules.chosenNames.append(name);
+        }
     }
     /// CHOSEN-STATE: the chosen / imprinted cards that still exist, in the order they were added.
     QList<Server_Card *> getChosenCards() const;

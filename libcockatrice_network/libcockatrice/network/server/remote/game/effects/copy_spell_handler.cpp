@@ -164,6 +164,9 @@ public:
             if (!original->getChosenName().isEmpty()) {
                 copy->setChosenName(original->getChosenName());
             }
+            if (!original->getChosenNames().isEmpty()) {
+                copy->setChosenNames(original->getChosenNames());
+            }
             // A copy of a permanent spell enters as a token permanent: it keeps the copiable values (the copy's
             // exceptions included) of what it copies, read from this snapshot when the original is gone (LKI).
             // An ability token is not a permanent spell, whatever the face of the card that made it says.

@@ -74,6 +74,7 @@ const QString kAfter = QStringLiteral("after");
 const QString kType = QStringLiteral("type");
 const QString kColor = QStringLiteral("color");
 const QString kName = QStringLiteral("name");
+const QString kNames = QStringLiteral("names");
 const QString kPrefix = QStringLiteral("Chosen: ");
 
 /// The annotation with its "Chosen:" line replaced by @p summary (removed when empty).
@@ -103,6 +104,7 @@ void store(Server_Player *player,
     card->setChosenType(type);
     card->setChosenColor(color);
     card->setChosenName(name);
+    card->addChosenName(name); // EXCLUDE-CHOSEN: a later NameCard drops the names already chosen
     player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
                               annotationWith(card->getAnnotation(), card->chosenSummary()));
     if (player) {
@@ -268,6 +270,16 @@ public:
             }
             for (const QString &color : facts.colors) {
                 spec.options.removeAll(color);
+            }
+            if (spec.options.isEmpty()) {
+                return {};
+            }
+        }
+        // EXCLUDE-CHOSEN: the names this permanent has already chosen are not offered again. With none left the
+        // link does nothing and asks nothing (Garth One-Eye after its sixth name).
+        if (isName && spec.excludeChosen) {
+            for (const QString &chosen : source->getChosenNames()) {
+                spec.options.removeAll(chosen);
             }
             if (spec.options.isEmpty()) {
                 return {};
@@ -601,6 +613,7 @@ public:
         card->setChosenType(step.data.value(kType).toString());
         card->setChosenColor(step.data.value(kColor).toString());
         card->setChosenName(step.data.value(kName).toString());
+        card->setChosenNames(step.data.value(kNames).toStringList());
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                              step.data.value(kBeforeNote).toString());
     }
@@ -1628,6 +1641,7 @@ void applyValue(Server_Card *card,
     const QString oldType = card->getChosenType();
     const QString oldColor = card->getChosenColor();
     const QString oldName = card->getChosenName();
+    const QStringList oldNames = card->getChosenNames();
     const QString oldAnnotation = card->getAnnotation();
     store(controller, ges, card, kind == ChoiceKind::Type ? value : oldType,
           kind == ChoiceKind::Color ? value : oldColor, kind == ChoiceKind::Name ? value : oldName);
@@ -1640,6 +1654,7 @@ void applyValue(Server_Card *card,
     step.data.insert(kType, oldType);
     step.data.insert(kColor, oldColor);
     step.data.insert(kName, oldName);
+    step.data.insert(kNames, oldNames);
     step.data.insert(kBeforeNote, oldAnnotation);
     step.data.insert(kAfter, card->chosenSummary());
     undoSteps.append(step);

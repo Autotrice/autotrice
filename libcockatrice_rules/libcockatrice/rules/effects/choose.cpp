@@ -160,7 +160,7 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         spec.random = link.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True");
         for (const QString &key :
              {QStringLiteral("AtRandom"), QStringLiteral("ValidCards"), QStringLiteral("ChooseFromDefinedCards"),
-              QStringLiteral("ExcludeChosen"), QStringLiteral("ValidDescription"), QStringLiteral("SelectPrompt")}) {
+              QStringLiteral("ValidDescription"), QStringLiteral("SelectPrompt")}) {
             if (!link.has(key)) {
                 continue;
             }
@@ -174,6 +174,13 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         }
         if (spec.random && spec.open && !link.has(QStringLiteral("ValidCards"))) {
             spec.reasons.append(QStringLiteral("choose:name-atrandom")); // no list and no filter: not a form read
+        }
+        // EXCLUDE-CHOSEN: the names this permanent has already chosen are dropped from the list. Only a fixed list
+        // of a top-level activated ability is read: A:AB$ is the one form whose source is surely a permanent, and
+        // a typed or random name has no options to drop.
+        spec.excludeChosen = link.param(QStringLiteral("ExcludeChosen")).trimmed() == QLatin1String("True");
+        if (spec.excludeChosen && (spec.open || spec.random || link.kind != QLatin1String("AB"))) {
+            spec.reasons.append(QStringLiteral("choose:name-excludechosen"));
         }
         if (spec.open) {
             spec.validCards = link.has(QStringLiteral("ValidCards"))
