@@ -1493,7 +1493,7 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
-    // KW-ATTACK-TRIGGERS (CR 702.86 Annihilator, 702.91 Battle cry, 702.105 Dethrone, 702.130 Afflict,
+    // KW-ATTACK-TRIGGERS (CR 702.86 Annihilator, 702.91 Battle cry, 702.105 Dethrone, 702.121 Melee, 702.130 Afflict,
     // 702.133 Mentor, 702.149 Training): each `K:` line is the triggered ability it stands for, written the way Forge
     // scripts it, so the generic Attacks / AttackerBlocked trigger paths and the effects they run play it. Only the
     // exact keyword or a plain positive integer amount is expanded; anything else stays a bare keyword (checkKeywords
@@ -1527,6 +1527,14 @@ CardScript CardScript::parse(const QString &text)
                 effect = QStringLiteral("DB$ PumpAll | ValidCards$ Creature.attacking+Other | NumAtt$ +1");
                 description = QStringLiteral("Battle cry (Whenever this creature attacks, each other attacking "
                                              "creature gets +1/+0 until end of turn.)");
+            } else if (family == QLatin1String("Melee") && bare) {
+                prefix = QStringLiteral("Melee");
+                trigger = QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
+                                         "Execute$ %1Trig%2");
+                effect = QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ +%1X%2 | NumDef$ +%1X%2");
+                extraText = QStringLiteral("PlayerCountPropertyYou$OpponentsAttackedThisCombat");
+                description = QStringLiteral("Melee (Whenever this creature attacks, it gets +1/+1 until end of "
+                                             "turn for each opponent you attacked this combat.)");
             } else if (family == QLatin1String("Afflict") && plainAmount && isInt && amount >= 1) {
                 prefix = QStringLiteral("Afflict");
                 trigger = QStringLiteral("Mode$ AttackerBlocked | ValidCard$ Card.Self | TriggerZones$ Battlefield | "

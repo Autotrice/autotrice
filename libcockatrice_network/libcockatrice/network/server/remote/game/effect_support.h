@@ -354,6 +354,28 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
                                int count,
                                const Server_Player *sourceController);
 
+/// T8-543: what noncombat damage from a source with these keywords does to its victim. Infect deals damage to a
+/// creature as -1/-1 counters and to a player as poison counters (CR 120.3a, 120.3d); Wither deals damage to a
+/// creature as -1/-1 counters and leaves a player's damage alone (CR 120.3h). Anything else is ordinary damage.
+struct KeywordDamage
+{
+    bool minusCounters = false; ///< a creature victim gets -1/-1 counters instead of marked damage
+    bool poison = false;        ///< a player victim gets poison counters instead of losing life
+};
+KeywordDamage keywordDamageOf(const QStringList &sourceKeywords);
+
+/// T8-543: puts @p amount -1/-1 counters on @p card on @p controller's battlefield (the caller applies the counter
+/// replacement lines first) and records the change as one undo step. Returns how many landed.
+int putMinusOneCounters(GameEventStorage &ges,
+                        Server_Player *controller,
+                        Server_Card *card,
+                        int amount,
+                        QList<ResolveUndoStep> &undoSteps);
+
+/// T8-543: gives @p player @p amount poison counters (the caller applies the player counter replacement lines
+/// first) and records the change as one undo step. Returns how many landed.
+int putPoisonCounters(GameEventStorage &ges, Server_Player *player, int amount, QList<ResolveUndoStep> &undoSteps);
+
 /// MILL-REPLACE: how many cards @p miller really mills when milling @p count, after every face-up battlefield
 /// line the layer reads (rules::ReplacementSpec::MillAmount: "mills twice that many", "plus four instead"). The
 /// milling player orders the lines, so the server uses the order that mills the fewest. When a line the server

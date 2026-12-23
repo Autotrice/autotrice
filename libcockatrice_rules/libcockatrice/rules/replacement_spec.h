@@ -1155,6 +1155,11 @@ struct ReplacementSpec
     /// there is no run chain): a refusal is labelled by that smaller key.
     [[nodiscard]] QString firstUnsupportedBodyApi(const CardFace &face) const;
 
+    /// `K:Daybound` read as the `DayTime$ Neither` enter line it stands for: "If it's neither day nor night, it
+    /// becomes day as this permanent enters" (CR 702.145a). True with @p out set to Day. Nightbound names only a
+    /// back face, so it has no enter line.
+    static bool parseDayNightKeywordEnter(const CardFace &face, EnterDayTime &out);
+
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
     /// True when @p face carries the applied self-regeneration replacement (see @ref SelfRegeneration): the server
     /// regenerates the permanent instead of destroying it, without spending a shield.

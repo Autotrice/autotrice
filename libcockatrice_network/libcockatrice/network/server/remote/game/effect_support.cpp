@@ -2498,6 +2498,73 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
     return applyCounterLines(lines, count, counterName);
 }
 
+KeywordDamage keywordDamageOf(const QStringList &sourceKeywords)
+{
+    KeywordDamage kind;
+    for (const QString &keyword : sourceKeywords) {
+        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+        if (name == QLatin1String("Infect")) {
+            kind.minusCounters = true;
+            kind.poison = true;
+        } else if (name == QLatin1String("Wither")) {
+            kind.minusCounters = true;
+        }
+    }
+    return kind;
+}
+
+int putMinusOneCounters(GameEventStorage &ges,
+                        Server_Player *controller,
+                        Server_Card *card,
+                        int amount,
+                        QList<ResolveUndoStep> &undoSteps)
+{
+    if (!controller || !card || amount <= 0) {
+        return 0;
+    }
+    Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+    if (!table || table->getCard(card->getId()) != card) {
+        return 0;
+    }
+    const QString type = QStringLiteral("M1M1");
+    const int counterId = card->counterIdForType(type);
+    const int before = card->getCounter(counterId);
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::CardCounter;
+    step.playerId = controller->getPlayerId();
+    if (!mutators::setCardCounter(ges, controller->getPlayerId(), table, card, counterId, type, before + amount,
+                                  &step)) {
+        return 0;
+    }
+    undoSteps.append(step);
+    return card->getCounter(counterId) - before;
+}
+
+int putPoisonCounters(GameEventStorage &ges, Server_Player *player, int amount, QList<ResolveUndoStep> &undoSteps)
+{
+    if (!player || amount <= 0 || player->getPoisonCounterId() < 0) {
+        return 0;
+    }
+    const int counterId = player->getPoisonCounterId();
+    const Server_Counter *counter = player->getCounters().value(counterId, nullptr);
+    if (!counter) {
+        return 0;
+    }
+    const int before = counter->getCount();
+    player->changeCounter(counterId, amount, ges);
+    const int change = counter->getCount() - before;
+    if (change == 0) {
+        return 0;
+    }
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Counter;
+    step.playerId = player->getPlayerId();
+    step.counterId = counterId;
+    step.delta = change;
+    undoSteps.append(step);
+    return change;
+}
+
 int replacedMillCount(const rules::CardScriptLibrary &library,
                       const QList<Server_Player *> &players,
                       const Server_Player *miller,

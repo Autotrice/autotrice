@@ -815,6 +815,12 @@ public:
     void noteControllerChanged(QObject *card, int originalControllerId);
     /// Notes day becoming night or night becoming day (Mode$ DayTimeChanges).
     void noteDayTimeChanged(DayTime before, DayTime after, int controllerId);
+    /// CR 730: sets day or night when @p after differs from it, notes the change, and shows every Daybound or
+    /// Nightbound permanent the face its keyword asks for. The attribute events go to @p ges.
+    void setDayTimeAndTransform(DayTime after, int controllerId, GameEventStorage &ges);
+    /// CR 702.145: shows every Daybound/Nightbound permanent on a battlefield the face for the current day/night
+    /// state, recording each change in @p ges. @p noteEvents fires Transformed for each change (false on undo).
+    void showDayNightBoundFaces(GameEventStorage &ges, bool noteEvents = true);
     /// CR 700.14: records @p amount mana spent by @p playerId to cast a spell this turn and notes ManaExpend.
     void noteManaSpentToCastSpell(int playerId, int amount);
     void clearEntered()

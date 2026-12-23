@@ -43,6 +43,7 @@ struct Step
         Damage,
         CardCounter,
         NamedCounter,
+        PlayerCounter, ///< a counter on `players` (poison), the player counterpart of NamedCounter
         CreateTokens,
         Discard,
         Pump,
@@ -126,6 +127,9 @@ struct Step
     /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
     /// DamageDone triggers watch it
     bool dealsDamage = false;
+    /// NamedCounter / PlayerCounter: the damage the counter change stands for, for DamageDone triggers (the
+    /// counter count can differ from it through the counter replacement lines).
+    int damageAmount = 0;
     /// F1-5: the step's condition, read when the step is reached. Skip does nothing and adds no undo entry; Unreadable
     /// does nothing and is reported as a partial resolve (guardLabel names the part).
     guardedeffect::Reader guard = {};

@@ -3576,7 +3576,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
                                  event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, batch, !batch.isEmpty(),
-                                 xValue);
+                                 xValue, event.produced, event.producedKnown);
     }
     // GAP-LOG: every refusal and partial resolve passes through here. Reasons recorded with codes further in are
     // not repeated as free text.
@@ -7775,6 +7775,8 @@ QString runResolveSegment(SegmentContext &seg,
     // DamageBodyLine). T8-402: an Effect-held one is planned too when it sends the damage to the remembered set or to
     // the damage source's controller (hasDamageRedirectBody reads those).
     const bool bodyFirst = effecthandlers::hasDamageRedirectBody(game, library);
+    // T8-543: the source's keywords, as the damageRefusal read them, so the planned damage applies Infect and Wither.
+    QStringList damageKeywords;
     auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true,
                              const QString &damageApi = {}) {
         QStringList sourceKeywords = face.keywords;
@@ -7791,10 +7793,10 @@ QString runResolveSegment(SegmentContext &seg,
             }
             sourceKeywords = facts.keywords;
         }
+        damageKeywords = sourceKeywords;
         for (const QString &keyword : sourceKeywords) {
             const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-            for (const QString &banned : {QStringLiteral("Lifelink"), QStringLiteral("Infect"),
-                                          QStringLiteral("Wither"), QStringLiteral("Deathtouch")}) {
+            for (const QString &banned : {QStringLiteral("Lifelink"), QStringLiteral("Deathtouch")}) {
                 if (name == banned) {
                     return QStringLiteral("this spell has %1; resolve it by hand").arg(banned);
                 }
@@ -8083,6 +8085,40 @@ QString runResolveSegment(SegmentContext &seg,
         int counterId = 0;
         if (isCreature(library, permanent)) {
             if (amount > 0) {
+                // T8-543: Infect and Wither deal damage to a creature as -1/-1 counters (CR 120.3d, 120.3h), put
+                // through the counter replacement lines as a fight's damage is.
+                const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
+                if (keywordDamage.minusCounters) {
+                    if (const Server_Card *replacer =
+                            blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent)) {
+                        const QString reason =
+                            QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
+                                          QStringLiteral("resolve"));
+                        return reason;
+                    }
+                    Server_Player *sourceController = findLivePlayer(game, effectDamageSourceController);
+                    const int landing = effectsupport::replacedCounterCount(
+                        library, players, permanent, battlefield, QStringLiteral("M1M1"), amount,
+                        sourceController ? sourceController : caster);
+                    Step step{Step::NamedCounter, {}, landing};
+                    step.card = permanent;
+                    step.controller = battlefield;
+                    step.counterType = QStringLiteral("M1M1");
+                    step.dealsDamage = true;
+                    step.damageAmount = amount;
+                    steps.append(step);
+                    // The counters, not marked damage, decide lethality (the toughness already counts them), so the
+                    // card joins the lethal pass without planned damage.
+                    if (!damageOrder.contains(permanent)) {
+                        damageOrder.append(permanent);
+                        damageController.insert(permanent, battlefield);
+                    }
+                    if (!damagedByLink.contains(permanent)) {
+                        damagedByLink.append(permanent);
+                    }
+                    return QString();
+                }
                 if (!plannedDamage.contains(permanent)) {
                     damageOrder.append(permanent);
                     damageController.insert(permanent, battlefield);
@@ -8121,6 +8157,41 @@ QString runResolveSegment(SegmentContext &seg,
         return QStringLiteral("%1 is not a creature, planeswalker or battle; resolve it by hand")
             .arg(nameOf(permanent));
     };
+    // T8-543: a player's share of the damage, as poison counters for Infect (CR 120.3a) or as life loss. Every step
+    // is its own undo entry.
+    auto applyPlayerDamage = [&](const QList<Server_Player *> &to, int hurt) -> QString {
+        const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
+        if (keywordDamage.poison) {
+            for (Server_Player *p : to) {
+                if (p->getPoisonCounterId() < 0) {
+                    const QString reason = QStringLiteral("%1 has no poison counter").arg(p->getPlayerName());
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
+                                      QStringLiteral("resolve"));
+                    return reason;
+                }
+                const int landing = effectsupport::replacedPlayerCounterCount(library, players, p,
+                                                                              QStringLiteral("poison"), hurt, caster);
+                Step step{Step::PlayerCounter, {p}, landing};
+                step.counterType = QStringLiteral("poison");
+                step.dealsDamage = true;
+                step.damageAmount = hurt;
+                steps.append(step);
+                if (!damagedPlayersByLink.contains(p)) {
+                    damagedPlayersByLink.append(p);
+                }
+            }
+            return QString();
+        }
+        Step hurtStep{Step::Life, to, -hurt};
+        hurtStep.dealsDamage = true;
+        steps.append(hurtStep);
+        for (Server_Player *p : to) {
+            if (!damagedPlayersByLink.contains(p)) {
+                damagedPlayersByLink.append(p);
+            }
+        }
+        return QString();
+    };
     // C3a: "damage that would be dealt to you is dealt to CARDNAME instead" is applied before anything else on the
     // victim; the holder then takes it like any other damage to a permanent.
     // RX3: a once-only Effect line that sent the damage elsewhere is used up in these steps; the damage is dealt to
@@ -8138,10 +8209,7 @@ QString runResolveSegment(SegmentContext &seg,
         if (!redirect.player->hasLifeCounter()) {
             return QStringLiteral("%1 has no life counter").arg(redirect.player->getPlayerName());
         }
-        Step hurt{Step::Life, {redirect.player}, -amount};
-        hurt.dealsDamage = true;
-        steps.append(hurt);
-        return QString();
+        return applyPlayerDamage({redirect.player}, amount);
     };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (amount > 0 && bodyFirst) {
@@ -11001,6 +11069,8 @@ QString runResolveSegment(SegmentContext &seg,
                             .arg(QString::fromStdString(p->getUserInfo()->name()));
                     }
                 }
+                // T8-543: Infect deals damage to a player as poison counters instead of life loss (CR 120.3a);
+                // Wither leaves a player's damage alone.
                 QList<Server_Player *> hurtNow;
                 for (Server_Player *p : affected) {
                     if (bodyFirst) {
@@ -11018,9 +11088,10 @@ QString runResolveSegment(SegmentContext &seg,
                                 steps.append(step);
                             }
                             if (const int rest = hurtAmount - body.redirected; rest > 0) {
-                                Step hurt{Step::Life, {p}, -rest};
-                                hurt.dealsDamage = true;
-                                steps.append(hurt);
+                                const QString reason = applyPlayerDamage({p}, rest);
+                                if (!reason.isEmpty()) {
+                                    return reason;
+                                }
                             }
                             continue;
                         }
@@ -11055,24 +11126,16 @@ QString runResolveSegment(SegmentContext &seg,
                     if (rest == hurtAmount) {
                         hurtNow.append(p);
                     } else if (rest > 0) {
-                        Step hurt{Step::Life, {p}, -rest};
-                        hurt.dealsDamage = true;
-                        steps.append(hurt);
-                        damagedPlayersByLink.append(p);
+                        const QString reason = applyPlayerDamage({p}, rest);
+                        if (!reason.isEmpty()) {
+                            return reason;
+                        }
                     }
                 }
                 if (hurtNow.isEmpty()) {
                     return QString();
                 }
-                Step hurt{Step::Life, hurtNow, -hurtAmount};
-                hurt.dealsDamage = true;
-                steps.append(hurt);
-                for (Server_Player *p : hurtNow) {
-                    if (!damagedPlayersByLink.contains(p)) {
-                        damagedPlayersByLink.append(p);
-                    }
-                }
-                return QString();
+                return applyPlayerDamage(hurtNow, hurtAmount);
             };
             dealExcessToPlayer = [&](Server_Player *victim, int hurtAmount) {
                 return damagePlayers({victim}, hurtAmount);
@@ -11202,9 +11265,10 @@ QString runResolveSegment(SegmentContext &seg,
                         if (rest <= 0) {
                             continue;
                         }
-                        Step hurt{Step::Life, {hit[i].player}, -rest};
-                        hurt.dealsDamage = true;
-                        steps.append(hurt);
+                        const QString reason = applyPlayerDamage({hit[i].player}, rest);
+                        if (!reason.isEmpty()) {
+                            return reason;
+                        }
                     }
                 }
             } else if (targeted || earliertargets::names(defined)) {
@@ -12494,6 +12558,35 @@ QString runResolveSegment(SegmentContext &seg,
                     undoStep.counterType = Server_Card::normalizeCounterType(step.counterType);
                     undoStep.delta = delta;
                     record.steps.append(undoStep);
+                }
+                if (step.dealsDamage && delta > 0) {
+                    // T8-543: counters from Infect or Wither are still damage dealt (CR 120.3d), so DamageDone
+                    // triggers see the damage amount, not the (possibly replaced) counter count.
+                    noteDamage(step.controller, step.card, step.damageAmount > 0 ? step.damageAmount : delta);
+                }
+                break;
+            }
+            case Step::PlayerCounter: {
+                for (Server_Player *p : step.players) {
+                    const int counterId = p->getPoisonCounterId(); // the only player counter damage puts
+                    const Server_Counter *counter = p->getCounters().value(counterId, nullptr);
+                    if (!counter) {
+                        continue;
+                    }
+                    const int before = counter->getCount();
+                    p->changeCounter(counterId, step.amount, ges);
+                    const int delta = counter->getCount() - before;
+                    if (delta != 0) {
+                        ResolveUndoStep undoStep;
+                        undoStep.kind = ResolveUndoStep::Counter;
+                        undoStep.playerId = p->getPlayerId();
+                        undoStep.counterId = counterId;
+                        undoStep.delta = delta;
+                        record.steps.append(undoStep);
+                    }
+                    if (step.dealsDamage && delta > 0) {
+                        noteDamage(p, nullptr, step.damageAmount > 0 ? step.damageAmount : delta);
+                    }
                 }
                 break;
             }
@@ -13929,7 +14022,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         }
         triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
                                  event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, batch, !batch.isEmpty(),
-                                 xValue);
+                                 xValue, event.produced, event.producedKnown);
     }
     auto refuse = [&out](Response_ValidTargets::Status status, const QString &reason) {
         out.set_status(status);

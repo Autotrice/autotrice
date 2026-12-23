@@ -5578,6 +5578,57 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    // 20: the extra cost per mode or target (W22-15's neighbour). Entwine charges once when the caster chose all modes
+    // through the entwine option, Escalate once per mode beyond the first, Strive once per target beyond the first
+    // (CR 702.41, 702.119, 702.38). Added before the pick part below, so a non-mana extra cost (Escalate's discard) is
+    // asked as one pick of the whole count.
+    if (spellFace && !spell->isOfferedAbility() && !request.hasCost && costProblems.isEmpty()) {
+        for (const rules::ModeOrTargetCost::Kind kind :
+             {rules::ModeOrTargetCost::Escalate, rules::ModeOrTargetCost::Entwine, rules::ModeOrTargetCost::Strive}) {
+            const rules::ModeOrTargetCost spec = rules::ModeOrTargetCost::firstSupported(*spellFace, kind);
+            if (spec.kind == rules::ModeOrTargetCost::None) {
+                continue;
+            }
+            int times = 0;
+            if (kind == rules::ModeOrTargetCost::Strive) {
+                int targets = 0;
+                for (const Server_Arrow *arrow : player->getArrows()) {
+                    if (arrow->getStartCard() == spell) {
+                        ++targets;
+                    }
+                }
+                if (targets == 0) {
+                    // The target count is not known yet: never charge the printed cost for it.
+                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                      QStringLiteral("the targets are not drawn yet"), QStringLiteral("mana"));
+                    costProblems << QStringLiteral("cost:targets");
+                    result.issues << QStringLiteral("draw the targets first");
+                    break;
+                }
+                times = targets - 1;
+            } else {
+                if (!spell->getCastModesChosen()) {
+                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                      QStringLiteral("the modes are not chosen yet"), QStringLiteral("mana"));
+                    costProblems << QStringLiteral("cost:modes");
+                    result.issues << QStringLiteral("choose the spell's modes first");
+                    break;
+                }
+                if (kind == rules::ModeOrTargetCost::Entwine) {
+                    times = spell->getCastModes().contains(rules::kEntwineModeKey) ? 1 : 0;
+                } else {
+                    int modes = 0;
+                    for (const QString &mode : spell->getCastModes()) {
+                        modes += mode == rules::kEntwineModeKey ? 0 : 1;
+                    }
+                    times = qMax(0, modes - 1);
+                }
+            }
+            if (times > 0) {
+                cost = rules::addExtraUseCost(cost, spec.cost, times);
+            }
+        }
+    }
     // COST-PAID-LKI: an activated ability whose cost sacrifices or discards cards, or a spell whose own cost has
     // exactly one sacrifice. The part is taken out of the cost the pool pays, the payer picks the cards (or it is the
     // source itself), and the cards' last-known facts go on the token.
