@@ -1,5 +1,7 @@
 /** @file train_t8_425_new_controllers_and_token_owners_test.cpp
- *  @brief TRAIN-T8-425-NEW-CONTROLLERS-AND-TOKEN-OWNERS: Focused slice tests
+ *  @brief T8-425: new controllers and token owners. A GainControl whose NewController$ is RememberedController
+ *         (the controller of the card an earlier link exiled), a Token whose owner is NonTargeted (each player but
+ *         the link's target) or Player.controlsCreature_EQX (the players with the fewest creatures).
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -18,10 +20,12 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -87,12 +91,33 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // TODO(slice): add made-up card scripts here and in makeDeck().
+    {"trinket", "Name:Test Trinket\nManaCost:1\nTypes:Artifact\n"},
+    // Act of Authority: exile a target artifact, then hand this enchantment to its controller.
+    {"act", "Name:Test Act\nManaCost:1 W\nTypes:Enchantment\n"
+            "A:AB$ ChangeZone | Cost$ 0 | ValidTgts$ Artifact | Origin$ Battlefield | Destination$ Exile | "
+            "RememberChanged$ True | SubAbility$ DBGain\n"
+            "SVar:DBGain:DB$ GainControl | Defined$ Self | NewController$ RememberedController | "
+            "ConditionCheckSVar$ X | SubAbility$ DBCleanup\n"
+            "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+            "SVar:X:Remembered$Amount\n"},
+    // Death by Dragons: each player other than the targeted player makes a Dragon.
+    {"dragons", "Name:Test Dragons\nManaCost:4 R R\nTypes:Sorcery\n"
+                "A:SP$ Token | ValidTgts$ Player | TokenScript$ r_5_5_dragon_flying | TokenOwner$ NonTargeted\n"},
+    // Gor Muldrak: each player who controls the fewest creatures makes a Salamander Warrior.
+    {"muldrak", "Name:Test Muldrak\nManaCost:1 G U\nTypes:Legendary Creature Human Scout\nPT:3/2\n"
+                "A:SP$ Token | TokenScript$ u_4_3_salamander_warrior | "
+                "TokenOwner$ Player.controlsCreature_EQX\n"
+                "SVar:X:PlayerCountPlayers$LowestValid Creature.YouCtrl\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
+    for (const char *name : {"Test Bear", "Test Trinket", "Test Act", "Test Dragons", "Test Muldrak"}) {
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard(name, "main");
+        }
+    }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -116,6 +141,11 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("r_5_5_dragon_flying",
+                                      "Name:Dragon Token\nManaCost:no cost\nTypes:Creature Dragon\nPT:5/5\n");
+        server.library.addTokenScript("u_4_3_salamander_warrior",
+                                      "Name:Salamander Warrior Token\nManaCost:no cost\nTypes:Creature Salamander "
+                                      "Warrior\nPT:4/3\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -214,22 +244,120 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static QString noticeText(const GameEventStorage &ges)
+    static Response::ResponseCode activate(Server_Player *player, Server_Card *card, int index, GameEventStorage &ges)
     {
-        for (const auto &gec : ges.getGameEventList()) {
-            if (gec.has_event() && gec.event().HasExtension(Event_GameLogNotice::ext)) {
-                return QString::fromStdString(gec.event().GetExtension(Event_GameLogNotice::ext).message());
-            }
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        cmd.set_ability_index(index);
+        cmd.set_pay_cost(false);
+        ResponseContainer rc(0);
+        return player->cmdActivateAbility(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode aim(Server_Player *player, Server_Card *spell, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(spell->getZone()->getName().toStdString());
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode aimAtPlayer(Server_Player *player, Server_Card *spell, Server_Player *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(spell->getZone()->getName().toStdString());
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static Server_Card *stackTop(Server_Player *player)
+    {
+        return zone(player, ZoneNames::STACK)->getCards().last();
+    }
+
+    static int count(const Server_Player *player, const char *zoneName, const QString &name)
+    {
+        int found = 0;
+        for (const Server_Card *card : player->getZones().value(zoneName)->getCards()) {
+            found += card->getName() == name ? 1 : 0;
         }
-        return {};
+        return found;
     }
 };
 
-TEST_F(TrainT8425NewControllersAndTokenOwnersTest, TodoReplaceWithFailingServerTest)
+TEST_F(TrainT8425NewControllersAndTokenOwnersTest, RememberedControllerHandsTheSourceToTheExiledCardsController)
 {
-    // TODO(slice): test normal resolution, undoResolve(), and automation-off / manual refusal.
     startGame();
-    EXPECT_NE(put(players[0], "Test Bear"), nullptr);
+    Server_Card *act = put(players[0], QStringLiteral("Test Act"));
+    Server_Card *trinket = put(players[1], QStringLiteral("Test Trinket"));
+    ASSERT_NE(act, nullptr);
+    ASSERT_NE(trinket, nullptr);
+    GameEventStorage activated;
+    ASSERT_EQ(activate(players[0], act, 0, activated), Response::RespOk);
+    Server_Card *ability = stackTop(players[0]);
+    ASSERT_NE(ability, nullptr);
+    GameEventStorage aimed;
+    ASSERT_EQ(aim(players[0], ability, trinket), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], ability, done), Response::RespOk);
+
+    // The artifact is exiled and Test Act now lies on the battlefield of its controller (player B).
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Trinket"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Act"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Act"), 0);
+
+    ASSERT_EQ(undoResolve(players[0], done), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Act"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Act"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Trinket"), 1);
+}
+
+TEST_F(TrainT8425NewControllersAndTokenOwnersTest, NonTargetedTokenOwnerGivesEveryOtherPlayerAToken)
+{
+    startGame();
+    Server_Card *spell = put(players[0], QStringLiteral("Test Dragons"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage aimed;
+    ASSERT_EQ(aimAtPlayer(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], spell, done), Response::RespOk);
+
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Dragon Token"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Dragon Token"), 0);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Dragon Token"), 1);
+
+    ASSERT_EQ(undoResolve(players[0], done), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Dragon Token"), 0);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Dragon Token"), 0);
+}
+
+TEST_F(TrainT8425NewControllersAndTokenOwnersTest, FewestCreaturesTokenOwnerGivesEveryTiedPlayerAToken)
+{
+    startGame();
+    // A has a creature, B and C have none: the fewest is 0, so B and C each make one.
+    ASSERT_NE(put(players[0], QStringLiteral("Test Bear")), nullptr);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Muldrak"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], spell, done), Response::RespOk);
+
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Salamander Warrior Token"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Salamander Warrior Token"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Salamander Warrior Token"), 1);
+
+    ASSERT_EQ(undoResolve(players[0], done), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Salamander Warrior Token"), 0);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Salamander Warrior Token"), 0);
 }
 
 } // namespace
