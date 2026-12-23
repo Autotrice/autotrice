@@ -4997,7 +4997,25 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
             rules::Match holds = rules::Match::Yes;
             QString whyNot;
-            if (alt.prowl) {
+            if (!alt.validCardSelector.source.isEmpty() || !alt.saSelector.source.isEmpty()) {
+                // The spell this alternative cost is for (`ValidCard$ Creature.Zombie`, `ValidSA$ Spell.Samurai`):
+                // judged on the spell being cast, so another spell is not offered it.
+                const rules::CardFacts spellFacts = serverrules::factsOf(*library, spell, true);
+                holds = alt.validCardSelector.source.isEmpty() ? rules::Match::Yes
+                                                               : alt.validCardSelector.matches(spellFacts);
+                if (holds == rules::Match::Yes && !alt.saSelector.source.isEmpty()) {
+                    rules::SpellAbilityFacts saFacts;
+                    saFacts.isSpell = true;
+                    saFacts.spell = spellFacts;
+                    holds = alt.saSelector.matches(saFacts);
+                }
+                if (holds != rules::Match::Yes) {
+                    whyNot = holds == rules::Match::No
+                                 ? QStringLiteral("alt-cost: this spell is not one it can be paid for")
+                                 : QStringLiteral("alt-cost: can't tell whether it applies to this spell; pay by "
+                                                  "hand");
+                }
+            } else if (alt.prowl) {
                 // KW-PROWL (CR 702.76): needs a player dealt combat damage this turn by a creature sharing a type.
                 holds = rules::prowlHolds(*game->getTurnHistory(), serverrules::factsOf(*library, spell, true));
             } else if (alt.mayhem) {
