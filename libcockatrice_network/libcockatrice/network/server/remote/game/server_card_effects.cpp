@@ -3968,10 +3968,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         const Server_CardZone *zone = p->getZones().value(zoneName);
         return zone ? int(zone->getCards().size()) : 0;
     };
-    // CARD-VOTE: the cards one voter may vote for: on the battlefield (the only zone a card vote reads), the cards
-    // `VoteCard$` accepts, judged as that voter sees them ("you" is the voter, CR 701.38). A card the selector can't
-    // judge refuses the vote rather than leaving it out.
-    const auto votePool = [&](Server_Player *voter, const rules::ScriptAbility &link, QList<Server_Card *> &pool,
+    // CARD-VOTE: the cards one voter may vote for, judged as the effect's controller sees them ("you" is the
+    // controller, not the voter, CR 701.38): the battlefield, or the zone `Zone$` names (a graveyard). A card the
+    // selector can't judge refuses the vote rather than leaving it out.
+    const auto votePool = [&](Server_Player *, const rules::ScriptAbility &link, QList<Server_Card *> &pool,
                               QString &why) {
         const rules::ValidSelector selector =
             rules::ValidSelector::parseWithSVars(link.param(QStringLiteral("VoteCard")), &expandedSvars);
@@ -3979,11 +3979,27 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             why = QStringLiteral("this vote's cards can't be read; resolve it by hand");
             return false;
         }
+        const QString zoneWord = link.param(QStringLiteral("Zone")).trimmed();
+        const char *zoneName = zoneWord.isEmpty() || zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
+                              : zoneWord == QLatin1String("Graveyard")                       ? ZoneNames::GRAVE
+                                                                                            : nullptr;
+        if (!zoneName) {
+            why = QStringLiteral("this vote reads cards from a zone the server does not read; resolve it by hand");
+            return false;
+        }
+        const bool battlefield = QString::fromLatin1(zoneName) == QLatin1String(ZoneNames::TABLE);
         for (Server_Player *player : std::as_const(players)) {
-            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *each : table ? table->getCards() : QList<Server_Card *>()) {
-                const rules::CardFacts facts = serverrules::factsOf(library, each, player == voter,
-                                                                    each == sourcePermanent, false, sourcePermanent);
+            Server_CardZone *zone = player->getZones().value(zoneName);
+            const bool yours = player == caster;
+            for (Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, each, battlefield && yours, each == sourcePermanent, false,
+                                         sourcePermanent);
+                if (!battlefield) {
+                    facts.ownerKnown = true; // a graveyard (like a hand or exile) belongs to its owner
+                    facts.ownerId = player->getPlayerId();
+                    facts.youOwn = yours;
+                }
                 const rules::Match match = selector.matches(facts);
                 if (match == rules::Match::Unknown) {
                     why =

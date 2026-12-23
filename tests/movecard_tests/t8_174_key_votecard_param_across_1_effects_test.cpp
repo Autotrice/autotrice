@@ -97,9 +97,9 @@ TEST(T8_174VoteCardRules, UnsupportedSelectorPartStaysManual)
 
 TEST(T8_174VoteCardRules, ZoneAndPerVoteModesStayManual)
 {
-    // Zone$ (Custodi Squire's graveyard pool) is another key of the Vote row and stays manual here.
+    // Only a battlefield or graveyard pool is read (t8-516 added the graveyard); other zones stay manual here.
     EXPECT_FALSE(
-        voteReasons(QStringLiteral("Vote | Defined$ Player | VoteCard$ Creature | Zone$ Graveyard")).isEmpty());
+        voteReasons(QStringLiteral("Vote | Defined$ Player | VoteCard$ Creature | Zone$ Hand")).isEmpty());
     // A card vote runs one sub-ability on its winners: the per-vote passes and the inlined counts stay manual.
     EXPECT_FALSE(voteReasons(QStringLiteral("Vote | Defined$ Player | VoteCard$ Creature | EachVote$ True")).isEmpty());
     EXPECT_FALSE(
@@ -392,7 +392,7 @@ TEST_F(VoteCardTest, TiedWinnersAreAllExiled)
     EXPECT_EQ(zoneOf(theirs), QString(ZoneNames::EXILE));
 }
 
-TEST_F(VoteCardTest, PoolIsJudgedForEachVoter)
+TEST_F(VoteCardTest, PoolIsJudgedFromTheEffectControllersViewpoint)
 {
     startGame();
     Server_Card *mine = put(players[0], "Test Bear");
@@ -404,17 +404,17 @@ TEST_F(VoteCardTest, PoolIsJudgedForEachVoter)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    // Each voter sees only the other player's creature: Creature.YouDontCtrl is read with the voter as "you".
+    // "you" is the caster for every voter: both vote over the creatures the caster doesn't control.
     EXPECT_EQ(optionCount(requestOf(ges)), 1) << "the caster may only vote for the opponent's creature";
     GameEventStorage a1;
     ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, a1), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(optionCount(requestOf(a1)), 1) << "the opponent may only vote for the caster's creature";
+    EXPECT_EQ(optionCount(requestOf(a1)), 1) << "the opponent votes over the same pool, not their own creatures";
     GameEventStorage a2;
     ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, a2), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    // One vote each for a different card: both are tied for the most and exiled.
-    EXPECT_EQ(zoneOf(mine), QString(ZoneNames::EXILE));
+    // Both votes went to the same card (the option order is the same for both), so only it is exiled.
+    EXPECT_EQ(zoneOf(mine), QString(ZoneNames::TABLE));
     EXPECT_EQ(zoneOf(theirs), QString(ZoneNames::EXILE));
 }
 
