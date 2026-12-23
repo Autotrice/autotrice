@@ -280,6 +280,7 @@ struct LinkGate
         }
         const QString name = link.param(QStringLiteral("Condition")).trimmed();
         if (name.isEmpty() || name == QLatin1String("Kicked") || name == QLatin1String("Evoked") ||
+            name == QLatin1String("Surge") || name == QLatin1String("Blitzed") ||
             name == QLatin1String("OptionalCost")) {
             return false;
         }
