@@ -468,10 +468,11 @@ TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
     FaceSupport s = checkSupport(face);
     EXPECT_FALSE(s.vetoed);
     EXPECT_FALSE(s.vetoedByReplacement);
-    // S5c: the can't-lose layer of GameLoss is applied by the life-end handler; GameWin stays a notice.
+    // S5c: the can't-lose layer of GameLoss and the can't-win layer of GameWin are applied by the life-end handler.
     EXPECT_EQ(ReplacementSpec::parse(face, face.replacements[0]).kind, ReplacementSpec::GameLossShieldLine);
     EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[0]).isApplied());
-    EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[1]).isInert());
+    EXPECT_EQ(ReplacementSpec::parse(face, face.replacements[1]).kind, ReplacementSpec::GameWinShieldLine);
+    EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[1]).isApplied());
 
     face.replacements.append(ScriptAbility::parse("Event$ Counter | ValidSA$ Spell | ReplaceWith$ Nothing"));
     s = checkSupport(face);
@@ -670,8 +671,8 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.IsCommander+YouOwn | TriggerZones$ Graveyard | "
                         "Execute$ TrigDraw")
                     .isEmpty());
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Hand | Execute$ TrigDraw"),
-              QStringList{"trigger-zone:TriggerZones.Hand"});
+    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Ante | Execute$ TrigDraw"),
+              QStringList{"trigger-zone:TriggerZones.Ante"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Nope"),
               QStringList{"svar-missing:Nope"});
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Subgame"), QStringList{"api:Subgame"});

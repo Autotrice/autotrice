@@ -7103,7 +7103,19 @@ void Server_Game::noteDamageTally(const TriggerEvent &event)
 {
     rules::TurnHistory &history = editTurnHistory();
     if (const QObject *source = event.subject.data()) {
-        history.damageDoneBy[{quintptr(source), event.damageSourceZoneChanges}] += event.eventAmount;
+        const auto key = qMakePair(quintptr(source), event.damageSourceZoneChanges);
+        history.damageDoneBy[key] += event.eventAmount;
+        // COMPAT-DAMAGE: the combat part, and whether it hit a creature (Thirsting Axe, Ruric Thar).
+        if (event.combatDamage && event.eventAmount > 0) {
+            history.combatDamageDoneBy[key] += event.eventAmount;
+            if (event.damageToPlayer) {
+                // Combat damage to a player is not damage to a creature.
+            } else if (!event.damagedFacts.typesKnown) {
+                history.combatDamageRecipientUnknown = true;
+            } else if (event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
+                history.combatDamageToCreatureBy.insert(key);
+            }
+        }
     }
     if (event.damageToPlayer) {
         notePlayerDamage(event.damagedPlayerId, event.eventAmount, event.combatDamage);
@@ -7177,6 +7189,11 @@ void Server_Game::noteAttackedPlayer(QPair<quintptr, int> source, int playerId, 
             }
         }
     }
+}
+
+void Server_Game::noteRegenerated(QPair<quintptr, int> source)
+{
+    ++editTurnHistory().regeneratedThisTurn[source];
 }
 
 void Server_Game::forgetDeclaredAttackers()

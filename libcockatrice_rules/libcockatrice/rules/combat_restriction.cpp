@@ -127,18 +127,17 @@ AttackRequirement AttackRequirement::parse(const ScriptAbility &ability)
         result.reasons.append(result.condition.reasons);
     }
     for (const auto &[key, value] : ability.params) {
-        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || StaticCondition::isGateKey(key)) {
+        Q_UNUSED(value);
+        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || StaticCondition::isGateKey(key) ||
+            key == QLatin1String("EffectZone")) {
             continue;
         }
-        if (key == QLatin1String("EffectZone")) {
-            // An emblem or effect static is as active as a battlefield one.
-            if (value.trimmed() != QLatin1String("Battlefield") && value.trimmed() != QLatin1String("Command")) {
-                result.reasons.append(QStringLiteral("zone:") + value.trimmed());
-            }
-        } else if (key != QLatin1String("ValidCard") && key != QLatin1String("ValidAttacker")) {
+        if (key != QLatin1String("ValidCard") && key != QLatin1String("ValidAttacker")) {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
     }
+    // ZONE-WORDS: a requirement from the battlefield or the command zone (an emblem or effect) is read.
+    staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
     for (const QString &key : {QStringLiteral("ValidCard"), QStringLiteral("ValidAttacker")}) {
         if (!ability.has(key)) {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
@@ -194,7 +193,12 @@ QStringList CombatRestriction::unreadableX(const QMap<QString, QString> &svars) 
         const bool handSize = (kind == CantAttack || kind == CantBlock) && definition == QLatin1String(HandSizeX);
         const bool boardCount = kind == CantBeBlocked && definition.startsWith(QLatin1String("Count$Valid ")) &&
                                 CountExpr::parseAmount(selector->xVar, svars).isSupported();
-        if (selector->usesX() && !handSize && !boardCount && definition != QLatin1String("Count$CardPower")) {
+        // `X:Count$ChosenNumber`: the number an Effect stamped with `SetChosenNumber$`, bound by the combat reader.
+        // `ChosenNumber` is the built-in count a `cmcEQChosen` test names directly.
+        const bool chosenNumber =
+            definition == QLatin1String("Count$ChosenNumber") || selector->xVar == QLatin1String("ChosenNumber");
+        if (selector->usesX() && !handSize && !boardCount && !chosenNumber &&
+            definition != QLatin1String("Count$CardPower")) {
             out.append(QStringLiteral("x:") + selector->xVar);
         }
     }
@@ -266,10 +270,8 @@ DeclaresCombat DeclaresCombat::parse(const ScriptAbility &ability)
     if (affectedZone != QLatin1String("Battlefield")) {
         result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:AffectedZone")));
     }
-    const QString zone = rest.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
-        result.reasons.append(QStringLiteral("zone:") + zone);
-    }
+    // ZONE-WORDS: a restriction from the battlefield or the command zone (an emblem or effect) is read.
+    staticZoneOk(rest, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
     return result;
 }
 
@@ -338,10 +340,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         if (affectedZone != QLatin1String("Battlefield")) {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:AffectedZone")));
         }
-        const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
-            result.reasons.append(QStringLiteral("zone:") + zone);
-        }
+        // ZONE-WORDS: a restriction from the battlefield or the command zone (an emblem or effect) is read.
+        staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
         return result;
     }
     if (ability.api == QLatin1String("Continuous")) {
@@ -560,11 +560,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             result.unlessDefender.append(test);
         }
     }
-    // A static from the command zone (an emblem or effect) is as active as one on the battlefield.
-    const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
-        result.reasons.append(QStringLiteral("zone:") + zone);
-    }
+    // ZONE-WORDS: a static from the command zone (an emblem or effect) is as active as one on the battlefield.
+    staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
 
     const bool allowX = result.kind == CantBeBlocked || result.kind == CantAttack || result.kind == CantBlock;
     if (!attackerKey.isEmpty()) {

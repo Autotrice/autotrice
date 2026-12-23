@@ -65,8 +65,8 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
         veto(QStringLiteral("Defined"));
     }
-    // An amount that is not a literal (`X`, `Count$...`) is counted by the server when it rolls: only when the caller
-    // gave the face's SVars and the count is one the server reads, and never a count of the target.
+    // An amount that is not a literal (`X`, `Count$...`) is counted by the server when it rolls or flips: only when
+    // the caller gave the face's SVars and the count is one the server reads, and never a count of the target.
     const auto computable = [&](const QString &text) {
         if (!svars || text.isEmpty()) {
             return false;
@@ -84,7 +84,7 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             } else {
                 spec.amount = amount;
             }
-        } else if (!spec.isCoin && computable(text)) {
+        } else if (computable(text)) {
             spec.amountText = text;
         } else {
             veto(QStringLiteral("Amount"));

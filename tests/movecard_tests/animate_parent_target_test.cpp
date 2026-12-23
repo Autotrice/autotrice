@@ -141,6 +141,10 @@ const char *kScripts[][2] = {
     {"many", "Name:Test Many\nManaCost:1 G\nTypes:Instant\n"
              "A:SP$ Draw | ValidTgts$ Player | TargetMax$ 2 | SubAbility$ DBMany\n"
              "SVar:DBMany:DB$ Animate | Defined$ ParentTarget | Power$ 5 | Toughness$ 5\n"},
+    {"each", "Name:Test Each\nManaCost:1 G\nTypes:Instant\n"
+             "A:SP$ PutCounter | ValidTgts$ Creature | TargetMin$ 1 | TargetMax$ 2 | CounterType$ P1P1 | "
+             "CounterNum$ 1 | SubAbility$ DBEach\n"
+             "SVar:DBEach:DB$ Animate | Defined$ ParentTarget | Power$ 5 | Toughness$ 5\n"},
     {"none", "Name:Test None\nManaCost:1 G\nTypes:Instant\n"
              "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBNone\n"
              "SVar:DBNone:DB$ Animate | Defined$ ParentTarget | Power$ 5 | Toughness$ 5\n"},
@@ -394,14 +398,15 @@ static bool supported(ScriptedServer &server, const char *name)
     return lookup && rules::checkSupport(lookup.script->faces[lookup.face]).abilities.value(0).supported;
 }
 
-TEST_F(AnimateParentTargetTest, SupportOnlyForALoneTargetingParent)
+TEST_F(AnimateParentTargetTest, SupportOnlyForAParentTargetingPermanents)
 {
     EXPECT_TRUE(supported(server, "Test Boon")) << "granting a Card.Self dies trigger is supported";
     EXPECT_TRUE(supported(server, "Test Grow"));
     EXPECT_FALSE(supported(server, "Test Own")) << "an Animate with its own ValidTgts is ambiguous";
     EXPECT_TRUE(supported(server, "Test Two")) << "the latest targeting link is the parent, not the first";
     EXPECT_TRUE(supported(server, "Test Far")) << "an untargeted link between doesn't clear the parent";
-    EXPECT_FALSE(supported(server, "Test Many")) << "a parent that may take several targets is ambiguous";
+    EXPECT_FALSE(supported(server, "Test Many")) << "a parent that targets players names no permanent";
+    EXPECT_TRUE(supported(server, "Test Each")) << "every creature the parent took is animated";
     EXPECT_FALSE(supported(server, "Test None")) << "no earlier targeting link";
 }
 

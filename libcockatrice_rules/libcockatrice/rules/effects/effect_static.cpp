@@ -78,11 +78,30 @@ bool effectRememberPlayerForm(const QString &form)
     }
 }
 
+/// Whether a selector in @p line reads the number an Effect stamped with `SetChosenNumber$`: `Creature.cmcEQChosen`, or
+/// `Creature.powerLEX` with `X:Count$ChosenNumber`. Such a static has a reader the server runs once it binds the number.
+bool selectorReadsChosenNumber(const ScriptAbility &line, const QMap<QString, QString> &svars)
+{
+    for (const auto &[key, value] : line.params) {
+        if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
+            continue;
+        }
+        if (ValidSelector::parseWithSVars(value, &svars).readsChosenNumber(svars)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Whether @p line reads the number an Effect stamped with `SetChosenNumber$`: the word `Chosen` / `ChosenNumber`
-/// itself, or a helper SVar it names (`Amount$ Num`, `Num:Count$ChosenNumber`) followed transitively. Description text
-/// and AI hints are skipped: they talk about the number without reading it.
+/// itself, a selector testing X against it (`cmcEQChosen`), or a helper SVar it names (`Amount$ Num`,
+/// `Num:Count$ChosenNumber`) followed transitively. Description text and AI hints are skipped: they talk about the
+/// number without reading it.
 bool readsChosenNumber(const ScriptAbility &line, const QMap<QString, QString> &svars)
 {
+    if (selectorReadsChosenNumber(line, svars)) {
+        return true;
+    }
     static const QRegularExpression word(QStringLiteral("[A-Za-z0-9_]+"));
     static const QRegularExpression chosen(QStringLiteral("(^|[^A-Za-z0-9_])Chosen(Number)?([^A-Za-z0-9_]|$)"));
     QStringList queue;
@@ -623,6 +642,9 @@ Delayed::RememberPart delayedPart(const QString &raw)
     // offer token is the one this link resolves from, so its event record is read like any other event form.
     QString base = part.form;
     if (base.startsWith(QLatin1String("Spawner>"))) {
+        // SPAWNER-REF: the card or player of the trigger that spawned this delayed trigger. The form stays as
+        // written for the reason text and the player reader (which knows the prefix itself).
+        part.spawner = true;
         base = base.mid(8).trimmed();
     }
     if (base == QLatin1String("ThisTargetedCard")) {
@@ -1601,7 +1623,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const bool mentions = readsChosenNumber(staticLine, svars);
             // A combat restriction reading the chosen number as its cost (`Cost$ XChosen`) is a reader the server runs.
             const bool combatCost = CombatRestriction::parse(staticLine).costVar.contains(QLatin1String("Chosen"));
-            if (mentions && !CostModifier::isCostModifier(staticLine) && !combatCost) {
+            // A selector testing X against the number (`Creature.cmcEQChosen`) is read by the static appliers, which
+            // bind the Effect's stamped number.
+            const bool selectorReader = selectorReadsChosenNumber(staticLine, svars);
+            if (mentions && !CostModifier::isCostModifier(staticLine) && !combatCost && !selectorReader) {
                 readerOk = false;
             }
             read = read || mentions;
@@ -2012,6 +2037,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         parsed.kind != ReplacementSpec::EntersTappedLine &&
                         parsed.kind != ReplacementSpec::EntersUntappedLine &&
                         parsed.kind != ReplacementSpec::GameLossShieldLine &&
+                        parsed.kind != ReplacementSpec::GameWinShieldLine &&
                         parsed.kind != ReplacementSpec::LifeReducedLine &&
                         parsed.kind != ReplacementSpec::TokenAmountLine &&
                         parsed.kind != ReplacementSpec::DamageAmountLine && !rememberedRedirect) ||

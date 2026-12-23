@@ -132,12 +132,14 @@ TEST(T5FlowRememberedOptional, RememberedSelectorOnTheResolvesReferencesStaysMan
 // --- Optional
 // ----------------------------------------------------------------------------------------------------------
 
-TEST(T5FlowRememberedOptional, OptionalAskedBeforeTheGateStaysManual)
+TEST(T5FlowRememberedOptional, OptionalAfterAPlanTimeGateIsRead)
 {
+    // The gate counts the board when the link is planned, so the resolver knows it before the link runs: the
+    // Optional$ "may" no longer refuses it (the chain expansion asks it, the gate still decides the effect).
     const QStringList reasons =
         reasonsOf("Investigate | Optional$ True | ConditionCheckSVar$ X | ConditionSVarCompare$ GE1",
                   "SVar:X:Count$ResolvedThisTurn\n");
-    EXPECT_TRUE(hasReason(reasons, QStringLiteral("condition:Optional"))) << reasons.join(',').toStdString();
+    EXPECT_FALSE(hasReason(reasons, QStringLiteral("condition:Optional"))) << reasons.join(',').toStdString();
 }
 
 TEST(T5FlowRememberedOptional, OptionalAskedByTheHandlerAfterTheGateIsSupported)

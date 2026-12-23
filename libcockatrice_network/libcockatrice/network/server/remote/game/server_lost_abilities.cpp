@@ -128,6 +128,15 @@ rules::Match evalRemoverOn(const Remover &r,
     if (!targetController) {
         return rules::Match::No;
     }
+    if (r.spec.supported() && !r.effect && r.source) {
+        // An Aura's or Equipment's line, or one about its own permanent, is about that one permanent.
+        const QString defined = r.ability->param(QStringLiteral("AffectedDefined")).trimmed();
+        if ((defined == QLatin1String("Self") && r.source != target) ||
+            ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
+             r.source->getParentCard() != target)) {
+            return rules::Match::No;
+        }
+    }
     auto targetFacts = [&] {
         rules::CardFacts facts = serverrules::factsOf(library, target, targetController == r.player, target == r.source,
                                                       r.source && r.source->getParentCard() == target, r.source);

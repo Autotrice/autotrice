@@ -217,7 +217,8 @@ void collectCandidates(Server_Game *game,
                        int group,
                        QList<PlayPermission> &out,
                        QList<PlayPermission> &fresh,
-                       int forPlayerId)
+                       int forPlayerId,
+                       const EffectStaticSource *effect = nullptr)
 {
     const int epoch = game->getTurnHistoryEpoch();
     // AffectedZone$ may name a list (`Graveyard,Exile`): the permission is listed from every zone it names.
@@ -257,6 +258,9 @@ void collectCandidates(Server_Game *game,
                 facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
                 facts.youOwn = yours;
                 facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
+                if (effect) {
+                    markRemembered(facts, *effect, card); // `Card.IsRemembered` names what the Effect exiled
+                }
                 if (spec.affected.matches(facts) != rules::Match::Yes) {
                     continue;
                 }
@@ -469,12 +473,18 @@ void addEffectPermissions(Server_Game *game,
             return *board;
         };
         if (spec.affected.usesX()) {
-            const rules::CountExpr expr = rules::CountExpr::parseAmount(QStringLiteral("X"), effect.face->svars);
-            const std::optional<int> x = expr.isSupported() ? expr.evaluate(ensureBoard()) : std::nullopt;
-            if (!x) {
-                continue;
+            if (effect.chosenNumber && spec.affected.readsChosenNumber(effect.face->svars)) {
+                // `Card.cmcLTX` with `X:Count$ChosenNumber`: the number this Effect stamped.
+                spec.affected.bindX(*effect.chosenNumber);
+            } else {
+                const rules::CountExpr expr =
+                    rules::CountExpr::parseAmount(spec.affected.xVar, effect.face->svars);
+                const std::optional<int> x = expr.isSupported() ? expr.evaluate(ensureBoard()) : std::nullopt;
+                if (!x) {
+                    continue;
+                }
+                spec.affected.bindX(*x);
             }
-            spec.affected.bindX(*x);
         }
         if (spec.condition.conditional &&
             spec.condition.evaluate(spec.condition.measure(ensureBoard(), effect.face->svars)) != rules::Match::Yes) {
@@ -498,7 +508,7 @@ void addEffectPermissions(Server_Game *game,
         }
         QList<PlayPermission> fresh;
         collectCandidates(game, library, players, effect.controller, effect.card, sourceZoneName, spec, group, out,
-                          fresh, forPlayerId);
+                          fresh, forPlayerId, &effect);
         if (group > 0) {
             book.setLiveLimitGrants(group, fresh);
         }
