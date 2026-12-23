@@ -25,9 +25,15 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
-/// IGNORE-LANDWALK: whether a face-up permanent's `Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:X` lets creatures with
-/// @p keyword (`Landwalk:X` or `Xwalk`) be blocked as though they didn't have it.
-bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library, const QString &keyword)
+/// IGNORE-LANDWALK: whether a face-up permanent's `Mode$ IgnoreLandWalk` lets creatures with @p keyword
+/// (`Landwalk:X` or `Xwalk`) be blocked as though they didn't have it. `ValidKeyword$ Landwalk:X` names one landwalk,
+/// `Landwalk` every landwalk, and no ValidKeyword at all every landwalk too (Staff of the Ages). A `ValidBlocker$`
+/// line (Street Savvy) only helps the blocking creature it names: it applies when @p blocker is given and matches,
+/// and not at all for the attacker-only advisory checks.
+bool landwalkIgnored(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     const QString &keyword,
+                     const Server_Card *blocker)
 {
     QString type = rules::landwalkSelectorText(keyword);
     if (type.isEmpty() || !game || !game->getAutomateCardEffects()) {
@@ -40,12 +46,33 @@ bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library,
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
+                if (ability.api != QLatin1String("IgnoreLandWalk")) {
+                    continue;
+                }
                 const QString effectZone = ability.param(QStringLiteral("EffectZone")).trimmed();
                 if (!effectZone.isEmpty() && effectZone != QLatin1String("Battlefield")) {
                     continue;
                 }
-                if (ability.api == QLatin1String("IgnoreLandWalk") &&
-                    ability.param(QStringLiteral("ValidKeyword")).trimmed() == QStringLiteral("Landwalk:") + type) {
+                const QString validKeyword = ability.param(QStringLiteral("ValidKeyword")).trimmed();
+                if (!validKeyword.isEmpty() && validKeyword != QLatin1String("Landwalk") &&
+                    validKeyword != QStringLiteral("Landwalk:") + type) {
+                    continue;
+                }
+                const QString validBlocker = ability.param(QStringLiteral("ValidBlocker")).trimmed();
+                if (validBlocker.isEmpty()) {
+                    return true;
+                }
+                if (!blocker) {
+                    continue; // no block to judge: a blocker-scoped line changes no attacker-only verdict
+                }
+                const Server_Player *sourceController =
+                    source->getZone() ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
+                const Server_Player *blockerController =
+                    blocker->getZone() ? qobject_cast<Server_Player *>(blocker->getZone()->getPlayer()) : nullptr;
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, blocker, sourceController && sourceController == blockerController,
+                                         blocker == source, source->getParentCard() == blocker, source, false);
+                if (rules::ValidSelector::parse(validBlocker).matches(facts) == rules::Match::Yes) {
                     return true;
                 }
             }
@@ -297,7 +324,7 @@ QString evasionReason(Server_Game *game,
             for (const QString &typeText : types) {
                 const rules::ValidSelector selector = rules::ValidSelector::parse(typeText);
                 if (!selector.isSupported() ||
-                    landwalkIgnored(defender->getGame(), library, QStringLiteral("Landwalk:") + typeText)) {
+                    landwalkIgnored(defender->getGame(), library, QStringLiteral("Landwalk:") + typeText, blocker)) {
                     continue;
                 }
                 for (const Server_Card *land : serverrules::permanentsOf(defender)) {

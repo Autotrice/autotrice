@@ -158,11 +158,15 @@ PlayerSpec::Kind baseKind(const QString &word)
     return K::Unsupported;
 }
 
-/// `..._GE1` / `_EQ0` / `_LE2`: a trailing comparison on how many the property names. Splits it off the property
-/// text; a suffix that is not one keeps the whole property.
+/// `..._GE1` / `_EQ0` / `_LE2` (or Forge's spaced `... GE1`): a trailing comparison on how many the property names.
+/// Splits it off the property text; a suffix that is not one keeps the whole property.
 bool splitCountSuffix(const QString &property, QString &base, PlayerSpec::CountCompare &compare, int &amount)
 {
-    const int underscore = property.lastIndexOf(QLatin1Char('_'));
+    int underscore = property.lastIndexOf(QLatin1Char('_'));
+    if (underscore <= 0) {
+        // Davros, Dalek Creator writes `Opponent.LostLifeThisTurn GE3`: the comparison follows a space.
+        underscore = property.lastIndexOf(QLatin1Char(' '));
+    }
     if (underscore <= 0) {
         return false;
     }
@@ -336,8 +340,8 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         return false;
     }
     // The count suffix belongs to the kinds that count: anywhere else it would be silently dropped.
-    const bool countable =
-        spec.kind == K::ControlsCreature || spec.kind == K::ControlsPermanent || spec.kind == K::HandCount;
+    const bool countable = spec.kind == K::ControlsCreature || spec.kind == K::ControlsPermanent ||
+                           spec.kind == K::HandCount || spec.kind == K::LostLifeThisTurn;
     if (countCompare != PlayerSpec::CountCompare::None && !countable) {
         spec.kind = K::Unsupported;
         return false;

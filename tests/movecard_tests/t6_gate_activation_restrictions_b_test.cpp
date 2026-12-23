@@ -113,7 +113,10 @@ TEST(T6GateActivationRestrictionsB, UninterpretedActivationValuesStayManual)
     expectReason("A:AB$ RemoveCounter | Cost$ 1 | CounterType$ P1P1 | CounterNum$ 1 | "
                  "Activator$ Player.EnchantedController",
                  "param:RemoveCounter.Activator");
-    expectReason("A:AB$ Animate | Cost$ 1 | Defined$ Self | Activation$ Solved", "param:Animate.Activation");
+    // A Case's solved designation is read (#2684); a word nothing reads is not.
+    expectSupported("A:AB$ ChangeZone | Cost$ 1 | Defined$ Self | Origin$ Battlefield | Destination$ Hand | "
+                    "Activation$ Solved");
+    expectReason("A:AB$ Animate | Cost$ 1 | Defined$ Self | Activation$ NoSuchWord", "param:Animate.Activation");
 }
 
 TEST(T6GateActivationRestrictionsB, ValidAfterStackIsAStackTimeTargetRestriction)
