@@ -4079,8 +4079,11 @@ DamageBodyHit damageBody(Server_Game *game,
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             const auto &[bySource, byTarget] = entry.needsRemembered[i];
             const bool inSlice =
-                spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
-                (bySource || byTarget || spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered);
+                (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
+                 (bySource || byTarget || spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered)) ||
+                // t8-483: an Effect-held run chain the damage chain planner can run (Soul Echo's "remove an echo
+                // counter instead") is planned like a permanent's, with the Effect's card as its source.
+                (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Chain && spec.bodySupported(*entry.face));
             if (spec.kind != rules::ReplacementSpec::DamageBodyLine || !inSlice ||
                 !heldSetsHold(entry, i, source, victimCard, victim) ||
                 !damageLineHits(library, spec.damageBody.filter, entry.card, entry.controller->getPlayerId(), source,
