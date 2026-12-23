@@ -762,6 +762,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_526_myriad_test
   t8_527_enlist_test
   train_t8_529_evolve_job_select_and_for_mirrodin_test
+  t8_532_hideaway_test
   train_t8_542_infect_and_wither_combat_damage_to_creatures_test
   t8_543_infect_and_wither_on_noncombat_damage_test
   train_t8_544_printed_prevent_all_cardname_sentences_test
