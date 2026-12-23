@@ -126,6 +126,62 @@ TEST(T8_440TopOfLibraryAndThisTurnFilters, TriggeredOtherSharesPermanentType)
     EXPECT_EQ(s.matches(f), Match::Unknown);
 }
 
+TEST(T8_440TopOfLibraryAndThisTurnFilters, SharedPermanentTypeIsNotASharedSupertypeOrKindred)
+{
+    const ValidSelector permanentType = ValidSelector::parse("Triggered.Other+sharesPermanentTypeWith");
+    const ValidSelector cardType = ValidSelector::parse("Card.sharesCardTypeWith TriggeredCard");
+    ASSERT_TRUE(permanentType.isSupported());
+    ASSERT_TRUE(cardType.isSupported());
+
+    CardFacts f;
+    f.typesKnown = true;
+    f.triggeredCardObject.known = true;
+    f.triggeredCardObject.isObject = false;
+    f.triggeredCardTypeRef.known = true;
+    const auto expectBoth = [&](const QStringList &card, const QStringList &entered, Match permanent, Match any) {
+        f.types = card;
+        f.triggeredCardTypeRef.types = entered;
+        const std::string what = (card.join(QLatin1Char(' ')) + " / " + entered.join(QLatin1Char(' '))).toStdString();
+        EXPECT_EQ(permanentType.matches(f), permanent) << what;
+        EXPECT_EQ(cardType.matches(f), any) << what;
+    };
+
+    // Supertypes are neither permanent types nor card types.
+    expectBoth({"Legendary", "Enchantment"}, {"Legendary", "Creature", "Elf"}, Match::No, Match::No);
+    expectBoth({"Snow", "Land"}, {"Snow", "Creature"}, Match::No, Match::No);
+    expectBoth({"World", "Enchantment"}, {"World", "Artifact"}, Match::No, Match::No);
+    expectBoth({"Basic", "Land", "Forest"}, {"Basic", "Creature"}, Match::No, Match::No);
+    // Neither is a shared subtype.
+    expectBoth({"Artifact", "Elf"}, {"Creature", "Elf"}, Match::No, Match::No);
+    // Kindred (once Tribal) is a card type, but not a permanent type.
+    expectBoth({"Kindred", "Enchantment", "Faerie"}, {"Kindred", "Artifact", "Faerie"}, Match::No, Match::Yes);
+    expectBoth({"Tribal", "Enchantment", "Faerie"}, {"Kindred", "Artifact", "Faerie"}, Match::No, Match::Yes);
+    expectBoth({"Kindred", "Enchantment", "Faerie"}, {"Kindred", "Enchantment", "Rogue"}, Match::Yes, Match::Yes);
+    // Instant and sorcery are card types only.
+    expectBoth({"Instant"}, {"Instant"}, Match::No, Match::Yes);
+    expectBoth({"Sorcery"}, {"Legendary", "Sorcery"}, Match::No, Match::Yes);
+    expectBoth({"Instant"}, {"Sorcery"}, Match::No, Match::No);
+    // One permanent type in common is enough.
+    expectBoth({"Artifact", "Creature", "Golem"}, {"Artifact"}, Match::Yes, Match::Yes);
+    expectBoth({"Artifact"}, {"Legendary", "Artifact", "Creature"}, Match::Yes, Match::Yes);
+    for (const char *type : {"Artifact", "Battle", "Creature", "Enchantment", "Land", "Planeswalker"}) {
+        expectBoth({type}, {"Legendary", type}, Match::Yes, Match::Yes);
+    }
+
+    // Types that aren't known answer Unknown, on either side.
+    f.typesKnown = false;
+    expectBoth({}, {"Artifact"}, Match::Unknown, Match::Unknown);
+    f.typesKnown = true;
+    f.typesMutable = true;
+    expectBoth({"Artifact"}, {"Artifact"}, Match::Unknown, Match::Unknown);
+    f.typesMutable = false;
+    f.triggeredCardTypeRef.typesMutable = true;
+    expectBoth({"Artifact"}, {"Artifact"}, Match::Unknown, Match::Unknown);
+    f.triggeredCardTypeRef.typesMutable = false;
+    f.triggeredCardTypeRef.known = false;
+    expectBoth({"Artifact"}, {}, Match::Unknown, Match::Unknown);
+}
+
 TEST(T8_440TopOfLibraryAndThisTurnFilters, OtherElsewhereIsStillNotTheSource)
 {
     CardFacts f;
