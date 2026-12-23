@@ -58,6 +58,9 @@ struct ZoneMoveSpec
     /// `AttachedTo$ <host>` (ChangeZone only): the Aura or Equipment enters the battlefield attached to this permanent;
     /// unparsed (`ParentTarget`, `TriggeredCardLKICopy`...). Empty when not given.
     QString attachedTo;
+    /// `AttachAfter$ <selector>` (ChangeZone from a library onto the battlefield only): the found card enters, then
+    /// the searcher chooses a host matching the selector and it is attached there. Empty when not given.
+    QString attachAfter;
     /// B5 `AttachedToPlayer$ <player>` (ChangeZone only): the Curse enters attached to this player; unparsed. Empty
     /// when not given.
     QString attachedToPlayer;

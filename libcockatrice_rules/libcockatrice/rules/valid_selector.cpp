@@ -1154,21 +1154,14 @@ enum class SharesKind
 /// alike. A kind adds only the words it alone can answer.
 const QSet<QString> &sharedShareRefs()
 {
-    static const QSet<QString> refs = {QStringLiteral("Self"),
-                                       QStringLiteral("Enchanted"),
-                                       QStringLiteral("Equipped"),
-                                       QStringLiteral("ChosenCard"),
-                                       QStringLiteral("Imprinted"),
-                                       QStringLiteral("Targeted"),
-                                       QStringLiteral("TriggeredCard"),
-                                       QStringLiteral("TriggeredCardLKICopy"),
-                                       QStringLiteral("TriggeredAttacker"),
-                                       QStringLiteral("TriggeredAttackerLKICopy"),
-                                       QStringLiteral("TriggeredCards"),
-                                       QStringLiteral("Remembered"),
-                                       QStringLiteral("Sacrificed"),
-                                       QStringLiteral("Exiled"),
-                                       QStringLiteral("Discarded")};
+    static const QSet<QString> refs = {
+        QStringLiteral("Self"), QStringLiteral("Enchanted"), QStringLiteral("Equipped"), QStringLiteral("ChosenCard"),
+        QStringLiteral("Imprinted"), QStringLiteral("Targeted"), QStringLiteral("TriggeredCard"),
+        QStringLiteral("TriggeredCardLKICopy"), QStringLiteral("TriggeredAttacker"),
+        QStringLiteral("TriggeredAttackerLKICopy"), QStringLiteral("TriggeredCards"), QStringLiteral("Remembered"),
+        QStringLiteral("Sacrificed"),
+        // CONNECT: the host a sacrificed Aura was on.
+        QStringLiteral("AttachedBy Sacrificed"), QStringLiteral("Exiled"), QStringLiteral("Discarded")};
     return refs;
 }
 
@@ -1538,6 +1531,10 @@ const CardFacts::CreatureTypeRef *typeRefFor(const CardFacts &card, const QStrin
     }
     if (ref == QLatin1String("Sacrificed")) {
         return &card.sacrificedRef.types;
+    }
+    if (ref == QLatin1String("AttachedBy Sacrificed")) {
+        // CONNECT: the creature types of the host a sacrificed Aura was on.
+        return &card.attachedBySacrificedTypeRef;
     }
     if (ref == QLatin1String("Exiled")) {
         return &card.exiledRef.types;
@@ -2586,7 +2583,7 @@ Match matchCountersReceived(const CardFacts &card, const QString &op, int number
                        : op == QLatin1String("EQ") ? total == number
                        : op == QLatin1String("NE") ? total != number
                        : op == QLatin1String("LE") ? total <= number
-                                                  : total < number;
+                                                   : total < number;
     return holds ? Match::Yes : Match::No;
 }
 
@@ -2825,7 +2822,8 @@ ValidSelector ValidSelector::parse(const QString &text,
                    parseControlledByProp(p, controlledWho, controlledNegated) ||
                    parseEnteredUnderProp(p, enteredUnderWho, enteredUnderNegated) || isColorProp(p) ||
                    typeProps().contains(p) || subtypeProps().contains(p) || p == QLatin1String("equalPT") ||
-                   parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) || parseCountersReceivedProp(p, o, n, k) ||
+                   parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) ||
+                   parseCountersReceivedProp(p, o, n, k) ||
                    (allowCombatRefs && parseAttackedThisCombatCount(p, o, n)) || parseManaSpentProp(p, o, n) ||
                    isManaCostShapeProp(p) || parseManaCostProp(p, n) || parsePowerVsToughness(p, o) ||
                    parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||

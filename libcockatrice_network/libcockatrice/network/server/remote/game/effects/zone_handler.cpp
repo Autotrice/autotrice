@@ -5243,7 +5243,28 @@ QString effecthandlers::attachedToRefusal(const EffectPlanContext &ctx,
     const rules::CardFacts facts = serverrules::factsOf(*ctx.library, host, hostController == owner);
     rules::Match match = rules::Match::Unknown;
     if (types.contains(QLatin1String("Equipment")) && !types.contains(QLatin1String("Creature"))) {
-        match = rules::ValidSelector::parse(QStringLiteral("Creature")).matches(facts);
+        // An Equipment's own Equip restriction (K:Equip:<cost>:<valid>) narrows the creatures it can go on; the
+        // lines are ORed. Without one, any creature (the behaviour before the restriction was read).
+        match = rules::Match::No;
+        bool restricted = false;
+        for (const QString &keyword : face ? face->keywords : QStringList()) {
+            rules::AttachSpec::Equip equip;
+            if (!rules::AttachSpec::parseEquip(keyword, equip) || equip.valid.isEmpty()) {
+                continue;
+            }
+            restricted = true;
+            const rules::Match m = equip.selector.isSupported() ? equip.selector.matches(facts) : rules::Match::Unknown;
+            if (m == rules::Match::Yes) {
+                match = rules::Match::Yes;
+                break;
+            }
+            if (m == rules::Match::Unknown) {
+                match = rules::Match::Unknown;
+            }
+        }
+        if (!restricted) {
+            match = rules::ValidSelector::parse(QStringLiteral("Creature")).matches(facts);
+        }
     } else if (types.contains(QLatin1String("Aura")) && face) {
         const rules::AttachSpec attach = rules::AttachSpec::parse(*face);
         if (attach.enchants.size() == 1 && !attach.enchants.first().playerTarget &&
