@@ -566,7 +566,8 @@ public:
                 }
             }
         }
-        out.effects.append(std::make_shared<ManifestEffect>(player, looked, manifested, graveyard, cloak, tapped, dread));
+        out.effects.append(
+            std::make_shared<ManifestEffect>(player, looked, manifested, graveyard, cloak, tapped, dread));
         return {};
     }
 
@@ -680,7 +681,18 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (ctx.targeted || !ctx.library || !ctx.caster) {
+        // ACTING-PLAYER: `Defined$` names the player who incubates (Excise the Imperfect: the exiled permanent's
+        // controller). You or no Defined$ is the caster.
+        Server_Player *actor = ctx.caster;
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        if (!who.isEmpty() && ctx.definedPlayers) {
+            const QList<Server_Player *> named = ctx.definedPlayers(who);
+            if (named.size() != 1) {
+                return QStringLiteral("Incubate for %1 is not resolved by the server yet").arg(who);
+            }
+            actor = named.first();
+        }
+        if ((ctx.targeted && who.isEmpty()) || !ctx.library || !actor) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         int amount = 1;
@@ -715,7 +727,7 @@ public:
             int replaced = 1;
             QString why;
             if (!effectsupport::replacedTokenCount(
-                    *ctx.library, ctx.players, ctx.caster,
+                    *ctx.library, ctx.players, actor,
                     effectsupport::plannedTokenFacts(*ctx.library, kIncubatorScript, true, false), 1, &replaced,
                     &why)) {
                 return why;
@@ -724,7 +736,7 @@ public:
                 return QStringLiteral(
                     "a replacement effect changes how many Incubator tokens are created; incubate by hand");
             }
-            out.effects.append(std::make_shared<IncubateEffect>(ctx.caster, look, amount, ctx.library, ctx.players));
+            out.effects.append(std::make_shared<IncubateEffect>(actor, look, amount, ctx.library, ctx.players));
         }
         if (ctx.tokensPlanned) {
             *ctx.tokensPlanned = tokenPlan.total;

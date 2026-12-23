@@ -208,6 +208,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.owner = effect.owner;
     plan.atEot = effect.atEot;
     plan.rememberTokens = effect.rememberTokens;
+    plan.rememberSource = effect.rememberSource;
     plan.pumpKeywords = effect.pumpKeywords;
     plan.pumpUntilEndOfTurn = effect.pumpUntilEndOfTurn;
     // TOKEN-COUNTERS: only the resolver's own Token step puts counters on the tokens it makes; every other maker
@@ -2497,6 +2498,73 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
     return applyCounterLines(lines, count, counterName);
 }
 
+KeywordDamage keywordDamageOf(const QStringList &sourceKeywords)
+{
+    KeywordDamage kind;
+    for (const QString &keyword : sourceKeywords) {
+        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+        if (name == QLatin1String("Infect")) {
+            kind.minusCounters = true;
+            kind.poison = true;
+        } else if (name == QLatin1String("Wither")) {
+            kind.minusCounters = true;
+        }
+    }
+    return kind;
+}
+
+int putMinusOneCounters(GameEventStorage &ges,
+                        Server_Player *controller,
+                        Server_Card *card,
+                        int amount,
+                        QList<ResolveUndoStep> &undoSteps)
+{
+    if (!controller || !card || amount <= 0) {
+        return 0;
+    }
+    Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+    if (!table || table->getCard(card->getId()) != card) {
+        return 0;
+    }
+    const QString type = QStringLiteral("M1M1");
+    const int counterId = card->counterIdForType(type);
+    const int before = card->getCounter(counterId);
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::CardCounter;
+    step.playerId = controller->getPlayerId();
+    if (!mutators::setCardCounter(ges, controller->getPlayerId(), table, card, counterId, type, before + amount,
+                                  &step)) {
+        return 0;
+    }
+    undoSteps.append(step);
+    return card->getCounter(counterId) - before;
+}
+
+int putPoisonCounters(GameEventStorage &ges, Server_Player *player, int amount, QList<ResolveUndoStep> &undoSteps)
+{
+    if (!player || amount <= 0 || player->getPoisonCounterId() < 0) {
+        return 0;
+    }
+    const int counterId = player->getPoisonCounterId();
+    const Server_Counter *counter = player->getCounters().value(counterId, nullptr);
+    if (!counter) {
+        return 0;
+    }
+    const int before = counter->getCount();
+    player->changeCounter(counterId, amount, ges);
+    const int change = counter->getCount() - before;
+    if (change == 0) {
+        return 0;
+    }
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Counter;
+    step.playerId = player->getPlayerId();
+    step.counterId = counterId;
+    step.delta = change;
+    undoSteps.append(step);
+    return change;
+}
+
 int replacedMillCount(const rules::CardScriptLibrary &library,
                       const QList<Server_Player *> &players,
                       const Server_Player *miller,
@@ -3551,10 +3619,14 @@ int replacedDamageAmount(Server_Game *game,
                          QString *counterType,
                          int shield,
                          int *shieldUsed,
-                         bool forceUnpreventable)
+                         bool forceUnpreventable,
+                         QString *refusal)
 {
     if (prevented) {
         *prevented = 0;
+    }
+    if (refusal) {
+        refusal->clear();
     }
     if (counters) {
         *counters = 0;
@@ -3599,11 +3671,15 @@ int replacedDamageAmount(Server_Game *game,
     QList<std::pair<int, int>> chain; // (StepKind, number)
     int preventN = 0;
     QString by;
-    QString toCounters;
-    int countersFixed = 0; // a `CounterNum$ <n>` line (Ironscale Hydra); 0 is "that many"
-    int counterLines = 0;
-    QString countersBy;
-    bool countersKeepDamage = false; // the line prevents nothing here, but its counters still come (CR 615.12)
+    // The "put counters instead" lines that apply to this damage.
+    struct CounterLine
+    {
+        const Server_Card *holder = nullptr;
+        QString type;
+        int fixed = 0;            // a `CounterNum$ <n>` line (Ironscale Hydra); 0 is "that many"
+        bool keepsDamage = false; // the line prevents nothing here, but its counters still come (CR 615.12)
+    };
+    QList<CounterLine> counterLines;
     // One DamageAmount line's steps, read against its holder's side of the table. An undecidable gate or count leaves
     // the line out (the damage is dealt).
     const auto applyLine = [&](const rules::CardFace &lineFace, const Server_Card *holder, Server_Player *holderPlayer,
@@ -3660,13 +3736,8 @@ int replacedDamageAmount(Server_Game *game,
                 by = holder->getName();
                 break;
             case rules::ReplacementSpec::DamageAmount::ToCounters:
-                ++counterLines;
-                if (toCounters.isEmpty()) {
-                    toCounters = spec.damageAmount.counterType;
-                    countersFixed = spec.damageAmount.counterAmount;
-                    countersBy = holder->getName();
-                    countersKeepDamage = unpreventable && preventsIntoCounters(spec, line);
-                }
+                counterLines.append({holder, spec.damageAmount.counterType, spec.damageAmount.counterAmount,
+                                     unpreventable && preventsIntoCounters(spec, line)});
                 break;
             case rules::ReplacementSpec::DamageAmount::RaiseToPower: {
                 const rules::CardFacts facts = serverrules::factsOf(library, holder, true, true, false, holder);
@@ -3757,16 +3828,29 @@ int replacedDamageAmount(Server_Game *game,
             applyLine(*entry.face, entry.card, entry.controller, entry.lines[i], spec);
         }
     }
-    if (!toCounters.isEmpty() && (counterLines > 1 || !chain.isEmpty() || preventN > 0)) {
-        // Two lines turn this damage into counters, or one does while another changes its amount: the damaged
-        // player picks the order (CR 616.1), so the automation refuses and the damage is dealt as usual.
+    // Two lines that turn this damage into the same counters: whichever applies first leaves nothing for the other, so
+    // the counters come once. Lines that would give different counters are the player's to order (CR 616.1). Damage
+    // that can't be prevented stays for the next line, so two cards would each put their counters: not worked out here.
+    const auto sameCounters = [&](const CounterLine &a, const CounterLine &b) {
+        return a.type == b.type && a.fixed == b.fixed && a.keepsDamage == b.keepsDamage &&
+               (!a.keepsDamage || a.holder == b.holder);
+    };
+    const auto refuseCounters = [&](const QString &reason) {
         gaplog::recordGap(game, QStringLiteral("refused:damage-counters"),
-                          victimCard ? victimCard->getName() : QString(), {}, QStringLiteral("DamageDone"),
-                          QStringLiteral("several replacement effects change this damage into counters or its "
-                                         "amount; the damaged player picks the order"),
+                          victimCard ? victimCard->getName() : QString(), {}, QStringLiteral("DamageDone"), reason,
                           QStringLiteral("resolve"));
-        toCounters.clear();
-        countersKeepDamage = false;
+        if (refusal) {
+            *refusal = reason;
+        }
+        return amount;
+    };
+    for (const CounterLine &line : counterLines) {
+        if (!sameCounters(line, counterLines.first())) {
+            return refuseCounters(
+                QStringLiteral("%1 and %2 both turn this damage to %3 into counters and the result "
+                               "depends on which applies; deal it by hand")
+                    .arg(counterLines.first().holder->getName(), line.holder->getName(), victimCard->getName()));
+        }
     }
     // The affected player orders the replacements (CR 616.1), so the server takes the order that deals the least
     // (then the one that uses the least shield). Minus, halving, multiplying and raising do not commute, so every
@@ -3776,7 +3860,7 @@ int replacedDamageAmount(Server_Game *game,
     if (preventN > 0) {
         chain.append({PreventStep, preventN});
     }
-    if (shield > 0 && toCounters.isEmpty()) {
+    if (shield > 0 && counterLines.isEmpty()) {
         // Damage that turns into counters keeps today's behaviour: the shield is not used (turning the counters into
         // fewer or none is a choice for the player, F2-5).
         chain.append({ShieldStep, shield});
@@ -3847,27 +3931,44 @@ int replacedDamageAmount(Server_Game *game,
             }
         }
     }
+    if (!counterLines.isEmpty()) {
+        const CounterLine &line = counterLines.first();
+        // The counters can also come before a line that changes the amount, and the controller of the damaged card
+        // picks. A fixed number only depends on that when the damage can be stopped first; "that many" depends on it
+        // as soon as one line alone changes the amount.
+        const bool ownLines = std::all_of(counterLines.cbegin(), counterLines.cend(),
+                                          [&](const CounterLine &each) { return each.holder == victimCard; });
+        const bool orderMatters =
+            line.fixed > 0 ? result <= 0 : std::any_of(chain.cbegin(), chain.cend(), [&](const auto &step) {
+                int stoppedAlone = 0;
+                int shieldedAlone = 0;
+                return apply({step}, &stoppedAlone, &shieldedAlone) != amount;
+            });
+        // A card's own "that many" line (Phytohydra) always takes what the other lines leave.
+        if (orderMatters && (line.fixed > 0 || !ownLines)) {
+            return refuseCounters(QStringLiteral("%1 turns this damage to %2 into counters and another effect changes "
+                                                 "how much it is; the order is a player's choice, so deal it by hand")
+                                      .arg(line.holder->getName(), victimCard->getName()));
+        }
+        if (result > 0) {
+            // UNPREVENTABLE-EFFECTS: a line that keeps the damage prevents nothing: the damage is dealt in full and the
+            // counters are put on as well. Otherwise the victim takes none of it: what would have been dealt (after the
+            // other lines) becomes counters. Once, however many lines apply.
+            *counters = line.fixed > 0 ? line.fixed : result;
+            if (counterType) {
+                *counterType = line.type;
+            }
+            if (!line.keepsDamage) {
+                stopped += result;
+                result = 0;
+                if (by.isEmpty()) {
+                    by = line.holder->getName();
+                }
+            }
+        }
+    }
     if (shieldUsed) {
         *shieldUsed = shielded;
-    }
-    if (!toCounters.isEmpty() && result > 0 && countersKeepDamage) {
-        // UNPREVENTABLE-EFFECTS: nothing is prevented, the damage is dealt in full and the same number of counters
-        // are put on as well; one event, so once however many lines apply.
-        *counters = countersFixed > 0 ? countersFixed : result;
-        if (counterType) {
-            *counterType = toCounters;
-        }
-    } else if (!toCounters.isEmpty() && result > 0) {
-        // The victim takes none of it: what would have been dealt (after the other lines) becomes counters.
-        *counters = countersFixed > 0 ? countersFixed : result;
-        if (counterType) {
-            *counterType = toCounters;
-        }
-        stopped += result;
-        result = 0;
-        if (by.isEmpty()) {
-            by = countersBy;
-        }
     }
     if (prevented) {
         *prevented = stopped;

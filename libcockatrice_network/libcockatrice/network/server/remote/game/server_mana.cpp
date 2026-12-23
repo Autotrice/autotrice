@@ -1337,9 +1337,11 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         if (type >= 0) {
             const Server_Counter *counter = player->getCounters().value(it.key(), nullptr);
             const int before = counter ? counter->getCount() : 0;
-            const int spent = player->takePersistentMana(type, -it.value(), before);
+            int combat = 0;
+            const int spent = player->takePersistentMana(type, -it.value(), before, &combat);
             if (spent > 0) {
                 checked.record.persistentSpent.at(type) += spent;
+                checked.record.combatSpent.at(type) += combat;
                 checked.record.persistentEpoch = game->getTurnEpoch();
             }
         }
@@ -3290,6 +3292,10 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             if (record.persistentSpent.at(i) > 0) {
                 player->addPersistentMana(i, record.persistentSpent.at(i));
             }
+            if (record.combatSpent.at(i) > 0) {
+                // The part that was CombatMana$ True keeps its end-of-combat bound.
+                player->addCombatMana(i, record.combatSpent.at(i));
+            }
         }
     }
     player->syncPersistentMana();
@@ -5057,6 +5063,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     if (alt.kind == rules::AltCastSpec::None) {
                         alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::JumpStart);
                     }
+                    // GRAVEYARD-KEYWORDS: a Jump-start a Pump granted the card in the graveyard.
+                    if (alt.kind == rules::AltCastSpec::None) {
+                        alt = grantedGraveyardAltOf(game, *library, spell, rules::AltCastSpec::JumpStart);
+                    }
                     if (alt.kind == rules::AltCastSpec::None) {
                         alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Retrace);
                     }
@@ -5196,7 +5206,19 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (!spellFace || spell->isOfferedAbility()) {
             return refusedPayment(result, QStringLiteral("an alternative cost is for spells: pay by hand"));
         }
-        const QList<rules::AlternativeCostStatic> alts = rules::AlternativeCostStatic::forSpell(*spellFace);
+        QList<rules::AlternativeCostStatic> alts = rules::AlternativeCostStatic::forSpell(*spellFace);
+        // GRAVEYARD-KEYWORDS: a Harmonize a Pump granted the card in the graveyard is offered like a printed one, so
+        // the tap-a-creature reduction below reads it.
+        if (const rules::AltCastSpec granted =
+                grantedGraveyardAltOf(game, *library, spell, rules::AltCastSpec::Harmonize);
+            granted.kind == rules::AltCastSpec::Harmonize) {
+            rules::AlternativeCostStatic alt;
+            alt.valid = true;
+            alt.harmonize = true;
+            alt.effectZone = QStringLiteral("Graveyard");
+            alt.cost = granted.cost;
+            alts.append(alt);
+        }
         const QString castFrom = spell->getCastFromZone();
         const bool fromGraveyard = castFrom == QLatin1String(ZoneNames::GRAVE);
         // KW-MAYHEM / KW-HARMONIZE: a card in a graveyard may be cast for one of those costs. The other alternative
@@ -5553,6 +5575,57 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     shard.text = QString::number(generic);
                     cost.mana.shards.prepend(shard);
                 }
+            }
+        }
+    }
+    // 20: the extra cost per mode or target (W22-15's neighbour). Entwine charges once when the caster chose all modes
+    // through the entwine option, Escalate once per mode beyond the first, Strive once per target beyond the first
+    // (CR 702.41, 702.119, 702.38). Added before the pick part below, so a non-mana extra cost (Escalate's discard) is
+    // asked as one pick of the whole count.
+    if (spellFace && !spell->isOfferedAbility() && !request.hasCost && costProblems.isEmpty()) {
+        for (const rules::ModeOrTargetCost::Kind kind :
+             {rules::ModeOrTargetCost::Escalate, rules::ModeOrTargetCost::Entwine, rules::ModeOrTargetCost::Strive}) {
+            const rules::ModeOrTargetCost spec = rules::ModeOrTargetCost::firstSupported(*spellFace, kind);
+            if (spec.kind == rules::ModeOrTargetCost::None) {
+                continue;
+            }
+            int times = 0;
+            if (kind == rules::ModeOrTargetCost::Strive) {
+                int targets = 0;
+                for (const Server_Arrow *arrow : player->getArrows()) {
+                    if (arrow->getStartCard() == spell) {
+                        ++targets;
+                    }
+                }
+                if (targets == 0) {
+                    // The target count is not known yet: never charge the printed cost for it.
+                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                      QStringLiteral("the targets are not drawn yet"), QStringLiteral("mana"));
+                    costProblems << QStringLiteral("cost:targets");
+                    result.issues << QStringLiteral("draw the targets first");
+                    break;
+                }
+                times = targets - 1;
+            } else {
+                if (!spell->getCastModesChosen()) {
+                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                      QStringLiteral("the modes are not chosen yet"), QStringLiteral("mana"));
+                    costProblems << QStringLiteral("cost:modes");
+                    result.issues << QStringLiteral("choose the spell's modes first");
+                    break;
+                }
+                if (kind == rules::ModeOrTargetCost::Entwine) {
+                    times = spell->getCastModes().contains(rules::kEntwineModeKey) ? 1 : 0;
+                } else {
+                    int modes = 0;
+                    for (const QString &mode : spell->getCastModes()) {
+                        modes += mode == rules::kEntwineModeKey ? 0 : 1;
+                    }
+                    times = qMax(0, modes - 1);
+                }
+            }
+            if (times > 0) {
+                cost = rules::addExtraUseCost(cost, spec.cost, times);
             }
         }
     }
@@ -6616,9 +6689,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         const int id = ManaTapper::counterIdFor(player, rules::ManaPool::letter(i));
         const Server_Counter *counter = player->getCounters().value(id, nullptr);
         const int before = counter ? counter->getCount() : 0;
-        const int persistent = player->takePersistentMana(i, amount, before);
+        int combat = 0;
+        const int persistent = player->takePersistentMana(i, amount, before, &combat);
         if (persistent > 0) {
             record.persistentSpent.at(i) += persistent;
+            record.combatSpent.at(i) += combat;
             record.persistentEpoch = game->getTurnEpoch();
         }
         addToCounter(player, id, -amount, *ges);

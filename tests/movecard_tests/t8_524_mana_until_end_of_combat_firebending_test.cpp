@@ -1,0 +1,477 @@
+/** @file t8_524_mana_until_end_of_combat_firebending_test.cpp
+ *  @brief Mana until end of combat (`CombatMana$ True`) and the Firebending keyword: the mana a `DB$ Mana` makes
+ *         survives the combat steps and empties as combat ends, and `K:Firebending:<N>` is the Attacks trigger that
+ *         makes it. Uses made-up scripts only.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_mana.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+// The server code's RNG entry point (a standard test builds standalone).
+RNG_Abstract *rng = nullptr;
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+// Made-up cards: the mechanics come from the `K:` line and the SVar only.
+const char *kFirebender = "Name:Test Firebender\nManaCost:1 R\nTypes:Creature Human Soldier\nPT:2/2\nK:Firebending:1\n";
+const char *kFireSage =
+    "Name:Test Fire Sage\nManaCost:1 R\nTypes:Creature Human Wizard\nPT:2/2\nK:Firebending:X\nSVar:X:Number$2\n";
+const char *kFireNoX = "Name:Test Fire Novice\nManaCost:R\nTypes:Creature Human Wizard\nPT:1/1\nK:Firebending:X\n";
+const char *kRoku = "Name:Test Roku\nManaCost:3 R\nTypes:Creature Human Avatar\nPT:3/3\n"
+                    "T:Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigMana\n"
+                    "SVar:TrigMana:DB$ Mana | Produced$ R | Amount$ 2 | CombatMana$ True\n";
+const char *kLasting = "Name:Test Lasting\nManaCost:R\nTypes:Instant\n"
+                       "A:SP$ Mana | Produced$ R | Amount$ 1 | PersistentMana$ True\n";
+const char *kCombatSurge = "Name:Test Combat Surge\nManaCost:R\nTypes:Instant\n"
+                           "A:SP$ Mana | Produced$ R | Amount$ 1 | CombatMana$ True\n";
+const char *kEmber = "Name:Test Ember\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n";
+const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name :
+         {"Test Firebender", "Test Firebender", "Test Fire Sage", "Test Fire Sage", "Test Fire Novice",
+          "Test Fire Novice", "Test Roku", "Test Roku", "Test Lasting", "Test Lasting", "Test Combat Surge",
+          "Test Combat Surge", "Test Ember", "Test Ember", "Test Bear"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class CombatManaFirebendingTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        server.library.addScript("firebender", kFirebender);
+        server.library.addScript("firesage", kFireSage);
+        server.library.addScript("firenox", kFireNoX);
+        server.library.addScript("roku", kRoku);
+        server.library.addScript("lasting", kLasting);
+        server.library.addScript("combatsurge", kCombatSurge);
+        server.library.addScript("ember", kEmber);
+        server.library.addScript("bear", kBear);
+        server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    }
+
+    static Server_CardZone *zone(Server_Player *p, const char *name)
+    {
+        return p->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name from the hand or library to @p to and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            Server_CardZone *source = zone(player, from);
+            Server_CardZone *dest = zone(player, to);
+            const QList<Server_Card *> cards = source->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() != name) {
+                    continue;
+                }
+                const QList<Server_Card *> before = dest->getCards();
+                CardToMove move;
+                // A hidden zone addresses its cards by position, the hand by id.
+                move.set_card_id(from == ZoneNames::DECK ? i : cards[i]->getId());
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, source, {&move}, dest, 0, 0), Response::RespOk);
+                for (Server_Card *moved : dest->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static QList<Server_Card *> offers(Server_Player *player)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    Response::ResponseCode undo()
+    {
+        Command_UndoResolve cmd;
+        GameEventStorage ges;
+        ResponseContainer rc(0);
+        const Response::ResponseCode code = players[0]->cmdUndoResolve(cmd, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    Response::ResponseCode payCost(Server_Card *spell)
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(spell->getId());
+        GameEventStorage ges;
+        return players[0]->cmdPayCost(cmd, rc, ges);
+    }
+
+    Response::ResponseCode undoMana()
+    {
+        Command_UndoMana cmd;
+        GameEventStorage ges;
+        return players[0]->cmdUndoMana(cmd, rc, ges);
+    }
+
+    Response::ResponseCode declare(Server_Player *player, const Server_Card *card, int defender)
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_defender_player_id(defender);
+        cmd.set_defender_card_id(-1);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdDeclareAttacker(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode confirm()
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::ATTACKERS);
+        GameEventStorage ges;
+        const Response::ResponseCode response = players[0]->cmdConfirmCombat(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    static int pool(Server_Player *player, QChar letter)
+    {
+        const int id = ManaTapper::counterIdFor(player, letter);
+        const Server_Counter *counter = player->getCounters().value(id, nullptr);
+        return counter ? counter->getCount() : 0;
+    }
+
+    void floatMana(QChar letter, int amount)
+    {
+        const int id = ManaTapper::counterIdFor(players[0], letter);
+        ASSERT_GE(id, 0);
+        ASSERT_TRUE(players[0]->getCounters().value(id)->setCount(amount));
+    }
+
+    static constexpr int kDeclareAttackers = 5;
+    static constexpr int kDeclareBlockers = 6;
+    static constexpr int kCombatDamage = 7;
+    static constexpr int kEndOfCombat = 8;
+    static constexpr int kMainTwo = 9;
+
+    /// Puts @p name on player 0's battlefield, declares it against player 1 and confirms, returning it.
+    Server_Card *attackWith(const QString &name)
+    {
+        Server_Card *card = put(players[0], name, ZoneNames::TABLE);
+        EXPECT_EQ(declare(players[0], card, players[1]->getPlayerId()), Response::RespOk);
+        EXPECT_EQ(confirm(), Response::RespOk);
+        return card;
+    }
+
+    ResponseContainer rc{0};
+};
+
+TEST_F(CombatManaFirebendingTest, CombatManaParamIsSupported)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ R | Amount$ 2 | CombatMana$ True")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ R | CombatMana$ Maybe")).isEmpty());
+}
+
+TEST_F(CombatManaFirebendingTest, FirebendingExpandsToTheAttacksTriggerThatMakesCombatMana)
+{
+    const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kFirebender));
+    ASSERT_EQ(script.faces.size(), 1);
+    bool found = false;
+    for (const rules::ScriptAbility &trigger : script.faces[0].triggers) {
+        if (trigger.kind == QLatin1String("Mode") && trigger.api == QLatin1String("Attacks") &&
+            trigger.param(QStringLiteral("Execute")) == QLatin1String("FirebendTrig")) {
+            found = true;
+            EXPECT_EQ(trigger.param(QStringLiteral("ValidCard")), QLatin1String("Card.Self"));
+        }
+    }
+    EXPECT_TRUE(found) << "Firebending:1 must expand to an Attacks trigger";
+    EXPECT_EQ(script.faces[0].svars.value(QStringLiteral("FirebendTrig")),
+              QLatin1String("DB$ Mana | Produced$ R | Amount$ 1 | CombatMana$ True"));
+
+    const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+    EXPECT_FALSE(support.abilities.isEmpty());
+    for (const rules::AbilitySupport &ability : support.abilities) {
+        EXPECT_TRUE(ability.supported) << ability.source.toStdString() << ' '
+                                       << ability.reasons.join(QStringLiteral(", ")).toStdString();
+    }
+    bool keywordSeen = false;
+    for (const rules::KeywordSupport &keyword : support.keywordLines) {
+        if (keyword.family == QLatin1String("Firebending")) {
+            keywordSeen = true;
+            EXPECT_TRUE(keyword.parsed) << keyword.reasons.join(QStringLiteral(", ")).toStdString();
+        }
+    }
+    EXPECT_TRUE(keywordSeen);
+}
+
+TEST_F(CombatManaFirebendingTest, FirebendingXReadsTheFacesXSvarAndStaysManualWithoutOne)
+{
+    const rules::CardScript sage = rules::CardScript::parse(QString::fromLatin1(kFireSage));
+    ASSERT_EQ(sage.faces.size(), 1);
+    EXPECT_EQ(sage.faces[0].svars.value(QStringLiteral("FirebendTrig")),
+              QLatin1String("DB$ Mana | Produced$ R | Amount$ X | CombatMana$ True"));
+    const rules::FaceSupport sageSupport = rules::checkSupport(sage.faces[0]);
+    for (const rules::AbilitySupport &ability : sageSupport.abilities) {
+        EXPECT_TRUE(ability.supported) << ability.source.toStdString() << ' '
+                                       << ability.reasons.join(QStringLiteral(", ")).toStdString();
+    }
+
+    // No SVar X: the amount can't be read, so nothing is expanded and the keyword stays manual.
+    const rules::CardScript novice = rules::CardScript::parse(QString::fromLatin1(kFireNoX));
+    ASSERT_EQ(novice.faces.size(), 1);
+    EXPECT_FALSE(novice.faces[0].svars.contains(QStringLiteral("FirebendTrig")));
+    bool keywordSeen = false;
+    for (const rules::KeywordSupport &keyword : rules::checkSupport(novice.faces[0]).keywordLines) {
+        if (keyword.family == QLatin1String("Firebending")) {
+            keywordSeen = true;
+            EXPECT_FALSE(keyword.parsed);
+            EXPECT_FALSE(keyword.reasons.isEmpty());
+        }
+    }
+    EXPECT_TRUE(keywordSeen);
+}
+
+TEST_F(CombatManaFirebendingTest, FirebendingManaSurvivesTheCombatStepsAndEmptiesInMainTwo)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_NE(attackWith("Test Firebender"), nullptr);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the Firebending trigger is offered on attack";
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
+    ASSERT_EQ(pool(players[0], QLatin1Char('R')), 1);
+
+    for (int phase : {kDeclareBlockers, kCombatDamage, kEndOfCombat}) {
+        game->setActivePhase(phase);
+        EXPECT_EQ(pool(players[0], QLatin1Char('R')), 1) << "phase " << phase;
+    }
+    game->setActivePhase(kMainTwo);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0) << "until end of combat, not until end of turn";
+}
+
+TEST_F(CombatManaFirebendingTest, CombatManaUndoesWithTheTrigger)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_NE(attackWith("Test Firebender"), nullptr);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
+    ASSERT_EQ(pool(players[0], QLatin1Char('R')), 1);
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0);
+    game->setActivePhase(kDeclareBlockers);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0) << "undone combat mana does not linger";
+}
+
+TEST_F(CombatManaFirebendingTest, PersistentManaOutlivesCombatMana)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_NE(attackWith("Test Firebender"), nullptr);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
+    Server_Card *lasting = put(players[0], "Test Lasting", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], lasting), Response::RespOk);
+    ASSERT_EQ(pool(players[0], QLatin1Char('R')), 2);
+
+    game->setActivePhase(kDeclareBlockers);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 2);
+    game->setActivePhase(kMainTwo);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 1) << "only the PersistentMana$ True mana is left";
+}
+
+TEST_F(CombatManaFirebendingTest, UndoingAPaymentRestoresTheCombatBound)
+{
+    // The payment spent combat-bound mana; undoing it must give back combat-bound mana, not ordinary
+    // PersistentMana, or it would survive the end of combat.
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *surge = put(players[0], "Test Combat Surge", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], surge), Response::RespOk);
+    ASSERT_EQ(pool(players[0], QLatin1Char('R')), 1);
+    Server_Card *ember = put(players[0], "Test Ember", ZoneNames::STACK);
+    ASSERT_EQ(payCost(ember), Response::RespOk);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0);
+
+    ASSERT_EQ(undoMana(), Response::RespOk);
+    ASSERT_EQ(pool(players[0], QLatin1Char('R')), 1);
+    game->setActivePhase(kMainTwo);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0) << "the restored mana is still CombatMana";
+}
+
+TEST_F(CombatManaFirebendingTest, OrdinaryFloatingManaStillEmptiesAtTheStepEnd)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    floatMana(QLatin1Char('R'), 1);
+    ASSERT_EQ(pool(players[0], QLatin1Char('R')), 1);
+    game->setActivePhase(kDeclareBlockers);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0);
+}
+
+} // namespace

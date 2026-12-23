@@ -223,6 +223,10 @@ struct Writes
                     written.kinds.append(QStringLiteral("P1P1"));
                 }
             }
+        } else if (api == QLatin1String("Token")) {
+            // A token entering changes which permanents are on the battlefield and who controls them, and nothing
+            // else (its enters triggers wait on the stack).
+            written.bits = Members | Control;
         } else if (api == QLatin1String("Sacrifice")) {
             // P1a: the sacrificed permanents leave the battlefield, and with them what a static ability gave others.
             // A replacement may send one to hand, library or exile instead. Nothing else changes life during the

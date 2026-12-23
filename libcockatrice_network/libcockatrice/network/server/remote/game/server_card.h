@@ -159,6 +159,11 @@ struct TriggerEventRecord
     QList<int> eventTargetZoneChanges;
     /// ... and the players it damaged, in order (a player effect reads these).
     QList<int> eventTargetPlayers;
+    /// TapsForMana events: the mana letters the tap added, for `SharesColorWith TriggeredProduced`. producedKnown is
+    /// true only for such an event (an empty produced string is a tap that added no coloured mana). Z: n/a (on the
+    /// offer token); R: no; U: yes (whole record).
+    QString produced;
+    bool producedKnown = false;
 
     [[nodiscard]] Server_Card *cardPtr() const;
     [[nodiscard]] Server_Card *spellPtr() const;

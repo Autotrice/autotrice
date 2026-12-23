@@ -810,8 +810,7 @@ CardScript CardScript::parse(const QString &text)
                                                 "creature token, then attach this to it.)"));
         expandAttachTokenKeyword(face, QStringLiteral("For Mirrodin"), QStringLiteral("ForMirrodin"),
                                  QStringLiteral("r_2_2_rebel"),
-                                 QStringLiteral("For Mirrodin! (When this Equipment enters, create a 2/2 red Rebel "
-                                                "creature token, then attach this to it.)"));
+                                 QStringLiteral("For Mirrodin! On entering, make a 2/2 red Rebel and attach this Equipment to it."));
     }
     // KW-LIVING-METAL (CR 702.148): "During your turn, this permanent is a creature in addition to its other types."
     // The printed type line stays and the existing AddType static adds Creature while its controller's turn it is, so
@@ -1462,7 +1461,38 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
-    // KW-ATTACK-TRIGGERS (CR 702.86 Annihilator, 702.91 Battle cry, 702.105 Dethrone, 702.130 Afflict,
+    // KW-FIREBENDING: `K:Firebending:<N>` is "whenever this creature attacks, add N {R}. Until end of combat, you
+    // don't lose this mana as steps and phases end". Written the way Forge scripts it, so the generic Attacks trigger
+    // and the Mana effect (CombatMana$ True) run it. Only a plain positive N, or X when the face defines it, is
+    // expanded; anything else stays a bare keyword (manual). Several instances are separate triggers.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
+            if (parts.size() != 2 || parts[0].trimmed() != QLatin1String("Firebending")) {
+                continue;
+            }
+            const QString amountText = parts[1].trimmed();
+            bool ok = false;
+            const int amount = amountText.toInt(&ok);
+            const bool x = amountText == QLatin1String("X") && face.svars.contains(QStringLiteral("X"));
+            if ((!ok || amount < 1) && !x) {
+                continue;
+            }
+            const QString svar =
+                instance == 0 ? QStringLiteral("FirebendTrig") : QStringLiteral("FirebendTrig%1").arg(instance);
+            const QString amountSvar = x ? QStringLiteral("X") : QString::number(amount);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ %1 | "
+                               "TriggerDescription$ Firebending %2 (Whenever this creature attacks, add %2 {R}. "
+                               "Until end of combat, you don't lose this mana as steps and phases end.)")
+                    .arg(svar, amountSvar)));
+            face.svars.insert(svar,
+                              QStringLiteral("DB$ Mana | Produced$ R | Amount$ %1 | CombatMana$ True").arg(amountSvar));
+            ++instance;
+        }
+    }
+    // KW-ATTACK-TRIGGERS (CR 702.86 Annihilator, 702.91 Battle cry, 702.105 Dethrone, 702.121 Melee, 702.130 Afflict,
     // 702.133 Mentor, 702.149 Training): each `K:` line is the triggered ability it stands for, written the way Forge
     // scripts it, so the generic Attacks / AttackerBlocked trigger paths and the effects they run play it. Only the
     // exact keyword or a plain positive integer amount is expanded; anything else stays a bare keyword (checkKeywords
@@ -1496,6 +1526,14 @@ CardScript CardScript::parse(const QString &text)
                 effect = QStringLiteral("DB$ PumpAll | ValidCards$ Creature.attacking+Other | NumAtt$ +1");
                 description = QStringLiteral("Battle cry (Whenever this creature attacks, each other attacking "
                                              "creature gets +1/+0 until end of turn.)");
+            } else if (family == QLatin1String("Melee") && bare) {
+                prefix = QStringLiteral("Melee");
+                trigger = QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
+                                         "Execute$ %1Trig%2");
+                effect = QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ +%1X%2 | NumDef$ +%1X%2");
+                extraText = QStringLiteral("PlayerCountPropertyYou$OpponentsAttackedThisCombat");
+                description = QStringLiteral("Melee (Whenever this creature attacks, it gets +1/+1 until end of "
+                                             "turn for each opponent you attacked this combat.)");
             } else if (family == QLatin1String("Afflict") && plainAmount && isInt && amount >= 1) {
                 prefix = QStringLiteral("Afflict");
                 trigger = QStringLiteral("Mode$ AttackerBlocked | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
@@ -1559,6 +1597,18 @@ CardScript CardScript::parse(const QString &text)
                 face.svars.insert(prefix + QStringLiteral("X") + suffix, extraText);
             }
         }
+    }
+    // KW-ENLIST (CR 702.154): each plain `K:Enlist` line is the optional attack cost it stands for: as this creature
+    // attacks, you may tap a nonattacking creature you control without summoning sickness; if you do, this creature
+    // gets +X/+0 until end of turn, X being the tapped creature's power. Written as Forge's attack-cost static
+    // (`Mode$ OptionalAttackCost | Cost$ Enlist`), so the attack-cost offer path runs it; the server resolves it as
+    // `DB$ AttackEnlist` (attack_enlist_handler.cpp).
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QLatin1String("Enlist"))) {
+            continue;
+        }
+        face.statics.append(
+            ScriptAbility::parse(QStringLiteral("Mode$ OptionalAttackCost | ValidCard$ Card.Self | Cost$ Enlist")));
     }
     // KW-CASCADE: each plain `K:Cascade` line is the triggered ability it stands for (CR 702.85): when this spell is
     // cast, its controller exiles from the top of their library until a nonland card with a lesser mana value, may cast

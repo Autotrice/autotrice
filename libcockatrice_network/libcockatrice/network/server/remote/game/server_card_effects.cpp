@@ -3239,6 +3239,29 @@ void moveSpellOffStack(Server_Game *game,
     }
     if (flashbackExile) {
         const QString name = nameOf(card);
+        // The notice names the keyword that exiled it: Harmonize or Jump-start when the card has one (printed or
+        // granted to it in the graveyard) and no Flashback. Read before the move: a granted keyword is tied to the
+        // card as the cast left it, and the exile is a new object.
+        QString reason = QStringLiteral("flashback");
+        const rules::CardFace *exiledFace = serverrules::faceOf(library, card);
+        if (!exiledFace || rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Flashback).kind ==
+                               rules::AltCastSpec::None) {
+            const bool harmonize =
+                (exiledFace && rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Harmonize).kind !=
+                                   rules::AltCastSpec::None) ||
+                grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::Harmonize).kind !=
+                    rules::AltCastSpec::None;
+            const bool jumpStart =
+                (exiledFace && rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::JumpStart).kind !=
+                                   rules::AltCastSpec::None) ||
+                grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::JumpStart).kind !=
+                    rules::AltCastSpec::None;
+            if (harmonize) {
+                reason = QStringLiteral("harmonize");
+            } else if (jumpStart) {
+                reason = QStringLiteral("jump-start");
+            }
+        }
         moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(ZoneNames::EXILE), 0);
         const int spellId = card->getId();
         record.spellMovedCardId = spellId;
@@ -3248,19 +3271,6 @@ void moveSpellOffStack(Server_Game *game,
         exiled.set_card_id(spellId);
         exiled.set_card_name(name.toStdString());
         exiled.set_zone_name(ZoneNames::EXILE);
-        // The notice names the keyword that exiled it: Harmonize or Jump-start when the card has one and no Flashback.
-        QString reason = QStringLiteral("flashback");
-        const rules::CardFace *exiledFace = serverrules::faceOf(library, card);
-        if (exiledFace && rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Flashback).kind ==
-                              rules::AltCastSpec::None) {
-            if (rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Harmonize).kind !=
-                rules::AltCastSpec::None) {
-                reason = QStringLiteral("harmonize");
-            } else if (rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::JumpStart).kind !=
-                       rules::AltCastSpec::None) {
-                reason = QStringLiteral("jump-start");
-            }
-        }
         exiled.set_reason(reason.toStdString());
         ges.enqueueGameEvent(exiled, caster->getPlayerId());
     } else if (adventureExile) {
@@ -3582,7 +3592,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
                                  event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, batch, !batch.isEmpty(),
-                                 xValue);
+                                 xValue, event.produced, event.producedKnown);
     }
     // GAP-LOG: every refusal and partial resolve passes through here. Reasons recorded with codes further in are
     // not repeated as free text.
@@ -3862,7 +3872,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             if (!cost.isSupported() || (!cost.triggerSvar.isEmpty() && !face.svars.contains(cost.triggerSvar))) {
-                return QStringLiteral("this exert is no longer on the card; move it away");
+                return QStringLiteral("this attack cost is no longer on the card; move it away");
             }
             firstLink = cost.resolveLink();
             triggerScope = rules::triggerScopeFor(rules::TriggerSpec::Event::Attacks);
@@ -7799,6 +7809,8 @@ QString runResolveSegment(SegmentContext &seg,
     // DamageBodyLine). T8-402: an Effect-held one is planned too when it sends the damage to the remembered set or to
     // the damage source's controller (hasDamageRedirectBody reads those).
     const bool bodyFirst = effecthandlers::hasDamageRedirectBody(game, library);
+    // T8-543: the source's keywords, as the damageRefusal read them, so the planned damage applies Infect and Wither.
+    QStringList damageKeywords;
     auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true,
                              const QString &damageApi = {}) {
         QStringList sourceKeywords = face.keywords;
@@ -7815,10 +7827,10 @@ QString runResolveSegment(SegmentContext &seg,
             }
             sourceKeywords = facts.keywords;
         }
+        damageKeywords = sourceKeywords;
         for (const QString &keyword : sourceKeywords) {
             const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-            for (const QString &banned : {QStringLiteral("Lifelink"), QStringLiteral("Infect"),
-                                          QStringLiteral("Wither"), QStringLiteral("Deathtouch")}) {
+            for (const QString &banned : {QStringLiteral("Lifelink"), QStringLiteral("Deathtouch")}) {
                 if (name == banned) {
                     return QStringLiteral("this spell has %1; resolve it by hand").arg(banned);
                 }
@@ -7895,6 +7907,9 @@ QString runResolveSegment(SegmentContext &seg,
     // none (the Step carries the final amount). F2-2: the shield is ordered with the other lines (it comes off before
     // any doubling), so the Prevent step for what it stops is planned here, not by the caller.
     // F2-7: @p keepShield leaves the shield out of it (the victim's controller chose to lose counters instead).
+    // #2837: set when the order of the lines on this damage is a player's choice; the callers that damage a card
+    // refuse.
+    QString replacedRefusal;
     auto replacedByPermanents = [&](Server_Player *victim, Server_Card *victimCard, int amount,
                                     bool keepShield = false) {
         int stopped = 0;
@@ -7909,7 +7924,10 @@ QString runResolveSegment(SegmentContext &seg,
                              (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
         const int result = effectsupport::replacedDamageAmount(
             game, library, effectDamageSource, effectDamageSourceController, victim, victimCard, amount, false,
-            &stopped, &by, &counters, &counterType, shield, &shieldUsed, damageUnpreventable);
+            &stopped, &by, &counters, &counterType, shield, &shieldUsed, damageUnpreventable, &replacedRefusal);
+        if (!replacedRefusal.isEmpty()) {
+            return result;
+        }
         if (shieldUsed > 0) {
             (victimCard ? plannedPrevented[victimCard] : plannedPlayerPrevented[victim]) += shieldUsed;
             Step prevent{Step::Prevent, {}, shieldUsed};
@@ -8011,6 +8029,9 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
         amount = replacedByPermanents(battlefield, permanent, amount, removal.applies && !removal.useShield);
+        if (!replacedRefusal.isEmpty()) {
+            return replacedRefusal;
+        }
         if (removal.applies) {
             if (amount > 0 && !damageUnpreventable &&
                 !effectsupport::damageCantBePrevented(game, library, effectDamageSource, effectDamageSourceController,
@@ -8107,6 +8128,40 @@ QString runResolveSegment(SegmentContext &seg,
         int counterId = 0;
         if (isCreature(library, permanent)) {
             if (amount > 0) {
+                // T8-543: Infect and Wither deal damage to a creature as -1/-1 counters (CR 120.3d, 120.3h), put
+                // through the counter replacement lines as a fight's damage is.
+                const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
+                if (keywordDamage.minusCounters) {
+                    if (const Server_Card *replacer =
+                            blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent)) {
+                        const QString reason =
+                            QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
+                                          QStringLiteral("resolve"));
+                        return reason;
+                    }
+                    Server_Player *sourceController = findLivePlayer(game, effectDamageSourceController);
+                    const int landing = effectsupport::replacedCounterCount(
+                        library, players, permanent, battlefield, QStringLiteral("M1M1"), amount,
+                        sourceController ? sourceController : caster);
+                    Step step{Step::NamedCounter, {}, landing};
+                    step.card = permanent;
+                    step.controller = battlefield;
+                    step.counterType = QStringLiteral("M1M1");
+                    step.dealsDamage = true;
+                    step.damageAmount = amount;
+                    steps.append(step);
+                    // The counters, not marked damage, decide lethality (the toughness already counts them), so the
+                    // card joins the lethal pass without planned damage.
+                    if (!damageOrder.contains(permanent)) {
+                        damageOrder.append(permanent);
+                        damageController.insert(permanent, battlefield);
+                    }
+                    if (!damagedByLink.contains(permanent)) {
+                        damagedByLink.append(permanent);
+                    }
+                    return QString();
+                }
                 if (!plannedDamage.contains(permanent)) {
                     damageOrder.append(permanent);
                     damageController.insert(permanent, battlefield);
@@ -8145,6 +8200,41 @@ QString runResolveSegment(SegmentContext &seg,
         return QStringLiteral("%1 is not a creature, planeswalker or battle; resolve it by hand")
             .arg(nameOf(permanent));
     };
+    // T8-543: a player's share of the damage, as poison counters for Infect (CR 120.3a) or as life loss. Every step
+    // is its own undo entry.
+    auto applyPlayerDamage = [&](const QList<Server_Player *> &to, int hurt) -> QString {
+        const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
+        if (keywordDamage.poison) {
+            for (Server_Player *p : to) {
+                if (p->getPoisonCounterId() < 0) {
+                    const QString reason = QStringLiteral("%1 has no poison counter").arg(p->getPlayerName());
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
+                                      QStringLiteral("resolve"));
+                    return reason;
+                }
+                const int landing = effectsupport::replacedPlayerCounterCount(library, players, p,
+                                                                              QStringLiteral("poison"), hurt, caster);
+                Step step{Step::PlayerCounter, {p}, landing};
+                step.counterType = QStringLiteral("poison");
+                step.dealsDamage = true;
+                step.damageAmount = hurt;
+                steps.append(step);
+                if (!damagedPlayersByLink.contains(p)) {
+                    damagedPlayersByLink.append(p);
+                }
+            }
+            return QString();
+        }
+        Step hurtStep{Step::Life, to, -hurt};
+        hurtStep.dealsDamage = true;
+        steps.append(hurtStep);
+        for (Server_Player *p : to) {
+            if (!damagedPlayersByLink.contains(p)) {
+                damagedPlayersByLink.append(p);
+            }
+        }
+        return QString();
+    };
     // C3a: "damage that would be dealt to you is dealt to CARDNAME instead" is applied before anything else on the
     // victim; the holder then takes it like any other damage to a permanent.
     // RX3: a once-only Effect line that sent the damage elsewhere is used up in these steps; the damage is dealt to
@@ -8162,10 +8252,7 @@ QString runResolveSegment(SegmentContext &seg,
         if (!redirect.player->hasLifeCounter()) {
             return QStringLiteral("%1 has no life counter").arg(redirect.player->getPlayerName());
         }
-        Step hurt{Step::Life, {redirect.player}, -amount};
-        hurt.dealsDamage = true;
-        steps.append(hurt);
-        return QString();
+        return applyPlayerDamage({redirect.player}, amount);
     };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (amount > 0 && bodyFirst) {
@@ -11050,6 +11137,8 @@ QString runResolveSegment(SegmentContext &seg,
                             .arg(QString::fromStdString(p->getUserInfo()->name()));
                     }
                 }
+                // T8-543: Infect deals damage to a player as poison counters instead of life loss (CR 120.3a);
+                // Wither leaves a player's damage alone.
                 QList<Server_Player *> hurtNow;
                 for (Server_Player *p : affected) {
                     if (bodyFirst) {
@@ -11067,9 +11156,10 @@ QString runResolveSegment(SegmentContext &seg,
                                 steps.append(step);
                             }
                             if (const int rest = hurtAmount - body.redirected; rest > 0) {
-                                Step hurt{Step::Life, {p}, -rest};
-                                hurt.dealsDamage = true;
-                                steps.append(hurt);
+                                const QString reason = applyPlayerDamage({p}, rest);
+                                if (!reason.isEmpty()) {
+                                    return reason;
+                                }
                             }
                             continue;
                         }
@@ -11104,24 +11194,16 @@ QString runResolveSegment(SegmentContext &seg,
                     if (rest == hurtAmount) {
                         hurtNow.append(p);
                     } else if (rest > 0) {
-                        Step hurt{Step::Life, {p}, -rest};
-                        hurt.dealsDamage = true;
-                        steps.append(hurt);
-                        damagedPlayersByLink.append(p);
+                        const QString reason = applyPlayerDamage({p}, rest);
+                        if (!reason.isEmpty()) {
+                            return reason;
+                        }
                     }
                 }
                 if (hurtNow.isEmpty()) {
                     return QString();
                 }
-                Step hurt{Step::Life, hurtNow, -hurtAmount};
-                hurt.dealsDamage = true;
-                steps.append(hurt);
-                for (Server_Player *p : hurtNow) {
-                    if (!damagedPlayersByLink.contains(p)) {
-                        damagedPlayersByLink.append(p);
-                    }
-                }
-                return QString();
+                return applyPlayerDamage(hurtNow, hurtAmount);
             };
             dealExcessToPlayer = [&](Server_Player *victim, int hurtAmount) {
                 return damagePlayers({victim}, hurtAmount);
@@ -11251,9 +11333,10 @@ QString runResolveSegment(SegmentContext &seg,
                         if (rest <= 0) {
                             continue;
                         }
-                        Step hurt{Step::Life, {hit[i].player}, -rest};
-                        hurt.dealsDamage = true;
-                        steps.append(hurt);
+                        const QString reason = applyPlayerDamage({hit[i].player}, rest);
+                        if (!reason.isEmpty()) {
+                            return reason;
+                        }
                     }
                 }
             } else if (targeted || earliertargets::names(defined)) {
@@ -11671,6 +11754,17 @@ QString runResolveSegment(SegmentContext &seg,
                                   QStringLiteral("resolve"));
                 return QStringLiteral("the source of the imprint is not on the battlefield; resolve it by hand");
             }
+            // TOKEN-REMEMBER-SOURCE: the token keeps the permanent that made it as its memory, for its own static
+            // (`Remembered$CardCounters.<KIND>`). Only a permanent on the battlefield can be read back there.
+            const bool rememberSource = tokenPlan.rememberSource;
+            if (rememberSource && (!sourcePermanent || !sourcePermanent->getZone() ||
+                                   sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                  QStringLiteral("the source of the token's memory is not on the battlefield"),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral(
+                    "the source of the token's memory is not on the battlefield; create the tokens by hand");
+            }
             int batchSum = 0;
             for (const auto &made : tokenPlan.tokens) {
                 batchSum += made.second;
@@ -11699,6 +11793,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.endStepAction = static_cast<int>(perOwnerPlan.atEot);
                 step.tokenGroup = nextTokenGroup++;
                 step.imprintOnSource = imprintTokens;
+                step.rememberSourceOnTokens = rememberSource;
                 if (perOwnerPlan.rememberTokens) {
                     remembered.pendingTokenGroups.append(step.tokenGroup);
                 }
@@ -12140,11 +12235,16 @@ QString runResolveSegment(SegmentContext &seg,
         // ALT-S2: a spell cast from the graveyard with Flashback or Harmonize is exiled instead of going to the
         // graveyard. A redirect to exile that already applies stays the one that is announced.
         // PLAY-REPLACE-GRAVEYARD: a spell cast by a Play with `ReplaceGraveyard$ Exile` takes the same exile.
+        // GRAVEYARD-KEYWORDS: a Harmonize or Jump-start the card was granted in the graveyard counts too.
         const bool graveyardKeywordCast =
             card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !card->getFaceDown() &&
             (rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
              rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None ||
-             rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None);
+             rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None ||
+             grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::Harmonize).kind !=
+                 rules::AltCastSpec::None ||
+             grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::JumpStart).kind !=
+                 rules::AltCastSpec::None);
         if (!spellPlaced && (graveyardKeywordCast || card->getExileInsteadOfGrave()) &&
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
             spellVerdict.redirector = nullptr;
@@ -12537,6 +12637,35 @@ QString runResolveSegment(SegmentContext &seg,
                     undoStep.delta = delta;
                     record.steps.append(undoStep);
                 }
+                if (step.dealsDamage && delta > 0) {
+                    // T8-543: counters from Infect or Wither are still damage dealt (CR 120.3d), so DamageDone
+                    // triggers see the damage amount, not the (possibly replaced) counter count.
+                    noteDamage(step.controller, step.card, step.damageAmount > 0 ? step.damageAmount : delta);
+                }
+                break;
+            }
+            case Step::PlayerCounter: {
+                for (Server_Player *p : step.players) {
+                    const int counterId = p->getPoisonCounterId(); // the only player counter damage puts
+                    const Server_Counter *counter = p->getCounters().value(counterId, nullptr);
+                    if (!counter) {
+                        continue;
+                    }
+                    const int before = counter->getCount();
+                    p->changeCounter(counterId, step.amount, ges);
+                    const int delta = counter->getCount() - before;
+                    if (delta != 0) {
+                        ResolveUndoStep undoStep;
+                        undoStep.kind = ResolveUndoStep::Counter;
+                        undoStep.playerId = p->getPlayerId();
+                        undoStep.counterId = counterId;
+                        undoStep.delta = delta;
+                        record.steps.append(undoStep);
+                    }
+                    if (step.dealsDamage && delta > 0) {
+                        noteDamage(p, nullptr, step.damageAmount > 0 ? step.damageAmount : delta);
+                    }
+                }
                 break;
             }
             case Step::Draw:
@@ -12847,6 +12976,24 @@ QString runResolveSegment(SegmentContext &seg,
                         undoStep.data.insert(QStringLiteral("imprintSourceId"), sourcePermanent->getId());
                         undoStep.data.insert(QStringLiteral("imprintTokenIds"), imprintedIds);
                     }
+                }
+                if (step.rememberSourceOnTokens && sourcePermanent) {
+                    // TOKEN-REMEMBER-SOURCE: each token remembers the permanent that made it, so the token's own
+                    // static reads that card as `Remembered` (`Remembered$CardCounters.<KIND>`). Undo removes the
+                    // tokens, so the memory goes with them.
+                    for (int tokenId : undoStep.createdTokenIds) {
+                        Server_Card *token = table->getCard(tokenId);
+                        if (!token) {
+                            continue;
+                        }
+                        QList<Server_Card *> kept =
+                            token->isRememberedKnown() ? token->getRememberedCards() : QList<Server_Card *>();
+                        if (!kept.contains(sourcePermanent)) {
+                            kept.append(sourcePermanent);
+                        }
+                        token->setRemembered(kept, token->getRememberedPlayers(), true);
+                    }
+                    serverrules::invalidateActiveEvalCache(game);
                 }
                 if (!undoStep.createdTokenIds.isEmpty()) {
                     record.steps.append(undoStep);
@@ -13470,6 +13617,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
         spellVerdict =
             moveVerdict(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
                         QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, false, planSpellFollowUp);
+        // GRAVEYARD-KEYWORDS: a Harmonize or Jump-start granted to the card in the graveyard exiles it too.
         const bool graveyardKeywordCast =
             st && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !spell->getFaceDown() &&
             (rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Flashback).kind !=
@@ -13477,6 +13625,10 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
              rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Harmonize).kind !=
                  rules::AltCastSpec::None ||
              rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::JumpStart).kind !=
+                 rules::AltCastSpec::None ||
+             grantedGraveyardAltOf(game, *libraryPtr, spell, rules::AltCastSpec::Harmonize).kind !=
+                 rules::AltCastSpec::None ||
+             grantedGraveyardAltOf(game, *libraryPtr, spell, rules::AltCastSpec::JumpStart).kind !=
                  rules::AltCastSpec::None);
         if ((graveyardKeywordCast || spell->getExileInsteadOfGrave()) &&
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
@@ -13972,7 +14124,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         }
         triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
                                  event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, batch, !batch.isEmpty(),
-                                 xValue);
+                                 xValue, event.produced, event.producedKnown);
     }
     auto refuse = [&out](Response_ValidTargets::Status status, const QString &reason) {
         out.set_status(status);

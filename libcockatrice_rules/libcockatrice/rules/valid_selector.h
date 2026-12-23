@@ -127,6 +127,9 @@ struct CardFacts
     /// The card is counted from a zone that is not the battlefield (graveyard, hand): `Permanent` then means a card
     /// with a permanent type, not any card (an instant in a graveyard is not a permanent card).
     bool offBattlefield = false;
+    /// ChangesZoneAll: the card moved because a player played it as a land (`ValidCause$ LandAbility`), not because
+    /// an effect put it onto the battlefield. Read off the batch the move was part of.
+    bool landPlayCause = false;
     bool onStackZone = false; ///< I-009: the object is on a stack (`inZoneStack`); a spell or an ability token alike
     /// J5e: with onStackZone, the object is an ability token (activated or triggered), not a spell: the `Spell` base.
     bool abilityOnStack = false;
@@ -732,6 +735,13 @@ struct CardFacts
     ColorRef targetedColorRef;
     ColorRef triggeredCardColorRef;
     ColorRef lastCastColorRef; ///< `LastCastThisTurn` (the colours of the spell cast most recently this turn)
+    /// `TopOfLibrary`: the colours of the top card of the source controller's library, read by the server from the
+    /// live library (Crown of Convergence). Unknown where no top card was read.
+    ColorRef topOfLibraryColorRef;
+    /// `TriggeredProduced`: the mana letters the triggering event's tap produced (TapsForMana), as the offer
+    /// recorded them. Unknown outside such an event, so the test is unanswerable there rather than "no colour".
+    QString triggeredProducedMana;
+    bool triggeredProducedManaKnown = false;
     /// `TriggeredCards`: the card is one of the batch cards of the ChangesZoneAll trigger being resolved. `known` is
     /// true only while such a trigger resolves; outside one the property is unanswerable, never "every card".
     bool triggeredCardsKnown = false;

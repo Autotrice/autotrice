@@ -5,6 +5,7 @@
 #include "animate_spec.h"
 #include "count_expr.h"
 #include "script_support.h"
+#include "set_state_spec.h"
 #include "target_spec.h"
 
 #include <QHash>
@@ -1755,6 +1756,16 @@ bool parseSelfEnterCounters(const CardFace &face, const ScriptAbility &r, Replac
 }
 } // namespace
 
+bool ReplacementSpec::parseDayNightKeywordEnter(const CardFace &face, EnterDayTime &out)
+{
+    if (!DayNightKeywords::parse(face).daybound) {
+        return false;
+    }
+    out.value = EnterDayTime::Day;
+    out.present = true;
+    return true;
+}
+
 /// A permanent's own `Prevent$ True` line gated by `IsPresent$` / `CheckSVar$`: the gate is kept in @p p.condition for
 /// the server to measure. An Effect's line (no board to read it from) and an unmeasurable gate stay unsupported.
 static void applyPreventionCondition(const CardFace &face, const ScriptAbility &r, ReplacementSpec::Prevention &p)
@@ -2645,6 +2656,12 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         // The counters go on a card: a body naming the replaced target can't put them on a player, so the damaged
         // victim must be able to be a card (a bare `ValidTarget$ Player` is the damage run chain's line instead).
         if (defined == QLatin1String("ReplacedTarget") && !out.filter.hasTargetCard) {
+            return false;
+        }
+        // Counters on the holder for damage to something else ("if damage would be dealt to you, put that many
+        // counters on CARDNAME instead") are a body the damage body path runs, not an amount.
+        if (defined == QLatin1String("Self") && target != QLatin1String("Card.Self") &&
+            (!target.startsWith(QLatin1String("Card.Self+")) || target.contains(QLatin1Char(',')))) {
             return false;
         }
         if (!onlyKeys(replace, keys) ||

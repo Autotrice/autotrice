@@ -220,6 +220,9 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
     } else if (prop == QLatin1String("NonTargeted")) {
         // `Player.NonTargeted` (Death by Dragons): every player but the one this link targets.
         spec.kind = K::NotTargetedPlayer;
+    } else if (prop == QLatin1String("NonTargetedController")) {
+        // `NonTargetedController` (Fractured Identity): every player but the target's controller.
+        spec.kind = K::NonTargetedController;
     } else if (prop == QLatin1String("withMostLife")) {
         spec.kind = K::HighestLife; // the players tied for the most life, as Player.lifeEQX
     } else if (prop == QLatin1String("ActivePlayer") || prop == QLatin1String("Active")) {
@@ -238,6 +241,8 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.negated = true;
     } else if (prop == QLatin1String("NextPlayerToYourRight")) {
         spec.kind = K::NextPlayerToYourRight;
+    } else if (prop == QLatin1String("NextOpponentToYourLeft")) {
+        spec.kind = K::NextOpponentToYourLeft;
     } else if (prop == QLatin1String("ChoosingPlayer")) {
         spec.kind = K::ChoosingPlayer;
     } else if (prop == QLatin1String("IsCorrupted")) {
@@ -611,6 +616,23 @@ bool PlayerSpec::usesTriggered() const
            kind == Kind::TriggeredBlockerController || kind == Kind::TriggeredTarget ||
            kind == Kind::TriggeredTargets || kind == Kind::TriggeredSourceController ||
            kind == Kind::TriggeredCauseController;
+}
+
+bool PlayerSpec::namesOnePlayer() const
+{
+    if (form.isEmpty() || hasPlayerCompare()) {
+        return false;
+    }
+    // The kinds that always name several players (or none): the same ones the server's shared chooser refuses.
+    switch (kind) {
+        case Kind::Unsupported:
+        case Kind::Each:
+        case Kind::Opponents:
+        case Kind::OppNonTriggeredTarget:
+            return false;
+        default:
+            return true;
+    }
 }
 
 bool PlayerSpec::namesOwner() const

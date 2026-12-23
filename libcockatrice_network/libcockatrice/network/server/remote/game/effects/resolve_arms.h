@@ -43,6 +43,7 @@ struct Step
         Damage,
         CardCounter,
         NamedCounter,
+        PlayerCounter, ///< a counter on `players` (poison), the player counterpart of NamedCounter
         CreateTokens,
         Discard,
         Pump,
@@ -109,6 +110,9 @@ struct Step
     /// IMPRINT-TOKENS: the tokens this CreateTokens step makes are imprinted on the resolving source permanent, where
     /// a later link of the resolve reads them as `Defined$ Imprinted` (`ImprintTokens$ True`).
     bool imprintOnSource = false;
+    /// TOKEN-REMEMBER-SOURCE: the tokens this CreateTokens step makes remember the resolving source permanent
+    /// (`RememberSource$ True`), so their own static reads that card as `Remembered`.
+    bool rememberSourceOnTokens = false;
     QSet<QString> tokenScripts = {};
     /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;
@@ -125,6 +129,9 @@ struct Step
     /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
     /// DamageDone triggers watch it
     bool dealsDamage = false;
+    /// NamedCounter / PlayerCounter: the damage the counter change stands for, for DamageDone triggers (the
+    /// counter count can differ from it through the counter replacement lines).
+    int damageAmount = 0;
     /// F1-5: the step's condition, read when the step is reached. Skip does nothing and adds no undo entry; Unreadable
     /// does nothing and is reported as a partial resolve (guardLabel names the part).
     guardedeffect::Reader guard = {};

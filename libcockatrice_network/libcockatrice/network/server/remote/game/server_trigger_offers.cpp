@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -286,6 +287,11 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
             record.batch.append(card);
             record.batchZoneChanges.append(card ? card->getZoneChanges() : -1);
         }
+    }
+    // `SharesColorWith TriggeredProduced`: the mana the tap added, read from the event the trigger is about.
+    if (event.kind == rules::TriggerSpec::Event::TapsForMana) {
+        record.produced = event.produced;
+        record.producedKnown = true;
     }
     return record;
 }
@@ -2173,11 +2179,12 @@ void offerTriggers(Server_Game *game,
                         opponentsAttacked = defenders.size();
                     } else if (event.kind == rules::TriggerSpec::Event::Attacks) {
                         // TriggeredPlayersDefenders$Amount (Melee), also read as
-                        // PlayerCountPropertyYou$OpponentsAttackedThisCombat: the distinct players attacked themselves
-                        // this combat. A planeswalker or battle counts for nothing: its controller was not attacked.
+                        // PlayerCountPropertyYou$OpponentsAttackedThisCombat: the distinct players attacked this
+                        // combat. An attacked planeswalker or battle counts for its controller, once (the turn
+                        // history records the defender the same way).
                         QSet<int> defenders;
                         for (const auto &declared : event.declared) {
-                            if (declared.controllerId == event.controllerId && declared.defenderCardId < 0) {
+                            if (declared.controllerId == event.controllerId) {
                                 defenders.insert(declared.defenderPlayerId);
                             }
                         }
@@ -3027,6 +3034,10 @@ void offerAttackCosts(Server_Game *game,
             if (!cost.isSupported() || (!cost.triggerSvar.isEmpty() && !face->svars.contains(cost.triggerSvar))) {
                 continue;
             }
+            // KW-ENLIST: with no creature on the battlefield to tap there is nothing to offer.
+            if (cost.enlist && effecthandlers::enlistCandidates(*library, controller, card).isEmpty()) {
+                continue;
+            }
             // OPT-ATTACK-COST: the gate ("if CARDNAME hasn't been exerted this turn") must provably hold before the
             // cost is offered: a wrong offer is worse than none.
             if (cost.condition.conditional && serverrules::gateConditionHolds(game, *library, cost.condition, *face,
@@ -3035,9 +3046,13 @@ void offerAttackCosts(Server_Game *game,
             }
             QString text = line.param(QStringLiteral("Description")).trimmed();
             text.replace(QLatin1String("CARDNAME"), card->getName());
-            text = QStringLiteral("Exert: %1 Resolve to exert it and run the effect, or move it away to decline.")
-                       .arg(text)
-                       .left(MAX_TEXT_LENGTH);
+            // KW-ENLIST: the same offer carries the Enlist cost, whose effect taps another creature.
+            const QString what =
+                cost.enlist
+                    ? QStringLiteral(
+                          "Enlist: %1 Resolve to tap a creature and add its power, or move it away to decline.")
+                    : QStringLiteral("Exert: %1 Resolve to exert it and run the effect, or move it away to decline.");
+            text = what.arg(text).left(MAX_TEXT_LENGTH);
             Server_Card *offer = controller->createTokenCard(
                 stack, {card->getName(), card->getProviderId()}, stack->getCards().size(), 0, text, true, ges, false,
                 QString(), QString(), AbilityTokenMark{card, -1, rules::kAttackCostOffer});

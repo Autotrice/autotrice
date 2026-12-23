@@ -815,6 +815,12 @@ public:
     void noteControllerChanged(QObject *card, int originalControllerId);
     /// Notes day becoming night or night becoming day (Mode$ DayTimeChanges).
     void noteDayTimeChanged(DayTime before, DayTime after, int controllerId);
+    /// CR 730: sets day or night when @p after differs from it, notes the change, and shows every Daybound or
+    /// Nightbound permanent the face its keyword asks for. The attribute events go to @p ges.
+    void setDayTimeAndTransform(DayTime after, int controllerId, GameEventStorage &ges);
+    /// CR 702.145: shows every Daybound/Nightbound permanent on a battlefield the face for the current day/night
+    /// state, recording each change in @p ges. @p noteEvents fires Transformed for each change (false on undo).
+    void showDayNightBoundFaces(GameEventStorage &ges, bool noteEvents = true);
     /// CR 700.14: records @p amount mana spent by @p playerId to cast a spell this turn and notes ManaExpend.
     void noteManaSpentToCastSpell(int playerId, int amount);
     void clearEntered()
@@ -851,6 +857,22 @@ public:
     /// Remembers a ChangesZoneAll batch. Cards one command moves from and to the same zone names in several calls
     /// (an effect moving a graveyard one card at a time) are one batch.
     void noteZoneBatch(const TriggerEvent &batch);
+    /// Marks the pending ChangesZoneAll batch of @p card leaving @p originZone as a land play: `ValidCause$
+    /// LandAbility` and its `InvertValidCause$` negation read it on the batch's facts (Server_Play_Permissions knows a
+    /// play once the move is done). Defined here because the events are private to this class.
+    void markLandPlayBatch(QObject *card, const QString &originZone)
+    {
+        for (TriggerEvent &event : pendingTriggerEvents) {
+            if (event.kind != rules::TriggerSpec::Event::ChangesZoneAll || event.originZone != originZone) {
+                continue;
+            }
+            for (ZoneBatchCard &entry : event.batch) {
+                if (entry.card == card) {
+                    entry.facts.landPlayCause = true;
+                }
+            }
+        }
+    }
     /// Offers the automated-command events (ChangesZoneAll, ZoneChanged, Discarded, Cycled, LifeLost, Untaps, a
     /// created token entering) and forgets every other event. Appends created (playerId, cardId) offers to
     /// @p createdOut when provided.
