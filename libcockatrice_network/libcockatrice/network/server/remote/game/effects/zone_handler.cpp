@@ -2458,7 +2458,9 @@ public:
             origin == QLatin1String(ZoneNames::EXILE) ||
             (stackLink && origin == QLatin1String(ZoneNames::STACK)); // L474: shuffled in from the stack
         if (shuffleAfter && (destination != QLatin1String(ZoneNames::DECK) || !shuffleOriginOk ||
-                             (!ctx.targeted && (spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered") ||
+                             (!ctx.targeted && (spec.defined.isEmpty() ||
+                                                (spec.defined == QLatin1String("Remembered") &&
+                                                 origin != ZoneNames::TABLE && origin != ZoneNames::GRAVE) ||
                                                 spec.defined == QLatin1String("Imprinted") ||
                                                 spec.defined == QLatin1String("ChosenCard"))))) {
             return QStringLiteral(

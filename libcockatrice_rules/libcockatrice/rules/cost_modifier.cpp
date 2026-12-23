@@ -484,6 +484,32 @@ CostModifier CostModifier::fromAffinityKeyword(const QString &line, bool *isAffi
     return mod;
 }
 
+CostModifier CostModifier::fromMayFlashKeyword(const QString &line, bool needsFlash, bool *isMayFlash)
+{
+    const QStringList parts = line.split(QLatin1Char(':'));
+    const bool is = parts.first().trimmed().compare(QLatin1String("MayFlashCost"), Qt::CaseInsensitive) == 0;
+    if (isMayFlash) {
+        *isMayFlash = is;
+    }
+    CostModifier mod;
+    if (!is) {
+        mod.reasons.append(QStringLiteral("not-mayflashcost"));
+        return mod;
+    }
+    mod.kind = Kind::Raise;
+    mod.applies = Applies::Spell;
+    mod.validCardText = QStringLiteral("Card.Self");
+    mod.validCard = ValidSelector::parse(mod.validCardText);
+    bool ok = false;
+    const int amount = parts.size() >= 2 ? parts.at(1).trimmed().toInt(&ok) : 0;
+    if (!ok || amount < 0) {
+        mod.reasons.append(QStringLiteral("mayflashcost:") + (parts.size() >= 2 ? parts.at(1).trimmed() : QString()));
+        return mod;
+    }
+    mod.amount = needsFlash ? amount : 0;
+    return mod;
+}
+
 CostModifier CostModifier::fromHarmonizeTap(int power)
 {
     CostModifier mod;

@@ -148,6 +148,11 @@ struct CostModifier
     /// the line is an Affinity keyword at all. Reasons when the type selector is not understood.
     static CostModifier fromAffinityKeyword(const QString &line, bool *isAffinity = nullptr);
 
+    /// FLASH-FOR-A-PRICE: `MayFlashCost:<n>` is a `{n}` generic raise, charged only when @p needsFlash (the cast is
+    /// outside the caster's sorcery timing). @p isMayFlash tells whether @p line is the keyword at all; a cost that
+    /// is not a plain number is unsupported (the card stays manual) rather than free.
+    static CostModifier fromMayFlashKeyword(const QString &line, bool needsFlash, bool *isMayFlash = nullptr);
+
     /// KW-HARMONIZE: a generic reduction of @p power, paid by tapping one creature the payer controls (the power is
     /// read by the server; 0 or less changes nothing).
     static CostModifier fromHarmonizeTap(int power);
