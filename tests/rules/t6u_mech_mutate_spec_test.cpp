@@ -50,8 +50,14 @@ TEST(T6uMechMutateSpecTest, WatchedCreatureAndZonesAreRead)
 
 TEST(T6uMechMutateSpecTest, AnUnreadableZoneKeepsItsReason)
 {
-    const TriggerSpec badZone =
+    // #2721 watches the library; the ante zone has no watcher.
+    const TriggerSpec library =
         triggerOf("Mode$ Mutates | ValidCard$ Card.Self | TriggerZones$ Library | Execute$ TrigGain");
+    EXPECT_TRUE(library.supported()) << library.unsupported.join(QLatin1Char(',')).toStdString();
+    EXPECT_EQ(library.watchZones, QStringList{QStringLiteral("deck")});
+
+    const TriggerSpec badZone =
+        triggerOf("Mode$ Mutates | ValidCard$ Card.Self | TriggerZones$ Ante | Execute$ TrigGain");
     EXPECT_FALSE(badZone.supported());
     EXPECT_EQ(badZone.event, TriggerSpec::Event::Mutates);
     EXPECT_TRUE(badZone.unsupported.contains(QStringLiteral("trigger-param:Mutates.TriggerZones")));
