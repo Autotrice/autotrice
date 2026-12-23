@@ -37,6 +37,10 @@ struct CantTargetStatic
         ValidSelector::PlayerWord::Player; ///< Activator$, relative to the static's controller
     bool fromStack = false;                ///< EffectZone$ Stack: the static works while its own spell is on the stack
     bool sourceIsSpell = false;            ///< ValidSource$ named Spell: a spell source, never an ability's
+    /// SourceCanOnlyTarget$: the targeting spell or ability may target only what this selector names ("can't be
+    /// the target of spells that can target only Walls"). The server reads the targeting object's own target line.
+    bool hasSourceCanOnlyTarget = false;
+    ValidSelector sourceCanOnlyTarget;
     QStringList zones;                     ///< AffectedZone$ words, lower case; battlefield when absent
     StaticCondition condition;
     QStringList reasons;

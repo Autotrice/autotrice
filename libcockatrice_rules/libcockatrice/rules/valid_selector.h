@@ -863,6 +863,11 @@ public:
     {
         return unsupported.isEmpty();
     }
+    /// CONSERVATIVE REQUIREMENTS: the words every alternative requires (a positive base or property, never a
+    /// negated or `non` one), so a card the selector matches has all of them. Empty when an alternative requires
+    /// nothing this can name, or when the alternatives require different words. A caller asking "can this only
+    /// match X?" compares these lists; a missing word answers no, never a wrong yes.
+    [[nodiscard]] QStringList requiredWords() const;
     /// True when the selector uses an `X` numeric comparison (`cmcLEX`, `powerGEX`, ...).
     [[nodiscard]] bool usesX() const
     {
