@@ -1,8 +1,8 @@
 /** @file ignore_landwalk_test.cpp
-*  @brief `Mode$ IgnoreLandWalk` is a supported static; `ValidKeyword$ Landwalk:X` (or `Landwalk`, or none at all)
-*         and a readable `ValidBlocker$` are read.
-*  @ingroup Tests
-*/
+ *  @brief `Mode$ IgnoreLandWalk` is a supported static; `ValidKeyword$ Landwalk:X` (or `Landwalk`, or none at all)
+ *         and a readable `ValidBlocker$` are read.
+ *  @ingroup Tests
+ */
 
 #include <QString>
 #include <gtest/gtest.h>

@@ -2981,9 +2981,8 @@ void offerAttackCosts(Server_Game *game,
             }
             // OPT-ATTACK-COST: the gate ("if CARDNAME hasn't been exerted this turn") must provably hold before the
             // cost is offered: a wrong offer is worse than none.
-            if (cost.condition.conditional &&
-                serverrules::gateConditionHolds(game, *library, cost.condition, *face, controller, card) !=
-                    rules::Match::Yes) {
+            if (cost.condition.conditional && serverrules::gateConditionHolds(game, *library, cost.condition, *face,
+                                                                              controller, card) != rules::Match::Yes) {
                 continue;
             }
             QString text = line.param(QStringLiteral("Description")).trimmed();

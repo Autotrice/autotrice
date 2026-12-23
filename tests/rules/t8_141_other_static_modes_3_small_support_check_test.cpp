@@ -42,8 +42,8 @@ TEST(T8_141OtherStaticModes, IgnoreLandWalkWithoutASingleKeywordIsSupported)
 // Street Savvy: the blocking creature the Aura enchants is the one that ignores landwalk.
 TEST(T8_141OtherStaticModes, IgnoreLandWalkBlockerSelectorIsSupported)
 {
-    EXPECT_TRUE(staticSupported(
-        QStringLiteral("Mode$ IgnoreLandWalk | ValidBlocker$ Creature.EnchantedBy | Secondary$ True")));
+    EXPECT_TRUE(
+        staticSupported(QStringLiteral("Mode$ IgnoreLandWalk | ValidBlocker$ Creature.EnchantedBy | Secondary$ True")));
 }
 
 TEST(T8_141OtherStaticModes, IgnoreLandWalkUnreadShapesStayManual)
@@ -97,8 +97,8 @@ TEST(T8_141OtherStaticModes, UntapOtherPlayerUnreadGateStaysManual)
 // Vision Charm's effect grants a type the spell chose; the server reads the source's chosen type.
 TEST(T8_141OtherStaticModes, EffectHostedChosenTypeGrantIsSupported)
 {
-    const QStringList reasons = effectReasons(
-        QStringLiteral("DB$ Effect | StaticAbilities$ S"),
-        {{"S", "Mode$ Continuous | Affected$ Creature | AddType$ ChosenType | RemoveLandTypes$ True"}});
+    const QStringList reasons =
+        effectReasons(QStringLiteral("DB$ Effect | StaticAbilities$ S"),
+                      {{"S", "Mode$ Continuous | Affected$ Creature | AddType$ ChosenType | RemoveLandTypes$ True"}});
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }

@@ -4297,8 +4297,9 @@ void Server_Game::untapForOtherPlayerStatics()
                 continue; // "each other player's untap step": not the source controller's own
             }
             if (spec.condition.conditional &&
-                (!effect.face || serverrules::gateConditionHolds(this, *library, spec.condition, *effect.face,
-                                                                 effect.controller, effect.card) != rules::Match::Yes)) {
+                (!effect.face ||
+                 serverrules::gateConditionHolds(this, *library, spec.condition, *effect.face, effect.controller,
+                                                 effect.card) != rules::Match::Yes)) {
                 continue; // the gate doesn't provably hold
             }
             for (Server_Player *owner : players) {

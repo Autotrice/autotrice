@@ -69,9 +69,9 @@ bool landwalkIgnored(Server_Game *game,
                     source->getZone() ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
                 const Server_Player *blockerController =
                     blocker->getZone() ? qobject_cast<Server_Player *>(blocker->getZone()->getPlayer()) : nullptr;
-                const rules::CardFacts facts = serverrules::factsOf(
-                    library, blocker, sourceController && sourceController == blockerController, blocker == source,
-                    source->getParentCard() == blocker, source, false);
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, blocker, sourceController && sourceController == blockerController,
+                                         blocker == source, source->getParentCard() == blocker, source, false);
                 if (rules::ValidSelector::parse(validBlocker).matches(facts) == rules::Match::Yes) {
                     return true;
                 }
