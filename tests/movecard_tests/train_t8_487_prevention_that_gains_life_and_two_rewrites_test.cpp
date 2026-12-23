@@ -4,8 +4,8 @@
  *  @ingroup Tests
  */
 
-#include "game/game_config.h"
 #include "game/effect_support.h"
+#include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -19,10 +19,10 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -245,24 +245,24 @@ TEST_F(TrainT8487PreventionThatGainsLifeAndTwoRewritesTest, TurnLongShieldPreven
     // Damage from a creature is prevented, and the shield reports who gains the life; it has no Effect to retire.
     QString by;
     effectsupport::PreventingEffect once;
-    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, players[1]->getPlayerId(),
-                                                    players[0], nullptr, 3, false, &by, &once));
+    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, players[1]->getPlayerId(), players[0],
+                                                    nullptr, 3, false, &by, &once));
     EXPECT_EQ(by, QStringLiteral("Test Chant"));
     EXPECT_EQ(once.effectId, -1);
     EXPECT_EQ(once.gainLifePlayerId, players[0]->getPlayerId());
 
     // It lasts: a second damage event (to another player) is prevented too and still reports the gain.
     effectsupport::PreventingEffect again;
-    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, players[1]->getPlayerId(),
-                                                    players[1], nullptr, 2, false, &by, &again));
+    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, players[1]->getPlayerId(), players[1],
+                                                    nullptr, 2, false, &by, &again));
     EXPECT_EQ(again.gainLifePlayerId, players[0]->getPlayerId());
 
     // Undo the Chant: the shield is gone with it.
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     effectsupport::PreventingEffect after;
-    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, bear, players[1]->getPlayerId(),
-                                                     players[0], nullptr, 3, false, &by, &after));
+    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, bear, players[1]->getPlayerId(), players[0],
+                                                     nullptr, 3, false, &by, &after));
 }
 
 } // namespace

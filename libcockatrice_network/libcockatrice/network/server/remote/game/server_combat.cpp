@@ -3095,8 +3095,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 // RX2: "you gain life equal to the damage prevented this way". t8-487: a turn-long shield has no
                 // Effect to retire but still gains the life.
                 if (once.gainLifePlayerId >= 0) {
-                    if (auto *gainer =
-                            qobject_cast<Server_Player *>(game->getPlayers().value(once.gainLifePlayerId))) {
+                    if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(once.gainLifePlayerId))) {
                         ResolveUndoStep lifeStep;
                         mutators::changeLife(gainer, ges, a.amount(), &lifeStep);
                         record.steps.append(lifeStep);

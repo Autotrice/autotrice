@@ -7508,7 +7508,7 @@ QString runResolveSegment(SegmentContext &seg,
                               QStringLiteral("once-effect:order"), QStringLiteral("resolve"));
             effectRefusal = QStringLiteral("%1 and another prevention would both stop this damage; resolve it by "
                                            "hand")
-                                 .arg(by);
+                                .arg(by);
         } else {
             if (once.effectId >= 0) {
                 retiredEffects.append(once.effectId);

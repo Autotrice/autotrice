@@ -41,12 +41,12 @@ ReplacementSpec parseEffectLine(const QString &line, const QString &extra)
 // Chant of Vitu-Ghazi: the GainLife body has no tail, so the shield lasts the turn and gains life every time.
 TEST(PreventionThatGainsLife, GainLifeWithoutTailIsTurnLongPreventionThatGainsLife)
 {
-    const CardFace face = faceOf(
-        QStringLiteral("Name:Test Chant\nTypes:Instant\n"
-                       "SVar:RepDmg:Event$ DamageDone | ValidSource$ Creature.inZoneBattlefield | "
-                       "ReplaceWith$ GainLifeYou | PreventionEffect$ True\n"
-                       "SVar:GainLifeYou:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
-                       "SVar:X:ReplaceCount$DamageAmount\n"));
+    const CardFace face =
+        faceOf(QStringLiteral("Name:Test Chant\nTypes:Instant\n"
+                              "SVar:RepDmg:Event$ DamageDone | ValidSource$ Creature.inZoneBattlefield | "
+                              "ReplaceWith$ GainLifeYou | PreventionEffect$ True\n"
+                              "SVar:GainLifeYou:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+                              "SVar:X:ReplaceCount$DamageAmount\n"));
     const EffectReplacementLine read = effectReplacementLine(face.svars.value(QStringLiteral("RepDmg")), face.svars);
     EXPECT_TRUE(read.gainsLife);
     EXPECT_FALSE(read.retiresEffect); // nothing to retire: the Effect lasts the turn
@@ -63,13 +63,13 @@ TEST(PreventionThatGainsLife, GainLifeWithoutTailIsTurnLongPreventionThatGainsLi
 // The once-only form (a tail) keeps retiring the Effect, as before.
 TEST(PreventionThatGainsLife, GainLifeWithTailStillRetires)
 {
-    const CardFace face = faceOf(
-        QStringLiteral("Name:Test Shield\nTypes:Instant\n"
-                       "SVar:RepDmg:Event$ DamageDone | ValidTarget$ You | "
-                       "ReplaceWith$ GainLifeYou | PreventionEffect$ True\n"
-                       "SVar:GainLifeYou:DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ ExileEffect\n"
-                       "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
-                       "SVar:X:ReplaceCount$DamageAmount\n"));
+    const CardFace face =
+        faceOf(QStringLiteral("Name:Test Shield\nTypes:Instant\n"
+                              "SVar:RepDmg:Event$ DamageDone | ValidTarget$ You | "
+                              "ReplaceWith$ GainLifeYou | PreventionEffect$ True\n"
+                              "SVar:GainLifeYou:DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ ExileEffect\n"
+                              "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
+                              "SVar:X:ReplaceCount$DamageAmount\n"));
     const EffectReplacementLine read = effectReplacementLine(face.svars.value(QStringLiteral("RepDmg")), face.svars);
     EXPECT_TRUE(read.gainsLife);
     EXPECT_TRUE(read.retiresEffect);

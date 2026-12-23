@@ -2682,8 +2682,8 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
     }
     // `ReplaceWith$` names an SVar; an inline `DB$ ...` body (t8-487: effectReplacementLine rewrites one) is read too.
     const QString bodyText = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()).trimmed();
-    const ScriptAbility body = ScriptAbility::parse(bodyText.isEmpty() ? r.param(QStringLiteral("ReplaceWith")).trimmed()
-                                                                      : bodyText);
+    const ScriptAbility body =
+        ScriptAbility::parse(bodyText.isEmpty() ? r.param(QStringLiteral("ReplaceWith")).trimmed() : bodyText);
     if (!body.isValid() || body.kind != QLatin1String("DB")) {
         return false;
     }
