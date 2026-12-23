@@ -747,6 +747,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_500_cleanup_step_waits_for_a_trigger_test
   train_t8_504_what_an_effect_remembers_test
   t8_519_four_one_card_loop_and_choice_pieces_test
+  train_t8_544_printed_prevent_all_cardname_sentences_test
   train_t8_528_dies_triggers_persist_undying_soulshift_afterl_test
   t8_514_loops_that_stop_to_ask_between_passes_test
   t8_523_cast_and_damage_triggers_ingest_extort_increme_test
@@ -758,6 +759,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_531_counters_that_run_out_vanishing_and_fading_test
   t8_545_living_metal_creature_during_your_turn_test
   t8_559_required_extra_cost_with_a_choice_stop_test
+  t8_560_required_extra_cost_ask_which_cost_at_test
   t8_554_cast_from_graveyard_with_an_extra_discard_test
   twisted_fates_test
   tap_untap_chosen_test

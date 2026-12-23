@@ -2247,7 +2247,8 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             Event_GameLogNotice event;
             event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
             event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-            event.set_reason("choose the spell's modes first");
+            event.set_reason(pending->castChoice == PendingResolve::CastExtraCost ? "choose the additional cost first"
+                                                                                  : "choose the spell's modes first");
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
         }
@@ -2442,8 +2443,38 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     Server_CardZone *stack = zones.value(ZoneNames::STACK);
     if (!library || !stack || conceded || !game->getAutomateCardEffects() || game->getPendingResolve() ||
-        spell->getFaceDown() || spell->getCastModesChosen() || spell->isOfferedAbility() || spell->isOfferedTrigger()) {
+        spell->getFaceDown() || spell->isOfferedAbility() || spell->isOfferedTrigger()) {
         return; // a question is already open, or nothing to ask: modes are asked when the spell resolves, as before
+    }
+    // 17b: `K:AlternateAdditionalCost` is a required additional cost with a choice. It is asked first: a Charm mode
+    // cost may read it (CharmNum$), so the extra-cost question must close before the mode probe runs.
+    if (spell->getExtraCostChoice() < 0) {
+        const serverrules::FaceChoice chosen = serverrules::chooseFace(*library, spell);
+        const rules::ExtraCostChoice extra =
+            chosen ? rules::ExtraCostChoice::forFace(chosen.script->faces[chosen.face]) : rules::ExtraCostChoice();
+        if (extra.isSupported()) {
+            PendingResolve pending;
+            pending.promptId = game->newPromptId();
+            pending.casterId = playerId;
+            pending.responderId = playerId;
+            pending.cardId = spell->getId();
+            pending.cardName = spell->getName();
+            pending.spec.kind = PromptSpec::PickMode;
+            pending.spec.valid = true;
+            pending.spec.min = 1;
+            pending.spec.max = 1;
+            pending.spec.text = QStringLiteral("Choose the additional cost for %1").arg(spell->getName());
+            for (int i = 0; i < extra.options.size(); ++i) {
+                pending.spec.options.append({QString::number(i), extra.texts.value(i)});
+            }
+            pending.deadline = game->promptDeadline();
+            pending.castChoice = PendingResolve::CastExtraCost;
+            game->openPrompt(pending, ges);
+            return;
+        }
+    }
+    if (spell->getCastModesChosen()) {
+        return;
     }
     ResolveRecord record;
     PromptCursor cursor;
@@ -2481,6 +2512,28 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
                 texts.append(option.label);
             }
         }
+    }
+    if (pending.castChoice == PendingResolve::CastExtraCost) {
+        // 17b: the additional cost is recorded on the spell; the payment reads it. Then the modes are asked, if any.
+        bool ok = false;
+        const int index = keys.isEmpty() ? -1 : keys.first().toInt(&ok);
+        if (!ok || index < 0 || index >= pending.spec.options.size()) {
+            return Response::RespContextError; // keep the question open
+        }
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        spell->setExtraCostChoice(index);
+        static const QString extraPrefix = QStringLiteral("Chosen additional cost: ");
+        QStringList extraLines;
+        for (const QString &line : spell->getAnnotation().split(QLatin1Char('\n'))) {
+            if (!line.isEmpty() && !line.startsWith(extraPrefix)) {
+                extraLines.append(line);
+            }
+        }
+        extraLines.append(extraPrefix + texts.value(0, pending.spec.options.at(index).label));
+        setCardAttrHelper(ges, playerId, ZoneNames::STACK, spell->getId(), AttrAnnotation,
+                          extraLines.join(QLatin1Char('\n')));
+        openCastChoice(spell, ges);
+        return Response::RespOk;
     }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     spell->setCastModes(keys);
