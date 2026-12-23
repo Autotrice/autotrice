@@ -294,6 +294,10 @@ struct CardFacts
         bool blockingYouCtrl = false;
         bool blockingAttachedSourceKnown = false;
         bool blockingAttachedSource = false;
+        /// `DefenderCtrlForRemembered`: controlled by the player a remembered attacker attacks (its attack's
+        /// defender). Known only where a caller read both the remembered cards and the combat state.
+        bool rememberedDefenderCtrlKnown = false;
+        bool rememberedDefenderCtrl = false;
     };
     CombatRefs combat;
     bool tokenKnown = false; ///< isToken is meaningful

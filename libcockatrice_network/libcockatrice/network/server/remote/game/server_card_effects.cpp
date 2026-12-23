@@ -4159,7 +4159,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     eachCard.append({selfCard, owner});
                 } else {
-                    const rules::ValidSelector selector = rules::ValidSelector::parse(plan.cardsValid);
+                    // COMBAT-REFS: the pool may name combat words (`Creature.attacking Player`,
+                    // `Creature.attackingYouOrYourPW`): parse them as a board that fills them does, fill each card's
+                    // combat facts below, and refuse rather than skip an Unknown answer.
+                    const rules::ValidSelector selector =
+                        rules::ValidSelector::parse(plan.cardsValid, false, false, true);
                     for (Server_Player *p : players) {
                         // ZONE-MOVE-OPTIONS: Zone$ may name several zones (Scythe Specter's discarded card is
                         // looked for in every zone): scan each of them, in the script's order.
@@ -4169,8 +4173,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                 if (!serverrules::exists(each)) {
                                     continue; // PHASING
                                 }
-                                const rules::Match m = selector.matches(
-                                    factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent));
+                                rules::CardFacts facts =
+                                    factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent);
+                                if (caster->getGame()) {
+                                    serverrules::fillCombatRelations(facts, each, sourcePermanent, nullptr,
+                                                                     caster->getGame()->getCombat(), caster);
+                                }
+                                const rules::Match m = selector.matches(facts);
                                 if (m == rules::Match::Unknown) {
                                     halted = true;
                                     prompts.refusal = QStringLiteral("can't tell whether %1 is %2; resolve it by hand")

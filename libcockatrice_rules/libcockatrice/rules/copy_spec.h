@@ -81,6 +81,11 @@ struct CopySpec
     /// `TokenAttacking$ TriggeredAttackedTarget`: the tokens attack the player the trigger saw attacked (Echoing
     /// Assault), read from the event record instead of asking or using the source's own attack.
     bool attackingTriggeredTarget = false;
+    /// `TokenBlocking$ <card set>`: the new tokens enter blocking that card (Mirror Match's
+    /// `TokenBlocking$ Imprinted`, the pass's attacker). The value is the card reference as written; the handler
+    /// resolves it like a `Defined$` word.
+    bool blocking = false;
+    QString blockingDefined;
     bool populate = false;      ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
     QStringList pumpKeywords;   ///< `PumpKeywords$ Haste & Flying`, in order
     QStringList addTypes;       ///< `AddTypes$ Artifact & Legendary`, in order

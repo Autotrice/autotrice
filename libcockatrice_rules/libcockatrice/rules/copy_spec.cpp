@@ -110,6 +110,7 @@ struct Parser
         static const QSet<QString> permanent = {"NumCopies",
                                                 "TokenTapped",
                                                 "TokenAttacking",
+                                                "TokenBlocking",
                                                 "PumpKeywords",
                                                 "AddTypes",
                                                 "SetPower",
@@ -724,6 +725,15 @@ struct Parser
                 spec.attackingTriggeredTarget = true;
             } else {
                 boolFlag(key, value, spec.attacking);
+            }
+        } else if (key == QLatin1String("TokenBlocking")) {
+            // The card the new tokens block, as a card reference (`Imprinted` for Mirror Match's pass attacker).
+            // `True` has no card to block, so it is refused rather than read as a block of something arbitrary.
+            if (value.isEmpty() || value == QLatin1String("True") || value == QLatin1String("False")) {
+                refuse(QStringLiteral("value:%1.TokenBlocking").arg(api));
+            } else {
+                spec.blocking = true;
+                spec.blockingDefined = value;
             }
         } else if (key == QLatin1String("PumpKeywords")) {
             QStringList bad;

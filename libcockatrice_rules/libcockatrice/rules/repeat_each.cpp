@@ -502,6 +502,9 @@ bool takesCountAmount(const QString &api, const QString &key)
            (api == QLatin1String("PeekAndReveal") && key == QLatin1String("PeekAmount")) ||
            (api == QLatin1String("ChooseCard") && key == QLatin1String("Amount")) ||
            (api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum")) ||
+           // T8-491: a pump amount counted per iteration ("+1/+0 for each creature that player controls"): the
+           // count reads the pass frame (its card as Remembered, its combat entry) when the link runs.
+           (api == QLatin1String("Pump") && key == QLatin1String("NumAtt")) ||
            // T8-355: the tap-any-number pool size, read per pass like the other counts.
            (api == QLatin1String("Tap") && key == QLatin1String("ChoiceAmount"));
 }
@@ -943,7 +946,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     } else if (!cards.isEmpty()) {
         plan.over = Over::Cards;
         plan.cardsValid = cards;
-        const ValidSelector selector = ValidSelector::parse(cards);
+        // COMBAT-REFS: the pool is the battlefield, where the resolver fills the combat facts of every card (its
+        // attack's defender, who it is attacking) and refuses an Unknown answer, so combat words are accepted here
+        // (Holga, Mirror Match).
+        const ValidSelector selector = ValidSelector::parse(cards, false, false, true);
         for (const QString &part : selector.unsupported) {
             r << QStringLiteral("valid:") + part;
         }
