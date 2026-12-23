@@ -124,15 +124,18 @@ TEST(RepeatEachPlayerCounts, AnEarlierIterationMayNotChangeTheCount)
 {
     const QString creatures = "Count$Valid Creature.RememberedPlayerCtrl";
     const QString sacrifice = "DB$ Sacrifice | Defined$ Remembered | Amount$ X | SacValid$ ";
-    EXPECT_EQ(countOf(creatures + "/HalfUp", sacrifice + "Creature"), "repeat:Sacrifice.Amount.after-iteration")
-        << "the resolver can't plan a second sacrifice after the first";
+    // #2801: each pass sacrifices only its own player's creatures, so the next player's count still holds.
+    EXPECT_EQ(countOf(creatures + "/HalfUp", sacrifice + "Creature"), "Count$Valid Creature.TargetedPlayerCtrl/HalfUp");
+    EXPECT_EQ(countOf(creatures, "DB$ Sacrifice | Defined$ You | Amount$ X | SacValid$ Creature"),
+              "repeat:Sacrifice.Amount.after-iteration")
+        << "the caster's creatures may be counted by a later pass";
     EXPECT_EQ(countOf("Count$ValidGraveyard Card.RememberedPlayerCtrl", sacrifice + "Card"),
               "repeat:Sacrifice.Amount.after-iteration")
         << "a sacrificed card may go to the next player's graveyard";
-    // The loss comes first in its own iteration, but the next player's count comes after this one's sacrifice.
-    EXPECT_FALSE(planFor(kLose + " | SubAbility$ DBB", creatures,
-                         {{"DBB", "DB$ Sacrifice | Defined$ Remembered | Amount$ 1 | SacValid$ Creature"}})
-                     .isSupported());
+    // The loss comes first in its own iteration, and the sacrifice after it takes only that player's creatures.
+    EXPECT_TRUE(planFor(kLose + " | SubAbility$ DBB", creatures,
+                        {{"DBB", "DB$ Sacrifice | Defined$ Remembered | Amount$ 1 | SacValid$ Creature"}})
+                    .isSupported());
     // A sacrifice, then a count in the same iteration.
     EXPECT_FALSE(planFor("DB$ Sacrifice | Defined$ Remembered | Amount$ 1 | SacValid$ Creature | SubAbility$ DBB",
                          creatures, {{"DBB", kLose}})

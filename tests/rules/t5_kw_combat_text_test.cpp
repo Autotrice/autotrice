@@ -56,9 +56,15 @@ TEST(KwCombatText, NumberedFamiliesAreRecognised)
 TEST(KwCombatText, XAmountIsReadWhenTheScriptDefinesIt)
 {
     EXPECT_TRUE(parsed("Annihilator:X", "SVar:X:Count$CardCounters.P1P1\n"));
-    EXPECT_TRUE(parsed("Bushido:X", "SVar:X:Count$Valid Creature.attacking\n"));
     // Without the SVar the amount is not a number the game could ever read.
-    const KeywordSupport k = keywordOf("Bushido:X");
+    EXPECT_FALSE(parsed("Annihilator:X"));
+}
+
+TEST(KwCombatText, BushidoXIsRefusedEvenWhenTheScriptDefinesIt)
+{
+    // #2797 turns Bushido:<number> into its triggers. It leaves X out, so nothing would run it. No card prints it:
+    // Fumiko the Lowblood gets its Bushido:X from a static.
+    const KeywordSupport k = keywordOf("Bushido:X", "SVar:X:Count$Valid Creature.attacking\n");
     EXPECT_TRUE(k.recognised);
     EXPECT_FALSE(k.parsed);
     EXPECT_TRUE(k.reasons.contains(QStringLiteral("keyword:Bushido.amount"))) << k.reasons.join(',').toStdString();

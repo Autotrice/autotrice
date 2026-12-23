@@ -169,15 +169,28 @@ TEST(DamageRunchainSpecTest, OnceEffectLineWithGainLifeBodyRetiresAndGainsLife)
 
 TEST(DamageRunchainSpecTest, OnceEffectLineOtherBodiesStayUnread)
 {
-    // A fixed amount, another player, another API, and a body with no self-exile tail are not read.
+    // A fixed amount, another player and another API are not read.
     for (const QString &gain : {QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 3 | SubAbility$ Exile"),
                                 QStringLiteral("DB$ GainLife | Defined$ Opponent | LifeAmount$ X | SubAbility$ Exile"),
-                                QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X"),
                                 QStringLiteral("DB$ LoseLife | Defined$ You | LifeAmount$ X | SubAbility$ Exile")}) {
         const EffectReplacementLine read = effectReplacementLine(kOnceLine, onceSvars(gain));
         EXPECT_FALSE(read.gainsLife) << gain.toStdString();
         EXPECT_FALSE(read.retiresEffect) << gain.toStdString();
     }
+}
+
+TEST(DamageRunchainSpecTest, GainLifeBodyWithNoTailGainsLifeAndDoesNotRetire)
+{
+    // Chant of Vitu-Ghazi (#2780): with no self-exile tail the shield lasts the turn.
+    const EffectReplacementLine read =
+        effectReplacementLine(kOnceLine, onceSvars(QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X")));
+    EXPECT_TRUE(read.gainsLife);
+    EXPECT_FALSE(read.retiresEffect);
+    // A tail that is not the self-exile is still not read.
+    const EffectReplacementLine other = effectReplacementLine(
+        kOnceLine, onceSvars(QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ Other")));
+    EXPECT_FALSE(other.gainsLife);
+    EXPECT_FALSE(other.retiresEffect);
 }
 
 TEST(DamageRunchainSpecTest, GainsLifeOnAPermanentsOwnLineIsRefused)
