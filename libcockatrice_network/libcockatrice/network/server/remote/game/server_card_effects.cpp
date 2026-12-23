@@ -533,6 +533,14 @@ bool hasRegenerate(const rules::CardScriptLibrary &library, const Server_Card *c
     return false;
 }
 
+/// The card's own script replaces its destruction with a regeneration (`Event$ Destroy | ValidCard$ Card.Self |
+/// Regeneration$ True`, read as ReplacementSpec::SelfRegeneration): it regenerates without spending a shield.
+bool hasSelfRegeneration(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
+    return face && rules::ReplacementSpec::hasSelfRegeneration(*face);
+}
+
 /// `NoRegen$ True` on a Destroy or DestroyAll link: the permanent is destroyed even through a shield.
 bool cantRegenerate(const rules::ScriptAbility &link)
 {
@@ -612,20 +620,25 @@ bool cantBeRegenerated(Server_Game *game,
     return false;
 }
 
-/// Whether a regeneration shield (MASS-S5) would replace the destruction of @p card on @p controller's battlefield:
-/// it has one and no CantRegenerate static covers it.
+/// Whether a regeneration shield (MASS-S5) or the card's own "if it would be destroyed, regenerate it" replacement
+/// would replace the destruction of @p card on @p controller's battlefield, with no CantRegenerate static covering it.
 bool wouldRegenerate(Server_Game *game,
                      const rules::CardScriptLibrary &library,
                      const Server_Player *controller,
                      const Server_Card *card)
 {
-    return controller && game->regenShieldsOf(controller->getPlayerId(), card->getId()) > 0 &&
-           !cantBeRegenerated(game, library, controller, card);
+    if (!controller) {
+        return false;
+    }
+    const bool shield = game->regenShieldsOf(controller->getPlayerId(), card->getId()) > 0;
+    return (shield || hasSelfRegeneration(library, card)) && !cantBeRegenerated(game, library, controller, card);
 }
 
-/// Uses up one regeneration shield on @p card: it is tapped and its damage healed instead of being destroyed. The
-/// undo step records the damage and tapped state it had, and the shield, so an undo puts all three back.
+/// Uses up one regeneration shield on @p card (or the card's own intrinsic regeneration replacement): it is tapped
+/// and its damage healed instead of being destroyed. The undo step records the damage and tapped state it had, and
+/// the shield, so an undo puts all three back.
 void regenerateCard(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
                     Server_Player *controller,
                     Server_Card *card,
                     ResolveRecord &record,
@@ -633,19 +646,23 @@ void regenerateCard(Server_Game *game,
                     int noticePlayerId)
 {
     const int playerId = controller->getPlayerId();
+    // A card whose own script regenerates it uses no shield buff: one it holds stays for a later destruction.
+    const bool intrinsic = hasSelfRegeneration(library, card);
     EndOfTurnBuff shield;
     bool found = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (buff.regenShield && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
-            shield = buff;
-            found = true;
-            break;
+    if (!intrinsic) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.regenShield && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
+                shield = buff;
+                found = true;
+                break;
+            }
         }
+        if (!found) {
+            return;
+        }
+        game->removeEotBuffs({shield});
     }
-    if (!found) {
-        return;
-    }
-    game->removeEotBuffs({shield});
     ResolveUndoStep undoStep;
     undoStep.kind = ResolveUndoStep::Handler;
     undoStep.handler = QStringLiteral("Regenerate");
@@ -653,7 +670,9 @@ void regenerateCard(Server_Game *game,
     undoStep.cardId = card->getId();
     undoStep.tappedBefore = card->getTapped();
     undoStep.delta = card->getDamage();
-    undoStep.addedBuffs = {shield};
+    if (found) {
+        undoStep.addedBuffs = {shield};
+    }
     undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("consume"));
     // Rule 701.19a: a regenerated creature is removed from combat. The whole combat is kept for the undo.
     if (game->getCombat().isActive()) {
@@ -11831,7 +11850,7 @@ QString runResolveSegment(SegmentContext &seg,
                                                  caster->getPlayerId(), step.source, &library);
                 break;
             case Step::Regenerate:
-                regenerateCard(game, step.controller, step.card, record, ges, caster->getPlayerId());
+                regenerateCard(game, library, step.controller, step.card, record, ges, caster->getPlayerId());
                 break;
             case Step::Designation: {
                 Server_Player *holder = step.players.first();
@@ -14518,7 +14537,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     // The creatures that died leave as one step (the same move as a resolve's lethal pass).
     moveDying(ges, record, dying, &dealt, noticePlayerId, true);
     for (const Damaged &m : regenerated) {
-        regenerateCard(game, m.controller, m.card, record, ges, noticePlayerId);
+        regenerateCard(game, library, m.controller, m.card, record, ges, noticePlayerId);
     }
 
     for (const Flag &flag : flags) {
@@ -14830,6 +14849,13 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             // Rule 702.12: an indestructible permanent is not destroyed.
             const rules::CardFacts facts = serverrules::factsOf(*library, token, true, false);
             if (facts.keywordsKnown && facts.keywords.contains(QStringLiteral("Indestructible"))) {
+                continue;
+            }
+            // Its own "if it would be destroyed, regenerate it" replacement applies here too: this move bypasses
+            // the Destroy handler, so never destroy it silently (the duty is spent, the regeneration is manual).
+            const rules::CardFace *face = token->getFaceDown() ? nullptr : serverrules::faceOf(*library, token);
+            if (face && rules::ReplacementSpec::hasSelfRegeneration(*face)) {
+                skipped(duty, token, QStringLiteral("it would regenerate"));
                 continue;
             }
         }

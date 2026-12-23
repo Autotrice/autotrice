@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -20,6 +21,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -29,6 +31,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -99,12 +102,18 @@ const char *kScripts[][2] = {
                "Stackable$ True\n"
                "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // Hammerheim's shape: loses every keyword of the `walk` family, whatever the target has now.
+    {"walker", "Name:Test Walker\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\nK:Forestwalk\nK:Islandwalk\n"},
+    {"lose walk", "Name:Lose Walk\nManaCost:B\nTypes:Instant\n"
+                  "A:SP$ Debuff | ValidTgts$ Creature | AllSuffixKeywords$ walk | "
+                  "SpellDescription$ Target creature loses all landwalk abilities until end of turn.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Echo", "Test Echo", "Test Chorus", "Test Chorus"}) {
+    for (const char *name :
+         {"Test Echo", "Test Echo", "Test Chorus", "Test Chorus", "Test Walker", "Lose Walk", "Lose Walk"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -214,6 +223,20 @@ protected:
         return nullptr;
     }
 
+    static Response::ResponseCode arrow(Server_Player *player, Server_Card *spell, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -265,6 +288,36 @@ TEST(TrainT8334EffectOptionsSupport, DealDamageReadsXAnnounceTitle)
     const QStringList reasons = rules::checkAbilityLink(rules::ScriptAbility::parse(
         "SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | XAnnounceTitle$ mana value of Equipment to unattach"));
     EXPECT_FALSE(reasons.contains("param:DealDamage.XAnnounceTitle")) << reasons.join(",").toStdString();
+}
+
+TEST(TrainT8334EffectOptionsSupport, DebuffReadsAllSuffixKeywords)
+{
+    const QStringList reasons = rules::checkAbilityLink(
+        rules::ScriptAbility::parse("SP$ Debuff | ValidTgts$ Creature | AllSuffixKeywords$ walk"));
+    EXPECT_FALSE(reasons.contains("param:Debuff.AllSuffixKeywords")) << reasons.join(",").toStdString();
+    EXPECT_FALSE(reasons.contains("param:Debuff.Keywords")) << reasons.join(",").toStdString();
+    // The family is matched against the live keyword, including the dynamic landwalk forms.
+    EXPECT_TRUE(rules::keywordRemovalMatches("AllSuffixKeywords:walk", "Forestwalk"));
+    EXPECT_TRUE(rules::keywordRemovalMatches("AllSuffixKeywords:walk", "Landwalk:Forest"));
+    EXPECT_FALSE(rules::keywordRemovalMatches("AllSuffixKeywords:walk", "Flying"));
+}
+
+TEST_F(TrainT8334EffectOptionsSmallSingleEffectPieces3P2Test, AllSuffixKeywordsLosesEveryWalkUntilEndOfTurn)
+{
+    startGame();
+    Server_Card *walker = put(players[0], "Test Walker", ZoneNames::TABLE);
+    ASSERT_NE(walker, nullptr);
+    ASSERT_TRUE(combatKeywordsOf(server.library, walker).contains("Forestwalk"));
+    ASSERT_TRUE(combatKeywordsOf(server.library, walker).contains("Islandwalk"));
+    Server_Card *spell = put(players[0], "Lose Walk");
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, walker), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_FALSE(combatKeywordsOf(server.library, walker).contains("Forestwalk"));
+    EXPECT_FALSE(combatKeywordsOf(server.library, walker).contains("Islandwalk"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(combatKeywordsOf(server.library, walker).contains("Forestwalk"));
 }
 
 TEST_F(TrainT8334EffectOptionsSmallSingleEffectPieces3P2Test, NonStackableDelayedTriggerIsMadeOnce)

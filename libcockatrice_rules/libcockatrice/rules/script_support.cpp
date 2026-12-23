@@ -5954,6 +5954,10 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             registeredReasons = BranchPlan::check(ability, playerChosen, svars, triggerScope, hasTarget);
         } else if (registered->checkWithTargets) {
             registeredReasons = registered->checkWithTargets(ability, playerChosen, svars, hasTarget, loneParentTarget);
+            // The family knows the chain's target but still leaves the shared gates (CheckSVar$ of an activation) to
+            // the pass below, like any other.
+            settleRegisteredReasons(ability, *registered, registeredReasons, playerChosen, svars, triggerScope,
+                                    hasTarget, loneParentTarget);
         } else if (registered->checkWithScope) {
             registeredReasons = registered->checkWithScope(ability, playerChosen, svars, triggerScope);
         } else {

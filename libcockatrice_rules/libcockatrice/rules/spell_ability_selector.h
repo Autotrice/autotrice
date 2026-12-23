@@ -86,6 +86,10 @@ public:
     [[nodiscard]] bool namesActivated() const;
     /// Whether a term names a special action (`Static.<word>`).
     [[nodiscard]] bool namesSpecialAction() const;
+    /// The activated-ability kinds a term names, without a leading `!` (`ManaAbility`, `Loyalty`, `hasTapCost`,
+    /// `Equip`, `Cycling`). A caller that can read only some of them keeps its reason for the rest instead of
+    /// accepting a filter it could not judge.
+    [[nodiscard]] QSet<QString> namedActivatedKinds() const;
 
     [[nodiscard]] Match matches(const SpellAbilityFacts &facts) const;
 
@@ -118,13 +122,15 @@ private:
         bool isTargeting = false;
         XTest xTest = XTest::None;
         int xValue = 0;
+        QSet<QString> activatedKinds; ///< the `Activated.<kind>` words read, without `!`
         Tri manaAbility = Tri::Unset;
         Tri loyalty = Tri::Unset;
         Tri tapCost = Tri::Unset;
         Tri equip = Tri::Unset;
         Tri cycling = Tri::Unset;
-        bool morphUp = false;  ///< `Static.MorphUp`
-        bool foretell = false; ///< `Static.Foretelling`
+        bool morphUp = false;    ///< `Static.MorphUp`
+        bool foretell = false;   ///< `Static.Foretelling`
+        bool turnFaceUp = false; ///< `Static.isTurnFaceUp`
     };
     QList<Term> terms;
 };
