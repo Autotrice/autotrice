@@ -981,6 +981,21 @@ TEST_F(SpliceSecrecyTest, AnOfferRestoredByUndoHasItsFullTime)
     EXPECT_EQ(table.uis[0]->openPrompt().prompt_id(), promptId);
 }
 
+TEST_F(SpliceSecrecyTest, AnUndoOfALaterCastPutsNoOldDeadlineBack)
+{
+    Table table(true);
+    ASSERT_EQ(table.cast(table.caster, "Test Quiet Host"), Response::RespOk);
+    const quint32 promptId = table.uis[0]->openPrompt().prompt_id();
+    table.tick(60);
+    ASSERT_EQ(table.cast(table.caster, "Test Quiet Echo"), Response::RespOk);
+    ASSERT_EQ(table.respond(table.caster, promptId, {0}), Response::RespOk);
+    ASSERT_EQ(table.undo(table.caster), Response::RespOk); // the answer
+    table.tick(table.server.getPromptTimeoutSeconds() - 1);
+    ASSERT_EQ(table.undo(table.caster), Response::RespOk); // the later cast
+    table.tick(1);
+    EXPECT_EQ(table.uis[0]->openPrompt().prompt_id(), promptId);
+}
+
 TEST_F(SpliceSecrecyTest, ConcedingEndsTheOfferWithoutAWord)
 {
     Table offered(true);

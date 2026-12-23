@@ -601,7 +601,8 @@ void Server_Game::syncSpliceOffers(GameEventStorage &ges)
         }
     }
     for (PendingResolve &offer : rules->spliceOffers) {
-        if (!rules->sentSpliceOffers.contains(offer.promptId)) { // an undo restored it
+        // An undo restored it, or put back the deadline it had before (the clock closes an offer that runs out itself).
+        if (!rules->sentSpliceOffers.contains(offer.promptId) || offer.deadline <= secondsElapsed) {
             offer.deadline = promptDeadline();
             sendSpliceOffer(offer, ges);
         }
