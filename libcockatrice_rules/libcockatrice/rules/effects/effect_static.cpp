@@ -623,6 +623,9 @@ Delayed::RememberPart delayedPart(const QString &raw)
     // offer token is the one this link resolves from, so its event record is read like any other event form.
     QString base = part.form;
     if (base.startsWith(QLatin1String("Spawner>"))) {
+        // SPAWNER-REF: the card or player of the trigger that spawned this delayed trigger. The form stays as
+        // written for the reason text and the player reader (which knows the prefix itself).
+        part.spawner = true;
         base = base.mid(8).trimmed();
     }
     if (base == QLatin1String("ThisTargetedCard")) {

@@ -1404,6 +1404,8 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
         snap.offeredTrigger = card->getOfferedTrigger();
         snap.offeredTriggerSvar = card->getOfferedTriggerSvar();
         snap.offeredEvent = card->getOfferedEvent();
+        snap.spawnerEvent = card->getSpawnerEvent();
+        snap.spawnerEventSet = card->hasSpawnerEvent();
         snap.offeredAbility = card->getOfferedAbility();
         if (const Server_Card *source = card->getOfferedTriggerSource()) {
             snap.offeredTriggerSourceId = source->getId();
@@ -1580,6 +1582,9 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
                     c->setOfferedTrigger(snap.offeredTrigger, source);
                     c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
                     c->setOfferedEvent(snap.offeredEvent);
+                    if (snap.spawnerEventSet) {
+                        c->setSpawnerEvent(snap.spawnerEvent);
+                    }
                 }
             }
             return c;
