@@ -19,6 +19,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "defined_choosers.h"
+#include "exiled_with.h"
 #include "server_response_containers.h"
 
 #include <QHash>
@@ -1239,8 +1240,22 @@ public:
             result.withCountersAmount = withCountersAmount;
             result.what = isDig ? QStringLiteral("looked at the top %1").arg(n)
                                 : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
-            out.effects.append(
-                std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game, ctx.library, ctx.players));
+            const auto planLook = [&]() -> QString {
+                out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game,
+                                                                       ctx.library, ctx.players));
+                return {};
+            };
+            // EXILED-WITH: a Dig whose picks go to exile records them as exiled with the source, so the source's own
+            // `Defined$ ExiledWith` lines (Hideaway's play line) find them. The snapshot and record effects run around
+            // the look, and the records' undo steps belong to the same resolve.
+            if (isDig && pickedZone == QLatin1String(ZoneNames::EXILE)) {
+                if (const QString reason = effecthandlers::planRecordingExile(link, ctx, out, planLook);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            } else {
+                planLook();
+            }
             if (isDig && imprint) {
                 imprintCards.append(chosen);
             }

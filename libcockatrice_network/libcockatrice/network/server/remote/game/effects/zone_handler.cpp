@@ -5486,8 +5486,10 @@ QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,
                                            const std::function<QString()> &planMove)
 {
     Server_Card *host = nullptr;
-    if (ctx.spell && ctx.library && ctx.caster &&
-        link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
+    // ChangeZone spells the destination `Destination$`, Dig `DestinationZone$`; both name the same move to exile.
+    const bool movesToExile = link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") ||
+                              link.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Exile");
+    if (ctx.spell && ctx.library && ctx.caster && movesToExile) {
         // An offer stands for its source permanent's ability; anything else on the stack is a spell, its own source.
         const bool offered = ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility();
         host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
