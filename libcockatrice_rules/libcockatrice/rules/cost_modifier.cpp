@@ -188,6 +188,9 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.applies = Applies::Spell;
     } else if (type == QLatin1String("Ability")) {
         mod.applies = Applies::Ability;
+    } else if (type == QLatin1String("Foretell")) {
+        // `Type$ Foretell`: the cost of the foretell special action (CR 702.143a), read by the foretell payment.
+        mod.applies = Applies::SpecialAction;
     } else if (!type.isEmpty()) {
         mod.reasons.append(QStringLiteral("type:") + type);
     }

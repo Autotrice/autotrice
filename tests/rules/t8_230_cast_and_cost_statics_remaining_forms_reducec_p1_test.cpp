@@ -89,6 +89,20 @@ TEST(CostModifierHandZone, PlainCardSelectorIsCountedBySize)
     EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Yes);
 }
 
+// COST-S1: `Type$ Foretell` is the foretell special action's cost, priced by the foretell payment and never by
+// ordinary spell pricing. `FirstForetell$ True` limits it to the first card foretold each turn, which the server
+// counts from the exile.
+TEST(CostModifierForetell, TypeForetellIsASpecialActionNotASpell)
+{
+    const CostModifier m = mod("Mode$ ReduceCost | ValidCard$ Card | Type$ Foretell | Amount$ 2 | "
+                               "FirstForetell$ True | Activator$ You");
+    EXPECT_TRUE(m.isSupported());
+    EXPECT_EQ(m.applies, CostModifier::Applies::SpecialAction);
+    EXPECT_EQ(m.amount, 2);
+    EXPECT_EQ(m.activator, CostModifier::Activator::You);
+    EXPECT_EQ(mod("Mode$ ReduceCost | Type$ Spell | Amount$ 1").applies, CostModifier::Applies::Spell);
+}
+
 // COST-COND: `ValidTarget$ Player.EnchantedBy` is a player word (the player the source Aura is attached to), not
 // a card selector; the server matches it against the arrows' player targets.
 TEST(CostModifierValidTarget, PlayerEnchantedByIsReadAsAPlayerTarget)

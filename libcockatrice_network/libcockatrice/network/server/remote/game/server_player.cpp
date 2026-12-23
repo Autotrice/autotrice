@@ -113,8 +113,8 @@
 #include <libcockatrice/utility/color.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <qalgorithms.h>
 #include <optional>
+#include <qalgorithms.h>
 #include <string>
 
 class Server_AbstractUserInterface;
@@ -995,6 +995,21 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                     (mod.activator == rules::CostModifier::Activator::Opponent && participant != player);
                 if (!activatorApplies) {
                     continue;
+                }
+                if (st.param(QStringLiteral("FirstForetell")).trimmed() == QLatin1String("True")) {
+                    // `FirstForetell$ True`: only the first card foretold each turn. A card already foretold this
+                    // turn (its foretell epoch is this turn's) means this is a later one.
+                    int already = 0;
+                    if (const Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE, nullptr)) {
+                        for (const Server_Card *foretold : exile->getCards()) {
+                            if (foretold->getForetoldEpoch() == game->getTurnEpoch()) {
+                                ++already;
+                            }
+                        }
+                    }
+                    if (already > 0) {
+                        continue;
+                    }
                 }
                 bool unreadable = mod.activator == rules::CostModifier::Activator::Other || mod.condition.conditional ||
                                   mod.counted || mod.tally != rules::CostModifier::Tally::None ||
