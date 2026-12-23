@@ -1461,6 +1461,10 @@ void offerTriggers(Server_Game *game,
                                        event.kind == rules::TriggerSpec::Event::FlippedCoin;
                 context.rolledResult = rollEvent ? event.eventAmount : -1;
                 context.rolledSides = event.kind == rules::TriggerSpec::Event::RolledDie ? event.rollSides : 0;
+                // Number$: the ordinal of this die among the player's rolls this turn (the server counts them).
+                context.rollNumber = event.kind == rules::TriggerSpec::Event::RolledDie ? event.rollNumber : -1;
+                // LifeAmount$: how much life the LifeLost event took.
+                context.lifeLostAmount = event.kind == rules::TriggerSpec::Event::LifeLost ? event.eventAmount : 0;
                 context.clashWon = event.kind == rules::TriggerSpec::Event::Clashed && event.eventAmount == 1;
                 context.expendBefore = event.expendBefore;
                 context.expendAfter = event.kind == rules::TriggerSpec::Event::ManaExpend ? event.eventAmount : 0;

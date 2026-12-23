@@ -292,6 +292,25 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         }
         seenOrigins.insert(z);
     }
+    // A targeted player acting on several origin zones at once (Identity Crisis: `Origin$ Hand,Graveyard` to exile):
+    // the handler moves from each origin in turn. Each origin must be one it already moves from for a targeted
+    // player, the origins must differ, and the destination must differ from each of them.
+    bool multiOriginPlayerTarget = playerTargeted && spec.origins.size() >= 2 && spec.hasDestination;
+    QSet<ZoneMoveSpec::Zone> seenTargetOrigins;
+    for (const ZoneMoveSpec::Zone z : spec.origins) {
+        const bool okOrigin = z == ZoneMoveSpec::Zone::Hand || z == ZoneMoveSpec::Zone::Graveyard ||
+                              z == ZoneMoveSpec::Zone::Battlefield || z == ZoneMoveSpec::Zone::Library;
+        if (!okOrigin || seenTargetOrigins.contains(z) || z == spec.destination) {
+            multiOriginPlayerTarget = false;
+        }
+        seenTargetOrigins.insert(z);
+    }
+    if (multiOriginPlayerTarget) {
+        const ZoneMoveSpec::Zone to = spec.destination;
+        multiOriginPlayerTarget = to == ZoneMoveSpec::Zone::Exile || to == ZoneMoveSpec::Zone::Graveyard ||
+                                  to == ZoneMoveSpec::Zone::Hand || to == ZoneMoveSpec::Zone::Battlefield ||
+                                  to == ZoneMoveSpec::Zone::Command;
+    }
     const QString shuffleVal = ability.param(QStringLiteral("Shuffle")).trimmed();
     const bool hasShuffle = ability.has(QStringLiteral("Shuffle"));
     const bool shuffleTrue = shuffleVal == QLatin1String("True");
@@ -307,6 +326,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                 libPosVal == QLatin1String("-1"));
     if (multiOrigin) {
         // checked below: Shuffle$ True into the library, no LibraryPosition / RandomOrder
+    } else if (multiOriginPlayerTarget) {
+        // one move per origin, each one the single-origin rules below already run for a targeted player
     } else if (spec.origins.size() != 1 ||
                (spec.origins.first() != ZoneMoveSpec::Zone::Battlefield &&
                 spec.origins.first() != ZoneMoveSpec::Zone::Graveyard &&
@@ -353,7 +374,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             (spec.origins.first() == ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == ZoneMoveSpec::Zone::Battlefield ||
              spec.origins.first() == ZoneMoveSpec::Zone::Hand || spec.origins.first() == ZoneMoveSpec::Zone::Library);
-        if (!playerTargeted || !fromTargetable) {
+        if (!playerTargeted || (!fromTargetable && !multiOriginPlayerTarget)) {
             reasons.append(QStringLiteral("targets:ChangeZoneAll"));
         }
     }

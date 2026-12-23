@@ -203,17 +203,22 @@ void registerDungeonCompletedTrigger(TriggerModeRegistry &registry)
 /// unknown or a range runs backwards.
 bool parseEventPhases(const QString &text, QList<int> &out)
 {
+    // The same names eventparams::parsePhaseSteps reads, including Forge's spaced step names.
     static const QHash<QString, int> numbers = {{"Untap", 0},
                                                 {"Upkeep", 1},
                                                 {"Draw", 2},
                                                 {"Main1", 3},
+                                                {"Precombat Main", 3},
+                                                {"Begin Combat", 4},
                                                 {"BeginCombat", 4},
                                                 {"Declare Attackers", 5},
                                                 {"Declare Blockers", 6},
                                                 {"First Strike Damage", 7},
                                                 {"Combat Damage", 7},
+                                                {"End Combat", 8},
                                                 {"EndCombat", 8},
                                                 {"Main2", 9},
+                                                {"Postcombat Main", 9},
                                                 {"End of Turn", 10},
                                                 {"End Of Turn", 10}};
     out.clear();
