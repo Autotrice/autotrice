@@ -660,6 +660,14 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             parseStaticAbilities(spec, value, svars);
         } else if (key == QLatin1String("RememberObjects") && isAnimate && value == QLatin1String("RememberedLKI")) {
             spec.noteRemembered = true;
+        } else if (key == QLatin1String("RememberAnimated") || key == QLatin1String("RememberTargets")) {
+            // MEMORY-PRODUCERS: the animated permanents are what this link remembers (the same set for both
+            // spellings: Animate acts on its targets), read by later links as `Defined$ Remembered`.
+            if (isTrue(value)) {
+                spec.remembersAffected = true;
+            } else if (value != QLatin1String("False")) {
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            }
         } else if (key == QLatin1String("sVars")) {
             // ANIM-SVARS: the SVars are handed to the permanent, but every granted line is read from the
             // animating card's face, where they already live. A name the face lacks is the only refusal.

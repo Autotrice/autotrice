@@ -2690,7 +2690,7 @@ public:
                     return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, &moved, who);
                 });
             if (reason.isEmpty() && imprintOn) {
-                imprint(ctx, imprintOn, moved, out);
+                imprint(ctx, imprintOn, moved, out, spec.imprintLast);
             }
             return reason;
         }
@@ -2712,7 +2712,7 @@ public:
             // T6-REMEMBER: `Imprint$ True` keeps the picked cards on the source (Anzrag's Rampage animates them). A
             // spell has no permanent, so the resolve's own imprint memory is enough.
             if (reason.isEmpty() && spec.imprint && ctx.remembered) {
-                imprint(ctx, imprintOn, moved, out);
+                imprint(ctx, imprintOn, moved, out, spec.imprintLast);
             }
             return reason;
         }
@@ -3211,7 +3211,7 @@ public:
             for (const EffectTarget &each : targets) {
                 moved.append(each.card);
             }
-            imprint(ctx, imprintOn, moved, out);
+            imprint(ctx, imprintOn, moved, out, spec.imprintLast);
         }
         // `FaceDownSetType$`: types beyond the face-down "Creature" last like a StaticEffect$ does.
         const bool faceDownTypes = std::any_of(spec.faceDownSetType.cbegin(), spec.faceDownSetType.cend(),
@@ -3306,12 +3306,17 @@ public:
     }
 
     /// CHOSEN-STATE: after the moves, @p cards are imprinted on @p source (for this resolve and later ones).
-    static void
-    imprint(const EffectPlanContext &ctx, Server_Card *source, const QList<Server_Card *> &cards, EffectPlan &out)
+    /// `ImprintLast$ True` keeps only the last moved card (Duplicant reads back the last card exiled with it).
+    static void imprint(const EffectPlanContext &ctx,
+                        Server_Card *source,
+                        const QList<Server_Card *> &cards,
+                        EffectPlan &out,
+                        bool lastOnly = false)
     {
-        ctx.remembered->imprinted.append(cards);
+        const QList<Server_Card *> kept = lastOnly && cards.size() > 1 ? QList<Server_Card *>{cards.last()} : cards;
+        ctx.remembered->imprinted.append(kept);
         if (source) { // a spell has no permanent to keep the cards on: this resolve's memory is enough
-            out.effects.append(effecthandlers::makeImprintEffect(source, cards));
+            out.effects.append(effecthandlers::makeImprintEffect(source, kept));
         }
     }
 
@@ -4731,7 +4736,7 @@ private:
         }
         if (spec.imprint && ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
             ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-            imprint(ctx, ctx.sourcePermanent, cards, out);
+            imprint(ctx, ctx.sourcePermanent, cards, out, spec.imprintLast);
         }
         return {};
     }

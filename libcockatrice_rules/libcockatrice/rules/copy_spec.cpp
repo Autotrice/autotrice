@@ -137,7 +137,7 @@ struct Parser
         static const QSet<QString> clone = {
             "Choices",        "CloneTarget",  "Duration", "AddTypes",         "SetPower",        "SetToughness",
             "AddKeywords",    "NonLegendary", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
-            "IntoPlayTapped", "ChoiceZone",   "NewName",  "TargetUnique",     "TgtZone"};
+            "IntoPlayTapped", "ChoiceZone",   "NewName",  "TargetUnique",     "TgtZone",         "ImprintRememberedNoCleanup"};
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
         static const QSet<QString> spell = {"Amount",          "MayChooseTarget", "TargetType",          "NonLegendary",
@@ -827,6 +827,10 @@ struct Parser
             cloneTarget(value);
         } else if (key == QLatin1String("TargetUnique")) {
             boolFlag(key, value, spec.targetUnique);
+        } else if (key == QLatin1String("ImprintRememberedNoCleanup")) {
+            // The copied card stays imprinted on the source after the resolve (the server never clears imprints
+            // by itself), so the flag is read and kept for the handler's decision, not acted on separately.
+            boolFlag(key, value, spec.imprintRememberedNoCleanup);
         }
     }
 };

@@ -160,6 +160,9 @@ struct CopySpec
     QString choiceZone;
     bool intoPlayTapped = false; ///< Clone `IntoPlayTapped$ True`: "enters tapped as a copy" (ETB-COPY)
     bool optional = false;       ///< `Optional$ True`: "you may"
+    /// Clone `ImprintRememberedNoCleanup$ True`: the card this copy was made from stays imprinted on the source, and
+    /// the remembered set it came from is not cleaned up after the resolve (Dermotaxi keeps its exiled card).
+    bool imprintRememberedNoCleanup = false;
     /// Clone `GainThisAbility$ True` on an activated (`AB$`) line: "except it has this ability". Only the activated
     /// form is read; `grantedAbility` is that line as written, which the copy keeps (CopyMods::grantedAbility).
     bool gainThisAbility = false;
