@@ -114,7 +114,7 @@ TEST(T5GrantsAnimateSpec, ReplacementGrantStaysManual)
 TEST(T5GrantsAnimateSpec, TriggerZonesOtherThanBattlefieldAndExileStayManual)
 {
     // A granted trigger is offered from the battlefield, and since #2964 from exile, but from no other zone.
-    const QString grant = "Animate | Defined$ Self | Types$ Creature | Triggers$ T";
+    const QString grant = "Animate | Defined$ Remembered | Duration$ Permanent | Triggers$ T";
     const QString trigger = "SVar:T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ %1 | Execute$ D\n"
                             "SVar:D:DB$ GainLife | LifeAmount$ 1";
     for (const char *zones : {"Battlefield", "Exile", "Battlefield,Exile"}) {
