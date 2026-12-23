@@ -10,12 +10,21 @@ namespace rules
 namespace
 {
 
-/// `DB$ TimeTravel` takes no parameters: the caster answers for each suspended card they own and each permanent they
-/// control with a time counter. A target or anything else keeps the link manual.
+/// `DB$ TimeTravel` lets the caster answer for each suspended card they own and each permanent they control with a
+/// time counter. `Amount$ N` repeats that pass N times ("time travel three times"); only a positive literal is read,
+/// since the server plans each pass. A target or anything else keeps the link manual.
 QStringList checkTimeTravel(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed;
+    static const QSet<QString> allowed = {"Amount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (ability.has(QStringLiteral("Amount"))) {
+        bool ok = false;
+        const int passes = ability.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
+        // Keep in sync with kMaxPasses in game/effects/time_travel_handler.cpp.
+        if (!ok || passes < 1 || passes > 10) {
+            reasons.append(QStringLiteral("param:TimeTravel.Amount"));
+        }
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));
     }

@@ -20,12 +20,13 @@ struct PlayerSpec
     enum class Kind
     {
         Unsupported,
-        You,                ///< `You`
-        Each,               ///< `Player`
-        Opponents,          ///< `Opponent`, `Player.Opponent`, `Player.Other`: every player but the caster
-        ChosenPlayer,       ///< the player an earlier ChoosePlayer picked
-        /// `ChosenCardController`: the controller of the card an earlier ChooseCard link of this resolve chose.
-        /// A card in a graveyard has no controller there: its owner is the player it names.
+        You,          ///< `You`
+        Each,         ///< `Player`
+        Opponents,    ///< `Opponent`, `Player.Opponent`, `Player.Other`: every player but the caster
+        ChosenPlayer, ///< the player an earlier ChoosePlayer picked
+        /// `ChosenCardController`: the controller of the card an earlier ChooseCard link chose (a spell's chosen
+        /// cards die with the plan, so the source permanent's stored ones are the fallback). A card in a graveyard
+        /// has no controller there: its owner is the player it names.
         ChosenCardController,
         Promised,           ///< `Promised`: the opponent the caster promised the gift to (gift_spec.h)
         RememberedPlayer,   ///< the player this RepeatEach iteration is on (repeat_each.h)
@@ -41,6 +42,13 @@ struct PlayerSpec
         /// `.Chosen,You`: the player an earlier ChoosePlayer picked, then the caster ("you and that player each").
         ChosenAndYou,
         TargetedOrController, ///< `TargetedOrController`: the targeted player, or the targeted card's controller
+        /// `ParentTargetedController`: the controller of the parent link's single target (a card's controller, or
+        /// the targeted player itself). Read only behind a lone parent target, like `ParentTarget`.
+        ParentTargetedController,
+        /// `ImprintedController` / `ImprintedOwner`: the controller / owner of the cards the source imprinted
+        /// (an earlier link of this resolve, or what the permanent kept from an earlier one).
+        ImprintedController,
+        ImprintedOwner,
         /// R3b2: `RememberedOwner` / `RememberedController`: the owner, or the controller, of the cards this chain
         /// remembered (one player each; several remembered cards must agree). `NonRememberedController` /
         /// `OppNonRememberedController` are the complement (every player, or every opponent, not among them).

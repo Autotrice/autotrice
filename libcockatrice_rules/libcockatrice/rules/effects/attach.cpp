@@ -93,7 +93,15 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("attach:chooser"));
         }
         if (ability.has(QStringLiteral("Choices"))) {
-            const QString choices = ability.param(QStringLiteral("Choices")).trimmed();
+            QString choices = ability.param(QStringLiteral("Choices")).trimmed();
+            // ATTACH-CHOICES: `<selector>.sharesControllerWith AttachedBy Targeted` (Simic Guildmage) is the plain
+            // selector plus a reference to the card the Aura is attached to. The Attach handler judges the
+            // reference (it has the Aura and its host); only the selector part is checked here.
+            static const QString sharesControllerWithHost = QStringLiteral(".sharesControllerWith AttachedBy Targeted");
+            const bool sameControllerAsHost = choices.endsWith(sharesControllerWithHost);
+            if (sameControllerAsHost) {
+                choices.chop(sharesControllerWithHost.size());
+            }
             if (!rules::ValidSelector::parse(choices).unsupported.isEmpty()) {
                 reasons.append(QStringLiteral("attach:choices"));
             }

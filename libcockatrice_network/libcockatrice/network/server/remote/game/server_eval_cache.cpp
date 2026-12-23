@@ -9,6 +9,8 @@
 #include "server_player.h"
 #include "server_rules_support.h"
 
+#include <algorithm>
+#include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/lose_abilities.h>
@@ -132,6 +134,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
             (effect.ability.has(QStringLiteral("SetColor")) || effect.ability.has(QStringLiteral("AddColor")))) {
             cache.anyColorEffectOrBuff = true;
         }
+        if (effect.face && rules::changesAbilityFacts(*effect.face, effect.ability)) {
+            cache.anyAbilityChange = true;
+        }
     }
     for (const EndOfTurnBuff &buff : cache.game->getEotBuffs()) {
         if (buff.changesColors) {
@@ -139,6 +144,14 @@ void ensureStaticIndex(BoardEvalCache &cache)
         }
         if (buff.removeAllAbilities) {
             cache.anyRemoveAllAbilities = true;
+        }
+        const auto isAbility = [](const QString &keyword) {
+            return rules::keywordAbility(keyword) != rules::KeywordAbility::None;
+        };
+        if (!buff.addAbilities.isEmpty() || !buff.addStatics.isEmpty() || buff.removedAbilityIndex >= 0 ||
+            buff.removeLandTypes || std::any_of(buff.addKeywords.cbegin(), buff.addKeywords.cend(), isAbility) ||
+            std::any_of(buff.removeKeywords.cbegin(), buff.removeKeywords.cend(), isAbility)) {
+            cache.anyAbilityChange = true;
         }
     }
 
@@ -192,6 +205,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
                     ability.has(QStringLiteral("AddReplacementEffects"))) {
                     cache.anyReplacementGrantor = true;
                 }
+                if (!cache.anyAbilityChange && rules::cachedAbilityChange(*printed, ability)) {
+                    cache.anyAbilityChange = true;
+                }
                 if (ability.api == QLatin1String("CantTarget")) {
                     ref.hasCantTarget = true;
                 }
@@ -244,6 +260,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
                         }
                         if (ability.has(QStringLiteral("RemoveAllAbilities"))) {
                             cache.anyRemoveAllAbilities = true;
+                        }
+                        if (!cache.anyAbilityChange && rules::cachedAbilityChange(*printed, ability)) {
+                            cache.anyAbilityChange = true;
                         }
                         if (ability.has(QStringLiteral("RemoveKeyword"))) {
                             cache.anyRemoveKeyword = true;

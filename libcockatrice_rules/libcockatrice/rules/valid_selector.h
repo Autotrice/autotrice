@@ -574,6 +574,8 @@ struct CardFacts
     /// ACTIVATED-ABILITY-PROPS: `hasAbility Activated[.hasTapCost]`: an activated ability, and one whose cost taps
     /// the permanent. What is found is certain; a No needs activatedAbilitiesKnown (no grant or loss could add one).
     bool hasActivatedAbility = false;
+    /// `Activated.otherAbility`: an activated ability besides the one whose gate asks.
+    bool hasOtherActivatedAbility = false;
     bool hasTapAbility = false;
     bool hasNonTapActivatedAbility = false;
     bool activatedAbilitiesKnown = false;
@@ -601,6 +603,9 @@ struct CardFacts
     /// `FullyUnlocked`: a Room whose doors are all unlocked (CR 709.5), from the permanent's unlocked doors.
     bool fullyUnlockedKnown = false;
     bool fullyUnlocked = false;
+    /// `UnlockedDoors`: how many doors of a Room permanent are unlocked (CR 709.5), from the same record.
+    bool unlockedDoorsKnown = false;
+    int unlockedDoors = 0;
     /// `IsSuspected`: the permanent is suspected (CR 701.58, a designation the server keeps on the card).
     bool suspectedKnown = false;
     bool isSuspected = false;
