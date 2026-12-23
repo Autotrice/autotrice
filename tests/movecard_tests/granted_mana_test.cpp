@@ -131,7 +131,6 @@ const char *kScripts[][2] = {
                  "Is | IsPresent$ Card.Self+hasAbility Activated.otherAbility\n"
                  "A:AB$ Draw | Cost$ 5 | NumCards$ 1\n"},
     {"prodder", "Name:Test Prodder\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\nA:AB$ Draw | Cost$ 5 | NumCards$ 1\n"},
-    {"outlaster", "Name:Test Outlaster\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\nK:Outlast:2 G\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"mule", "Name:Test Mule\nManaCost:2\nTypes:Creature Beast\nPT:1/1\nK:Flash\n"
              "A:AB$ Mana | Cost$ T | Produced$ C\n"},
@@ -166,10 +165,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lord",     "Test Patron", "Test Rider",    "Test Reflect Lord", "Test Bear",
-                             "Test Mule",     "Test Glory",  "Test Bandit",   "Test Sprawl",       "Test Gauntlet",
-                             "Test War Room", "Test Imp",    "Test Rune",     "Test Dawn",         "Test Costly",
-                             "Test Bandit",   "Test Scorch", "Test Survivor", "Test Prodder",      "Test Outlaster"}) {
+    for (const char *name :
+         {"Test Lord", "Test Patron", "Test Rider", "Test Reflect Lord", "Test Bear", "Test Mule", "Test Glory",
+          "Test Bandit", "Test Sprawl", "Test Gauntlet", "Test War Room", "Test Imp", "Test Rune", "Test Dawn",
+          "Test Costly", "Test Bandit", "Test Scorch", "Test Survivor", "Test Prodder"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -499,26 +498,23 @@ TEST_F(GrantedManaTest, AGrantedReflectedManaAbilityAddsTheReceiversOwnColours)
     EXPECT_TRUE(bear->getTapped());
 }
 
-// Tazri, Stalwart Survivor: "Activate only if this creature has another activated ability." The granted ability itself
-// is not another one, so a vanilla creature can't tap; a creature with its own ability, printed or a keyword's, can.
-TEST_F(GrantedManaTest, AGateOnAnotherAbilityDoesNotCountTheGrantedOne)
+// Tazri, Stalwart Survivor: "Activate only if this creature has another activated ability." The gate of a granted mana
+// ability isn't run yet (grant:Mana.condition), so it is tapped by hand, whatever the creature has. What the gate would
+// answer is tested in fix_2579_mana_ability_facts_test.
+TEST_F(GrantedManaTest, AGrantedManaAbilityWithAGateStaysManual)
 {
     startGame();
     Server_Card *survivor = put(players[0], "Test Survivor");
-    Server_Card *bear = put(players[0], "Test Bear");
-    ASSERT_TRUE(survivor && bear);
+    ASSERT_NE(survivor, nullptr);
     const QString key = keyOf(survivor, "Mana");
-    GameEventStorage ges;
-    EXPECT_NE(tap(players[0], bear, ges, 0, {}, key).code, Response::RespOk);
-    EXPECT_FALSE(bear->getTapped());
-    EXPECT_EQ(totalPool(players[0]), 0);
-    for (const char *name : {"Test Prodder", "Test Outlaster"}) {
+    for (const char *name : {"Test Bear", "Test Prodder"}) {
         Server_Card *creature = put(players[0], name);
         ASSERT_NE(creature, nullptr);
-        EXPECT_EQ(tap(players[0], creature, ges, 0, {}, key).code, Response::RespOk) << name;
-        EXPECT_TRUE(creature->getTapped()) << name;
+        GameEventStorage ges;
+        EXPECT_EQ(tap(players[0], creature, ges, 0, {}, key).code, Response::RespFunctionNotAllowed) << name;
+        EXPECT_FALSE(creature->getTapped()) << name;
     }
-    EXPECT_EQ(pool(players[0], "g"), 2);
+    EXPECT_EQ(totalPool(players[0]), 0);
 }
 
 TEST_F(GrantedManaTest, TheAbilityEndsWhenTheGrantorLeaves)

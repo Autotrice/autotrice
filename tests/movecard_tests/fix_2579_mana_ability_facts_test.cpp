@@ -9,6 +9,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -30,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -119,6 +121,15 @@ const char *kScripts[][2] = {
     {"rite", "Name:Test Rite\nManaCost:1 G\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ AnyMana\n"
              "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"},
+    // Tazri, Stalwart Survivor, without an ability of its own; and a creature that prints the same gate
+    {"survivor", "Name:Test Survivor\nManaCost:2 W\nTypes:Creature Human\nPT:3/3\n"
+                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Mana\n"
+                 "SVar:Mana:AB$ ManaReflected | Cost$ T | Valid$ Defined.Self | ColorOrType$ Color | ReflectProperty$ "
+                 "Is | IsPresent$ Card.Self+hasAbility Activated.otherAbility\n"},
+    {"asker", "Name:Test Asker\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
+              "A:AB$ Mana | Cost$ T | Produced$ G | IsPresent$ Card.Self+hasAbility Activated.otherAbility\n"},
+    {"able", "Name:Test Able Asker\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nK:Outlast:2 G\n"
+             "A:AB$ Mana | Cost$ T | Produced$ G | IsPresent$ Card.Self+hasAbility Activated.otherAbility\n"},
     // Galazeth Prismari
     {"galazeth", "Name:Test Galazeth\nManaCost:2 U R\nTypes:Creature Dragon\nPT:3/4\n"
                  "S:Mode$ Continuous | Affected$ Artifact.YouCtrl | AddAbility$ AnyMana\n"
@@ -333,6 +344,28 @@ protected:
         return send(player, command);
     }
 
+    /// The first mana ability of @p card, activated through the tap-for-mana command.
+    Response::ResponseCode tapForMana(Server_Player *player, const Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_TapForMana::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_ability_index(0);
+        ResponseContainer answer(0);
+        GameEventStorage ges;
+        return player->processGameCommand(command, answer, ges);
+    }
+
+    static int greenPool(Server_Player *player)
+    {
+        for (const Server_Counter *counter : player->getCounters()) {
+            if (counter->getName() == QLatin1String("g")) {
+                return counter->getCount();
+            }
+        }
+        return -1;
+    }
+
     Response::ResponseCode resolveCmd(Server_Player *player, Server_Card *card)
     {
         GameCommand command;
@@ -475,6 +508,44 @@ TEST_F(ManaAbilityFactsTest, CreatureWithNoTapAbilityIsRefused)
     ASSERT_EQ(tapCmd(players[0], flyer, true), Response::RespOk);
     EXPECT_NE(activateAt(players[0], stone, players[0], flyer), Response::RespOk);
     EXPECT_TRUE(flyer->getTapped());
+}
+
+// Tazri, Stalwart Survivor: "Activate only if this creature has another activated ability." The granted ability is an
+// activated one, but not another one.
+TEST_F(ManaAbilityFactsTest, AGrantedAbilityIsNotItsOwnOtherAbility)
+{
+    const char *other = "Card.hasAbility Activated.otherAbility";
+    startGame();
+    Server_Card *survivor = put(players[0], "Test Survivor");
+    Server_Card *bear = put(players[0], "Test Bear");
+    EXPECT_EQ(is("Card.hasAbility Activated", bear), rules::Match::Yes);
+    EXPECT_EQ(is(other, bear), rules::Match::No);
+    EXPECT_EQ(is(other, survivor), rules::Match::No);
+    EXPECT_EQ(is(other, put(players[0], "Test Dork")), rules::Match::Yes);
+    EXPECT_EQ(is(other, put(players[0], "Test Outlaster")), rules::Match::Yes);
+    put(players[0], "Test Survivor");
+    EXPECT_EQ(is(other, bear), rules::Match::Yes); // each of the two is the other's "another"
+}
+
+// The same gate, run by a real tap for mana.
+TEST_F(ManaAbilityFactsTest, AGateOnAnotherAbilityDecidesTheTap)
+{
+    startGame();
+    Server_Card *asker = put(players[0], "Test Asker");
+    Server_Card *able = put(players[0], "Test Able Asker");
+    ASSERT_TRUE(asker && able);
+    EXPECT_EQ(tapForMana(players[0], asker), Response::RespContextError); // a firm No, not "tap it by hand"
+    EXPECT_FALSE(asker->getTapped());
+    EXPECT_EQ(greenPool(players[0]), 0);
+
+    EXPECT_EQ(tapForMana(players[0], able), Response::RespOk);
+    EXPECT_TRUE(able->getTapped());
+    EXPECT_EQ(greenPool(players[0]), 1);
+
+    put(players[0], "Test Drill"); // now it has another one
+    EXPECT_EQ(tapForMana(players[0], asker), Response::RespOk);
+    EXPECT_TRUE(asker->getTapped());
+    EXPECT_EQ(greenPool(players[0]), 2);
 }
 
 TEST_F(ManaAbilityFactsTest, EquipAndCrewAreActivatedAbilities)

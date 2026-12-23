@@ -2318,8 +2318,8 @@ void setAbilityFacts(rules::CardFacts &facts, const rules::AbilityFacts &abiliti
     facts.activatedAbilitiesKnown = abilities.activatedKnown;
 }
 
-/// Set while the ability facts of a card read outside any BoardEvalScope are worked out: the short scope opened for
-/// them must not make attachPowerExtremes build a whole board, which such a read never did.
+/// Set while a card is read outside any BoardEvalScope: the short scope opened for that one read must not make
+/// attachPowerExtremes build a whole board, which such a read never did.
 thread_local bool unscopedAbilityRead = false;
 
 /// A walk that decides what the board grants or takes is running: judging the same lines again could loop.
@@ -2370,6 +2370,28 @@ void applyGrantsAndLosses(Server_Game *game,
     setAbilityFacts(facts, current);
 }
 
+/// One read of a card with no BoardEvalScope around it: opens a scope for just that read, so the statics that reach the
+/// card are indexed and judged once. Does nothing more inside an open scope.
+class UnscopedReadScope
+{
+public:
+    UnscopedReadScope(Server_Game *game, const rules::CardScriptLibrary &library) : before(unscopedAbilityRead)
+    {
+        unscopedAbilityRead = before || !activeEvalCache(game, library);
+        scope.emplace(game, library);
+    }
+    ~UnscopedReadScope()
+    {
+        unscopedAbilityRead = before;
+    }
+    UnscopedReadScope(const UnscopedReadScope &) = delete;
+    UnscopedReadScope &operator=(const UnscopedReadScope &) = delete;
+
+private:
+    bool before;
+    std::optional<BoardEvalScope> scope;
+};
+
 /// Turns the printed ability facts in @p facts into the current ones. Kept out of the base-facts caches, which hold
 /// what the card prints: this answer has its own cache, and none is kept while a walk is judging a selector.
 void applyAbilityChanges(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
@@ -2384,16 +2406,7 @@ void applyAbilityChanges(const rules::CardScriptLibrary &library, const Server_C
         setAbilityFacts(facts, {});
         return;
     }
-    struct Restore
-    {
-        bool before = unscopedAbilityRead;
-        ~Restore()
-        {
-            unscopedAbilityRead = before;
-        }
-    } restore;
-    unscopedAbilityRead = unscopedAbilityRead || !activeEvalCache(game, library);
-    BoardEvalScope evalScope(game, library);
+    const UnscopedReadScope readScope(game, library);
     applyGrantsAndLosses(game, library, card, facts);
     if ((facts.producedManaKnown || !facts.producedMana.isEmpty()) && manaTypeMayBeReplaced(game, library)) {
         facts.producedMana.clear();
@@ -3939,6 +3952,15 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *source,
                          bool needKeywords)
 {
+    // applyAbilityChanges needs a board index anyway, so with no scope around this read it is opened here, where the
+    // type, colour and keyword walks can use it too. A walk already running without one reads many cards: no index
+    // each.
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
+    std::optional<UnscopedReadScope> readScope;
+    if (game && game->getAutomateCardEffects() && !insideAbilityWalk() && !activeEvalCache(game, library)) {
+        readScope.emplace(game, library);
+    }
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
     rules::CardFacts facts =
         buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
