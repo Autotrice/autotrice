@@ -509,6 +509,70 @@ bool takesCountAmount(const QString &api, const QString &key)
            (api == QLatin1String("Tap") && key == QLatin1String("ChoiceAmount"));
 }
 
+/// T8-599 SELF-COUNT-CAP: `ChangeNum$ X` where X counts exactly the cards the link itself picks from: the count's
+/// zone is the link's `Origin$`, every type word is one of its `ChangeType$` alternatives, and the counted player is
+/// the link's `DefinedPlayer$ Remembered` (the pass player). The number is only a cap ("any number" is the rule
+/// text), and the chooser sees their own hand or graveyard, so the link is planned with no cap (`ChangeNum$ All`)
+/// instead of baking a count that would need a hidden zone.
+bool countsOwnCandidates(const ScriptAbility &sub, const QString &key, const QString &value,
+                         const QMap<QString, QString> &svars)
+{
+    if (sub.api != QLatin1String("ChangeZone") || key != QLatin1String("ChangeNum") ||
+        !isRememberedPlayerForm(sub.param(QStringLiteral("DefinedPlayer")))) {
+        return false;
+    }
+    const QString origin = sub.param(QStringLiteral("Origin")).trimmed();
+    const QString text = svars.value(value.trimmed(), value).trimmed();
+    const qsizetype space = text.indexOf(QLatin1Char(' '));
+    if (space <= 0 || origin.isEmpty() || origin.contains(QLatin1Char(','))) {
+        return false;
+    }
+    static const QMap<QString, QString> zoneOf = {{QStringLiteral("Count$ValidHand"), QStringLiteral("Hand")},
+                                                  {QStringLiteral("Count$ValidGraveyard"), QStringLiteral("Graveyard")},
+                                                  {QStringLiteral("Count$Valid"), QStringLiteral("Battlefield")},
+                                                  {QStringLiteral("Count$ValidLibrary"), QStringLiteral("Library")},
+                                                  {QStringLiteral("Count$ValidExile"), QStringLiteral("Exile")}};
+    const QString zone = zoneOf.value(text.left(space));
+    const QString selector = text.mid(space + 1).trimmed();
+    if (zone.isEmpty() || zone != origin || selector.isEmpty() || selector.contains(QLatin1Char('$')) ||
+        selector.contains(QLatin1Char('/'))) {
+        return false;
+    }
+    // The type words of one alternative, without the player word: `Card.RememberedPlayerCtrl+ChosenType` is
+    // `Card+ChosenType`.
+    const auto words = [](const QString &alternative) {
+        QString all = alternative;
+        all.replace(QLatin1Char('+'), QLatin1Char('.'));
+        QStringList parts = all.split(QLatin1Char('.'), Qt::SkipEmptyParts);
+        parts.removeAll(QStringLiteral("RememberedPlayerCtrl"));
+        parts.removeAll(QStringLiteral("RememberedPlayerOwn"));
+        parts.sort();
+        return parts.join(QLatin1Char('.'));
+    };
+    QStringList counted;
+    for (const QString &alternative : selector.split(QLatin1Char(','))) {
+        const QString trimmed = alternative.trimmed();
+        if (trimmed.contains(QLatin1Char('!')) ||
+            (!trimmed.contains(QLatin1String("RememberedPlayerCtrl")) &&
+             !trimmed.contains(QLatin1String("RememberedPlayerOwn")))) {
+            return false;
+        }
+        counted << words(trimmed);
+    }
+    QStringList picked;
+    for (const QString &alternative : sub.param(QStringLiteral("ChangeType")).split(QLatin1Char(','))) {
+        if (!alternative.trimmed().isEmpty()) {
+            picked << words(alternative);
+        }
+    }
+    if (picked.isEmpty()) {
+        picked << QStringLiteral("Card");
+    }
+    counted.sort();
+    picked.sort();
+    return counted == picked;
+}
+
 /// REPEAT-REMEMBERED-AMOUNT: an amount that the resolver works out from the remembered set while it plans the link
 /// (`Remembered$Amount`, `Count$RememberedSize`, optionally with literal math). The chain's own earlier links fill that
 /// set, so the amount is left as written instead of being read when the iteration is set up.
@@ -1404,6 +1468,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // Phyresis Outbreak: `-X` from the pass player's counters. It is worked out when the resolve is
                 // planned, before an earlier link (`Poison`) gives them, and no check here sees that link.
                 r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+            } else if (countsOwnCandidates(sub, key, value, svars)) {
+                // T8-599 SELF-COUNT-CAP: the count is the size of this link's own candidate pool, so it only caps
+                // the pick. The chooser sees their own zone: plan the link with no cap instead of baking a count of
+                // a hidden hand or graveyard.
+                value = QStringLiteral("All");
             } else if (Amount amount; takesCountAmount(sub.api, key) && parseIterationAmount(value, svars, amount)) {
                 // A count written out on the link itself (not an SVar name), measured per pass: the iteration player
                 // stands in for the remembered one and the number is baked like every other amount

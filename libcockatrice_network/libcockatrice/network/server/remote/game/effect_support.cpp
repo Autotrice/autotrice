@@ -52,6 +52,7 @@
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
+#include <limits>
 #include <set>
 
 using effecthandlers::findLivePlayer;
@@ -1454,6 +1455,15 @@ bool amountOf(const rules::ScriptAbility &link,
               int *out,
               const QString &fallback)
 {
+    // T8-599 SELF-COUNT-CAP: `ChangeZone | ChangeNum$ All` takes every card the pick offers. The zone handlers cap
+    // the pick at this number, so a count larger than any pool means "no cap".
+    if (link.api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum") &&
+        link.param(key).trimmed() == QLatin1String("All")) {
+        if (out) {
+            *out = std::numeric_limits<int>::max();
+        }
+        return true;
+    }
     return evalAmount(link.param(key, fallback), ctx, out);
 }
 
