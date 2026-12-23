@@ -7260,6 +7260,7 @@ QString runResolveSegment(SegmentContext &seg,
         return true;
     };
     QList<Server_Card *> damagedByLink; // DR2g: the permanents the current DealDamage / DamageAll link really damages
+    QList<Server_Player *> damagedPlayersByLink; // the players the same link really damages (RememberDamaged)
     // EXCESS-DAMAGE: the current DealDamage / DamageAll link's excess settings (CR 120.4a). `excessSVar` stores the
     // damage beyond lethal for later links, `excessDamageTo` sends it to the damaged permanent's controller instead,
     // and the totals are written once the link's targets are dealt with.
@@ -9984,6 +9985,7 @@ QString runResolveSegment(SegmentContext &seg,
                 return refusal;
             }
             damagedByLink.clear();
+            damagedPlayersByLink.clear();
             // EXCESS-DAMAGE: this link's own excess settings (each link starts clean).
             excessSVar = link.param(QStringLiteral("ExcessSVar")).trimmed();
             excessSVarCondition = link.param(QStringLiteral("ExcessSVarCondition")).trimmed();
@@ -10062,6 +10064,7 @@ QString runResolveSegment(SegmentContext &seg,
                         Step hurt{Step::Life, {p}, -rest};
                         hurt.dealsDamage = true;
                         steps.append(hurt);
+                        damagedPlayersByLink.append(p);
                     }
                 }
                 if (hurtNow.isEmpty()) {
@@ -10070,6 +10073,11 @@ QString runResolveSegment(SegmentContext &seg,
                 Step hurt{Step::Life, hurtNow, -hurtAmount};
                 hurt.dealsDamage = true;
                 steps.append(hurt);
+                for (Server_Player *p : hurtNow) {
+                    if (!damagedPlayersByLink.contains(p)) {
+                        damagedPlayersByLink.append(p);
+                    }
+                }
                 return QString();
             };
             dealExcessToPlayer = [&](Server_Player *victim, int hurtAmount) {
@@ -10258,7 +10266,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (const QString dying = resolvearms::planDyingExile(armContext, link); !dying.isEmpty()) {
                 return dying;
             }
-            resolvearms::rememberDamaged(armContext, link, damagedByLink);
+            resolvearms::rememberDamaged(armContext, link, damagedByLink, damagedPlayersByLink);
             ++supportedEffects;
         } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
                    api == QLatin1String("PutCounterAll")) {

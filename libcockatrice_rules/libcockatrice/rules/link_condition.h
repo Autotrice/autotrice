@@ -32,6 +32,9 @@ struct LinkCondition
 {
     bool present = false;      ///< the link carries a ConditionPresent$
     bool onRemembered = false; ///< ConditionDefined$ Remembered: count the remembered cards, not the battlefield
+    /// `ConditionZone$` other than Battlefield (Graveyard, Hand, Exile, Library, Stack): count the cards of every
+    /// player in that zone instead of the battlefield. Empty = the battlefield.
+    QString zone;
     ValidSelector selector;
     ConditionCompare compare;
     /// Why it can't be evaluated, named by the value that is missing: `valid:<part>`, `defined:<form>`,
@@ -50,10 +53,15 @@ struct LinkCondition
         const bool hasDefined = link.has(QStringLiteral("ConditionDefined"));
         const bool hasCompare = link.has(QStringLiteral("ConditionCompare"));
         const bool hasPresent = link.has(QStringLiteral("ConditionPresent"));
+        const bool hasZone = link.has(QStringLiteral("ConditionZone"));
+        const QString prefix = QStringLiteral("param:%1.").arg(link.api);
         if (!hasDefined && !hasCompare && !hasPresent) {
+            // A zone alone is no count: Forge reads ConditionZone$ beside ConditionPresent$.
+            if (hasZone) {
+                out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
+            }
             return out;
         }
-        const QString prefix = QStringLiteral("param:%1.").arg(link.api);
         if (!hasPresent) {
             out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
             return out;
@@ -93,6 +101,18 @@ struct LinkCondition
                                  : op == QLatin1String("EQ") ? ConditionCompare::EQ
                                                              : ConditionCompare::NE;
                 out.compare.value = match.captured(2).toInt();
+            }
+        }
+        if (hasZone) {
+            const QString zone = link.param(QStringLiteral("ConditionZone")).trimmed();
+            static const QStringList zones = {"Graveyard", "Hand", "Exile", "Library", "Stack"};
+            if (zone == QLatin1String("Battlefield")) {
+                // The default zone: nothing to count differently.
+            } else if (!zones.contains(zone)) {
+                out.reasons.append(prefix + QStringLiteral("ConditionZone"));
+            } else if (!out.onRemembered) {
+                // Forge ignores ConditionZone when ConditionDefined$ names the objects to count.
+                out.zone = zone;
             }
         }
         return out;
@@ -153,6 +173,10 @@ struct LinkGate
     /// ("if the remembered player is you").
     QString playerDefined;
     QString playerContains;
+    /// `ConditionChosenColor$`: a comma list of colour words; the colour the source permanent chose as it entered
+    /// (a ChooseColor answer kept on the card) must be one of them. The token links of a card that enters with a
+    /// colour choice run only for the colour it chose.
+    QString chosenColor;
     /// `ConditionLifeTotal$` / `ConditionLifeAmount$`: whose life to read and how to compare it ("if an opponent has
     /// more life than you": `You` against `GTX`, X the greatest opponent life).
     QString lifeTotal;
@@ -249,7 +273,8 @@ struct LinkGate
                link.has(QStringLiteral("ConditionPlayerDefined")) ||
                link.has(QStringLiteral("ConditionPlayerContains")) || link.has(QStringLiteral("ConditionLifeTotal")) ||
                link.has(QStringLiteral("ConditionLifeAmount")) || link.has(QStringLiteral("ConditionManaNotSpent")) ||
-               link.has(QStringLiteral("ConditionNoDifferentColors"));
+               link.has(QStringLiteral("ConditionNoDifferentColors")) ||
+               link.has(QStringLiteral("ConditionChosenColor"));
     }
 
     static bool hasKeys(const ScriptAbility &link)
@@ -322,12 +347,13 @@ struct LinkGate
     }
 
     /// The player forms this gate can name: the ones a resolve can read without remembering players across links.
+    /// `Remembered` names the players this resolve remembered (a damage link's damaged player, a discard's
+    /// discarding player), resolved on the server from the resolve's remembered set or the source's stored one.
     static bool playerFormReadable(const QString &form)
     {
         using Kind = PlayerSpec::Kind;
         const PlayerSpec spec = PlayerSpec::parse(form);
-        return spec.kind != Kind::Unsupported && spec.kind != Kind::RememberedPlayers &&
-               spec.kind != Kind::RememberedPlayer;
+        return spec.kind != Kind::Unsupported;
     }
 
     /// The `ConditionDefined$` forms the resolve can name as cards (linkgate::definedCards on the server).
@@ -492,6 +518,24 @@ struct LinkGate
                 } else {
                     // The colours of the named cards: an effect that changes them disturbs this gate.
                     out.reads.facts = linkfacts::Facts::everything();
+                }
+            }
+            if (link.has(QStringLiteral("ConditionChosenColor"))) {
+                static const QStringList colors = {"white", "blue", "black", "red", "green"};
+                QStringList chosen;
+                bool readable = true;
+                for (const QString &raw : link.param(QStringLiteral("ConditionChosenColor")).split(QLatin1Char(','))) {
+                    const QString color = raw.trimmed().toLower();
+                    if (!colors.contains(color)) {
+                        readable = false;
+                    } else if (!chosen.contains(color)) {
+                        chosen.append(color);
+                    }
+                }
+                if (!readable || chosen.isEmpty()) {
+                    out.reasons.append(prefix + QStringLiteral("ConditionChosenColor"));
+                } else {
+                    out.chosenColor = chosen.join(QLatin1Char(','));
                 }
             }
         }
@@ -817,7 +861,8 @@ struct LinkGate
                    p.first == QLatin1String("ConditionPlayerContains") ||
                    p.first == QLatin1String("ConditionLifeTotal") || p.first == QLatin1String("ConditionLifeAmount") ||
                    p.first == QLatin1String("ConditionManaNotSpent") ||
-                   p.first == QLatin1String("ConditionNoDifferentColors");
+                   p.first == QLatin1String("ConditionNoDifferentColors") ||
+                   p.first == QLatin1String("ConditionChosenColor");
         });
         return out;
     }
