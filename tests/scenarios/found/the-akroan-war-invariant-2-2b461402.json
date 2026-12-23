@@ -1,0 +1,176 @@
+{
+    "cards": [
+        "Island",
+        "Grizzly Bears",
+        "Forest",
+        "Swamp",
+        "Mountain",
+        "Plains",
+        "The Akroan War"
+    ],
+    "name": "the-akroan-war-invariant-2-2b461402",
+    "origin": "found by sim_runner --probe-card \"The Akroan War\" --policy first --seed 1: invariant:2 (2 card conservation: seat A has 44 non-token cards, started with 43\n  A.table: Plains#25(T), Plains#32(T), Plains#28(T), Plains#26, Island#13, Island#9, Island#)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears"
+            ],
+            "hand": [
+                "The Akroan War"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "The Akroan War",
+                "Island",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "B": {
+            "battlefield": [
+                "Grizzly Bears"
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 55,
+        "steps": 22
+    },
+    "steps": [
+        {
+            "card": "The Akroan War",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "The Akroan War",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1,
+                "w": 3
+            }
+        },
+        {
+            "card": "The Akroan War",
+            "do": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "The Akroan War"
+        },
+        {
+            "do": "answer_prompt",
+            "expect": {
+                "invariants": true
+            },
+            "options": [
+                1
+            ]
+        }
+    ],
+    "xfail": "2b461402"
+}

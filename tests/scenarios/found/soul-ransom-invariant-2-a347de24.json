@@ -1,0 +1,173 @@
+{
+    "cards": [
+        "Plains",
+        "Island",
+        "Forest",
+        "Grizzly Bears",
+        "Mountain",
+        "Soul Ransom",
+        "Swamp"
+    ],
+    "name": "soul-ransom-invariant-2-a347de24",
+    "origin": "found by sim_runner --probe-card \"Soul Ransom\" --policy first --seed 1: invariant:2 (2 card conservation: seat A has 44 non-token cards, started with 43\n  A.table: Plains#25(T), Plains#32(T), Plains#28, Plains#26, Island#13(T), Island#9, Island#)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears"
+            ],
+            "hand": [
+                "Soul Ransom"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+                "Grizzly Bears"
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 19
+    },
+    "steps": [
+        {
+            "card": "Soul Ransom",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Soul Ransom",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "u": 1,
+                "w": 2
+            }
+        },
+        {
+            "card": "Soul Ransom",
+            "do": "resolve"
+        },
+        {
+            "do": "answer_prompt",
+            "expect": {
+                "invariants": true
+            },
+            "options": [
+                1
+            ]
+        }
+    ],
+    "xfail": "a347de24"
+}

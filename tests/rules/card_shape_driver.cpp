@@ -3,7 +3,7 @@
 //
 // Needs FORGE_CARDSFOLDER (skips otherwise). Output (to the test's temp dir when the env var is unset; paths printed):
 //   CARD_SHAPES_TSV  one row per line-shape: key, automated, manual, cards, deck_weight, samples, covered, changed
-//   CARD_PICKS_TSV   up to 200 picks: rank, card, file, newly covered line-shapes
+//   CARD_PICKS_TSV   picks (CARD_PICKS_MAX, default 200, 0 = all): rank, card, file, newly covered line-shapes
 // Optional: CARD_SHAPES_BASE=<git rev> sets `changed` for shapes whose ApiName appears in the file name of a file in
 // `git diff --name-only <rev>` (underscores ignored, API of 4+ letters; a rough hint, not a proof).
 //
@@ -620,7 +620,11 @@ TEST(CardShapes, Census)
     }
     QStringList picks{"rank\tcard\tfile\tnewly_covered"};
     int automatedUncoveredLeft = uncoveredAutomated;
-    for (int rank = 1; rank <= 200 && automatedUncoveredLeft > 0; ++rank) {
+    // CARD_PICKS_MAX caps the picks (default 200); 0 picks until every automated line-shape is covered.
+    bool maxOk = false;
+    const int maxPicks = qEnvironmentVariableIntValue("CARD_PICKS_MAX", &maxOk);
+    const int pickLimit = !maxOk ? 200 : (maxPicks <= 0 ? 1000000 : maxPicks);
+    for (int rank = 1; rank <= pickLimit && automatedUncoveredLeft > 0; ++rank) {
         int best = -1;
         double bestGain = 0;
         for (const int i : candidates) {
