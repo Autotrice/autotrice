@@ -3564,6 +3564,24 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             };
             if (refs->sacrificedFacts) {
                 fillFactsSetRef(*refs->sacrificedFacts, facts.sacrificedRef);
+                // CONNECT: `AttachedBy Sacrificed` is the host the sacrificed attachment was on. The paid facts were
+                // built while it was still attached, so each carries the host's facts.
+                rules::CardFacts::CreatureTypeRef &hostRef = facts.attachedBySacrificedTypeRef;
+                hostRef.known = true;
+                for (const rules::CardFacts &cf : *refs->sacrificedFacts) {
+                    if (!cf.attachedToFacts) {
+                        hostRef.known = false;
+                        continue;
+                    }
+                    hostRef.typesMutable = hostRef.typesMutable || cf.attachedToFacts->typesMutable;
+                    hostRef.changeling = hostRef.changeling || cf.attachedToFacts->changeling;
+                    hostRef.known = hostRef.known && cf.attachedToFacts->typesKnown;
+                    for (const QString &type : cf.attachedToFacts->types) {
+                        if (!hostRef.types.contains(type)) {
+                            hostRef.types.append(type);
+                        }
+                    }
+                }
             }
             if (refs->discardedFacts) {
                 fillFactsSetRef(*refs->discardedFacts, facts.discardedRef);

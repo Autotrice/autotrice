@@ -884,6 +884,79 @@ QString planSearchBy(const rules::ScriptAbility &link,
             }
         }
     }
+    // CONNECT: `AttachAfter$ <selector>`: the found card enters, then the searcher picks a host among the permanents
+    // the selector names (Quest for the Holy Relic, Stonehewer Giant). With no legal host it enters unattached; one
+    // host is taken without a question. The question comes after the card pick, so it is the next stored answer.
+    if (!spec.attachAfter.isEmpty() && destination == QLatin1String(ZoneNames::TABLE) && !chosenCards.isEmpty()) {
+        if (receiver) {
+            return manual; // the card enters another player's battlefield; "you" is not the searcher then
+        }
+        const rules::ValidSelector hostSelector = rules::ValidSelector::parse(spec.attachAfter);
+        if (!hostSelector.isSupported()) {
+            return manual;
+        }
+        struct HostChoice
+        {
+            Server_Card *card;
+            Server_Player *controller;
+        };
+        QMap<QString, HostChoice> byKey;
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.responderId = searcher->getPlayerId();
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Choose a permanent to attach the found card to");
+        for (Server_Player *p : ctx.players) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                if (permanent->isOfferedTrigger() || permanent->getFaceDown()) {
+                    continue;
+                }
+                const rules::Match m =
+                    hostSelector.matches(serverrules::factsOf(*ctx.library, permanent, p == searcher));
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 can host the found card; attach it by hand")
+                        .arg(nameOf(permanent));
+                }
+                if (m != rules::Match::Yes) {
+                    continue;
+                }
+                if (!effecthandlers::attachedToRefusal(ctx, chosenCards.first(), searcher, permanent, p).isEmpty()) {
+                    continue; // an illegal host (enchant/equip restriction, protection): never offered
+                }
+                PromptOption option;
+                option.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(permanent->getId());
+                option.label = nameOf(permanent);
+                option.playerId = p->getPlayerId();
+                option.zoneName = ZoneNames::TABLE;
+                option.cardId = permanent->getId();
+                prompt.options.append(option);
+                byKey.insert(option.key, {permanent, p});
+            }
+        }
+        if (prompt.options.size() > 40) {
+            return QStringLiteral("too many permanents can host the found card; attach it by hand");
+        }
+        if (!prompt.options.isEmpty()) {
+            QString chosenKey;
+            if (prompt.options.size() == 1) {
+                chosenKey = prompt.options.first().key;
+            } else {
+                QStringList keys;
+                if (!ctx.ask(prompt, keys)) {
+                    return {}; // the question is pending
+                }
+                chosenKey = keys.first();
+            }
+            const HostChoice host = byKey.value(chosenKey);
+            if (!host.card) {
+                return QStringLiteral("the chosen permanent is no longer there; attach it by hand");
+            }
+            attachHost = host.card;
+            attachController = host.controller;
+        }
+    }
     QList<int> chosenIds;
     QHash<int, QString> manualTableReasons;
     for (Server_Card *chosen : chosenCards) {
