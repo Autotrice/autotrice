@@ -715,6 +715,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_471_destroy_all_and_tap_all_relative_to_test
   t8_473_mass_effects_read_the_chosen_type_or_test
   t8_478_one_when_you_do_trigger_per_remembered_test
+  train_t8_487_prevention_that_gains_life_and_two_rewrites_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
