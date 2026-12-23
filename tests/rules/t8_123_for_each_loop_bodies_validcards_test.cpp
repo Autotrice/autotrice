@@ -127,16 +127,16 @@ TEST(T8_123ForEachLoopBodiesValidCards, OtherChainStateInASelectorStaysManual)
         << plan.reasons.join(",").toStdString();
 }
 
-TEST(T8_123ForEachLoopBodiesValidCards, SelectorTheSharedReaderCannotJudgeStaysManual)
+TEST(T8_123ForEachLoopBodiesValidCards, PlayerIsRememberedIsThePassPlayer)
 {
-    // Promise of Loyalty: `ControlledBy Player.IsRemembered` is not a controller reference ValidSelector reads, so the
-    // link keeps its RepeatEach reason instead of being renamed into a valid: one.
+    // Promise of Loyalty: `ControlledBy Player.IsRemembered` names the player the pass is on, which the body reader
+    // writes as the `Remembered` controller reference ValidSelector reads (the resolver frames that player).
     const auto plan =
         planFor(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA"),
                 {{QStringLiteral("DBA"), QStringLiteral("DB$ SacrificeAll | ValidCards$ "
                                                         "Creature.!IsRemembered+ControlledBy Player.IsRemembered")}});
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:SacrificeAll.ValidCards")))
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_FALSE(plan.reasons.contains(QStringLiteral("repeat:SacrificeAll.ValidCards")))
         << plan.reasons.join(",").toStdString();
 }
 
