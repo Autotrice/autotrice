@@ -40,6 +40,12 @@ struct TargetSpec
     /// have declared an attack with a creature this turn (server_cast_restrictions reads the same record). A plain
     /// player term in the same list lifts it.
     bool attackedWithCreaturesThisTurn = false;
+    /// `Player.LostLifeThisTurn`: the targeted player must have lost life this turn (the turn history's lifeLost,
+    /// which the count reader already reads). A plain player term in the same list lifts it.
+    bool lostLifeThisTurn = false;
+    /// `Any.wasDealtDamageThisTurn`: the targeted player must have been dealt damage this turn (the turn history's
+    /// damageTaken). The card side of the term reads marked damage, as `wasDealtDamageThisTurn` always has.
+    bool wasDealtDamageThisTurn = false;
     /// `Player.hasMoreLife` / `Player.hasMoreLifeThanYou`: the targeted player must have more life than the source's
     /// controller, read as of activation (Keeper of the Flame). A plain player term in the same list lifts it.
     bool moreLifeThanYou = false;

@@ -291,6 +291,16 @@ struct DefinedSpec
         }
         return false;
     }
+    /// SPAWNER-REF: whether some part reads the record of the trigger that spawned the link, so one must have.
+    [[nodiscard]] bool usesSpawner() const
+    {
+        for (const DefinedSpec &part : parts) {
+            if (part.usesSpawner()) {
+                return true;
+            }
+        }
+        return spawner;
+    }
     /// Reads the cards an activated ability's cost sacrificed or an earlier link remembered as sacrificed.
     [[nodiscard]] bool usesSacrificed() const
     {

@@ -76,6 +76,10 @@ struct RememberedCards
     /// Planning-time only, like the cards: not kept across a pause (a later segment refuses instead).
     QList<Server_Player *> players;
     bool playersProduced = false;
+    /// The hands an earlier RevealHand of this resolve showed to the caster (every card they held then), by player.
+    /// A count of the targeted player's hand reads one only when it still holds exactly these cards, so a count
+    /// never looks into an unrevealed hand.
+    QHash<const Server_Player *, QList<Server_Card *>> revealedHands;
     /// The UnlessCost$ of a `RememberDamaged$ True` link was paid, so that link damaged (and remembered) nobody. A
     /// `ConditionPlayerDefined$ Remembered` gate then reads "no player" instead of an unknown memory. Planning-time
     /// only, like the players.

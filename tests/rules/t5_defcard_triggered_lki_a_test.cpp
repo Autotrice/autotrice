@@ -200,7 +200,7 @@ TEST(T5DefcardTriggeredLkiA, StillManualForms)
     manual(triggered("Attacks | ValidCard$ Creature | Execute$ Trig",
                      "ChangeZone | Defined$ Self & Spawner>TriggeredAttackerLKICopy | Origin$ Battlefield | "
                      "Destination$ Hand"),
-           "the spawning trigger's objects are not carried");
+           "no trigger made this one, so there is no spawner to read");
     // #2189 read TriggeredObject[LKICopy] as the event card, which a counter event records (the permanent the
     // counters went on); an object the counter event has no record of stays manual.
     EXPECT_TRUE(triggeredWith("CounterPlayerAddedAll", "ValidObject$ Creature | ValidSource$ You",

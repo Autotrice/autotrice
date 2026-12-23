@@ -961,7 +961,12 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         if (remembered) {
             spec.fromRemembered = true;
         }
-        if (!remembered && (!spec.library || !(owned && randomPick))) {
+        // With another chooser the pool is every remembered card, whoever holds it: a line that also narrows it to one
+        // player's cards would offer the wrong ones.
+        // The controller a RepeatEach pass writes is no limit of the card's own: the selector already says it.
+        const bool narrowed = !casterChooses && ((!of.isEmpty() && !isRememberedPlayer(of)) || !ownerOf.isEmpty() ||
+                                                 !controlledBy.isEmpty());
+        if (narrowed || (!remembered && (!spec.library || !(owned && randomPick)))) {
             // The library is hidden: only remembered cards or a random pick of the caster's own cards are read.
             spec.library = false;
             spec.zones.removeAll(QStringLiteral("Library"));
@@ -1133,7 +1138,8 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, con
         (ability.has(QStringLiteral("TargetMax")) || ability.has(QStringLiteral("TargetMin")))) {
         reasons.append(QStringLiteral("choosecard:targets")); // a target count is read only for DefinedCards$ Targeted
     }
-    if ((spec.hand || spec.library) && ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True")) {
+    if ((spec.hand || spec.zones.contains(QLatin1String("Library"))) &&
+        ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True")) {
         reasons.append(QStringLiteral("choosecard:reveal")); // a hidden-zone choice emits no reveal
     }
     return reasons;
