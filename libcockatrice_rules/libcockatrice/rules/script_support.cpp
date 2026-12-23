@@ -137,9 +137,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
         // ValidCards$ is not a subject Forge's PutCounter reads (CountersPutEffect), so the ValidCards group below
         // only takes it when it repeats the link's default subject.
+        // Choices$ with Chooser$: the named player picks the permanent the counters go on (Choices$ alone: the caster).
         {"PutCounter",
          {"CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
-          "DividedAsYouChoose", "Subtract"}},
+          "DividedAsYouChoose", "Subtract", "Choices", "Chooser"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
@@ -2037,6 +2038,30 @@ void checkParams(const ScriptAbility &ability,
         if (playerProtection && (key == QLatin1String("Defined") || key == QLatin1String("KW"))) {
             continue; // PLAYER-PROTECTION: read by isPlayerProtectionPump
         }
+        if (key == QLatin1String("Defined") && !allowed.contains(key)) {
+            // ACTING-PLAYER: a group effect that sweeps one player's permanents reads `Defined$` as that player
+            // (TapAll / UntapAll: Power Sink's target spell controller, Sands of Time's upkeep player; the
+            // server's sweep loop is restricted to them). PumpAll reads only the target-player word: the pump
+            // arm already sweeps the targeted player's permanents, and the chain supplies that target.
+            const QString who = value.trimmed();
+            const bool group = ability.api == QLatin1String("TapAll") || ability.api == QLatin1String("UntapAll");
+            if (group && PlayerSpec::parse(who).namesOnePlayer()) {
+                // The one player's permanents are swept; the trigger scope decides at resolve which player a
+                // Triggered* word names (definedresolver), and a word it can't name refuses rather than guesses.
+                continue;
+            }
+            if (ability.api == QLatin1String("PumpAll") &&
+                (who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer")) &&
+                chainTargetPlayerSupported(ability, who, hasTarget)) {
+                continue;
+            }
+        }
+        if (key == QLatin1String("Defined") && allowed.contains(key) &&
+            !PlayerSpec::topOfLibraryPlayer(value).isEmpty()) {
+            // ACTING-PLAYER: the top card of one player's library (`ValidLibrary Card.TopLibrary+ControlledBy P`)
+            // is read as `DefinedPlayer$ P` by the handler; the card selector itself is not a DefinedSpec form.
+            continue;
+        }
         if (ability.kind != QLatin1String("AB") &&
             (key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed") ||
              key == QLatin1String("Exhaust") || key == QLatin1String("Activation"))) {
@@ -3243,6 +3268,19 @@ void checkParams(const ScriptAbility &ability,
     if (ability.api == QLatin1String("ExchangeLifeVariant") && !ability.has(QStringLiteral("Mode"))) {
         // EXCHANGE-LIFE-VARIANT: what of the source is exchanged with the life total.
         reasons.append(QStringLiteral("param:ExchangeLifeVariant.Mode"));
+    }
+    if (ability.api == QLatin1String("PutCounter")) {
+        // ACTING-PLAYER: `Choices$` names the permanents to pick from and `Chooser$` who answers the pick (the caster
+        // when it is left out). One player must be able to answer, and there must be something to pick.
+        if (ability.has(QStringLiteral("Chooser")) &&
+            (!chooserNamesOnePlayer(ability.param(QStringLiteral("Chooser"))) ||
+             !ability.has(QStringLiteral("Choices")))) {
+            reasons.append(QStringLiteral("param:PutCounter.Chooser"));
+        }
+        if (ability.has(QStringLiteral("Choices")) &&
+            !ValidSelector::unsupportedWithSVars(ability.param(QStringLiteral("Choices")).trimmed(), svars).isEmpty()) {
+            reasons.append(QStringLiteral("param:PutCounter.Choices"));
+        }
     }
     if (ability.api == QLatin1String("Bookkeeping")) {
         // MEMORY-BOOKKEEPING: the extra memory links read a named set. ImprintCards$ names what to keep as
@@ -6181,8 +6219,10 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         return reasons;
     }
     const ScriptAbility unpaid = paidGate != OptionalPaidGate::None ? withoutOptionalPaidGate(ungifted) : ungifted;
-    const ScriptAbility unkicked =
-        hasKickedCondition(unpaid) || hasEvokedCondition(unpaid) ? withoutKickedCondition(unpaid) : unpaid;
+    const ScriptAbility unkicked = hasKickedCondition(unpaid) || hasEvokedCondition(unpaid) ||
+                                           hasSurgedCondition(unpaid) || hasBlitzedCondition(unpaid)
+                                       ? withoutKickedCondition(unpaid)
+                                       : unpaid;
     // CONDITION-GATE: `ConditionPresent$` / `ConditionDefined$` / `ConditionCompare$` is a gate the resolver measures
     // when it plans the link; the effect is judged without it.
     const LinkGate linkGate = LinkGate::parse(unkicked);
@@ -6637,6 +6677,23 @@ QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString,
     return {QStringLiteral("param:%1.%2").arg(ability.api, key)};
 }
 
+bool chooserNamesOnePlayer(const QString &who)
+{
+    const QString form = who.trimmed();
+    if (form.isEmpty()) {
+        return false;
+    }
+    // One opponent at the table: the server asks the caster which one when several are left (chooserOrAsk). The
+    // PlayerSpec form is a set (all opponents), so it is read here instead.
+    if (form == QLatin1String("Opponent") || form == QLatin1String("Player.Opponent")) {
+        return true;
+    }
+    // The server reads Forge's spelling of the attacked player as the trigger's defending player.
+    const QString specForm =
+        form == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : form;
+    return PlayerSpec::parse(specForm).namesOnePlayer();
+}
+
 bool definedBesidePlayerTarget(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("ValidTgts")) || !ability.has(QStringLiteral("Defined")) ||
@@ -6660,6 +6717,66 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
 {
     // No chain walk: there is no parent link to judge, so a target of any count stands for ParentTarget, as before.
     return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);
+}
+
+/// SPLICE: @p text with every SVar name in @p renamed replaced as a whole identifier. Names are matched between
+/// non-identifier characters, so `X/Plus.1` renames its `X` and leaves `Plus.1` alone.
+static QString renameSvarRefs(const QString &text, const QMap<QString, QString> &renamed)
+{
+    if (renamed.isEmpty() || text.isEmpty()) {
+        return text;
+    }
+    const auto isNameChar = [](const QChar c) { return c.isLetterOrNumber() || c == QLatin1Char('_'); };
+    QString out;
+    out.reserve(text.size());
+    int i = 0;
+    while (i < text.size()) {
+        if (!isNameChar(text.at(i))) {
+            out += text.at(i);
+            ++i;
+            continue;
+        }
+        int end = i + 1;
+        while (end < text.size() && isNameChar(text.at(end))) {
+            ++end;
+        }
+        const QString token = text.mid(i, end - i);
+        out += renamed.value(token, token);
+        i = end;
+    }
+    return out;
+}
+
+SplicedChain
+spliceChain(const CardFace &host, const CardFace &spliced, const QString &prefix, const QMap<QString, QString> &taken)
+{
+    SplicedChain out;
+    out.face = host;
+    // A name the host or an earlier spliced card already has would be overwritten by this card's value (and this
+    // card's chain would read theirs), so it is renamed for this card alone.
+    QMap<QString, QString> renamed;
+    for (auto it = spliced.svars.cbegin(); it != spliced.svars.cend(); ++it) {
+        if (host.svars.contains(it.key()) || taken.contains(it.key())) {
+            renamed.insert(it.key(), prefix + it.key());
+        }
+    }
+    for (auto it = spliced.svars.cbegin(); it != spliced.svars.cend(); ++it) {
+        const QString name = renamed.value(it.key(), it.key());
+        const QString value = renameSvarRefs(it.value(), renamed);
+        out.face.svars.insert(name, value);
+        out.added.insert(name, value);
+    }
+    for (const ScriptAbility &ability : spliced.abilities) {
+        if (ability.kind != QLatin1String("SP")) {
+            continue;
+        }
+        ScriptAbility link = ability;
+        for (auto &param : link.params) {
+            param.second = renameSvarRefs(param.second, renamed);
+        }
+        out.links.append(link);
+    }
+    return out;
 }
 
 QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers, bool remembersPlayers)
@@ -7608,13 +7725,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Firebending")) {
             // KW-FIREBENDING: CardScript::parse expands `Firebending:<N>` into an Attacks trigger running
-            // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. X is read when the face
-            // defines it; any other shape stays manual by name.
+            // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. An amount the expansion can't
+            // read stays manual by name, here and on that trigger.
             entry.recognised = true;
-            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
-            bool ok = false;
-            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
-            if ((!ok || amount < 1) && !keywordXAmountReadable(line, face.svars)) {
+            if (firebendingAmount(line, face.svars).isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:Firebending.amount"));
             }
         } else if (line.trimmed().startsWith(QLatin1String("Partner with:"))) {
@@ -7857,6 +7971,17 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-UMBRA (CR 702.88a): the server replaces the destruction of the enchanted permanent by destroying
             // the Aura (server_card_effects.cpp), so the line is understood and runs. Any other shape is manual.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Hideaway")) {
+            // KW-HIDEAWAY: CardScript::parse expands Hideaway:<N> (a plain positive integer) into a ChangesZone
+            // trigger running a Dig, which the `T:` and effect checks judge. X or another shape is not expanded and
+            // stays manual by name.
+            entry.recognised = true;
+            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (!ok || amount < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Hideaway.amount"));
+            }
         } else if (entry.family == QLatin1String("Ingest") || entry.family == QLatin1String("Increment") ||
                    entry.family == QLatin1String("Extort")) {
             // KW-INGEST / KW-INCREMENT / KW-EXTORT: CardScript::parse expands Ingest and Increment into their

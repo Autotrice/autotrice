@@ -3361,8 +3361,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             ges.enqueueGameEvent(event, player->getPlayerId());
         }
     }
-    if ((record.xRecorded || record.evokeRecorded || record.overloadRecorded || record.kickRecorded ||
-         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
+    if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
+         record.overloadRecorded || record.kickRecorded || record.paidRecorded || record.giftRecorded ||
+         record.manaSpentRecorded || record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -3382,6 +3383,12 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.evokeRecorded) {
                     spell->setEvoked(false);
+                }
+                if (record.surgeRecorded) {
+                    spell->setSurged(false);
+                }
+                if (record.blitzRecorded) {
+                    spell->setBlitzed(false);
                 }
                 if (record.overloadRecorded) {
                     spell->setOverloaded(false);
@@ -3601,6 +3608,21 @@ rules::BoardView costBoard(Server_Game *game,
     const int phase = game->getActivePhase(); // the two main phases are 3 and 9
     board.inOwnMainPhase = game->getActivePlayer() == controller->getPlayerId() && (phase == 3 || phase == 9);
     board.isNight = game->getDayTime() == Server_Game::DayTime::Night;
+    // A hand is hidden from everyone but its owner: the caster's own cards are listed so a typed condition such as
+    // `IsPresent$ Land.YouOwn | PresentZone$ Hand` can be matched (the selector itself keeps to your own hand).
+    if (const Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND, nullptr)) {
+        QList<rules::CardFacts> handFacts;
+        for (const Server_Card *card : hand->getCards()) {
+            if (card->getFaceDown() || card->getDestroyOnZoneChange()) {
+                continue;
+            }
+            rules::CardFacts facts = serverrules::factsOf(library, card, true, card == source, false, source);
+            facts.ownerKnown = true; // a hand belongs to its owner
+            facts.youOwn = true;
+            handFacts.append(facts);
+        }
+        board.yourHand = handFacts;
+    }
     return board;
 }
 
@@ -4029,10 +4051,14 @@ void considerCostStatic(CostChanges &out,
                     (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::STACK))) {
                     m = rules::Match::No;
                 }
-            } else if (dynamic_cast<const Server_Player *>(item) &&
-                       !mod.validTargetText.contains(QLatin1String("Player")) &&
-                       !mod.validTargetText.contains(QLatin1String("Any"))) {
-                m = rules::Match::No; // a card selector never matches a player
+            } else if (const auto *targetPlayer = dynamic_cast<const Server_Player *>(item)) {
+                if (mod.validTargetEnchantedPlayer && source->getEnchantedPlayerId() == targetPlayer->getPlayerId()) {
+                    // `ValidTarget$ Player.EnchantedBy`: the player the source Aura is attached to.
+                    m = rules::Match::Yes;
+                } else if (!mod.validTargetEnchantedPlayer && !mod.validTargetText.contains(QLatin1String("Player")) &&
+                           !mod.validTargetText.contains(QLatin1String("Any"))) {
+                    m = rules::Match::No; // a card selector never matches a player
+                }
             }
             any = any || m == rules::Match::Yes;
             unknown = unknown || m == rules::Match::Unknown;
@@ -5195,6 +5221,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
     bool awakenChosen = false; ///< the alternative cost the payer chose is the Awaken cost
+    const QString permissionMode = game->getPlayBook().castModeOf(player->getPlayerId(), spell);
+    if (!permissionMode.isEmpty() && !request.altCost && !request.hasCost) {
+        // A permission that names a cast mode only lets the card be played through that mode: the normal cost is not
+        // an option (a blitz permission from a graveyard is not a normal cast from there).
+        gaplog::recordGap(game, QStringLiteral("refused:cast-mode"), spell->getName(), {}, {},
+                          QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
+                          QStringLiteral("mana"));
+        return refusedPayment(result, QStringLiteral("cast it with the %1 mode: the permission does not allow its "
+                                                     "normal cost")
+                                          .arg(permissionMode));
+    }
     std::optional<rules::AltCostPick> altPickSpec;
     QList<int> altChosen;
     CostPayResult::AltPickNeeded altNeeded;
@@ -5221,11 +5258,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         const QString castFrom = spell->getCastFromZone();
         const bool fromGraveyard = castFrom == QLatin1String(ZoneNames::GRAVE);
-        // KW-MAYHEM / KW-HARMONIZE: a card in a graveyard may be cast for one of those costs. The other alternative
-        // costs were priced before this (Flashback, Escape), so they are not combined with a graveyard cast.
+        // KW-MAYHEM / KW-HARMONIZE / KW-BLITZ: a card in a graveyard may be cast for one of those costs. The other
+        // alternative costs were priced before this (Flashback, Escape), so they are not combined with a graveyard
+        // cast.
         const bool graveyardAltOffered =
-            std::any_of(alts.cbegin(), alts.cend(),
-                        [](const rules::AlternativeCostStatic &alt) { return alt.mayhem || alt.harmonize; });
+            std::any_of(alts.cbegin(), alts.cend(), [&](const rules::AlternativeCostStatic &alt) {
+                return alt.mayhem || alt.harmonize || alt.isCastMode(permissionMode);
+            });
         if (fromGraveyard && !graveyardAltOffered) {
             return refusedPayment(result, QStringLiteral("alt-cost: not combined with a graveyard cast: pay by hand"));
         }
@@ -5235,8 +5274,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         QStringList unavailable;
         const rules::AlternativeCostStatic *chosen = nullptr;
         for (const rules::AlternativeCostStatic &alt : alts) {
-            if (fromGraveyard && !alt.mayhem && !alt.harmonize) {
-                continue; // only Mayhem and Harmonize work from a graveyard here
+            if (fromGraveyard && !alt.mayhem && !alt.harmonize && !alt.isCastMode(permissionMode)) {
+                continue; // only Mayhem, Harmonize and a permitted cast mode work from a graveyard here
+            }
+            if (!permissionMode.isEmpty() && !alt.isCastMode(permissionMode)) {
+                gaplog::recordGap(game, QStringLiteral("refused:cast-mode"), spell->getName(), {}, {},
+                                  QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
+                                  QStringLiteral("mana"));
+                unavailable << QStringLiteral("alt-cost: the permission is for the %1 cast only").arg(permissionMode);
+                continue;
             }
             if (!alt.isSupported()) {
                 unavailable << QStringLiteral("alt-cost:unreadable: %1; pay by hand")
@@ -5272,6 +5318,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             } else if (alt.prowl) {
                 // KW-PROWL (CR 702.76): needs a player dealt combat damage this turn by a creature sharing a type.
                 holds = rules::prowlHolds(*game->getTurnHistory(), serverrules::factsOf(*library, spell, true));
+            } else if (alt.surge) {
+                // KW-SURGE: an earlier spell was cast this turn by the caster (or a teammate; the server keeps no
+                // teams). The spell being cast is skipped by its identity.
+                holds = rules::surgeHolds(*game->getTurnHistory(), player->getPlayerId(),
+                                          reinterpret_cast<quintptr>(spell), spell->getZoneChanges());
             } else if (alt.mayhem) {
                 // KW-MAYHEM: cast from a graveyard only if the card was discarded this turn.
                 holds = game->getTurnHistory()->wasDiscarded(quintptr(spell)) ? rules::Match::Yes : rules::Match::No;
@@ -5320,6 +5371,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.altCharged = true;
         sneakChosen = chosen->sneak;
         result.evokeCharged = chosen->evoke;
+        result.surgeCharged = chosen->surge;
+        result.blitzCharged = chosen->blitz;
         result.overloadCharged = chosen->overload;
         awakenChosen = chosen->awaken;
         {
@@ -6769,6 +6822,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.evokeCharged) {
         spell->setEvoked(true);
         record.evokeRecorded = true;
+    }
+    if (result.surgeCharged) {
+        spell->setSurged(true);
+        record.surgeRecorded = true;
+    }
+    if (result.blitzCharged) {
+        spell->setBlitzed(true);
+        record.blitzRecorded = true;
     }
     if (result.overloadCharged) {
         spell->setOverloaded(true);

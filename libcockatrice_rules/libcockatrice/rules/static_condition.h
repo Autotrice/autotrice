@@ -79,8 +79,11 @@ struct StaticCondition
     ValidSelector presentSelector;
     QString presentZone =
         QStringLiteral("Battlefield"); ///< a zone list: Battlefield, Graveyard, Hand, Library or Exile
-    QString presentPlayer;        ///< PresentPlayer$ You or Opponent; empty counts every player's
-    bool presentSelfOnly = false; ///< PresentDefined$ Self
+    QString presentPlayer;             ///< PresentPlayer$ You or Opponent; empty counts every player's
+    bool presentSelfOnly = false;      ///< PresentDefined$ Self
+    /// IsPresent$ in hand with a selector that isn't met by every card: the hand's cards are needed, not only its
+    /// size. A caller that knows the hand fills BoardView::yourHand; otherwise the count stays Unknown.
+    bool presentHandNeedsFacts = false;
     /// PresentDefined$ as written: "Self" (the source only) or "Remembered" (the cards the source remembers).
     QString presentDefined;
     std::shared_ptr<const StaticCondition> secondPresence; ///< IsPresent2$ and its companions
@@ -88,10 +91,10 @@ struct StaticCondition
     /// Why it can't be evaluated (`param:Condition`, `compare:XX1`, `zone:Stack`, `selector:...`).
     QStringList reasons;
     /// `Condition$
-    /// PlayerTurn|NotPlayerTurn|Threshold|Hellbent|Metalcraft|Delirium|Monarch|FatefulHour|Blessing|MaxSpeed` (the
-    /// controller's turn, 7+ cards in their graveyard, no cards in hand, 3+ artifacts, 4+ card types in the graveyard,
-    /// they are the monarch, 5 or less life, they have the city's blessing), plus `Revolt`, `Bargain` and `Foretold`
-    /// (cast flags) and `Evolve` (the entering creature against the source); empty for none.
+    /// PlayerTurn|NotPlayerTurn|Threshold|Hellbent|Metalcraft|Delirium|Monarch|FatefulHour|Blessing|MaxSpeed|Night`
+    /// (the controller's turn, 7+ cards in their graveyard, no cards in hand, 3+ artifacts, 4+ card types in the
+    /// graveyard, they are the monarch, 5 or less life, they have the city's blessing, it is night), plus `Revolt`,
+    /// `Bargain` and `Foretold` (cast flags) and `Evolve` (the entering creature against the source); empty for none.
     QString named;
     /// A trigger's `CheckOnTriggeredCard$` gate: the expressions are counted for the card the event is about (the
     /// land that entered), not for the trigger's host, so the evaluator reads that card as the source.

@@ -585,7 +585,13 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
            destination == QLatin1String("Exile") ||
            // B2: onto the battlefield under the owner's control (no GainControl$ read here)
            (destination == QLatin1String("Battlefield") && !ability.has(QStringLiteral("GainControl"))))));
-    if (ownOnly ? !(same || otherSearch) : !(same || you || targeted || named || opponent)) {
+    // B2: the caster searches another named player's library and takes the found card onto their own battlefield
+    // (Mimeofacture's `DefinedPlayer$ TargetedController | Chooser$ You | GainControl$ True`): planLibrarySearch
+    // reads that pair, with the caster answering the pick.
+    const bool gainFromOther = you && !owner.isEmpty() && chooserNamesOnePlayer(owner) &&
+                               destination == QLatin1String("Battlefield") &&
+                               ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("True");
+    if (ownOnly ? !(same || otherSearch || gainFromOther) : !(same || you || targeted || named || opponent)) {
         return {QStringLiteral("param:ChangeZone.Chooser")};
     }
     return {};
@@ -809,8 +815,13 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
     }
     reasons.append(checkChangeType(ability, svars));
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    // ZONE-MOVE-OPTIONS: a hand pick into a graveyard (Song of Seasons: "put one of them into your graveyard")
+    // moves a card out of the caster's hand, which the server plans like the battlefield or library pick.
+    const bool handToGraveyard =
+        destination == QLatin1String("Graveyard") && !fromSideboard && originIs(ability, {QStringLiteral("Hand")});
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library") &&
-        destination != QLatin1String("Exile") && !(fromSideboard && destination == QLatin1String("Hand"))) {
+        destination != QLatin1String("Exile") && !handToGraveyard &&
+        !(fromSideboard && destination == QLatin1String("Hand"))) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     // Q2c: a card exiled from the hand goes face down (known to its owner alone). Only exile reads it.
@@ -1156,8 +1167,12 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
           !ability.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource"))))) {
         reasons.append(QStringLiteral("param:ChangeZone.AtRandom"));
     }
-    if (ability.has(QStringLiteral("Chooser")) || ability.has(QStringLiteral("DefinedPlayer"))) {
-        reasons.append(QStringLiteral("param:ChangeZone.Chooser")); // the server reads only the caster's own pick
+    // ACTING-PLAYER: the chooser answers the pick (Invasion of Alara: the caster picks one of the exiled cards), which
+    // the server's pick reads through planForChoosers. A DefinedPlayer$ is not read by this pick's pool, and a set of
+    // players can't answer as one.
+    if (ability.has(QStringLiteral("DefinedPlayer")) ||
+        (ability.has(QStringLiteral("Chooser")) && !chooserNamesOnePlayer(ability.param(QStringLiteral("Chooser"))))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Chooser"));
     }
     // J4d: `GainControl$ True` takes the cards exiled with the source (any player's exile) onto the battlefield under
     // the caster's control; the server reads no other exile pick with it.
@@ -1635,7 +1650,11 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     const bool originFromList = namedCard && !originParts.isEmpty() &&
                                 std::all_of(originParts.cbegin(), originParts.cend(),
                                             [](const QString &part) { return namedOriginZones.contains(part); });
-    const bool definedAnywhere = originFromDefined || originFromList;
+    // J4d: `Origin$ All` names wherever the card is now: the trigger's card (Edea, Possessed Sorceress) or an
+    // imprinted one (Siren's Ruse: exile it, then return the imprinted card). The server finds each card's zone.
+    const bool originFromAny =
+        originParts == QStringList{QStringLiteral("All")} && (namedCard || kind == DefinedSpec::Imprinted);
+    const bool definedAnywhere = originFromDefined || originFromList || originFromAny;
     // P4b: `Defined$ ValidGraveyard <selector>` moves every matching graveyard card (the server's planCards path).
     // The plain move reads Tapped, GainControl, Attacking and WithCounters; the rest stays manual.
     if (definedSpec.kind == DefinedSpec::ValidGraveyard) {
@@ -2403,7 +2422,12 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         }
         bool ok = false;
         const int position = ability.param(QStringLiteral("LibraryPosition")).trimmed().toInt(&ok);
-        if (ability.has(QStringLiteral("LibraryPosition")) && (!ok || position > 0)) {
+        // I-009: a spell goes to the hand, exile or the top or bottom of the library. A target that may be a
+        // permanent or a spell (Commit: Origin$ Battlefield,Stack) puts whichever it is into the library at a set
+        // position: the battlefield path places a permanent there and the stack path places the spell.
+        const bool alsoBattlefield = originSet.contains(QStringLiteral("Battlefield"));
+        if (ability.has(QStringLiteral("LibraryPosition")) &&
+            (!ok || position < -1 || (position > 0 && !alsoBattlefield))) {
             reasons.append(QStringLiteral("zone:ChangeZone.LibraryPosition"));
         }
     } else if (origin == QLatin1String("Battlefield")) {

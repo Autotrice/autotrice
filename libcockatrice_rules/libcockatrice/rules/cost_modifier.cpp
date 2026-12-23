@@ -188,6 +188,9 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.applies = Applies::Spell;
     } else if (type == QLatin1String("Ability")) {
         mod.applies = Applies::Ability;
+    } else if (type == QLatin1String("Foretell")) {
+        // `Type$ Foretell`: the cost of the foretell special action (CR 702.143a), read by the foretell payment.
+        mod.applies = Applies::SpecialAction;
     } else if (!type.isEmpty()) {
         mod.reasons.append(QStringLiteral("type:") + type);
     }
@@ -330,8 +333,16 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.validTargetText = ability.param(key("ValidTarget")).trimmed();
         // `ValidTarget$Spell.X` names a spell on the stack: read X like a card (the server also checks the target
         // is a spell). Only when every alternative is a Spell, so a mixed list is not half-applied.
-        const QStringList alternatives = mod.validTargetText.split(QLatin1Char(','));
-        bool allSpells = !mod.validTargetText.isEmpty();
+        QStringList alternatives = mod.validTargetText.split(QLatin1Char(','));
+        // `Player.EnchantedBy`: the player the source Aura is attached to. It is a player word, not a card
+        // selector, so it is taken out of the text ValidSelector reads and matched by the server.
+        for (int i = alternatives.size() - 1; i >= 0; --i) {
+            if (alternatives.at(i).trimmed() == QLatin1String("Player.EnchantedBy")) {
+                mod.validTargetEnchantedPlayer = true;
+                alternatives.removeAt(i);
+            }
+        }
+        bool allSpells = !alternatives.isEmpty();
         for (const QString &alternative : alternatives) {
             const QString text = alternative.trimmed();
             allSpells = allSpells && (text == QLatin1String("Spell") || text.startsWith(QLatin1String("Spell.")));
@@ -342,9 +353,11 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             translated.append(allSpells ? QStringLiteral("Card") + text.mid(5) : text);
         }
         mod.validTargetSpellOnly = allSpells;
-        mod.validTarget = ValidSelector::parse(translated.join(QLatin1Char(',')));
-        for (const QString &part : mod.validTarget.unsupported) {
-            mod.reasons.append(QStringLiteral("validTarget:") + part);
+        if (!translated.isEmpty()) {
+            mod.validTarget = ValidSelector::parse(translated.join(QLatin1Char(',')));
+            for (const QString &part : mod.validTarget.unsupported) {
+                mod.reasons.append(QStringLiteral("validTarget:") + part);
+            }
         }
     }
     static const QSet<QString> conditionKeys = {

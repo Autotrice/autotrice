@@ -145,8 +145,8 @@ void addImplicitSelf(ScriptAbility &ability)
         }
         return;
     }
-    static const QStringList other = {"ValidTgts",   "Defined",     "Choices", "Bolster", "Adapt",
-                                      "Monstrosity", "Proliferate", "Tgt",     "Placer",  "AllDefined"};
+    static const QStringList other = {"ValidTgts",   "Defined", "Choices", "Bolster",    "Adapt",  "Monstrosity",
+                                      "Proliferate", "Tgt",     "Placer",  "AllDefined", "Chooser"};
     for (const auto &pair : ability.params) {
         if (other.contains(pair.first)) {
             return;
@@ -526,6 +526,20 @@ bool abilityTakesOneTarget(const CardFace &face, int abilityIndex)
     return takesOneTarget(face, {ability});
 }
 
+QString firebendingAmount(const QString &line, const QMap<QString, QString> &svars)
+{
+    const QString amount = line.section(QLatin1Char(':'), 1, 1).trimmed();
+    const QString text = line.section(QLatin1Char(':'), 2).trimmed();
+    if (amount == QLatin1String("X")) {
+        const bool described = text.isEmpty() || text.startsWith(QLatin1Char(','));
+        return described && svars.contains(amount) && CountExpr::parseAmount(amount, svars).isSupported() ? amount
+                                                                                                          : QString();
+    }
+    bool ok = false;
+    const int n = amount.toInt(&ok);
+    return ok && n >= 1 && line.count(QLatin1Char(':')) == 1 ? QString::number(n) : QString();
+}
+
 CardScript CardScript::parse(const QString &text)
 {
     CardScript script;
@@ -666,6 +680,41 @@ CardScript CardScript::parse(const QString &text)
                                "ValidCard$ Card.Self+evoked | Execute$ EvokeSac | TriggerDescription$ Evoke (When this "
                                "enters, sacrifice it if its evoke cost was paid.)")));
             face.svars.insert(QStringLiteral("EvokeSac"), QStringLiteral("DB$ Sacrifice | Condition$ Evoked"));
+            break;
+        }
+    }
+    // KW-BLITZ: `K:Blitz:<cost>` (CR 702.152) is a way to cast the spell for <cost> instead of its mana cost. The
+    // permanent gains haste, "when this creature dies, draw a card", and is sacrificed at the next end step. Like
+    // Evoke, the alternative cost is the generic AlternativeCost static the payer picks with alt_cost (marked Blitz$),
+    // and each rider is gated on `Condition$ Blitzed`, which the payment records on the card.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Blitz:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ All | Blitz$ True")
+                    .arg(keyword.mid(6).trimmed())));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                               "Execute$ BlitzEnter | TriggerDescription$ Blitz (If this creature was cast for its "
+                               "blitz cost, it gains haste and \"When this creature dies, draw a card.\" Sacrifice it "
+                               "at the beginning of the next end step.)")));
+            face.svars.insert(QStringLiteral("BlitzEnter"),
+                              QStringLiteral("DB$ Pump | KW$ Haste | Defined$ Self | Duration$ Permanent | "
+                                             "Condition$ Blitzed | SubAbility$ BlitzSchedule"));
+            face.svars.insert(QStringLiteral("BlitzSchedule"),
+                              QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | "
+                                             "RememberObjects$ Self | Execute$ BlitzSac | TriggerDescription$ "
+                                             "Sacrifice this creature at the beginning of the next end step."));
+            face.svars.insert(QStringLiteral("BlitzSac"), QStringLiteral("DB$ Sacrifice | Condition$ Blitzed"));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ "
+                               "Card.Self | Execute$ BlitzDraw | TriggerDescription$ When this creature dies, draw a "
+                               "card.")));
+            face.svars.insert(QStringLiteral("BlitzDraw"),
+                              QStringLiteral("DB$ Draw | NumCards$ 1 | Condition$ Blitzed"));
             break;
         }
     }
@@ -1345,6 +1394,32 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-HIDEAWAY (CR 702.75a): `K:Hideaway:<N>` is "when this permanent enters, look at the top N cards of your
+    // library, exile one face down, then put the rest on the bottom in a random order". Written the way Forge scripts
+    // it, so the generic ChangesZone trigger path and Dig play it. Several instances (Evercoat Ursine has two
+    // Hideaway:3) are separate triggers, each with its own SVar.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (parts[0].trimmed() != QLatin1String("Hideaway") || !ok || amount < 1) {
+                continue;
+            }
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                               "Execute$ HideawayDig%1")
+                    .arg(suffix)));
+            face.svars.insert(QStringLiteral("HideawayDig") + suffix,
+                              QStringLiteral("DB$ Dig | Defined$ You | DigNum$ %1 | ChangeNum$ 1 | DestinationZone$ "
+                                             "Exile | ExileFaceDown$ True | WithMayLook$ True | NoReveal$ True | "
+                                             "DestinationZone2$ Library | LibraryPosition2$ -1 | RestRandomOrder$ True")
+                                  .arg(amount));
+            ++instance;
+        }
+    }
     // KW-FLANKING: each plain `K:Flanking` line is "whenever a creature without flanking blocks this
     // creature, the blocking creature gets -1/-1 until end of turn". AttackerBlockedByCreature offers one event per
     // blocker, so each blocking creature is pumped on its own.
@@ -1463,32 +1538,32 @@ CardScript CardScript::parse(const QString &text)
     }
     // KW-FIREBENDING: `K:Firebending:<N>` is "whenever this creature attacks, add N {R}. Until end of combat, you
     // don't lose this mana as steps and phases end". Written the way Forge scripts it, so the generic Attacks trigger
-    // and the Mana effect (CombatMana$ True) run it. Only a plain positive N, or X when the face defines it, is
-    // expanded; anything else stays a bare keyword (manual). Several instances are separate triggers.
+    // and the Mana effect (CombatMana$ True) run it. An amount that can't be read still gets the trigger, with an
+    // amount the effect check refuses: a keyword line alone never changes the card's verdict, so without it the card
+    // would show as automated and do nothing. An X that is the creature's own power is read from the attacker, which is
+    // unknown once it has left (added by hand); `Count$CardPower` would give its printed power then. Several instances
+    // are separate triggers.
     for (CardFace &face : script.faces) {
         int instance = 0;
         for (const QString &keyword : std::as_const(face.keywords)) {
-            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
-            if (parts.size() != 2 || parts[0].trimmed() != QLatin1String("Firebending")) {
+            if (keyword.section(QLatin1Char(':'), 0, 0).trimmed() != QLatin1String("Firebending")) {
                 continue;
             }
-            const QString amountText = parts[1].trimmed();
-            bool ok = false;
-            const int amount = amountText.toInt(&ok);
-            const bool x = amountText == QLatin1String("X") && face.svars.contains(QStringLiteral("X"));
-            if ((!ok || amount < 1) && !x) {
-                continue;
+            const QString amount = firebendingAmount(keyword, face.svars);
+            QString counted = amount.isEmpty() ? QStringLiteral("?") : amount;
+            if (amount == QLatin1String("X") &&
+                face.svars.value(amount).trimmed() == QLatin1String("Count$CardPower")) {
+                counted = QStringLiteral("TriggeredAttacker$CardPower");
             }
             const QString svar =
                 instance == 0 ? QStringLiteral("FirebendTrig") : QStringLiteral("FirebendTrig%1").arg(instance);
-            const QString amountSvar = x ? QStringLiteral("X") : QString::number(amount);
             face.triggers.append(ScriptAbility::parse(
                 QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ %1 | "
                                "TriggerDescription$ Firebending %2 (Whenever this creature attacks, add %2 {R}. "
                                "Until end of combat, you don't lose this mana as steps and phases end.)")
-                    .arg(svar, amountSvar)));
+                    .arg(svar, amount.isEmpty() ? QStringLiteral("X") : amount)));
             face.svars.insert(svar,
-                              QStringLiteral("DB$ Mana | Produced$ R | Amount$ %1 | CombatMana$ True").arg(amountSvar));
+                              QStringLiteral("DB$ Mana | Produced$ R | Amount$ %1 | CombatMana$ True").arg(counted));
             ++instance;
         }
     }

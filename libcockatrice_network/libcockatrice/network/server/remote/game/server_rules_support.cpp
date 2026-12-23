@@ -2718,6 +2718,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.exerted = card->getExerted();
         facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
         facts.evoked = card->isEvoked();
+        facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
+        facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
         facts.castFromZone = card->getCastFromZone();
         // CAST-RECORD: flags the card keeps from the cast. madness is 2 only while the spell on the stack was cast
@@ -4905,6 +4907,29 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                 board.commandZone.append(facts);
             }
             board.commandKnown = true;
+        }
+        // COMMANDERS-ONLY: a count limited to commanders you own (`Card.IsCommander+YouOwn`) reads your commanders
+        // from any zone. This board lists no hand or library card by card, so a commander there is carried in
+        // ownedCommanders (its owner knows where its commanders are); a board that lists those zones leaves it
+        // empty, so nothing is counted twice.
+        if (mine) {
+            for (const char *zoneName : {ZoneNames::HAND, ZoneNames::DECK}) {
+                const Server_CardZone *cards = player->getZones().value(zoneName);
+                if (!cards) {
+                    continue;
+                }
+                for (const Server_Card *card : cards->getCards()) {
+                    if (!card->isCommander()) {
+                        continue;
+                    }
+                    rules::CardFacts facts =
+                        buildFacts(library, card, true, card == source, false, source, true, &typesMutable);
+                    facts.ownerKnown = true;
+                    facts.youOwn = true;
+                    board.ownedCommanders.append(facts);
+                }
+            }
+            board.ownedCommandersKnown = true;
         }
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;

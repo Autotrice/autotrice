@@ -6,6 +6,7 @@
 // the type as `ChosenType` (rules::CardFacts::sourceChosenType). Planning changes nothing; a stale answer (a value no
 // longer on offer) refuses the resolve. One undo step restores the previous value and annotation.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -28,6 +29,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -897,6 +899,34 @@ private:
     effecthandlers::RememberMode mode;
 };
 
+/// CHOOSE-REVEAL: `Reveal$ True` on a ChooseCard link: the chosen cards are shown to every player (a pick from a
+/// hidden zone would otherwise stay private). Nothing moves, so there is nothing to undo.
+class RevealChosenEffect : public PlannedEffect
+{
+public:
+    explicit RevealChosenEffect(QList<Server_Card *> _cards) : cards(std::move(_cards))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        for (Server_Card *card : cards) {
+            Server_CardZone *zone = card ? card->getZone() : nullptr;
+            auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            if (!holder) {
+                continue;
+            }
+            // A hidden zone is addressed by position on the wire (as the pick prompt does); a public one by id.
+            const bool hidden = zone->getType() == ServerInfo_Zone::HiddenZone;
+            holder->revealCards(zone, {card}, {hidden ? int(zone->getCards().indexOf(card)) : card->getId()}, false, -1,
+                                false, ges);
+        }
+    }
+
+private:
+    QList<Server_Card *> cards;
+};
+
 /// CHOSEN-STATE: ChooseCard of permanents (rules::ChooseCardSpec). The caster picks among the battlefield permanents
 /// matching `Choices$` (nothing is asked when the choice is forced). Later links of the resolve read the cards as
 /// `Defined$ ChosenCard`; they are also kept on the source permanent, as are imprinted ones (`ImprintChosen$`).
@@ -930,6 +960,11 @@ public:
         rules::ValidSelector selector = rules::ValidSelector::parse(
             spec.choices.isEmpty() ? QStringLiteral("Card") : spec.choices, true, true, false, true);
         const bool fromDefined = !spec.definedCards.isEmpty();
+        // TRIGGER-POOL: `DefinedCards$ TriggeredAttackers|TriggeredBlockers|TriggeredCards|...`: the objects of the
+        // event that set the trigger off, read by the shared Defined resolver from the offer's record.
+        const rules::DefinedSpec definedPool =
+            fromDefined ? rules::DefinedSpec::parse(spec.definedCards) : rules::DefinedSpec();
+        const bool triggerPool = fromDefined && definedPool.isEventObject();
         if (!spec.reasons.isEmpty() || (!fromDefined && !selector.isSupported()) || !ctx.library || !ctx.caster ||
             !ctx.remembered) {
             return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
@@ -942,7 +977,7 @@ public:
         }
         // Q3b2: the cards a link targeted: its own arrows, or the parent link's.
         const QList<EffectTarget> &definedFrom = spec.ownTargets ? ctx.targets : ctx.parentTargets;
-        if (fromDefined && definedFrom.isEmpty()) {
+        if (fromDefined && definedFrom.isEmpty() && !triggerPool) {
             if (!link.has(QStringLiteral("TargetMin")) ||
                 link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
                 return {}; // nothing was targeted and none was required: choose nothing
@@ -1116,6 +1151,19 @@ public:
                             if (exiled.contains(card) && !pool.contains(card)) {
                                 pool.append(card);
                             }
+                        }
+                    }
+                } else if (triggerPool) {
+                    // TRIGGER-POOL: the event's objects, wherever they are now; the resolver applies the form's
+                    // selector (a filtered batch keeps only the matching cards).
+                    QList<EffectTarget> named;
+                    const QString reason = definedresolver::resolveCardsAnywhere(definedPool, ctx, named);
+                    if (!reason.isEmpty()) {
+                        return reason;
+                    }
+                    for (const EffectTarget &each : named) {
+                        if (each.card && !pool.contains(each.card)) {
+                            pool.append(each.card);
                         }
                     }
                 } else {
@@ -1501,6 +1549,10 @@ public:
         if (spec.imprintChosen) {
             ctx.remembered->imprinted.append(chosen);
             out.effects.append(std::make_shared<CardStateEffect>(source, CardStateEffect::Imprinted, chosen));
+        }
+        if (link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True")) {
+            // CHOOSE-REVEAL: the pick is shown to everyone, before a later link moves it.
+            out.effects.append(std::make_shared<RevealChosenEffect>(chosen));
         }
         out.counts = false; // a choice alone changes nothing on the board
         return {};

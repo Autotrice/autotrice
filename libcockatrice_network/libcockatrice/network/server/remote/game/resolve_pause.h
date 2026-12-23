@@ -124,6 +124,9 @@ struct PauseResumeState
     int resolvedLimitCardId = -1;
     int resolvedLimitKey = 0;
     SavedRemembered remembered;
+    /// SPLICE: the SVars of the cards spliced onto the spell, under their final (per-card) names, so a spliced link
+    /// after a pause still reads its own amounts.
+    QMap<QString, QString> splicedSvars;
     QList<SavedDamagedCard> damagedOrder;
 };
 
