@@ -345,7 +345,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             const QString selector = mixedYouKeyword && !PlayerKeywordStatic::permanentPartsOf(value).isEmpty()
                                          ? PlayerKeywordStatic::permanentPartsOf(value)
                                          : value;
-            for (const QString &part : ValidSelector::parse(selector).unsupported) {
+            // COMBAT-REFS: a battlefield keyword grant is matched with the source's combat relations filled, so
+            // blockingSource / blockedBySource are not a reason there.
+            const bool combatAffected = grant.present && grant.zones.names(QStringLiteral("Battlefield"));
+            for (const QString &part : ValidSelector::parse(selector, false, false, combatAffected).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
         } else if (key == QLatin1String("RemoveKeyword")) {
