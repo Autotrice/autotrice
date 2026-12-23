@@ -2278,7 +2278,8 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
             event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
             event.set_reason(pending->castChoice == PendingResolve::CastExtraCost ? "choose the additional cost first"
-                                                                                  : "choose the spell's modes first");
+                             : pending->castChoice == PendingResolve::CastSplice ? "answer the splice offer first"
+                                                                               : "choose the spell's modes first");
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
         }
@@ -2503,66 +2504,135 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
             return;
         }
     }
-    if (spell->getCastModesChosen()) {
-        return;
-    }
-    ResolveRecord record;
-    PromptCursor cursor;
-    cursor.castProbe = true;
-    const QString reason =
-        CardEffectResolver(game, this, *library).resolve(spell, stack, ges, &record, nullptr, &cursor);
-    if (!reason.isEmpty() || !cursor.needed.valid || !cursor.needed.charmMode) {
-        return;
-    }
-    PendingResolve pending;
-    pending.promptId = game->newPromptId();
-    pending.casterId = playerId;
-    pending.responderId = playerId;
-    pending.cardId = spell->getId();
-    pending.cardName = spell->getName();
-    pending.spec = cursor.needed;
-    // 20: an Entwine spell may take every mode at once by paying its entwine cost. The option is offered only when
-    // all modes are legal and the spell could not already choose them all; the answer records the marker.
-    const serverrules::FaceChoice faceChoice = serverrules::chooseFace(*library, spell);
-    if (faceChoice) {
-        const rules::CardFace &face = faceChoice.script->faces[faceChoice.face];
-        const rules::ModeOrTargetCost entwine =
-            rules::ModeOrTargetCost::firstSupported(face, rules::ModeOrTargetCost::Entwine);
-        if (entwine.kind != rules::ModeOrTargetCost::None) {
-            QStringList allModes;
-            for (const rules::ScriptAbility &ability : face.abilities) {
-                if (ability.kind == QLatin1String("SP") && ability.api == QLatin1String("Charm")) {
-                    allModes = ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
-                    break;
+    if (!spell->getCastModesChosen()) {
+        ResolveRecord record;
+        PromptCursor cursor;
+        cursor.castProbe = true;
+        const QString reason =
+            CardEffectResolver(game, this, *library).resolve(spell, stack, ges, &record, nullptr, &cursor);
+        if (reason.isEmpty() && cursor.needed.valid && cursor.needed.charmMode) {
+            PendingResolve pending;
+            pending.promptId = game->newPromptId();
+            pending.casterId = playerId;
+            pending.responderId = playerId;
+            pending.cardId = spell->getId();
+            pending.cardName = spell->getName();
+            pending.spec = cursor.needed;
+            // 20: an Entwine spell may take every mode at once by paying its entwine cost. The option is offered
+            // only when all modes are legal and the spell could not already choose them all; the answer records
+            // the marker.
+            const serverrules::FaceChoice faceChoice = serverrules::chooseFace(*library, spell);
+            if (faceChoice) {
+                const rules::CardFace &face = faceChoice.script->faces[faceChoice.face];
+                const rules::ModeOrTargetCost entwine =
+                    rules::ModeOrTargetCost::firstSupported(face, rules::ModeOrTargetCost::Entwine);
+                if (entwine.kind != rules::ModeOrTargetCost::None) {
+                    QStringList allModes;
+                    for (const rules::ScriptAbility &ability : face.abilities) {
+                        if (ability.kind == QLatin1String("SP") && ability.api == QLatin1String("Charm")) {
+                            allModes = ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+                            break;
+                        }
+                    }
+                    bool everyModeLegal = !allModes.isEmpty();
+                    for (const QString &mode : std::as_const(allModes)) {
+                        bool offered = false;
+                        for (const PromptOption &option : pending.spec.options) {
+                            offered = offered || option.key == mode.trimmed();
+                        }
+                        everyModeLegal = everyModeLegal && offered;
+                    }
+                    if (everyModeLegal && pending.spec.max < pending.spec.options.size()) {
+                        QStringList shards;
+                        for (const rules::ManaShard &shard : entwine.cost.mana.shards) {
+                            shards << shard.text;
+                        }
+                        for (const rules::CostPart &part : entwine.cost.parts) {
+                            shards << part.raw;
+                        }
+                        PromptOption option;
+                        option.key = rules::kEntwineModeKey;
+                        option.label = QStringLiteral("All modes (entwine %1)")
+                                           .arg(shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' ')));
+                        pending.spec.options.append(option);
+                    }
                 }
             }
-            bool everyModeLegal = !allModes.isEmpty();
-            for (const QString &mode : std::as_const(allModes)) {
-                bool offered = false;
-                for (const PromptOption &option : pending.spec.options) {
-                    offered = offered || option.key == mode.trimmed();
-                }
-                everyModeLegal = everyModeLegal && offered;
-            }
-            if (everyModeLegal && pending.spec.max < pending.spec.options.size()) {
-                QStringList shards;
-                for (const rules::ManaShard &shard : entwine.cost.mana.shards) {
-                    shards << shard.text;
-                }
-                for (const rules::CostPart &part : entwine.cost.parts) {
-                    shards << part.raw;
-                }
-                PromptOption option;
-                option.key = rules::kEntwineModeKey;
-                option.label = QStringLiteral("All modes (entwine %1)")
-                                   .arg(shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' ')));
-                pending.spec.options.append(option);
-            }
+            pending.deadline = game->promptDeadline();
+            pending.castChoice = PendingResolve::CastModes;
+            game->openPrompt(pending, ges);
+            return;
         }
     }
-    pending.deadline = game->promptDeadline();
-    pending.castChoice = PendingResolve::CastModes;
-    game->openPrompt(pending, ges);
+    if (spell->getSpliceChosen()) {
+        return;
+    }
+    // SPLICE (CR 702.46): as the spell is cast, its caster may reveal cards from their hand with a Splice line that
+    // matches the spell's types and pay each one's cost; the spell gains their effects. The cards stay in hand.
+    const serverrules::FaceChoice spliceFace = serverrules::chooseFace(*library, spell);
+    const rules::CardFacts spellFacts = serverrules::factsOf(*library, spell, true);
+    Server_CardZone *hand = zones.value(ZoneNames::HAND);
+    if (!spliceFace || !spellFacts.typesKnown || !hand) {
+        return;
+    }
+    const QList<Server_Card *> handCards = hand->getCards();
+    QList<Server_Card *> candidates;
+    QMap<int, rules::Cost> costs; // card id -> the splice cost it would add
+    for (Server_Card *card : handCards) {
+        if (card == spell || card->getFaceDown()) {
+            continue;
+        }
+        const serverrules::FaceChoice cardFace = serverrules::chooseFace(*library, card);
+        if (!cardFace) {
+            continue;
+        }
+        const rules::AltCastSpec spec =
+            rules::AltCastSpec::firstSpliceFor(cardFace.script->faces[cardFace.face], spellFacts.types);
+        if (spec.kind != rules::AltCastSpec::Splice) {
+            continue;
+        }
+        candidates.append(card);
+        costs.insert(card->getId(), spec.cost);
+    }
+    if (candidates.isEmpty()) {
+        return;
+    }
+    const auto costText = [](const rules::Cost &cost) {
+        QStringList words;
+        for (const rules::ManaShard &shard : cost.mana.shards) {
+            words << shard.text;
+        }
+        for (const rules::CostPart &part : cost.parts) {
+            words << part.raw;
+        }
+        return words.isEmpty() ? QStringLiteral("0") : words.join(QLatin1Char(' '));
+    };
+    PendingResolve splicePending;
+    splicePending.promptId = game->newPromptId();
+    splicePending.casterId = playerId;
+    splicePending.responderId = playerId;
+    splicePending.cardId = spell->getId();
+    splicePending.cardName = spell->getName();
+    splicePending.spec.kind = PromptSpec::PickCards;
+    splicePending.spec.valid = true;
+    splicePending.spec.min = 0; // any number, none included
+    splicePending.spec.max = int(candidates.size());
+    splicePending.spec.text = QStringLiteral("Splice cards onto %1?").arg(spell->getName());
+    splicePending.spec.shownHandOf = playerId;
+    splicePending.spec.shownToAll = true; // the cards are revealed to pay their cost
+    for (Server_Card *card : candidates) {
+        PromptOption option;
+        option.key = QStringLiteral("c%1").arg(card->getId());
+        option.label = QStringLiteral("%1 (%2)").arg(card->getName(), costText(costs.value(card->getId())));
+        option.playerId = playerId;
+        option.zoneName = ZoneNames::HAND;
+        option.cardId = card->getId();
+        splicePending.spec.options.append(option);
+        splicePending.spec.shownCardIds.append(card->getId());
+    }
+    splicePending.deadline = game->promptDeadline();
+    splicePending.castChoice = PendingResolve::CastSplice;
+    game->openPrompt(splicePending, ges);
 }
 
 Response::ResponseCode
@@ -2619,6 +2689,42 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         openCastChoice(spell, ges);
         return Response::RespOk;
     }
+    if (pending.castChoice == PendingResolve::CastSplice) {
+        // SPLICE (CR 702.46): the revealed cards stay in hand; the spell records them so the payment charges their
+        // costs and the resolve adds their effects.
+        QList<int> ids;
+        QStringList names;
+        Server_CardZone *hand = zones.value(ZoneNames::HAND);
+        for (const QString &key : keys) {
+            for (const PromptOption &option : pending.spec.options) {
+                if (option.key != key) {
+                    continue;
+                }
+                Server_Card *card = hand ? hand->getCard(option.cardId) : nullptr;
+                if (!card) {
+                    return Response::RespContextError; // keep the question open: the card is gone
+                }
+                ids.append(card->getId());
+                names.append(card->getName());
+            }
+        }
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        spell->setSplicedCardIds(ids);
+        if (!names.isEmpty()) {
+            static const QString splicePrefix = QStringLiteral("Spliced: ");
+            QStringList lines;
+            for (const QString &line : spell->getAnnotation().split(QLatin1Char('\n'))) {
+                if (!line.isEmpty() && !line.startsWith(splicePrefix)) {
+                    lines.append(line);
+                }
+            }
+            lines.append(splicePrefix + names.join(QStringLiteral(", ")));
+            setCardAttrHelper(ges, playerId, ZoneNames::STACK, spell->getId(), AttrAnnotation,
+                              lines.join(QLatin1Char('\n')));
+        }
+        openCastChoice(spell, ges);
+        return Response::RespOk;
+    }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     spell->setCastModes(chosenKeys);
     // The chosen modes are shown to everyone through the card's annotation (cleared with the card's other state when
@@ -2632,6 +2738,7 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
     }
     lines.append(prefix + (texts.isEmpty() ? QStringLiteral("(none)") : texts.join(QStringLiteral(" / "))));
     setCardAttrHelper(ges, playerId, ZoneNames::STACK, spell->getId(), AttrAnnotation, lines.join(QLatin1Char('\n')));
+    openCastChoice(spell, ges); // the splice offer, if any, is asked next
     return Response::RespOk;
 }
 
@@ -4092,6 +4199,15 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
     if (!spell) {
         return Response::RespNameNotFound;
+    }
+    // MODES-AT-CAST / SPLICE: the cast's questions come before its payment; paying early would miss a cost the
+    // answer adds (a splice, an extra mode). A preview is still answered with what is known.
+    if (!cmd.preview()) {
+        if (const PendingResolve *pending = game->getPendingResolve()) {
+            if (pending->castChoice != PendingResolve::NoCastChoice && pending->cardId == spell->getId()) {
+                return Response::RespContextError;
+            }
+        }
     }
     int previewTax = 0;
     if (!previewZone.isEmpty() && game->getCommanderRules() && spell->isCommander() &&
