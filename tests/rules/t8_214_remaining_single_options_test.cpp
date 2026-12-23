@@ -130,16 +130,17 @@ TEST(T8_214RemainingSingleOptions, CloneChoicesStaysManual)
     EXPECT_TRUE(has(reasons, "valid:Clone.Choices")) << joined(reasons);
 }
 
-TEST(T8_214RemainingSingleOptions, GainsAbilitiesOfTopLibraryStaysManual)
+TEST(T8_214RemainingSingleOptions, GainsAbilitiesOfTopLibraryIsRead)
 {
-    // Skill Borrower: the grant reads a card link (top of library) and a zone the ability grant doesn't record.
+    // Skill Borrower: the grant reads the top card of a library, so the Library zone is read from its top card.
     const QString script =
         QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature\n"
                        "S:Mode$ Continuous | AffectedDefined$ Self | GainsAbilitiesOf$ "
                        "Creature.TopLibrary+YouCtrl,Artifact.TopLibrary+YouCtrl | GainsAbilitiesOfZones$ Library\n");
     const FaceSupport support = checkSupport(CardScript::parse(script).faces[0]);
     const QStringList reasons = faceReasons(support);
-    EXPECT_TRUE(has(reasons, "valid:Creature.TopLibrary+YouCtrl,Artifact.TopLibrary+YouCtrl")) << joined(reasons);
+    EXPECT_FALSE(has(reasons, "valid:Creature.TopLibrary+YouCtrl,Artifact.TopLibrary+YouCtrl")) << joined(reasons);
+    EXPECT_FALSE(has(reasons, "zone:Library")) << joined(reasons);
 }
 
 TEST(T8_214RemainingSingleOptions, DigChoserChosenPlayerStaysManual)

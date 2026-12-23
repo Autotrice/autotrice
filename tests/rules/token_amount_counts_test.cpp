@@ -66,8 +66,29 @@ TEST(TokenAmountCounts, TokenAcceptsTheAmount)
     const auto token = rules::TokenEffect::parse(
         rules::ScriptAbility::parse("DB$ Token | TokenScript$ g_1_1_wurm | TokenAmount$ X"), &svars);
     EXPECT_TRUE(token.unsupported.isEmpty());
-    EXPECT_FALSE(
+    EXPECT_TRUE(
         CountExpr::parseAmount("PlayerCountOpponents$HasPropertycontrolsPermanent.IsRemembered", {}).isSupported());
+}
+
+TEST(TokenAmountCounts, OpponentsControllingARememberedPermanent)
+{
+    BoardView board;
+    CardFacts artifact;
+    artifact.typesKnown = true;
+    artifact.types = {"Artifact"};
+    board.battlefield = {artifact, artifact, artifact};
+    board.battlefieldControllers = {2, 2, 3};
+    board.allOpponentIds = {2, 3};
+    // Without remembered facts the selector answers Unknown, never zero.
+    EXPECT_EQ(eval("PlayerCountOpponents$HasPropertycontrolsPermanent.IsRemembered", board), std::nullopt);
+    board.battlefield[0].rememberedKnown = true;
+    board.battlefield[0].isRemembered = true;
+    board.battlefield[1].rememberedKnown = true;
+    board.battlefield[2].rememberedKnown = true;
+    // Only the first opponent controls a remembered permanent.
+    EXPECT_EQ(eval("PlayerCountOpponents$HasPropertycontrolsPermanent.IsRemembered", board), 1);
+    board.battlefield[0].isRemembered = false;
+    EXPECT_EQ(eval("PlayerCountOpponents$HasPropertycontrolsPermanent.IsRemembered", board), 0);
 }
 
 TEST(TokenAmountCounts, CommanderCastsFromTheCommandZone)

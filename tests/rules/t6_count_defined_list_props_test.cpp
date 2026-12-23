@@ -108,6 +108,31 @@ TEST(T6CountDefinedListProps, CasterLibrarySelectorsParse)
     EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Count$ValidLibrary Card.YouOwn"), {}).isSupported());
 }
 
+// The greatest mana value among the commanders you own on the battlefield or in the command zone.
+TEST(T6CountDefinedListProps, CommandersAreCountedInTheCommandZoneToo)
+{
+    const char *text = "Count$ValidBattlefield,Command Card.IsCommander+YouOwn$GreatestCardManaCost";
+    const auto commander = [](const char *name, int cmc, bool mine) {
+        CardFacts c = card(name, 1, cmc);
+        c.commanderKnown = true;
+        c.isCommander = true;
+        c.ownerKnown = true;
+        c.youOwn = mine;
+        return c;
+    };
+    BoardView board;
+    board.battlefield = {commander("Fielded", 3, true)};
+    board.commandZone = {commander("Waiting", 5, true), commander("Theirs", 8, false)};
+    EXPECT_EQ(eval(text, board), std::nullopt) << "the command zones were not listed";
+    board.commandKnown = true;
+    EXPECT_EQ(eval(text, board), 5);
+    // An Effect is kept as a stored entry, not as a card there: counting them would always give 0 (#2720).
+    for (const char *effects : {"Count$ValidCommand Effect.YouCtrl", "Count$ValidCommand Card.YouOwn,Effect.YouCtrl",
+                                "Count$ValidBattlefield,Command Effect.YouCtrl+namedTest"}) {
+        EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(effects), {}).isSupported()) << effects;
+    }
+}
+
 TEST(T6CountDefinedListProps, FormsNeedingRecordsTheCountContextLacksStayManual)
 {
     // The reason names the form. Bare list heads reach the parser as SVar values, the way Forge
@@ -115,8 +140,6 @@ TEST(T6CountDefinedListProps, FormsNeedingRecordsTheCountContextLacksStayManual)
     const QList<QPair<QString, QString>> forms = {
         {QStringLiteral("Count$ValidAll Card.IsCommander+YouOwn$GreatestCardManaCost"),
          QStringLiteral("count:ValidAll")},
-        {QStringLiteral("Count$ValidBattlefield,Command Card.IsCommander+YouOwn$GreatestCardManaCost"),
-         QStringLiteral("count:ValidBattlefield,Command")},
         {QStringLiteral("Count$Devoured Card"), QStringLiteral("count:Devoured")},
         {QStringLiteral("Tapped$CardPower"), QStringLiteral("count:Tapped")},
         {QStringLiteral("Collected$Amount"), QStringLiteral("count:Collected")},

@@ -1285,7 +1285,13 @@ TEST(ValidSelector, TriggeredRefsReadTheTriggerScope)
     EXPECT_EQ(sharesColor.matches(card), Match::Unknown) << "no trigger card colours handed in";
     card.triggeredCardColorRef.known = true;
     card.triggeredCardColorRef.colors = {"Green"};
+    // `Other` under a Triggered base is "not the trigger's card", so the trigger card must be known.
+    EXPECT_EQ(sharesColor.matches(card), Match::Unknown) << "no trigger card handed in";
+    card.triggeredCardObject.known = true;
+    card.triggeredCardObject.isObject = false;
     EXPECT_EQ(sharesColor.matches(card), Match::Yes);
+    card.triggeredCardObject.isObject = true;
+    EXPECT_EQ(sharesColor.matches(card), Match::No);
 }
 
 TEST(ValidSelector, TriggerObjectsAndChosenCardStrict)
