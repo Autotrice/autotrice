@@ -422,6 +422,9 @@ struct CardRulesState
     /// prompt is re-sent with the pending prompt); U: yes (the whole rules state is snapshotted).
     QStringList castModes;
     bool castModesChosen = false;
+    /// 17b: the `K:AlternateAdditionalCost` option the caster chose at cast (index into
+    /// rules::ExtraCostChoice::options), asked with the modes; -1 when not chosen. Z, R, U as castModes.
+    int extraCostChoice = -1;
     /// ALT-S2, server-only: the permanent came back with Unearth. Z: on any move off the battlefield; R: no; U: yes.
     bool unearthed = false;
     /// X-PAID, server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
@@ -1038,6 +1041,15 @@ public:
     {
         rules.castModes = modes;
         rules.castModesChosen = true;
+    }
+    /// 17b: the additional cost chosen at cast (-1: not chosen).
+    int getExtraCostChoice() const
+    {
+        return rules.extraCostChoice;
+    }
+    void setExtraCostChoice(int index)
+    {
+        rules.extraCostChoice = index;
     }
     int getForetoldEpoch() const
     {
