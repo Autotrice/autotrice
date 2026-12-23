@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -95,6 +96,9 @@ const char *kScripts[][2] = {
              "A:AB$ Mana | Cost$ T | ValidTgts$ Player | Produced$ G\n"},
     // No target: still a mana ability, tapped through Command_TapForMana.
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C\n"},
+    // Targets, and its cost is one the mana path does not pay: checkAbility refuses it (Radiant Lotus's shape).
+    {"lotus", "Name:Test Lotus\nManaCost:0\nTypes:Artifact\n"
+              "A:AB$ Mana | Cost$ Sac<X/Artifact> | ValidTgts$ Player | Produced$ G\n"},
 };
 
 std::string makeDeck()
@@ -309,6 +313,26 @@ TEST_F(ManaAbilitiesThatTargetTest, TargetingManaAbilityMayTargetItself)
     GameEventStorage resolveGes;
     ASSERT_EQ(resolve(players[0], ability, resolveGes), Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 1);
+}
+
+// GAP-LOG: a targeted Mana line is activated on the stack, so its refusal is a gap like any other activation's. It
+// must not be dropped as if every Mana line were a mana ability.
+TEST_F(ManaAbilitiesThatTargetTest, RefusedTargetingManaAbilityIsLoggedAsAGap)
+{
+    startGame();
+    Server_Card *lotus = put(players[0], "Test Lotus");
+    ASSERT_NE(lotus, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(activate(players[0], lotus, 0, true, ges), Response::RespFunctionNotAllowed);
+
+    QStringList gaps;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        if (gap.card == lotus->getName()) {
+            gaps << gap.code;
+        }
+    }
+    EXPECT_TRUE(gaps.contains(QStringLiteral("mana-cost:Sac<X/Artifact>")))
+        << "the refusal of a targeted Mana line reaches the gap log: " << gaps.join(QLatin1Char(',')).toStdString();
 }
 
 TEST_F(ManaAbilitiesThatTargetTest, PlainManaAbilityIsStillTappedForMana)

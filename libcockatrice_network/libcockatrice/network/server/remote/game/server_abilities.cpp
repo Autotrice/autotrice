@@ -181,6 +181,27 @@ QString phaseRefusal(const Server_Game *game,
     }
     return {};
 }
+
+/// MANA-TARGET: whether ability @p abilityIndex of @p face is one the mana path runs: a `Mana`/`ManaReflected` line
+/// that rules::manaAbilities lists. A mana ability that targets is not a mana ability (CR 605.1a), so it is
+/// activated on the stack like any other ability.
+bool isManaAbilityLine(const rules::CardFace &face, int abilityIndex)
+{
+    if (abilityIndex < 0 || abilityIndex >= face.abilities.size()) {
+        return false;
+    }
+    const QString &api = face.abilities[abilityIndex].api;
+    if (api != QLatin1String("Mana") && api != QLatin1String("ManaReflected")) {
+        return false;
+    }
+    const QString source = QStringLiteral("A:%1").arg(abilityIndex);
+    for (const rules::ManaAbility &mana : rules::manaAbilities(face)) {
+        if (mana.source == source) {
+            return true;
+        }
+    }
+    return false;
+}
 } // namespace
 
 QString spellPhaseRefusal(const Server_Game *game, const rules::CardFace &face, const QString &cardName)
@@ -217,20 +238,13 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
         }
         return r;
     }
-    if (face.abilities[abilityIndex].api == QLatin1String("Mana") ||
-        face.abilities[abilityIndex].api == QLatin1String("ManaReflected")) {
-        // MANA-TARGET: a mana ability that targets is not a mana ability (CR 605.1a): it is activated on the stack
-        // like any other ability, where its target is chosen and its cost paid (the Mana effect resolves there).
-        bool isManaAbility = false;
-        for (const rules::ManaAbility &mana : rules::manaAbilities(face)) {
-            isManaAbility = isManaAbility || mana.source == QStringLiteral("A:%1").arg(abilityIndex);
-        }
-        if (isManaAbility) {
-            r.mana = true;
-            r.unsupported = true;
-            r.reason = QStringLiteral("a mana ability: tap it for mana instead");
-            return r;
-        }
+    if (isManaAbilityLine(face, abilityIndex)) {
+        // MANA-TARGET: a mana ability that targets is not one (CR 605.1a), so isManaAbilityLine leaves it out and it
+        // is activated on the stack like any other ability, where its target is chosen and its cost paid.
+        r.mana = true;
+        r.unsupported = true;
+        r.reason = QStringLiteral("a mana ability: tap it for mana instead");
+        return r;
     }
     const rules::FaceSupport support = rules::checkSupport(face);
     if (support.abilitiesVetoed) {
@@ -358,7 +372,7 @@ void recordActivationGap(Server_Player *player,
         const rules::CardFace &face = choice.script->faces[choice.face];
         if (abilityIndex >= 0 && abilityIndex < face.abilities.size()) {
             const QString api = face.abilities[abilityIndex].api;
-            if (api == QLatin1String("Mana") || api == QLatin1String("ManaReflected")) {
+            if (isManaAbilityLine(face, abilityIndex)) {
                 return; // a mana ability is tapped for mana; not a gap
             }
             const rules::FaceSupport support = rules::checkSupport(face);
