@@ -172,8 +172,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode", "ValidTgts", "TempRemember",
           "FallbackAbility", "Secretly", "AtRandom", "TargetMin", "TargetMax", "Guess", "NumRandomChoices",
           "DamageMap"}},
-        // RememberChosen$: the chosen player joins the resolve's remembered players (a later Choices$ Player.!IsRemembered
-        // or Player.IsRemembered reads it); the server writes it, see server_card_effects.
+        // RememberChosen$: the chosen player joins the resolve's remembered players (a later Choices$
+        // Player.!IsRemembered or Player.IsRemembered reads it); the server writes it, see server_card_effects.
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random", "RememberChosen"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
@@ -3619,7 +3619,7 @@ struct ChainFlow
     bool choseColor = false; ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
     bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
-    bool returnRecorded = false;        ///< ... and the card it returns to hand (Returned)
+    bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
     bool discardRecorded = false;      ///< an activated ability whose cost records the card it discards (Discarded)
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
@@ -3861,11 +3861,11 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
         "DealDamage", "Pump",    "Draw",       "Discard",       "ImmediateTrigger", "RepeatEach"};
     // The draw targets a player (Laquatus's Creativity): the discarder `Defined$ Targeted` is that same player,
     // and the server reads the target when the step runs.
-    const TargetSpec drawTarget =
-        draw.has(QStringLiteral("ValidTgts")) ? TargetSpec::parse(draw.param(QStringLiteral("ValidTgts"))) : TargetSpec();
-    const bool drawsToTarget =
-        draw.has(QStringLiteral("ValidTgts")) && drawTarget.isSupported() &&
-        drawTarget.players != TargetSpec::None && !drawTarget.hasCards;
+    const TargetSpec drawTarget = draw.has(QStringLiteral("ValidTgts"))
+                                      ? TargetSpec::parse(draw.param(QStringLiteral("ValidTgts")))
+                                      : TargetSpec();
+    const bool drawsToTarget = draw.has(QStringLiteral("ValidTgts")) && drawTarget.isSupported() &&
+                               drawTarget.players != TargetSpec::None && !drawTarget.hasCards;
     QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
         const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));

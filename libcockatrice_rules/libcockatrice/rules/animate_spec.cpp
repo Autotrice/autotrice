@@ -290,8 +290,7 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                 }
                 // A cost SVar the combat reader prices is read from this same face (CombatRestriction::costVar),
                 // so it does not name a second face's SVar.
-                if (param.first == QLatin1String("Cost") &&
-                    !CombatRestriction::parse(line, svars).costVar.isEmpty()) {
+                if (param.first == QLatin1String("Cost") && !CombatRestriction::parse(line, svars).costVar.isEmpty()) {
                     continue;
                 }
                 static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));

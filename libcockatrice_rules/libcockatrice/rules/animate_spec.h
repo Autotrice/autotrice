@@ -48,7 +48,7 @@ struct AnimateSpec
 
     /// Animate: the animated permanent. `Defined$ Self`.
     bool defineSelf = false;
-    bool defineTargeted = false;   ///< `Defined$ Targeted`: the target chosen earlier in the chain
+    bool defineTargeted = false; ///< `Defined$ Targeted`: the target chosen earlier in the chain
     /// The exact target-naming form `defineTargeted` read (`Targeted`, or `ParentTarget` for the target of the
     /// targeted link just before this one). The handler resolves this form, so a multi-target parent link names
     /// every one of its permanents instead of the chain's whole target list.

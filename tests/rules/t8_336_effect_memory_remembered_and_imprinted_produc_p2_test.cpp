@@ -85,14 +85,16 @@ TEST(T8336EffectMemoryP2, AnimateRememberAnimatedUnreadableValueStaysManual)
 TEST(T8336EffectMemoryP2, AnimateRememberTargetsChainLeavesNoRememberTargetsReason)
 {
     const QMap<QString, QString> svars{
-        {QStringLiteral("DBTarget"), QStringLiteral("DB$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBDamage")},
+        {QStringLiteral("DBTarget"),
+         QStringLiteral("DB$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBDamage")},
         {QStringLiteral("DBDamage"),
          QStringLiteral("DB$ DealDamage | Defined$ Remembered | NumDmg$ X | DamageSource$ ParentTarget")},
         {QStringLiteral("DBCleanup"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True")},
         {QStringLiteral("X"), QStringLiteral("ParentTargeted$CardPower")}};
-    const QStringList reasons = linkReasons("SP$ Animate | ValidTgts$ Creature.Red+OppCtrl | RemoveAllAbilities$ True | "
-                                            "IsCurse$ True | RememberTargets$ True | SubAbility$ DBTarget",
-                                            svars);
+    const QStringList reasons =
+        linkReasons("SP$ Animate | ValidTgts$ Creature.Red+OppCtrl | RemoveAllAbilities$ True | "
+                    "IsCurse$ True | RememberTargets$ True | SubAbility$ DBTarget",
+                    svars);
     EXPECT_FALSE(has(reasons, "param:Animate.RememberTargets")) << reasons.join(',').toStdString();
 }
 
