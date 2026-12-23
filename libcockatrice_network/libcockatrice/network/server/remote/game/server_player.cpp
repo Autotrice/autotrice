@@ -2576,6 +2576,15 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
     if (!spliceFace || !spellFacts.typesKnown || !hand) {
         return;
     }
+    // A permanent spell with no spell effect is put onto the battlefield by Resolve: there is no chain to add a
+    // spliced effect to, so it is not offered (a permanent with an effect resolves through the chain and is).
+    bool hostHasEffect = false;
+    for (const rules::ScriptAbility &ability : spliceFace.script->faces[spliceFace.face].abilities) {
+        hostHasEffect = hostHasEffect || ability.kind == QLatin1String("SP");
+    }
+    if (!hostHasEffect) {
+        return;
+    }
     const QList<Server_Card *> handCards = hand->getCards();
     QList<Server_Card *> candidates;
     QMap<int, rules::Cost> costs; // card id -> the splice cost it would add
