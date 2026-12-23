@@ -368,6 +368,21 @@ bool resolveCardName(QString &name, QString *error)
             hits << n;
         }
     }
+    // "A // B": a split or double-faced card written with every face; a script names each face on its own Name: line, so
+    // either face (or a scripted full name, matched above) stands for the card. The first face that is found wins.
+    if (hits.isEmpty() && name.contains("//")) {
+        for (const QString &face : name.split("//")) {
+            const QString f = looseName(face);
+            for (const QString &n : all) {
+                if (!f.isEmpty() && looseName(n) == f && !hits.contains(n)) {
+                    hits << n;
+                }
+            }
+            if (!hits.isEmpty()) {
+                break;
+            }
+        }
+    }
     if (hits.size() == 1) {
         std::cerr << "note: using \"" << hits[0].toStdString() << "\" for \"" << name.toStdString() << "\"" << std::endl;
         name = hits[0];
@@ -1592,6 +1607,18 @@ private:
             (*deck)["Grizzly Bears"] += 1;
         }
         b["Grizzly Bears"] += 2;
+        // A spell with a target per permanent type ("target artifact, target creature, target enchantment, and target
+        // land": Decimate) needs one of each on the board; Ornithopter, Grizzly Bears and the lands cover three of them.
+        const bool needsEnchantment = QRegularExpression("ValidTgts\\$ [^|\\n]*Enchantment").match(probeScript).hasMatch();
+        const bool needsPlainArtifact = QRegularExpression("ValidTgts\\$ [^|\\n]*Artifact(?!\\.Creature)").match(probeScript).hasMatch();
+        if (needsEnchantment) {
+            a["Pacifism"] += 1;
+            b["Pacifism"] += 1;
+        }
+        if (needsPlainArtifact) {
+            a["Sol Ring"] += 1;
+            b["Sol Ring"] += 1;
+        }
         for (const QString &n : basics) {
             a[n] += 8;
             b[n] += 4;
@@ -1639,6 +1666,14 @@ private:
             if (!bring(1, "Grizzly Bears", ZoneNames::TABLE)) {
                 fail("setup", "no Grizzly Bears for the opponent");
                 return;
+            }
+        }
+        for (int seat = 0; seat < 2 && !failed; ++seat) {
+            for (const char *g : {"Pacifism", "Sol Ring"}) {
+                if (decks[seat].counts.value(g) > 0 && !bring(seat, g, ZoneNames::TABLE)) {
+                    fail("setup", QString("no %1 for the battlefield").arg(g));
+                    return;
+                }
             }
         }
         if (failed) {
