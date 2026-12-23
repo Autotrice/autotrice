@@ -1100,8 +1100,7 @@ CardScript CardScript::parse(const QString &text)
                                "to cast it was greater than this creature's power, put a +1/+1 counter on this "
                                "creature.)")
                     .arg(suffix)));
-            face.svars.insert(QStringLiteral("IncMana") + suffix,
-                              QStringLiteral("TriggeredCard$CastTotalManaSpent"));
+            face.svars.insert(QStringLiteral("IncMana") + suffix, QStringLiteral("TriggeredCard$CastTotalManaSpent"));
             face.svars.insert(QStringLiteral("IncTough") + suffix, QStringLiteral("Count$CardToughness"));
             face.svars.insert(QStringLiteral("IncMin") + suffix,
                               QStringLiteral("Count$CardPower/LimitMax.IncTough") + suffix);

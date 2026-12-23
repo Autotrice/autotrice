@@ -108,8 +108,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ingestor", "Test Incrementer", "Test Extorter", "Test Bear", "Test Bolt",
-                             "Test Cheap"}) {
+    for (const char *name :
+         {"Test Ingestor", "Test Incrementer", "Test Extorter", "Test Bear", "Test Bolt", "Test Cheap"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -439,6 +439,5 @@ TEST_F(CastAndDamageKeywordsTest, ExtortIsRecognisedButStaysManual)
     ASSERT_EQ(lines.size(), 1);
     EXPECT_TRUE(lines[0].recognised);
     EXPECT_FALSE(lines[0].parsed);
-    EXPECT_TRUE(lines[0].reasons.contains("keyword:Extort.aflifelost"))
-        << lines[0].reasons.join(",").toStdString();
+    EXPECT_TRUE(lines[0].reasons.contains("keyword:Extort.aflifelost")) << lines[0].reasons.join(",").toStdString();
 }
