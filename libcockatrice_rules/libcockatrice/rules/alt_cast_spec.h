@@ -5,6 +5,7 @@
 
 #include "card_script.h"
 #include "cost.h"
+#include "spell_ability_selector.h"
 #include "static_condition.h"
 #include "turn_history.h"
 #include "valid_selector.h"
@@ -241,6 +242,12 @@ struct AlternativeCostStatic
     /// `Announce$ X`: X is announced for the cost. Read when a pick's `cmcEQX` fills it (the Shoals) or when the mana
     /// cost itself has X; the server then records the value as the spell's X.
     bool announcesX = false;
+    /// `ValidCard$` beyond `Card.Self`: the spell this cost may be paid for (Rooftop Storm's Zombies, Runeforge
+    /// Champion's Runes). Empty when the line names no card filter.
+    ValidSelector validCardSelector;
+    /// `ValidSA$` spell-property forms beyond `Spell` / `Spell.Self` (the shared selector): the spell being cast
+    /// must match it. Empty when the line names no property.
+    SpellAbilitySelector saSelector;
     StaticCondition condition; ///< the gate; not conditional when the static has none
     QStringList
         reasons; ///< why the server can't use it (`cost:Sac`, `param:ManaRestriction`, `validSA:Activated.Unearth`)
