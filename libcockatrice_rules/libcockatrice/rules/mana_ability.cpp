@@ -724,13 +724,13 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     if (ability.has(QStringLiteral("ValidTgts"))) {
         return false;
     }
-    // MANA-ACTIVATION-GATES: the mana path reads none of these limits (who may activate, in which phases, at sorcery
-    // speed), so a line carrying one stays manual rather than run with the limit ignored. PlayerTurn$ is not listed: it
-    // is read into mana.condition below, which the server checks on activation. InstantSpeed$ is not listed: it only
-    // widens timing, and the server has no priority model to enforce it against.
-    static const QStringList vetoed = {QStringLiteral("Activation"), QStringLiteral("ActivationZone"),
-                                       QStringLiteral("Activator"), QStringLiteral("ActivationPhases"),
-                                       QStringLiteral("SorcerySpeed")};
+    // MANA-ACTIVATION-GATES: the mana path reads none of these limits (who may activate, from which zone, in
+    // which phases, at sorcery speed), so a line carrying one stays manual rather than run with the limit ignored.
+    // PlayerTurn$ and Activation$ are not listed: both are read into mana.condition below, which the server
+    // checks on activation. InstantSpeed$ is not listed either: it only widens timing, and the server has no
+    // priority model to enforce it against.
+    static const QStringList vetoed = {QStringLiteral("ActivationZone"), QStringLiteral("Activator"),
+                                       QStringLiteral("ActivationPhases"), QStringLiteral("SorcerySpeed")};
     const CostShape shape = costShape(ability);
     if (!shape.blocker.isEmpty()) {
         return false; // only the cost parts costShape() reads make a mana ability the server runs
@@ -814,6 +814,11 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         if (ability.has(key)) {
             mana.unsupported << QStringLiteral("param:%1.%2").arg(ability.api, key);
         }
+    }
+    if (ability.param(QStringLiteral("Activation")).trimmed() == QLatin1String("Blessing")) {
+        // ACTIVATION-WORD: Blessing is not a condition StaticCondition reads (the stack path's
+        // ActivationRestriction judges it), so the mana path would run the line ungated.
+        mana.unsupported << attributedParamReason(ability.api, QStringLiteral("param:Activation"));
     }
     if (ability.has(QStringLiteral("UnlessCost"))) {
         // A sacrifice-or-nothing rider ("you may pay ... if you do, add ...") is a payment the mana path does not run.
