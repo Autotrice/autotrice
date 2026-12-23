@@ -53,9 +53,11 @@ TEST(DefcardMemoryZoneForms, ZoneScopedFormsAreReadByZoneMovesOnly)
 {
     const DefinedSpec hand = DefinedSpec::parse("ValidHand Card.YouOwn");
     EXPECT_TRUE(hand.reasons("ChangeZone", false).isEmpty());
-    // Play pools cards with its own Valid$/ValidZone$, not with Defined$.
-    EXPECT_EQ(DefinedSpec::parse("ValidExile Card").reasons("Play", false),
-              QStringList{QStringLiteral("defined:Play.ValidExile Card")});
+    // Play pools exiled cards this way (#2594), and no other zone's.
+    EXPECT_EQ(DefinedSpec::parse("ValidExile Card").reasons("Play", false), QStringList{});
+    EXPECT_EQ(hand.reasons("Play", false), QStringList{QStringLiteral("defined:Play.ValidHand Card.YouOwn")});
+    EXPECT_EQ(DefinedSpec::parse("ValidGraveyard Card").reasons("Play", false),
+              QStringList{QStringLiteral("defined:Play.ValidGraveyard Card")});
     // Any other effect acts on the battlefield and can't reach a card in that zone.
     EXPECT_EQ(hand.reasons("PutCounter", true),
               QStringList{QStringLiteral("defined:PutCounter.ValidHand Card.YouOwn")});

@@ -215,7 +215,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // public one, so the server already shows them to everyone (the resolve arm ignores it).
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
-          "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards"}},
+          "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards", "Destroy"}},
         // LIFE-MANA-SMALL (#2059) API BidLife is not listed: no server handler resolves it yet, so its cards stay
         // manual (#2286). checkLifeManaSmallParam keeps its parameter reader for when the handler lands. ChangeX and
         // DrainMana have handlers now: ChangeX is judged at the link and by checkLifeManaSmallParam (only the spell a
@@ -2695,6 +2695,15 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("Destroy") && ability.api == QLatin1String("Sacrifice") && allowed.contains(key)) {
+            // DESTROY-SAC: the picked permanents are destroyed instead of sacrificed (the arm notes them for
+            // Mode$ Destroyed and skips an indestructible pick). Only a plain boolean is read.
+            const QString v = value.trimmed();
+            if (v != QLatin1String("True") && v != QLatin1String("False")) {
+                reasons.append(QStringLiteral("param:Sacrifice.Destroy"));
+            }
+            continue;
+        }
         if (key == QLatin1String("Mode") && ability.api == QLatin1String("Sacrifice")) {
             // T6u: TgtChoose is the pick the arm already asks (each affected player chooses). Other modes
             // (SacEachValid aside) change who picks or how, so they stay manual.
@@ -4073,11 +4082,12 @@ void checkChain(const CardFace &face,
             const bool pausesSvarHere = flow.plain && !ability.has(QStringLiteral("Optional")) && !anyRememberedText &&
                                         (pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                          ability.api == QLatin1String("Surveil"));
-            // A non-literal amount is read when the step runs when the handler computes it there (amountIsComputable),
-            // so an earlier link that changes what it counts is no refusal for it.
+            // The handlers work a non-literal amount out when the link is planned, before the earlier links have run,
+            // so it stands only when none of them can change what it counts.
             const bool amountReadable =
                 amount.isEmpty() || isInteger(amount) ||
-                amountIsComputable(ability, amountKey, amount, &chainSvars, triggerScope, targeted > 0);
+                (stable(textOf(amount)) &&
+                 amountIsComputable(ability, amountKey, amount, &chainSvars, triggerScope, targeted > 0));
             if (!pausesSvarHere && ((!reread && !allStable) || !amountReadable)) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }

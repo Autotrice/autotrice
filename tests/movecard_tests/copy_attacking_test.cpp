@@ -35,6 +35,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -328,9 +329,12 @@ TEST_F(CopyAttackingTest, SupportCheck)
     };
     EXPECT_TRUE(reasons("DB$ CopyPermanent | Defined$ Self | TokenAttacking$ True").isEmpty());
     EXPECT_TRUE(reasons("DB$ CopyPermanent | ValidTgts$ Creature | TokenAttacking$ True | Controller$ You").isEmpty());
-    EXPECT_FALSE(reasons("DB$ CopyPermanent | Populate$ True | TokenAttacking$ True").isEmpty());
+    // t8-094: populate, a trigger's batch and remembered / selector-named cards join the combat too.
+    EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True | TokenAttacking$ True").isEmpty());
+    EXPECT_TRUE(reasons("DB$ CopyPermanent | Defined$ Remembered | TokenAttacking$ True").isEmpty());
+    EXPECT_TRUE(reasons("DB$ CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True").isEmpty());
+    // Defined$ TriggeredCards needs a trigger's batch, so it is judged inside the trigger, not standalone.
     EXPECT_FALSE(reasons("DB$ CopyPermanent | Defined$ TriggeredCards | TokenAttacking$ True").isEmpty());
-    EXPECT_FALSE(reasons("DB$ CopyPermanent | Defined$ Remembered | TokenAttacking$ True").isEmpty());
     EXPECT_FALSE(reasons("DB$ CopyPermanent | Defined$ Self | TokenAttacking$ True | Controller$ Opponent").isEmpty());
 }
 

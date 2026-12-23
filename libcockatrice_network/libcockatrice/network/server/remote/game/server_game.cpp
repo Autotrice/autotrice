@@ -2053,6 +2053,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             // Q1b: the cast card's identity, so `CastSaSource` can tell it from the resolving source in this turn's
             // cast history (the card keeps its identity across the stack).
             cast.card = reinterpret_cast<quintptr>(event.subject.data());
+            if (const auto *spell = qobject_cast<const Server_Card *>(event.subject.data())) {
+                cast.cardZoneChanges = spell->getZoneChanges();
+            }
             editTurnHistory().addCast(cast);
             break;
         }
@@ -2797,7 +2800,8 @@ int Server_Game::preventShieldOf(int playerId, int cardId, const Server_Card *so
 {
     qint64 total = 0;
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.preventAmount > 0 && buff.targetPlayerId == playerId && buff.targetCardId == cardId &&
+        if (buff.preventAmount > 0 &&
+            (buff.preventAnyVictim || (buff.targetPlayerId == playerId && buff.targetCardId == cardId)) &&
             (!source || preventShieldFrom(buff, source))) {
             total += buff.preventAmount;
         }
