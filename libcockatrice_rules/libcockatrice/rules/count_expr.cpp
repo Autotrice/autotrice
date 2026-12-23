@@ -236,6 +236,10 @@ struct CountExpr::Node
     bool distinctCounterKinds = false; ///< `DifferentCounterKinds_<sel>`: the distinct counter kinds among the cards
     QString counterType;   ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
     bool selfOnly = false; ///< `ValidSelf`: judge the selector against the source card only
+    /// The selector matches only commanders the viewer owns (`Card.IsCommander+YouOwn`): a board that lists
+    /// their commanders from every zone (BoardView::ownedCommanders) can answer it without listing a hand or
+    /// library card by card.
+    bool commandersOnly = false;
     std::shared_ptr<const Node> ref;
     QString cmpOp;                      ///< Compare: EQ NE GE GT LE LT
     int cmpN = 0;                       ///< Compare: what the referenced value is tested against
@@ -769,11 +773,19 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
         if (node.stack && !scan(board.stackCards, true)) {
             return std::nullopt;
         }
-        if (node.hand && (!board.yourHand || !scan(*board.yourHand, true))) {
+        // COMMANDERS-ONLY: the commanders list stands in for an unlisted hand or library (the static board lists
+        // every commander its owner has, wherever it is).
+        const bool handOrCommanders = board.yourHand || (node.commandersOnly && board.ownedCommandersKnown);
+        const bool libraryOrCommanders = board.yourLibrary || (node.commandersOnly && board.ownedCommandersKnown);
+        if (node.hand && (!handOrCommanders || (board.yourHand && !scan(*board.yourHand, true)))) {
             return std::nullopt; // the server didn't list the caster's hand
         }
-        if (node.library && (!board.yourLibrary || !scan(*board.yourLibrary, true))) {
+        if (node.library && (!libraryOrCommanders || (board.yourLibrary && !scan(*board.yourLibrary, true)))) {
             return std::nullopt; // the server didn't list the caster's library
+        }
+        if (node.commandersOnly && board.ownedCommandersKnown && (node.hand || node.library) &&
+            !scan(board.ownedCommanders, true)) {
+            return std::nullopt;
         }
         if (node.command && !board.commandKnown) {
             return std::nullopt; // the server didn't list the command zones, so a count would be a guess
@@ -1128,7 +1140,22 @@ std::optional<int> countHandCards(const Node &node, const BoardView &board)
         if (m == Match::Unknown) {
             return std::nullopt;
         }
-        total += m == Match::Yes ? 1 : 0;
+        if (m != Match::Yes) {
+            continue;
+        }
+        if (node.greatest.isEmpty()) {
+            total += 1;
+            continue;
+        }
+        // GREATEST-HAND: the largest value among the matching cards instead of how many there are.
+        const bool cmc = node.greatest == QLatin1String("CardManaCost");
+        if (cmc ? !card.cmcKnown : !card.powerKnown) {
+            return std::nullopt;
+        }
+        total = qMax(total,
+                     cmc                                       ? card.cmc
+                     : node.greatest == QLatin1String("CardPower") ? card.power
+                                                                   : card.toughness);
     }
     return total;
 }
@@ -3208,6 +3235,21 @@ bool selectorLimitedToCaster(const QString &arg)
     for (const QString &alternative : selector.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QStringList parts = alternative.split(props, Qt::SkipEmptyParts);
         if (!parts.contains(QLatin1String("YouOwn")) && !parts.contains(QLatin1String("YouCtrl"))) {
+            return false;
+        }
+    }
+    return !selector.isEmpty();
+}
+
+/// A selector that matches only commanders the viewer owns (`Card.IsCommander+YouOwn`), so a board listing those
+/// commanders from every zone answers it without a card-by-card hand or library.
+bool selectorOnlyOwnedCommanders(const QString &arg)
+{
+    const QString selector = arg.section(QLatin1Char('$'), 0, 0).section(QLatin1Char('/'), 0, 0);
+    static const QRegularExpression props{QStringLiteral("[.+]")};
+    for (const QString &alternative : selector.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList parts = alternative.split(props, Qt::SkipEmptyParts);
+        if (!parts.contains(QLatin1String("IsCommander")) || !parts.contains(QLatin1String("YouOwn"))) {
             return false;
         }
     }
@@ -5482,6 +5524,30 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return node;
     }
     if (keyword == QLatin1String("ValidHand")) {
+        // GREATEST-HAND: `ValidHand <sel>$GreatestCardManaCost` is the largest mana value (power, toughness)
+        // among the matching cards of the hand, not how many match. The hand is read card by card like any other
+        // filtered hand count; the server lists it when the link itself reads it (a Discard picks from it).
+        const int greatestAt = arg.indexOf(QLatin1String("$Greatest"));
+        if (greatestAt >= 0) {
+            const QString stat = arg.mid(greatestAt + 9).trimmed();
+            const QString selectorText = arg.left(greatestAt).trimmed();
+            static const QStringList stats = {"CardPower", "CardToughness", "CardManaCost"};
+            if (!stats.contains(stat) || selectorText.isEmpty()) {
+                reasons.append(QStringLiteral("valid:") + arg.mid(greatestAt));
+                return nullptr;
+            }
+            if (selectorText.contains(QLatin1String("TargetedPlayerCtrl")) ||
+                selectorText.contains(QLatin1String("TargetedPlayerOwn")) ||
+                selectorText.contains(QLatin1String("ParentTarget"))) {
+                node->targetHand = true;
+            }
+            if (!parseCountSelector(selectorText, true, *node, reasons)) {
+                return nullptr;
+            }
+            node->kind = Node::HandCards;
+            node->greatest = stat;
+            return node;
+        }
         // Only the size of a hand is known, so only selectors that don't look inside it.
         if (arg == QLatin1String("Card.YouOwn") || arg == QLatin1String("Card.YouCtrl")) {
             node->kind = Node::Hand;
@@ -5614,14 +5680,17 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             zonesKnown = false; // a zone the board does not carry (Sideboard, ...)
         }
     }
+    // GREATEST: a `$Greatest<stat>` suffix is read below; the hand/library guard judges the selector alone.
+    const int greatestAt = arg.indexOf(QLatin1String("$Greatest"));
+    const QString guardSelector = greatestAt >= 0 ? arg.left(greatestAt).trimmed() : arg;
     // A ValidAll selector that reads combat facts matches no card in a hand or a library (nothing there is in
     // combat), so those two zones are left out instead of refusing the whole count.
-    if (allZones && selectorNeedsCombatFacts(arg)) {
+    if (allZones && selectorNeedsCombatFacts(guardSelector)) {
         handZone = libraryZone = false;
     }
     // Only the caster's own hand and library are listed: a selector another player's cards could match there stays
     // manual (#1909).
-    if (!zonesKnown || arg.isEmpty() || ((handZone || libraryZone) && !selectorLimitedToCaster(arg))) {
+    if (!zonesKnown || arg.isEmpty() || ((handZone || libraryZone) && !selectorLimitedToCaster(guardSelector))) {
         reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
         return nullptr;
     }
@@ -5648,9 +5717,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     node->library = libraryZone;
     node->command = commandZone;
     node->selfOnly = selfOnly;
+    // COMMANDERS-ONLY: a selector limited to commanders you own is answered by the commanders list the static board
+    // carries from every zone, so an unlisted hand or library is not a reason to stay unknown.
+    node->commandersOnly = selectorOnlyOwnedCommanders(guardSelector);
     // `Count$Valid Saga.YouCtrl$CardCounters.LORE`: the counters of one type on the matching permanents.
     QString selectorText = arg;
-    const int greatestAt = arg.indexOf(QLatin1String("$Greatest"));
     if (greatestAt >= 0) {
         node->greatest = arg.mid(greatestAt + 9).trimmed();
         selectorText = arg.left(greatestAt).trimmed();
@@ -5852,7 +5923,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (!parseCountSelector(selectorText,
                             !node->battlefield &&
                                 (node->graveyard || node->stack || node->exile || node->hand || node->library),
-                            *node, reasons)) {
+                            *node, reasons, &svars, depth)) {
         return nullptr;
     }
     return node;
@@ -6375,6 +6446,25 @@ bool CountExpr::usesLibraryCards() const
                return node.kind == Node::LibraryCards || node.kind == Node::TopOfLibraryCmc ||
                       (node.kind == Node::Cards && node.library);
            });
+}
+
+bool CountExpr::libraryReadsOnlyCommanders() const
+{
+    bool any = false;
+    bool onlyCommanders = true;
+    if (root) {
+        anyNode(*root, [&](const Node &node) {
+            const bool libraryRead =
+                node.kind == Node::LibraryCards || node.kind == Node::TopOfLibraryCmc ||
+                (node.kind == Node::Cards && node.library);
+            if (libraryRead) {
+                any = true;
+                onlyCommanders = onlyCommanders && node.kind == Node::Cards && node.commandersOnly;
+            }
+            return false; // walk everything
+        });
+    }
+    return any && onlyCommanders;
 }
 
 bool CountExpr::countsRememberedInZone() const

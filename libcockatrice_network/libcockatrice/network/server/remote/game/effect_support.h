@@ -173,7 +173,10 @@ bool amountOf(const rules::ScriptAbility &link,
               const QString &fallback = {});
 
 /// Evaluates an amount string (plain integer, SVar name such as "X", or Count$ expression) against @p ctx.
-bool evalAmount(const QString &text, const EffectPlanContext &ctx, int *out);
+bool evalAmount(const QString &text,
+                const EffectPlanContext &ctx,
+                int *out,
+                const Server_Player *readableHand = nullptr);
 
 /// `Count$Devotion.Chosen` (Amount$ an SVar of that form): the amount depends on a colour a ChooseColor link ahead of
 /// this one stores only when the chain runs, so it can't be worked out at plan time. Returns a function that gives the
@@ -181,8 +184,12 @@ bool evalAmount(const QString &text, const EffectPlanContext &ctx, int *out);
 std::function<std::optional<int>(const QString &)> chosenColorAmount(const QString &text, const EffectPlanContext &ctx);
 
 /// VALID-TAIL: gives @p selector the value of SVar X when it has a `cmcLEX` style test. Returns the reason X can't be
-/// worked out (empty when it can, or when the selector has no X test).
-QString bindSelectorX(rules::ValidSelector &selector, const QString &valid, const EffectPlanContext &ctx);
+/// worked out (empty when it can, or when the selector has no X test). @p readableHand is a player whose hand the
+/// link itself reads (a Discard picks from it): its cards are listed for the count even without a reveal.
+QString bindSelectorX(rules::ValidSelector &selector,
+                      const QString &valid,
+                      const EffectPlanContext &ctx,
+                      const Server_Player *readableHand = nullptr);
 
 /// ALTER-REPEAT (effects/repeat_expand.cpp): runs @p pass on a `Repeat` link's RepeatSubAbility$ head once per pass,
 /// MaxRepeat$ (worked out through @p ctx and the live @p players) times in a row. Sets @p halted and @p refusal when
