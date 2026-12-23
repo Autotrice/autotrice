@@ -229,6 +229,8 @@ struct ManaRecord
     /// PersistentMana$ True mana spent by this action and the turn epoch it belonged to, so undo in the same turn
     /// restores persistent retention as well.
     rules::ManaPool persistentSpent;
+    /// The CombatMana$ True part of persistentSpent, so undo restores its end-of-combat bound too.
+    rules::ManaPool combatSpent;
     int persistentEpoch = -1;
     /// Unearth: the turn epoch and zone-change count of the unearthed permanent when it was put onto the battlefield,
     /// and the exact Haste buff added. Its undo is refused once the permanent left the battlefield (a new object) or

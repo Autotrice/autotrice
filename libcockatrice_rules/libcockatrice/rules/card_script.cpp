@@ -1462,6 +1462,37 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-FIREBENDING: `K:Firebending:<N>` is "whenever this creature attacks, add N {R}. Until end of combat, you
+    // don't lose this mana as steps and phases end". Written the way Forge scripts it, so the generic Attacks trigger
+    // and the Mana effect (CombatMana$ True) run it. Only a plain positive N, or X when the face defines it, is
+    // expanded; anything else stays a bare keyword (manual). Several instances are separate triggers.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
+            if (parts.size() != 2 || parts[0].trimmed() != QLatin1String("Firebending")) {
+                continue;
+            }
+            const QString amountText = parts[1].trimmed();
+            bool ok = false;
+            const int amount = amountText.toInt(&ok);
+            const bool x = amountText == QLatin1String("X") && face.svars.contains(QStringLiteral("X"));
+            if ((!ok || amount < 1) && !x) {
+                continue;
+            }
+            const QString svar =
+                instance == 0 ? QStringLiteral("FirebendTrig") : QStringLiteral("FirebendTrig%1").arg(instance);
+            const QString amountSvar = x ? QStringLiteral("X") : QString::number(amount);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ %1 | "
+                               "TriggerDescription$ Firebending %2 (Whenever this creature attacks, add %2 {R}. "
+                               "Until end of combat, you don't lose this mana as steps and phases end.)")
+                    .arg(svar, amountSvar)));
+            face.svars.insert(svar,
+                              QStringLiteral("DB$ Mana | Produced$ R | Amount$ %1 | CombatMana$ True").arg(amountSvar));
+            ++instance;
+        }
+    }
     // KW-ATTACK-TRIGGERS (CR 702.86 Annihilator, 702.91 Battle cry, 702.105 Dethrone, 702.121 Melee, 702.130 Afflict,
     // 702.133 Mentor, 702.149 Training): each `K:` line is the triggered ability it stands for, written the way Forge
     // scripts it, so the generic Attacks / AttackerBlocked trigger paths and the effects they run play it. Only the
