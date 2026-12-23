@@ -2023,6 +2023,11 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             history.addAttacker(attacker);
             break;
         }
+        case rules::TriggerSpec::Event::RolledDie:
+            // Number$: the ordinal of this die among the player's rolls this turn (read before the increment
+            // by noteTriggerEvent).
+            ++editTurnHistory().diceRolled[event.controllerId];
+            break;
         case rules::TriggerSpec::Event::Surveil:
             // YouSurveilThisTurn: the cards looked at (the handler passes how many).
             editTurnHistory().surveilled[event.controllerId] += qMax(0, event.eventAmount);
@@ -7008,6 +7013,9 @@ void Server_Game::noteTriggerEvent(const TriggerEvent &event)
     }
     if (noted.kind == rules::TriggerSpec::Event::LifeGained) {
         noted.priorThisTurn = rules->turnHistory->lifeGained.value(noted.controllerId, 0);
+    }
+    if (noted.kind == rules::TriggerSpec::Event::RolledDie) {
+        noted.rollNumber = rules->turnHistory->diceRolled.value(noted.controllerId, 0) + 1;
     }
     recordTurnHistory(event);
 }
