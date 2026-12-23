@@ -1435,6 +1435,54 @@ QString changeZoneStackTypeReason(const rules::ScriptAbility &link,
     return {};
 }
 
+/// T5-TARGET-KEYS: a handler that answers the valid-target query (ZoneHandler does for every ChangeZone off the
+/// stack) lists the stack objects matching its own target selector; the shared filters are applied here, once, so a
+/// handler never offers an object the drawn-arrow check (readTarget) would drop. Only the stack entries are judged:
+/// `TargetValidTargeting$` (ChangeZone, CopySpellAbility) and `TargetType$ Spell.YouCtrl/OppCtrl` (ChangeZone).
+void filterHandledStackTargets(const rules::ScriptAbility &link,
+                               const EffectPlanContext &ctx,
+                               Response_ValidTargets &out)
+{
+    const bool targeting = link.has(QStringLiteral("TargetValidTargeting")) &&
+                           (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("CopySpellAbility"));
+    const bool controllerType = link.api == QLatin1String("ChangeZone") &&
+                                (link.param(QStringLiteral("TargetType")).trimmed() == QLatin1String("Spell.YouCtrl") ||
+                                 link.param(QStringLiteral("TargetType")).trimmed() == QLatin1String("Spell.OppCtrl"));
+    if (!targeting && !controllerType) {
+        return;
+    }
+    auto filter = [&](auto *refs) {
+        for (int i = int(refs->size()) - 1; i >= 0; --i) {
+            const auto &ref = refs->Get(i);
+            if (QString::fromStdString(ref.zone()) != QLatin1String(ZoneNames::STACK)) {
+                continue;
+            }
+            Server_Player *controller = findLivePlayer(ctx.game, ref.player_id());
+            Server_CardZone *stack = controller ? controller->getZones().value(ZoneNames::STACK) : nullptr;
+            Server_Card *card = nullptr;
+            for (Server_Card *each : stack ? stack->getCards() : QList<Server_Card *>()) {
+                if (each->getId() == ref.card_id()) {
+                    card = each;
+                    break;
+                }
+            }
+            if (!card) {
+                continue;
+            }
+            QString ignored;
+            const bool drop =
+                (targeting && targetValidTargetingLegality(*ctx.library, ctx.caster, link, card, controller, ignored) ==
+                                 Legality::Illegal) ||
+                (controllerType && !changeZoneStackTypeReason(link, ctx.caster, card, controller).isEmpty());
+            if (drop) {
+                refs->DeleteSubrange(i, 1);
+            }
+        }
+    };
+    filter(out.mutable_legal_cards());
+    filter(out.mutable_unknown_cards());
+}
+
 Legality readTarget(const rules::CardScriptLibrary &library,
                     Server_Player *caster,
                     const Server_Card *spell,
@@ -13001,6 +13049,9 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
         if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
             if (handler->legalTargets(link, queryContext, spell, slotOut)) {
+                // The handler listed the stack objects its own selector takes; the shared target filters are
+                // applied here so no handler offers one the resolve-time arrow check would drop.
+                filterHandledStackTargets(link, queryContext, slotOut);
                 rules::TargetSpec handlerSpec = rules::TargetSpec::parseWithSVars(valid, &svarsFace->svars, true);
                 if (handlerSpec.cards.usesX() && !handlerSpec.cards.xVar.isEmpty()) {
                     int handlerX = 0;
