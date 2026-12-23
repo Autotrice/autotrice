@@ -1624,6 +1624,36 @@ CardScript CardScript::parse(const QString &text)
             }
         }
     }
+    // KW-MYRIAD (CR 702.116): each plain `K:Myriad` line is "whenever this creature attacks, for each opponent other
+    // than defending player, you may create a token that's a copy of this creature tapped and attacking that player
+    // or a planeswalker they control; exile the tokens at end of combat". Written the way Forge scripts it, so the
+    // generic Attacks trigger, RepeatEach over players and CopyPermanent run it. Any parameter is another shape and
+    // stays a bare keyword (manual). Several instances are separate triggers.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Myriad")) {
+                continue;
+            }
+            const QString trig =
+                instance == 0 ? QStringLiteral("MyriadTrig") : QStringLiteral("MyriadTrig%1").arg(instance);
+            const QString copy =
+                instance == 0 ? QStringLiteral("MyriadCopy") : QStringLiteral("MyriadCopy%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ %1 | "
+                               "TriggerDescription$ Myriad (Whenever this creature attacks, for each opponent other "
+                               "than defending player, you may create a token that's a copy of this creature tapped "
+                               "and attacking that player or a planeswalker they control. Exile the tokens at end of "
+                               "combat.)")
+                    .arg(trig)));
+            face.svars.insert(trig, QStringLiteral("DB$ RepeatEach | RepeatPlayers$ OppNonDefendingPlayer | "
+                                                   "StartingWith$ Opponent | RepeatSubAbility$ %1")
+                                        .arg(copy));
+            face.svars.insert(copy, QStringLiteral("DB$ CopyPermanent | Defined$ Self | TokenTapped$ True | "
+                                                   "TokenAttacking$ Remembered | AtEOT$ ExileCombat"));
+            ++instance;
+        }
+    }
     // KW-ENLIST (CR 702.154): each plain `K:Enlist` line is the optional attack cost it stands for: as this creature
     // attacks, you may tap a nonattacking creature you control without summoning sickness; if you do, this creature
     // gets +X/+0 until end of turn, X being the tapped creature's power. Written as Forge's attack-cost static
