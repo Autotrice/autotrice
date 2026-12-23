@@ -120,6 +120,10 @@ struct ColorStatic
     ValidSelector affected;
     StaticCondition condition;
     QStringList unsupported; ///< why the server can't apply it (`color:Foo`, `selector:...`, `param:Condition`)
+    /// #2302: a printed line's `EffectZone$ All` or `Command` names a host zone the colour walk doesn't read. The line
+    /// still applies from the battlefield (`All`) or an effect (`Command`), so this is not in @ref unsupported; the
+    /// card's support check reports it.
+    QString hostZoneReason;
 
     [[nodiscard]] bool supported() const
     {

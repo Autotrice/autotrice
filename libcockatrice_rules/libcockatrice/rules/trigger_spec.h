@@ -141,16 +141,20 @@ struct TriggerSpec
         EnchantedOpponent,   ///< Phase triggers: `Opponent.EnchantedBy`, that player when an opponent of the controller
         EnchantedController, ///< Phase triggers: `Player.EnchantedController`, who controls the enchanted permanent
         Remembered, ///< Phase triggers of an Effect: `Player.IsRemembered`, a player the effect remembered (F3-10)
-        ControlsRememberedCard ///< Phase triggers of an Effect: `Player.controlsCard.IsRemembered`, the turn player
-                               ///< controls a card the effect remembered
+        ControlsRememberedCard, ///< Phase triggers of an Effect: `Player.controlsCard.IsRemembered`, the turn player
+                                ///< controls a card the effect remembered
+        CardOwner               ///< `Player.CardOwner`: the owner of the card the event or the delayed trigger is about
     };
 
     /// A player a trigger-level key names (`OptionalDecider$`, `TriggerController$`).
     enum class TriggerPlayer
     {
-        Watcher,                  ///< the watcher's controller (the default, and `You`)
-        TriggeredCardController,  ///< the controller of the card the event is about
-        TriggeredSourceController ///< the controller of the object that dealt the damage (`TriggeredSourceController`)
+        Watcher,                   ///< the watcher's controller (the default, and `You`)
+        TriggeredCardController,   ///< the controller of the card the event is about
+        TriggeredSourceController, ///< the controller of the object that dealt the damage (`TriggeredSourceController`)
+        TriggeredPlayer,           ///< the player the event happened to (Phase: the turn player)
+        TriggeredActivator,        ///< the player who cast the spell or tapped the permanent (`TriggeredActivator`)
+        TriggeredOriginalController ///< ChangesController: the controller the permanent had before the change
     };
 
     /// Once/All batch variants (AttackerBlockedOnce, TapAll, MilledAll, ...): several events of one command are one
@@ -174,6 +178,9 @@ struct TriggerSpec
     /// Every mode: a `controls<Type>...` qualifier on `ValidPlayer$` (controlsArtifact.namedWedding Ring): a
     /// permanent the event player must control, judged against the board facts the event lists.
     ValidSelector playerControls;
+    /// Phase triggers: a `!IsRemembered` qualifier on `ValidPlayer$` (Hold the Perimeter's "each other player's
+    /// first upkeep"): the event player must not be one the source remembers.
+    bool playerNotRemembered = false;
     int phaseCount = 0; ///< Phase triggers: `PhaseCount$ N`, only the Nth such phase of the turn; 0 for every one
     /// Phase triggers: `FirstUpkeepThisGame$ True`, only the game's first upkeep (the server keeps the count).
     bool firstUpkeepThisGame = false;
@@ -231,6 +238,9 @@ struct TriggerSpec
     /// counted on the watcher under the same activationKey but an epoch no turn change clears
     /// (Server_Card::kGameEpoch).
     int gameActivationLimit = 0;
+    /// Every mode: `BoonAmount$ N` on a trigger a boon Effect carries: the boon offers N times before it is spent
+    /// (0: absent or not a count). Read by EffectStaticSpec as the boon's count; the trigger itself runs normally.
+    int boonAmount = 0;
     /// The key under which a watcher counts offers of its @p triggerIndex-th trigger (Server_Card::addActivation); it
     /// sits above every activated-ability index, so the two never share a count.
     static constexpr int kActivationKeyBase = 100000;
@@ -271,9 +281,16 @@ struct TriggerSpec
         YouHaveMostLife, ///< `You.withMostLife`: no other player has more life
         /// `You.committedCrimeThisTurn`: the watcher's controller committed a crime this turn (CR 700.13), the turn
         /// history's per-player count the CommitCrime trigger also reads.
-        YouCommittedCrimeThisTurn
+        YouCommittedCrimeThisTurn,
+        /// `Player.withMostType<Type>Only`: one player controls strictly more permanents of `designationType` than
+        /// each other player (the type is in TriggerSpec::designationType).
+        PlayerWithMostType,
+        /// `TriggeredDefender.withMostLife`: no other player has more life than the attacked player.
+        DefenderHasMostLife
     };
     DesignationCondition designation = DesignationCondition::None;
+    /// PlayerWithMostType: the type (or selector word) counted, as Forge writes it after `withMostType`.
+    QString designationType;
     /// Phase: `Revolt$ True`, an intervening "if" that a permanent you controlled left the battlefield this turn;
     /// the server judges it from the turn history when the phase begins. (`Delirium$ True` rides the central gate.)
     bool revolt = false;
@@ -422,7 +439,7 @@ struct TriggerSpec
     bool noColoredMana = false;
     /// SpellCast triggers: `SnowSpentForCardsColor$ True`, snow mana of one of the spell's colours was spent.
     bool snowSpentForCardsColor = false;
-    bool optional = false;        ///< SpellCast triggers: `OptionalDecider$ You`
+    bool optional = false; ///< SpellCast triggers: `OptionalDecider$ You`
     /// Every mode: who decides an optional trigger (`OptionalDecider$`): the watcher's controller (the default) or
     /// the controller of the card the event is about (`TriggeredCardController`). Read by
     /// eventparams::readOptionalDecider; a mode that does not read the key keeps its reason.

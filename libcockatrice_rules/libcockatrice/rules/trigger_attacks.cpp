@@ -202,11 +202,10 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     }
     spec.selfOnly = valid == QLatin1String("Card.Self");
     // COMBAT-REFS: declared attackers are on the battlefield, so their combat-reference forms are read like any
-    // other attacker property.
+    // other attacker property. appendSelectorReasons adds nothing for a readable selector, except a combat form no
+    // server fact fills yet (IsGoaded, enlisted, hadToAttackThisCombat), which keeps its reason (#2426).
     spec.attackers = ValidSelector::parse(valid, false, false, true);
-    if (valid.isEmpty() || !spec.attackers.isSupported()) {
-        eventparams::appendSelectorReasons(spec.attackers, spec.unsupported);
-    }
+    eventparams::appendSelectorReasons(spec.attackers, spec.unsupported);
 
     if (!parseTargets(trigger.param(targetKey), spec.attacked)) {
         spec.unsupported.append(prefix + targetKey);

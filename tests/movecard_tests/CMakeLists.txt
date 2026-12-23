@@ -1,9 +1,11 @@
 include(${CMAKE_CURRENT_LIST_DIR}/test-list.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
 
-# gap_guard_test scans the sources; give it the tree root so it works from any working directory.
+# gap_guard_test and replacement_gate_retire_test scan the sources; give them the tree root so they work from any
+# working directory (a relative __FILE__ would resolve against ctest's cwd, build/tests/movecard_tests).
 set_source_files_properties(
-  gap_guard_test.cpp PROPERTIES COMPILE_DEFINITIONS "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
+  gap_guard_test.cpp replacement_gate_retire_test.cpp PROPERTIES COMPILE_DEFINITIONS
+                                                                 "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
 )
 
 foreach(movecard_test IN LISTS MOVECARD_STANDARD_TESTS)

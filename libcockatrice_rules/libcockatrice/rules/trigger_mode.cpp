@@ -156,8 +156,8 @@ void parseMutates(const ScriptAbility &trigger, TriggerSpec &spec)
                              {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
-                                               QStringLiteral("ValidCard"));
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
     spec.execute = trigger.param(QStringLiteral("Execute")).trimmed();
 }
@@ -475,7 +475,8 @@ void parseProliferate(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(
         trigger, spec, QStringLiteral("Proliferate"),
         {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn", "OpponentTurn"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr, nullptr,
+                                   eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Proliferate.ValidPlayer"));
     }
     eventparams::parseTurnFilter(trigger, spec, QStringLiteral("Proliferate"));
@@ -550,7 +551,8 @@ void parseBecomeMonarch(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::BecomeMonarch;
     eventparams::checkParams(trigger, spec, QStringLiteral("BecomeMonarch"),
                              {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "BeginTurn"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr, nullptr,
+                                   eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.ValidPlayer"));
     }
     if (trigger.has(QStringLiteral("BeginTurn"))) {
@@ -631,7 +633,8 @@ void parseGiveGift(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::GiveGift;
     eventparams::checkParams(trigger, spec, QStringLiteral("GiveGift"),
                              {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr, nullptr,
+                                   eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:GiveGift.ValidPlayer"));
     }
 }
@@ -796,7 +799,7 @@ void parsePlayerSubject(const ScriptAbility &trigger,
     }
     eventparams::checkParams(trigger, spec, mode, known);
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr,
-                                   &spec.playerControls)) {
+                                   &spec.playerControls, eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
     }
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
@@ -866,10 +869,15 @@ void parseChangesController(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.ValidOriginalController"));
     }
     const QString controller = trigger.param(QStringLiteral("TriggerController")).trimmed();
-    if (!controller.isEmpty() && controller != QLatin1String("TriggeredCardController")) {
+    if (!controller.isEmpty() &&
+        !eventparams::readTriggerController(trigger, spec,
+                                            {TriggerSpec::TriggerPlayer::TriggeredCardController,
+                                             TriggerSpec::TriggerPlayer::TriggeredOriginalController})) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.TriggerController"));
     }
-    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+    if (!eventparams::readOptionalDecider(trigger, spec)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.OptionalDecider"));
+    }
 }
 
 bool changesControllerMatches(const TriggerSpec &spec, const TriggerContext &context)

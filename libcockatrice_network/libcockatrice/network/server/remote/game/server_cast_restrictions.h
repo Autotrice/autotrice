@@ -30,11 +30,13 @@ QString activationRefusal(Server_Game *game,
                           const rules::ScriptAbility *ability,
                           bool manaAbilityTaps = false);
 
-/// Whether a `CastWithFlash` static lets @p activatorId activate this ability at instant speed (loyalty abilities).
+/// Whether a `CastWithFlash` static lets @p activatorId activate this ability at instant speed (loyalty abilities, and
+/// equip abilities when @p equipAbility says the activation is one).
 bool activationHasFlash(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         int activatorId,
-                        const Server_Card *source);
+                        const Server_Card *source,
+                        bool equipAbility = false);
 
 /// Why the spell @p spell, just cast by @p casterId from @p originZone (a ZoneNames value), breaks a `CantBeCast` static;
 /// empty when none does. @p alreadyCounted: the spell is already in the turn's cast history (the pay-cost step). @p priorCasts is how many spells the caster cast earlier this turn (-1 when unknown).

@@ -34,40 +34,45 @@ QStringList reasonsOf(const QString &link)
 
 } // namespace
 
-// ChangesZone judges the card that moved. Its ValidCard$ now reads the combat-reference forms the facts can
-// answer: goaded, enlisted and blocked-this-turn no longer refuse the whole trigger.
-TEST(T8_070CombatRefs, TriggerValidCardReadsCombatProps)
+// ChangesZone judges the card that moved. Its ValidCard$ reads the combat-reference forms a server fact fills
+// (blocked this turn). Goaded and enlisted have no fact in a real game yet, so they keep their reason (#2426).
+TEST(T8_070CombatRefs, TriggerValidCardReadsOnlyFilledCombatProps)
 {
-    for (const char *valid :
-         {"Creature.IsGoaded", "Creature.YouCtrl+enlistedThisCombat", "Card.Self+gotBlockedThisTurn"}) {
-        const TriggerSpec spec = specOf(QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ "
-                                                       "Graveyard | ValidCard$ %1 | Execute$ X")
-                                            .arg(QLatin1String(valid)));
-        EXPECT_TRUE(spec.unsupported.isEmpty()) << valid;
-    }
+    const auto reasons = [](const char *valid) {
+        return specOf(QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
+                                     "ValidCard$ %1 | Execute$ X")
+                          .arg(QLatin1String(valid)))
+            .unsupported;
+    };
+    EXPECT_TRUE(reasons("Card.Self+gotBlockedThisTurn").isEmpty());
+    EXPECT_EQ(reasons("Creature.IsGoaded"), QStringList{QStringLiteral("valid:IsGoaded")});
+    EXPECT_EQ(reasons("Creature.YouCtrl+enlistedThisCombat"), QStringList{QStringLiteral("valid:enlistedThisCombat")});
 }
 
-// Attacks and AttackersDeclared judge the declared attackers, which are on the battlefield: the same
-// combat-reference forms are read for ValidCard$ and ValidAttackers$.
-TEST(T8_070CombatRefs, AttackTriggersReadCombatProps)
+// Attacks and AttackersDeclared judge the declared attackers, which are on the battlefield: the same rule holds for
+// ValidCard$ and ValidAttackers$, and goaded has no fact yet, so it keeps its reason (#2426).
+TEST(T8_070CombatRefs, AttackTriggersKeepUnfilledCombatPropsManual)
 {
     const TriggerSpec attacks = specOf("Mode$ Attacks | ValidCard$ Creature.IsGoaded | Execute$ X");
-    EXPECT_TRUE(attacks.attacks.unsupported.isEmpty());
-    EXPECT_TRUE(attacks.unsupported.isEmpty());
+    EXPECT_EQ(attacks.attacks.unsupported, QStringList{QStringLiteral("valid:IsGoaded")});
+    EXPECT_EQ(attacks.unsupported, QStringList{QStringLiteral("valid:IsGoaded")});
 
     const TriggerSpec declared = specOf("Mode$ AttackersDeclared | ValidAttackers$ Creature.IsGoaded | Execute$ X");
-    EXPECT_TRUE(declared.attacks.unsupported.isEmpty());
-    EXPECT_TRUE(declared.unsupported.isEmpty());
+    EXPECT_EQ(declared.attacks.unsupported, QStringList{QStringLiteral("valid:IsGoaded")});
+    EXPECT_EQ(declared.unsupported, QStringList{QStringLiteral("valid:IsGoaded")});
 }
 
-// A damage trigger's ValidSource$ is the card that dealt the damage: goaded and had-to-attack are read there too.
-TEST(T8_070CombatRefs, DamageTriggerSourceReadsCombatProps)
+// A damage trigger's ValidSource$ is the card that dealt the damage: goaded and had-to-attack have no fact there
+// either, so they keep their reason (#2426).
+TEST(T8_070CombatRefs, DamageTriggerSourceKeepsUnfilledCombatPropsManual)
 {
-    for (const char *source : {"Creature.IsGoaded", "Creature.hadToAttackThisCombat"}) {
-        const TriggerSpec spec = specOf(QStringLiteral("Mode$ DamageDone | ValidSource$ %1 | ValidTarget$ Opponent | "
-                                                       "CombatDamage$ True | Execute$ X")
-                                            .arg(QLatin1String(source)));
-        EXPECT_TRUE(spec.damageDone.unsupported.isEmpty()) << source;
+    for (const char *prop : {"IsGoaded", "hadToAttackThisCombat"}) {
+        const TriggerSpec spec = specOf(QStringLiteral("Mode$ DamageDone | ValidSource$ Creature.%1 | "
+                                                       "ValidTarget$ Opponent | CombatDamage$ True | Execute$ X")
+                                            .arg(QLatin1String(prop)));
+        EXPECT_EQ(spec.damageDone.unsupported,
+                  QStringList{QStringLiteral("trigger-valid:ValidSource.") + QLatin1String(prop)})
+            << prop;
     }
 }
 

@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -145,6 +146,20 @@ const char *kScripts[][2] = {
     {"reanimator", "Name:Test Reanimator\nManaCost:2 R\nTypes:Artifact\n"
                    "A:AB$ CopyPermanent | Cost$ 2 R T | TgtZone$ Graveyard | ValidTgts$ Creature.YouOwn | AddTypes$ "
                    "Artifact | PumpKeywords$ Haste | AtEOT$ Sacrifice\n"},
+    {"dread", "Name:Test Dread\nManaCost:4 B B\nTypes:Sorcery\n"
+              "A:SP$ ChooseCard | ValidTgts$ Creature | TgtZone$ Graveyard | TargetMin$ 0 | TargetMax$ 2 | "
+              "SubAbility$ DBReturn\n"
+              "SVar:DBReturn:DB$ ChangeZone | Defined$ ChosenCard | Origin$ Graveyard | Destination$ Battlefield\n"},
+    // Builder's Bane (#2548), without its {X}{X} cost.
+    {"bane", "Name:Test Bane\nManaCost:R\nTypes:Sorcery\n"
+             "A:SP$ Destroy | ValidTgts$ Artifact | TargetMin$ 0 | TargetMax$ MaxTgt | RememberTargets$ True | "
+             "SubAbility$ DBRepeat\n"
+             "SVar:MaxTgt:Count$Valid Artifact\n"
+             "SVar:DBRepeat:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDmg | SubAbility$ DBCleanup | "
+             "DamageMap$ True\n"
+             "SVar:DBDmg:DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ Y\n"
+             "SVar:Y:Count$ValidGraveyard Artifact.IsRemembered+RememberedPlayerCtrl\n"
+             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 std::string makeDeck()
@@ -155,7 +170,7 @@ std::string makeDeck()
           "Test Second",         "Test Insight",       "Test Insight",       "Test Flasher",       "Test Decay",
           "Test Waste",          "Test Instant Bravo", "Test Grave Counter", "Test Exile Counter", "Test Both Counter",
           "Test Remove Counter", "Test Add Remove",    "Test Pick Spell",    "Test Pick Exile",    "Test Shifting",
-          "Test Reanimator"}) {
+          "Test Reanimator",     "Test Dread",         "Test Bane"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 60; ++i) {
@@ -974,6 +989,54 @@ TEST_F(TgtZoneStackTest, CopyPermanentTgtZoneGraveyardMakesATokenCopyAndUndoes)
 
 } // namespace
 
+TEST_F(TgtZoneStackTest, ChooseCardTakesEachGraveyardTargetAndUndoes)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE); // never targeted: it stays
+    Server_Card *dread = put(players[0], "Test Dread", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], dread, mine), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], dread, theirs), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], dread, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear") + count(players[1], ZoneNames::TABLE, "Test Bear"), 2);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 2);
+}
+
+TEST_F(TgtZoneStackTest, EachPlayerIsDamagedForTheirOwnDestroyedArtifacts)
+{
+    startGame();
+    const auto life = [](Server_Player *player) {
+        for (const Server_Counter *counter : player->getCounters()) {
+            if (counter->getName() == QLatin1String("life")) {
+                return counter->getCount();
+            }
+        }
+        return -1;
+    };
+    Server_Card *theirs = put(players[1], "Test Reanimator", ZoneNames::TABLE);
+    Server_Card *bane = put(players[0], "Test Bane", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bane, theirs), Response::RespOk);
+    const int mineBefore = life(players[0]);
+    const int theirsBefore = life(players[1]);
+    ASSERT_GT(theirsBefore, 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bane, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Reanimator"), 1);
+    EXPECT_EQ(life(players[0]), mineBefore) << "none of mine was destroyed";
+    EXPECT_EQ(life(players[1]), theirsBefore - 1);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(life(players[1]), theirsBefore);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Reanimator"), 1);
+}
+
 TEST_F(TgtZoneStackTest, OtherApisKeepTheirOwnAnswers)
 {
     using rules::checkAbilityLink;
@@ -986,14 +1049,18 @@ TEST_F(TgtZoneStackTest, OtherApisKeepTheirOwnAnswers)
          }) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(works)), QStringList{}) << works;
     }
-    // Still manual: keyword grants that carry a cost, a MakeCard that copies a target's name, a ChooseCard that
-    // takes a variable number of targets, and a TgtZone the shared reader does not know.
+    // #2552: a ChooseCard takes its graveyard targets as the choice, however many were drawn.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChooseCard | ValidTgts$ Creature | TgtZone$ Graveyard | "
+                                                    "TargetMin$ 0 | TargetMax$ 2")),
+              QStringList{});
+    // Still manual: keyword grants that carry a cost, a MakeCard that copies a target's name, a ChooseCard from a zone
+    // its handler does not read, and a TgtZone the shared reader does not know.
     for (const char *manual : {
              "AB$ Pump | Cost$ T | TgtZone$ Graveyard | ValidTgts$ Creature.YouOwn | PumpZone$ Graveyard | "
              "KW$ Embalm:CardManaCost",
              "DB$ MakeCard | Conjure$ True | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | DefinedName$ Targeted "
              "| Zone$ Graveyard",
-             "SP$ ChooseCard | ValidTgts$ Creature | TgtZone$ Graveyard | TargetMin$ 0 | TargetMax$ 2",
+             "SP$ ChooseCard | ValidTgts$ Creature | TgtZone$ Hand | TargetMin$ 0 | TargetMax$ 2",
              "SP$ PutCounter | ValidTgts$ Creature | TgtZone$ Hand | CounterType$ P1P1 | CounterNum$ 1",
          }) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(manual)).isEmpty()) << manual;

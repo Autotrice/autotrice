@@ -2032,6 +2032,10 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             // YouSurveilThisTurn: the cards looked at (the handler passes how many).
             editTurnHistory().surveilled[event.controllerId] += qMax(0, event.eventAmount);
             break;
+        case rules::TriggerSpec::Event::Scry:
+            // YouScryThisTurn: the cards looked at (the handler passes how many).
+            editTurnHistory().scried[event.controllerId] += qMax(0, event.eventAmount);
+            break;
         case rules::TriggerSpec::Event::Discarded: {
             rules::TurnHistory &history = editTurnHistory();
             ++history.discarded[event.controllerId];
@@ -6355,9 +6359,8 @@ void removeCardFromGameZone(Server_Game *game,
         for (Server_Arrow *arrow : p->getArrows()) {
             if (arrow->getStartCard() == card || arrow->getTargetItem() == card) {
                 arrowsToDelete.append(arrow->getId());
-                if (arrow->getTargetItem() == card && arrow->getStartCard() != card &&
-                    arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && arrow->getStartCard() &&
-                    arrow->getStartCard()->getZone() &&
+                if (arrow->getTargetItem() == card && arrow->getStartCard() != card && arrow->getStartCard() &&
+                    arrow->countsWhenTargetLeaves() && arrow->getStartCard()->getZone() &&
                     arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
                     arrow->getStartCard()->setVanishedTargets(arrow->getStartCard()->getVanishedTargets() + 1);
                 }
@@ -7658,8 +7661,17 @@ void Server_Game::markEffectStaticFired(int id, const QString &triggerSvar)
         if (entry.id != id) {
             continue;
         }
-        if (entry.delayed || entry.boon) {
+        if (entry.delayed) {
             entry.fired = true; // offered once, then lapses
+            return;
+        }
+        if (entry.boon) {
+            // A boon offers BoonAmount$ times (once without it): this offer spends one use and the last one closes
+            // it. The Effect is retired when that last offer resolves (BOON in server_card_effects).
+            entry.fired = entry.boonRemaining <= 1;
+            if (entry.boonRemaining > 0) {
+                --entry.boonRemaining;
+            }
             return;
         }
         if (!entry.oneOffTriggers.contains(triggerSvar)) {

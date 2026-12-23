@@ -39,6 +39,8 @@ namespace rules
  *  - `Discarded` / `DiscardedCards`: the cards an activated ability's discard cost paid, as the objects they
  *    became (COST-PAID-LKI). Only ChangeZone reads them.
  *  - `Valid <selector>`: every battlefield permanent matching the selector (only where the caller allows it).
+ *  - `ValidAll <selector>`: every card in the game matching the selector, in any zone (only where the caller allows
+ *    it; the server scans each player's zones).
  *  - `ValidGraveyard <selector>`: every card in a graveyard matching the selector (ChangeZone from a graveyard only).
  *  - `ValidExile` / `ValidHand` / `ValidLibrary <selector>`: every card in that zone matching the selector;
  *    ChangeZone out of that zone reads them.
@@ -86,6 +88,9 @@ struct DefinedSpec
         AttachedBy,
         Remembered,
         ValidCards,
+        /// `ValidAll <selector>`: every card in the game matching the selector, in any zone (the server scans each
+        /// player's zones). A caller that reads a Valid selector reads this one too.
+        AllCards,
         Triggered,  ///< TriggeredCard / TriggeredCardLKICopy: the permanent whose entering set the trigger off
         Combined,   ///< `A & B`: the union of the parts (DEFINED-MORE)
         ChosenCard, ///< the cards a ChooseCard chose (CHOSEN-STATE)
@@ -118,8 +123,8 @@ struct DefinedSpec
         /// resolves. Only `ChangeZone | Origin$ Graveyard` reads it (reasons() refuses it for every other API).
         ValidGraveyard,
         /// `ValidExile` / `ValidHand` / `ValidLibrary <selector>`: every card in that zone matching the selector
-        /// when the link resolves; `zone` names which. ChangeZone out of that zone reads them (reasons() refuses
-        /// the rest).
+        /// when the link resolves; `zone` names which. ChangeZone out of that zone reads them, as do CopyPermanent
+        /// and a Pump whose `PumpZone$` reaches it (reasons() refuses the rest).
         ValidZone,
         /// COST-PAID-LKI: `DiscardedCards`: the cards the activated ability's discard cost paid, as the objects they
         /// became. Only ChangeZone reads it (reasons() refuses it for every other API).
@@ -204,8 +209,8 @@ struct DefinedSpec
     [[nodiscard]] bool needsRemembered() const
     {
         // A Valid selector naming remembered objects (`Card.IsRemembered`) reads the same set.
-        const bool validRemembered =
-            (kind == ValidCards || kind == ValidZone) && form.contains(QLatin1String("IsRemembered"));
+        const bool validRemembered = (kind == ValidCards || kind == AllCards || kind == ValidZone) &&
+                                     form.contains(QLatin1String("IsRemembered"));
         // A ValidStack selector naming remembered objects (`Spell.IsRemembered`) reads the same set.
         const bool stackRemembered =
             kind == StackObject && stackRef == StackRef::ValidStack && form.contains(QLatin1String("IsRemembered"));
@@ -266,10 +271,10 @@ private:
     /// The kinds whose selector filters the cards they name (a selector error keeps the form manual).
     [[nodiscard]] bool readsSelector() const
     {
-        return kind == ValidCards || kind == ValidGraveyard || kind == ValidZone || kind == Remembered ||
-               kind == Targeted || kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker ||
-               kind == TriggeredBlocker || kind == TriggeredTarget || kind == TriggeredSource ||
-               kind == TriggeredSpellAbilityTargets || kind == AttachedTo || kind == Self;
+        return kind == ValidCards || kind == AllCards || kind == ValidGraveyard || kind == ValidZone ||
+               kind == Remembered || kind == Targeted || kind == Triggered || kind == TriggeredNew ||
+               kind == TriggeredAttacker || kind == TriggeredBlocker || kind == TriggeredTarget ||
+               kind == TriggeredSource || kind == TriggeredSpellAbilityTargets || kind == AttachedTo || kind == Self;
     }
     [[nodiscard]] bool anyPart(bool (DefinedSpec::*test)() const) const
     {

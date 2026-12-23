@@ -126,6 +126,7 @@ struct TurnHistory
     QSet<quintptr> discardedCards;
     QHash<int, int> crimes;     ///< crimes each player committed this turn (CR 700.13, `CommittedCrimeThisTurn`)
     QHash<int, int> surveilled; ///< cards each player surveilled this turn (`Count$YouSurveilThisTurn`)
+    QHash<int, int> scried;     ///< cards each player scried this turn (`Count$YouScryThisTurn`)
     /// TokenCreatedOnce (OnlyFirst$): each player's first token-creation batch id this turn (absent if none yet).
     QHash<int, int> firstTokenBatch;
     /// ManaExpend (CR 700.14): total mana each player has spent this turn to cast spells.

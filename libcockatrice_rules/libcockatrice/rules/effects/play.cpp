@@ -7,6 +7,7 @@
 #include "../cost.h"
 #include "../cost_payment.h"
 #include "../count_expr.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../target_spec.h"
@@ -153,8 +154,13 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.removeAll(QStringLiteral("param:Play.ZoneRegardless"));
         reasons.removeAll(QStringLiteral("defined:Play.RememberedLKI"));
     }
-    // Defined$ Remembered is validated below rather than as a player name.
-    reasons.removeAll(QStringLiteral("defined:Play.Remembered"));
+    // Defined$ Remembered is validated below rather than as a player name; a filter the shared selector reads
+    // (`Remembered.!ChosenCard`: everything remembered but the card a ChooseCard chose) is the same subject.
+    const QString playDefinedForm = ability.param(QStringLiteral("Defined")).trimmed();
+    const DefinedSpec playDefined = DefinedSpec::parse(playDefinedForm);
+    if (playDefined.isSupported() && playDefined.needsRemembered()) {
+        reasons.removeAll(QStringLiteral("defined:Play.") + playDefinedForm);
+    }
     // Amount$ All is validated below rather than as an integer.
     if (ability.param(QStringLiteral("Amount")).trimmed() == QLatin1String("All")) {
         reasons.removeAll(QStringLiteral("expr:Play.Amount"));
@@ -387,6 +393,15 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         const bool rememberedExiledWith = defined == QLatin1String("Remembered.ExiledWithSource");
         if (stored.contains(defined) || rememberedExiledWith) {
             reasons.removeAll(QStringLiteral("defined:Play.") + defined);
+        } else if (defined.startsWith(QLatin1String("ValidExile "))) {
+            // PLAY-VALIDEXILE: a pool of the cards in exile the selector accepts (Spellweaver Helix casts an
+            // imprinted card that does not share a name with the triggering spell). The shared Defined resolver
+            // reads the pool; only exile is read, and the selector must be fully understood.
+            const DefinedSpec spec = DefinedSpec::parse(defined);
+            reasons.removeAll(QStringLiteral("defined:Play.") + defined);
+            if (spec.kind != DefinedSpec::ValidZone || spec.zone != QLatin1String("Exile") || !spec.isSupported()) {
+                reasons.append(QStringLiteral("defined:Play.") + defined);
+            }
         } else if (!defined.startsWith(QLatin1String("Remembered")) && !noted) {
             reasons.append(QStringLiteral("defined:Play.") + ability.param(QStringLiteral("Defined")).trimmed());
         }

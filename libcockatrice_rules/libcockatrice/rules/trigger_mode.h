@@ -30,6 +30,9 @@ struct TriggerContext
     bool turnPlayerIsEnchanted = false;       ///< Phase events: the watcher enchants the turn player
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
     bool turnPlayerIsRemembered = false;      ///< Phase events: the turn player is a player the effect remembered
+    /// Phase events: the turn player owns the card the trigger is about (`Player.CardOwner`): the source itself or
+    /// a card a delayed trigger carries.
+    bool turnPlayerIsCardOwner = false;
     /// Phase events: the turn player controls a card the effect remembered (`Player.controlsCard.IsRemembered`),
     /// read only for an Effect's own trigger, which alone knows its remembered set.
     bool turnPlayerControlsRemembered = false;
@@ -61,7 +64,7 @@ struct TriggerContext
     /// AbilityActivated events: the activator controlled the card the ability is on (`ValidSAonCard$ YouCtrl`).
     bool activatorIsSourceController = false;
     bool subjectIsController =
-        false;           ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
+        false; ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
     /// Drawn events: the player it happened to is the one the watcher (an Aura) enchants (`Card.OwnedBy
     /// Player.EnchantedBy`).
     bool subjectIsEnchantedPlayer = false;
@@ -142,11 +145,11 @@ struct TriggerContext
     /// DamageDone events: the damaged player attacked the watcher's controller during their own last turn
     /// (`Player.attackedYouTheirLastTurn`).
     bool damageTargetAttackedYouLastTurn = false;
-    CardFacts damageTarget;       ///< damaged card, youControl / isSource set for the watcher
-    bool damageCombat = false;    ///< combat damage
-    int damageAmount = 0;         ///< how much was dealt (DamageAmount$)
-    bool destroyed = false;       ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
-    int counterTotal = 0;         ///< CounterAdded events: counters of that kind on the permanent with this one on
+    CardFacts damageTarget;    ///< damaged card, youControl / isSource set for the watcher
+    bool damageCombat = false; ///< combat damage
+    int damageAmount = 0;      ///< how much was dealt (DamageAmount$)
+    bool destroyed = false;    ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
+    int counterTotal = 0;      ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
     QStringList activationKinds;  ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
     int rolledResult = -1;        ///< RolledDie events: the number rolled; FlippedCoin: 1 won, 2 lost, 0 uncalled

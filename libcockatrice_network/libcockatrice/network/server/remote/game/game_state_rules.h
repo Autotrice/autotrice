@@ -340,7 +340,7 @@ inline bool rsame(const PendingResolve &a, const PendingResolve &b)
            a.castChoice == b.castChoice;
 }
 
-/// EffectStatic: every field (42).
+/// EffectStatic: every field (43).
 inline bool rsame(const EffectStatic &a, const EffectStatic &b)
 {
     return rsame(a.controllerId, b.controllerId) && rsame(a.sourcePlayerId, b.sourcePlayerId) &&
@@ -351,10 +351,10 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.exileOnMovedSource, b.exileOnMovedSource) &&
            rsame(a.exileOnMovedSourceZones, b.exileOnMovedSourceZones) &&
            rsame(a.watchedSourceZoneChanges, b.watchedSourceZoneChanges) && rsame(a.boon, b.boon) &&
-           rsame(a.exileOnImprintedMoved, b.exileOnImprintedMoved) && rsame(a.forgetOnCast, b.forgetOnCast) &&
-           rsame(a.castBound, b.castBound) && rsame(a.boundSpell, b.boundSpell) &&
-           rsame(a.forgetCounter, b.forgetCounter) && rsame(a.remembers, b.remembers) &&
-           rsame(a.imprints, b.imprints) && rsame(a.imprinted, b.imprinted) &&
+           rsame(a.boonRemaining, b.boonRemaining) && rsame(a.exileOnImprintedMoved, b.exileOnImprintedMoved) &&
+           rsame(a.forgetOnCast, b.forgetOnCast) && rsame(a.castBound, b.castBound) &&
+           rsame(a.boundSpell, b.boundSpell) && rsame(a.forgetCounter, b.forgetCounter) &&
+           rsame(a.remembers, b.remembers) && rsame(a.imprints, b.imprints) && rsame(a.imprinted, b.imprinted) &&
            rsame(a.rememberedNumber, b.rememberedNumber) && rsame(a.chosenNumber, b.chosenNumber) &&
            rsame(a.chosenPlayerId, b.chosenPlayerId) && rsame(a.remembersPlayer, b.remembersPlayer) &&
            rsame(a.rememberedPlayers, b.rememberedPlayers) && rsame(a.delayed, b.delayed) && rsame(a.armed, b.armed) &&
@@ -366,7 +366,7 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.timestamp, b.timestamp);
 }
 
-/// EndOfTurnBuff: every field (63).
+/// EndOfTurnBuff: every field (64).
 inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
 {
     return rsame(a.targetPlayerId, b.targetPlayerId) && rsame(a.targetCardId, b.targetCardId) &&
@@ -382,9 +382,9 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.mustBlockAttackerCard, b.mustBlockAttackerCard) &&
            rsame(a.mustBlockAttackerZoneChanges, b.mustBlockAttackerZoneChanges) &&
            rsame(a.recordedAttackerPlayerId, b.recordedAttackerPlayerId) &&
-           rsame(a.recordedAttackerCardId, b.recordedAttackerCardId) && rsame(a.combatFog, b.combatFog) &&
-           rsame(a.sourceName, b.sourceName) && rsame(a.preventAmount, b.preventAmount) &&
-           rsame(a.preventSourcePlayerId, b.preventSourcePlayerId) &&
+           rsame(a.recordedAttackerCardId, b.recordedAttackerCardId) && rsame(a.canBlockAny, b.canBlockAny) &&
+           rsame(a.combatFog, b.combatFog) && rsame(a.sourceName, b.sourceName) &&
+           rsame(a.preventAmount, b.preventAmount) && rsame(a.preventSourcePlayerId, b.preventSourcePlayerId) &&
            rsame(a.preventSourceCardId, b.preventSourceCardId) &&
            rsame(a.preventSourceZoneChanges, b.preventSourceZoneChanges) && rsame(a.preventOnce, b.preventOnce) &&
            rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&

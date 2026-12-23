@@ -548,6 +548,23 @@ struct CardFacts
     /// (keywordsIncomplete), which may have added one.
     bool noAbilitiesKnown = false;
     bool noAbilities = false;
+    /// MANA-ABILITY-PROPS: the card's mana abilities as far as the caller read them, and what they can produce
+    /// (letters in WUBRGC order; `C` is colourless). A fact is one-sided: hasManaAbility and a listed type are
+    /// certain, while `!hasManaAbility` and an unlisted type need manaFactsKnown / producedManaKnown (a granted,
+    /// gained or lost ability could change them).
+    bool hasManaAbility = false;
+    bool manaFactsKnown = false;
+    QStringList producedMana;
+    bool producedManaKnown = false;
+    /// `canProduceSameManaTypeWith`: the source card's produced mana, read the same way.
+    QStringList sourceProducedMana;
+    bool sourceProducedManaKnown = false;
+    /// ACTIVATED-ABILITY-PROPS: `hasAbility Activated[.hasTapCost]`: an activated ability, and one whose cost taps
+    /// the permanent. What is found is certain; a No needs activatedAbilitiesKnown (no grant or loss could add one).
+    bool hasActivatedAbility = false;
+    bool hasTapAbility = false;
+    bool hasNonTapActivatedAbility = false;
+    bool activatedAbilitiesKnown = false;
     /// `IsRenowned`: the creature is renowned (CR 702.111, a designation the server keeps on the card).
     bool renownedKnown = false;
     bool renowned = false;
@@ -676,6 +693,7 @@ struct CardFacts
     ColorRef imprintedColorRef;
     ColorRef targetedColorRef;
     ColorRef triggeredCardColorRef;
+    ColorRef lastCastColorRef; ///< `LastCastThisTurn` (the colours of the spell cast most recently this turn)
     /// `TriggeredCards`: the card is one of the batch cards of the ChangesZoneAll trigger being resolved. `known` is
     /// true only while such a trigger resolves; outside one the property is unanswerable, never "every card".
     bool triggeredCardsKnown = false;
@@ -744,26 +762,35 @@ public:
     /// instant or sorcery card, the meaning Forge gives it there (`ChangeValid$ Land,Spell.!Aura`).
     /// @p allowStackAbilityBase accepts the `Ability`, `Activated` and `Triggered` bases (an ability token on a
     /// stack): only a caller that scans stack objects may pass it.
+    /// @p allowAttackingRefs accepts only the attacking forms (`attackingYouOrYourPW`, `attacking <player spec>`)
+    /// when @p allowCombatRefs is false: they read the attacker's recorded defender and the player it is judged
+    /// for, which needs no combat entry of the source itself (a cost that sacrificed the source). The
+    /// source-relative forms (`blockingSource`, `blockedBySource`, ...) still need @p allowCombatRefs.
     static ValidSelector parse(const QString &text,
                                bool allowX = false,
                                bool allowY = false,
                                bool allowCombatRefs = false,
                                bool allowNamedVar = false,
                                bool allowSpellBase = false,
-                               bool allowStackAbilityBase = false);
+                               bool allowStackAbilityBase = false,
+                               bool allowAttackingRefs = false);
 
     /// parse() with X, Y and named SVar tests enabled, for a caller that evaluates xVar as an SVar of @p svars (X or
     /// any named SVar the count parser reads). A stat test against an SVar that is missing or unreadable lands in
     /// unsupported, so the caller gets a selector it may keep (to bind xVar later) only when the value is readable.
-    /// @p allowCombatRefs as in parse().
-    static ValidSelector
-    parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs = false);
+    /// @p allowCombatRefs and @p allowAttackingRefs as in parse().
+    static ValidSelector parseWithSVars(const QString &text,
+                                        const QMap<QString, QString> *svars,
+                                        bool allowCombatRefs = false,
+                                        bool allowAttackingRefs = false);
 
     /// Unsupported parts of @p text for a caller that evaluates xVar as an SVar of @p svars (X or any named SVar the
     /// count parser reads). A stat test against an SVar that is missing or unreadable is reported as unsupported.
-    /// @p allowCombatRefs as in parse().
-    static QStringList
-    unsupportedWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs = false);
+    /// @p allowCombatRefs and @p allowAttackingRefs as in parse().
+    static QStringList unsupportedWithSVars(const QString &text,
+                                            const QMap<QString, QString> *svars,
+                                            bool allowCombatRefs = false,
+                                            bool allowAttackingRefs = false);
 
     /// A selector that names players rather than cards: a bare `You`, `Player` or `Opponent` (Forge's Affected$ of a
     /// static that changes what a player may do). Anything with properties, or any other word, is None.
