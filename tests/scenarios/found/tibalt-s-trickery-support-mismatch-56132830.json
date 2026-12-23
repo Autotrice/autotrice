@@ -1,12 +1,12 @@
 {
     "cards": [
-        "Mountain",
-        "Tibalt's Trickery",
         "Island",
-        "Lightning Bolt",
+        "Tibalt's Trickery",
         "Plains",
         "Swamp",
-        "Forest"
+        "Forest",
+        "Mountain",
+        "Lightning Bolt"
     ],
     "name": "tibalt-s-trickery-support-mismatch-56132830",
     "origin": "found by sim_runner --probe-card \"Tibalt's Trickery\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Tibalt's Trickery code 11: draw an arrow from this spell on the stack to its target, then resolve)",

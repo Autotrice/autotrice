@@ -1,12 +1,12 @@
 {
     "cards": [
-        "Island",
-        "Mountain",
+        "Plains",
         "Forest",
-        "Swamp",
-        "Grizzly Bears",
+        "Mountain",
         "Modify Memory",
-        "Plains"
+        "Grizzly Bears",
+        "Swamp",
+        "Island"
     ],
     "name": "modify-memory-support-mismatch-e86e02dc",
     "origin": "found by sim_runner --probe-card \"Modify Memory\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Modify Memory code 11: this effect's condition depends on what an earlier part of it does; resolve it by hand)",

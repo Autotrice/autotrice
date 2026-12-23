@@ -1,12 +1,12 @@
 {
     "cards": [
-        "Forest",
-        "Plains",
-        "Swamp",
-        "Grizzly Bears",
         "Island",
+        "Plains",
+        "Brokers Confluence",
+        "Forest",
         "Mountain",
-        "Brokers Confluence"
+        "Grizzly Bears",
+        "Swamp"
     ],
     "name": "brokers-confluence-support-mismatch-35d4408c",
     "origin": "found by sim_runner --probe-card \"Brokers Confluence\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Brokers Confluence code 11: this spell needs 2 targets across its effects, but has 1 arrows; draw or remove arrows)",

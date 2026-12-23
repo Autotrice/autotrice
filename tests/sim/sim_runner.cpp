@@ -309,6 +309,8 @@ struct CardFacts
     QString unplayable; ///< the card type that cannot be cast or played from a hand (Vanguard, Conspiracy, ...), else empty
     bool isCreature = false;
     bool hasTargets = false;
+    bool sameCtrl = false; ///< TargetsWithSameController$ True on the spell line
+    bool diffCtrl = false; ///< TargetsWithDifferentControllers$ / TargetsForEachPlayer$ True on the spell line
     bool xTargets = false;   ///< TargetMin$/TargetMax$ X: one target per point of X paid
     bool subTargets = false; ///< the targets sit in a SubAbility or a chosen mode, not on the spell's own line
     bool isInstant = false;
@@ -382,6 +384,8 @@ CardFacts parseFacts(const QString &name, const QString &script)
             }
         } else if (line.startsWith("A:SP$") && line.contains("ValidTgts$")) {
             f.hasTargets = true;
+            f.sameCtrl = line.contains("TargetsWithSameController$ True");
+            f.diffCtrl = line.contains("TargetsWithDifferentControllers$ True") || line.contains("TargetsForEachPlayer$ True");
             f.xTargets = line.contains("TargetMin$ X") || line.contains("TargetMax$ X");
         }
     }
@@ -2715,7 +2719,27 @@ private:
                 auto samePick = [](const Cand &x, const Cand &y) {
                     return x.player == y.player && x.card == y.card && x.zone == y.zone;
                 };
+                if (f.sameCtrl && want > 1) { // the controller with the most legal cards first, so pass 0 finds enough of them
+                    QMap<int, int> perCtrl;
+                    for (const Cand &c : cands) {
+                        if (c.card >= 0) {
+                            ++perCtrl[c.player];
+                        }
+                    }
+                    std::stable_sort(cands.begin(), cands.end(), [&](const Cand &x, const Cand &y) {
+                        return (x.card >= 0 ? perCtrl.value(x.player) : 0) > (y.card >= 0 ? perCtrl.value(y.player) : 0);
+                    });
+                }
                 for (int pass = 0; pass < 2 && picks.size() < want; ++pass) {
+                    if (pass == 0 && f.diffCtrl) { // each pick under a different controller
+                        QSet<int> used;
+                        for (const Cand &c : cands) {
+                            if (picks.size() < want && c.card >= 0 && !used.contains(c.player)) {
+                                used.insert(c.player);
+                                picks.append(c);
+                            }
+                        }
+                    }
                     for (const Cand &c : cands) {
                         if (picks.size() >= want) {
                             break;
