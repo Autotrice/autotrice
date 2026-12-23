@@ -263,12 +263,12 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     }
     // PLAY-REMEMBER: `RememberPlayed$ True` leaves the cast cards in Remembered for the later links (an empty list
     // when nothing was cast). The cards must come from somewhere other than Remembered itself (a Remembered pool
-    // would stay in the list), and a copy is a token that does not exist while the chain is planned.
+    // would stay in the list). A cast copy is a token made while the plan runs: it is remembered once it exists
+    // (the resolver pauses before the first link that reads it, TOKEN-MEMORY), so CopyCard$ is allowed.
     if (ability.has(QStringLiteral("RememberPlayed"))) {
         const bool fromRemembered = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") ||
                                     ability.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered"));
         if (ability.param(QStringLiteral("RememberPlayed")).trimmed() != QLatin1String("True") || fromRemembered ||
-            ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True") ||
             ability.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True")) {
             reasons.append(QStringLiteral("param:Play.RememberPlayed"));
         }

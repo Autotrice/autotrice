@@ -911,7 +911,7 @@ CardScript CardScript::parse(const QString &text)
                                   .arg(paySvar));
             face.svars.insert(paySvar,
                               QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ You | "
-                                             "UnlessPerCounter$ AGE")
+                                             "UnlessPerCounter$ AGE | CumulativeUpkeep$ True")
                                   .arg(cost));
             ++instance;
         }
