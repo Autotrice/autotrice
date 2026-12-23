@@ -96,6 +96,17 @@ TEST(AmountReaderTest, ChangeZoneAmountMatchingChangeNumIsRead)
         << joined(reasonsOf(defaultChangeNum)).toStdString();
 }
 
+// Candela: the ChangeZone is granted by a continuous ability (AddAbility$), read by the same check.
+TEST(AmountReaderTest, GrantedChangeZoneAmountMatchingChangeNumIsRead)
+{
+    const QString body = QStringLiteral(
+        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ ABZone\n"
+        "SVar:ABZone:AB$ ChangeZone | Cost$ 1 | Origin$ Hand | Destination$ Battlefield | Amount$ 1 | "
+        "ChangeType$ Creature | ChangeNum$ 1\n");
+    EXPECT_FALSE(reasonsOf(body).contains(QStringLiteral("granted:param:ChangeZone.Amount")))
+        << joined(reasonsOf(body)).toStdString();
+}
+
 TEST(AmountReaderTest, ChangeZoneAmountDifferingFromChangeNumStaysManual)
 {
     const QString body = QStringLiteral("A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | "
