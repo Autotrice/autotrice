@@ -149,6 +149,8 @@ struct PlayerSpec
         /// `Player.MaxSpeed` / `Player.!MaxSpeed`: the players at (or not at) the highest speed, 4.
         AtMaxSpeed,
         NotAtMaxSpeed,
+        /// `Player.isMonarch`: the player holding the monarch designation (a game-wide one, so at most one player).
+        IsMonarch,
         /// `Player.controlsCreature.<selector>`: the players controlling a creature matching `selector`.
         ControlsCreature,
         /// `Player.controlsPermanent.<selector>`: the players controlling a permanent matching `selector`.

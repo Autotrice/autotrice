@@ -13,6 +13,7 @@
 #include "server_rules_support.h"
 
 #include <algorithm>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -635,6 +636,14 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                     "this effect needs the cards of a batch trigger, and there are none; resolve it by hand");
             }
             for (Server_Card *card : cards) {
+                // A filtered batch (`TriggeredCards.Artifact,Creature`): keep only the matching cards.
+                const std::optional<QString> kept = keep(card);
+                if (!kept) {
+                    continue;
+                }
+                if (!kept->isEmpty()) {
+                    return *kept;
+                }
                 if (const QString reason = add(card); !reason.isEmpty()) {
                     return reason;
                 }
@@ -1198,7 +1207,21 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             return {};
         case Kind::TriggeredDefendingPlayer:
             if (offer) {
-                byId(offer->getOfferedEvent().defendingPlayer);
+                const TriggerEventRecord &event = offer->getOfferedEvent();
+                // A batch attack offer names every attacked player in its list (one per attacker); a single-target
+                // event keeps the one in defendingPlayer. Each player once.
+                QList<int> ids;
+                if (event.defendingPlayer >= 0) {
+                    ids.append(event.defendingPlayer);
+                }
+                for (const int id : event.eventTargetPlayers) {
+                    if (!ids.contains(id)) {
+                        ids.append(id);
+                    }
+                }
+                for (const int id : ids) {
+                    byId(id);
+                }
             }
             return {};
         case Kind::TriggeredAttackerController:
@@ -1697,6 +1720,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::IsCorrupted:
         case Kind::AtMaxSpeed:
         case Kind::NotAtMaxSpeed:
+        case Kind::IsMonarch:
         case Kind::ControlsCreature:
         case Kind::ControlsPermanent:
         case Kind::HandCount: {
@@ -1717,6 +1741,9 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                     matches = poison && poison->getCount() >= 3; // corrupted is three or more poison counters
                 } else if (spec.kind == Kind::AtMaxSpeed || spec.kind == Kind::NotAtMaxSpeed) {
                     matches = p->hasMaxSpeed() == (spec.kind == Kind::AtMaxSpeed);
+                } else if (spec.kind == Kind::IsMonarch) {
+                    // `Player.isMonarch`: the one player holding the designation (M'Baku's defending player check).
+                    matches = p->getPlayerId() == ctx.game->getDesignationHolder(Command_SetDesignation::MONARCH);
                 } else {
                     if (!ctx.library) {
                         return QStringLiteral("Defined$ %1 needs the card scripts; resolve it by hand").arg(spec.form);

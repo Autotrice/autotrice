@@ -1009,6 +1009,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             // Defined$ TriggeredBlockers: the blocked attacker's blockers are all in the offer's record.
             scope.hasTriggeredBlockers =
                 event == TriggerSpec::Event::AttackerBlocked || event == TriggerSpec::Event::AttackerBlockedByCreature;
+            // Defined$ TriggeredAttackers: the blocked attacker itself (a BlockersDeclared offer merges every
+            // blocked attacker). An unblocked event's attacker is read only by the singular forms.
+            scope.hasTriggeredAttackers = scope.hasTriggeredBlockers;
             break;
         case TriggerSpec::Event::AttackersDeclared:
             scope.hasAttackerCount = true;
@@ -1017,6 +1020,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredAttackerController = true;
             // Defined$ TriggeredAttackers: the declaration's matched attackers, all in the offer's record.
             scope.hasTriggeredAttackers = true;
+            // Defined$ TriggeredAttackedTarget (PlayerSpec's TriggeredDefendingPlayer): the players the
+            // declaration attacked, which the offer records as the players the event was aimed at.
+            scope.hasTriggeredDefendingPlayer = true;
             break;
         case TriggerSpec::Event::AttackersDeclaredOneTarget:
             scope.hasAttackerCount = true;
@@ -6702,6 +6708,66 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
     return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);
 }
 
+/// SPLICE: @p text with every SVar name in @p renamed replaced as a whole identifier. Names are matched between
+/// non-identifier characters, so `X/Plus.1` renames its `X` and leaves `Plus.1` alone.
+static QString renameSvarRefs(const QString &text, const QMap<QString, QString> &renamed)
+{
+    if (renamed.isEmpty() || text.isEmpty()) {
+        return text;
+    }
+    const auto isNameChar = [](const QChar c) { return c.isLetterOrNumber() || c == QLatin1Char('_'); };
+    QString out;
+    out.reserve(text.size());
+    int i = 0;
+    while (i < text.size()) {
+        if (!isNameChar(text.at(i))) {
+            out += text.at(i);
+            ++i;
+            continue;
+        }
+        int end = i + 1;
+        while (end < text.size() && isNameChar(text.at(end))) {
+            ++end;
+        }
+        const QString token = text.mid(i, end - i);
+        out += renamed.value(token, token);
+        i = end;
+    }
+    return out;
+}
+
+SplicedChain
+spliceChain(const CardFace &host, const CardFace &spliced, const QString &prefix, const QMap<QString, QString> &taken)
+{
+    SplicedChain out;
+    out.face = host;
+    // A name the host or an earlier spliced card already has would be overwritten by this card's value (and this
+    // card's chain would read theirs), so it is renamed for this card alone.
+    QMap<QString, QString> renamed;
+    for (auto it = spliced.svars.cbegin(); it != spliced.svars.cend(); ++it) {
+        if (host.svars.contains(it.key()) || taken.contains(it.key())) {
+            renamed.insert(it.key(), prefix + it.key());
+        }
+    }
+    for (auto it = spliced.svars.cbegin(); it != spliced.svars.cend(); ++it) {
+        const QString name = renamed.value(it.key(), it.key());
+        const QString value = renameSvarRefs(it.value(), renamed);
+        out.face.svars.insert(name, value);
+        out.added.insert(name, value);
+    }
+    for (const ScriptAbility &ability : spliced.abilities) {
+        if (ability.kind != QLatin1String("SP")) {
+            continue;
+        }
+        ScriptAbility link = ability;
+        for (auto &param : link.params) {
+            param.second = renameSvarRefs(param.second, renamed);
+        }
+        out.links.append(link);
+    }
+    return out;
+}
+
 QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers, bool remembersPlayers)
 {
     QStringList reasons;
@@ -7648,13 +7714,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Firebending")) {
             // KW-FIREBENDING: CardScript::parse expands `Firebending:<N>` into an Attacks trigger running
-            // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. X is read when the face
-            // defines it; any other shape stays manual by name.
+            // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. An amount the expansion can't
+            // read stays manual by name, here and on that trigger.
             entry.recognised = true;
-            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
-            bool ok = false;
-            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
-            if ((!ok || amount < 1) && !keywordXAmountReadable(line, face.svars)) {
+            if (firebendingAmount(line, face.svars).isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:Firebending.amount"));
             }
         } else if (line.trimmed().startsWith(QLatin1String("Partner with:"))) {

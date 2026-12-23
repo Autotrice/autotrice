@@ -46,20 +46,49 @@ void parseDrawn(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     // A drawn card goes to its drawer's hand, so its owner and controller are the drawer.
     const QString card = trigger.param(QStringLiteral("ValidCard")).trimmed();
-    if (card.isEmpty() || card == QLatin1String("Card")) {
+    // `+Active` / `+!Active` (also written `.!Active`) narrows the drawer to the turn player or to anyone else
+    // (Tataru Taru's `Card.OwnedBy Opponent.!Active`). The event context says whether the drawer is the turn player.
+    QString owner = card;
+    bool notActive = false;
+    bool active = false;
+    for (const QString &suffix : {QStringLiteral(".!Active"), QStringLiteral("+!Active")}) {
+        if (owner.endsWith(suffix)) {
+            notActive = true;
+            owner.chop(suffix.size());
+            break;
+        }
+    }
+    if (!notActive) {
+        for (const QString &suffix : {QStringLiteral(".Active"), QStringLiteral("+Active")}) {
+            if (owner.endsWith(suffix)) {
+                active = true;
+                owner.chop(suffix.size());
+                break;
+            }
+        }
+    }
+    if (owner.isEmpty() || owner == QLatin1String("Card")) {
         spec.activator = Filter::Any;
-    } else if (card == QLatin1String("Card.YouCtrl") || card == QLatin1String("Card.YouOwn")) {
+    } else if (owner == QLatin1String("Card.YouCtrl") || owner == QLatin1String("Card.YouOwn") ||
+               owner == QLatin1String("Card.OwnedBy You") || owner == QLatin1String("Card.OwnedBy Player.You")) {
         spec.activator = Filter::You;
-    } else if (card == QLatin1String("Card.OppOwn") || card == QLatin1String("Card.OppCtrl")) {
+    } else if (owner == QLatin1String("Card.OppOwn") || owner == QLatin1String("Card.OppCtrl") ||
+               owner == QLatin1String("Card.OwnedBy Opponent") ||
+               owner == QLatin1String("Card.OwnedBy Player.Opponent")) {
         spec.activator = Filter::Opponent;
-    } else if (card == QLatin1String("Card.OwnedBy Player.EnchantedBy") ||
-               card == QLatin1String("Card.OwnedBy EnchantedPlayer")) {
+    } else if (owner == QLatin1String("Card.OwnedBy Player.EnchantedBy") ||
+               owner == QLatin1String("Card.OwnedBy EnchantedPlayer")) {
         // A drawn card is owned by its drawer, so this is the player the watcher (an Aura) enchants.
         spec.activator = Filter::Any;
         spec.activatorEnchantedBy = true;
+    } else if (owner == QLatin1String("Card.OwnedBy Player")) {
+        spec.activator = Filter::Any;
     } else {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidCard.") + card);
+        return;
     }
+    spec.activatorNotActive = notActive;
+    spec.activatorActive = active;
 }
 
 bool filterAccepts(TriggerSpec::PlayerFilter filter, bool isController)
@@ -83,6 +112,13 @@ bool drawnMatches(const TriggerSpec &spec, const TriggerContext &context)
     facts.isEnchantedPlayer = context.subjectIsEnchantedPlayer;
     facts.isRemembered = context.subjectIsRemembered;
     facts.controlsRememberedCard = context.subjectControlsRemembered;
+    // `Card.OwnedBy <player>.!Active` (Tataru Taru): the drawer is not the turn player.
+    if (spec.activatorActive && !context.subjectIsTurnPlayer) {
+        return false;
+    }
+    if (spec.activatorNotActive && context.subjectIsTurnPlayer) {
+        return false;
+    }
     return eventparams::playerFilterAccepts(spec, facts, context.subjectControlled) &&
            filterAccepts(spec.activator, context.subjectIsController) &&
            (!spec.activatorEnchantedBy || context.subjectIsEnchantedPlayer) &&

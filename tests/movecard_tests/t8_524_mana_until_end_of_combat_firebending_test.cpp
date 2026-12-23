@@ -12,6 +12,7 @@
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
+#include "game/server_rules_capabilities.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -25,8 +26,10 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
@@ -94,6 +97,19 @@ const char *kFirebender = "Name:Test Firebender\nManaCost:1 R\nTypes:Creature Hu
 const char *kFireSage =
     "Name:Test Fire Sage\nManaCost:1 R\nTypes:Creature Human Wizard\nPT:2/2\nK:Firebending:X\nSVar:X:Number$2\n";
 const char *kFireNoX = "Name:Test Fire Novice\nManaCost:R\nTypes:Creature Human Wizard\nPT:1/1\nK:Firebending:X\n";
+// The X form as the real scripts write it: a third field with the reader's text.
+const char *kFirePower = "Name:Test Fire Captain\nManaCost:1 R\nTypes:Creature Human Soldier\nPT:3/3\n"
+                         "K:Firebending:X:, where X is CARDNAME's power.\nSVar:X:Count$CardPower\n";
+const char *kFireZero = "Name:Test Fire Pacifist\nManaCost:1 R\nTypes:Creature Human Monk\nPT:0/4\n"
+                        "K:Firebending:X:, where X is this creature's power.\nSVar:X:Count$CardPower\n";
+const char *kFireCrowd = "Name:Test Fire Marshal\nManaCost:2 R\nTypes:Creature Human Soldier\nPT:3/5\n"
+                         "K:Firebending:X:, where X is the number of creatures you control.\n"
+                         "SVar:X:Count$Valid Creature.YouCtrl\n";
+const char *kFireVeteran = "Name:Test Fire Veteran\nManaCost:1 R\nTypes:Creature Human Soldier\nPT:2/2\n"
+                           "K:Firebending:X:, where X is the number of experience counters you have.\n"
+                           "SVar:X:Count$YourCountersExperience\n";
+const char *kFireUnread = "Name:Test Fire Mystic\nManaCost:1 R\nTypes:Creature Human Monk\nPT:2/2\n"
+                          "K:Firebending:X:, where X is a riddle.\nSVar:X:Count$NoSuchCountAnywhere\n";
 const char *kRoku = "Name:Test Roku\nManaCost:3 R\nTypes:Creature Human Avatar\nPT:3/3\n"
                     "T:Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigMana\n"
                     "SVar:TrigMana:DB$ Mana | Produced$ R | Amount$ 2 | CombatMana$ True\n";
@@ -108,9 +124,10 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Firebender", "Test Firebender", "Test Fire Sage", "Test Fire Sage", "Test Fire Novice",
-          "Test Fire Novice", "Test Roku", "Test Roku", "Test Lasting", "Test Lasting", "Test Combat Surge",
-          "Test Combat Surge", "Test Ember", "Test Ember", "Test Bear"}) {
+         {"Test Firebender",   "Test Firebender",    "Test Fire Sage",    "Test Fire Sage",    "Test Fire Novice",
+          "Test Fire Novice",  "Test Roku",          "Test Roku",         "Test Lasting",      "Test Lasting",
+          "Test Combat Surge", "Test Combat Surge",  "Test Ember",        "Test Ember",        "Test Bear",
+          "Test Fire Captain", "Test Fire Pacifist", "Test Fire Marshal", "Test Fire Veteran", "Test Fire Mystic"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -136,6 +153,11 @@ protected:
         server.library.addScript("firebender", kFirebender);
         server.library.addScript("firesage", kFireSage);
         server.library.addScript("firenox", kFireNoX);
+        server.library.addScript("firepower", kFirePower);
+        server.library.addScript("firezero", kFireZero);
+        server.library.addScript("firecrowd", kFireCrowd);
+        server.library.addScript("fireveteran", kFireVeteran);
+        server.library.addScript("fireunread", kFireUnread);
         server.library.addScript("roku", kRoku);
         server.library.addScript("lasting", kLasting);
         server.library.addScript("combatsurge", kCombatSurge);
@@ -317,6 +339,30 @@ protected:
     static constexpr int kEndOfCombat = 8;
     static constexpr int kMainTwo = 9;
 
+    /// The Firebending line of @p face is not read: the keyword and the trigger it stands for both say so.
+    static void expectManual(const rules::CardFace &face)
+    {
+        const rules::FaceSupport support = rules::checkSupport(face);
+        ASSERT_EQ(support.abilities.size(), 1);
+        EXPECT_FALSE(support.abilities[0].supported);
+        EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("expr:Mana.Amount")))
+            << support.abilities[0].reasons.join(QStringLiteral(", ")).toStdString();
+        ASSERT_EQ(support.keywordLines.size(), 1);
+        EXPECT_FALSE(support.keywordLines[0].parsed);
+        EXPECT_EQ(support.keywordLines[0].reasons, QStringList{QStringLiteral("keyword:Firebending.amount")});
+    }
+
+    void addPlusCounters(Server_Card *card, int count)
+    {
+        Command_SetCardCounter cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_counter_type("P1P1");
+        cmd.set_counter_value(count);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdSetCardCounter(cmd, rc, ges), Response::RespOk);
+    }
+
     /// Puts @p name on player 0's battlefield, declares it against player 1 and confirms, returning it.
     Server_Card *attackWith(const QString &name)
     {
@@ -382,19 +428,118 @@ TEST_F(CombatManaFirebendingTest, FirebendingXReadsTheFacesXSvarAndStaysManualWi
                                        << ability.reasons.join(QStringLiteral(", ")).toStdString();
     }
 
-    // No SVar X: the amount can't be read, so nothing is expanded and the keyword stays manual.
+    // No SVar X: the amount can't be read, so the keyword and its trigger stay manual.
     const rules::CardScript novice = rules::CardScript::parse(QString::fromLatin1(kFireNoX));
     ASSERT_EQ(novice.faces.size(), 1);
-    EXPECT_FALSE(novice.faces[0].svars.contains(QStringLiteral("FirebendTrig")));
-    bool keywordSeen = false;
-    for (const rules::KeywordSupport &keyword : rules::checkSupport(novice.faces[0]).keywordLines) {
-        if (keyword.family == QLatin1String("Firebending")) {
-            keywordSeen = true;
-            EXPECT_FALSE(keyword.parsed);
-            EXPECT_FALSE(keyword.reasons.isEmpty());
-        }
+    expectManual(novice.faces[0]);
+}
+
+TEST_F(CombatManaFirebendingTest, FirebendingXWithItsTextIsReadLikeTheBareForm)
+{
+    for (const char *text : {kFirePower, kFireZero, kFireCrowd, kFireVeteran}) {
+        const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(text));
+        ASSERT_EQ(script.faces.size(), 1);
+        // The creature's own power is read from the attacker, so it is unknown once the creature has left.
+        const bool power =
+            script.faces[0].svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$CardPower");
+        EXPECT_EQ(script.faces[0].svars.value(QStringLiteral("FirebendTrig")),
+                  QStringLiteral("DB$ Mana | Produced$ R | Amount$ %1 | CombatMana$ True")
+                      .arg(power ? QStringLiteral("TriggeredAttacker$CardPower") : QStringLiteral("X")))
+            << text;
+        const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+        ASSERT_EQ(support.abilities.size(), 1) << text;
+        EXPECT_TRUE(support.abilities[0].supported)
+            << text << support.abilities[0].reasons.join(QStringLiteral(", ")).toStdString();
+        ASSERT_EQ(support.keywordLines.size(), 1) << text;
+        EXPECT_TRUE(support.keywordLines[0].parsed) << text;
     }
-    EXPECT_TRUE(keywordSeen);
+}
+
+TEST_F(CombatManaFirebendingTest, AnUnreadableFirebendingAmountIsManualNotSilent)
+{
+    for (const char *line : {"K:Firebending", "K:Firebending:", "K:Firebending:0", "K:Firebending:Y",
+                             "K:Firebending:2:, where X is odd.", "K:Firebending:X:Creature.YouCtrl"}) {
+        const rules::CardScript script = rules::CardScript::parse(
+            QStringLiteral("Name:Test Fire Oddity\nManaCost:R\nTypes:Creature Human\nPT:1/1\n%1\n"
+                           "SVar:X:Count$CardPower\n")
+                .arg(QString::fromLatin1(line)));
+        ASSERT_EQ(script.faces.size(), 1);
+        SCOPED_TRACE(line);
+        expectManual(script.faces[0]);
+    }
+    for (const char *name : {"Test Fire Novice", "Test Fire Mystic"}) {
+        Response_CardSupport info;
+        ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QString::fromLatin1(name), QString(), info));
+        EXPECT_EQ(info.status(), Response_CardSupport::MANUAL) << name;
+        EXPECT_GT(info.reasons_size(), 0) << name;
+    }
+    Response_CardSupport info;
+    ASSERT_TRUE(
+        serverrules::describeCardSupport(&server.library, QStringLiteral("Test Fire Captain"), QString(), info));
+    EXPECT_EQ(info.status(), Response_CardSupport::AUTOMATED);
+}
+
+TEST_F(CombatManaFirebendingTest, FirebendingXAddsThePowerAsTheTriggerResolves)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *captain = attackWith("Test Fire Captain");
+    ASSERT_NE(captain, nullptr);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    addPlusCounters(captain, 2); // a printed 3/3, now 5/5: the power counts as the trigger resolves
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 5);
+    game->setActivePhase(kCombatDamage);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 5);
+    game->setActivePhase(kMainTwo);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0);
+}
+
+TEST_F(CombatManaFirebendingTest, FirebendingXOfAPowerIsLeftToThePlayerOnceTheAttackerIsGone)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *captain = attackWith("Test Fire Captain");
+    ASSERT_NE(captain, nullptr);
+    addPlusCounters(captain, 2);
+    CardToMove move;
+    move.set_card_id(captain->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_NE(resolve(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0) << "not the printed power";
+}
+
+TEST_F(CombatManaFirebendingTest, FirebendingXCountsTheCreaturesYouControl)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_NE(attackWith("Test Fire Marshal"), nullptr);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 2);
+}
+
+TEST_F(CombatManaFirebendingTest, FirebendingXOfZeroResolvesAndAddsNothing)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    for (const char *name : {"Test Fire Pacifist", "Test Fire Veteran"}) {
+        Server_Card *card = put(players[0], name, ZoneNames::TABLE);
+        ASSERT_EQ(declare(players[0], card, players[1]->getPlayerId()), Response::RespOk) << name;
+    }
+    ASSERT_EQ(confirm(), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 2) << "X = 0 is still a trigger";
+    while (!offers(players[0]).isEmpty()) {
+        const auto before = offers(players[0]).size();
+        ASSERT_EQ(resolve(players[0], offers(players[0]).last()), Response::RespOk);
+        ASSERT_LT(offers(players[0]).size(), before);
+    }
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0);
 }
 
 TEST_F(CombatManaFirebendingTest, FirebendingManaSurvivesTheCombatStepsAndEmptiesInMainTwo)

@@ -229,8 +229,11 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             spec.selector = ValidSelector::parse(rest);
             spec.selectorErrors = spec.selector.unsupported;
         }
-    } else if (v == QLatin1String("TriggeredCards")) {
+    } else if (v == QLatin1String("TriggeredCards") || v.startsWith(QLatin1String("TriggeredCards."))) {
+        // COPY-BATCH: the batch of a ChangesZoneAll trigger, a trailing `.selector` keeping only matching cards
+        // (`TriggeredCards.Artifact,Creature`: an artifact or creature card of the batch).
         spec.kind = TriggeredCards;
+        parseFilter(spec, v);
     } else if (const Kind triggered = triggeredKind(v, spec.lkiCopy, spec.plural); triggered != Unsupported) {
         // TriggeredCard / TriggeredNewCard / TriggeredAttacker / TriggeredBlocker / TriggeredTarget / TriggeredSource /
         // TriggeredSpellAbilityTargets, each with or without the LKICopy spelling, a plural spelling and a trailing
@@ -396,7 +399,7 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         return out;
     }
     if ((kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker || kind == TriggeredBlocker ||
-         kind == TriggeredTarget || kind == TriggeredSource) &&
+         kind == TriggeredTarget || kind == TriggeredSource || kind == TriggeredCards) &&
         !selectorErrors.isEmpty()) {
         // A filtered trigger subject (`TriggeredCardLKICopy.Spider`): the selector must be fully understood.
         QStringList out;
