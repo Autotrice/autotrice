@@ -856,6 +856,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_432_mana_ability_costs_with_fixed_parts_test
   train_t8_441_last_known_copies_test
   train_t8_444_guards_after_damage_destroy_or_counter_test
+  t8_424_control_durations_test
   t8_434_effect_remembers_what_it_moved_test
   train_t8_415_face_down_options_on_dig_setstate_and_test
   t8_416_random_picks_and_shuffle_options_on_zone_test
