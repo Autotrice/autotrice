@@ -113,18 +113,38 @@ TEST(T8_435_MemoryNumbers, ReflectedManaFromSacrificedStaysManual)
         << abilities[0].unsupported.join(',').toStdString();
 }
 
-TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOnMemoryLoopIsPlanned)
+TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOnADeferredMemoryLoopIsPlanned)
 {
-    // Mohiam, Imperial Truthsayer: the loop is over the remembered cards, and each pass sees only its own card.
-    const QMap<QString, QString> svars = {
-        {QStringLiteral("Body"), QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
-                                                "Destination$ Graveyard")}};
-    const RepeatEachPlan plan = RepeatEachPlan::parse(
-        ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | RepeatCards$ Card.IsRemembered+nonLand | Zone$ Exile | "
-                                            "ClearRemembered$ True | RepeatSubAbility$ Body")),
-        svars);
-    EXPECT_TRUE(plan.clearRemembered);
-    EXPECT_FALSE(hasReason(plan.reasons, "param:RepeatEach.ClearRemembered")) << plan.reasons.join(',').toStdString();
+    // The loop is over the remembered cards and waits until they are known: each pass sees only its own card.
+    const auto planOf = [](const QString &pool, const QString &extra = {}) {
+        const QString loop =
+            QStringLiteral("DB$ RepeatEach | %1 | ClearRemembered$ True%2 | RepeatSubAbility$ Body").arg(pool, extra);
+        const QMap<QString, QString> svars = {
+            {QStringLiteral("First"), QStringLiteral("DB$ Discard | Mode$ TgtChoose | NumCards$ 1 | "
+                                                     "RememberDiscarded$ True | SubAbility$ Loop")},
+            {QStringLiteral("Loop"), loop},
+            {QStringLiteral("Body"), QStringLiteral("DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1")}};
+        return RepeatEachPlan::parse(ScriptAbility::parse(loop), svars);
+    };
+    const QString everywhere =
+        QStringLiteral("RepeatCards$ Card.IsRemembered+nonLand | Zone$ Battlefield,Graveyard,Exile,Library,Hand");
+    for (const QString &pool : {everywhere, QStringLiteral("DefinedCards$ Remembered")}) {
+        const RepeatEachPlan plan = planOf(pool);
+        EXPECT_TRUE(plan.deferred) << pool.toStdString();
+        EXPECT_TRUE(plan.clearRemembered) << pool.toStdString();
+        EXPECT_FALSE(plan.clearRememberedBeforePasses) << pool.toStdString();
+        EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(',').toStdString();
+    }
+    // #2586: a loop that picks its cards before they are remembered has nothing to clear, and with UseImprinted$ the
+    // passes never touch the remembered set.
+    for (const RepeatEachPlan &plan :
+         {planOf(QStringLiteral("RepeatCards$ Card.IsRemembered+nonLand | Zone$ Exile")),
+          planOf(QStringLiteral("DefinedCards$ Remembered"), QStringLiteral(" | UseImprinted$ True"))}) {
+        EXPECT_FALSE(plan.clearRemembered);
+        EXPECT_FALSE(plan.clearRememberedBeforePasses);
+        EXPECT_TRUE(hasReason(plan.reasons, "param:RepeatEach.ClearRemembered"))
+            << plan.reasons.join(',').toStdString();
+    }
 }
 
 TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOffMemoryIsClearedBeforeThePasses)

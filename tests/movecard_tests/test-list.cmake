@@ -369,6 +369,7 @@ set(MOVECARD_STANDARD_TESTS
   mayplay_anyspend_test
   miracle_test
   mobilizekw_test
+  molten_impact_test
   movecounter_extra_test
   moved_runchain_test
   name_card_random_test
@@ -598,6 +599,7 @@ set(MOVECARD_STANDARD_TESTS
   sba_lethal_damage_test
   sba_test
   scry_default_test
+  scythe_specter_repeat_test
   search_each_test
   seek_make_card_test
   seek_to_zone_test
@@ -853,6 +855,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_415_face_down_options_on_dig_setstate_and_test
   t8_416_random_picks_and_shuffle_options_on_zone_test
   t8_447_for_each_loop_leftovers_test
+  train_t8_460_copies_clones_and_granted_pieces_test
   t8_458_moves_and_tokens_with_counters_and_after_test
   train_t8_456_choices_and_for_each_loop_keys_test
   trigger_attacker_dig_test

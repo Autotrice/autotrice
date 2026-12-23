@@ -1583,8 +1583,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
 
     // `SetChosenNumber$ X`: the number is worked out when the link resolves and stamped on the entry; only a reader
     // the server can run reads it back: a cost modifier an effect hosts (`Amount$ Count$ChosenNumber`) or one of the
-    // Effect's own replacement lines (an enter-with-counters body, S2a2). A trigger or any other static that reads the
-    // number stays manual, as does a number the server cannot compute.
+    // Effect's own replacement lines (an enter-with-counters body, S2a2), or the chain of a trigger it hosts. Any other
+    // static that reads the number stays manual, as does a number the server cannot compute.
     if (link.has(QStringLiteral("SetChosenNumber"))) {
         spec.chosenNumber = link.param(QStringLiteral("SetChosenNumber")).trimmed();
         bool literal = false;

@@ -64,12 +64,19 @@ TEST(T8_389ForEachLoopBodiesDefinedP2, FightOfRememberedTokenStaysManual)
 TEST(T8_389ForEachLoopBodiesDefinedP2, LoseLifeDefinedRememberedOwnerIsTheIterationCardOwner)
 {
     // The shape of Mohiam, Imperial Truthsayer: the owner of the iteration card loses life equal to its mana value.
+    const QString body = QStringLiteral("SVar:DBLose:DB$ LoseLife | LifeAmount$ X | Defined$ RememberedOwner\n"
+                                        "SVar:X:Remembered$CardManaCost\n");
     const FaceSupport support =
-        check(QStringLiteral("RepeatEach | RepeatCards$ Card.IsRemembered | Zone$ Exile | RepeatSubAbility$ DBLose"),
-              QStringLiteral("SVar:DBLose:DB$ LoseLife | LifeAmount$ X | Defined$ RememberedOwner\n"
-                             "SVar:X:Remembered$CardManaCost\n"));
+        check(QStringLiteral("RepeatEach | RepeatCards$ Card.nonLand | Zone$ Exile | RepeatSubAbility$ DBLose"), body);
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
+    // #2586: Mohiam's own pool is the cards it just exiled, which the resolver can't pick out of exile before they are
+    // there: that alone keeps it manual, not the body.
+    const FaceSupport remembered = check(
+        QStringLiteral("RepeatEach | RepeatCards$ Card.IsRemembered | Zone$ Exile | RepeatSubAbility$ DBLose"), body);
+    ASSERT_EQ(remembered.abilities.size(), 1);
+    EXPECT_FALSE(remembered.abilities[0].supported);
+    EXPECT_EQ(remembered.abilities[0].reasons, QStringList{QStringLiteral("param:RepeatEach.RepeatCards:memory")});
 }
 
 TEST(T8_389ForEachLoopBodiesDefinedP2, PumpDefinedImprintedIsTheIterationCard)
