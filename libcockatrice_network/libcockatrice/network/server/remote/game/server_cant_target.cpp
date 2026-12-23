@@ -10,11 +10,13 @@
 #include "server_rules_support.h"
 
 #include <functional>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -47,6 +49,77 @@ QString zoneWord(const QString &zone)
         return QStringLiteral("exile");
     }
     return zone;
+}
+
+/// CANT-TARGET SourceCanOnlyTarget: the `ValidTgts$` lines of the spell or ability @p targeting stands for. A spell
+/// is its face's own spell ability lines (a modal spell is judged on each), an activated ability its line, a trigger
+/// the trigger's line. Empty when none can be read.
+QStringList targetLinesOf(const rules::CardScriptLibrary &library, const Server_Card *targeting)
+{
+    if (!targeting) {
+        return {};
+    }
+    if (targeting->isOfferedTrigger()) {
+        const Server_Card *source = targeting->getOfferedTriggerSource();
+        const rules::CardFace *face = source ? faceOf(library, source) : nullptr;
+        if (!face) {
+            return {};
+        }
+        rules::ScriptAbility line;
+        if (targeting->isOfferedAbility()) {
+            if (!rules::AttachSpec::activatedAbility(*face, targeting->getOfferedAbility(), line)) {
+                return {};
+            }
+        } else {
+            const int index = targeting->getOfferedTrigger();
+            if (index < 0 || index >= face->triggers.size()) {
+                return {};
+            }
+            line = face->triggers[index];
+        }
+        return line.has(QStringLiteral("ValidTgts")) ? QStringList{line.param(QStringLiteral("ValidTgts"))}
+                                                     : QStringList{};
+    }
+    const rules::CardFace *face = faceOf(library, targeting);
+    QStringList lines;
+    for (const rules::ScriptAbility &ability : face ? face->abilities : QList<rules::ScriptAbility>()) {
+        if (ability.kind == QLatin1String("SP") && ability.has(QStringLiteral("ValidTgts"))) {
+            lines.append(ability.param(QStringLiteral("ValidTgts")));
+        }
+    }
+    return lines;
+}
+
+/// CANT-TARGET SourceCanOnlyTarget: whether @p targeting can target only what @p limit names: every target line it
+/// has requires every word @p limit requires. A line with a player alternative or a word the limit doesn't require
+/// answers no, so only a sure "only" refuses.
+bool targetsOnly(const rules::CardScriptLibrary &library,
+                 const Server_Card *targeting,
+                 const rules::ValidSelector &limit)
+{
+    const QStringList required = limit.requiredWords();
+    const QStringList lines = targetLinesOf(library, targeting);
+    if (required.isEmpty() || lines.isEmpty()) {
+        return false;
+    }
+    for (const QString &line : lines) {
+        const rules::TargetSpec target = rules::TargetSpec::parse(line);
+        if (target.players != rules::TargetSpec::None || !target.unsupported.isEmpty()) {
+            return false; // a player alternative, or a target line the parser can't fully read
+        }
+        const rules::ValidSelector selector = rules::ValidSelector::parse(line);
+        if (!selector.unsupported.isEmpty()) {
+            // `Wall.Bogus` still requires Wall, but the unreadable part could target anything: never "only Wall".
+            return false;
+        }
+        const QStringList words = selector.requiredWords();
+        for (const QString &word : required) {
+            if (!words.contains(word)) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 /// The refusal from the first supported static on a face-up permanent for which @p test returns true.
@@ -295,6 +368,9 @@ QString cantTargetCardRefusal(Server_Game *game,
     const int cardControllerId = card->getZone()->getPlayer()->getPlayerId();
     const QString by = firstRefusal(game, library, caster, targeting, [&](const Provider &p) {
         if (!p.spec.hasCard || !p.spec.zones.contains(zone)) {
+            return false;
+        }
+        if (p.spec.hasSourceCanOnlyTarget && !targetsOnly(library, targeting, p.spec.sourceCanOnlyTarget)) {
             return false;
         }
         if (p.spec.anyCard) {
