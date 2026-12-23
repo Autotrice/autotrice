@@ -704,6 +704,7 @@ set(MOVECARD_STANDARD_TESTS
   tap_power_value_test
   tap_remember_tapped_test
   tap_untap_all_test
+  twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
   taps_mana_bonus_test

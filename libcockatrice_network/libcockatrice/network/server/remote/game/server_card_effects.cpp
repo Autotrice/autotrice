@@ -10703,6 +10703,9 @@ QString runResolveSegment(SegmentContext &seg,
                             if (!serverrules::exists(permanent)) {
                                 continue; // PHASING
                             }
+                            if (leaving.contains(permanent)) {
+                                continue; // an earlier link sends it away: it is not there to get counters (608.2c)
+                            }
                             rules::CardFacts facts = factsOf(library, permanent, p == caster,
                                                              sourcePermanent && permanent == sourcePermanent);
                             effectsupport::applyRememberedPlayers(facts, &remembered, p);
