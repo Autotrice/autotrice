@@ -4834,7 +4834,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // The cost, recomputed from the card on every call.
     rules::Cost cost;
     QStringList costProblems;
-    std::optional<rules::AltCostPick> escapePick; ///< Escape: the graveyard cards the payer exiles with it
+    std::optional<rules::AltCostPick> graveyardPick; ///< Cast from the graveyard with Escape / Retrace / Jump-start:
+                                                     ///< the cards the payer exiles or discards with it
     int harmonizeTapId = -1;     ///< KW-HARMONIZE: the creature tapped to reduce the cost (its power is in the plan)
     bool harmonizeAsked = false; ///< KW-HARMONIZE: the tap-a-creature question was set up for the cost prompt
     bool sneakChosen = false;    ///< KW-SNEAK: the alternative cost paid is Sneak's (its pick returns an attacker)
@@ -4995,21 +4996,60 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     if (alt.kind == rules::AltCastSpec::None) {
                         alt = grantedGraveyardAltOf(game, *library, spell, rules::AltCastSpec::Escape);
                     }
+                    // KW-JUMPSTART / KW-RETRACE (CR 702.133, CR 702.81): cast from the graveyard for the card's own
+                    // cost plus one discard.
+                    if (alt.kind == rules::AltCastSpec::None) {
+                        alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::JumpStart);
+                    }
+                    if (alt.kind == rules::AltCastSpec::None) {
+                        alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Retrace);
+                    }
                     if (alt.kind != rules::AltCastSpec::None) {
                         keywordAltApplied = true;
-                        cost = alt.cost;
-                        if (alt.kind == rules::AltCastSpec::Flashback) {
-                            castFacts.modes.insert(QStringLiteral("Flashback"));
-                        }
-                        rules::AltCostPick exile;
-                        if (alt.kind == rules::AltCastSpec::Escape && rules::escapeExilePick(alt, exile)) {
-                            escapePick = exile;
-                            result.issues << QStringLiteral("priced with its Escape cost");
+                        if (alt.kind == rules::AltCastSpec::JumpStart || alt.kind == rules::AltCastSpec::Retrace) {
+                            // Its own cost stays (kicker and X are added later); the discard is the one extra pick.
+                            const auto needsPick = [](const QString &kind) {
+                                return kind == QLatin1String("Sac") || kind == QLatin1String("Discard") ||
+                                       kind == QLatin1String("Return") || kind == QLatin1String("ExileFromGrave") ||
+                                       kind == QLatin1String("ExileFromHand") || kind == QLatin1String("tapXType") ||
+                                       kind == QLatin1String("Unattach");
+                            };
+                            bool otherPick = false;
+                            for (const rules::CostPart &part : cost.parts) {
+                                otherPick = otherPick || needsPick(part.kind);
+                            }
+                            rules::AltCostPick discard;
+                            if (otherPick || !rules::graveyardKeywordPick(alt, discard)) {
+                                // Two pick parts (a Sac in the card's own cost plus the discard) can't be paid as
+                                // one unit: the cast stays with the player.
+                                gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                                  QStringLiteral("another part of the cost needs a pick as well"),
+                                                  QStringLiteral("mana"));
+                                return refusedPayment(
+                                    result,
+                                    QStringLiteral("%1 has another cost to pick as well as the discard: pay by hand")
+                                        .arg(result.cardName));
+                            }
+                            graveyardPick = discard;
+                            result.issues << (alt.kind == rules::AltCastSpec::JumpStart
+                                                  ? QStringLiteral("priced with its Jump-start cost")
+                                                  : QStringLiteral("priced with its Retrace cost"));
                         } else {
-                            result.issues
-                                << (alt.kind == rules::AltCastSpec::Escape
-                                        ? QStringLiteral("priced with its Escape cost; exile the other cards by hand")
-                                        : QStringLiteral("priced with its Flashback cost"));
+                            cost = alt.cost;
+                            if (alt.kind == rules::AltCastSpec::Flashback) {
+                                castFacts.modes.insert(QStringLiteral("Flashback"));
+                            }
+                            rules::AltCostPick exile;
+                            if (alt.kind == rules::AltCastSpec::Escape && rules::escapeExilePick(alt, exile)) {
+                                graveyardPick = exile;
+                                result.issues << QStringLiteral("priced with its Escape cost");
+                            } else {
+                                result.issues
+                                    << (alt.kind == rules::AltCastSpec::Escape
+                                            ? QStringLiteral(
+                                                  "priced with its Escape cost; exile the other cards by hand")
+                                            : QStringLiteral("priced with its Flashback cost"));
+                            }
                         }
                     }
                 }
@@ -5407,17 +5447,24 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
-    if (escapePick && !request.altCost && !request.hasCost && costProblems.isEmpty() && library && !altPickSpec) {
-        // Escape (CR 702.138): the other graveyard cards are exiled as part of the cost. Too few of them, and the cast
-        // stays as it was (priced, the exile left to the player).
-        const QList<Server_Card *> candidates = altPickCards(game, player, *library, *escapePick, spell);
-        if (candidates.size() < escapePick->count) {
+    if (graveyardPick && !request.altCost && !request.hasCost && costProblems.isEmpty() && library && !altPickSpec) {
+        // Escape / Retrace / Jump-start: the extra cards are exiled or discarded as part of the cost. Too few of
+        // them, and the cast stays as it was for Escape (priced, the exile left to the player); a discard the cast
+        // can't make is refused, since paying only the mana would be the wrong cost.
+        const QList<Server_Card *> candidates = altPickCards(game, player, *library, *graveyardPick, spell);
+        if (candidates.size() < graveyardPick->count) {
+            if (graveyardPick->kind == rules::AltCostPick::Discard) {
+                gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                  QStringLiteral("no card to discard for it"), QStringLiteral("mana"));
+                return refusedPayment(
+                    result, QStringLiteral("%1: nothing to discard for it: pay by hand").arg(result.cardName));
+            }
             result.issues
-                << QStringLiteral("Escape: %1 isn't there to exile; exile the cards by hand").arg(escapePick->raw);
+                << QStringLiteral("Escape: %1 isn't there to exile; exile the cards by hand").arg(graveyardPick->raw);
         } else {
-            altPickSpec = escapePick;
+            altPickSpec = graveyardPick;
             const QString pickProblem =
-                resolveCardPick(player, *escapePick, candidates, request, result.cardName, altChosen, altNeeded);
+                resolveCardPick(player, *graveyardPick, candidates, request, result.cardName, altChosen, altNeeded);
             if (!pickProblem.isEmpty()) {
                 return refusedPayment(result, pickProblem);
             }
