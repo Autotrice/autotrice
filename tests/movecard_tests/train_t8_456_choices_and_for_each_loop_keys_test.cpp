@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
@@ -243,6 +244,13 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
     static Response::ResponseCode
     answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
@@ -336,6 +344,10 @@ TEST_F(T8ChoicesLoopTest, TargetedLoopWithChooseOrderAsksTheCasterAndRunsEveryPa
     ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {1, 0}, done), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 38) << "one pass per target, in the answered order";
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40) << "the passes undo as one unit";
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
 } // namespace
