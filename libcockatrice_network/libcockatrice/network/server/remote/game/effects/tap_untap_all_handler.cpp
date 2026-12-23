@@ -174,6 +174,7 @@ public:
                     *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
                 effectsupport::applyRememberedPlayers(facts, ctx.remembered, p);
+                effectsupport::applySpellChosenType(facts, ctx.remembered); // the type this spell chose
                 if (ctx.remembered && ctx.remembered->produced) {
                     // EFFECT-REMEMBERED: `IsRemembered` is judged against the resolve's remembered cards.
                     facts.rememberedKnown = true;

@@ -183,13 +183,25 @@ TEST(TrigGatesNonPhase, CheckOnTriggeredCardBesideAGateStaysManual)
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("CheckOnTriggeredCard")));
 }
 
-TEST(TrigGatesNonPhase, CheckOnTriggeredCardStaysManual)
+TEST(TrigGatesNonPhase, CheckOnTriggeredCardIsReadForTheEnteringCard)
 {
-    // The count is the triggered card's (here, the lands its controller had enter), not the host's: the gate cannot
-    // count it yet, so it is not read as a CheckSVar$ (#1957).
+    // The count is the triggered card's (here, the lands its controller had enter), so the gate reads it with that
+    // card as its source: no reason is left.
     const TriggerSpec spec =
         specOf(QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.OppCtrl | "
                               "CheckOnTriggeredCard$ X GE2 | Execute$ Y"));
+    EXPECT_TRUE(spec.gate.hasSVarCheck);
+    EXPECT_EQ(spec.gate.svarName, QStringLiteral("X"));
+    EXPECT_TRUE(spec.gate.eventCardSource);
+    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("CheckOnTriggeredCard")));
+}
+
+TEST(TrigGatesNonPhase, CheckOnTriggeredCardStaysManualForACardThatLeft)
+{
+    // The card has left the battlefield, so the gate would need its history from before it left: still manual (#1957).
+    const TriggerSpec spec = specOf(
+        QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                       "CheckOnTriggeredCard$ X GE4 | Execute$ Y"));
     EXPECT_FALSE(spec.gate.hasSVarCheck);
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("CheckOnTriggeredCard")));
     EXPECT_FALSE(spec.unsupported.isEmpty());
