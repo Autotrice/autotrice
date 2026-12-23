@@ -108,8 +108,7 @@ const char *kScripts[][2] = {
                     "SVar:DBAttach:DB$ Attach | Choices$ Creature | ChoiceTitle$ Choose a creature | Object$ Self | "
                     "Optional$ True | AILogic$ Pump\n"},
     // Vesuvan Shapeshifter: as it turns up, it may copy another creature until it is turned face down.
-    {"morphcopy",
-     "Name:Test Morph Copy\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\nK:Morph:1 U\n"
+    {"morphcopy",     "Name:Test Morph Copy\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\nK:Morph:1 U\n"
      "R:Event$ TurnFaceUp | ValidCard$ Card.Self | Optional$ True | ReplaceWith$ DBCopy | "
      "ActiveZones$ Battlefield | Secondary$ True | ReplacementResult$ Updated | Description$ As CARDNAME is "
      "turned face up, you may choose another creature on the battlefield. If you do, until CARDNAME is turned face "
@@ -120,12 +119,19 @@ const char *kScripts[][2] = {
      "Execute$ VesShapeTurn | OptionalDecider$ You | TriggerDescription$ At the beginning of your upkeep, you may "
      "turn CARDNAME face down.\n"
      "SVar:VesShapeTurn:DB$ SetState | Defined$ Self | Mode$ TurnFaceDown\n"},
+    // A watcher: its trigger must be offered only once the turn-up (and its choice) has happened.
+    {"upwatcher",
+     "Name:Test Up Watcher\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
+     "T:Mode$ TurnFaceUp | ValidCard$ Permanent | Execute$ TrigGain | TriggerZones$ Battlefield | "
+     "TriggerDescription$ whenever a permanent is turned face up, you gain 1 life.\n"
+     "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Giant", "Test Morph Choice", "Test Morph Attach", "Test Morph Copy"}) {
+    for (const char *name :
+         {"Test Bear", "Test Giant", "Test Morph Choice", "Test Morph Attach", "Test Morph Copy", "Test Up Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -325,6 +331,18 @@ protected:
         return p->cmdUndoMana(cmd, rc, ges);
     }
 
+    /// The offered triggers waiting on @p player's stack.
+    static QList<Server_Card *> offers(Server_Player *player)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
     static Server_Counter *counter(Server_Player *player, const QString &name)
     {
         for (Server_Counter *c : player->getCounters()) {
@@ -454,6 +472,20 @@ TEST_F(TurnUpChoicesTest, NoLegalHostAsksNothing)
     ASSERT_EQ(turnFaceUp(p, aura, false), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_FALSE(aura->getFaceDown());
+}
+
+// The TurnFaceUp event is offered only after the choice is answered, so its triggers see what the permanent became.
+TEST_F(TurnUpChoicesTest, TurnUpTriggerIsOfferedAfterTheChoice)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Up Watcher"), nullptr);
+    NEED_MORPH_ONTO_TABLE(card, "Test Morph Choice", p);
+    ASSERT_EQ(turnFaceUp(p, card, false), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(offers(p).isEmpty()) << "the choice is answered first";
+    answer(p, 0);
+    EXPECT_EQ(offers(p).size(), 1) << "the TurnFaceUp event is offered once the answer is settled";
 }
 
 // The copy is applied, and it ends when the permanent is turned face down.

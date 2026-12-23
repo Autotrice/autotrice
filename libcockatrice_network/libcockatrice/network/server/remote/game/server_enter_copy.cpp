@@ -1788,7 +1788,10 @@ void EnterPromptQueue::advanceTurnUps(Server_Game *game, GameEventStorage &ges)
             return;
         }
         askTurnUp(game, turnUps.first(), ges);
-        return;
+        if (game->getPendingResolve()) {
+            return;
+        }
+        // nothing was asked: the entry is settled and finished on the next pass
     }
 }
 
