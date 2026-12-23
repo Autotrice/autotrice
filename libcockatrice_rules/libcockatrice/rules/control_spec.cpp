@@ -378,7 +378,7 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     readValidTgts(line, s);
     readTargetCounts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
-    if (!s.defined.isEmpty() && !isCardRef(s.defined)) {
+    if (!s.defined.isEmpty() && !isCardRef(s.defined) && s.defined != QLatin1String("Remembered")) {
         addReason(s, QStringLiteral("defined:") + s.defined);
     }
     // The shared-type keys compare this link's target with the card the exchange names beside it, so both must name

@@ -215,7 +215,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // public one, so the server already shows them to everyone (the resolve arm ignores it).
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
-          "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards"}},
+          "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards", "Destroy"}},
         // LIFE-MANA-SMALL (#2059) API BidLife is not listed: no server handler resolves it yet, so its cards stay
         // manual (#2286). checkLifeManaSmallParam keeps its parameter reader for when the handler lands. ChangeX and
         // DrainMana have handlers now: ChangeX is judged at the link and by checkLifeManaSmallParam (only the spell a
@@ -2398,14 +2398,18 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (ability.api == QLatin1String("TwoPiles") && allowed.contains(key)) {
-            // MINIGAMES-2: the player words are You, Opponent and the RepeatEach iteration player (a pass frames its
-            // player as the remembered one); the sub-ability SVars are checked as chains.
+            // MINIGAMES-2: the player words are You, Opponent, the RepeatEach iteration player (a pass frames its
+            // player as the remembered one) and any word the trigger's record fills (TriggeredPlayer,
+            // TriggeredDefendingPlayer, ...): the handler resolves a word that names exactly one player through the
+            // chain's player lookup. The sub-ability SVars are checked as chains.
             const QString v = value.trimmed();
             const bool iterationPlayer = isRememberedPlayer(v);
-            if (key == QLatin1String("Defined") && v != QLatin1String("You") && !iterationPlayer) {
+            const bool triggerPlayer = definedPlayerSupported(v, triggerScope);
+            if (key == QLatin1String("Defined") && v != QLatin1String("You") && !iterationPlayer && !triggerPlayer) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if ((key == QLatin1String("Separator") || key == QLatin1String("Chooser")) &&
-                       v != QLatin1String("You") && v != QLatin1String("Opponent") && !iterationPlayer) {
+                       v != QLatin1String("You") && v != QLatin1String("Opponent") && !iterationPlayer &&
+                       !triggerPlayer) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if (key == QLatin1String("DefinedCards")) {
                 // TWOPILES-ZONES: the cards an earlier link remembered, or the battlefield / graveyard cards an earlier
@@ -2691,6 +2695,15 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("Destroy") && ability.api == QLatin1String("Sacrifice") && allowed.contains(key)) {
+            // DESTROY-SAC: the picked permanents are destroyed instead of sacrificed (the arm notes them for
+            // Mode$ Destroyed and skips an indestructible pick). Only a plain boolean is read.
+            const QString v = value.trimmed();
+            if (v != QLatin1String("True") && v != QLatin1String("False")) {
+                reasons.append(QStringLiteral("param:Sacrifice.Destroy"));
+            }
+            continue;
+        }
         if (key == QLatin1String("Mode") && ability.api == QLatin1String("Sacrifice")) {
             // T6u: TgtChoose is the pick the arm already asks (each affected player chooses). Other modes
             // (SacEachValid aside) change who picks or how, so they stay manual.
@@ -2768,13 +2781,14 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("ValidTgts") && allowed.contains(key)) {
             // J5c: a single-card target is judged with the source's combat entry (cardTargetLegality fills the
             // relations for a battlefield card), so every API may read the combat-reference forms. An ability whose
-            // cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal.
+            // cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal - except for
+            // the attacking forms, which read the target's attack and the resolving player (TGT-SAC-SOURCE).
             const QString cost = ability.param(QStringLiteral("Cost"));
             const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
             const bool combatRefs = !sacSource;
             // SELX: X, Y and named-value stat tests are read like the Valid group's: the server binds the variable
             // the selector names (valid_selector's shared reader) when it works out the legal targets.
-            for (const QString &part : TargetSpec::parseWithSVars(value, svars, combatRefs).unsupported) {
+            for (const QString &part : TargetSpec::parseWithSVars(value, svars, combatRefs, sacSource).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
             continue;
@@ -4545,7 +4559,10 @@ void checkChain(const CardFace &face,
                 refFlow.remembers = flow.remembers || readsStoredMemory(face);
             }
             if (anyTargeted) {
-                refFlow.remembers = refFlow.remembers || (flow.parentTargets && flow.parentLoneTarget);
+                refFlow.remembers = refFlow.remembers || (flow.parentTargets && flow.parentLoneTarget) ||
+                                    // The reflex link's own target rides along too: RememberObjects$ Targeted
+                                    // gathers it into the offer (Behemoth of Vault 0).
+                                    ability.has(QStringLiteral("ValidTgts"));
             }
             if (anyAttacker) {
                 refFlow.remembers = refFlow.remembers || triggerScope.hasTriggeredAttacker;

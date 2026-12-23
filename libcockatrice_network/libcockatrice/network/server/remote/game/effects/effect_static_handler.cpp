@@ -429,9 +429,10 @@ public:
                              bool _once,
                              Server_Card *_victim = nullptr,
                              Server_Player *_victimController = nullptr,
-                             bool _gainsLife = false)
+                             bool _gainsLife = false,
+                             bool _anyVictim = false)
         : game(_game), player(_player), source(_source), name(_name), once(_once), victim(_victim),
-          victimController(_victimController), gainsLife(_gainsLife)
+          victimController(_victimController), gainsLife(_gainsLife), anyVictim(_anyVictim)
     {
     }
 
@@ -441,6 +442,8 @@ public:
         // RX1: a shield on the caster, or on the one card the effect imprinted ("damage dealt to that creature").
         shield.targetPlayerId = victim ? victimController->getPlayerId() : player->getPlayerId();
         shield.targetCardId = victim ? victim->getId() : -1;
+        // t8-407: a line with no ValidTarget$ stops the chosen source's damage to any victim.
+        shield.preventAnyVictim = anyVictim;
         shield.sourceName = name;
         shield.preventAmount = EndOfTurnBuff::kPreventAll;
         shield.preventOnce = once;
@@ -468,6 +471,7 @@ private:
     Server_Card *victim;
     Server_Player *victimController;
     bool gainsLife;
+    bool anyVictim;
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -570,7 +574,7 @@ public:
                 const QString by = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
                 out.effects.append(std::make_shared<ChosenSourceShieldEffect>(
                     ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController,
-                    line.prevention.gainsLife));
+                    line.prevention.gainsLife, line.prevention.anyTarget));
                 return {};
             }
         }
@@ -1174,6 +1178,11 @@ public:
             g.duration = serverrules::PlayDuration::ThisTurn;
             g.epoch = game->getTurnHistoryEpoch();
             g.exileAfter = true;
+            // FLASHBACK-GRANT: a `Flashback:<plain mana>` prices the cast instead of the card's own cost.
+            const QString keyword = link.param(QStringLiteral("KW")).trimmed();
+            if (keyword.startsWith(QLatin1String("Flashback:"))) {
+                g.altManaCost = keyword.mid(10).trimmed();
+            }
             g.card = card;
             g.cardZoneChanges = card->getZoneChanges();
             const QString key = grantKey(g);
