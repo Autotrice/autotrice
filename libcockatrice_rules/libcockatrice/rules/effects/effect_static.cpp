@@ -1595,10 +1595,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("param:Effect.EffectOwner"));
         }
     }
-    // A remembered set differs per resolve, so "the same effect" is not decidable: stay manual.
-    if (!spec.stackable && (link.has(QStringLiteral("RememberObjects")) || link.has(QStringLiteral("ImprintCards")))) {
-        spec.reasons.append(QStringLiteral("param:Effect.Stackable.False.remembers"));
-    }
+    // `Stackable$ False` with a remembered set is fine: the handler's duplicate test compares the remembered objects
+    // too, so two resolves remembering different cards are two effects (effect_static_handler.cpp).
     static const QSet<QString> exileZones = {"Battlefield", "Exile", "Graveyard", "Stack"};
     QString watchText; // read once, only for a watch with nothing remembered
     for (const auto &[key, zoneText] :

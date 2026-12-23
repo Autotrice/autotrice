@@ -2734,8 +2734,10 @@ void checkParams(const ScriptAbility &ability,
             // CHARM-CHOICE-TAIL: "choose one that hasn't been chosen" remembered on the source
             // (effects/charm_memory_handler.cpp).
             const QString v = value.trimmed();
-            // YourLastCombat stays unsupported: there is no per-player combat history to read "your last combat".
-            if (v != QLatin1String("ThisGame") && v != QLatin1String("ThisTurn")) {
+            // YourLastCombat: the source records which combat each pick was made in (turn epoch and combat ordinal),
+            // so the last combat before this one can be told apart.
+            if (v != QLatin1String("ThisGame") && v != QLatin1String("ThisTurn") &&
+                v != QLatin1String("YourLastCombat")) {
                 reasons.append(QStringLiteral("param:Charm.ChoiceRestriction"));
             }
             continue;

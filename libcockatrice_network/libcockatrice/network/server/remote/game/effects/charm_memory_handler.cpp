@@ -1,9 +1,9 @@
-// CHARM-CHOICE-TAIL: Charm's `ChoiceRestriction$` ("choose one that hasn't been chosen [this turn]"). `YourLastCombat`
-// is not supported: the server keeps no per-player combat history, so it can't tell which combat was the caster's
-// last. The source permanent remembers the modes each of its restricted Charm abilities chose (CardRulesState::
-// charmPicks, cleared when it changes zone: a new object remembers nothing). The Charm prompt drops the modes the
-// restriction bars (charmModeBarred), and once the answer is in the resolver splices a CharmMemory link ahead of the
-// chosen modes; its effect records the picks and undo takes them back out again. The memory is server-only.
+// CHARM-CHOICE-TAIL: Charm's `ChoiceRestriction$` ("choose one that hasn't been chosen [this turn / during your last
+// combat]"). The source permanent remembers the modes each of its restricted Charm abilities chose and the combat each
+// pick was made in (CardRulesState::charmPicks, cleared when it changes zone: a new object remembers nothing). The Charm
+// prompt drops the modes the restriction bars (charmModeBarred), and once the answer is in the resolver splices a
+// CharmMemory link ahead of the chosen modes; its effect records the picks and undo takes them back out again. The
+// memory is server-only.
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -11,7 +11,10 @@
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/zone_names.h>
+
+#include <limits>
 
 namespace
 {
@@ -19,10 +22,27 @@ namespace
 const QString kFamily = QStringLiteral("CharmMemory");
 const QString kThisGame = QStringLiteral("ThisGame");
 const QString kThisTurn = QStringLiteral("ThisTurn");
+const QString kYourLastCombat = QStringLiteral("YourLastCombat");
 
 bool knownRestriction(const QString &restriction)
 {
-    return restriction == kThisGame || restriction == kThisTurn;
+    return restriction == kThisGame || restriction == kThisTurn || restriction == kYourLastCombat;
+}
+
+/// A combat's identity: the turn it was in and which combat of that turn it was. Turn epochs only grow, so the pair
+/// orders one player's combats; `combat` is 0 for a pick made outside combat, which is never a combat pick.
+using CombatId = QPair<int, int>;
+
+/// The combat being played right now, as the picks record it. Outside combat (or when @p casterId is not the active
+/// player, whose combat it would be) there is none, so `combat` is 0; a later pick then treats the newest recorded
+/// combat as the last one.
+CombatId currentCombat(const Server_Game *game, int casterId)
+{
+    if (!game || casterId != game->getActivePlayer()) {
+        return {game ? game->getTurnEpoch() : -1, 0};
+    }
+    const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+    return {game->getTurnEpoch(), history ? history->combatsBegun : 0};
 }
 
 /// The permanent that remembers (the source, while it is on a battlefield), or nullptr.
@@ -51,6 +71,7 @@ public:
         undoStep.delta = pick.epoch;
         undoStep.drawnCardIds = {pick.playerId};
         undoStep.data.insert(QStringLiteral("modes"), pick.modes);
+        undoStep.data.insert(QStringLiteral("combat"), pick.combat);
         undoSteps.append(undoStep);
     }
 
@@ -102,6 +123,7 @@ CardRulesState::CharmPick pickOf(const ResolveUndoStep &step)
     pick.epoch = step.delta;
     pick.playerId = step.drawnCardIds.value(0, -1);
     pick.modes = step.data.value(QStringLiteral("modes")).toStringList();
+    pick.combat = step.data.value(QStringLiteral("combat")).toInt();
     return pick;
 }
 
@@ -138,6 +160,7 @@ public:
         CardRulesState::CharmPick pick;
         pick.ability = link.param(QStringLiteral("Ability"));
         pick.epoch = ctx.game->getTurnEpoch();
+        pick.combat = currentCombat(ctx.game, ctx.caster->getPlayerId()).second;
         pick.playerId = ctx.caster->getPlayerId();
         pick.modes = modes;
         out.counts = false;
@@ -169,7 +192,7 @@ public:
 
 bool effecthandlers::charmModeBarred(const Server_Card *source,
                                      const Server_Game *game,
-                                     int /*casterId*/,
+                                     int casterId,
                                      const rules::ScriptAbility &charm,
                                      const QString &mode)
 {
@@ -179,9 +202,34 @@ bool effecthandlers::charmModeBarred(const Server_Card *source,
     }
     const QString ability = charm.param(QStringLiteral("Choices"));
     const QList<CardRulesState::CharmPick> &picks = source->getCharmPicks();
+    // YourLastCombat: "choose one that wasn't chosen during your last combat". The last combat is the newest one
+    // this player picked in before the current combat; picks made in the current combat don't count (the Oracle
+    // wording asks about the previous one), and a pick made outside combat is not a combat pick at all.
+    CombatId lastCombat{-1, 0};
+    if (restriction == kYourLastCombat) {
+        CombatId now = currentCombat(game, casterId);
+        if (now.second <= 0) {
+            now.second = std::numeric_limits<int>::max(); // outside combat every recorded combat is in the past
+        }
+        for (const CardRulesState::CharmPick &pick : picks) {
+            if (pick.ability != ability || pick.playerId != casterId || pick.combat <= 0) {
+                continue;
+            }
+            const CombatId id{pick.epoch, pick.combat};
+            if (id < now && id > lastCombat) {
+                lastCombat = id;
+            }
+        }
+    }
     for (const CardRulesState::CharmPick &pick : picks) {
-        if (pick.ability == ability && (restriction == kThisGame || pick.epoch == game->getTurnEpoch()) &&
-            pick.modes.contains(mode)) {
+        if (pick.ability != ability) {
+            continue;
+        }
+        const bool bars = restriction == kThisGame ||
+                          (restriction == kThisTurn && pick.epoch == game->getTurnEpoch()) ||
+                          (restriction == kYourLastCombat && pick.combat > 0 && pick.playerId == casterId &&
+                           CombatId{pick.epoch, pick.combat} == lastCombat);
+        if (bars && pick.modes.contains(mode)) {
             return true;
         }
     }
