@@ -4286,6 +4286,8 @@ rules::Match gateConditionHolds(Server_Game *game,
             remembered.append(facts);
         }
         board.remembered = remembered;
+        // The stored memory keeps its players with its cards; `Count$RememberedSize` counts the whole set.
+        board.rememberedPlayerCount = static_cast<int>(source->getRememberedPlayers().size());
     }
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());

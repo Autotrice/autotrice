@@ -189,6 +189,10 @@ struct BoardView
     /// Explicit remembered count (e.g. `MoveCounter | RememberPut$ True` remembering how many counters moved);
     /// overrides `remembered->size()` for `Remembered$Amount` when set.
     std::optional<int> rememberedAmount;
+    /// The remembered players that belong to @ref remembered: Forge keeps cards and players in one remembered
+    /// set, and `Count$RememberedSize` counts both (Mind Bomb subtracts the iteration player it knows is in the
+    /// set). `Remembered$Amount` stays cards-only. Set with @ref remembered; unset when the list is.
+    std::optional<int> rememberedPlayerCount;
     /// The cards imprinted on the source permanent (`Count$ImprintedSize`, `Imprinted$CardManaCost`), as facts; unset
     /// when the server didn't say, so the amount stays manual. An empty list means nothing is imprinted.
     std::optional<QList<CardFacts>> imprinted;
