@@ -1,8 +1,8 @@
 // AttackEnlist: the resolve side. The support side is libcockatrice/rules/effects/attack_enlist.cpp. The link is the
 // one an OptionalAttackCost offer with `Cost$ Enlist` resolves (rules::OptionalAttackCost::resolveLink): tap a
 // nonattacking creature you control without summoning sickness, then the attacker gets +X/+0 until end of turn, X being
-// the tapped creature's power (CR 702.154). The tap and the pump are the Tap and Pump handlers' own planned effects, so
-// their undo steps (untap, remove the buff) make the whole enlist one undoable unit.
+// the tapped creature's power (CR 702.154). The tap is the Tap handler's own planned effect and the +X/+0 is one
+// end-of-turn buff, so their undo steps (untap, remove the buff) make the whole enlist one undoable unit.
 
 #include "../effect_handler.h"
 #include "../server_card.h"
@@ -187,7 +187,7 @@ public:
 
     QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
     {
-        return {}; // every step is the Tap or Pump family's own
+        return {}; // the steps are the Tap family's own and the framework's EotBuff ones
     }
 
     void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
