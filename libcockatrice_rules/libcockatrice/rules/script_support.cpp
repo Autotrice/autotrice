@@ -4482,7 +4482,9 @@ void checkChain(const CardFace &face,
         if (!face.svars.contains(fallback)) {
             reasons.append(QStringLiteral("svar-missing:") + fallback);
         } else {
-            int fallbackTargeted = ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            // The fallback is spliced in after the link, so it reads the chain's earlier targets too
+            // (`ParentTarget` in it names the latest targeted link's target, as in the choices above).
+            int fallbackTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool fallbackChosen = playerChosen;
             ChainFlow fallbackFlow = flow;
             ScriptAbility fallbackLink = ScriptAbility::parse(face.svars.value(fallback));
@@ -5957,6 +5959,10 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             registeredReasons = BranchPlan::check(ability, playerChosen, svars, triggerScope, hasTarget);
         } else if (registered->checkWithTargets) {
             registeredReasons = registered->checkWithTargets(ability, playerChosen, svars, hasTarget, loneParentTarget);
+            // The family knows the chain's target but still leaves the shared gates (CheckSVar$ of an activation) to
+            // the pass below, like any other.
+            settleRegisteredReasons(ability, *registered, registeredReasons, playerChosen, svars, triggerScope,
+                                    hasTarget, loneParentTarget);
         } else if (registered->checkWithScope) {
             registeredReasons = registered->checkWithScope(ability, playerChosen, svars, triggerScope);
         } else {

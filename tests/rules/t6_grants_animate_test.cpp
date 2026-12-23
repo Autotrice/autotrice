@@ -104,12 +104,15 @@ TEST(T6GrantsAnimate, TriggerZonesExileStaysManual)
                   "SVar:D:DB$ ChangeZone | Defined$ Self | Origin$ Exile | Destination$ Battlefield");
 }
 
-// Replacements$ from an animation buff have no per-object replacement grant in the server yet
-// (Can't Stay Away, Geth).
-TEST(T6GrantsAnimate, ReplacementGrantsStayManual)
+// Replacements$ from an animation buff: "if it would die, exile it instead" (Can't Stay Away, Geth) is carried by the
+// buff (#2682). There is no general replacement grant, so any other replacement stays manual.
+TEST(T6GrantsAnimate, OnlyExileInsteadReplacementsAreGranted)
 {
-    expectRefused("grants:Replacements", "Animate | Defined$ ParentTarget | Duration$ Permanent | Replacements$ R",
-                  "SVar:R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
-                  "ValidCard$ Card.Self | ReplaceWith$ E\nSVar:E:DB$ ChangeZone | Origin$ Battlefield | "
-                  "Destination$ Exile | Defined$ ReplacedCard");
+    const QString line = "Animate | Defined$ ParentTarget | Duration$ Permanent | Replacements$ R";
+    const QString event = "SVar:R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | "
+                          "Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ E\n"
+                          "SVar:E:DB$ ChangeZone | Origin$ Battlefield | Destination$ %1 | Defined$ ReplacedCard";
+    expectSupported(line, event.arg(QStringLiteral("Exile")));
+    EXPECT_TRUE(parseAnimate(line, event.arg(QStringLiteral("Exile"))).exileIfDies);
+    expectRefused("grants:Replacements", line, event.arg(QStringLiteral("Hand")));
 }
