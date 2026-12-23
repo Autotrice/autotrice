@@ -2772,13 +2772,14 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("ValidTgts") && allowed.contains(key)) {
             // J5c: a single-card target is judged with the source's combat entry (cardTargetLegality fills the
             // relations for a battlefield card), so every API may read the combat-reference forms. An ability whose
-            // cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal.
+            // cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal - except for
+            // the attacking forms, which read the target's attack and the resolving player (TGT-SAC-SOURCE).
             const QString cost = ability.param(QStringLiteral("Cost"));
             const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
             const bool combatRefs = !sacSource;
             // SELX: X, Y and named-value stat tests are read like the Valid group's: the server binds the variable
             // the selector names (valid_selector's shared reader) when it works out the legal targets.
-            for (const QString &part : TargetSpec::parseWithSVars(value, svars, combatRefs).unsupported) {
+            for (const QString &part : TargetSpec::parseWithSVars(value, svars, combatRefs, sacSource).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
             continue;
@@ -4549,7 +4550,10 @@ void checkChain(const CardFace &face,
                 refFlow.remembers = flow.remembers || readsStoredMemory(face);
             }
             if (anyTargeted) {
-                refFlow.remembers = refFlow.remembers || (flow.parentTargets && flow.parentLoneTarget);
+                refFlow.remembers = refFlow.remembers || (flow.parentTargets && flow.parentLoneTarget) ||
+                                    // The reflex link's own target rides along too: RememberObjects$ Targeted
+                                    // gathers it into the offer (Behemoth of Vault 0).
+                                    ability.has(QStringLiteral("ValidTgts"));
             }
             if (anyAttacker) {
                 refFlow.remembers = refFlow.remembers || triggerScope.hasTriggeredAttacker;
