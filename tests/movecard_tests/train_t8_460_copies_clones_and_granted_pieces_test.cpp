@@ -21,8 +21,8 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -254,12 +254,13 @@ protected:
     }
 };
 
-// Parser: RemoveKeywords$ is read like AddKeywords$ on a CopyPermanent link, and a value that is no keyword stays manual.
+// Parser: RemoveKeywords$ is read like AddKeywords$ on a CopyPermanent link, and a value that is no keyword stays
+// manual.
 TEST(CopiesRemoveKeywordsSpec, CopyPermanentReadsRemoveKeywords)
 {
     const auto supported = [](const char *ability) {
-        const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromUtf8(ability) +
-                              QLatin1Char('\n');
+        const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") +
+                             QString::fromUtf8(ability) + QLatin1Char('\n');
         const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
         return s.abilities.size() == 1 && s.abilities[0].supported;
     };
@@ -273,8 +274,8 @@ TEST(CopiesRemoveKeywordsSpec, CopyPermanentReadsRemoveKeywords)
 TEST(CopiesRemoveKeywordsSpec, AttackingTriggeredTargetIsRead)
 {
     const auto supported = [](const char *ability, const char *extra = "") {
-        const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromUtf8(ability) +
-                              QLatin1Char('\n') + QString::fromUtf8(extra);
+        const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") +
+                             QString::fromUtf8(ability) + QLatin1Char('\n') + QString::fromUtf8(extra);
         const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
         return s.abilities.size() == 1 && s.abilities[0].supported;
     };
@@ -291,9 +292,8 @@ TEST(CopiesRemoveKeywordsSpec, AttackingTriggeredTargetIsRead)
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(QLatin1Char(',')).toStdString();
     EXPECT_EQ(rules::PlayerSpec::parse(QStringLiteral("TriggeredAttackedTarget")).kind,
               rules::PlayerSpec::Kind::TriggeredDefendingPlayer);
-    const rules::ValidSelector sel =
-        rules::ValidSelector::parse(QStringLiteral("Creature.!token+attacking TriggeredAttackedTarget"), false, false,
-                                    true);
+    const rules::ValidSelector sel = rules::ValidSelector::parse(
+        QStringLiteral("Creature.!token+attacking TriggeredAttackedTarget"), false, false, true);
     EXPECT_TRUE(sel.isSupported()) << sel.unsupported.join(QLatin1Char(',')).toStdString();
 }
 
