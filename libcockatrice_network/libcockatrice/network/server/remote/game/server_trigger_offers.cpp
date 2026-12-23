@@ -2171,6 +2171,17 @@ void offerTriggers(Server_Game *game,
                             }
                         }
                         opponentsAttacked = defenders.size();
+                    } else if (event.kind == rules::TriggerSpec::Event::Attacks) {
+                        // TriggeredPlayersDefenders$Amount (Melee), also read as
+                        // PlayerCountPropertyYou$OpponentsAttackedThisCombat: the distinct players attacked themselves
+                        // this combat. A planeswalker or battle counts for nothing: its controller was not attacked.
+                        QSet<int> defenders;
+                        for (const auto &declared : event.declared) {
+                            if (declared.controllerId == event.controllerId && declared.defenderCardId < 0) {
+                                defenders.insert(declared.defenderPlayerId);
+                            }
+                        }
+                        opponentsAttacked = defenders.size();
                     }
                     // Once/All variants share their base mode's event but ask for one offer per command instead of one
                     // per event (spec.batchScope). The event rule's own once (PerSubject for an attacker blocked by

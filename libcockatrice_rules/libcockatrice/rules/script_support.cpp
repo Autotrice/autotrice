@@ -986,6 +986,15 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCauseController = true; // the spell or ability that made them discard (ValidCause$)
             break;
         case TriggerSpec::Event::Attacks:
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCard = true; // the subject is the attacker: TriggeredObject(LKICopy) reads it too
+            scope.hasTriggeredDefendingPlayer = true;
+            scope.hasTriggeredAttackerController = true;
+            scope.hasTriggeredCardController = true;
+            // TriggeredPlayersDefenders$Amount (Melee): the offer carries the whole declaration, as it does for
+            // the AttackersDeclared events.
+            scope.hasOpponentsAttackedCount = true;
+            break;
         case TriggerSpec::Event::AttackerBlocked:
         case TriggerSpec::Event::AttackerBlockedByCreature:
         case TriggerSpec::Event::AttackerUnblocked:
@@ -3785,20 +3794,35 @@ struct ChainFlow
 /// not to this chain.
 static bool plansRememberedCards(const ScriptAbility &ability)
 {
-    static const QSet<QString> planned = {QStringLiteral("RememberAffected"),   QStringLiteral("RememberAllObjects"),
-                                          QStringLiteral("RememberAltered"),    QStringLiteral("RememberChanged"),
-                                          QStringLiteral("RememberChosen"),     QStringLiteral("RememberControlled"),
-                                          QStringLiteral("RememberCountered"),  QStringLiteral("RememberCounteredSA"),
-                                          QStringLiteral("RememberDestroyed"),  QStringLiteral("RememberDiscarded"),
-                                          QStringLiteral("RememberDrawn"),      QStringLiteral("RememberExchanged"),
-                                          QStringLiteral("RememberForCounter"), QStringLiteral("RememberFound"),
-                                          QStringLiteral("RememberGoaded"),     QStringLiteral("RememberKept"),
-                                          QStringLiteral("RememberLKI"),        QStringLiteral("RememberMilled"),
-                                          QStringLiteral("RememberMoved"),      QStringLiteral("RememberMovedToZone"),
-                                          QStringLiteral("RememberPeeked"),     QStringLiteral("RememberPumped"),
-                                          QStringLiteral("RememberPut"),        QStringLiteral("RememberRemovedCards"),
-                                          QStringLiteral("RememberRevealed"),   QStringLiteral("RememberSacrificed"),
-                                          QStringLiteral("RememberTargets"),    QStringLiteral("RememberValids")};
+    static const QSet<QString> planned = {QStringLiteral("RememberAffected"),
+                                          QStringLiteral("RememberAllObjects"),
+                                          QStringLiteral("RememberAltered"),
+                                          QStringLiteral("RememberChanged"),
+                                          QStringLiteral("RememberChosen"),
+                                          QStringLiteral("RememberControlled"),
+                                          QStringLiteral("RememberCountered"),
+                                          QStringLiteral("RememberCounteredSA"),
+                                          QStringLiteral("RememberDestroyed"),
+                                          QStringLiteral("RememberDiscarded"),
+                                          QStringLiteral("RememberDrawn"),
+                                          QStringLiteral("RememberExchanged"),
+                                          QStringLiteral("RememberForCounter"),
+                                          QStringLiteral("RememberFound"),
+                                          QStringLiteral("RememberGoaded"),
+                                          QStringLiteral("RememberKept"),
+                                          QStringLiteral("RememberLKI"),
+                                          QStringLiteral("RememberMilled"),
+                                          QStringLiteral("RememberMoved"),
+                                          QStringLiteral("RememberMovedToZone"),
+                                          QStringLiteral("RememberPeeked"),
+                                          QStringLiteral("RememberPumped"),
+                                          QStringLiteral("RememberPut"),
+                                          QStringLiteral("RememberRemovedCards"),
+                                          QStringLiteral("RememberRemovedFromCombat"),
+                                          QStringLiteral("RememberRevealed"),
+                                          QStringLiteral("RememberSacrificed"),
+                                          QStringLiteral("RememberTargets"),
+                                          QStringLiteral("RememberValids")};
     bool remembers = false;
     for (const auto &[key, value] : ability.params) {
         if (!key.startsWith(QLatin1String("Remember")) || value.trimmed() == QLatin1String("False")) {
@@ -5464,6 +5488,26 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
                        key != QLatin1String("ValidPlayer")) {
                 reasons.append(QStringLiteral("static:CantBeBeamedUp:param:") + key);
             }
+        }
+        return;
+    }
+    if (ability.api == QLatin1String("AttackVigilance")) {
+        // ATTACK-VIGILANCE: "attacking doesn't cause creatures you control to tap this combat if EFFECTSOURCE is
+        // untapped". The server reads the line when attackers tap: ValidCard$ picks the creatures, the gate
+        // (IsPresent$ Card.EffectSource+untapped) decides whether it holds.
+        static const QSet<QString> allowed = {"Mode", "ValidCard", "Description", "Secondary"};
+        for (const auto &[key, value] : ability.params) {
+            Q_UNUSED(value);
+            if (!allowed.contains(key) && !StaticCondition::isGateKey(key) && !key.startsWith(QLatin1String("AI")) &&
+                !key.endsWith(QLatin1String("Description"))) {
+                reasons.append(QStringLiteral("static:AttackVigilance:param:") + key);
+            }
+        }
+        for (const QString &why : ValidSelector::parse(ability.param(QStringLiteral("ValidCard"))).unsupported) {
+            reasons.append(QStringLiteral("static:AttackVigilance:valid:") + why);
+        }
+        for (const QString &why : StaticCondition::parseParams(ability).reasons) {
+            reasons.append(QStringLiteral("static:AttackVigilance:") + why);
         }
         return;
     }

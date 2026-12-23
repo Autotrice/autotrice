@@ -47,6 +47,8 @@
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/static_condition.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -469,6 +471,33 @@ bool typesOf(const rules::CardScriptLibrary &library, const Server_Card *card, Q
 bool hasKeyword(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &keyword)
 {
     return combatKeywordsOf(library, card).contains(keyword);
+}
+
+/// ATTACK-VIGILANCE: whether a `Mode$ AttackVigilance` static covering @p card says attacking doesn't tap it this
+/// combat ("if EFFECTSOURCE is untapped"). It does not grant vigilance: only the tap on attack is skipped.
+bool attackDoesntTap(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!game->getAutomateCardEffects() || card->getFaceDown()) {
+        return false;
+    }
+    bool noTap = false;
+    ContinuousWalk walk(game, library, card);
+    walk.forEach([&](const ContinuousStatic &line) {
+        if (noTap || line.ability->api != QLatin1String("AttackVigilance")) {
+            return;
+        }
+        const rules::ValidSelector affected =
+            rules::ValidSelector::parse(line.ability->param(QStringLiteral("ValidCard")));
+        if (walk.affects(line, affected) != rules::Match::Yes) {
+            return;
+        }
+        const rules::StaticCondition condition = rules::StaticCondition::parseParams(*line.ability);
+        if (condition.conditional && walk.gate(line, condition) != rules::Match::Yes) {
+            return;
+        }
+        noTap = true;
+    });
+    return noTap;
 }
 
 QString nameOf(const Server_Card *card)
@@ -1257,8 +1286,10 @@ static void offerAttackTriggers(Server_Game *game,
             declaredAttackers += other.enteredAttacking ? 0 : 1;
         }
         event.attackAlone = declaredAttackers == 1;
-        events.append(event);
+        // The whole declaration: the batch triggers read it, and so does a Mode$ Attacks trigger's
+        // TriggeredPlayersDefenders$Amount (the players attacked themselves).
         event.declared = declared;
+        events.append(event);
         event.kind = rules::TriggerSpec::Event::AttackersDeclared; // the batch trigger offers once per watcher
         events.append(event);
         event.kind = rules::TriggerSpec::Event::AttackersDeclaredOneTarget; // once per attacked player or planeswalker
@@ -1511,7 +1542,7 @@ QString confirmCombat(Server_Game *game,
         // CR 508.1f: only the creatures chosen as attackers tap. One put onto the battlefield attacking was never
         // declared, so it doesn't.
         if (!card || attack.enteredAttacking || card->getTapped() ||
-            hasKeyword(library, card, QStringLiteral("Vigilance"))) {
+            hasKeyword(library, card, QStringLiteral("Vigilance")) || attackDoesntTap(game, library, card)) {
             continue;
         }
         state.addTappedByDeclare(playerId, attack.attackerCardId);

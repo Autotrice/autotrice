@@ -184,11 +184,12 @@ struct CountExpr::Node
         HighestNonTriggered, ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
                              ///< any other player controls
         HistoryLandsPlayed,  ///< PlayerCountPropertyYou$LandsPlayed
-        HistoryOpponentsAttacked,     ///< PlayerCountPropertyYou$OpponentsAttackedThisTurn
-        HistoryBeenAttacked,          ///< PlayerCountPropertyYou$HasPropertyBeenAttackedThisCombat
-        DungeonsCompleted,            ///< DungeonsCompleted$Amount / $DifferentCardNames / $Valid Card.named<Name>
-        EnchantedControllerCreatures, ///< Count$EnchantedControllerCreatures
-        SecondMostProminentColor,     ///< Count$SecondMostProminentColor <selector>
+        HistoryOpponentsAttacked,         ///< PlayerCountPropertyYou$OpponentsAttackedThisTurn
+        HistoryBeenAttacked,              ///< PlayerCountPropertyYou$HasPropertyBeenAttackedThisCombat
+        HistoryCombatDamageSinceLastTurn, ///< PlayerCountPropertyYou$BeenDealtCombatDamageSinceLastTurn
+        DungeonsCompleted,                ///< DungeonsCompleted$Amount / $DifferentCardNames / $Valid Card.named<Name>
+        EnchantedControllerCreatures,     ///< Count$EnchantedControllerCreatures
+        SecondMostProminentColor,         ///< Count$SecondMostProminentColor <selector>
         Presence,     ///< Count$Presence_<Type>.A.B: a <Type> permanent you control, or the optional cost was paid
         MostCardName, ///< Count$MostCardName <selector>: the largest number of matching permanents sharing one name
         MostProminentCreatureType, ///< Count$MostProminentCreatureType <selector>: the largest shared creature type
@@ -2361,6 +2362,13 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = count;
             }
             break;
+        case Node::HistoryCombatDamageSinceLastTurn:
+            if (board.turnHistory) {
+                // PlayerCountPropertyYou$BeenDealtCombatDamageSinceLastTurn: 1 when the viewer took combat damage
+                // since the end of their own last turn (the mark is cleared as their turn ends).
+                value = board.turnHistory->playersDealtCombatDamageSinceLastTurn.contains(board.viewerId) ? 1 : 0;
+            }
+            break;
         case Node::HistoryBeenAttacked:
             if (board.turnHistory && board.turnHistory->combatsBegun <= 1) {
                 // Whether an opponent attacked the viewer (or their planeswalker/battle: the defender is its
@@ -4094,10 +4102,16 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return node;
     }
     if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisCombat") ||
-        head == QLatin1String("TriggeredPlayersAttackedTarget$Amount")) {
-        // The distinct players the triggering declaration attacked: Forge's PlayerCount form, and the
-        // `TriggeredPlayersAttackedTarget$Amount` count Commander Liara Portyr reads.
+        head == QLatin1String("TriggeredPlayersAttackedTarget$Amount") ||
+        head == QLatin1String("TriggeredPlayersDefenders$Amount")) {
+        // The distinct players the triggering declaration attacked: Forge's PlayerCount form, the
+        // `TriggeredPlayersAttackedTarget$Amount` count Commander Liara Portyr reads, and the
+        // `TriggeredPlayersDefenders$Amount` count Custodi Soulcaller reads (the players attacked themselves).
         node->kind = Node::TriggerOpponentsAttackedCount;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountPropertyYou$BeenDealtCombatDamageSinceLastTurn")) {
+        node->kind = Node::HistoryCombatDamageSinceLastTurn;
         return node;
     }
     if (head == QLatin1String("PlayerCountPropertyYou$HasPropertyBeenAttackedThisCombat")) {
@@ -5933,6 +5947,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("TriggeredDefendingPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredPlayersAttackedTarget$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredPlayersDefenders$")) ||
         trimmed.startsWith(QLatin1String("TriggeredTarget$")) ||
         trimmed.startsWith(QLatin1String("TriggeredAttacker$")) ||
         trimmed.startsWith(QLatin1String("TriggeredBlocker$")) ||

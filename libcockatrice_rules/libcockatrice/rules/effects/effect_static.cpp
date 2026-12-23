@@ -1281,9 +1281,13 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
             return parts.join(QStringLiteral(" | "));
         }());
         // A defined targeted player is carried by the entry like a remembered player, so the Phase filter reads it.
+        // DELAYED-CHAIN-REMEMBERED: with no RememberObjects$ the chain may still read what the setting-up resolve
+        // remembered (the handler carries it onto the entry), so the trigger's chain check is told there is a set.
+        const bool chainCarriesRemembered =
+            !link.has(QStringLiteral("RememberObjects")) && chainMentionsRemembered(trigger, svars);
         r.append(checkEffectTriggerLine(scratch, trigger,
                                         link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber ||
-                                            spec.definedPlayer == QLatin1String("Targeted"),
+                                            spec.definedPlayer == QLatin1String("Targeted") || chainCarriesRemembered,
                                         true));
         // F3-10: a delayed trigger's `ValidPlayer$ Remembered` filter reads the players it carries: a player part of
         // `RememberObjects$` (ChosenPlayer, TargetedOwner, ...), a `Targeted` part (the target may be a player, as the
