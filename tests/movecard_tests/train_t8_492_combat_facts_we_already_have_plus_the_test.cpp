@@ -14,10 +14,13 @@
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rng/rng_abstract.h>
 
 #include <memory>
 
 using namespace rules;
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
