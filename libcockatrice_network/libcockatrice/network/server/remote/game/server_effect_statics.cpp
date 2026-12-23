@@ -163,6 +163,11 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase)
         return;
     }
     GameEventStorage ges;
+    // CombatMana$ True ("until end of combat, you don't lose this mana") is over with the combat phase; the pool
+    // emptying that follows this call drops it.
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        player->endCombatMana();
+    }
     game->sweepDurations({DurationMoment::EndOfCombat}, ges);
 }
 

@@ -1115,8 +1115,9 @@ public:
 
 const QString kFlashbackFamily = QStringLiteral("FlashbackGrant");
 
-/// GRAVEYARD-KEYWORDS: the `Escape:` or `Unearth:` keyword a `PumpZone$ Graveyard` Pump grants, as written
-/// (`CardManaCost` included), or empty. The same form graveyardKeywordPump in rules/script_support.cpp accepts.
+/// GRAVEYARD-KEYWORDS: the `Escape:`, `Unearth:`, `Harmonize` or `Jump-start` keyword a `PumpZone$ Graveyard` Pump
+/// grants, as written (`CardManaCost` included), or empty. The same form graveyardKeywordPump in
+/// rules/script_support.cpp accepts.
 QString graveyardKeywordOf(const rules::ScriptAbility &link)
 {
     if ((link.api != QLatin1String("Pump") && link.api != QLatin1String("PumpAll")) ||
@@ -1135,8 +1136,13 @@ QString graveyardKeywordOf(const rules::ScriptAbility &link)
     const QString keyword = link.param(QStringLiteral("KW")).trimmed();
     QString text = keyword;
     text.replace(QLatin1String("CardManaCost"), QLatin1String("1")); // the card's own cost, substituted when read
+    if (text == QLatin1String("Harmonize")) {
+        text = QStringLiteral("Harmonize:1"); // a bare Harmonize is priced with the card's own cost
+    }
     const rules::AltCastSpec spec = rules::AltCastSpec::parse(text);
-    if ((spec.kind != rules::AltCastSpec::Escape && spec.kind != rules::AltCastSpec::Unearth) || !spec.isSupported()) {
+    if ((spec.kind != rules::AltCastSpec::Escape && spec.kind != rules::AltCastSpec::Unearth &&
+         spec.kind != rules::AltCastSpec::Harmonize && spec.kind != rules::AltCastSpec::JumpStart) ||
+        !spec.isSupported()) {
         return {};
     }
     return keyword;
