@@ -125,6 +125,26 @@ bool linkTouchesLibrary(const rules::ScriptAbility &other)
            other.param(QStringLiteral("Destination")).contains(QLatin1String("Library"));
 }
 
+/// T8-480: whether @p link shuffles a library when it runs: an explicit Shuffle, a move into or out of a library
+/// that shuffles, or a plain library search (it shuffles unless it says not to).
+bool linkShufflesLibrary(const rules::ScriptAbility &link)
+{
+    if (link.api == QLatin1String("Shuffle")) {
+        return true;
+    }
+    const QString origin = link.param(QStringLiteral("Origin")).trimmed();
+    const QString destination = link.param(QStringLiteral("Destination")).trimmed();
+    if (link.api == QLatin1String("ChangeZone") && origin == QLatin1String("Library") &&
+        !link.has(QStringLiteral("Defined")) && !link.has(QStringLiteral("Reorder")) &&
+        link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") &&
+        link.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True")) {
+        return true;
+    }
+    return (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
+           link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True") &&
+           (destination == QLatin1String("Library") || origin == QLatin1String("Library"));
+}
+
 /// PER-API routing (target_spec.cpp): the zones a link's target may be in. The shared routing list wins when the
 /// link writes a `TgtZone$` it supports, so the support check and this pick agree; otherwise the effect family's own
 /// answer stands (the battlefield by default).
@@ -7503,11 +7523,21 @@ QString runResolveSegment(SegmentContext &seg,
             effectRefusal = QStringLiteral("%1 and another prevention would both stop this damage; resolve it by "
                                            "hand")
                                 .arg(by);
-        } else if (once.effectId >= 0) {
-            retiredEffects.append(once.effectId);
-            Step retire{Step::Handler, {}, 0};
-            retire.effect = std::make_shared<RetireEffectEffect>(game, once.effectId);
-            steps.append(retire);
+        } else if (once.contested) {
+            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {},
+                              QStringLiteral("once-effect:order"), QStringLiteral("resolve"));
+            effectRefusal = QStringLiteral("%1 and another prevention would both stop this damage; resolve it by "
+                                           "hand")
+                                .arg(by);
+        } else {
+            if (once.effectId >= 0) {
+                retiredEffects.append(once.effectId);
+                Step retire{Step::Handler, {}, 0};
+                retire.effect = std::make_shared<RetireEffectEffect>(game, once.effectId);
+                steps.append(retire);
+            }
+            // RX2: "you gain life equal to the damage prevented this way". t8-487: a turn-long shield has no Effect
+            // to retire but still gains the life.
             if (once.gainLifePlayerId >= 0) {
                 Step gain{Step::Handler, {}, 0};
                 gain.effect = std::make_shared<GainPreventedLifeEffect>(game, once.gainLifePlayerId, amount);
@@ -7920,6 +7950,9 @@ QString runResolveSegment(SegmentContext &seg,
     // IMPRINT-TOKENS: an earlier Token link of this segment imprints its tokens on the source, so a later link that
     // reads `Imprinted` is planned after a pause, once they exist.
     bool tokenImprintPending = false;
+    // T8-480: an earlier link of this segment shuffles a library, so a later link that reads one is planned after
+    // the shuffle has run (the resumed segment reads the shuffled library).
+    bool libraryShuffled = false;
     handlerContext.remembered = &remembered;
     handlerContext.svars = &liveSvars;
     handlerContext.setSVar = [&](const QString &name, const QString &value) {
@@ -8036,6 +8069,7 @@ QString runResolveSegment(SegmentContext &seg,
         QList<rules::CardFacts> plannedTokenFacts;
         QList<int> pendingTokenGroups; ///< tokens the arm makes that a later link reads
         bool tokenImprintPending = false;
+        bool libraryShuffled = false; ///< a link of the arm shuffles a library
         effecthandlers::ChainLibraryUse chainUse;
     };
     std::optional<ArmSnapshot> armSnapshot;
@@ -8051,6 +8085,7 @@ QString runResolveSegment(SegmentContext &seg,
         plannedTokenFacts = armSnapshot->plannedTokenFacts;
         remembered.pendingTokenGroups = armSnapshot->pendingTokenGroups;
         tokenImprintPending = armSnapshot->tokenImprintPending;
+        libraryShuffled = armSnapshot->libraryShuffled;
         chainUse = armSnapshot->chainUse;
     };
     int pausedAtLink = -1;
@@ -8497,6 +8532,7 @@ QString runResolveSegment(SegmentContext &seg,
                                               plannedTokenFacts,
                                               remembered.pendingTokenGroups,
                                               tokenImprintPending,
+                                              libraryShuffled,
                                               chainUse};
                     armIsTrue = tagIt->trueArm;
                     armTrueStart = int(steps.size());
@@ -8633,6 +8669,11 @@ QString runResolveSegment(SegmentContext &seg,
                 // is planned in the resumed segment, on the real board (the remembered list then holds them).
                 shouldPause = true;
             }
+            if (!shouldPause && !seg.repeatPass.contains(linkIndex) && libraryShuffled && linkTouchesLibrary(link)) {
+                // T8-480: an earlier link of this chain shuffles a library and this link reads one, so it is planned
+                // in the resumed segment, on the library the shuffle leaves.
+                shouldPause = true;
+            }
             if (shouldPause && !seg.isResume && !targetedLink) {
                 const rules::LinkGate pauseGate = rules::LinkGate::parse(linkGates.at(linkIndex));
                 if (pauseGate.present && !pauseGate.onBattlefield && !pauseGate.parentTarget &&
@@ -8655,6 +8696,9 @@ QString runResolveSegment(SegmentContext &seg,
                 pauseApiName = api;
                 break;
             }
+        }
+        if (linkShufflesLibrary(link)) {
+            libraryShuffled = true; // a later link reading a library is planned after this shuffle runs
         }
         if (!link.has(QStringLiteral("ValidTgts"))) {
             parentTargets = latestTargets; // an untargeted link's parent is the latest targeted link
