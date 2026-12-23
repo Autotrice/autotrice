@@ -133,7 +133,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
           (spec.duration == CopySpec::Duration::EndOfTurn || spec.duration == CopySpec::Duration::UntilYourNextTurn))) {
         reasons.append(QStringLiteral("duration:%1").arg(ability.api));
     }
-    if (targeted && !spec.targetsController() && spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
+    if (targeted && !spec.targetsController() && !spec.targetsPlayerOfDefined() &&
+        spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
         reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, spec.defined));
     }
     if (spec.api == CopySpec::Api::CopyPermanent) {

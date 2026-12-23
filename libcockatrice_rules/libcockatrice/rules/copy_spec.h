@@ -71,6 +71,9 @@ struct CopySpec
     {
         return controller == QLatin1String("Targeted") || controller == QLatin1String("TargetedPlayer");
     }
+    /// True when `ValidTgts$` names only a player and `Defined$` names that player's cards
+    /// (`Valid Creature.TargetedPlayerCtrl`): the arrow is a player, not the card the copy acts on.
+    [[nodiscard]] bool targetsPlayerOfDefined() const;
 
     // CopyPermanent token flags.
     bool tapped = false;      ///< `TokenTapped$ True`
