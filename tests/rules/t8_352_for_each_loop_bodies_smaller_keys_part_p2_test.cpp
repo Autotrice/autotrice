@@ -115,9 +115,11 @@ TEST(T8_352ForEachLoopBodiesSmallerKeysPartP2, UnlessPayerTargetedReadsTheChains
     const QMap<QString, QString> svars{
         {QStringLiteral("DBA"), QStringLiteral("DB$ Discard | DefinedCards$ Imprinted | Mode$ Defined | "
                                                "UnlessCost$ PayLife<4> | UnlessPayer$ Targeted")}};
+    // Over a pool the loop can read: the body's links are only checked once the loop itself is supported, and Sirocco's
+    // own pool (the revealed cards) is not (#2586).
     const ScriptAbility repeat =
-        ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | UseImprinted$ True | RepeatCards$ Card.IsRemembered+"
-                                            "Instant+Blue | Zone$ Hand | RepeatSubAbility$ DBA"));
+        ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | UseImprinted$ True | RepeatCards$ Card.Instant+Blue | "
+                                            "Zone$ Hand | RepeatSubAbility$ DBA"));
     EXPECT_TRUE(checkAbilityLink(repeat, false, &svars, {}, false)
                     .join(QLatin1Char(','))
                     .contains(QStringLiteral("unless:payer:Targeted")));
