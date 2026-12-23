@@ -1166,7 +1166,8 @@ private:
                           .arg(turnsDone)
                           .arg(seatName(game->getActivePlayer() >= 0 ? game->getActivePlayer() : 0))
                           .arg(game->getActivePhase() >= 0 && game->getActivePhase() <= 10 ? kPhaseNames[game->getActivePhase()] : "?")
-                          .arg(seatName(seat), QString::fromStdString(command.ShortDebugString()) + (note.isEmpty() ? "" : "  # " + note))
+                          .arg(seatName(seat), QString::fromStdString(command.ShortDebugString()) + (note.isEmpty() ? "" : "  # " + note) +
+                               (lastRefusalReason.isEmpty() ? "" : "  [refused: " + lastRefusalReason + "]"))
                           .arg(int(lastCode));
         if (qEnvironmentVariableIsSet("SIM_TRACE")) {
             std::cerr << commandLog.last().toStdString() << std::endl;
@@ -1437,8 +1438,20 @@ private:
         a["Grizzly Bears"] += 1; // something of mine for "target creature you control" spells
         const QString probeScript = readFile(opt.cards + "/" + scriptFile(card));
         const bool needsSpell = probeScript.contains("TargetType$ Spell") || probeScript.contains("ValidTgts$ Card.inZoneStack");
+        // A counterspell needs a spell to aim at: cast one first and leave it on the stack. A creature spell when the script
+        // targets creature spells, else a bolt.
+        const bool needsCreatureSpell = needsSpell && QRegularExpression("TargetType\\$ Spell[^\\n]*ValidTgts\\$ [^|\\n]*(Creature|Permanent)|ValidTgts\\$ [^|\\n]*(Creature|Permanent)[^\\n]*TargetType\\$ Spell").match(probeScript).hasMatch();
+        const QString precastName = needsCreatureSpell ? "Grizzly Bears" : "Lightning Bolt";
         if (needsSpell) {
-            a["Lightning Bolt"] += 1; // a counterspell needs a spell to aim at: cast one first and leave it on the stack
+            a[precastName] += 1;
+        }
+        // Targets a script may ask for beyond a creature: an artifact creature with flying, and an instant, a sorcery and a
+        // creature in each graveyard (what "target card in a graveyard" scripts need).
+        for (QMap<QString, int> *deck : {&a, &b}) {
+            (*deck)["Ornithopter"] += 1;
+            (*deck)["Lightning Bolt"] += 1;
+            (*deck)["Divination"] += 1;
+            (*deck)["Grizzly Bears"] += 1;
         }
         b["Grizzly Bears"] += 2;
         for (const QString &n : basics) {
@@ -1471,6 +1484,18 @@ private:
         if (!bring(0, "Grizzly Bears", ZoneNames::TABLE)) {
             fail("setup", "no Grizzly Bears for the probing player");
             return;
+        }
+        for (int seat = 0; seat < 2 && !failed; ++seat) {
+            if (!bring(seat, "Ornithopter", ZoneNames::TABLE)) {
+                fail("setup", "no Ornithopter");
+                return;
+            }
+            for (const char *g : {"Lightning Bolt", "Divination", "Grizzly Bears"}) {
+                if (!bring(seat, g, ZoneNames::GRAVE)) {
+                    fail("setup", QString("no %1 for the graveyard").arg(g));
+                    return;
+                }
+            }
         }
         for (int k = 0; k < 2 && !failed; ++k) {
             if (!bring(1, "Grizzly Bears", ZoneNames::TABLE)) {
@@ -1518,9 +1543,9 @@ private:
         // The counterspell target is part of the scenario: the bolt starts in hand and its cast is a recorded step.
         Server_Card *bolt = nullptr;
         if (needsSpell && !failed) {
-            bolt = bring(0, "Lightning Bolt", ZoneNames::HAND);
+            bolt = bring(0, precastName, ZoneNames::HAND);
             if (!bolt) {
-                fail("setup", "no Lightning Bolt to precast as the target of " + card);
+                fail("setup", "no " + precastName + " to precast as the target of " + card);
                 return;
             }
         }
@@ -1542,7 +1567,7 @@ private:
             }
             bool onStack = false;
             for (const Server_Card *sc : zone(0, ZoneNames::STACK)->getCards()) {
-                onStack = onStack || sc->getName() == "Lightning Bolt";
+                onStack = onStack || sc->getName() == precastName;
             }
             if (!onStack) {
                 fail("setup", "the precast Lightning Bolt for " + card + " is not on the stack");
@@ -1623,6 +1648,10 @@ private:
                 if (failed) {
                     break;
                 }
+                // The hang budget guards one ability's activation, not the whole card: a card with many abilities (each undo-probed
+                // and re-answered) legitimately sends more than a phase's budget of commands.
+                phaseActions = 0;
+                turnActions = 0;
                 const QString az = QString::fromStdString(ab.zone());
                 if (ab.is_mana_ability() || ab.is_cycling() || (!az.isEmpty() && az != "table")) {
                     continue;
@@ -1647,8 +1676,13 @@ private:
                     }
                 }
                 if (!host) {
-                    probeFinding("stall", "the permanent left the battlefield before " + label);
-                    break;
+                    // The card's own enters-the-battlefield trigger (or an earlier ability) moved this copy away: use the other copy, if any.
+                    host = findNamed(0, card, {ZoneNames::TABLE});
+                    if (!host) {
+                        break; // every copy is gone by the card's own doing; not a finding
+                    }
+                    hostId = host->getId();
+                    host->setSummoningSick(false);
                 }
                 // CR 606.3: one loyalty ability per planeswalker per turn. A fresh copy (out and back in) has not activated yet.
                 if (QString::fromStdString(ab.cost()).contains("/LOYALTY>")) {
@@ -1717,7 +1751,31 @@ private:
                 }
                 int tapped = 0;
                 const QString cost = QString::fromStdString(ab.cost());
-                if (!fillPool(0, cost, host->getId(), tapped)) {
+                bool paid = fillPool(0, cost, host->getId(), tapped);
+                if (!paid) {
+                    // The cast (and earlier abilities) tapped the lands: a player untaps for the next ability. A recorded step each.
+                    QList<QPair<int, QString>> tappedSources; // ids first: an untap can change the zone under the loop
+                    for (Server_Card *land : zone(0, ZoneNames::TABLE)->getCards()) {
+                        if (land->getTapped() && land->getId() != host->getId() && !facts.value(land->getName()).produces.isEmpty()) {
+                            tappedSources << qMakePair(land->getId(), land->getName());
+                        }
+                    }
+                    for (const auto &src : tappedSources) {
+                        GameCommand untapLand;
+                        auto *uc = untapLand.MutableExtension(Command_SetCardAttr::ext);
+                        uc->set_zone(ZoneNames::TABLE);
+                        uc->set_card_id(src.first);
+                        uc->set_attribute(AttrTapped);
+                        uc->set_attr_value("0");
+                        send(0, untapLand, "untap " + src.second + " for " + label);
+                    }
+                    host = zone(0, ZoneNames::TABLE)->getCard(hostId);
+                    if (!host) {
+                        break;
+                    }
+                    paid = fillPool(0, cost, host->getId(), tapped);
+                }
+                if (!paid) {
                     probeFinding("stall", "cannot afford " + label);
                     continue;
                 }
@@ -1757,6 +1815,7 @@ private:
                     ac->set_x(1);
                 }
                 resolveProbeBudget = 2;
+                const int notesBeforeAb = int(notes.size());
                 const int stackBefore = int(zone(0, ZoneNames::STACK)->getCards().size());
                 if (send(0, act, "activate " + label) != Response::RespOk) {
                     probeFinding(ab.automated() ? "support_mismatch" : "manual",
@@ -1780,6 +1839,11 @@ private:
                 activatedAny = true;
                 resolveStack();
                 answerPrompts();
+                for (int ni = notesBeforeAb; ni < notes.size() && !failed; ++ni) {
+                    if (notes[ni].startsWith("RESOLVE_REFUSED")) {
+                        probeFinding(ab.automated() ? "support_mismatch" : "manual", notes[ni]);
+                    }
+                }
             }
         }
         if (failed) {
@@ -2291,7 +2355,8 @@ private:
             const int optionCount = prompt.options_size();
             // A re-asked prompt for the same source rotates the starting option, so a mode with no legal target is not retried forever.
             const int rotate = modeRotation[int(prompt.source_card_id())]++;
-            for (int k = 0; k < qMax(1, optionCount); ++k) {
+            const int tries = prompt.kind() == ServerInfo_Prompt::PICK_TEXT ? 8 : qMax(1, optionCount);
+            for (int k = 0; k < tries; ++k) {
                 const int first = (k + rotate) % qMax(1, optionCount);
                 GameCommand c;
                 auto *cmd = c.MutableExtension(Command_PromptResponse::ext);
@@ -2316,6 +2381,16 @@ private:
                             cmd->add_option(unsigned(i));
                         }
                         break;
+                    case ServerInfo_Prompt::PICK_TEXT: {
+                        // A typed card name ("choose a card name"): the server looks it up and refuses an unknown or disallowed one.
+                        static const QStringList names = {"Lightning Bolt", "Grizzly Bears", "Forest", "Island", "Ornithopter", "Divination", "Plains", "Swamp"};
+                        QString name = names[(k + rotate) % names.size()];
+                        if (k == 0 && rotate == 0 && !prompt.source_card_name().empty()) {
+                            name = QString::fromStdString(prompt.source_card_name());
+                        }
+                        cmd->set_text(name.toStdString());
+                        break;
+                    }
                     default: {
                         // A card probe takes the first option even where "none" is legal, so a search actually finds something.
                         const bool takeOne = prompt.kind() == ServerInfo_Prompt::CONFIRM || (!opt.probeCard.isEmpty() && prompt.max() > 0);
@@ -2334,10 +2409,23 @@ private:
             cc->set_cancel(true);
             attempts << cancel;
             bool answered = false;
-            for (const GameCommand &attempt : attempts) {
+            // The server answered "resolve it by hand": re-resolving the same spell only asks again, so the probe notes the
+            // refusal once and leaves the spell alone (a player would move it by hand).
+            const auto refusedByHand = [&](const QString &why) {
+                notes << QString("RESOLVE_REFUSED: %1 code %2: %3")
+                             .arg(QString::fromStdString(prompt.source_card_name()))
+                             .arg(int(Response::RespContextError))
+                             .arg(why);
+                refusedStack.insert(resolvingId);
+            };
+            for (int ai = 0; ai < attempts.size(); ++ai) {
+                const GameCommand &attempt = attempts[ai];
                 if (send(seat, attempt, "prompt kind " + QString::number(int(prompt.kind()))) == Response::RespOk) {
                     ++promptsAnswered;
                     answered = true;
+                    if (ai == attempts.size() - 1 && attempt.GetExtension(Command_PromptResponse::ext).cancel()) {
+                        refusedByHand("no option of the prompt could be answered (cancelled)");
+                    }
                     break;
                 }
                 // A refused attempt can still close the prompt (no legal target for that mode): treat that as handled.
@@ -2345,6 +2433,9 @@ private:
                 if (!after.has_pending_prompt() || after.pending_prompt().prompt_id() != prompt.prompt_id()) {
                     ++promptsClosedByRefusal;
                     answered = true;
+                    if (!lastRefusalReason.isEmpty()) {
+                        refusedByHand(lastRefusalReason);
+                    }
                     break;
                 }
             }
@@ -2490,6 +2581,28 @@ private:
     }
 
     QSet<int> skipped;
+    QSet<int> refusedStack; ///< stack cards the server would not resolve ("resolve it by hand"): the probe stops re-resolving them
+    int resolvingId = -1; ///< the stack card the probe resolved last (what a prompt refusal belongs to)
+
+    /// What a player does when the server says "resolve it by hand": move the stuck spells off the stack. True when the stack is empty.
+    bool clearRefusedStack()
+    {
+        bool empty = true;
+        for (int p = 0; p < SEATS; ++p) {
+            Server_CardZone *st = zone(p, ZoneNames::STACK);
+            if (!st) {
+                continue;
+            }
+            const auto cards = st->getCards();
+            for (Server_Card *sc : cards) {
+                if (refusedStack.contains(sc->getId())) {
+                    send(p, moveCmd(p, ZoneNames::STACK, ZoneNames::GRAVE, sc->getId()), "by hand: " + sc->getName() + " off the stack");
+                }
+            }
+            empty = empty && st->getCards().isEmpty();
+        }
+        return empty;
+    }
 
     /// X costs are planned only by the adversarial policy (max or min X); hybrid, Phyrexian etc. never.
     bool plannable(const CardFacts &f) const
@@ -2606,7 +2719,7 @@ private:
                 stackEmpty = false;
             }
         }
-        if (!f.isInstant && !stackEmpty) {
+        if (!f.isInstant && !stackEmpty && !(refusedStack.size() > 0 && clearRefusedStack())) {
             castWhy = "stack_busy";
             return false;
         }
@@ -2908,6 +3021,55 @@ private:
         return -1;
     }
 
+    /// An ability or trigger on the stack that needs a target before it can resolve: aims it, as a player would, at the first legal
+    /// target (an opponent's card, then an opponent, then anything). False when the server lists no legal target.
+    bool drawArrowsFor(int seat, int stackId)
+    {
+        GameCommand query;
+        auto *q = query.MutableExtension(Command_QueryValidTargets::ext);
+        q->set_card_id(stackId);
+        q->set_zone(ZoneNames::STACK);
+        send(seat, query, "query targets of the stack object");
+        const auto *re = dynamic_cast<Response_ValidTargets *>(lastRc->getResponseExtension());
+        if (!re || re->status() != Response_ValidTargets::OK) {
+            return false;
+        }
+        QList<QPair<int, int>> picks; // (player id, card id or -1)
+        QList<QString> zones;
+        for (const auto &lc : re->legal_cards()) {
+            if (int(lc.player_id()) != players[seat]->getPlayerId()) {
+                picks << qMakePair(int(lc.player_id()), int(lc.card_id()));
+                zones << QString::fromStdString(lc.zone());
+            }
+        }
+        for (const auto &lc : re->legal_cards()) {
+            if (int(lc.player_id()) == players[seat]->getPlayerId()) {
+                picks << qMakePair(int(lc.player_id()), int(lc.card_id()));
+                zones << QString::fromStdString(lc.zone());
+            }
+        }
+        for (int pid : re->legal_player_ids()) {
+            picks << qMakePair(pid, -1);
+            zones << QString();
+        }
+        const int want = qMax(1, int(re->min_targets()));
+        for (int i = 0; i < picks.size() && i < want; ++i) {
+            GameCommand arrow;
+            auto *a = arrow.MutableExtension(Command_CreateArrow::ext);
+            a->set_start_player_id(players[seat]->getPlayerId());
+            a->set_start_zone(ZoneNames::STACK);
+            a->set_start_card_id(stackId);
+            a->set_target_player_id(picks[i].first);
+            if (picks[i].second >= 0) {
+                a->set_target_zone(zones[i].toStdString());
+                a->set_target_card_id(picks[i].second);
+            }
+            a->mutable_arrow_color()->set_r(255);
+            send(seat, arrow, "arrow for the stack object");
+        }
+        return !picks.isEmpty();
+    }
+
     /// Resolves the stack top-down: offered triggers and spells, each by the player whose card it is.
     void resolveStack()
     {
@@ -2939,8 +3101,12 @@ private:
             if (!top) {
                 return;
             }
+            if (refusedStack.contains(top->getId())) {
+                return; // the server said to resolve it by hand
+            }
             GameCommand resolve;
             resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(top->getId());
+            resolvingId = top->getId();
             const QString name = top->getName();
             const bool probe = sampleProbe() && (opt.probeCard.isEmpty() || resolveProbeBudget-- > 0);
             Dump pre;
@@ -2951,11 +3117,16 @@ private:
             if (probe) {
                 pre = dumpState();
             }
-            if (send(topSeat, resolve, "resolve " + name) != Response::RespOk) {
+            Response::ResponseCode resolveCode = send(topSeat, resolve, "resolve " + name);
+            if (resolveCode != Response::RespOk && lastRefusalReason.contains("draw an arrow") && drawArrowsFor(topSeat, top->getId())) {
+                resolveCode = send(topSeat, resolve, "resolve " + name + " (arrow drawn)"); // the target a player would have pointed at
+            }
+            if (resolveCode != Response::RespOk) {
                 notes << QString("RESOLVE_REFUSED: %1 code %2%3")
                                 .arg(name)
                                 .arg(int(lastCode))
                                 .arg(lastRefusalReason.isEmpty() ? QString(": no reason sent") : ": " + lastRefusalReason);
+                refusedStack.insert(top->getId());
                 return;
             }
             if (probe) {
