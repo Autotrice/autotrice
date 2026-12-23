@@ -876,6 +876,11 @@ TEST_F(ManifestTest, ManifestFromHandChoicesAsksTheCasterAndUndoes)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     const Event_PromptRequest req = requestOf(ges);
     ASSERT_EQ(req.prompt().options_size(), hand);
+    const QList<Server_Card *> handCards = players[0]->getZones().value(ZoneNames::HAND)->getCards();
+    for (int i = 0; i < handCards.size(); ++i) {
+        EXPECT_EQ(req.prompt().options(i).card_id(), handCards[i]->getId())
+            << "a hand option names the card by id, not by its position in hand";
+    }
     EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // the hand is shown to its owner only
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], req.prompt().prompt_id(), {0}, done), Response::RespOk);

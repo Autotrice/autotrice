@@ -540,7 +540,7 @@ public:
             o.label = nameOf(card);
             o.playerId = player->getPlayerId();
             o.zoneName = ZoneNames::HAND;
-            o.cardId = i; // a hidden zone is addressed by position
+            o.cardId = card->getId(); // a hand addresses its cards by id, not by position
             pick.options.append(o);
             byKey.insert(o.key, card);
         }
