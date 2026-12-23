@@ -135,7 +135,8 @@ struct Parser
             "IntoPlayTapped", "ChoiceZone",   "NewName",  "TargetUnique",     "TgtZone"};
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
-        static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType", "NonLegendary"};
+        static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType", "NonLegendary",
+                                            "RememberNewCard", "RememberCopies"};
         if (common.contains(key)) {
             return true;
         }
@@ -648,6 +649,10 @@ struct Parser
             boolFlag(key, value, spec.nonLegendary);
         } else if (key == QLatin1String("RememberTokens")) {
             boolFlag(key, value, spec.rememberTokens);
+        } else if (key == QLatin1String("RememberNewCard")) {
+            boolFlag(key, value, spec.rememberNewCard);
+        } else if (key == QLatin1String("RememberCopies")) {
+            boolFlag(key, value, spec.rememberCopies);
         } else if (key == QLatin1String("WithCountersType")) {
             // Forge's counter names as written (`P1P1`, `M1M1`, `LOYALTY`), like Dig's WithCounters$.
             spec.withCountersType = value.toUpper();
