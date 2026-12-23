@@ -116,13 +116,16 @@ const char *kScripts[][2] = {
      "Name:Test Random Grave\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
      "Battlefield | ChangeType$ Creature | ChangeNum$ 1 | Hidden$ True | AtRandom$ True | GainControl$ True | "
      "RememberChanged$ True\n"},
+    // Like The Rebellious Intelligence: a wish for a random card of the sideboard.
+    {"wish", "Name:Test Random Wish\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Sideboard | Destination$ "
+             "Hand | ChangeType$ Card.YouOwn | Hidden$ True | AtRandom$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Random Mill", "Test Random Tutor", "Test Random Exile Two", "Test Random Reorder",
-                             "Test Random Grave"}) {
+                             "Test Random Grave", "Test Random Wish"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -290,6 +293,17 @@ QList<int> idsOf(const QList<Server_Card *> &cards)
     return ids;
 }
 
+QString noticeText(const GameEventStorage &ges)
+{
+    for (const GameEventStorageItem *gec : ges.getGameEventList()) {
+        if (gec->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+            const Event_GameLogNotice &notice = gec->getGameEvent().GetExtension(Event_GameLogNotice::ext);
+            return QString::fromStdString(notice.reason().empty() ? notice.card_name() : notice.reason());
+        }
+    }
+    return {};
+}
+
 TEST_F(T8451RandomPicksAndShufflesOnZoneMovesTest, RandomMillMovesOneCreatureToTheGraveyardWithoutAskingAndUndoPutsItBack)
 {
     startGame();
@@ -361,6 +375,24 @@ TEST_F(T8451RandomPicksAndShufflesOnZoneMovesTest, ARandomGraveyardPickSpansEver
     EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(inZone(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(inZone(players[0], ZoneNames::TABLE, "Test Bear"), onBattlefield);
+}
+
+TEST_F(T8451RandomPicksAndShufflesOnZoneMovesTest, ARandomWishTakesACardFromTheSideboard)
+{
+    startGame();
+    CardToMove move;
+    move.set_card_id(0); // the top of the library
+    GameEventStorage toSideboard;
+    ASSERT_EQ(players[0]->moveCard(toSideboard, zone(players[0], ZoneNames::DECK), {&move},
+                                  zone(players[0], ZoneNames::SIDEBOARD), 0, 0),
+              Response::RespOk);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    CAST(spell, "Test Random Wish", players[0]);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "a random pick asks nobody";
+    EXPECT_EQ(zone(players[0], ZoneNames::SIDEBOARD)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1);
 }
 
 TEST_F(T8451RandomPicksAndShufflesOnZoneMovesTest, ARandomReorderStaysManualAndMovesNothing)
