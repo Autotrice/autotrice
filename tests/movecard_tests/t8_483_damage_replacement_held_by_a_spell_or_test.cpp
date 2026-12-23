@@ -256,6 +256,14 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
+    /// Casts a Test Bolt from @p caster at @p target and resolves it.
+    Response::ResponseCode bolt(Server_Player *caster, Server_ArrowTarget *target, GameEventStorage &ges)
+    {
+        Server_Card *spell = put(caster, "Test Bolt", ZoneNames::STACK);
+        EXPECT_EQ(arrow(caster, spell, target), Response::RespOk);
+        return resolve(caster, spell, ges);
+    }
+
     /// Attacks @p defender with @p attacker and deals the combat damage.
     void attack(int attackerIndex, Server_Card *attacker, int defenderIndex)
     {
@@ -375,6 +383,22 @@ TEST_F(DamageReplacementHeldTest, EffectHeldChainIgnoresDamageToAnotherPlayer)
     attack(0, bear, 1);
     EXPECT_EQ(life(players[1]), 38);
     EXPECT_EQ(echoCounters(ward), 8);
+}
+
+// Noncombat damage reaches the same Effect-held chain through hasDamageRedirectBody: a bolt's 3 damage removes
+// three echo counters instead of the life, and undo restores both.
+TEST_F(DamageReplacementHeldTest, EffectHeldChainRemovesEchoCountersFromNonCombatDamageAndUndoRestores)
+{
+    startGame();
+    Server_Card *ward = echoShield(players[0], 8);
+    ASSERT_NE(ward, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[0], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(life(players[0]), 40) << "the body replaces the noncombat damage";
+    EXPECT_EQ(echoCounters(ward), 5) << "three counters for the 3 damage";
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(echoCounters(ward), 8);
+    EXPECT_EQ(life(players[0]), 40);
 }
 
 } // namespace
