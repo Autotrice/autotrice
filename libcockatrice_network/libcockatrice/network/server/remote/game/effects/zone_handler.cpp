@@ -2603,7 +2603,13 @@ public:
         // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped) instead of an arrow of
         // this link, then move exactly like targeted ones.
         QList<EffectTarget> named;
-        const bool useDefined = !ctx.targeted && !spec.defined.isEmpty();
+        // AUX-PLAYER-TARGET: a player named by ValidTgts$ may only feed a count or an unless-cost (UnlessPayer$
+        // Targeted, TargetedPlayer$...): Defined$ stays the moved subject, as the shared reader accepts it.
+        const bool auxiliaryPlayerTarget =
+            ctx.targeted && rules::definedBesidePlayerTarget(link) && !ctx.targets.isEmpty() &&
+            std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
+                        [](const EffectTarget &each) { return each.player && !each.card; });
+        const bool useDefined = (!ctx.targeted || auxiliaryPlayerTarget) && !spec.defined.isEmpty();
         if (useDefined) {
             const bool exileSelf = spec.defined == QLatin1String("Self") && origin == QLatin1String(ZoneNames::EXILE);
             // Q2b: a named card (ChosenCard or Imprinted) leaves the library.
