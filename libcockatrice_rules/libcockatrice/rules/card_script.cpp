@@ -1599,6 +1599,18 @@ CardScript CardScript::parse(const QString &text)
             }
         }
     }
+    // KW-ENLIST (CR 702.154): each plain `K:Enlist` line is the optional attack cost it stands for: as this creature
+    // attacks, you may tap a nonattacking creature you control without summoning sickness; if you do, this creature
+    // gets +X/+0 until end of turn, X being the tapped creature's power. Written as Forge's attack-cost static
+    // (`Mode$ OptionalAttackCost | Cost$ Enlist`), so the attack-cost offer path runs it; the server resolves it as
+    // `DB$ AttackEnlist` (attack_enlist_handler.cpp).
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QLatin1String("Enlist"))) {
+            continue;
+        }
+        face.statics.append(
+            ScriptAbility::parse(QStringLiteral("Mode$ OptionalAttackCost | ValidCard$ Card.Self | Cost$ Enlist")));
+    }
     // KW-CASCADE: each plain `K:Cascade` line is the triggered ability it stands for (CR 702.85): when this spell is
     // cast, its controller exiles from the top of their library until a nonland card with a lesser mana value, may cast
     // it for free, and puts the rest on the bottom at random. Several instances are separate triggers.

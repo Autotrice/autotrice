@@ -625,6 +625,13 @@ std::shared_ptr<const EffectHandler> makeChangeXHandler();
 std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler();
 /// OPT-ATTACK-COST (effects/attack_exert_handler.cpp): the synthetic AttackExert link of an OptionalAttackCost offer.
 std::shared_ptr<const EffectHandler> makeAttackExertHandler();
+/// KW-ENLIST (effects/attack_enlist_handler.cpp): the synthetic AttackEnlist link of an `OptionalAttackCost` offer
+/// with `Cost$ Enlist`.
+std::shared_ptr<const EffectHandler> makeAttackEnlistHandler();
+/// KW-ENLIST: the creatures @p attacker's controller may tap for its enlist (untapped, nonattacking creatures without
+/// summoning sickness, Haste aside), in battlefield order. Empty when there is none, so no offer is made.
+QList<Server_Card *>
+enlistCandidates(const rules::CardScriptLibrary &library, Server_Player *controller, const Server_Card *attacker);
 std::shared_ptr<const EffectHandler> makePlayHandler();
 /// LIFE-END (effects/life_end_handler.cpp): LosesGame, WinsGame, SetLife and Poison.
 std::shared_ptr<const EffectHandler> makeLifeEndHandler();

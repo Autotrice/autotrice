@@ -7621,6 +7621,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (line.trimmed() != QLatin1String("Exalted")) {
                 entry.reasons.append(QStringLiteral("keyword:Exalted.shape"));
             }
+        } else if (entry.family == QLatin1String("Enlist")) {
+            // KW-ENLIST: CardScript::parse expands the plain keyword into an `OptionalAttackCost | Cost$ Enlist`
+            // static, which the `S:` check judges; the server's offer resolves it as `DB$ AttackEnlist`. A parameter is
+            // another shape and stays manual.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Enlist")) {
+                entry.reasons.append(QStringLiteral("keyword:Enlist.shape"));
+            }
         } else if (entry.family == QLatin1String("Bushido")) {
             // KW-BUSHIDO: CardScript::parse expands Bushido:<N> (a plain positive integer) into Blocks and
             // AttackerBlocked triggers sharing one Pump SVar, which the `T:` and effect checks judge. X or any
