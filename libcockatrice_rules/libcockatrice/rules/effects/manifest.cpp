@@ -84,8 +84,7 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     if (ability.has(QStringLiteral("DefinedPlayer"))) {
         const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
         static const QSet<QString> players = {"You", "Opponent", "Player", "Player.Opponent"};
-        if (ability.api == QLatin1String("Incubate") ||
-            !(players.contains(who) || who == QLatin1String("Targeted"))) {
+        if (ability.api == QLatin1String("Incubate") || !(players.contains(who) || who == QLatin1String("Targeted"))) {
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
     }

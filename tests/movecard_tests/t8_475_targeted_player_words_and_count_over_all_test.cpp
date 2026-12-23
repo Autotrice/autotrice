@@ -113,9 +113,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Commander Land", "Test Commander Three", "Test Commander Five",
-                             "Test Commander Seven", "Test Commander Hand", "Test Their Hand", "Test Three Drop",
-                             "Test Five Drop"}) {
+    for (const char *name :
+         {"Test Commander Land", "Test Commander Three", "Test Commander Five", "Test Commander Seven",
+          "Test Commander Hand", "Test Their Hand", "Test Three Drop", "Test Five Drop"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -330,8 +330,8 @@ TEST_F(T8475TargetedPlayerWordsAndCountOverAllTest, ValidAllCountsCommandersInEv
 // VALID-ALL trap: without a listed library the count is unknown, never a low count of the zones that are listed.
 TEST_F(T8475TargetedPlayerWordsAndCountOverAllTest, ValidAllWithoutTheLibraryStaysUnknown)
 {
-    const rules::CountExpr expr =
-        rules::CountExpr::parseAmount(QStringLiteral("Count$ValidAll Card.IsCommander+YouOwn$GreatestCardManaCost"), {});
+    const rules::CountExpr expr = rules::CountExpr::parseAmount(
+        QStringLiteral("Count$ValidAll Card.IsCommander+YouOwn$GreatestCardManaCost"), {});
     ASSERT_TRUE(expr.isSupported());
     rules::BoardView board;
     rules::CardFacts commander;
