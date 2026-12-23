@@ -181,6 +181,9 @@ struct TriggerSpec
     /// Phase triggers: a `!IsRemembered` qualifier on `ValidPlayer$` (Hold the Perimeter's "each other player's
     /// first upkeep"): the event player must not be one the source remembers.
     bool playerNotRemembered = false;
+    /// Taps triggers: `Attacker$ True` only when the tap came from declaring the permanent an attacker, `False` only
+    /// when it did not (1 / -1); 0 for either.
+    int tapAttacker = 0;
     int phaseCount = 0; ///< Phase triggers: `PhaseCount$ N`, only the Nth such phase of the turn; 0 for every one
     /// Phase triggers: `FirstUpkeepThisGame$ True`, only the game's first upkeep (the server keeps the count).
     bool firstUpkeepThisGame = false;

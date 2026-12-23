@@ -129,6 +129,7 @@ struct TriggerEvent
     // Blocks events: the subject is the blocker; blockerCard / blockerControllerId / blockerFacts describe the attacker
     // it blocks.
     QString produced;              ///< TapsForMana events: the mana letters the tap added
+    bool tappedAsAttacker = false; ///< Taps events: the tap came from declaring the permanent an attacker
     rules::CardFacts blockerFacts; ///< the blocker's facts (blocking set)
     // Attached events: the subject is the card that became attached, `facts` its facts then and controllerId its
     // controller. attachedTo is the permanent (or player) it attached to.
