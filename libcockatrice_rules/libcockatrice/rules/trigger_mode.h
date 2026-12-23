@@ -118,6 +118,11 @@ struct TriggerContext
     /// What each of `declared` attacks, as the watcher sees it (same order). AttackedTarget$ keeps only the attackers
     /// whose target it accepts (#1995).
     QList<AttackTargets::Facts> declaredAttacked;
+    /// AttackersDeclared / AttackersDeclaredOneTarget: the distinct players `declared` attacks (OneTarget: the one
+    /// target). `PlayerCountDefinedTriggeredAttackedTargetAndYou$` names them, plus you. attackedPlayersKnown says
+    /// the list is the declaration's (empty or not), not merely unread.
+    QList<int> attackedPlayerIds;
+    bool attackedPlayersKnown = false;
     // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
     CardFacts blocker; ///< the blocker, with youControl / isSource set for the watcher
     /// AttackerBlocked events: every blocker of the attacker, with youControl / isSource set for the watcher

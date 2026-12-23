@@ -819,6 +819,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_174_key_votecard_param_across_1_effects_test
   t8_181_hidden_rules_behind_started_slices_test
   train_t8_139_rest_of_mana_ability_predicates_on_a_test
+  t8_140_granted_abilities_small_single_effect_pieces_2_test
   train_t8_201_choices_spells_and_defined_choosers_test
   t8_204_repeat_loops_and_dice_remaining_options_test
   t8_202_choices_names_colours_types_sources_test
@@ -842,6 +843,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_431_mana_ability_costs_with_x_test
   t8_420_target_count_and_target_forms_test
   t8_432_mana_ability_costs_with_fixed_parts_test
+  train_t8_441_last_known_copies_test
   train_t8_444_guards_after_damage_destroy_or_counter_test
   t8_434_effect_remembers_what_it_moved_test
   train_t8_415_face_down_options_on_dig_setstate_and_test
