@@ -2057,9 +2057,10 @@ void checkParams(const ScriptAbility &ability,
             }
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
+            (ability.api == QLatin1String("Manifest") || ability.api == QLatin1String("Cloak")) &&
             !PlayerSpec::topOfLibraryPlayer(value).isEmpty()) {
-            // ACTING-PLAYER: the top card of one player's library (`ValidLibrary Card.TopLibrary+ControlledBy P`)
-            // is read as `DefinedPlayer$ P` by the handler; the card selector itself is not a DefinedSpec form.
+            // ACTING-PLAYER: the top card of one player's library (`ValidLibrary Card.TopLibrary+ControlledBy P`) is
+            // read by the manifest handler alone; the card selector itself is not a DefinedSpec form.
             continue;
         }
         if (ability.kind != QLatin1String("AB") &&

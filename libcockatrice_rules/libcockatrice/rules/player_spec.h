@@ -237,7 +237,7 @@ struct PlayerSpec
     bool namesOnePlayer() const;
     /// `ValidLibrary Card.TopLibrary+ControlledBy <P>` / `...OwnedBy <P>`: a card selector that really names the
     /// top card of one player's library. Returns the player form <P> (which namesOnePlayer accepts), or an empty
-    /// string for any other `Defined$` value. Manifest, Cloak and the like read it as `DefinedPlayer$ <P>`.
+    /// string for any other `Defined$` value. <P> says whose library the card comes from, not who acts on it.
     static QString topOfLibraryPlayer(const QString &defined);
     /// OWNED-BY: true for the forms matchesOwner answers; any other form stays unsupported in `OwnedBy <spec>`.
     bool namesOwner() const;
