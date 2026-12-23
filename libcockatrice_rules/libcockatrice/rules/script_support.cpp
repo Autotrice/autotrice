@@ -5902,20 +5902,21 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // A spell-cast trigger's TriggeredCard is the spell on the stack; any reader can name it (the handler decides
         // whether it can act on a stack card).
         const bool spellForm = named.usesTriggered() && triggerScope.hasTriggeredSpell;
-        if ((named.usesTriggered() && !triggerScope.readsTriggeredCard() && !newCardForm && !spellForm) ||
-            (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
-            (named.usesTriggeredAttacker() &&
-             !(named.plural ? triggerScope.hasTriggeredAttackers : triggerScope.hasTriggeredAttacker)) ||
-            (named.usesTriggeredBlocker() &&
-             !(named.plural ? triggerScope.hasTriggeredBlockers : triggerScope.hasTriggeredBlocker)) ||
-            (named.usesTriggeredSource() &&
-             !(named.plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) ||
-            (named.usesTriggeredTargetCard() &&
-             !(named.plural
-                   ? triggerScope.hasTriggeredTargets
-                   : (triggerScope.hasTriggeredTargetCard || (playerCounter && triggerScope.hasTriggeredTarget)))) ||
-            (named.usesTriggeredSpellAbilityTargets() && !triggerScope.hasTriggeredSpellAbilityTargets) ||
-            (named.usesTriggeredCards() && !triggerScope.hasTriggeredCards)) {
+        if (named.usesOwnTriggered() &&
+            ((named.usesTriggered() && !triggerScope.readsTriggeredCard() && !newCardForm && !spellForm) ||
+             (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
+             (named.usesTriggeredAttacker() &&
+              !(named.plural ? triggerScope.hasTriggeredAttackers : triggerScope.hasTriggeredAttacker)) ||
+             (named.usesTriggeredBlocker() &&
+              !(named.plural ? triggerScope.hasTriggeredBlockers : triggerScope.hasTriggeredBlocker)) ||
+             (named.usesTriggeredSource() &&
+              !(named.plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) ||
+             (named.usesTriggeredTargetCard() &&
+              !(named.plural
+                    ? triggerScope.hasTriggeredTargets
+                    : (triggerScope.hasTriggeredTargetCard || (playerCounter && triggerScope.hasTriggeredTarget)))) ||
+             (named.usesTriggeredSpellAbilityTargets() && !triggerScope.hasTriggeredSpellAbilityTargets) ||
+             (named.usesTriggeredCards() && !triggerScope.hasTriggeredCards))) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         }
     }

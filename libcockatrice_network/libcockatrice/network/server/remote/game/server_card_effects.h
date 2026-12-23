@@ -59,6 +59,10 @@ struct ResolveSnapshotCard
     QString offeredTriggerSvar;
     /// The offer's whole TriggerEventRecord (every Triggered* field, S2 included), put back by undo.
     TriggerEventRecord offeredEvent;
+    /// SPAWNER-REF: the spawning trigger's record (Server_Card::getSpawnerEvent) and whether it was set, put back by
+    /// undo with the rest of the offer.
+    TriggerEventRecord spawnerEvent;
+    bool spawnerEventSet = false;
     int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
@@ -275,8 +279,7 @@ struct EndOfTurnBuff
                exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount &&
                preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
                preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
-               preventAnyVictim == o.preventAnyVictim &&
-               preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               preventAnyVictim == o.preventAnyVictim && preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
