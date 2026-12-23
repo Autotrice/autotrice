@@ -10600,10 +10600,28 @@ QString runResolveSegment(SegmentContext &seg,
             int count = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), handlerContext, &count,
                                          QStringLiteral("1")) ||
-                count <= 0) {
+                count < 0) {
                 return QStringLiteral("this effect has no counter amount the server can read");
             }
+            if (count == 0) {
+                // A count that worked out to 0 (the targeted opponent controls no creatures) is an ordinary result:
+                // the link does nothing and the chain goes on. A RememberAmount link still records a known 0.
+                if (link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")) {
+                    remembered.produced = true;
+                    if (!remembered.amount) {
+                        remembered.amount = 0;
+                    }
+                }
+                ++supportedEffects;
+                continue;
+            }
             int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
+            // AUX-PLAYER-TARGET: a player named by ValidTgts$ is an actor (an X count, a chooser), not a counter
+            // subject: Defined$ names the permanents the counters go on.
+            const bool auxiliaryPlayerTarget =
+                targeted && rules::definedBesidePlayerTarget(link) && !allTargets.isEmpty() &&
+                std::all_of(allTargets.cbegin(), allTargets.cend(),
+                            [](const Target &each) { return each.player && !each.card; });
             if (api != QLatin1String("RemoveCounter")) {
                 // COUNTER-REPLACE: a line the server can't read (a player's counters, another amount) keeps this by
                 // hand.
@@ -10718,7 +10736,7 @@ QString runResolveSegment(SegmentContext &seg,
                         return why;
                     }
                 }
-            } else if (targeted) {
+            } else if (targeted && !auxiliaryPlayerTarget) {
                 if (!target.card && !allTargets.isEmpty()) { // empty: only the parts beside the targets (below)
                     return QStringLiteral("this spell targets a card, not a player");
                 }
@@ -10791,7 +10809,8 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             } else if (const rules::DefinedSpec named =
                            rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
-                       named.kind != rules::DefinedSpec::Self && named.kind != rules::DefinedSpec::Unsupported) {
+                       (named.kind != rules::DefinedSpec::Self || auxiliaryPlayerTarget) &&
+                       named.kind != rules::DefinedSpec::Unsupported) {
                 // COUNTERS-DEFINED: Targeted, Remembered, Enchanted and Equipped through the Defined resolver.
                 QList<EffectTarget> subjects;
                 if (named.kind == rules::DefinedSpec::Remembered && !remembered.pendingTokenGroups.isEmpty() &&
