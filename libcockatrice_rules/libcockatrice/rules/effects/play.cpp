@@ -455,8 +455,11 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                 namesTerm(valid, QStringLiteral("TargetedPlayerOwn")) ||
                 valid.contains(QLatin1String("ControlledBy ")) || valid.contains(QLatin1String("OwnedBy ")) ||
                 valid.contains(QLatin1String("Targeted."));
-            bool own = exiledWith || namesPlayer || exileOnly || valid.contains(QLatin1String("YouOwn")) ||
-                       valid.contains(QLatin1String("YouCtrl"));
+            // `Controller$ You`: the caster is the player whose pool is searched (Twinning Glass casts from the
+            // caster's own hand), so the selector needs no YouOwn of its own.
+            const bool casterPool = ability.param(QStringLiteral("Controller")).trimmed() == QLatin1String("You");
+            bool own = exiledWith || namesPlayer || exileOnly || casterPool ||
+                       valid.contains(QLatin1String("YouOwn")) || valid.contains(QLatin1String("YouCtrl"));
             if (!own && !sa.isEmpty()) {
                 own = true;
                 for (const QString &part : sa.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
