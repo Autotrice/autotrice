@@ -48,6 +48,10 @@ struct BoardView
     BoardSummary boardSummary;
     QList<CardFacts> yourGraveyard;
     QList<CardFacts> oppGraveyards; ///< every opponent's graveyard together
+    /// Every card in every player's command zone (`Count$ValidCommand`), a public zone; only meaningful when
+    /// commandKnown, which the server sets once it lists them.
+    QList<CardFacts> commandZone;
+    bool commandKnown = false;
     /// Cards on the stack, every player's stack objects together (`Count$ValidStack <selector>`); the resolving
     /// spell itself is one of them.
     QList<CardFacts> stackCards;

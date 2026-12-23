@@ -796,24 +796,27 @@ void offerTriggers(Server_Game *game,
         }
         watchers.append(watcher);
     }
-    // TriggerZones$ Graveyard / Command / Exile: a card in its owner's graveyard, command zone or exile is a watcher
-    // too, but only for the triggers that name that zone (the candidate loop checks). Cards whose face names none of
-    // them are skipped before they are prepared. A face-down exiled card (foretold, hideaway) has no abilities
-    // (KW-SUSPEND).
+    // TriggerZones$: a card outside the battlefield is a watcher too, but only for the triggers that name its zone
+    // (the candidate loop checks). Battlefield is the default, so only the other zones are scanned here: a
+    // graveyard, command zone or exile card (a permanent's last-known self, a commander, a suspend card), and a card
+    // in hand, in its library or on the stack (a static trigger that works while the card is there, e.g. "whenever you
+    // cast another instant or sorcery" on a card in hand). Cards whose face names none of them are skipped before
+    // they are prepared. A face-down exiled card (foretold, hideaway) has no abilities (KW-SUSPEND).
     for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(abstractPlayer);
         if (!player || player->getConceded()) {
             continue;
         }
-        for (const char *zoneName : {ZoneNames::GRAVE, ZoneNames::COMMAND, ZoneNames::EXILE}) {
+        for (const auto &[zoneName, forgeZone] :
+             {std::pair{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
+              std::pair{ZoneNames::COMMAND, QStringLiteral("Command")},
+              std::pair{ZoneNames::EXILE, QStringLiteral("Exile")}, std::pair{ZoneNames::HAND, QStringLiteral("Hand")},
+              std::pair{ZoneNames::DECK, QStringLiteral("Library")},
+              std::pair{ZoneNames::STACK, QStringLiteral("Stack")}}) {
             Server_CardZone *zone = player->getZones().value(zoneName);
             if (!zone) {
                 continue;
             }
-            const QString forgeZone =
-                QLatin1String(zoneName) == QLatin1String(ZoneNames::GRAVE)     ? QStringLiteral("Graveyard")
-                : QLatin1String(zoneName) == QLatin1String(ZoneNames::COMMAND) ? QStringLiteral("Command")
-                                                                               : QStringLiteral("Exile");
             for (Server_Card *card : zone->getCards()) {
                 if (card->isOfferedTrigger() || !serverrules::exists(card) || card->getFaceDown()) {
                     continue;
@@ -2535,7 +2538,13 @@ void offerTriggers(Server_Game *game,
                 serverrules::phaseGateHolds(game, *library, spec, *prep.face, caster, nullptr) == rules::Match::No) {
                 continue;
             }
-            watchers.append({nullptr, e, event.name, event.providerId, event.activeFace, caster});
+            Watcher spellWatcher{nullptr, e, event.name, event.providerId, event.activeFace, caster};
+            // The self watcher is the spell itself, so it sits on the stack: a line that names Stack watches from
+            // there (a line with no TriggerZones keeps the battlefield default, which this watcher still answers).
+            if (spec.watchZones.contains(QLatin1String(ZoneNames::STACK))) {
+                spellWatcher.zone = ZoneNames::STACK;
+            }
+            watchers.append(spellWatcher);
             candidates.append({e, int(watchers.size()) - 1, i, rankOf(caster->getPlayerId())});
             // Panharmonicon covering the stack (ValidZone$ Stack): a triggered ability of the spell itself triggers
             // once more. The watcher is the spell, judged on the facts it was cast with.

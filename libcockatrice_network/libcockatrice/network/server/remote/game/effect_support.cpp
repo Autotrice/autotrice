@@ -498,6 +498,14 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             rules::CardFacts facts =
                 serverrules::factsOf(library, card, mine, card == source, source && source->getParentCard() == card);
+            if (ctx.resolveCardOwners && ctx.caster) {
+                // The owner is recorded on the card (a control change moves it, the owner stays).
+                if (const int ownerId = card->getOwnerPlayerId(); ownerId >= 0) {
+                    facts.ownerKnown = true;
+                    facts.ownerId = ownerId;
+                    facts.youOwn = ownerId == ctx.caster->getPlayerId();
+                }
+            }
             if (card->getFaceDown()) {
                 facts.typesKnown = false;
                 facts.types.clear();
@@ -573,6 +581,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             board.exileKnown = true;
         }
+        // `Count$ValidCommand`: the command zone is public, so every player's commanders are listed as facts.
+        for (const Server_Card *card : cardsIn(player, ZoneNames::COMMAND)) {
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            placeFacts(facts, card, player, ZoneNames::COMMAND);
+            facts.ownerKnown = true;
+            facts.youOwn = mine;
+            board.commandZone.append(facts);
+        }
+        board.commandKnown = true; // every command zone was listed above, so an empty count is a real 0
         // `Count$ValidStack`: every stack object, the resolving spell included. Cast-from facts come from the card's
         // cast record, so a selector that needs them stays Unknown when the server never saw it cast.
         if (const Server_CardZone *stackZone = player->getZones().value(ZoneNames::STACK)) {
