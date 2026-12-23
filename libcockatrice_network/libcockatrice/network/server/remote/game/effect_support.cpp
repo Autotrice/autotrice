@@ -1062,6 +1062,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
         board.remembered = list;
         board.rememberedAmount = ctx.remembered->amount;
+        // Forge's remembered set holds the iteration player too (RepeatEach over players, a Discard's
+        // RememberDiscardingPlayers): `Count$RememberedSize` counts it. A cleared set has neither.
+        board.rememberedPlayerCount =
+            ctx.remembered->playersProduced ? static_cast<int>(ctx.remembered->players.size()) : 0;
     } else if (ctx.sourcePermanent && source == ctx.sourcePermanent && source->isRememberedKnown() &&
                source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         // F3-5: no earlier link of this resolve remembered: the source permanent's stored cards stand for them,
@@ -1079,6 +1083,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             list.append(facts);
         }
         board.remembered = list;
+        // The stored memory keeps its players with its cards; they are part of the set's size too.
+        board.rememberedPlayerCount = static_cast<int>(source->getRememberedPlayers().size());
     }
     // Imprinted$...: the cards an earlier link of this resolve imprinted (a spell has no permanent to keep them on).
     if (ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
