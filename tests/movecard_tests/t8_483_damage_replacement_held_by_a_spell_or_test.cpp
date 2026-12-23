@@ -20,8 +20,11 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -253,12 +256,35 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
-    /// Casts a Test Bolt from @p caster at @p target and resolves it.
-    Response::ResponseCode bolt(Server_Player *caster, Server_ArrowTarget *target, GameEventStorage &ges)
+    /// Attacks @p defender with @p attacker and deals the combat damage.
+    void attack(int attackerIndex, Server_Card *attacker, int defenderIndex)
     {
-        Server_Card *spell = put(caster, "Test Bolt", ZoneNames::STACK);
-        EXPECT_EQ(arrow(caster, spell, target), Response::RespOk);
-        return resolve(caster, spell, ges);
+        game->setActivePlayer(players[attackerIndex]->getPlayerId());
+        game->setActivePhase(5); // declare attackers
+        Command_DeclareAttacker declare;
+        declare.set_card_id(attacker->getId());
+        declare.set_defender_player_id(defenderIndex);
+        declare.set_defender_card_id(-1);
+        {
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            ASSERT_EQ(players[attackerIndex]->cmdDeclareAttacker(declare, rc, ges), Response::RespOk);
+            Command_ConfirmCombat confirm;
+            confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+            ASSERT_EQ(players[attackerIndex]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+        }
+        game->setActivePhase(6); // declare blockers
+        {
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            Command_ConfirmCombat confirm;
+            confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+            ASSERT_EQ(players[defenderIndex]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage dealt;
+        Command_DealCombatDamage deal;
+        ASSERT_EQ(players[attackerIndex]->cmdDealCombatDamage(deal, rc, dealt), Response::RespOk);
     }
 
     /// Puts a Test Echo Ward on @p player's battlefield, gives it @p echo echo counters and resolves its upkeep
@@ -307,42 +333,48 @@ protected:
 TEST_F(DamageReplacementHeldTest, EffectHeldChainRemovesEchoCountersInsteadOfTheDamageAndUndoRestores)
 {
     startGame();
-    Server_Card *ward = echoShield(players[0], 8);
+    Server_Card *ward = echoShield(players[1], 8);
     ASSERT_NE(ward, nullptr);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    GameEventStorage ges;
-    ASSERT_EQ(bolt(players[0], players[0], ges), Response::RespOk) << noticeText(ges).toStdString();
-    EXPECT_EQ(life(players[0]), 40) << "the body replaces the damage";
-    EXPECT_EQ(echoCounters(ward), 5) << "three counters for the 3 damage";
-    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    bear->setPT("2/2");
+    attack(0, bear, 1);
+    EXPECT_EQ(life(players[1]), 40) << "the body replaces the damage";
+    EXPECT_EQ(echoCounters(ward), 6) << "two counters for the 2 damage";
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(echoCounters(ward), 8);
-    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(life(players[1]), 40);
 }
 
 // The Effect lasts the turn: a second damage event runs the same body again.
 TEST_F(DamageReplacementHeldTest, EffectHeldChainRunsForEveryDamageEvent)
 {
     startGame();
-    Server_Card *ward = echoShield(players[0], 8);
+    Server_Card *ward = echoShield(players[1], 8);
     ASSERT_NE(ward, nullptr);
-    GameEventStorage first;
-    ASSERT_EQ(bolt(players[0], players[0], first), Response::RespOk) << noticeText(first).toStdString();
-    GameEventStorage second;
-    ASSERT_EQ(bolt(players[0], players[0], second), Response::RespOk) << noticeText(second).toStdString();
-    EXPECT_EQ(life(players[0]), 40);
-    EXPECT_EQ(echoCounters(ward), 2);
+    for (Server_Card *bear : {put(players[0], "Test Bear"), put(players[0], "Test Bear")}) {
+        ASSERT_NE(bear, nullptr);
+        bear->setPT("2/2");
+        attack(0, bear, 1);
+    }
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(echoCounters(ward), 4);
 }
 
 // The line is `ValidTarget$ You`: another player's damage is dealt as usual and leaves the counters alone.
 TEST_F(DamageReplacementHeldTest, EffectHeldChainIgnoresDamageToAnotherPlayer)
 {
     startGame();
-    Server_Card *ward = echoShield(players[0], 2);
+    Server_Card *ward = echoShield(players[2], 8);
     ASSERT_NE(ward, nullptr);
-    GameEventStorage ges;
-    ASSERT_EQ(bolt(players[0], players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
-    EXPECT_EQ(life(players[1]), 37);
-    EXPECT_EQ(echoCounters(ward), 2);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    bear->setPT("2/2");
+    attack(0, bear, 1);
+    EXPECT_EQ(life(players[1]), 38);
+    EXPECT_EQ(echoCounters(ward), 8);
 }
 
 } // namespace
