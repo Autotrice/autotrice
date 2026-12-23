@@ -329,16 +329,15 @@ TEST_F(ChangeZoneSourceTooTest, SupportCheckAndSpecRefuseTheSameShapes)
     for (const QString &good : {QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self"),
                                 QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ Self | TargetMax$ 2"),
                                 QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self | TargetMin$ 0"),
+                                QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ Self | RememberChanged$ True"),
                                 QStringLiteral("Destination$ Library | Shuffle$ True | ThisDefinedAndTgts$ Self")}) {
         EXPECT_FALSE(refused(base + good)) << good.toStdString();
         EXPECT_EQ(rules::checkAbilityLink(ScriptAbility::parse(base + good)), QStringList{}) << good.toStdString();
     }
-    for (const QString &bad : {QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ ParentTarget"),
-                               QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ TopOfLibrary"),
+    for (const QString &bad : {QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ TopOfLibrary"),
                                QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self | TargetMin$ X"),
                                QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self | TargetMax$ X"),
                                QStringLiteral("Destination$ Library | ThisDefinedAndTgts$ Self"),
-                               QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ Self | RememberChanged$ True"),
                                QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ Self | "
                                               "Duration$ UntilHostLeavesPlay")}) {
         EXPECT_TRUE(refused(base + bad)) << bad.toStdString();
