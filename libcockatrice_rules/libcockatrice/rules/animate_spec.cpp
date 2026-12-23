@@ -678,6 +678,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 spec.defineSelf = true;
             } else if (value == QLatin1String("Targeted") || value == QLatin1String("ParentTarget")) {
                 spec.defineTargeted = true; // a target an earlier link of the chain chose
+                spec.defineTargetedForm = value;
             } else if (value == QLatin1String("TriggeredCard") || value == QLatin1String("TriggeredCardLKICopy") ||
                        value == QLatin1String("TriggeredAttacker") ||
                        value == QLatin1String("TriggeredAttackerLKICopy") ||

@@ -99,10 +99,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // EXCESS-DAMAGE: ExcessSVar$ stores the damage beyond lethal in an SVar later links read,
         // ExcessSVarCondition$ gates that store, ExcessDamage$ sends the excess to a player instead, and
         // RememberRedirectedExcess$ remembers it as a number.
+        // XAnnounceTitle$ is the prompt title for the X the cost announces (like ImmediateTrigger's): display text,
+        // read by the UI that asks for X, so the server ignores it.
         {"DealDamage",
          {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "DamageSource", "DamageMap", "ReplaceDyingDefined", "RememberDamaged", "ExcessSVar", "ExcessSVarCondition",
-          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess"}},
+          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess", "XAnnounceTitle"}},
         {"DamageAll",
          {"ValidCards", "ValidPlayers", "ValidTgts", "NumDmg", "NoPrevention", "DamageSource", "DamageMap",
           "ReplaceDyingDefined", "RememberDamaged"}},
@@ -4889,9 +4891,9 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("Animate") &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&
-        (!flow.parentTargets || !flow.parentLoneTarget || ability.has(QStringLiteral("ValidTgts")))) {
-        // ParentTarget is the latest targeted link's own target: only a lone target there is certain to be the
-        // permanent the animate resolves as its target.
+        (!flow.parentTargets || ability.has(QStringLiteral("ValidTgts")))) {
+        // ParentTarget is the latest targeted link's own targets: the handler resolves that exact form, so a parent
+        // link that took several permanents animates every one of them.
         reasons.append(QStringLiteral("defined:Animate.ParentTarget"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
