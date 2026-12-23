@@ -136,6 +136,12 @@ const char *kScripts[][2] = {
     {"mate", "Name:Test Mate\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\n"
              "S:Mode$ Continuous | Affected$ Creature.Self+Paired | AddAbility$ AnyMana\n"
              "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"},
+    // Spectral Gateguards, Frondland Felidar
+    {"gateguards", "Name:Test Gateguards\nManaCost:4 W\nTypes:Creature Spirit Soldier\nPT:2/5\nK:Soulbond\n"
+                   "S:Mode$ Continuous | Affected$ Creature.PairedWith,Creature.Self+Paired | AddKeyword$ Vigilance\n"},
+    {"felidar", "Name:Test Felidar\nManaCost:2 G W\nTypes:Creature Cat Beast\nPT:3/5\nK:Vigilance\n"
+                "S:Mode$ Continuous | Affected$ Creature.YouCtrl+withVigilance | AddAbility$ ABTap\n"
+                "SVar:ABTap:AB$ Tap | Cost$ 1 T | ValidTgts$ Creature\n"},
     // Mana for flyers only, and a static that takes flying away
     {"nest", "Name:Test Nest\nManaCost:1 G\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Creature.YouCtrl+withFlying | AddAbility$ AnyMana\n"
@@ -870,6 +876,32 @@ TEST_F(ManaAbilityFactsTest, AGrantForAPairIsNotCertainOnceThePartnerIsNoCreatur
         EXPECT_EQ(is("Creature.hasManaAbility", mate), answer) << partnerName;
         const serverrules::BoardEvalScope scope(game, server.library);
         EXPECT_EQ(is("Creature.hasManaAbility", mate), answer) << partnerName;
+    }
+}
+
+// Spectral Gateguards with Frondland Felidar: vigilance read during the pair check isn't kept either. The read must not
+// ask for keywords itself, or it would work them out before the pair is checked.
+TEST_F(ManaAbilityFactsTest, AKeywordOfAPairIsNotCertainOnceThePartnerIsNoCreature)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Felidar"), nullptr);
+    const rules::ValidSelector activated = rules::ValidSelector::parse(QStringLiteral("Creature.hasAbility Activated"));
+    const auto answerFor = [&](const Server_Card *card) {
+        return activated.matches(serverrules::factsOf(server.library, card, true, false, false, nullptr, false));
+    };
+    for (const auto &[partnerName, answer] :
+         {std::pair{"Test Bear", rules::Match::Yes}, std::pair{"Test Wall", rules::Match::Unknown}}) {
+        Server_Card *guards = put(players[0], "Test Gateguards");
+        Server_Card *partner = put(players[0], partnerName);
+        ASSERT_TRUE(guards && partner);
+        guards->setPairedWith(partner);
+        partner->setPairedWith(guards);
+        EXPECT_EQ(answerFor(guards), answer) << partnerName;
+        const serverrules::BoardEvalScope scope(game, server.library);
+        EXPECT_EQ(answerFor(guards), answer) << partnerName;
+        EXPECT_EQ(combatKeywordsOf(server.library, guards).contains(QStringLiteral("Vigilance")),
+                  answer == rules::Match::Yes)
+            << partnerName;
     }
 }
 

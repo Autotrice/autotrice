@@ -2325,13 +2325,6 @@ thread_local bool unscopedAbilityRead = false;
 /// Set while livePartnerOf reads both cards of a pair, which count as paired until it knows better.
 thread_local bool checkingPair = false;
 
-/// Facts read halfway through a keyword removal or a pair check: the card still has a keyword or a partner that it may
-/// be about to lose, and a selector can ask for either, so they (and what is judged from them) aren't kept.
-bool readingHalfway()
-{
-    return keywordRemovalWalkActive() || checkingPair;
-}
-
 /// A walk that decides what the board grants or takes is running: judging the same lines again could loop.
 bool insideAbilityWalk()
 {
@@ -4847,6 +4840,11 @@ rules::Match gateConditionHolds(Server_Game *game,
 bool isGrantingTypes()
 {
     return grantingTypes;
+}
+
+bool readingHalfway()
+{
+    return keywordRemovalWalkActive() || checkingPair;
 }
 
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library)
