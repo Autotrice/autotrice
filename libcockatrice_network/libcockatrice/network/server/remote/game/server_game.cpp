@@ -2210,6 +2210,74 @@ void Server_Game::noteDayTimeChanged(DayTime before, DayTime after, int controll
     noteTriggerEvent(event);
 }
 
+void Server_Game::showDayNightBoundFaces(GameEventStorage &ges, bool noteEvents)
+{
+    if (!automateCardEffects || dayTime == DayTime::Neither) {
+        return;
+    }
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library) {
+        return;
+    }
+    const bool night = dayTime == DayTime::Night;
+    bool changed = false;
+    for (Server_AbstractPlayer *participant : getPlayers()) {
+        Server_CardZone *table = participant ? participant->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (!table) {
+            continue;
+        }
+        for (Server_Card *card : table->getCards()) {
+            // A token or copy of a double-faced card has no script of its own: leave its face to the player.
+            if (card->getFaceDown() || card->getDestroyOnZoneChange() || !card->getTokenScript().isEmpty() ||
+                !card->getCopyOf().isEmpty()) {
+                continue;
+            }
+            const auto lookup = library->find(card->getName());
+            if (!lookup) {
+                continue;
+            }
+            QString wanted;
+            for (const rules::CardFace &face : lookup.script->faces) {
+                const rules::DayNightKeywords keywords = rules::DayNightKeywords::parse(face);
+                if (night ? keywords.nightbound : keywords.daybound) {
+                    wanted = face.name;
+                    break;
+                }
+            }
+            if (wanted.isEmpty()) {
+                continue;
+            }
+            const QString shown =
+                card->getActiveFace().isEmpty() ? lookup.script->faces.first().name : card->getActiveFace();
+            if (shown == wanted) {
+                continue;
+            }
+            const QString before = card->getActiveFace();
+            if (participant->setCardAttrHelper(ges, participant->getPlayerId(), ZoneNames::TABLE, card->getId(),
+                                              AttrActiveFace, wanted) == Response::RespOk) {
+                changed = true;
+                if (noteEvents) {
+                    noteTransformed(card, before);
+                }
+            }
+        }
+    }
+    if (changed) {
+        serverrules::invalidateActiveEvalCache(this);
+    }
+}
+
+void Server_Game::setDayTimeAndTransform(DayTime after, int controllerId, GameEventStorage &ges)
+{
+    const DayTime before = dayTime;
+    if (before == after) {
+        return;
+    }
+    dayTime = after;
+    noteDayTimeChanged(before, after, controllerId); // Mode$ DayTimeChanges
+    showDayNightBoundFaces(ges);
+}
+
 void Server_Game::noteManaSpentToCastSpell(int playerId, int amount)
 {
     if (!automateCardEffects || playerId < 0 || amount <= 0) {
@@ -3903,6 +3971,25 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->castOffers.clear();
     rules->lastTurnHistory = rules->turnHistory;
     rules->turnHistory = std::make_shared<rules::TurnHistory>();
+    // CR 730.2: as a turn begins, day and night follow from what the previous turn's active player cast during it:
+    // no spell while it is day makes it night, two or more while it is night make it day. Every Daybound or
+    // Nightbound permanent then shows the face for the new state.
+    if (automateCardEffects && dayTime != DayTime::Neither) {
+        const int outgoing = rules->turnChange.outgoingPlayer;
+        int casts = 0;
+        if (rules->lastTurnHistory->castsTruncated) {
+            casts = 2; // the history dropped entries: there were many casts, never none
+        } else {
+            for (const rules::TurnCast &cast : rules->lastTurnHistory->casts) {
+                casts += cast.casterId == outgoing ? 1 : 0;
+            }
+        }
+        if ((dayTime == DayTime::Day && casts == 0) || (dayTime == DayTime::Night && casts >= 2)) {
+            GameEventStorage dayGes;
+            setDayTimeAndTransform(dayTime == DayTime::Day ? DayTime::Night : DayTime::Day, outgoing, dayGes);
+            dayGes.sendToGame(this);
+        }
+    }
     // CastSinceBeginningOfYourLastTurn: each player's window spans every turn since theirs began, so it carries
     // over; the player whose turn begins now starts counting from here.
     rules->turnHistory->castsSinceLastTurn = rules->lastTurnHistory->castsSinceLastTurn;
