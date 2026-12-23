@@ -1033,8 +1033,8 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
                 spec.amount = 1;
                 ok = true;
             }
-        } else if (ok && spec.amount < 1) {
-            ok = false;
+        } else if (ok && spec.amount < 0) {
+            ok = false; // 0 is "choose none": a count a RepeatEach pass wrote out (no creatures for this player)
         }
         if (!ok) {
             spec.reasons.append(QStringLiteral("choosecard:amount"));
@@ -1042,7 +1042,8 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     }
     if (link.has(QStringLiteral("MinAmount"))) {
         spec.minAmount = link.param(QStringLiteral("MinAmount")).trimmed().toInt(&ok);
-        if (!ok || spec.minAmount < 0 || (spec.amountExpr.isEmpty() && spec.minAmount > spec.amount)) {
+        if (!ok || spec.minAmount < 0 ||
+            (spec.amountExpr.isEmpty() && spec.amount > 0 && spec.minAmount > spec.amount)) {
             spec.reasons.append(QStringLiteral("choosecard:amount"));
         }
     }

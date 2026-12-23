@@ -1808,7 +1808,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     // graveyard pick, except that the picks' mana values must total N (any number of cards).
     QList<Server_Card *> cardPickCandidates;
     QList<Server_Card *> cardPickChosen;
-    QSet<int> discardToExile; ///< the discarded cards a replacement sends to exile instead
+    QSet<int> discardToExile;    ///< the discarded cards a replacement sends to exile instead
     int cardPickChosenValue = 0; ///< CollectEvidence: the summed mana value of the picks
     if (!ability.cardPick.kind.isEmpty()) {
         const bool fromGrave = ability.cardPick.kind == QLatin1String("ExileFromGrave");
@@ -3280,6 +3280,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             if (Server_Card *spell = stack->getCard(record.cardId)) {
                 if (record.paidRecorded) {
                     spell->setPaidCards(std::nullopt, std::nullopt);
+                    spell->setPaidReturned(std::nullopt);
                 }
                 if (record.xRecorded) {
                     spell->setXPaid(-1);
@@ -4541,7 +4542,7 @@ void applyAltPicks(Server_Game *game,
             sacFacts.typesKnown = false;
             sacFacts.types.clear();
         }
-        if (sacrifice && paidFacts) {
+        if ((sacrifice || pick.kind == rules::AltCostPick::ReturnToHand) && paidFacts) {
             if (card->getFaceDown()) {
                 sacFacts.powerKnown = false;
                 sacFacts.cmcKnown = false;
@@ -4688,6 +4689,24 @@ rules::ManaPool CostPayer::poolOf(Server_Player *player)
         pool.at(i) = qMax(0, pool.at(i) - player->restrictedMana().total(i));
     }
     return pool;
+}
+
+/// CR 302.6: a creature that came under its controller's control this turn can't pay its own {T} (haste lifts it).
+/// Anything else, or a creature whose types can't be read, is left to the caller to treat as tappable only when known.
+static bool tapBlockedBySickness(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!card->getSummoningSick()) {
+        return false;
+    }
+    const rules::CardFacts facts = serverrules::factsOf(library, card, true);
+    if (!facts.typesKnown) {
+        return true;
+    }
+    if (!facts.types.contains(QStringLiteral("Creature"))) {
+        return false;
+    }
+    bool unknown = false;
+    return !combatKeywordsOf(library, card, &unknown).contains(QStringLiteral("Haste"), Qt::CaseInsensitive) || unknown;
 }
 
 CostPayResult CostPayer::pay(Server_Card *spell,
@@ -5292,11 +5311,20 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
-    // COST-PAID-LKI: an activated ability whose cost sacrifices or discards cards. The part is taken out of the cost
-    // the pool pays, the payer picks the cards (or it is the source itself), and the cards' last-known facts go on the
-    // token.
+    // COST-PAID-LKI: an activated ability whose cost sacrifices or discards cards, or a spell whose own cost has
+    // exactly one sacrifice. The part is taken out of the cost the pool pays, the payer picks the cards (or it is the
+    // source itself), and the cards' last-known facts go on the token.
+    bool spellSacPicked = false;
+    if (!spell->isOfferedAbility() && !request.hasCost && !request.altCost && costProblems.isEmpty() && library) {
+        int sacParts = 0;
+        for (const rules::CostPart &part : cost.parts) {
+            sacParts += part.kind == QLatin1String("Sac") ? 1 : 0;
+        }
+        spellSacPicked = sacParts == 1;
+    }
     bool abilityPicked = false;
-    if (spell->isOfferedAbility() && !request.hasCost && !request.altCost && costProblems.isEmpty() && library) {
+    if ((spell->isOfferedAbility() || spellSacPicked) && !request.hasCost && !request.altCost &&
+        costProblems.isEmpty() && library) {
         int pickParts = 0;
         for (const rules::CostPart &part : cost.parts) {
             pickParts += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
@@ -5935,7 +5963,19 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     for (const QString &note : plan.notes) {
         result.issues << note;
     }
-    if (plan.needsTap) {
+    // A granted ability's {T} is paid here with the rest of its cost (CONT-ADDABILITY); a printed one is still tapped
+    // by hand.
+    Server_Card *grantedTapSource = nullptr;
+    if (plan.needsTap && spell->isOfferedAbility() && spell->getOfferedAbility() == rules::kGrantedAbilityOffer &&
+        !request.hasCost) {
+        Server_CardZone *sourceTable = player->getZones().value(ZoneNames::TABLE, nullptr);
+        Server_Card *source = spell->getOfferedTriggerSource();
+        if (source && sourceTable && sourceTable->getCard(source->getId()) == source && !source->getTapped() &&
+            !tapBlockedBySickness(*library, source)) {
+            grantedTapSource = source;
+        }
+    }
+    if (plan.needsTap && !grantedTapSource) {
         result.issues << QStringLiteral("the cost includes {T}; tap it by hand");
     }
     for (const ManaRecord &earlier : history) {
@@ -6312,8 +6352,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues,
                       abilityPicked ? &paidFacts : nullptr, (abilityPicked || sneakChosen) ? spell->getId() : -1, false,
                       abilityPicked ? &paidObjects : nullptr);
-        if (abilityPicked && (altPickSpec->kind == rules::AltCostPick::ReturnToHand ||
-                              altPickSpec->kind == rules::AltCostPick::Unattach)) {
+        if (abilityPicked && altPickSpec->kind == rules::AltCostPick::ReturnToHand) {
+            // COST-PAID-LKI: the card returned to hand as the cost, as it was on the battlefield, for
+            // `ConditionDefined$ Returned`. The move is undone by the record, the facts by the payment's undo.
+            spell->setPaidReturned(std::optional<QList<rules::CardFacts>>(paidFacts));
+            record.paidRecorded = true;
+        } else if (abilityPicked && altPickSpec->kind == rules::AltCostPick::Unattach) {
             record.paidRecorded = false; // nothing was paid with cards LKI-wise; the move is undone by the record
         } else if (abilityPicked) {
             const bool discard = altPickSpec->kind == rules::AltCostPick::Discard;
@@ -6348,6 +6392,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 record.tappedNames << creature->getName();
             }
         }
+    }
+    if (grantedTapSource && mutators::setCardTapped(player, *ges, grantedTapSource, true, true)) {
+        record.tappedIds << grantedTapSource->getId();
+        record.tappedNames << grantedTapSource->getName();
     }
     if (!request.hasCost) {
         game->noteSpellCostPaid(spell); // Spell.ManaSpent / Spell.Kicked cast triggers are judged now

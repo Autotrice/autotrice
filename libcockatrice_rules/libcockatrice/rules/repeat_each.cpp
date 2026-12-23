@@ -1010,9 +1010,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         } else if (order == QLatin1String("True")) {
             if (plan.zones.size() > 1) {
                 r << QStringLiteral("param:RepeatEach.ChooseOrder:zones"); // the prompt shows one zone per card
-            } else if (plan.deferred && defined != QLatin1String("Targeted")) {
-                // Only the targeted splice orders once the targets are read; the remembered / chosen-card
-                // loops are expanded later in the planning loop, where no order prompt is asked.
+            } else if (plan.deferred && defined != QLatin1String("Targeted") &&
+                       defined != QLatin1String("DirectRemembered")) {
+                // The targeted and direct-remembered splices order once the cards are read; the remembered /
+                // chosen-card loops are expanded later in the planning loop, where no order prompt is asked.
                 r << QStringLiteral("param:RepeatEach.ChooseOrder:targeted");
             } else {
                 plan.chooseOrder = true;

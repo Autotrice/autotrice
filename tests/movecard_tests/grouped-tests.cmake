@@ -372,6 +372,7 @@ set(MOVECARD_GROUPED_TESTS
     tap_power_value_test
     tap_remember_tapped_test
     tap_untap_all_test
+    twisted_fates_test
     tap_untap_chosen_test
     tap_untap_defined_test
     targets_defined_controller_test
@@ -421,6 +422,7 @@ set(MOVECARD_GROUPED_TESTS
     ward_costs_test
     wheels_test
     x_paid_test
+    x_paid_undo_redo_test
     zero_amount_looks_test
     zone_all_defined_test
     zone_all_tapped_test

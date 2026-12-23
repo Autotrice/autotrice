@@ -545,7 +545,7 @@ TEST(StaticCondition, PresentPlayerFiltersTheExile)
 TEST(StaticCondition, UnlistedPresentZonesStayManual)
 {
     EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Stack").reasons.contains("zone:Stack"));
-    EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Library").reasons.contains("zone:Library"));
+    // Library is a listed zone now (its size is public); Stack and Ante stay unlisted.
     EXPECT_TRUE(
         parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Battlefield,Ante").reasons.contains("zone:Ante"));
 }

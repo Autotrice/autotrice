@@ -127,6 +127,32 @@ struct Writes
                api == QLatin1String("Nothing");
     }
 
+    /// T8-463: true when @p link may follow a guarded step without working from what it produced: a neutral API, or a
+    /// Shuffle that names nothing an earlier link remembered (it only reorders a library). The write table keeps
+    /// counting a Shuffle as a write, so a gate on the library's contents is still disturbed by it; only the
+    /// later-link walks (guardedWhenReached, laterLinksAgree) use this narrower test.
+    static bool tailNeutral(const ScriptAbility &link)
+    {
+        if (isNeutral(link.api)) {
+            return true;
+        }
+        if (link.api != QLatin1String("Shuffle")) {
+            return false;
+        }
+        for (const auto &pair : link.params) {
+            if (pair.first == QLatin1String("SubAbility")) {
+                continue;
+            }
+            const QString value = pair.second.trimmed();
+            if (value.contains(QLatin1String("Remembered")) || value.contains(QLatin1String("Imprinted")) ||
+                value.contains(QLatin1String("ChosenCard")) || value.contains(QLatin1String("Targeted")) ||
+                value.contains(QLatin1String("Parent"))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void merge(const Writes &other)
     {
         general.add(other.general);
