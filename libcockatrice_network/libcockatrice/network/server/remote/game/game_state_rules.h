@@ -392,7 +392,10 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.preventFollowUpGainLife, b.preventFollowUpGainLife) &&
            rsame(a.preventFollowUpCounterType, b.preventFollowUpCounterType) && rsame(a.exileIfDies, b.exileIfDies) &&
            rsame(a.exileIfLeaves, b.exileIfLeaves) && rsame(a.regenShield, b.regenShield) &&
-           rsame(a.setsPT, b.setsPT) && rsame(a.setsPower, b.setsPower) && rsame(a.setsToughness, b.setsToughness) &&
+           rsame(a.regenFollowUpSvar, b.regenFollowUpSvar) && rsame(a.regenFollowUpFace, b.regenFollowUpFace) &&
+           rsame(a.regenFollowUpCasterId, b.regenFollowUpCasterId) &&
+           rsame(a.regenFollowUpSource, b.regenFollowUpSource) && rsame(a.setsPT, b.setsPT) &&
+           rsame(a.setsPower, b.setsPower) && rsame(a.setsToughness, b.setsToughness) &&
            rsame(a.setPower, b.setPower) && rsame(a.setToughness, b.setToughness) && rsame(a.livePower, b.livePower) &&
            rsame(a.liveToughness, b.liveToughness) && rsame(a.liveCda, b.liveCda) &&
            rsame(a.livePowerExpr, b.livePowerExpr) && rsame(a.liveToughnessExpr, b.liveToughnessExpr) &&
