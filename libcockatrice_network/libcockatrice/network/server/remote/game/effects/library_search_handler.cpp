@@ -941,10 +941,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 option.cardId = permanent->getId();
                 prompt.options.append(option);
                 byKey.insert(option.key, {permanent, p});
+                if (prompt.options.size() > 40) {
+                    return QStringLiteral("too many permanents can host the found card; attach it by hand");
+                }
             }
-        }
-        if (prompt.options.size() > 40) {
-            return QStringLiteral("too many permanents can host the found card; attach it by hand");
         }
         if (!prompt.options.isEmpty()) {
             QString chosenKey;

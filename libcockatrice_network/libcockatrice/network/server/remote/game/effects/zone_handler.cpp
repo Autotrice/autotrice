@@ -5237,14 +5237,14 @@ QString effecthandlers::attachedToRefusal(const EffectPlanContext &ctx,
         return QStringLiteral("%1 is not on the battlefield to attach %2 to; resolve it by hand")
             .arg(nameOf(host), nameOf(card));
     }
+    // cmdAttachCard refuses a host that is itself attached to a permanent. Not "unsure": it is an Aura or Equipment
+    // that isn't a creature while attached (bestow, reconfigure).
+    if (host->getParentCard()) {
+        return QStringLiteral("%1 is attached to another permanent, so %2 can't be attached to it; attach it by hand")
+            .arg(nameOf(host), nameOf(card));
+    }
     // The first check the server can't answer. A later check that surely forbids the host wins over it.
     QString uncertain;
-    // cmdAttachCard refuses a host that is itself attached to a permanent
-    if (host->getParentCard()) {
-        uncertain = QStringLiteral("%1 is attached to another permanent, so %2 can't be attached to it; attach it by "
-                                   "hand")
-                        .arg(nameOf(host), nameOf(card));
-    }
     const rules::CardFace *face = enterFace ? enterFace : serverrules::faceOf(*ctx.library, card);
     const QString types = face ? face->types : QString();
     const rules::CardFacts facts = serverrules::factsOf(*ctx.library, host, hostController == owner);
@@ -5268,7 +5268,7 @@ QString effecthandlers::attachedToRefusal(const EffectPlanContext &ctx,
     if (match == rules::Match::No) {
         return QStringLiteral("%1 can't be attached to %2; attach it by hand").arg(nameOf(card), nameOf(host));
     }
-    if (match == rules::Match::Unknown && uncertain.isEmpty()) {
+    if (match == rules::Match::Unknown) {
         uncertain = QStringLiteral("the server can't tell that %1 can be attached to %2; attach it by hand")
                         .arg(nameOf(card), nameOf(host));
     }

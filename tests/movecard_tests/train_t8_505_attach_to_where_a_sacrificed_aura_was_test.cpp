@@ -708,6 +708,27 @@ TEST_F(T8505AttachTest, AnEquipmentCreatureEntersUnattached)
     EXPECT_EQ(sword->getParentCard(), nullptr);
 }
 
+// A bestowed creature card is an Aura while attached: it is no host, and it doesn't stop the search.
+TEST_F(T8505AttachTest, AnAttachedCreatureCardIsSkipped)
+{
+    startGame();
+    Server_Player *p = players[0];
+    onlyEquipmentInLibrary(p, "Test Sword");
+    Server_Card *bear = put(p, "Test Bear");
+    Server_Card *bestowed = put(p, "Test Golem");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(bestowed, nullptr);
+    attachTo(bestowed, bear);
+    Server_Card *quest = put(p, "Test Quest", ZoneNames::STACK);
+    ASSERT_NE(quest, nullptr);
+
+    GameEventStorage asked;
+    pickTheFoundCard(p, quest, asked);
+    Server_Card *sword = findIn(p, ZoneNames::TABLE, "Test Sword");
+    ASSERT_NE(sword, nullptr) << noticeText(asked).toStdString();
+    EXPECT_EQ(sword->getParentCard(), bear) << "the only host left is taken without a question";
+}
+
 // A creature the server can't judge refuses the search with a message, instead of leaving the card unattached.
 TEST_F(T8505AttachTest, AHostTheServerCantJudgeRefusesTheSearch)
 {
