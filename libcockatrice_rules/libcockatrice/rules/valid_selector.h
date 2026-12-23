@@ -847,6 +847,9 @@ public:
         Base base = Base::None;
         /// `withMoreLandsThanYou`: the player controls more lands than the source's controller.
         bool moreLandsThanYou = false;
+        /// `withMostPermanentInPlay`: the player controls more permanents than each other player (a tie names
+        /// nobody, like Forge's "more permanents than each other player").
+        bool mostPermanents = false;
 
         [[nodiscard]] bool isSupported() const
         {
@@ -857,6 +860,9 @@ public:
         /// The more-lands property against @p hasMoreLands (unset: the board can't be read). Yes without the property;
         /// Unknown never satisfies a restriction (a "can't" needs to be certain).
         [[nodiscard]] Match moreLands(std::optional<bool> hasMoreLands) const;
+        /// The most-permanents property against @p hasMost (unset: the board can't be read). Yes without the
+        /// property; Unknown never satisfies a restriction.
+        [[nodiscard]] Match mostPermanentsMatch(std::optional<bool> hasMost) const;
     };
     static PlayerTerm parsePlayerTerm(const QString &text);
 
