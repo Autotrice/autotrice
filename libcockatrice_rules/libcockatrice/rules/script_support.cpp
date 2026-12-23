@@ -3734,12 +3734,13 @@ static bool damageMayHitPlayers(const ScriptAbility &ability)
            kind != Kind::TriggeredTarget;
 }
 
-/// COST-PAID-LKI: the server records the facts of the cards an activated ability's cost sacrifices or discards only
-/// when the cost has exactly one Sac/Discard/Return part of @p kind and the pick reader accepts it (server_mana.cpp,
-/// abilityPicked). A spell's sacrifice isn't recorded.
+/// COST-PAID-LKI: the server records the facts of the cards a spell or activated ability's cost sacrifices or
+/// discards only when the cost has exactly one Sac/Discard/Return part of @p kind and the pick reader accepts it
+/// (server_mana.cpp, abilityPicked).
 static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
 {
-    if (ability.kind != QLatin1String("AB") || !ability.has(QStringLiteral("Cost"))) {
+    if ((ability.kind != QLatin1String("AB") && ability.kind != QLatin1String("SP")) ||
+        !ability.has(QStringLiteral("Cost"))) {
         return false;
     }
     int picks = 0;
@@ -3752,9 +3753,27 @@ static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
             named = part.kind == kind ? &part : nullptr;
         }
     }
+    if (picks != 1 || !named) {
+        return false;
+    }
+    // A `;` in a pick selector is Forge's "or" (Hellish Sideswipe's `Sac<1/Artifact;Creature>`): every kind must be
+    // readable, as the server's pick loop requires.
+    const QStringList alternatives = named->selector.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+    if (alternatives.size() > 1) {
+        for (const QString &alternative : alternatives) {
+            CostPart one = *named;
+            one.selector = alternative.trimmed();
+            AltCostPick pick;
+            QStringList why;
+            if (!AltCostPick::fromAbilityCostPart(one, pick, why) || !why.isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
     AltCostPick pick;
     QStringList why;
-    return picks == 1 && named && AltCostPick::fromAbilityCostPart(*named, pick, why);
+    return AltCostPick::fromAbilityCostPart(*named, pick, why);
 }
 
 static bool costRecordsSacrifice(const ScriptAbility &ability)
@@ -4749,6 +4768,7 @@ void checkChain(const CardFace &face,
             // `TriggerCount$Amount`. The reflex offer token carries the spawner's record, so `Spawner>`-prefixed
             // (and bare) Triggered* names still read what the spawning trigger supplied.
             TriggerScope refScope = triggerScope;
+            refScope.hasSpawner = true;
             refScope.hasTriggerAmount = ability.has(QStringLiteral("TriggerAmount"));
             checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, refTargeted, refChosen, refFlow,
                        depth + 1, refScope);
@@ -5516,7 +5536,8 @@ void checkTrigger(const CardFace &face,
                   bool remembers = false,
                   bool allowStaticRun = true,
                   bool effectHosted = false,
-                  bool remembersPlayers = false)
+                  bool remembersPlayers = false,
+                  bool delayed = false)
 {
     if (staticTriggerIsNoop(face, trigger)) {
         return;
@@ -5684,6 +5705,8 @@ void checkTrigger(const CardFace &face,
     if (effectHosted) {
         chainFace.svars = withoutEffectExileLinks(face.svars, execute);
     }
+    TriggerScope scope = triggerScopeForSpec(spec);
+    scope.hasSpawner = delayed;
     // G9a: the root link's own Cost$ is charged through the Unless payment (see UnlessSpec::fromTriggerCost).
     const ScriptAbility triggerRoot = ScriptAbility::parse(chainFace.svars.value(execute));
     // COST-PAID-LKI: the root link may pay a cost the server records (a sacrifice, discard or return), which a
@@ -5692,8 +5715,7 @@ void checkTrigger(const CardFace &face,
     flow.sacRecorded = costRecordsSacrifice(triggerRoot);
     flow.returnRecorded = costRecordsReturn(triggerRoot);
     flow.discardRecorded = costRecordsDiscard(triggerRoot);
-    checkChain(chainFace, UnlessSpec::fromTriggerCost(triggerRoot), reasons, targeted, playerChosen, flow, 0,
-               triggerScopeForSpec(spec));
+    checkChain(chainFace, UnlessSpec::fromTriggerCost(triggerRoot), reasons, targeted, playerChosen, flow, 0, scope);
 }
 
 } // namespace
@@ -6045,6 +6067,11 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     }
     // DEFINED-MORE: the triggering card exists only where the trigger's event hands one over.
     QStringList triggeredReasons;
+    if ((ability.api == QLatin1String("CopySpellAbility") || ability.api == QLatin1String("CopyPermanent")) &&
+        !triggerScope.hasSpawner && DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).usesSpawner()) {
+        triggeredReasons.append(
+            QStringLiteral("defined:%1.%2").arg(ability.api, ability.param(QStringLiteral("Defined")).trimmed()));
+    }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         const DefinedSpec named = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
         // A player's counter (radiation, energy, ...) goes on the player the form names: the damaged player of a
@@ -6059,21 +6086,23 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // A spell-cast trigger's TriggeredCard is the spell on the stack; any reader can name it (the handler decides
         // whether it can act on a stack card).
         const bool spellForm = named.usesTriggered() && triggerScope.hasTriggeredSpell;
-        if (named.usesOwnTriggered() &&
-            ((named.usesTriggered() && !triggerScope.readsTriggeredCard() && !newCardForm && !spellForm) ||
-             (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
-             (named.usesTriggeredAttacker() &&
-              !(named.plural ? triggerScope.hasTriggeredAttackers : triggerScope.hasTriggeredAttacker)) ||
-             (named.usesTriggeredBlocker() &&
-              !(named.plural ? triggerScope.hasTriggeredBlockers : triggerScope.hasTriggeredBlocker)) ||
-             (named.usesTriggeredSource() &&
-              !(named.plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) ||
-             (named.usesTriggeredTargetCard() &&
-              !(named.plural
-                    ? triggerScope.hasTriggeredTargets
-                    : (triggerScope.hasTriggeredTargetCard || (playerCounter && triggerScope.hasTriggeredTarget)))) ||
-             (named.usesTriggeredSpellAbilityTargets() && !triggerScope.hasTriggeredSpellAbilityTargets) ||
-             (named.usesTriggeredCards() && !triggerScope.hasTriggeredCards))) {
+        if (named.usesSpawner() && !triggerScope.hasSpawner) {
+            triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
+        } else if (named.usesOwnTriggered() &&
+                   ((named.usesTriggered() && !triggerScope.readsTriggeredCard() && !newCardForm && !spellForm) ||
+                    (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
+                    (named.usesTriggeredAttacker() &&
+                     !(named.plural ? triggerScope.hasTriggeredAttackers : triggerScope.hasTriggeredAttacker)) ||
+                    (named.usesTriggeredBlocker() &&
+                     !(named.plural ? triggerScope.hasTriggeredBlockers : triggerScope.hasTriggeredBlocker)) ||
+                    (named.usesTriggeredSource() &&
+                     !(named.plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) ||
+                    (named.usesTriggeredTargetCard() &&
+                     !(named.plural ? triggerScope.hasTriggeredTargets
+                                    : (triggerScope.hasTriggeredTargetCard ||
+                                       (playerCounter && triggerScope.hasTriggeredTarget)))) ||
+                    (named.usesTriggeredSpellAbilityTargets() && !triggerScope.hasTriggeredSpellAbilityTargets) ||
+                    (named.usesTriggeredCards() && !triggerScope.hasTriggeredCards))) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         }
     }
@@ -6450,12 +6479,12 @@ QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger,
     return attributedZoneReasons(reasons);
 }
 
-QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers)
+QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers, bool delayed)
 {
     // P3b: an Effect's own trigger is run at the end of the causing command when its chain asks nothing, like a
     // printed `Static$ True` line (a granted trigger is not: it has no Effect entry to read or end).
     QStringList reasons;
-    checkTrigger(face, trigger, reasons, remembers, true, true);
+    checkTrigger(face, trigger, reasons, remembers, true, true, false, delayed);
     return attributedZoneReasons(reasons);
 }
 

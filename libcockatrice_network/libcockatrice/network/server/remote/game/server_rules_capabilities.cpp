@@ -228,7 +228,8 @@ void listAltCosts(const rules::CardFace &face, Response_CardSupport &out)
     quint32 index = 0;
     for (const rules::ScriptAbility &line : face.statics) {
         const rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(line, face.svars);
-        if (!alt.valid || line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Activated"))) {
+        if (!alt.valid || alt.forOtherSpells ||
+            line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Activated"))) {
             continue;
         }
         const QString cost = line.param(QStringLiteral("Cost")).trimmed();

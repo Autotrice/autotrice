@@ -1251,7 +1251,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         // A defined targeted player is carried by the entry like a remembered player, so the Phase filter reads it.
         r.append(checkEffectTriggerLine(scratch, trigger,
                                         link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber ||
-                                            spec.definedPlayer == QLatin1String("Targeted")));
+                                            spec.definedPlayer == QLatin1String("Targeted"),
+                                        true));
         // F3-10: a delayed trigger's `ValidPlayer$ Remembered` filter reads the players it carries: a player part of
         // `RememberObjects$` (ChosenPlayer, TargetedOwner, ...), a `Targeted` part (the target may be a player, as the
         // handler reads it), or DelayedTriggerDefinedPlayer$ Targeted. Without one the filter has nothing to read.
@@ -1958,6 +1959,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const bool rememberedRedirect = preParsed.kind == ReplacementSpec::DamageBodyLine &&
                                             preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
                                             preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered;
+            // T8-402: a redirect to the damage source's controller (Mirror Strike, Reverberation) is planned when
+            // the source is the set the Effect remembers: the server reads that player from the damage itself.
+            const bool sourceControllerRedirect =
+                preParsed.kind == ReplacementSpec::DamageBodyLine &&
+                preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
+                preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::SourceController &&
+                read.sourceRemembered;
             // S5c: an Untap line may hold the remembered player's step (`Player.IsRemembered`, Blinding Beam); the
             // step is the only place that names the set.
             const bool rememberedPlayerStep = line.api == QLatin1String("Untap") &&
@@ -2040,7 +2048,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         parsed.kind != ReplacementSpec::GameWinShieldLine &&
                         parsed.kind != ReplacementSpec::LifeReducedLine &&
                         parsed.kind != ReplacementSpec::TokenAmountLine &&
-                        parsed.kind != ReplacementSpec::DamageAmountLine && !rememberedRedirect) ||
+                        parsed.kind != ReplacementSpec::DamageAmountLine && !rememberedRedirect &&
+                        !sourceControllerRedirect) ||
                        (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
                        (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {
                 spec.reasons.append(parsed.reason());

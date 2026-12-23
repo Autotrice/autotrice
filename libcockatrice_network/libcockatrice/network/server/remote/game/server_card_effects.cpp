@@ -895,6 +895,33 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
             return Legality::Illegal;
         }
     }
+    if (spec.lostLifeThisTurn) {
+        // The player must have lost life this turn; the history keeps it per player. Without a history the answer
+        // is Unknown, never a silent No.
+        const auto history = player->getGame() ? player->getGame()->getTurnHistory() : nullptr;
+        if (!history) {
+            reason = QStringLiteral("can't read this turn's life loss; resolve it by hand");
+            return Legality::Unknown;
+        }
+        if (history->lifeLost.value(player->getPlayerId(), 0) <= 0) {
+            reason = QStringLiteral("%1 did not lose life this turn")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Illegal;
+        }
+    }
+    if (spec.wasDealtDamageThisTurn) {
+        // The player must have been dealt damage this turn; the history keeps the total per player.
+        const auto history = player->getGame() ? player->getGame()->getTurnHistory() : nullptr;
+        if (!history) {
+            reason = QStringLiteral("can't read this turn's damage; resolve it by hand");
+            return Legality::Unknown;
+        }
+        if (history->damageTaken.value(player->getPlayerId(), 0) <= 0) {
+            reason = QStringLiteral("%1 was not dealt damage this turn")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Illegal;
+        }
+    }
     if (spec.notTriggeredActivator) {
         // `Player.!TriggeredActivator` (The Lord of Pain): another player than the one who activated the trigger.
         // The offer's record names the activator; without it the answer is Unknown, never a silent Yes.
@@ -3622,7 +3649,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             if (const QStringList why = rules::checkEffectTriggerLine(
-                    face, triggerLine, rules::effectTriggerRemembers(face.svars.value(triggerSvar)));
+                    face, triggerLine, rules::effectTriggerRemembers(face.svars.value(triggerSvar)), entry->delayed);
                 !why.isEmpty()) {
                 return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
             }
@@ -3794,6 +3821,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         return result;
     };
 
+    triggerScope.hasSpawner = card->hasSpawnerEvent();
     triggerScope.hasGift = !card->isOfferedAbility() && !card->isOfferedTrigger() && rules::hasGiftKeyword(face);
     QStringList skippedWarnings;
     if (support.vetoed && !typeCyclingOffer && !wardOffer && !card->isOfferedAbility() && !card->isOfferedTrigger()) {
@@ -7380,8 +7408,9 @@ QString runResolveSegment(SegmentContext &seg,
     // their one loyalty or defense counter. Nothing in the chain moves the damaged cards before the end.
     // @p source: the permanent a link's DamageSource$ names, whose own keywords change the damage (null: the
     // spell/ability).
-    // S2b: a permanent-held redirect DamageBodyLine is planned by planDamageRedirectBody instead of the gate (which
-    // blocks every DamageBodyLine). An Effect-held one stays blocked: hasDamageRedirectBody then says false.
+    // S2b: a redirect DamageBodyLine is planned by planDamageRedirectBody instead of the gate (which blocks every
+    // DamageBodyLine). T8-402: an Effect-held one is planned too when it sends the damage to the remembered set or to
+    // the damage source's controller (hasDamageRedirectBody reads those).
     const bool bodyFirst = effecthandlers::hasDamageRedirectBody(game, library);
     auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true,
                              const QString &damageApi = {}) {
@@ -10388,7 +10417,7 @@ QString runResolveSegment(SegmentContext &seg,
                         // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
                         effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
                             game, library, players, handlerContext, effectDamageSource, effectDamageSourceController, p,
-                            hurtAmount);
+                            hurtAmount, false, effectDamageSource);
                         if (!body.refusal.isEmpty()) {
                             return body.refusal;
                         }

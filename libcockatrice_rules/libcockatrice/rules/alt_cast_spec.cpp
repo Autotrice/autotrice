@@ -481,6 +481,8 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
             out.reasons.append(QStringLiteral("validSA:") + validSA);
         }
     }
+    out.forOtherSpells = validSA != QLatin1String("Spell.Self") &&
+                         line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self");
     if (line.has(QStringLiteral("ValidCard")) &&
         line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
         out.validCardSelector = ValidSelector::parse(line.param(QStringLiteral("ValidCard")).trimmed());
@@ -539,7 +541,8 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
     QList<AlternativeCostStatic> result;
     for (const ScriptAbility &line : face.statics) {
         const AlternativeCostStatic parsed = parse(line, face.svars);
-        if (parsed.valid && !line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Activated"))) {
+        if (parsed.valid && !parsed.forOtherSpells &&
+            !line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Activated"))) {
             result.append(parsed);
         }
     }
