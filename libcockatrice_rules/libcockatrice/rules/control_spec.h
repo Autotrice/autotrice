@@ -123,8 +123,8 @@ struct ControlSpec
     /// @p allowX accepts `cmcLEX` style tests in ValidTgts$ (the target legality check reads SVar X).
     /// @p svars is the face's SVar map: when given, ValidTgts$ is read with the same X, Y and named-value
     /// binding the target picker does (`Creature.powerLTZ` with `Z:Count$CardPower`).
-    static ControlSpec parse(const ScriptAbility &line, bool allowX = false,
-                             const QMap<QString, QString> *svars = nullptr);
+    static ControlSpec
+    parse(const ScriptAbility &line, bool allowX = false, const QMap<QString, QString> *svars = nullptr);
 
     /// Every control line of a face: `A:` abilities, `S:` statics and ability SVars (sub-abilities).
     static QList<ControlSpec> parseFace(const CardFace &face);

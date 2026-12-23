@@ -74,8 +74,8 @@ TEST(T8_453XBindingPowerToughnessMana, GainControlTargetReadsY)
 // Without the SVar the test still names a value nobody has: the line stays manual.
 TEST(T8_453XBindingPowerToughnessMana, GainControlTargetWithoutTheSVarStaysManual)
 {
-    const QStringList reasons = reasonsFor(
-        face(QStringLiteral("AB$ GainControl | ValidTgts$ Creature.powerLTZ | LoseControl$ LeavesPlay")));
+    const QStringList reasons =
+        reasonsFor(face(QStringLiteral("AB$ GainControl | ValidTgts$ Creature.powerLTZ | LoseControl$ LeavesPlay")));
     EXPECT_TRUE(reasons.contains(QStringLiteral("valid:powerLTZ"))) << reasons.join(QLatin1Char(',')).toStdString();
 }
 
@@ -91,8 +91,8 @@ TEST(T8_453XBindingPowerToughnessMana, GainControlTargetWithUnreadableSVarStaysM
 // ControlSpec keeps the variable name so the picker can bind it, and only when the face defines it.
 TEST(T8_453XBindingPowerToughnessMana, ControlSpecKeepsTheVariableItWillBind)
 {
-    const ScriptAbility line =
-        ScriptAbility::parse(QStringLiteral("AB$ GainControl | ValidTgts$ Creature.powerLTZ | LoseControl$ LeavesPlay"));
+    const ScriptAbility line = ScriptAbility::parse(
+        QStringLiteral("AB$ GainControl | ValidTgts$ Creature.powerLTZ | LoseControl$ LeavesPlay"));
     const QMap<QString, QString> svars{{QStringLiteral("Z"), QStringLiteral("Count$CardPower")}};
     const ControlSpec withZ = ControlSpec::parse(line, true, &svars);
     ASSERT_TRUE(withZ.tgts.isSupported()) << withZ.tgts.unsupported.join(QLatin1Char(',')).toStdString();
@@ -108,11 +108,11 @@ TEST(T8_453XBindingPowerToughnessMana, ControlSpecKeepsTheVariableItWillBind)
 // parseFace judges each line against its own face's SVars.
 TEST(T8_453XBindingPowerToughnessMana, ControlSpecFaceReadsTheFacesSVars)
 {
-    CardFace parsed = CardScript::parse(
-                          QStringLiteral("Name:Test Card\nManaCost:1\nTypes:Creature\nPT:2/2\n"
+    CardFace parsed =
+        CardScript::parse(QStringLiteral("Name:Test Card\nManaCost:1\nTypes:Creature\nPT:2/2\n"
                                          "A:AB$ GainControl | ValidTgts$ Creature.powerLTZ | LoseControl$ LeavesPlay\n"
                                          "SVar:Z:Count$CardPower\n"))
-                          .faces[0];
+            .faces[0];
     const QList<ControlSpec> specs = ControlSpec::parseFace(parsed);
     ASSERT_FALSE(specs.isEmpty());
     EXPECT_TRUE(specs[0].tgts.isSupported()) << specs[0].tgts.unsupported.join(QLatin1Char(',')).toStdString();

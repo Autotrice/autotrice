@@ -103,7 +103,9 @@ void readTargetCounts(const ScriptAbility &line, ControlSpec &s)
     }
 }
 
-void readValidTgts(const ScriptAbility &line, ControlSpec &s, bool allowX = false,
+void readValidTgts(const ScriptAbility &line,
+                   ControlSpec &s,
+                   bool allowX = false,
                    const QMap<QString, QString> *svars = nullptr)
 {
     s.validTgts = line.param(QStringLiteral("ValidTgts")).trimmed();
