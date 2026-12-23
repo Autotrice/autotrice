@@ -726,6 +726,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_477_removing_counters_of_any_kind_from_chosen_test
   t8_499_cumulative_upkeep_paid_or_not_paid_test
   t8_475_targeted_player_words_and_count_over_all_test
+  t8_513_loops_that_change_a_different_player_each_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
