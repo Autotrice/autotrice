@@ -1,4 +1,4 @@
-# name: Miirym Bracket 3.5 (duplicated from ShadowGiphang)
+# name: Miirym Bracket 3.5
 # commander: Miirym, Sentinel Wyrm
 # tier: seed
 # votes: 2
