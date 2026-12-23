@@ -318,8 +318,9 @@ private:
     /// M1-3: the cleanup step has no Cockatrice phase; Phase$ Cleanup lines use this number.
     static constexpr int CLEANUP_PHASE = 11;
     static constexpr int MAXIMUM_HAND_SIZE = 7;
-    /// Cleanup step: the Phase$ Cleanup hooks, then the hand-size check. True when the active player's hand is over
-    /// their limit (HAND_SIZE_EXCEEDED sent): the caller holds the turn.
+    /// Cleanup step: the Phase$ Cleanup hooks, then the hand-size check (Commander rules). True when the active
+    /// player's hand is over their limit (HAND_SIZE_EXCEEDED sent): the caller holds the turn. An offered cleanup
+    /// trigger is held through cleanupTriggerHold instead.
     bool runCleanupHooks(GameEventStorage &ges);
     /// The maximum hand size of @p player now (statics included); -1 when unlimited.
     int handSizeLimit(Server_Player *player);
@@ -1131,16 +1132,22 @@ public:
     /// Returns true when it halted.
     bool passTurn(bool force = false);
     /// Ends the turn. Commander rules: cleanup runs once and holds the turn while the active player's hand is over
-    /// their limit (see handSizeHeldPlayer()), unless @p force (a judge's pass) says to go on anyway.
+    /// their limit (see handSizeHeldPlayer()), unless @p force (a judge's pass) says to go on anyway. Any ruleset:
+    /// a trigger offered in the cleanup step also holds the turn until it is dealt with (CR 514.3a).
     void nextTurn(bool force = false);
     /// The player whose cleanup is held for discarding down to their maximum hand size; -1 when none.
     int handSizeHeldPlayer() const;
+    /// The player whose cleanup is held for an offered trigger still on the stack; -1 when none.
+    int cleanupTriggerHeldPlayer() const;
     /// A player's choice to keep an oversized hand: lifts the hold and finishes the turn. False when @p playerId is
     /// not the held player.
     bool keepHandSize(int playerId, GameEventStorage &ges);
     /// After a command: releases the hold once the held player's hand is within their (re-evaluated) limit.
     /// True when the turn went on.
     bool releaseHandSizeHoldIfMet(GameEventStorage &ges);
+    /// After a command: releases a cleanup-trigger hold once nothing is offered on the stack any more, running
+    /// cleanup again. True when the turn went on.
+    bool releaseCleanupTriggerHoldIfMet(GameEventStorage &ges);
     /// EndTurn (CR 723): ends the turn at once and goes to the cleanup step, so neither the end step's triggers nor
     /// its stops come up. Anything still unfinished of the turn is skipped; cleanup and the next turn run as
     /// nextTurn().

@@ -129,6 +129,7 @@ struct Server_Game::RulesState
     bool endStepHandled = false;
     int handSizeHold = -1;      ///< the active player whose cleanup waits for a hand within the limit; -1 none
     int handSizeHoldLimit = -1; ///< the limit the last HAND_SIZE_EXCEEDED named
+    int cleanupTriggerHold = -1; ///< the active player whose cleanup waits for an offered trigger to be dealt with
     QList<EndStepDuty> endStepDuties;
     QList<EndStepDuty> departedUnearths;
     int offeredPhasesThisTurn = 0;
