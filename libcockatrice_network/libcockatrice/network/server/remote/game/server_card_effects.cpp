@@ -10704,9 +10704,18 @@ QString runResolveSegment(SegmentContext &seg,
             const int baseTokensPlanned = tokensPlanned;
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = tokensPlanned;
-            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan, &handlerContext);
+            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan, &handlerContext, true);
                 !reason.isEmpty()) {
                 return reason;
+            }
+            if (!tokenPlan.counterType.isEmpty() && tokenPlan.counterAmount > 0) {
+                // TOKEN-COUNTERS: the counters land as the token is made; a counter line the server can't read
+                // could apply to it, so refuse rather than put the wrong number (as the copy handler does).
+                if (const Server_Card *replacer =
+                        effectsupport::blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent)) {
+                    return QStringLiteral("%1 changes how counters are put on permanents; create the tokens by hand")
+                        .arg(nameOf(replacer));
+                }
             }
             if (tokenPlan.owner.kind == rules::PlayerSpec::Kind::TargetedController && !targetedController) {
                 return QStringLiteral("this effect needs a targeted permanent or spell's controller");
@@ -10871,6 +10880,8 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 step.tokens = perOwnerPlan.tokens;
                 step.tokenPt = perOwnerPlan.pt;
+                step.tokenCounterType = perOwnerPlan.counterType;
+                step.tokenCounterAmount = perOwnerPlan.counterAmount;
                 if (!perOwnerPlan.pumpKeywords.isEmpty()) {
                     // W11-TOKEN-PUMP: a template buff; the CreateTokens step gives each new token a copy.
                     EndOfTurnBuff grant;
@@ -11809,6 +11820,18 @@ QString runResolveSegment(SegmentContext &seg,
                             false, look.color, step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
                         if (step.tapped) {
                             mutators::setCardTapped(owner, ges, token->getId(), true, false);
+                        }
+                        // TOKEN-COUNTERS: `WithCountersType$`: the counters go on in this same step, before the
+                        // token is checked for lethal damage, so a 0/0 token with +1/+1 counters survives, and undo
+                        // removes them with the token.
+                        if (!step.tokenCounterType.isEmpty() && step.tokenCounterAmount > 0) {
+                            const int counters = effectsupport::replacedCounterCount(
+                                library, players, token, owner, step.tokenCounterType, step.tokenCounterAmount, owner,
+                                enteringWith(game, token));
+                            if (counters > 0) {
+                                (void)mutators::setCardCounterByType(ges, owner->getPlayerId(), table, token,
+                                                                     step.tokenCounterType, counters);
+                            }
                         }
                         undoStep.createdTokenIds.append(token->getId());
                         if (step.tokenGroup >= 0) {
