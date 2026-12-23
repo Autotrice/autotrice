@@ -7830,6 +7830,17 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-UMBRA (CR 702.88a): the server replaces the destruction of the enchanted permanent by destroying
             // the Aura (server_card_effects.cpp), so the line is understood and runs. Any other shape is manual.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Hideaway")) {
+            // KW-HIDEAWAY: CardScript::parse expands Hideaway:<N> (a plain positive integer) into a ChangesZone
+            // trigger running a Dig, which the `T:` and effect checks judge. X or another shape is not expanded and
+            // stays manual by name.
+            entry.recognised = true;
+            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (!ok || amount < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Hideaway.amount"));
+            }
         } else if (entry.family == QLatin1String("Ingest") || entry.family == QLatin1String("Increment") ||
                    entry.family == QLatin1String("Extort")) {
             // KW-INGEST / KW-INCREMENT / KW-EXTORT: CardScript::parse expands Ingest and Increment into their

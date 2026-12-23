@@ -1345,6 +1345,32 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-HIDEAWAY (CR 702.75a): `K:Hideaway:<N>` is "when this permanent enters, look at the top N cards of your
+    // library, exile one face down, then put the rest on the bottom in a random order". Written the way Forge scripts
+    // it, so the generic ChangesZone trigger path and Dig play it. Several instances (Evercoat Ursine has two
+    // Hideaway:3) are separate triggers, each with its own SVar.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (parts[0].trimmed() != QLatin1String("Hideaway") || !ok || amount < 1) {
+                continue;
+            }
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                               "Execute$ HideawayDig%1")
+                    .arg(suffix)));
+            face.svars.insert(QStringLiteral("HideawayDig") + suffix,
+                              QStringLiteral("DB$ Dig | Defined$ You | DigNum$ %1 | ChangeNum$ 1 | DestinationZone$ "
+                                             "Exile | ExileFaceDown$ True | WithMayLook$ True | NoReveal$ True | "
+                                             "DestinationZone2$ Library | LibraryPosition2$ -1 | RestRandomOrder$ True")
+                                  .arg(amount));
+            ++instance;
+        }
+    }
     // KW-FLANKING: each plain `K:Flanking` line is "whenever a creature without flanking blocks this
     // creature, the blocking creature gets -1/-1 until end of turn". AttackerBlockedByCreature offers one event per
     // blocker, so each blocking creature is pumped on its own.
