@@ -4681,9 +4681,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
             const qsizetype passStart = chain.size();
             bool lazy = false;
+            EffectPlanContext repeatContext{game, caster, &library, card, &expandedSvars, sourcePermanent};
+            // T8-514: an optional Repeat asks between passes; the answer re-plans the loop from the start.
+            repeatContext.ask = ask;
             effectsupport::repeatPasses(
-                link, {game, caster, &library, card, &expandedSvars, sourcePermanent}, players, &halted,
-                &prompts.refusal, [&](const rules::ScriptAbility &pass) { self(self, pass, depth + 1); }, &lazy);
+                link, repeatContext, players, &halted, &prompts.refusal,
+                [&](const rules::ScriptAbility &pass) { self(self, pass, depth + 1); }, &lazy);
             if (lazy && !halted && chain.size() > passStart) {
                 // RP1: later passes are spliced raw from the SVars, so the first must have expanded as written (no
                 // pick, confirm, branch or gate rewrote it).
@@ -8719,6 +8722,25 @@ QString runResolveSegment(SegmentContext &seg,
                 verdict = effectsupport::repeatVerdict(markerLink, handlerContext, passes, &why);
             } else {
                 why = QStringLiteral("repeat:Repeat.unspliced");
+            }
+            if (verdict == effectsupport::RepeatVerdict::Again &&
+                markerLink.param(QStringLiteral("RepeatOptional")).trimmed() == QLatin1String("True")) {
+                // T8-514: the stop condition still allows a pass, so the caster decides ("you may roll again").
+                // A RepeatOptional$ without a stop asked the same question while its passes were planned.
+                PromptSpec spec;
+                spec.kind = PromptSpec::Confirm;
+                const QString text = markerLink.param(QStringLiteral("RepeatOptionalMessage")).trimmed();
+                spec.text = text.isEmpty() ? QStringLiteral("Repeat this effect?") : text;
+                spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                {QStringLiteral("no"), QStringLiteral("No")}};
+                spec.responderId = caster->getPlayerId();
+                QStringList keys;
+                if (!ask(spec, keys)) {
+                    return prompts.refusal; // the question is open: the resolve is planned again with the answer
+                }
+                if (keys.value(0) != QLatin1String("yes")) {
+                    verdict = effectsupport::RepeatVerdict::Stop;
+                }
             }
             QList<rules::ScriptAbility> spliced;
             if (verdict == effectsupport::RepeatVerdict::Again) {
