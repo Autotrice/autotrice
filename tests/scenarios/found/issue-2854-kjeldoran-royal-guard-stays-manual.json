@@ -1,0 +1,65 @@
+{
+  "name": "issue-2854-kjeldoran-royal-guard-stays-manual",
+  "origin": "#2854 (closed): Kjeldoran Royal Guard's redirect of unblocked combat damage is not applied by the server, so the ability must be refused (manual) rather than resolve as supported while the damage still hits the player",
+  "cards": [
+    "Kjeldoran Royal Guard",
+    "Hill Giant"
+  ],
+  "setup": {
+    "active": "B",
+    "phase": "main1",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Kjeldoran Royal Guard",
+          "ready": true
+        }
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Hill Giant",
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "B",
+      "do": "declare_attacker",
+      "card": "Hill Giant",
+      "defender": {
+        "player": "A"
+      }
+    },
+    {
+      "by": "B",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "declare_blockers"
+    },
+    {
+      "by": "A",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "A",
+      "do": "activate",
+      "card": "Kjeldoran Royal Guard",
+      "index": 0,
+      "expect": {
+        "refused": "not automated"
+      }
+    }
+  ]
+}

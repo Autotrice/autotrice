@@ -206,5 +206,5 @@
       }
     }
   ],
-  "xfail": "#2725 (differs): the trigger is not even offered after the cast (no offer, nothing exiled), with 30 cards in each library and also with a 10-card library, so the >20 refusal in the issue is not what is seen"
+  "xfail": "#2725 (differs): with a correct cast (hand to stack, pay {B}x6, resolve) the 'if it was cast' ETB trigger is never offered (no offer, nothing exiled) with 30 or 10 cards in each library and also with SkipReorder$ True added, so the >20 refusal (library_look_handler kMaxLook) in the issue is not reached"
 }
