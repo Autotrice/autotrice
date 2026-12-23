@@ -306,6 +306,7 @@ struct CardFacts
     QList<QChar> colored; ///< W U B R G, one per symbol
     bool castable = true; ///< false for X, hybrid, Phyrexian and other costs the bot does not plan
     bool isLand = false;
+    QString unplayable; ///< the card type that cannot be cast or played from a hand (Vanguard, Conspiracy, ...), else empty
     bool isCreature = false;
     bool hasTargets = false;
     bool xTargets = false;   ///< TargetMin$/TargetMax$ X: one target per point of X paid
@@ -342,6 +343,11 @@ CardFacts parseFacts(const QString &name, const QString &script)
                 }
             }
         } else if (line.startsWith("Types:")) {
+            for (const char *t : {"Vanguard", "Conspiracy", "Stickers", "Scheme", "Plane", "Phenomenon", "Dungeon"}) {
+                if (f.unplayable.isEmpty() && line.mid(6).trimmed().split(QChar(' ')).contains(QLatin1String(t))) {
+                    f.unplayable = QLatin1String(t);
+                }
+            }
             f.isLand = line.contains("Land");
             f.isCreature = line.contains("Creature");
             f.isInstant = line.contains("Instant");
@@ -1541,6 +1547,10 @@ private:
         }
         const int notesBefore = int(notes.size());
         resolveProbeBudget = 2;
+        if (!cf.unplayable.isEmpty()) { // a Vanguard, Conspiracy, Stickers... card is never cast from a hand: nothing to resolve
+            probeFinding("manual", "not a playable card type (" + cf.unplayable + ")");
+            return;
+        }
         // Cast (or play) the copy in hand.
         inHand = zone(0, ZoneNames::HAND)->getCard(handId);
         bool played = false;
