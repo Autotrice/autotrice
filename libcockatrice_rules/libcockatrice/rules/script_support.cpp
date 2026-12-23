@@ -392,6 +392,32 @@ bool definedAllowsValid(const QString &api)
            api == QLatin1String("CopyPermanent"); // effects/copy_permanent.cpp plans the copies
 }
 
+/// GRAVEYARD-KEYWORDS: a Pump that grants Escape or Unearth to a graveyard card. The resolve handler
+/// (FlashbackGrantHandler in game/effects/effect_static_handler.cpp) keeps the keyword where
+/// grantedGraveyardKeywordsOf reads it, so the card may be cast (Escape) or unearthed (Unearth) from the graveyard.
+/// Only the exact form the handler runs is read: PumpZone$ Graveyard alone, a targeted link aimed at a graveyard card,
+/// an until-end-of-turn duration (the default) and a supported Escape/Unearth cost.
+bool graveyardKeywordPump(const ScriptAbility &ability)
+{
+    if ((ability.api != QLatin1String("Pump") && ability.api != QLatin1String("PumpAll")) ||
+        ability.param(QStringLiteral("PumpZone")).trimmed() != QLatin1String("Graveyard")) {
+        return false;
+    }
+    if (ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("TgtZone")).trimmed() != QLatin1String("Graveyard")) {
+        return false; // the keyword is granted to the targeted graveyard card
+    }
+    const QString duration = ability.param(QStringLiteral("Duration")).trimmed();
+    if (!duration.isEmpty() && duration != QLatin1String("EOT") && duration != QLatin1String("EndOfTurn") &&
+        duration != QLatin1String("UntilEndOfTurn")) {
+        return false; // the handler records an until-end-of-turn grant
+    }
+    QString text = ability.param(QStringLiteral("KW")).trimmed();
+    text.replace(QLatin1String("CardManaCost"), QLatin1String("1")); // the card's own cost, read at resolve
+    const AltCastSpec spec = AltCastSpec::parse(text);
+    return (spec.kind == AltCastSpec::Escape || spec.kind == AltCastSpec::Unearth) && spec.isSupported();
+}
+
 /// Players a non-targeted effect may name with Defined$.
 const QSet<QString> &supportedDefinedPlayers()
 {
@@ -2950,12 +2976,15 @@ void checkParams(const ScriptAbility &ability,
             // server records nothing for it). M5c: Stack is read too (a spell there is followed until the turn ends),
             // and All means every zone.
             const bool offBattlefield = !ability.has(QStringLiteral("ValidTgts"));
+            // GRAVEYARD-KEYWORDS: a Pump aimed at a graveyard card that grants it Escape or Unearth is read there.
+            const bool graveyardKeyword = graveyardKeywordPump(ability);
             for (const QString &zone : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                 const QString name = zone.trimmed();
                 if (name != QLatin1String("Battlefield") &&
                     !(offBattlefield && (name == QLatin1String("Hand") || name == QLatin1String("Graveyard") ||
                                          name == QLatin1String("Exile") || name == QLatin1String("Library") ||
-                                         name == QLatin1String("Stack") || name == QLatin1String("All")))) {
+                                         name == QLatin1String("Stack") || name == QLatin1String("All"))) &&
+                    !(graveyardKeyword && name == QLatin1String("Graveyard"))) {
                     reasons.append(QStringLiteral("param:%1.PumpZone").arg(ability.api));
                     break;
                 }

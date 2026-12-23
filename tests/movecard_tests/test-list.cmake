@@ -703,6 +703,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_455_small_statics_and_player_selectors_test
   t8_468_counts_over_hands_libraries_and_remembered_per_test
   t8_469_sacrificed_as_a_spell_cost_and_self_test
+  t8_470_graveyard_cards_that_gain_escape_or_unearth_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test

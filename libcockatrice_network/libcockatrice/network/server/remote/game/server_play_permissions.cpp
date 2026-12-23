@@ -10,6 +10,7 @@
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
+#include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -135,13 +136,19 @@ bool canFlashbackForManaCost(const rules::CardScriptLibrary &library, const Serv
     return face && rules::hasPayableManaCost(face->manaCost);
 }
 
-/// Escape is another way out of the graveyard, and its spell isn't exiled.
-bool hasPrintedEscape(Server_Game *game, const Server_Card *card)
+/// Escape is another way out of the graveyard, and its spell isn't exiled. A granted Escape counts too: the card
+/// may be cast with it this turn, so a Flashback permission beside it must not mark the spell exile-after.
+bool hasEscape(Server_Game *game, const Server_Card *card)
 {
     const rules::CardScriptLibrary *library = libraryOf(game);
     const rules::CardFace *face = library ? faceOf(*library, card) : nullptr;
-    return face &&
-           rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Escape).kind != rules::AltCastSpec::None;
+    if (face &&
+        rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Escape).kind != rules::AltCastSpec::None) {
+        return true;
+    }
+    // GRAVEYARD-KEYWORDS: an Escape a Pump granted the card in the graveyard (grantedGraveyardKeywordsOf).
+    return library &&
+           grantedGraveyardAltOf(game, *library, card, rules::AltCastSpec::Escape).kind != rules::AltCastSpec::None;
 }
 
 /// Whether the gate of a stored grant holds right now; a gate that can't be told offers nothing.
@@ -744,7 +751,7 @@ void PlayPermissionBook::setSpendOffers(Server_Game *game, int playerId, const Q
         }
     }
     for (auto it = onlyExiling.cbegin(); it != onlyExiling.cend(); ++it) {
-        if (it.value() && !hasPrintedEscape(game, it.key())) {
+        if (it.value() && !hasEscape(game, it.key())) {
             exileOffers.append({playerId, it.key()->getZone()->getName(), const_cast<Server_Card *>(it.key()),
                                 it.key()->getZoneChanges(), false});
         }
