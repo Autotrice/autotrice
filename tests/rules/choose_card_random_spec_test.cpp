@@ -85,17 +85,22 @@ TEST(ChooseCardRandomSpecTest, LibraryChoiceOutsideThatPoolStaysManual)
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Creature.IsRemembered,Land | ChoiceZone$ Library").contains(zone));
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Card.YouOwn+!IsRemembered | ChoiceZone$ Library").contains(zone));
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Land | ChoiceZone$ Library | AtRandom$ True").contains(zone));
-    // another player choosing, or reading another player's library
-    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library")
-                    .contains(zone));
-    // a targeted opponent chooses from the caster's remembered library (Thran Tome), so that shape is read
+    // an opponent, named or targeted, chooses from the caster's remembered cards (Thran Tome), so that shape is read
+    EXPECT_FALSE(reasonsOf("DB$ ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library")
+                     .contains(zone));
     EXPECT_FALSE(reasonsOf("DB$ ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library")
                      .contains(zone));
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Card.IsRemembered | ChoiceZone$ Library | ChoiceController$ "
                           "Remembered")
                     .contains(zone));
+    // another chooser is offered every remembered card, so a line that keeps one player's cards is refused
+    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library | "
+                          "ControlledByPlayer$ Chooser")
+                    .contains(zone));
     // a reveal of the pick is not emitted, and the other zones stay refused
     EXPECT_FALSE(supported("ChooseCard | Choices$ Creature.IsRemembered | ChoiceZone$ Library | Reveal$ True"));
+    EXPECT_FALSE(supported("ChooseCard | Defined$ Opponent | Choices$ Creature.IsRemembered | ChoiceZone$ Library | "
+                           "Reveal$ True"));
     EXPECT_FALSE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Sideboard"));
     // The command zone is a readable choice zone now.
     EXPECT_TRUE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Command"));

@@ -136,6 +136,9 @@ public:
             if (original->isOfferedTrigger()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());
                 copy->setOfferedEvent(original->getOfferedEvent()); // the whole record, every Triggered* field
+                if (original->hasSpawnerEvent()) {
+                    copy->setSpawnerEvent(original->getSpawnerEvent()); // and what its `Spawner>` subjects read
+                }
             }
             if (original->isOfferedAbility()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar()); // a granted ability's line

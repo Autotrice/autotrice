@@ -5029,6 +5029,17 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
         return nullptr;
     }
+    // The board lists the cards of the command zones. An Effect is kept as a stored entry instead, so counting them
+    // there (`ValidCommand Effect.YouCtrl+named...`) would always give 0: it stays manual (#2720).
+    if (commandZone) {
+        for (const QString &alternative : arg.split(QLatin1Char(','))) {
+            if (alternative.trimmed().section(QRegularExpression(QStringLiteral("[.+$ ]")), 0, 0) ==
+                QLatin1String("Effect")) {
+                reasons.append(QStringLiteral("count:") + keyword);
+                return nullptr;
+            }
+        }
+    }
     const bool plain =
         battlefieldZone && !graveyardZone && !exileZone && !stackZone && !handZone && !libraryZone && !commandZone;
     const bool grave = graveyardZone && !battlefieldZone;
