@@ -2059,7 +2059,7 @@ QStringList checkChangeZoneFromStack(const ScriptAbility &ability, bool playerCh
 /// haunt hosts, never the moved cards. Only that graveyard-to-exile move is read.
 static QStringList checkChangeZoneHaunting(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Haunting", "Origin",  "Destination", "Defined",
+    static const QSet<QString> allowed = {"Haunting",  "Origin",    "Destination", "Defined",
                                           "ValidTgts", "TgtPrompt", "Mandatory"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.param(QStringLiteral("Haunting")).trimmed() != QLatin1String("True")) {

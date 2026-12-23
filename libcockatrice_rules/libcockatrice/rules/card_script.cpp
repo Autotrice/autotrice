@@ -1990,7 +1990,8 @@ CardScript CardScript::parse(const QString &text)
     // `Haunting$ True` (the server links the exiled card to the target). A Haunt on a spell stays manual: it needs a
     // "put into a graveyard after resolving" trigger, which the script does not write.
     for (CardFace &face : script.faces) {
-        const bool creature = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Creature"));
+        const bool creature =
+            face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Creature"));
         int instance = 0;
         for (const QString &keyword : std::as_const(face.keywords)) {
             const QString line = keyword.trimmed();

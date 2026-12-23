@@ -2588,10 +2588,9 @@ void checkParams(const ScriptAbility &ability,
             const bool sourceCoveredByThisDefined =
                 ability.api == QLatin1String("Pump") && defined.kind == DefinedSpec::Self &&
                 ability.param(QStringLiteral("ThisDefinedAndTgts")).trimmed() == QLatin1String("Self");
-            const bool hauntingDefined =
-                ability.api == QLatin1String("ChangeZone") &&
-                ability.param(QStringLiteral("Haunting")).trimmed() == QLatin1String("True") &&
-                defined.kind == DefinedSpec::TriggeredNew;
+            const bool hauntingDefined = ability.api == QLatin1String("ChangeZone") &&
+                                         ability.param(QStringLiteral("Haunting")).trimmed() == QLatin1String("True") &&
+                                         defined.kind == DefinedSpec::TriggeredNew;
             if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight") &&
                 !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self")) &&
                 !definedBesidePlayerTarget(ability) && !sourceCoveredByThisDefined && !hauntingDefined &&

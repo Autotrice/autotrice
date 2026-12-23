@@ -1704,9 +1704,8 @@ void offerTriggers(Server_Game *game,
                 serverrules::rebaseNestedYou(context.facts, watcher.controller->getPlayerId());
                 context.facts.isSource = isSource;
                 const bool readsHauntedBy =
-                    std::any_of(prep.specs.cbegin(), prep.specs.cend(), [](const rules::TriggerSpec &judged) {
-                        return judged.validCard.readsHauntedBy();
-                    });
+                    std::any_of(prep.specs.cbegin(), prep.specs.cend(),
+                                [](const rules::TriggerSpec &judged) { return judged.validCard.readsHauntedBy(); });
                 if (readsHauntedBy) {
                     // KW-HAUNT: the card is haunted by this watcher when a haunt link remembers the watcher and
                     // names the card as its host.
@@ -1717,8 +1716,7 @@ void offerTriggers(Server_Game *game,
                             continue;
                         }
                         for (const RememberedObject &held : entry.remembered) {
-                            if (held.card == watcher.card.data() &&
-                                serverrules::rememberedObjectPresent(game, held)) {
+                            if (held.card == watcher.card.data() && serverrules::rememberedObjectPresent(game, held)) {
                                 context.facts.hauntedBySource = true;
                             }
                         }
