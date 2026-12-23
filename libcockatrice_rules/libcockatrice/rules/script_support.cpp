@@ -270,6 +270,7 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
                               const TriggerScope &triggerScope,
                               bool hasTarget,
                               bool loneParentTarget,
+                              const QMap<QString, QString> *svars,
                               bool &shared);
 
 /// The effects that act on each of several targets, one arrow per target (TargetMin$ / TargetMax$ above 1).
@@ -696,10 +697,21 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
                               const TriggerScope &triggerScope,
                               bool hasTarget,
                               bool loneParentTarget,
+                              const QMap<QString, QString> *svars,
                               bool &shared)
 {
     shared = true;
     const bool trueFlag = ability.param(key).trimmed() == QLatin1String("True");
+    if (key == QLatin1String("ValidAfterStack")) {
+        // AFTER-STACK: a target restriction applied once the ability is on the stack. Only the
+        // `Ability.IsTargeting <player selector>` form on a link that targets a player is read; the `Spell.<props>`
+        // spelling belongs to a MayPlay Continuous static (play_permission_static), another mechanism.
+        if (!ability.has(QStringLiteral("ValidTgts")) ||
+            TargetSpec::parseWithSVars(ability.param(QStringLiteral("ValidTgts")), svars).players == TargetSpec::None) {
+            return false;
+        }
+        return AfterStackTargets::parse(ability.param(key), svars).isSupported();
+    }
     if (key == QLatin1String("TargetingPlayer")) {
         // S1a2: another player picks the target. The server asks that player through the pick prompt, whatever
         // the effect, so the chooser only has to be a player form the resolver reads.
@@ -2121,7 +2133,7 @@ void checkParams(const ScriptAbility &ability,
         }
         bool sharedTargetKey = false;
         const bool sharedTargetKeyOk =
-            sharedTargetKeySupported(ability, key, triggerScope, hasTarget, loneParentTarget, sharedTargetKey);
+            sharedTargetKeySupported(ability, key, triggerScope, hasTarget, loneParentTarget, svars, sharedTargetKey);
         if (sharedTargetKey) {
             // T5-TARGET-KEYS: judged once for every API by the shared target reader (see the helper).
             if (!sharedTargetKeyOk) {
@@ -3232,7 +3244,8 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             // judgment reads this form. Keys the shared reader can't read yet keep the family's reason.
             bool shared = false;
             settled =
-                sharedTargetKeySupported(ability, what, triggerScope, hasTarget, loneParentTarget, shared) && shared;
+                sharedTargetKeySupported(ability, what, triggerScope, hasTarget, loneParentTarget, svars, shared) &&
+                shared;
         }
         if (settled) {
             reasons.removeAt(i);
@@ -4490,7 +4503,9 @@ void checkChain(const CardFace &face,
         if (!face.svars.contains(fallback)) {
             reasons.append(QStringLiteral("svar-missing:") + fallback);
         } else {
-            int fallbackTargeted = ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            // The fallback is spliced in after the link, so it reads the chain's earlier targets too
+            // (`ParentTarget` in it names the latest targeted link's target, as in the choices above).
+            int fallbackTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool fallbackChosen = playerChosen;
             ChainFlow fallbackFlow = flow;
             ScriptAbility fallbackLink = ScriptAbility::parse(face.svars.value(fallback));
@@ -5911,20 +5926,21 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // A spell-cast trigger's TriggeredCard is the spell on the stack; any reader can name it (the handler decides
         // whether it can act on a stack card).
         const bool spellForm = named.usesTriggered() && triggerScope.hasTriggeredSpell;
-        if ((named.usesTriggered() && !triggerScope.readsTriggeredCard() && !newCardForm && !spellForm) ||
-            (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
-            (named.usesTriggeredAttacker() &&
-             !(named.plural ? triggerScope.hasTriggeredAttackers : triggerScope.hasTriggeredAttacker)) ||
-            (named.usesTriggeredBlocker() &&
-             !(named.plural ? triggerScope.hasTriggeredBlockers : triggerScope.hasTriggeredBlocker)) ||
-            (named.usesTriggeredSource() &&
-             !(named.plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) ||
-            (named.usesTriggeredTargetCard() &&
-             !(named.plural
-                   ? triggerScope.hasTriggeredTargets
-                   : (triggerScope.hasTriggeredTargetCard || (playerCounter && triggerScope.hasTriggeredTarget)))) ||
-            (named.usesTriggeredSpellAbilityTargets() && !triggerScope.hasTriggeredSpellAbilityTargets) ||
-            (named.usesTriggeredCards() && !triggerScope.hasTriggeredCards)) {
+        if (named.usesOwnTriggered() &&
+            ((named.usesTriggered() && !triggerScope.readsTriggeredCard() && !newCardForm && !spellForm) ||
+             (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
+             (named.usesTriggeredAttacker() &&
+              !(named.plural ? triggerScope.hasTriggeredAttackers : triggerScope.hasTriggeredAttacker)) ||
+             (named.usesTriggeredBlocker() &&
+              !(named.plural ? triggerScope.hasTriggeredBlockers : triggerScope.hasTriggeredBlocker)) ||
+             (named.usesTriggeredSource() &&
+              !(named.plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) ||
+             (named.usesTriggeredTargetCard() &&
+              !(named.plural
+                    ? triggerScope.hasTriggeredTargets
+                    : (triggerScope.hasTriggeredTargetCard || (playerCounter && triggerScope.hasTriggeredTarget)))) ||
+             (named.usesTriggeredSpellAbilityTargets() && !triggerScope.hasTriggeredSpellAbilityTargets) ||
+             (named.usesTriggeredCards() && !triggerScope.hasTriggeredCards))) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         }
     }
