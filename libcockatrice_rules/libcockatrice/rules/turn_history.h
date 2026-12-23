@@ -227,6 +227,9 @@ struct TurnHistory
     /// Damage dealt to each player this turn, and the combat part of it.
     QHash<int, int> damageTaken;
     QHash<int, int> combatDamageTaken;
+    /// The previous turn's damageTaken and combatDamageTaken, carried over when a turn begins.
+    QHash<int, int> damageTakenLastTurn;
+    QHash<int, int> combatDamageTakenLastTurn;
     /// PROWL: for each player dealt combat damage this turn, the creature type words of the sources that dealt it
     /// (`*` for a Changeling, `?` for a source whose types were unreadable).
     QHash<int, QSet<QString>> combatDamageTypesTaken;
