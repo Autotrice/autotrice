@@ -1915,8 +1915,11 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         return a;
     };
     // Describes one creature's damage to another creature, marking it lethal when it is.
+    // t8-542: Infect/Wither damage to a creature is dealt as -1/-1 counters (CR 120.3d), so the counters, not
+    // marked damage, decide lethality: the displayed toughness already counts the counters on it.
     auto describeCreatureDamage = [&](int sourcePid, const Server_Card *source, int targetPid,
-                                      const Server_Card *target, int amount, bool deathtouch, bool lifelink) {
+                                      const Server_Card *target, int amount, bool deathtouch, bool lifelink,
+                                      bool asCounters) {
         CombatAssignment *a = out.add_assignment();
         a->set_source_player_id(sourcePid);
         a->set_source_card_id(source->getId());
@@ -1926,18 +1929,22 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         a->set_deathtouch(deathtouch);
         a->set_lifelink(lifelink);
         int toughness = 0;
-        a->set_lethal((deathtouch && amount > 0) || (creaturedamage::toughnessOf(library, target, toughness) &&
-                                                     amount > 0 && target->getDamage() + amount >= toughness));
+        const bool toughnessKnown = creaturedamage::toughnessOf(library, target, toughness);
+        a->set_lethal((deathtouch && amount > 0) ||
+                      (toughnessKnown && amount > 0 &&
+                       (asCounters ? amount >= toughness : target->getDamage() + amount >= toughness)));
         return a;
     };
     // Whether the server can apply @p source's damage to the creature @p target; refuses and names the card if not.
     auto creatureDamageOk = [&](int sourcePid, const Server_Card *source, const QStringList &sourceKeywords,
                                 int targetPid, const Server_Card *target) {
-        for (const QString &banned : {QStringLiteral("Infect"), QStringLiteral("Wither")}) {
-            if (sourceKeywords.contains(banned)) {
-                refuse(QStringLiteral("%1 has %2, which puts -1/-1 counters on creatures; send its damage by hand")
-                           .arg(nameOf(source), banned.toLower()),
-                       sourcePid, source->getId());
+        // t8-542: Infect and Wither damage to a creature lands as -1/-1 counters; a counter replacement the
+        // server can't apply is refused before anything changes, as a fight does.
+        if (sourceKeywords.contains(QStringLiteral("Infect")) || sourceKeywords.contains(QStringLiteral("Wither"))) {
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    library, serverrules::livePlayers(game), rules::ReplacementSpec::AddCounterEvent)) {
+                refuse(QStringLiteral("%1 changes how counters are put; send the damage by hand").arg(nameOf(replacer)),
+                       targetPid, target->getId());
                 return false;
             }
         }
@@ -1992,10 +1999,12 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                            cid);
                     continue;
                 }
-                const bool deathtouch =
-                    given.deathtouch() || combatKeywordsOf(library, card).contains(QStringLiteral("Deathtouch"));
-                CombatAssignment *a =
-                    describeCreatureDamage(pid, card, tpid, target, given.amount(), deathtouch, given.lifelink());
+                const QStringList sourceKeywords = combatKeywordsOf(library, card);
+                const bool deathtouch = given.deathtouch() || sourceKeywords.contains(QStringLiteral("Deathtouch"));
+                const bool asCounters = sourceKeywords.contains(QStringLiteral("Infect")) ||
+                                        sourceKeywords.contains(QStringLiteral("Wither"));
+                CombatAssignment *a = describeCreatureDamage(pid, card, tpid, target, given.amount(), deathtouch,
+                                                             given.lifelink(), asCounters);
                 a->set_trample_over(false);
                 continue;
             }
@@ -2069,7 +2078,9 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             }
             describeCreatureDamage(blocker.first, blockerCard, pid, card, blockerPower,
                                    blockerKeywords.contains(QStringLiteral("Deathtouch")),
-                                   blockerKeywords.contains(QStringLiteral("Lifelink")));
+                                   blockerKeywords.contains(QStringLiteral("Lifelink")),
+                                   blockerKeywords.contains(QStringLiteral("Infect")) ||
+                                       blockerKeywords.contains(QStringLiteral("Wither")));
         }
 
         if (!dealsInStep(keywords, info.step, damageStepBefore, state.getDealtFirstStrike(), {pid, cid})) {
@@ -2085,6 +2096,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         const bool trample = keywords.contains(QStringLiteral("Trample"));
         const bool deathtouch = keywords.contains(QStringLiteral("Deathtouch"));
         const bool lifelink = keywords.contains(QStringLiteral("Lifelink"));
+        const bool asCounters =
+            keywords.contains(QStringLiteral("Infect")) || keywords.contains(QStringLiteral("Wither"));
 
         // A blocked attacker divides its damage among its blockers (rule 510.1c): by default lethal damage to
         // each in the order they blocked and the rest to the last one, or with trample to the player.
@@ -2147,6 +2160,9 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                             break;
                         }
                         int need = qMax(0, toughness - blocker.second->getDamage());
+                        if (asCounters) {
+                            need = qMax(0, toughness); // -1/-1 counters lower the displayed toughness
+                        }
                         if (deathtouch) {
                             need = qMin(need, 1);
                         }
@@ -2180,7 +2196,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 for (int i = 0; i < blockers.size(); ++i) {
                     if (amounts.at(i) > 0) {
                         describeCreatureDamage(pid, card, blockers.at(i).first, blockers.at(i).second, amounts.at(i),
-                                               deathtouch, lifelink);
+                                               deathtouch, lifelink, asCounters);
                     }
                 }
             }
@@ -2290,6 +2306,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 continue;
             }
             const bool deathtouch = keywords.contains(QStringLiteral("Deathtouch"));
+            const bool asCounters =
+                keywords.contains(QStringLiteral("Infect")) || keywords.contains(QStringLiteral("Wither"));
             QList<QPair<int, const Server_Card *>> blocked; // (player id, attacker) still on the battlefield
             bool ok = true;
             for (const CombatAttack &attack : state.getAttacks()) {
@@ -2318,6 +2336,9 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                         break;
                     }
                     need = qMax(0, toughness - blocked.at(i).second->getDamage());
+                    if (asCounters) {
+                        need = qMax(0, toughness); // -1/-1 counters lower the displayed toughness
+                    }
                     if (deathtouch) {
                         need = qMin(need, 1);
                     }
@@ -2337,7 +2358,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             for (int i = 0; i < blocked.size(); ++i) {
                 if (amounts.at(i) > 0) {
                     describeCreatureDamage(key.first, blocker, blocked.at(i).first, blocked.at(i).second, amounts.at(i),
-                                           deathtouch, keywords.contains(QStringLiteral("Lifelink")));
+                                           deathtouch, keywords.contains(QStringLiteral("Lifelink")), asCounters);
                 }
             }
         }
@@ -3336,12 +3357,47 @@ QString CombatResolver::deal(Server_Player *dealer,
                 }
                 noteDamage(source, controller, victim, target, amount);
             } else {
-                const int before = target->getDamage();
-                mutators::setCardDamage(victim, ges, target->getId(), before + amount);
-                damaged.append({target, victim, target->getDamage() - before, a.deathtouch()});
-                damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
-                if (target->getDamage() > before) {
-                    noteDamage(source, controller, victim, target, target->getDamage() - before);
+                // t8-542: Infect and Wither damage to a creature is dealt as -1/-1 counters (CR 120.3d), put
+                // through the counter replacements as a fight's damage is; deathtouch still makes it lethal.
+                const QStringList sourceKeywords = combatKeywordsOf(library, source);
+                const bool asCounters = sourceKeywords.contains(QStringLiteral("Infect")) ||
+                                        sourceKeywords.contains(QStringLiteral("Wither"));
+                if (asCounters) {
+                    QList<Server_Player *> livePlayers;
+                    for (Server_AbstractPlayer *each : game->getPlayers()) {
+                        if (auto *p = qobject_cast<Server_Player *>(each)) {
+                            livePlayers.append(p);
+                        }
+                    }
+                    const QString kind = QStringLiteral("M1M1");
+                    const int landing = effectsupport::replacedCounterCount(library, livePlayers, target, victim, kind,
+                                                                            amount, controller);
+                    const int before = target->getCounter(target->counterIdForType(kind));
+                    Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
+                    ResolveUndoStep counterStep;
+                    counterStep.kind = ResolveUndoStep::CardCounter;
+                    counterStep.playerId = victim->getPlayerId();
+                    if (victimTable && landing > 0 &&
+                        mutators::setCardCounterByType(ges, victim->getPlayerId(), victimTable, target, kind,
+                                                       before + landing, &counterStep)) {
+                        record.steps.append(counterStep);
+                        summary += QStringLiteral("; %1 gets %2 -1/-1 counter(s)").arg(nameOf(target)).arg(landing);
+                    }
+                    if (a.deathtouch()) {
+                        // No damage is marked, but deathtouch damage is lethal all the same (CR 702.2b).
+                        damaged.append({target, victim, 0, true});
+                        damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
+                    }
+                    // Still damage dealt (CR 120.3d): Mode$ DamageDone triggers see the amount, not the counters.
+                    noteDamage(source, controller, victim, target, amount);
+                } else {
+                    const int before = target->getDamage();
+                    mutators::setCardDamage(victim, ges, target->getId(), before + amount);
+                    damaged.append({target, victim, target->getDamage() - before, a.deathtouch()});
+                    damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
+                    if (target->getDamage() > before) {
+                        noteDamage(source, controller, victim, target, target->getDamage() - before);
+                    }
                 }
             }
         } else {

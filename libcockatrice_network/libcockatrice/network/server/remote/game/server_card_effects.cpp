@@ -1507,20 +1507,14 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
     return Legality::Legal;
 }
 
-/// The arrows drawn from @p spell, by any player: a spell that changed controller keeps the arrows its old
-/// controller drew (they are the spell's targets, not the drawer's).
+/// The arrows the caster drew from @p spell. Another player's arrow from it is only a pointer, never a target; a spell
+/// that changes controller hands its arrows to the new one (ControlSpellEffect).
 QList<Server_Arrow *> arrowsFrom(Server_Player *caster, const Server_Card *spell)
 {
     QList<Server_Arrow *> arrows;
-    Server_Game *game = caster ? caster->getGame() : nullptr;
-    if (!game) {
-        return arrows;
-    }
-    for (Server_AbstractPlayer *owner : game->getPlayers()) {
-        for (Server_Arrow *arrow : owner->getArrows()) {
-            if (arrow->getStartCard() == spell) {
-                arrows.append(arrow);
-            }
+    for (Server_Arrow *arrow : caster->getArrows()) {
+        if (arrow->getStartCard() == spell) {
+            arrows.append(arrow);
         }
     }
     return arrows;
@@ -3275,6 +3269,29 @@ void moveSpellOffStack(Server_Game *game,
     }
     if (flashbackExile) {
         const QString name = nameOf(card);
+        // The notice names the keyword that exiled it: Harmonize or Jump-start when the card has one (printed or
+        // granted to it in the graveyard) and no Flashback. Read before the move: a granted keyword is tied to the
+        // card as the cast left it, and the exile is a new object.
+        QString reason = QStringLiteral("flashback");
+        const rules::CardFace *exiledFace = serverrules::faceOf(library, card);
+        if (!exiledFace || rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Flashback).kind ==
+                               rules::AltCastSpec::None) {
+            const bool harmonize =
+                (exiledFace && rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Harmonize).kind !=
+                                   rules::AltCastSpec::None) ||
+                grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::Harmonize).kind !=
+                    rules::AltCastSpec::None;
+            const bool jumpStart =
+                (exiledFace && rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::JumpStart).kind !=
+                                   rules::AltCastSpec::None) ||
+                grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::JumpStart).kind !=
+                    rules::AltCastSpec::None;
+            if (harmonize) {
+                reason = QStringLiteral("harmonize");
+            } else if (jumpStart) {
+                reason = QStringLiteral("jump-start");
+            }
+        }
         moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(ZoneNames::EXILE), 0);
         const int spellId = card->getId();
         record.spellMovedCardId = spellId;
@@ -3284,19 +3301,6 @@ void moveSpellOffStack(Server_Game *game,
         exiled.set_card_id(spellId);
         exiled.set_card_name(name.toStdString());
         exiled.set_zone_name(ZoneNames::EXILE);
-        // The notice names the keyword that exiled it: Harmonize or Jump-start when the card has one and no Flashback.
-        QString reason = QStringLiteral("flashback");
-        const rules::CardFace *exiledFace = serverrules::faceOf(library, card);
-        if (exiledFace && rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Flashback).kind ==
-                              rules::AltCastSpec::None) {
-            if (rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Harmonize).kind !=
-                rules::AltCastSpec::None) {
-                reason = QStringLiteral("harmonize");
-            } else if (rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::JumpStart).kind !=
-                       rules::AltCastSpec::None) {
-                reason = QStringLiteral("jump-start");
-            }
-        }
         exiled.set_reason(reason.toStdString());
         ges.enqueueGameEvent(exiled, caster->getPlayerId());
     } else if (adventureExile) {
@@ -12189,11 +12193,16 @@ QString runResolveSegment(SegmentContext &seg,
         // ALT-S2: a spell cast from the graveyard with Flashback or Harmonize is exiled instead of going to the
         // graveyard. A redirect to exile that already applies stays the one that is announced.
         // PLAY-REPLACE-GRAVEYARD: a spell cast by a Play with `ReplaceGraveyard$ Exile` takes the same exile.
+        // GRAVEYARD-KEYWORDS: a Harmonize or Jump-start the card was granted in the graveyard counts too.
         const bool graveyardKeywordCast =
             card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !card->getFaceDown() &&
             (rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
              rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None ||
-             rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None);
+             rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None ||
+             grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::Harmonize).kind !=
+                 rules::AltCastSpec::None ||
+             grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::JumpStart).kind !=
+                 rules::AltCastSpec::None);
         if (!spellPlaced && (graveyardKeywordCast || card->getExileInsteadOfGrave()) &&
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
             spellVerdict.redirector = nullptr;
@@ -13495,6 +13504,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
         spellVerdict =
             moveVerdict(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
                         QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, false, planSpellFollowUp);
+        // GRAVEYARD-KEYWORDS: a Harmonize or Jump-start granted to the card in the graveyard exiles it too.
         const bool graveyardKeywordCast =
             st && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !spell->getFaceDown() &&
             (rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Flashback).kind !=
@@ -13502,6 +13512,10 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
              rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Harmonize).kind !=
                  rules::AltCastSpec::None ||
              rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::JumpStart).kind !=
+                 rules::AltCastSpec::None ||
+             grantedGraveyardAltOf(game, *libraryPtr, spell, rules::AltCastSpec::Harmonize).kind !=
+                 rules::AltCastSpec::None ||
+             grantedGraveyardAltOf(game, *libraryPtr, spell, rules::AltCastSpec::JumpStart).kind !=
                  rules::AltCastSpec::None);
         if ((graveyardKeywordCast || spell->getExileInsteadOfGrave()) &&
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
@@ -15328,7 +15342,10 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     if (spellBack && spellBack->getZone() == casterStack) {
         spellBack->setVanishedTargets(record.spellVanishedTargets);
         for (const ResolveArrowSnapshot &arrowSnap : record.spellArrows) {
-            redrawArrow(spellBack, caster, arrowSnap);
+            // Back to whoever drew it: another player's pointer must not come back as one of the caster's targets.
+            Server_Player *drawer =
+                arrowSnap.startPlayerId >= 0 ? findLivePlayer(game, arrowSnap.startPlayerId) : caster;
+            redrawArrow(spellBack, drawer, arrowSnap);
         }
     }
     for (const RestoredArrow &each : restoredArrows) {
@@ -15552,13 +15569,13 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         for (Damaged &m : merged) {
             if (m.card == d.card) {
                 m.dealt += d.dealt;
-                m.deathtouch |= d.deathtouch && d.dealt > 0;
+                // t8-542: deathtouch damage dealt as -1/-1 counters marks no damage but is still lethal.
+                m.deathtouch |= d.deathtouch;
                 found = true;
             }
         }
         if (!found) {
             merged.append(d);
-            merged.last().deathtouch = d.deathtouch && d.dealt > 0;
         }
     }
 

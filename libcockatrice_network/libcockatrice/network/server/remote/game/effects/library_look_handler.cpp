@@ -929,12 +929,20 @@ public:
                 // Per eligible card, the kinds it surely fits and the kinds it may fit (a DigMultiple's matching).
                 QList<QList<bool>> surelyFits;
                 QList<QList<bool>> mayFit;
+                // SHARES-VALID-REF: a ChangeValid$ that shares with a nested `Valid <selector>` reads that reference
+                // from the board once, not once per looked card.
+                rules::CardFacts selectorRefs;
+                for (const rules::ValidSelector &kind : kinds) {
+                    serverrules::fillSelectorRefFacts(selectorRefs, kind, ctx.game, *ctx.library,
+                                                      ctx.caster ? ctx.caster->getPlayerId() : -1);
+                }
                 for (Server_Card *c : looked) {
                     const bool mine = p == ctx.caster;
                     rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, mine, false);
                     facts.ownerKnown = true; // a library is its owner's
                     facts.youOwn = mine;
                     facts.xValue = selectorX;
+                    facts.selectorRefs = selectorRefs.selectorRefs;
                     effectsupport::applySpellChosenType(facts, ctx.remembered); // Q3a: spell's chosen type/colour/name
                     // MEMORY-REFS: the resolve's remembered set, as every other zone reader hands it to a
                     // selector (`IsRemembered`).

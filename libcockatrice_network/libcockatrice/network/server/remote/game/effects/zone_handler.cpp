@@ -422,6 +422,9 @@ bool readsExiledWith(const rules::CardFace *face)
     const auto reads = [](const rules::ScriptAbility &line) {
         return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
                line.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("ExiledWith") ||
+               // A granted-ability static hands the exiled cards' abilities to its source (Dark Impostor).
+               line.param(QStringLiteral("GainsAbilitiesOf")).contains(QLatin1String("ExiledWithSource")) ||
+               line.param(QStringLiteral("GainsTriggerAbsOf")).contains(QLatin1String("ExiledWithSource")) ||
                (line.api == QLatin1String("Play") &&
                 line.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource"))) ||
                // A copy of the cards a selector names in exile (`ValidExile Card.ExiledWithSource`).
@@ -431,6 +434,7 @@ bool readsExiledWith(const rules::CardFace *face)
                 line.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
     };
     return std::any_of(face->abilities.cbegin(), face->abilities.cend(), reads) ||
+           std::any_of(face->statics.cbegin(), face->statics.cend(), reads) ||
            std::any_of(face->svars.cbegin(), face->svars.cend(),
                        [&](const QString &line) { return reads(rules::ScriptAbility::parse(line)); });
 }
@@ -1248,7 +1252,8 @@ bool stackTargetOk(const EffectPlanContext &ctx, const Server_Card *card, const 
 /// A spell cast from the graveyard with Flashback or Harmonize (or one a Play marked to be exiled instead of going to
 /// the graveyard) is exiled instead of going anywhere else when it leaves the stack (CR 702.34a). Its owner may still
 /// send it to the command zone instead (CR 903.9), so a command zone move is kept. Any other graveyard cast (Escape)
-/// moves on as the script says. Returns the destination to use.
+/// moves on as the script says. GRAVEYARD-KEYWORDS: a Harmonize or Jump-start granted to the card in the graveyard
+/// counts too. Returns the destination to use.
 QString stackLeaveDestination(const EffectPlanContext &ctx, const Server_Card *card, const QString &destination)
 {
     if (!card || card->getFaceDown() || destination == QLatin1String(ZoneNames::EXILE) ||
@@ -1258,10 +1263,15 @@ QString stackLeaveDestination(const EffectPlanContext &ctx, const Server_Card *c
     }
     const rules::CardFace *face = ctx.library ? serverrules::faceOf(*ctx.library, card) : nullptr;
     const bool graveyardKeyword =
-        face &&
-        (rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
-         rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None ||
-         rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None);
+        (face &&
+         (rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
+          rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None ||
+          rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None)) ||
+        (ctx.library && ctx.game &&
+         (grantedGraveyardAltOf(ctx.game, *ctx.library, card, rules::AltCastSpec::Harmonize).kind !=
+              rules::AltCastSpec::None ||
+          grantedGraveyardAltOf(ctx.game, *ctx.library, card, rules::AltCastSpec::JumpStart).kind !=
+              rules::AltCastSpec::None));
     return graveyardKeyword || card->getExileInsteadOfGrave() ? QString(ZoneNames::EXILE) : destination;
 }
 
@@ -3865,6 +3875,13 @@ private:
             selectors.append(selector);
             selectorXs.append(selectorX);
         }
+        // SHARES-VALID-REF: the nested `Valid <selector>` references a ChangeType$ shares test names, read from the
+        // board once rather than once per candidate card.
+        rules::CardFacts selectorRefs;
+        for (const rules::ValidSelector &selector : std::as_const(selectors)) {
+            serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
+                                              ctx.caster ? ctx.caster->getPlayerId() : -1);
+        }
         // W15-GAINCONTROL: "put a creature card from a graveyard onto the battlefield under your control": every
         // graveyard, unless the script names a player (DefinedPlayer$, a player target) or says the cards are yours.
         const QStringList alternatives = each.isEmpty() ? valid.split(QLatin1Char(',')) : each;
@@ -4044,6 +4061,7 @@ private:
             // RememberedPlayerCtrl reads the cards that player holds.
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holderOf(card));
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
+            facts.selectorRefs = selectorRefs.selectorRefs;
             for (int i = 0; i < selectors.size(); ++i) {
                 facts.xValue = selectorXs[i];
                 const rules::Match m = selectors[i].matches(facts);
@@ -4571,6 +4589,10 @@ private:
             selectorX = xv;
         }
         QList<Server_Card *> candidates;
+        // SHARES-VALID-REF: the nested `Valid <selector>` references a ChangeType$ shares test names.
+        rules::CardFacts selectorRefs;
+        serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
+                                          ctx.caster ? ctx.caster->getPlayerId() : -1);
         for (Server_Player *p : ctx.players) {
             if (who && p != who) {
                 continue;
@@ -4585,6 +4607,7 @@ private:
                 // TriggeredTarget / TriggeredCardController) can be read from the permanents.
                 effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, p->getPlayerId());
                 facts.xValue = selectorX;
+                facts.selectorRefs = selectorRefs.selectorRefs;
                 effectsupport::applySpellChosenType(facts, ctx.remembered);
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
@@ -5437,6 +5460,10 @@ QString effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet
     const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
     if (offered && !host && ctx.spell->isOfferedTrigger()) {
         host = ctx.spell->getOfferedEvent().newCardPtr(); // a "when this leaves" offer names no permanent
+    }
+    if (!host) {
+        // An activated ability's token may not carry its source; the permanent it came from is the host then.
+        host = ctx.sourcePermanent;
     }
     if (host && exilesUnrecorded(serverrules::printedFaceOf(*ctx.library, host))) {
         return QStringLiteral("the server may not know every card exiled with this; resolve it by hand");

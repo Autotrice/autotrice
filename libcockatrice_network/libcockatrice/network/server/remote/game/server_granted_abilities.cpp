@@ -616,6 +616,9 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             return;
         }
         QSet<QString> seen;
+        // EXILED-WITH: the cards exiled with the static's source, from the records its own exile abilities made.
+        // Read once for the whole static; a card in exile then answers `ExiledWithSource` exactly.
+        const QSet<const Server_Card *> exiledWithCards = serverrules::exiledWithHost(game, line.source);
         const auto add = [&](const rules::CardFace *face, const QString &svar, const rules::ScriptAbility &ability,
                              const Server_Card *printedOn) {
             const QString name = face->name + svar;
@@ -638,12 +641,11 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             if (!table) {
                 facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
                 facts.youOwn = player == line.player;
-                // MYR-WELDER: a card in exile that the source imprinted was exiled with it. Only the imprint record
-                // is kept, so other off-battlefield zones leave `ExiledWithSource` unanswerable.
-                if (from->getZone() && from->getZone()->getName() == QLatin1String(ZoneNames::EXILE) &&
-                    facts.imprintedKnown) {
+                // EXILED-WITH: a card in exile is one the source exiled when the record says so. A host that
+                // exiled nothing has an empty record, so the answer is a real No there.
+                if (from->getZone() && from->getZone()->getName() == QLatin1String(ZoneNames::EXILE)) {
                     facts.exiledWithSourceKnown = true;
-                    facts.exiledWithSource = facts.isImprinted;
+                    facts.exiledWithSource = exiledWithCards.contains(from);
                 }
             }
             bool gainsActivated = gains.hasFrom;
