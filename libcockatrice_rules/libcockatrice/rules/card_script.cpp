@@ -1067,6 +1067,37 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-PROVOKE (CR 702.112): each plain `K:Provoke` line is "whenever this creature attacks, you may have target
+    // creature defending player controls untap and block it if able". Written the way Forge scripts it, so the
+    // generic Attacks trigger (OptionalDecider$) and the Untap/MustBlock chain run it. The target is written
+    // `ControlledBy TriggeredDefendingPlayer`, the attack event's defending player: `Creature.DefenderCtrl` is only
+    // answered where a combat restriction is scanned per attack, so the target picker leaves it unknown.
+    // Several instances are separate triggers.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Provoke")) {
+                continue;
+            }
+            const QString svar =
+                instance == 0 ? QStringLiteral("ProvokeTrig") : QStringLiteral("ProvokeTrig%1").arg(instance);
+            const QString blockSvar =
+                instance == 0 ? QStringLiteral("ProvokeBlock") : QStringLiteral("ProvokeBlock%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | OptionalDecider$ You | TriggerZones$ "
+                               "Battlefield | Execute$ %1 | TriggerDescription$ Provoke (Whenever this creature "
+                               "attacks, you may have target creature defending player controls untap and block it "
+                               "if able.)")
+                    .arg(svar)));
+            face.svars.insert(svar,
+                              QStringLiteral("DB$ Untap | ValidTgts$ Creature.ControlledBy TriggeredDefendingPlayer | "
+                                             "TgtPrompt$ Select target creature defending player controls | "
+                                             "SubAbility$ %1")
+                                  .arg(blockSvar));
+            face.svars.insert(blockSvar, QStringLiteral("DB$ MustBlock | Defined$ Targeted | DefinedAttacker$ Self"));
+            ++instance;
+        }
+    }
     // KW-PARTNER-WITH (CR 702.124j): `K:Partner with:<name>[:<short>]` is also "when this creature enters, target
     // player may search their library for a card named <name>, reveal it, put it into their hand, then shuffle".
     // Written the way Forge scripts a targeted tutor, so the generic ChangesZone trigger and the library search paths

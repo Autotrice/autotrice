@@ -733,6 +733,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_512_after_the_shuffle_pause_test
   t8_513_loops_that_change_a_different_player_each_test
   train_t8_498_choices_inside_mana_ability_costs_test
+  t8_525_provoke_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
