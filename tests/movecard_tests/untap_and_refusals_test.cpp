@@ -331,10 +331,14 @@ protected:
         Server_Card *spell = place(players[0], "Test Awakening", ZoneNames::STACK);
         ASSERT_NE(spell, nullptr);
         spell->setXPaid(5);
-        // The test shuffle leaves the other cards on top of the library, so put three lands there.
+        // The test shuffle leaves the other cards on top of the library, so put three lands there. All three leave it
+        // first: place() takes the topmost Forest, which would be the one just put back.
+        QList<Server_Card *> forests;
         for (int i = 0; i < 3; ++i) {
-            const Server_Card *forest = place(players[0], "Forest", ZoneNames::HAND);
-            ASSERT_NE(forest, nullptr);
+            forests.append(place(players[0], "Forest", ZoneNames::HAND));
+            ASSERT_NE(forests.last(), nullptr);
+        }
+        for (const Server_Card *forest : forests) {
             CardToMove move;
             move.set_card_id(forest->getId());
             GameEventStorage ges;
