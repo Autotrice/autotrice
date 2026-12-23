@@ -4494,6 +4494,36 @@ Match ValidSelector::matches(const CardFacts &card) const
     return result;
 }
 
+QStringList ValidSelector::requiredWords() const
+{
+    QStringList required;
+    bool first = true;
+    for (const Term &term : alternatives) {
+        QStringList words;
+        const auto add = [&words](const QString &word) {
+            // `!Wall` and `nonWall` exclude a type, `Any` requires nothing; neither is a requirement.
+            if (word.isEmpty() || word.startsWith(QLatin1Char('!')) || word.startsWith(QLatin1String("non")) ||
+                word == QLatin1String("Any")) {
+                return;
+            }
+            if (!words.contains(word)) {
+                words.append(word);
+            }
+        };
+        add(term.base);
+        for (const QString &prop : term.props) {
+            add(prop);
+        }
+        if (first) {
+            required = words;
+            first = false;
+        } else {
+            required.removeIf([&words](const QString &word) { return !words.contains(word); });
+        }
+    }
+    return required;
+}
+
 bool ValidSelector::readsChosenNumber(const QMap<QString, QString> &svars) const
 {
     if (!usesX()) {
