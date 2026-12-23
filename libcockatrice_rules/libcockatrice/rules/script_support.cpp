@@ -2794,10 +2794,9 @@ void checkParams(const ScriptAbility &ability,
             // t8-194: a Sacrifice's card set is judged against the battlefield pool at resolve, where the arm
             // fills the combat relations (with the trigger's attacker). A cost that sacrifices the source leaves
             // no entry to read, and a Discard judges a hand, so both keep the refusal.
-            const bool sacValidCombat = ability.api == QLatin1String("Sacrifice") &&
-                                        key == QLatin1String("SacValid") && !allSacSource;
-            const bool combatRefs =
-                groupCombat || ability.api == QLatin1String("DestroyAll") || sacValidCombat;
+            const bool sacValidCombat =
+                ability.api == QLatin1String("Sacrifice") && key == QLatin1String("SacValid") && !allSacSource;
+            const bool combatRefs = groupCombat || ability.api == QLatin1String("DestroyAll") || sacValidCombat;
             const QStringList badParts = nameFilter ? QStringList()
                                          : bindsX   ? ValidSelector::unsupportedWithSVars(value, svars, combatRefs)
                                                     : ValidSelector::parse(value, false, false, combatRefs).unsupported;
