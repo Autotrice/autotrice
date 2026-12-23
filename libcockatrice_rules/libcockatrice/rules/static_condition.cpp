@@ -105,12 +105,22 @@ QString conditionCountForm(const QString &name, const QMap<QString, QString> &sv
     return text.startsWith(QLatin1String("Count$")) ? text.mid(6) : text;
 }
 
+/// `PlayerCountPlayers$LowestValidHand Card.YouOwn` / `...HighestValidHand...`: the smallest / biggest hand.
+/// Every card in a hand is owned by the player holding it, so counting owned hand cards is the hand size.
+/// Another hand selector would need the cards of every hand, which the board does not list.
+bool isHandExtremeForm(const QString &form)
+{
+    return form == QLatin1String("PlayerCountPlayers$LowestValidHand Card.YouOwn") ||
+           form == QLatin1String("PlayerCountPlayers$HighestValidHand Card.YouOwn");
+}
+
 /// R6b: the counts a few Forge conditions read that have no CountExpr node yet (another slice owns that file):
-/// the greatest opponent life total, max speed and the fewest permanents one opponent controls.
+/// the greatest opponent life total, max speed, the fewest permanents one opponent controls and the hand
+/// extreme of a `CantAttack,CantBlock` gate.
 bool localConditionCount(const QString &form)
 {
     return form == QLatin1String("OppGreatestLifeTotal") || form.startsWith(QLatin1String("MaxSpeed.")) ||
-           form.startsWith(QLatin1String("PlayerCountOpponents$LowestValid "));
+           form.startsWith(QLatin1String("PlayerCountOpponents$LowestValid ")) || isHandExtremeForm(form);
 }
 
 std::optional<int> evalSVar(const QString &name, const BoardView &board, const QMap<QString, QString> &svars)
@@ -148,6 +158,18 @@ std::optional<int> evalSVar(const QString &name, const BoardView &board, const Q
         return *board.yourSpeed >= 4 ? fast : slow;
     }
     static const QString lowest = QStringLiteral("PlayerCountOpponents$LowestValid ");
+    if (isHandExtremeForm(form)) {
+        // The smallest / biggest hand: the board lists every player's hand size (never its cards).
+        if (board.playerStats.isEmpty()) {
+            return std::nullopt;
+        }
+        const bool lowestHand = form.startsWith(QLatin1String("PlayerCountPlayers$Lowest"));
+        std::optional<int> best;
+        for (const PlayerStats &player : board.playerStats) {
+            best = best ? (lowestHand ? qMin(*best, player.hand) : qMax(*best, player.hand)) : player.hand;
+        }
+        return best;
+    }
     if (form.startsWith(lowest)) {
         // The fewest matching permanents any one opponent controls, "you" being that opponent.
         const ValidSelector selector = ValidSelector::parse(form.mid(lowest.size()).trimmed());
