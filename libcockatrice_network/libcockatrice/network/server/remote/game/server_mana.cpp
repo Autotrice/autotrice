@@ -1723,8 +1723,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             break;
         }
         if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack) {
-            return refused(QStringLiteral("%1 can only tap for mana in your main phase with an empty stack")
-                               .arg(card->getName()));
+            return refused(
+                QStringLiteral("%1 can only tap for mana in your main phase with an empty stack").arg(card->getName()));
         }
     }
     if (!ability.activationPhases.isEmpty() && !ability.activationPhases.contains(game->getActivePhase())) {
@@ -2884,8 +2884,7 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                 !ability.taps || !ability.riderSvar.isEmpty() || ability.exhaust || ability.exerts ||
                 ability.doesntUntap || ability.activationLimit > 0 || !ability.xCounter.isEmpty() ||
                 !ability.counterCostType.isEmpty() || ability.anyDifferent || ability.doublePool ||
-                ability.sorcerySpeed || !ability.activationPhases.isEmpty() ||
-                nonManaCostOf(face, ability).any()) {
+                ability.sorcerySpeed || !ability.activationPhases.isEmpty() || nonManaCostOf(face, ability).any()) {
                 continue; // life, damage, mana, a sacrifice, another permanent, a once-only use or a timing gate is
                           // never spent by the auto-payer
             }

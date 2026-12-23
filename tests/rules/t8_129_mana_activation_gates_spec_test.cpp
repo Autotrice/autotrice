@@ -1,7 +1,7 @@
-// t8_129_mana_activation_gates_spec_test.cpp: activation limits on mana abilities. `SorcerySpeed$ True`, `ActivationPhases$` and `PlayerTurn$`
-// (beside an `ActivationLimit$`) are read into the ManaAbility and the server enforces them at the tap;
-// `ActivationZone$` and `Activator$` stay manual until the server offers a mana ability from outside the
-// battlefield. One test per reason this slice is measured on. Scripts are made-up cards in Forge's syntax.
+// t8_129_mana_activation_gates_spec_test.cpp: activation limits on mana abilities. `SorcerySpeed$ True`,
+// `ActivationPhases$` and `PlayerTurn$` (beside an `ActivationLimit$`) are read into the ManaAbility and the server
+// enforces them at the tap; `ActivationZone$` and `Activator$` stay manual until the server offers a mana ability from
+// outside the battlefield. One test per reason this slice is measured on. Scripts are made-up cards in Forge's syntax.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -63,8 +63,7 @@ TEST(T8_129ManaActivationGates, SorcerySpeedOtherValueStaysManual)
 {
     const Read r = read("Mana | Cost$ 1 | Produced$ Any | SorcerySpeed$ Sometimes");
     ASSERT_TRUE(r.found);
-    EXPECT_TRUE(r.reasons.contains(QStringLiteral("param:Mana.SorcerySpeed")))
-        << r.reasons.join(",").toStdString();
+    EXPECT_TRUE(r.reasons.contains(QStringLiteral("param:Mana.SorcerySpeed"))) << r.reasons.join(",").toStdString();
 }
 
 // Mana Cache's form: `ActivationPhases$ Upkeep->Main2` spans the named phases inclusive.
