@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -317,6 +318,13 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
     static Response::ResponseCode
     answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
@@ -375,6 +383,10 @@ TEST_F(HiddenPilesTest, ChooserOnlySeesTheHiddenPilesCountInThePromptAndTheNote)
     EXPECT_FALSE(othersReceive(pickAnswer).contains(QStringLiteral("Test Hidden C")))
         << "no prompt, note, log or move sent to the others names the hidden pile";
     EXPECT_EQ(handSize(players[0]), hand0 + 1) << "the hidden pile went to the caster's hand";
+    // The whole resolve (split, choice, both pile moves) undoes as one unit.
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand0);
 }
 
 TEST_F(HiddenPilesTest, FaceDownTrueHidesBothPiles)
