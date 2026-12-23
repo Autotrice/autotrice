@@ -13,7 +13,8 @@
 // (optionally tapped), or populating (`Populate$ True`: a copy of a creature token the caster controls); `Clone` that
 // makes the ability's own permanent a copy of one permanent, targeted or picked from `Choices$`. A Clone with
 // exceptions (`AddTypes$`, `AddKeywords$`, `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods.
-// `TokenAttacking$ True` makes the tokens enter attacking. A CopyPermanent's exceptions (`NonLegendary$`, `AddTypes$`,
+// `TokenAttacking$ True` makes the tokens enter attacking; `TokenAttacking$ Remembered` (Myriad) makes them attack the
+// player the RepeatEach pass is on. A CopyPermanent's exceptions (`NonLegendary$`, `AddTypes$`,
 // `AddKeywords$`, `SetPower$`, `SetToughness$`) are copy mods on the tokens. `AtEOT$ Exile|Sacrifice|Destroy` acts
 // on the tokens at the next end step. `Controller$` (see CopySpec::controller) says who creates the tokens.
 // `NumCopies$` may be an SVar the server computes at resolve (countIsComputable). `NewName$` on a Clone (and on an

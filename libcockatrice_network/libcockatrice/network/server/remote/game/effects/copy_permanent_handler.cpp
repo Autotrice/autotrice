@@ -744,10 +744,11 @@ namespace
 
 /// `TokenAttacking$ True` (rule 508.4): who the new tokens attack, chosen at plan time. What the source attacks, else
 /// the only opponent, else asked. `TokenAttacking$ TriggeredAttackedTarget`: the player the trigger saw attacked.
+/// `TokenAttacking$ Remembered`: the player the RepeatEach pass is on, which instantiate() wrote into the link.
 /// Outside combat the tokens just enter. Sets @p pending when the question is open.
 QString chooseTokenDefender(const EffectPlanContext &ctx,
                             Server_Player *controller,
-                            bool fromTrigger,
+                            const rules::CopySpec &spec,
                             int &playerId,
                             int &cardId,
                             bool &pending)
@@ -760,7 +761,15 @@ QString chooseTokenDefender(const EffectPlanContext &ctx,
         ctx.game->getActivePhase() > combat::LAST_PHASE || !ctx.game->getCombat().isActive()) {
         return {};
     }
-    if (fromTrigger) {
+    if (spec.attackingRememberedPlayerId >= 0) {
+        // `TokenAttacking$ Remembered`: the Myriad tokens attack the player this RepeatEach pass is on.
+        if (!findLivePlayer(ctx.game, spec.attackingRememberedPlayerId)) {
+            return QStringLiteral("the player the tokens should attack has left the game; make them attack by hand");
+        }
+        playerId = spec.attackingRememberedPlayerId;
+        return {};
+    }
+    if (spec.attackingTriggeredTarget) {
         // `TokenAttacking$ TriggeredAttackedTarget`: the player the trigger saw attacked (the event record's
         // defending player; the controller of an attacked planeswalker for the AttackedTarget$ form).
         if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().defendingPlayer >= 0) {
@@ -917,8 +926,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         // `TokenAttacking$ True` on a populate (Ghired): the token enters tapped and attacking, the same choice the
         // other copy forms make.
         bool pending = false;
-        if (const QString reason =
-                chooseTokenDefender(ctx, ctx.caster, spec.attackingTriggeredTarget, attackPlayer, attackCard, pending);
+        if (const QString reason = chooseTokenDefender(ctx, ctx.caster, spec, attackPlayer, attackCard, pending);
             !reason.isEmpty()) {
             return reason;
         }
@@ -1149,8 +1157,7 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
     int attackCard = -1;
     if (spec.attacking) {
         bool pending = false;
-        if (const QString reason =
-                chooseTokenDefender(ctx, controller, spec.attackingTriggeredTarget, attackPlayer, attackCard, pending);
+        if (const QString reason = chooseTokenDefender(ctx, controller, spec, attackPlayer, attackCard, pending);
             !reason.isEmpty()) {
             return reason;
         }
@@ -1853,8 +1860,8 @@ public:
             int attackCard = -1;
             if (spec.attacking) {
                 bool pending = false;
-                if (const QString reason = chooseTokenDefender(ctx, controllers.first(), spec.attackingTriggeredTarget,
-                                                               attackPlayer, attackCard, pending);
+                if (const QString reason =
+                        chooseTokenDefender(ctx, controllers.first(), spec, attackPlayer, attackCard, pending);
                     !reason.isEmpty()) {
                     return reason;
                 }

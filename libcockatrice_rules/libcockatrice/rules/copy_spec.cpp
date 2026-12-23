@@ -727,6 +727,20 @@ struct Parser
                 // The defender is the player the trigger saw attacked: the handler reads it from the event record.
                 spec.attacking = true;
                 spec.attackingTriggeredTarget = true;
+            } else if (value.startsWith(QLatin1String("RepeatEachPlayer"))) {
+                // The player the RepeatEach pass is on (Myriad): repeat_each.cpp rewrites `Remembered` to this name
+                // and instantiate() appends the player's id. A plain `Remembered` outside a pass never gets here.
+                spec.attacking = true;
+                const qsizetype colon = value.indexOf(QLatin1Char(':'));
+                if (colon >= 0) {
+                    bool ok = false;
+                    const int id = value.mid(colon + 1).section(QLatin1Char('&'), 0, 0).toInt(&ok);
+                    if (!ok) {
+                        refuse(QStringLiteral("value:%1.TokenAttacking").arg(api));
+                    } else {
+                        spec.attackingRememberedPlayerId = id;
+                    }
+                }
             } else {
                 boolFlag(key, value, spec.attacking);
             }

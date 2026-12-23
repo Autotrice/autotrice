@@ -755,6 +755,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_521_melee_test
   t8_524_mana_until_end_of_combat_firebending_test
   t8_511_choices_while_turning_face_up_test
+  t8_526_myriad_test
   train_t8_529_evolve_job_select_and_for_mirrodin_test
   train_t8_542_infect_and_wither_combat_damage_to_creatures_test
   t8_543_infect_and_wither_on_noncombat_damage_test
