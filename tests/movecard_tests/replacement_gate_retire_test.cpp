@@ -490,6 +490,8 @@ TEST_F(ReplacementGateRetireTest, UnappliedEffectReplacementsBlockAndUndoRestore
     ASSERT_EQ(undo(players[0], drawEffectUndoGes), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore);
     ASSERT_TRUE(players[0]->getZones().value(ZoneNames::STACK)->getCards().contains(drawSpell));
+    // The line is not a once-only one, so neither the draw nor its undo retired the Effect.
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
     game->removeEffectStaticById(drawEffectId);
 
     // Once removed, automated Draw resolves and undoes cleanly.

@@ -533,6 +533,37 @@ QString reflectedOptions(const rules::ManaAbility &ability,
         }
         return ordered;
     }
+    if (ability.reflectExiledWith) {
+        // MANA-REFLECT-EXILED-WITH: the colours of the cards the source's own exiled-with records hold (Pit of
+        // Offerings). A record is the host's, so a host that left and came back (another zone-change count) is skipped.
+        if (!self) {
+            known = false;
+            return QString();
+        }
+        for (const EffectStatic &entry : game->getEffectStatics()) {
+            if (!entry.exiledWith || entry.sourceCardId != self->getId()) {
+                continue;
+            }
+            if (entry.sourceZoneChanges >= 0 && self->getZoneChanges() != entry.sourceZoneChanges) {
+                continue;
+            }
+            for (const RememberedObject &object : entry.remembered) {
+                Server_Card *live = serverrules::rememberedCard(game, object);
+                if (!live || !live->getZone() || live->getZone()->getName() != ZoneNames::EXILE ||
+                    live->getFaceDown()) {
+                    continue;
+                }
+                addColors(serverrules::factsOf(library, live, true, false));
+            }
+        }
+        QString ordered;
+        for (const QChar c : QStringLiteral("WUBRG")) {
+            if (letters.contains(c)) {
+                ordered.append(c);
+            }
+        }
+        return ordered;
+    }
     for (Server_Player *other : serverrules::livePlayers(game)) {
         const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
         if (!table) {
@@ -687,109 +718,130 @@ QString bonusLetters(Server_Game *game,
 {
     QString letters;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
+    // Battlefield permanents hold the ordinary bonuses; a `TriggerZones$ Command` one (Sisay, a plane) is held by a
+    // card in the command zone and applies from there only. The two are never mixed: a commander's battlefield
+    // trigger must not fire from the command zone, nor a command-zone one from the battlefield.
+    struct BonusHolder
+    {
+        Server_Player *player;
+        const Server_Card *card;
+        bool commandZone;
+    };
+    QList<BonusHolder> holders;
     for (Server_Player *holder : players) {
-        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *source : table->getCards()) {
-            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
-            if (!face) {
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+            const Server_CardZone *zone = holder->getZones().value(zoneName, nullptr);
+            if (!zone) {
                 continue;
             }
-            for (const rules::ManaBonus &bonus : rules::manaBonuses(*face)) {
-                if (bonus.activatorYou && holder != player) {
+            const bool fromCommand = qstrcmp(zoneName, ZoneNames::COMMAND) == 0;
+            for (const Server_Card *held : zone->getCards()) {
+                holders.append({holder, held, fromCommand});
+            }
+        }
+    }
+    for (const BonusHolder &entry : holders) {
+        Server_Player *holder = entry.player;
+        const Server_Card *source = entry.card;
+        const bool fromCommand = entry.commandZone;
+        const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+        if (!face) {
+            continue;
+        }
+        for (const rules::ManaBonus &bonus : rules::manaBonuses(*face)) {
+            if (bonus.commandZone != fromCommand) {
+                continue;
+            }
+            if (bonus.activatorYou && holder != player) {
+                continue;
+            }
+            const rules::Match match = bonus.valid.matches(serverrules::factsOf(
+                library, tapped, holder == player, source == tapped, source->getParentCard() == tapped, source));
+            if (match == rules::Match::No) {
+                continue;
+            }
+            if (match == rules::Match::Unknown || !bonus.unsupported.isEmpty()) {
+                unreadable = source->getName();
+                continue;
+            }
+            // The trigger's intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$ ...) is judged now,
+            // with the tapping player as "you" and the bonus's permanent as the source.
+            if (bonus.gate.conditional) {
+                const rules::Match gate =
+                    serverrules::gateConditionHolds(game, library, bonus.gate, *face, player, source);
+                if (gate == rules::Match::No) {
                     continue;
                 }
-                const rules::Match match = bonus.valid.matches(serverrules::factsOf(
-                    library, tapped, holder == player, source == tapped, source->getParentCard() == tapped, source));
-                if (match == rules::Match::No) {
-                    continue;
-                }
-                if (match == rules::Match::Unknown || !bonus.unsupported.isEmpty()) {
+                if (gate == rules::Match::Unknown) {
                     unreadable = source->getName();
                     continue;
                 }
-                // The trigger's intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$ ...) is judged now,
-                // with the tapping player as "you" and the bonus's permanent as the source.
-                if (bonus.gate.conditional) {
-                    const rules::Match gate =
-                        serverrules::gateConditionHolds(game, library, bonus.gate, *face, player, source);
-                    if (gate == rules::Match::No) {
-                        continue;
-                    }
-                    if (gate == rules::Match::Unknown) {
-                        unreadable = source->getName();
-                        continue;
-                    }
-                }
-                if (!bonus.checkDefinedPlayer.isEmpty()) {
-                    // CheckDefinedPlayer$ You.isMonarch and friends: who holds the designation the trigger names.
-                    rules::TriggerSpec::DesignationCondition designation =
-                        rules::TriggerSpec::DesignationCondition::None;
-                    if (!rules::eventparams::designationCondition(bonus.checkDefinedPlayer, designation)) {
-                        unreadable = source->getName();
-                        continue;
-                    }
-                    const bool initiative = designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
-                    const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE
-                                                                             : Command_SetDesignation::MONARCH);
-                    const bool opponents = designation == rules::TriggerSpec::DesignationCondition::OpponentIsMonarch;
-                    if (holder < 0 || (holder == player->getPlayerId()) == opponents) {
-                        continue;
-                    }
-                }
-                if (bonus.producedChosen || !bonus.producedMatch.isEmpty()) {
-                    if (!baseExact) {
-                        unreadable = source->getName(); // which colour the tap makes is still a choice to be made
-                        continue;
-                    }
-                    const QChar chosen = colorLetter(source->getChosenColor());
-                    bool adds = true;
-                    if (bonus.producedChosen) {
-                        adds = !chosen.isNull() && baseProduced.contains(chosen);
-                    }
-                    for (const QChar c : bonus.producedMatch) {
-                        adds = adds && baseProduced.contains(c);
-                    }
-                    if (!adds) {
-                        continue;
-                    }
-                }
-                if (bonus.reflectProduced) {
-                    reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
-                    continue;
-                }
-                if (bonus.anyColor) {
-                    // The player picks a colour for each mana (BONUS-PICK), in any combination.
-                    for (int i = 0; i < qMax(1, bonus.anyColorAmount); ++i) {
-                        reflectedKinds.append(kAnyColor);
-                    }
-                    continue;
-                }
-                if (bonus.chosenColor) {
-                    const QChar chosen = colorLetter(source->getChosenColor());
-                    if (!chosen.isNull()) {
-                        letters += chosen; // the source chose a colour; nothing chosen adds nothing
-                    }
-                    continue;
-                }
-                if (bonus.counted) {
-                    // `Produced$ G | Amount$ X`: repeat the fixed letters by the count on this board.
-                    const rules::BoardView board = serverrules::buildBoard(
-                        players, library, player, source, serverrules::anyTypeChangingStatic(players, library));
-                    const std::optional<int> count = bonus.count.evaluate(board);
-                    if (!count) {
-                        unreadable = source->getName();
-                        continue;
-                    }
-                    for (int i = 0; i < *count; ++i) {
-                        letters += bonus.fixed;
-                    }
-                    continue;
-                }
-                letters += bonus.fixed;
             }
+            if (!bonus.checkDefinedPlayer.isEmpty()) {
+                // CheckDefinedPlayer$ You.isMonarch and friends: who holds the designation the trigger names.
+                rules::TriggerSpec::DesignationCondition designation = rules::TriggerSpec::DesignationCondition::None;
+                if (!rules::eventparams::designationCondition(bonus.checkDefinedPlayer, designation)) {
+                    unreadable = source->getName();
+                    continue;
+                }
+                const bool initiative = designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
+                const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE
+                                                                         : Command_SetDesignation::MONARCH);
+                const bool opponents = designation == rules::TriggerSpec::DesignationCondition::OpponentIsMonarch;
+                if (holder < 0 || (holder == player->getPlayerId()) == opponents) {
+                    continue;
+                }
+            }
+            if (bonus.producedChosen || !bonus.producedMatch.isEmpty()) {
+                if (!baseExact) {
+                    unreadable = source->getName(); // which colour the tap makes is still a choice to be made
+                    continue;
+                }
+                const QChar chosen = colorLetter(source->getChosenColor());
+                bool adds = true;
+                if (bonus.producedChosen) {
+                    adds = !chosen.isNull() && baseProduced.contains(chosen);
+                }
+                for (const QChar c : bonus.producedMatch) {
+                    adds = adds && baseProduced.contains(c);
+                }
+                if (!adds) {
+                    continue;
+                }
+            }
+            if (bonus.reflectProduced) {
+                reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
+                continue;
+            }
+            if (bonus.anyColor) {
+                // The player picks a colour for each mana (BONUS-PICK), in any combination.
+                for (int i = 0; i < qMax(1, bonus.anyColorAmount); ++i) {
+                    reflectedKinds.append(kAnyColor);
+                }
+                continue;
+            }
+            if (bonus.chosenColor) {
+                const QChar chosen = colorLetter(source->getChosenColor());
+                if (!chosen.isNull()) {
+                    letters += chosen; // the source chose a colour; nothing chosen adds nothing
+                }
+                continue;
+            }
+            if (bonus.counted) {
+                // `Produced$ G | Amount$ X`: repeat the fixed letters by the count on this board.
+                const rules::BoardView board = serverrules::buildBoard(
+                    players, library, player, source, serverrules::anyTypeChangingStatic(players, library));
+                const std::optional<int> count = bonus.count.evaluate(board);
+                if (!count) {
+                    unreadable = source->getName();
+                    continue;
+                }
+                for (int i = 0; i < *count; ++i) {
+                    letters += bonus.fixed;
+                }
+                continue;
+            }
+            letters += bonus.fixed;
         }
     }
     return letters;
@@ -3161,6 +3213,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     if (record.turnedUpRecorded && record.kind == ManaRecord::PayCost && table) {
         // KW-MORPH: the permanent goes back face down, as it was before the payment (its P/T is recomputed as a 2/2).
         if (Server_Card *permanent = table->getCard(record.cardId); permanent && !permanent->getFaceDown()) {
+            // T8-412: the counters its turn-face-up replacement put on go off with the turn-down (one undo unit).
+            effectsupport::undoTurnFaceUpCounters(ges, player->getPlayerId(), table, permanent, record.turnUpCounters);
             if (record.megamorphRecorded) {
                 const QString plusOne = QStringLiteral("+1/+1");
                 const int id = permanent->counterIdForType(plusOne);
@@ -3516,12 +3570,59 @@ std::optional<int> costTally(const rules::CostModifier &mod,
     return total;
 }
 
+/// How a cost is being paid, for the shared `Spell.<cast mode>` filter: which optional or alternative costs are
+/// running. Small on purpose: it is passed down the pricing chain (a full SpellAbilityFacts copy there would grow
+/// every frame near the stack limit). A mode not listed is a plain No only when @ref known.
+struct CastFacts
+{
+    bool known = false;
+    QSet<QString> modes;
+    QSet<QString> unclear;
+    QString turnUpKeyword; ///< turning a permanent face up: "Morph", "Disguise" or "Cloak"
+};
+
+/// What is being priced: a spell, an activated ability, or a special action (turning a face-down permanent face up).
+enum class PricedFor
+{
+    Spell,
+    Ability,
+    SpecialAction,
+};
+
+/// #2533: a spell whose script names no target anywhere (no `ValidTgts$`, no Enchant, Bestow or Mutate) never has one,
+/// so `Spell.IsTargeting` is No for it without waiting for an arrow. False when that can't be told.
+bool neverTargets(const rules::CardScriptLibrary &library, const QString &cardName)
+{
+    const auto found = library.find(cardName);
+    if (!found) {
+        return false;
+    }
+    const auto names = [](const rules::ScriptAbility &ability) { return ability.has(QStringLiteral("ValidTgts")); };
+    for (const rules::CardFace &face : found.script->faces) {
+        if (!face.copyFaceFrom.isEmpty() || std::any_of(face.abilities.cbegin(), face.abilities.cend(), names)) {
+            return false;
+        }
+        for (const QString &keyword : face.keywords) {
+            if (keyword.startsWith(QLatin1String("Enchant")) || keyword.startsWith(QLatin1String("Bestow")) ||
+                keyword.startsWith(QLatin1String("Mutate"))) {
+                return false;
+            }
+        }
+        for (const QString &svar : face.svars) {
+            if (svar.contains(QLatin1String("ValidTgts$"))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 /// One cost static of @p source (on @p sourceZone, controlled by @p controller) looked at for @p spell cast by
 /// @p caster. Adds to @p out: applied when it applies and is plain, vetoes when it might apply but can't be
 /// computed (condition, amount counted at cast time, selector the server can't answer), nothing otherwise.
 void considerCostStatic(CostChanges &out,
                         Server_Game *game,
-                        bool forAbility,
+                        PricedFor pricedFor,
                         const rules::CardScriptLibrary &library,
                         const rules::ScriptAbility &s,
                         const rules::CardFace &sourceFace,
@@ -3531,10 +3632,16 @@ void considerCostStatic(CostChanges &out,
                         const Server_Card *spell,
                         const Server_Player *caster,
                         bool fromEffect = false,
-                        std::optional<int> chosenNumber = std::nullopt)
+                        std::optional<int> chosenNumber = std::nullopt,
+                        const CastFacts &castFacts = {})
 {
     if (s.kind != QLatin1String("Mode")) {
         return;
+    }
+    const bool forAbility = pricedFor == PricedFor::Ability;
+    const bool forSpecialAction = pricedFor == PricedFor::SpecialAction;
+    if (forSpecialAction && !rules::CostModifier::isCostModifier(s)) {
+        return; // SetCost and OptionalCost price spells and abilities, never a special action
     }
     auto veto = [&] {
         if (out.vetoer.isEmpty()) {
@@ -3577,6 +3684,11 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     rules::CostModifier mod = rules::CostModifier::parse(s, sourceFace.svars);
+    // A special action (turning a morph face up) is neither a spell nor an ability: only a static that names it prices
+    // it, and that static never touches a spell's or an ability's cost.
+    if (forSpecialAction != (mod.applies == rules::CostModifier::Applies::SpecialAction)) {
+        return;
+    }
     // COST-S1: a static prices spells or activated abilities; the one being priced decides which it is.
     if (mod.applies == (forAbility ? rules::CostModifier::Applies::Spell : rules::CostModifier::Applies::Ability)) {
         return;
@@ -3586,7 +3698,7 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     if (!mod.affectedZone.isEmpty() &&
-        !zoneListHas(mod.affectedZone, forAbility ? ZoneNames::TABLE : ZoneNames::STACK)) {
+        !zoneListHas(mod.affectedZone, forAbility || forSpecialAction ? ZoneNames::TABLE : ZoneNames::STACK)) {
         return;
     }
     if (!mod.isSupported() || mod.activator == rules::CostModifier::Activator::Other) {
@@ -3627,12 +3739,55 @@ void considerCostStatic(CostChanges &out,
         case rules::Match::Yes:
             break;
     }
+    std::optional<rules::BoardView> board;
+    const Server_Player *boardOwner = mod.relative ? caster : controller;
+    auto boardNow = [&]() -> const rules::BoardView & {
+        if (!board) {
+            board = costBoard(game, library, boardOwner, source, mod.relative ? spell : nullptr);
+            board->chosenNumber = chosenNumber; // an effect's `SetChosenNumber$`, read as `Count$ChosenNumber`
+        }
+        return *board;
+    };
+    // COST-COND: IsPresent$ / CheckSVar$ / Condition$ are measured now, from the static's own side of the table.
+    if (mod.condition.conditional) {
+        const rules::Match holds = mod.condition.evaluate(mod.condition.measure(boardNow(), sourceFace.svars));
+        if (holds == rules::Match::No) {
+            return;
+        }
+        if (holds == rules::Match::Unknown) {
+            veto();
+            return;
+        }
+    }
     if (!forAbility && !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
-        // The shared spell/ability filter on the spell being priced. Targets and X are not read here: a form that
-        // needs them answers Unknown, which vetoes automatic pricing rather than guessing.
+        // The shared spell/ability filter on the spell being priced. Its chosen targets come from the arrows drawn
+        // for it, the same source the ValidTarget$ block below reads; with none drawn they are not chosen yet, so
+        // `Spell.IsTargeting` answers Unknown and vetoes automatic pricing rather than guessing. X is not read here.
         rules::SpellAbilityFacts saFacts;
-        saFacts.isSpell = true;
+        saFacts.isSpell = !forSpecialAction;
+        saFacts.isSpecialAction = forSpecialAction;
+        saFacts.isTurnFaceUp = forSpecialAction; // the only special action priced here
+        saFacts.turnUpKeyword = castFacts.turnUpKeyword;
         saFacts.spell = facts;
+        saFacts.castModesKnown = castFacts.known;
+        saFacts.castModes = castFacts.modes;
+        saFacts.castModesUnclear = castFacts.unclear;
+        for (const Server_Arrow *arrow : caster->getArrows()) {
+            const Server_Card *start = arrow->getStartCard();
+            if (!start || (start != spell && start->getOfferedTriggerSource() != spell)) {
+                continue;
+            }
+            saFacts.targetsKnown = true;
+            const auto *target = dynamic_cast<const Server_Card *>(arrow->getTargetItem());
+            if (!target) {
+                continue; // a player target: a card selector never matches it
+            }
+            const Server_AbstractPlayer *owner = target->getZone() ? target->getZone()->getPlayer() : nullptr;
+            saFacts.targets.append(
+                serverrules::factsOf(library, target, owner == controller, target == source, false, source));
+        }
+        saFacts.targetsKnown =
+            saFacts.targetsKnown || (!spell->getFaceDown() && neverTargets(library, spell->getName()));
         const rules::Match held = mod.validSpellSelector.matches(saFacts);
         if (held == rules::Match::No) {
             return;
@@ -3652,13 +3807,35 @@ void considerCostStatic(CostChanges &out,
             veto();
             return;
         }
+        // The spell being priced is its card's latest cast; it passed both filters above, with its targets.
+        qsizetype own = -1;
+        for (qsizetype i = 0; i < history->casts.size(); ++i) {
+            if (history->casts.at(i).card == reinterpret_cast<quintptr>(spell)) {
+                own = i;
+            }
+        }
         int earlier = 0;
         bool unknown = false;
-        for (const rules::TurnCast &cast : history->casts) {
+        for (qsizetype i = 0; i < history->casts.size(); ++i) {
+            const rules::TurnCast &cast = history->casts.at(i);
             if (cast.casterId != caster->getPlayerId()) {
                 continue;
             }
-            const rules::Match m = mod.validCard.matches(cast.spell.card);
+            if (i == own) {
+                ++earlier;
+                break; // a spell cast after this one, in response, is not earlier
+            }
+            rules::Match m = mod.validCard.matches(cast.spell.card);
+            // #2533: `ValidSpell$` filters the earlier casts too (Melek: "your first instant or sorcery spell").
+            if (m != rules::Match::No && !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
+                rules::SpellAbilityFacts earlierFacts;
+                earlierFacts.isSpell = true;
+                earlierFacts.spell = cast.spell.card;
+                // The history keeps no targets: only a spell that can't have any is told apart, another vetoes.
+                earlierFacts.targetsKnown = neverTargets(library, cast.spell.card.name);
+                const rules::Match held = mod.validSpellSelector.matches(earlierFacts);
+                m = held == rules::Match::Yes ? m : held;
+            }
             earlier += m == rules::Match::Yes ? 1 : 0;
             unknown = unknown || m == rules::Match::Unknown;
         }
@@ -3673,26 +3850,6 @@ void considerCostStatic(CostChanges &out,
             return;
         }
         if (earlier > 1) {
-            return;
-        }
-    }
-    std::optional<rules::BoardView> board;
-    const Server_Player *boardOwner = mod.relative ? caster : controller;
-    auto boardNow = [&]() -> const rules::BoardView & {
-        if (!board) {
-            board = costBoard(game, library, boardOwner, source, mod.relative ? spell : nullptr);
-            board->chosenNumber = chosenNumber; // an effect's `SetChosenNumber$`, read as `Count$ChosenNumber`
-        }
-        return *board;
-    };
-    // COST-COND: IsPresent$ / CheckSVar$ / Condition$ are measured now, from the static's own side of the table.
-    if (mod.condition.conditional) {
-        const rules::Match holds = mod.condition.evaluate(mod.condition.measure(boardNow(), sourceFace.svars));
-        if (holds == rules::Match::No) {
-            return;
-        }
-        if (holds == rules::Match::Unknown) {
-            veto();
             return;
         }
     }
@@ -3761,19 +3918,23 @@ void considerCostStatic(CostChanges &out,
 
 /// The cost changes from @p spell's own statics and from every face-up card on a battlefield or in a command
 /// zone, plus the first card with a cost keyword or a change the server can't compute (decision 7: detect what
-/// we can't compute, compute what is plain).
+/// we can't compute, compute what is plain). For a special action only the statics that name it count: the card's
+/// own keywords and statics are its hidden face's, so they are not read and @p spellFace is unused.
 CostChanges costChanges(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         const Server_Card *spell,
                         const Server_Player *caster,
                         const rules::CardFace &spellFace,
                         bool optionalCostsChosen = false,
-                        bool forAbility = false)
+                        PricedFor pricedFor = PricedFor::Spell,
+                        const CastFacts &castFacts = {})
 {
     CostChanges out;
-    QStringList keywords = forAbility ? QStringList() : spellFace.keywords;
+    const bool forAbility = pricedFor == PricedFor::Ability;
+    const bool forSpell = pricedFor == PricedFor::Spell;
+    QStringList keywords = forSpell ? spellFace.keywords : QStringList();
     // CAST-AFFINITY: plus what this spell has for having been cast through a play permission (CR 702.41b: cumulative).
-    if (!forAbility) {
+    if (forSpell) {
         for (const serverrules::CastKeyword &cast : game->getPlayBook().allCastKeywords()) {
             if (cast.card == spell && cast.playerId == caster->getPlayerId() &&
                 cast.epoch == game->getTurnHistoryEpoch() && cast.zone == spell->getCastFromZone() &&
@@ -3784,7 +3945,7 @@ CostChanges costChanges(Server_Game *game,
     }
     // STACK-AFFINITY: plus the Affinity a battlefield static gives this spell while it is on the stack. Affinity from
     // two grantors adds up (CR 702.41b) but the granted list names each keyword once, so a repeat is left to the payer.
-    if (!forAbility && !spell->getFaceDown()) {
+    if (forSpell && !spell->getFaceDown()) {
         const GrantedKeywords granted = grantedStackKeywordsOf(game, library, spell);
         if (granted.unknown || granted.repeated) {
             out.vetoer = spell->getName();
@@ -3849,10 +4010,10 @@ CostChanges costChanges(Server_Game *game,
     // An ability's token stands for its source card: that card is what ValidCard$ is matched against.
     const Server_Card *subject =
         forAbility && spell->getOfferedTriggerSource() ? spell->getOfferedTriggerSource() : spell;
-    if (!forAbility) {
+    if (forSpell) {
         for (const rules::ScriptAbility &s : spellFace.statics) {
-            considerCostStatic(out, game, forAbility, library, s, spellFace, spell, ZoneNames::STACK, caster, spell,
-                               caster);
+            considerCostStatic(out, game, pricedFor, library, s, spellFace, spell, ZoneNames::STACK, caster, spell,
+                               caster, false, std::nullopt, castFacts);
         }
     }
     for (Server_Player *other : serverrules::livePlayers(game)) {
@@ -3870,8 +4031,8 @@ CostChanges costChanges(Server_Game *game,
                     continue;
                 }
                 for (const rules::ScriptAbility &s : face->statics) {
-                    considerCostStatic(out, game, forAbility, library, s, *face, card, zoneName, other, subject,
-                                       caster);
+                    considerCostStatic(out, game, pricedFor, library, s, *face, card, zoneName, other, subject, caster,
+                                       false, std::nullopt, castFacts);
                 }
             }
         }
@@ -3893,9 +4054,13 @@ CostChanges costChanges(Server_Game *game,
                         continue;
                     }
                     for (const GrantedStatic &entry : grants.of(card)) {
-                        considerCostStatic(out, game, forAbility, library, entry.ability, *entry.face, card,
-                                           ZoneNames::TABLE, other, subject, caster);
-                        if (entry.uncertain && out.vetoer.isEmpty()) {
+                        considerCostStatic(out, game, pricedFor, library, entry.ability, *entry.face, card,
+                                           ZoneNames::TABLE, other, subject, caster, false, std::nullopt, castFacts);
+                        // A special action is only put in doubt by a grant that prices special actions.
+                        const bool relevant = pricedFor != PricedFor::SpecialAction ||
+                                              rules::CostModifier::parse(entry.ability, entry.face->svars).applies ==
+                                                  rules::CostModifier::Applies::SpecialAction;
+                        if (entry.uncertain && relevant && out.vetoer.isEmpty()) {
                             out.vetoer = card->getName();
                         }
                     }
@@ -3910,18 +4075,19 @@ CostChanges costChanges(Server_Game *game,
             !effect.controller) {
             continue;
         }
-        considerCostStatic(out, game, forAbility, library, effect.ability, *effect.face, effect.card,
-                           ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber);
+        considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card, ZoneNames::COMMAND,
+                           effect.controller, subject, caster, true, effect.chosenNumber, castFacts);
     }
     // CS6: the cost statics of an effect bound to a spell (`ForgetOnCast$`) price that spell only.
-    if (!forAbility) {
+    if (forSpell) {
         for (const serverrules::EffectStaticSource &effect : serverrules::scopedEffectStaticSources(game, library)) {
             if (effect.scopedTo != spell || !rules::CostModifier::isCostModifier(effect.ability) || !effect.card ||
                 !effect.face || !effect.controller) {
                 continue;
             }
-            considerCostStatic(out, game, forAbility, library, effect.ability, *effect.face, effect.card,
-                               ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber);
+            considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card,
+                               ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber,
+                               castFacts);
         }
     }
     return out;
@@ -4497,8 +4663,21 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     const rules::CardFace *spellFace = nullptr;
     rules::ScriptAbility spellAbility;
     CostChanges changes;
+    CastFacts castFacts; // how the spell is being cast (the cast modes a price can name)
+    castFacts.known = true;
     if (request.hasCost) {
         cost = request.cost;
+        if (library && request.purposeKind == rules::SpendPurpose::TurnFaceUp) {
+            // Turning a card face up is a special action with its own cost changes ("All morph costs cost {2} more").
+            // The card is judged as the face-down permanent it is.
+            static const rules::CardFace noFace;
+            castFacts.turnUpKeyword = request.turnUpKeyword;
+            changes = costChanges(game, *library, spell, player, noFace, false, PricedFor::SpecialAction, castFacts);
+            if (!changes.vetoer.isEmpty()) {
+                result.costMayChange = true;
+                result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
+            }
+        }
     } else if (spell->getFaceDown()) {
         // KW-MORPH (CR 702.37c, 702.168a): a face-down spell of a card with Morph or Disguise was cast for {3},
         // whatever its turn-face-up cost is. Cost changes are not worked out for it (they would read its hidden face);
@@ -4544,7 +4723,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 if (haveOffered) {
                     cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
                     // COST-S1: ReduceCost / RaiseCost statics that name abilities price it too.
-                    changes = costChanges(game, *library, spell, player, *spellFace, false, true);
+                    changes = costChanges(game, *library, spell, player, *spellFace, false, PricedFor::Ability);
                     // REDUCE-COST: the ability's own ReduceCost$ (a count taken from the payer's side of the table
                     // now).
                     if (offered.has(QStringLiteral("ReduceCost"))) {
@@ -4632,6 +4811,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     if (alt.kind != rules::AltCastSpec::None) {
                         keywordAltApplied = true;
                         cost = alt.cost;
+                        if (alt.kind == rules::AltCastSpec::Flashback) {
+                            castFacts.modes.insert(QStringLiteral("Flashback"));
+                        }
                         rules::AltCostPick exile;
                         if (alt.kind == rules::AltCastSpec::Escape && rules::escapeExilePick(alt, exile)) {
                             escapePick = exile;
@@ -4688,7 +4870,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     cost.empty = cost.mana.isEmpty() && cost.parts.isEmpty() && !cost.tap && !cost.untap;
                     result.issues << QStringLiteral("cast for the alternative mana cost %1").arg(staticPrice.altMana);
                 }
-                changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback);
+                if (request.buyback) {
+                    castFacts.modes.insert(QStringLiteral("Buyback"));
+                }
+                // Bargain is paid by hand and not recorded, so a bargained cast can't be told: the price is not
+                // guessed.
+                for (const QString &keyword : spellFace->keywords) {
+                    if (keyword.trimmed() == QLatin1String("Bargain")) {
+                        castFacts.unclear.insert(QStringLiteral("Bargain"));
+                    }
+                }
+                changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
+                                      PricedFor::Spell, castFacts);
                 if (!changes.vetoer.isEmpty()) {
                     result.costMayChange = true;
                     result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);

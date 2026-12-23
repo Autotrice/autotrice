@@ -67,6 +67,30 @@ TEST(T6uParamOtherB, ProtectionGainsReadsCardTypesAndColorless)
     }
 }
 
+// --- Protection: a permanent's activated ability does have a chosen colour to read. ---
+TEST(T6uParamOtherB, ProtectionGainsChosenColorOnAPermanent)
+{
+    CardFace face;
+    face.abilities.append(
+        ScriptAbility::parse("AB$ Protection | Cost$ Sac<1/CARDNAME> | ValidTgts$ Creature | Gains$ ChosenColor"));
+    EXPECT_TRUE(faceSupported(face)) << reasonsOf(face).toStdString();
+}
+
+// --- Protection: a ChooseColor earlier in the chain hands its colour to the links after it. ---
+TEST(T6uParamOtherB, ProtectionGainsChosenColorAfterAnEarlierChoice)
+{
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse("AB$ ChooseColor | Cost$ 0 | Defined$ You | SubAbility$ DBProtect"));
+    face.svars.insert("DBProtect", "DB$ Protection | ValidTgts$ Creature | Gains$ ChosenColor");
+    EXPECT_TRUE(faceSupported(face)) << reasonsOf(face).toStdString();
+
+    // Without a choice earlier in the chain the same sub-ability has no colour to read.
+    CardFace noChoice;
+    noChoice.abilities.append(ScriptAbility::parse("AB$ Draw | NumCards$ 1 | SubAbility$ DBProtect"));
+    noChoice.svars.insert("DBProtect", "DB$ Protection | ValidTgts$ Creature | Gains$ ChosenColor");
+    EXPECT_FALSE(faceSupported(noChoice)) << reasonsOf(noChoice).toStdString();
+}
+
 // --- Poison: ConditionCheckSVar$ is the resolver's generic gate, so it is judged, not refused. ---
 TEST(T6uParamOtherB, PoisonReadsTheGenericConditionGate)
 {

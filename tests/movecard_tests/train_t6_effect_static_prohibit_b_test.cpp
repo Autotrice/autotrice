@@ -94,13 +94,28 @@ const char *kScripts[][2] = {
     {"nolandheld", "Name:Test No Land Held\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Player | "
                    "StaticAbilities$ NoLand\n"
                    "SVar:NoLand:Mode$ CantPlayLand | Player$ Player.IsRemembered\n"},
+    // T8-331: the player-valued RememberObjects$ forms. The Effect remembers its controller (`You`).
+    {"nolandyou", "Name:Test No Land You\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | RememberObjects$ You | "
+                  "StaticAbilities$ NoLand\n"
+                  "SVar:NoLand:Mode$ CantPlayLand | Player$ Player.IsRemembered\n"},
+    // A TargetOnly link remembers the targeted player; the Effect carries the chain's remembered players.
+    {"nolandchain", "Name:Test No Land Chain\nManaCost:1 R\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Player | "
+                    "RememberObjects$ Targeted | SubAbility$ DBFx\n"
+                    "SVar:DBFx:DB$ Effect | RememberObjects$ Player.IsRemembered | StaticAbilities$ NoLand\n"
+                    "SVar:NoLand:Mode$ CantPlayLand | Player$ Player.IsRemembered\n"},
+    // A TargetOnly link remembers the targeted creature's controller.
+    {"nolandctrl", "Name:Test No Land Ctrl\nManaCost:1 R\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature | "
+                   "RememberObjects$ TargetedController | SubAbility$ DBFx\n"
+                   "SVar:DBFx:DB$ Effect | RememberObjects$ Player.IsRemembered | StaticAbilities$ NoLand\n"
+                   "SVar:NoLand:Mode$ CantPlayLand | Player$ Player.IsRemembered\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
-        for (const char *name : {"Test Bear", "Test No Land", "Test No Land Held"}) {
+        for (const char *name : {"Test Bear", "Test No Land", "Test No Land Held", "Test No Land You",
+                                 "Test No Land Chain", "Test No Land Ctrl"}) {
             deck.addCard(name, "main");
         }
     }
@@ -232,6 +247,35 @@ protected:
         return resolve(caster, spell, ges);
     }
 
+    /// Puts @p name on the stack from hand, aims it at @p target (a card), and resolves it.
+    Response::ResponseCode castAtCard(Server_Player *caster, const QString &name, Server_Card *target)
+    {
+        Server_Card *spell = put(caster, name, ZoneNames::STACK);
+        if (!spell || !target || !target->getZone()) {
+            return Response::RespNameNotFound;
+        }
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(caster->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        arrow.set_target_zone(target->getZone()->getName().toStdString());
+        arrow.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage arrowEvents;
+        EXPECT_EQ(caster->cmdCreateArrow(arrow, rc, arrowEvents), Response::RespOk);
+        GameEventStorage ges;
+        return resolve(caster, spell, ges);
+    }
+
+    Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve undo;
+        ResponseContainer rc(0);
+        GameEventStorage undoGes;
+        return player->cmdUndoResolve(undo, rc, undoGes);
+    }
+
     static QString noticeText(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -276,4 +320,50 @@ TEST_F(EffectStaticProhibitBTest, CantPlayLandWithoutARememberedSetStaysManual)
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_EQ(serverrules::maxLandPlays(game, 1), 1) << "nothing forbids the plays";
     EXPECT_EQ(serverrules::maxLandPlays(game, 0), 1);
+}
+
+// T8-331: `RememberObjects$ You` remembers the Effect's controller, and only that player is held.
+TEST_F(EffectStaticProhibitBTest, EffectRememberingYouStopsOnlyTheControllersLandPlays)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test No Land You", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[0]->getPlayerId()), 0) << "the controller is remembered";
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[1]->getPlayerId()), 1) << "the opponent is not";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[0]->getPlayerId()), 1) << "the undo takes the restriction back";
+}
+
+// T8-331: TargetOnly `RememberObjects$ Targeted` on a player target remembers that player, and a later Effect's
+// `RememberObjects$ Player.IsRemembered` carries it.
+TEST_F(EffectStaticProhibitBTest, TargetOnlyRememberedPlayerIsCarriedIntoTheEffect)
+{
+    startGame();
+    ASSERT_EQ(castAtPlayer(players[0], "Test No Land Chain", players[1]), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[1]->getPlayerId()), 0) << "the targeted player is remembered";
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[0]->getPlayerId()), 1) << "the caster is not";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[1]->getPlayerId()), 1);
+}
+
+// T8-331: TargetOnly `RememberObjects$ TargetedController` remembers the controller of the targeted creature, not the
+// creature (and not the caster).
+TEST_F(EffectStaticProhibitBTest, TargetOnlyRememberedControllerIsCarriedIntoTheEffect)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(castAtCard(players[0], "Test No Land Ctrl", bear), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[1]->getPlayerId()), 0) << "the bear's controller is remembered";
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[0]->getPlayerId()), 1) << "the caster is not";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[1]->getPlayerId()), 1);
 }

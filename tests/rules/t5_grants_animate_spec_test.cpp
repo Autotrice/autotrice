@@ -88,9 +88,9 @@ TEST(T5GrantsAnimateSpec, GrantedAbilityRestrictionsTheActivatePathDoesNotEnforc
                         .contains("grants:Abilities.restricted"))
             << svar;
     }
-    // Cost parts the payer can't pay keep the cost reason.
+    // Cost parts the payer can't pay keep the cost reason (an Unattach<OriginalHost> cost is paid since #2539).
     EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Abilities$ A",
-                        "SVar:A:AB$ Draw | Cost$ Unattach<OriginalHost> | NumCards$ 1")
+                        "SVar:A:AB$ Draw | Cost$ SubCounter<1/MATRIX> | NumCards$ 1")
                     .contains("grants:Abilities.cost"));
 }
 

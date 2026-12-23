@@ -76,12 +76,14 @@ TEST(T6GateActivationRestrictionsB, SpellKeepsTheKeysThatShapeAnActivationItDoes
 
 TEST(T6GateActivationRestrictionsB, ChainedLinksIgnoreActivationOnlyKeys)
 {
-    // A sub-ability is never activated, so `Activate$ False` (the un-suspect marker on Forge's
-    // AlterAttribute links) says nothing about the effect.
-    expectSupported("A:SP$ Draw | NumCards$ 1 | SubAbility$ DBAlter\n"
-                    "SVar:DBAlter:DB$ AlterAttribute | Defined$ Self | Attributes$ Suspected | Activate$ False");
+    // A sub-ability is never activated, so an activation key on it says nothing about the effect.
     expectSupported("A:SP$ Draw | NumCards$ 1 | SubAbility$ DBDraw\n"
                     "SVar:DBDraw:DB$ Draw | NumCards$ 1 | PlayerTurn$ True");
+    // #2464: AlterAttribute's `Activate$` is not an activation key: it is the effect (False un-suspects), which the
+    // handler leaves to the player, so the chain stays manual.
+    EXPECT_FALSE(reasonsOf("A:SP$ Draw | NumCards$ 1 | SubAbility$ DBAlter\n"
+                           "SVar:DBAlter:DB$ AlterAttribute | Defined$ Self | Attributes$ Suspected | Activate$ False")
+                     .isEmpty());
 }
 
 TEST(T6GateActivationRestrictionsB, RegisteredFamiliesAcceptInterpretedActivationKeys)

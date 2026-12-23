@@ -138,7 +138,8 @@ TargetSpec parseTargets(const QString &text,
                         bool allowCombatRefs,
                         bool allowY,
                         bool allowNamedVar,
-                        const QMap<QString, QString> *svars)
+                        const QMap<QString, QString> *svars,
+                        bool allowAttackingRefs = false)
 {
     TargetSpec spec;
     QStringList cardParts;
@@ -218,14 +219,14 @@ TargetSpec parseTargets(const QString &text,
         // an ability on the stack (a counterspell, a copy effect, a ChangeZone from the stack): read the stack
         // bases here, where the API's own target list says the stack is what it targets.
         const QString cardText = cardParts.join(QLatin1Char(','));
-        spec.cards = svars ? ValidSelector::parseWithSVars(cardText, svars, allowCombatRefs)
-                           : ValidSelector::parse(cardText, allowX, allowY, allowCombatRefs, allowNamedVar, true, true);
+        spec.cards = svars ? ValidSelector::parseWithSVars(cardText, svars, allowCombatRefs, allowAttackingRefs)
+                           : ValidSelector::parse(cardText, allowX, allowY, allowCombatRefs, allowNamedVar, true, true,
+                                                  allowAttackingRefs);
         // T6-SEL-SPELL-BASE: name the parameter that sent the selector, like the player forms above, so a bare tag
         // (`Unreadable`, `hasManaAbility`) groups with every other `ValidTgts$` row instead of hiding in `(bare)`.
         for (const QString &reason : spec.cards.unsupported) {
-            spec.unsupported.append(reason.startsWith(QLatin1String("ValidTgts."))
-                                        ? reason
-                                        : QStringLiteral("ValidTgts.") + reason);
+            spec.unsupported.append(
+                reason.startsWith(QLatin1String("ValidTgts.")) ? reason : QStringLiteral("ValidTgts.") + reason);
         }
     }
     return spec;
@@ -238,9 +239,12 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
     return parseTargets(text, allowX, allowCombatRefs, allowY, allowNamedVar, nullptr);
 }
 
-TargetSpec TargetSpec::parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
+TargetSpec TargetSpec::parseWithSVars(const QString &text,
+                                      const QMap<QString, QString> *svars,
+                                      bool allowCombatRefs,
+                                      bool allowAttackingRefs)
 {
-    return parseTargets(text, true, allowCombatRefs, true, true, svars);
+    return parseTargets(text, true, allowCombatRefs, true, true, svars, allowAttackingRefs);
 }
 
 namespace
@@ -574,6 +578,9 @@ QStringList targetZoneRoute(const QString &api)
         {QStringLiteral("RepeatEach"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
         // A vote names the spell it votes on, which is on the stack (Split Decision).
         {QStringLiteral("Vote"), {QStringLiteral("Stack")}},
+        // A graveyard choice names the cards it picks there (Command the Dreadhorde); the battlefield stays for
+        // the ordinary "choose a permanent" form.
+        {QStringLiteral("ChooseCard"), {QStringLiteral("Battlefield"), QStringLiteral("Graveyard")}},
     };
     return routes.value(api);
 }

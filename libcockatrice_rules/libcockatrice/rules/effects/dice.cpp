@@ -37,7 +37,7 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             "Sides",       "ResultSubAbilities", "Defined",          "Amount",      "Modifier",
             rolledParam(), rolledDiceParam(),    rolledStoreParam(), "ResultSVar",  "ChosenSVar",
             "OtherSVar",   "EvenOddResults",     "DifferentResults", "IgnoreLower", "MaxRollsResults",
-            "NoteDoubles"};
+            "NoteDoubles", "SubsForEach",        "UseHighestRoll"};
         static const QSet<QString> coin = {"WinSubAbility",   "LoseSubAbility", "HeadsSubAbility", "TailsSubAbility",
                                            "NoCall",          "Defined",        "Amount",          "FlipUntilYouLose",
                                            "ValidTgts",       "TgtPrompt",      rolledParam(),     rolledDiceParam(),
@@ -180,6 +180,14 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
     flagOf(QStringLiteral("DifferentResults"), spec.different);
     flagOf(QStringLiteral("MaxRollsResults"), spec.maxRolls);
     flagOf(QStringLiteral("NoteDoubles"), spec.noteDoubles);
+    flagOf(QStringLiteral("SubsForEach"), spec.subsForEach);
+    flagOf(QStringLiteral("UseHighestRoll"), spec.useHighestRoll);
+    if (spec.subsForEach && spec.useHighestRoll) {
+        // One runs a branch per die, the other picks one die's result: they can't both pick a branch.
+        veto(QStringLiteral("SubsForEach"));
+        spec.subsForEach = false;
+        spec.useHighestRoll = false;
+    }
     if (ability.has(QStringLiteral("IgnoreLower"))) {
         // "Roll two d20 and ignore the lower roll": the N lowest dice don't count (they are still rolled and shown).
         if (!parseInt(ability.param(QStringLiteral("IgnoreLower")), spec.ignoreLower) || spec.ignoreLower < 1 ||

@@ -62,9 +62,10 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
+
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 class LowestRng : public RNG_Abstract
 {
@@ -147,6 +148,14 @@ const char *kScripts[][2] = {
               "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
               "OptionalDecider$ TriggeredCardController | Execute$ TrigLife\n"
               "SVar:TrigLife:DB$ GainLife | LifeAmount$ 2\n"},
+    {"you", "Name:Test You Decider\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
+            "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+            "OptionalDecider$ You | Execute$ TrigLife\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 2\n"},
+    {"mine", "Name:Test Mine Decider\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
+             "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Other+YouCtrl | "
+             "OptionalDecider$ TriggeredCardController | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 2\n"},
 };
 
 /// Real Forge scripts (FORGE_CARDSFOLDER), by file; the tests that use them skip when it is unset.
@@ -170,8 +179,9 @@ std::string makeDeck()
     for (int i = 0; i < 5; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Once A Turn", "Test Twice A Turn", "Test Batch Once", "Test Decider",
-                             "Test Sweet Other", "Morbid Opportunist", "Aven Fisher"}) {
+    for (const char *name :
+         {"Test Once A Turn", "Test Twice A Turn", "Test Batch Once", "Test Decider", "Test Sweet Other",
+          "Test You Decider", "Test Mine Decider", "Morbid Opportunist", "Aven Fisher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -546,6 +556,34 @@ TEST_F(TriggerGates3Test, TriggeredCardControllerOfAnyCreatureStaysManual)
     ASSERT_EQ(moveCmd(players[0], {sweet}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty())
         << "'that creature's controller may': another player decides, so it is not offered";
+}
+
+TEST_F(TriggerGates3Test, TriggeredCardControllerOfYourOwnCreatureIsOffered)
+{
+    startGame();
+    Server_Card *mine = watcher("Test Mine Decider");
+    ASSERT_NE(mine, nullptr);
+    Server_Card *bear = watcher("Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "an all-YouCtrl filter names the watcher's own controller";
+    const int before = life(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before + 2);
+}
+
+TEST_F(TriggerGates3Test, YouDeciderOfAnyCreatureIsStillOffered)
+{
+    startGame();
+    Server_Card *you = watcher("Test You Decider");
+    ASSERT_NE(you, nullptr);
+    Server_Card *bear = watcher("Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "OptionalDecider$ You still decides for the watcher";
+    const int before = life(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before + 2);
 }
 
 } // namespace

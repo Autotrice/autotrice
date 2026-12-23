@@ -36,13 +36,14 @@
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+// A grouped test: the `RNG_Abstract *rng` the server library references is defined once for the whole group in
+// movecard_rng.cpp.
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -421,10 +422,11 @@ TEST_F(TapPowerValueTest, OnlyTheReadFormsAreSupported)
             QStringLiteral(
                 "ValidSA$ Activated.Crew+Vehicle,Activated.Saddle+Mount | ValidCard$ Card.Self | Value$ Toughness\n")),
         QString());
-    EXPECT_NE(supportReasons(
+    EXPECT_EQ(supportReasons(
                   head + QStringLiteral(
                              "ValidSA$ Activated.Crew+Vehicle,Activated.Station | ValidCard$ Card.Self | Value$ 2\n")),
               QString());
+    // The Station term is read, but `Value$ X` is not.
     EXPECT_NE(
         supportReasons(
             head +

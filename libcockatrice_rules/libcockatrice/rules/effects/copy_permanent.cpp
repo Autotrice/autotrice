@@ -75,11 +75,11 @@ bool copyPermanentHandlesSubject(const QString &value)
 {
     const DefinedSpec kind = DefinedSpec::parse(value);
     return value == QLatin1String("Self") || value.startsWith(QLatin1String("Remembered")) ||
-           value == QLatin1String("Imprinted") || value.startsWith(QLatin1String("TriggeredCard")) ||
-           kind.kind == DefinedSpec::ValidCards || kind.kind == DefinedSpec::ValidGraveyard ||
-           kind.kind == DefinedSpec::ValidZone || kind.kind == DefinedSpec::Enchanted ||
-           kind.kind == DefinedSpec::Equipped || kind.kind == DefinedSpec::ExiledWith ||
-           kind.kind == DefinedSpec::Sacrificed;
+           value == QLatin1String("Imprinted") || value == QLatin1String("Imprinted.ExiledWithSource") ||
+           value.startsWith(QLatin1String("TriggeredCard")) || kind.kind == DefinedSpec::ValidCards ||
+           kind.kind == DefinedSpec::ValidGraveyard || kind.kind == DefinedSpec::ValidZone ||
+           kind.kind == DefinedSpec::Enchanted || kind.kind == DefinedSpec::Equipped ||
+           kind.kind == DefinedSpec::ExiledWith || kind.kind == DefinedSpec::Sacrificed;
 }
 
 /// True when every alternative of `ValidTgts$` asks for a token (`Permanent.token+YouCtrl`).
@@ -156,13 +156,12 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (spec.numCopiesIsExpr ? !countIsComputable(spec) : spec.numCopies > 20) {
             reasons.append(QStringLiteral("expr:CopyPermanent.NumCopies"));
         }
-        // `TokenAttacking$ True` joins the combat for a single-source copy the caster makes; the batch, populate and
-        // player-targeted forms stay manual.
+        // `TokenAttacking$ True` joins the combat for a copy the caster makes from a single source, a remembered or
+        // selector-named card, a trigger's batch or a populate; the named-card, inherited-target and player-targeted
+        // forms stay manual (the handler has no defender for them).
         if (spec.attacking &&
-            (spec.populate || (spec.defined == QLatin1String("Targeted") && !targeted) || !spec.definedName.isEmpty() ||
-             spec.defined == QLatin1String("TriggeredCards") || spec.defined == QLatin1String("Remembered") ||
-             spec.defined.startsWith(QLatin1String("Valid ")) || spec.targetsController() ||
-             (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
+            ((spec.defined == QLatin1String("Targeted") && !targeted) || !spec.definedName.isEmpty() ||
+             spec.targetsController() || (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
         }
         // PumpKeywords$ without AtEOT$ is not a copy exception; a populate with exceptions (pumped keywords
