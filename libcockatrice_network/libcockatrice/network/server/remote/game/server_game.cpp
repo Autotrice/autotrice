@@ -2044,6 +2044,10 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             // YouScryThisTurn: the cards looked at (the handler passes how many).
             editTurnHistory().scried[event.controllerId] += qMax(0, event.eventAmount);
             break;
+        case rules::TriggerSpec::Event::SearchedLibrary:
+            // SearchedLibrary count: one search of the player's library (the search effect notes it once).
+            ++editTurnHistory().searchedLibrary[event.controllerId];
+            break;
         case rules::TriggerSpec::Event::Discarded: {
             rules::TurnHistory &history = editTurnHistory();
             ++history.discarded[event.controllerId];
