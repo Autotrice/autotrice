@@ -503,6 +503,8 @@ bool takesCountAmount(const QString &api, const QString &key)
            (api == QLatin1String("PeekAndReveal") && key == QLatin1String("PeekAmount")) ||
            (api == QLatin1String("ChooseCard") && key == QLatin1String("Amount")) ||
            (api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum")) ||
+           // T8-264: a ChooseNumber bound is the pass player's count, read when the pass is planned.
+           (api == QLatin1String("ChooseNumber") && key == QLatin1String("Max")) ||
            // T8-355: the tap-any-number pool size, read per pass like the other counts.
            (api == QLatin1String("Tap") && key == QLatin1String("ChoiceAmount"));
 }
@@ -1552,6 +1554,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         bool scopedWrites =
             deferredRead ? plan.over == Over::Players && deferredScopedCount(amount) : iterationScopedCount(amount);
         for (int i = 0; i < plan.chain.size(); ++i) {
+            // The amount is a parameter of its own link: it is read when that link is planned, before the link
+            // runs, so the link's own effect can never make it stale.
+            if (i == amount.link) {
+                continue;
+            }
             const ScriptAbility &sub = plan.chain.at(i);
             // `DamageMap$ True` deals all the damage at once, after the last iteration.
             if ((!damageTogether || sub.api != QLatin1String("DealDamage")) && !leavesGraveyardAlone(amount, sub)) {

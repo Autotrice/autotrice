@@ -4,6 +4,7 @@
 #define COCKATRICE_RULES_REPLACEMENT_SPEC_H
 
 #include "card_script.h"
+#include "copy_spec.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -59,6 +60,10 @@ struct ReplacementSpec
         /// CounterType$ T[,T...] | CounterNum$ N>` (a morph or disguise permanent turned up with counters). The
         /// server puts the counters as the permanent is turned face up.
         TurnFaceUpCounterLine,
+        /// T8-511: `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar>` where the SVar asks the
+        /// controller something as the permanent turns up (a morph form, an Aura's attach, a copy). The server asks
+        /// the question in both flip paths and applies the answer; see @ref TurnFaceUpPrompt.
+        TurnFaceUpPromptLine,
         /// `Event$ DamageDone | Prevent$ True` on a permanent whose filters the selector code reads
         /// (`prevention.permanentSupported()`). The server applies it to the damage it automates (combat, effect
         /// damage, fights).
@@ -1042,6 +1047,28 @@ struct ReplacementSpec
         QString counterExpr;      ///< a computed amount (`Count$...`), read against the permanent at apply time
     } turnFaceUpCounters;
 
+    /// T8-511: `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar>` where the SVar is a question asked
+    /// as the permanent turns up. Only the shapes the server can ask and apply are read.
+    struct TurnFaceUpPrompt
+    {
+        enum class Kind
+        {
+            None,
+            /// `DB$ GenericChoice | Defined$ You | Choices$ A,B`: pick one branch, each a Clone of the permanent.
+            Branch,
+            /// `DB$ Attach | Choices$ <selector> | Object$ Self [| Optional$ True]`: attach to a chosen permanent.
+            Attach,
+            /// `DB$ Clone | Choices$ <selector> [| Duration$ UntilFacedown]`: become a copy of a chosen permanent.
+            Clone,
+        };
+        Kind kind = Kind::None;
+        QStringList branches; ///< Branch: the Choices$ SVar names, in order
+        QString choices;      ///< Attach/Clone: the Choices$ selector as written
+        QString choiceTitle;  ///< Attach: ChoiceTitle$ (the prompt text)
+        bool optional = false;
+        CopySpec clone; ///< Clone: the parsed copy (choicesSelector names the candidates)
+    } turnFaceUpPrompt;
+
     /// GrantedCantBeCountered: the spells shielded. Each alternative is `ValidSA$` (leading `Spell` read as `Card`)
     /// and, when the line has one, ANDed with `ValidCard$`.
     struct CounterGrant
@@ -1099,15 +1126,15 @@ struct ReplacementSpec
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == TurnFaceUpPrevention ||
-               kind == TurnFaceUpCounterLine || kind == DamagePrevention || kind == TokenAmountLine ||
-               kind == DamageAmountLine || kind == EntersTappedLine || kind == EntersUntappedLine ||
-               kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters || kind == LifeGainAmountLine ||
-               kind == MillAmountLine || kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine ||
-               kind == DrawAmountLine || kind == SelfCantBeCountered || kind == GrantedCantBeCountered ||
-               kind == SelfRegeneration || kind == DamageRedirectLine || kind == DamageBodyLine ||
-               kind == MoveBodyLine || kind == EnterDayTimeLine || kind == LoseManaConvertLine ||
-               kind == ManaProduceLine || kind == GameLossShieldLine || kind == GameWinShieldLine ||
-               kind == LifeReducedLine || kind == EnterPromptLine;
+               kind == TurnFaceUpCounterLine || kind == TurnFaceUpPromptLine || kind == DamagePrevention ||
+               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
+               kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
+               kind == LifeGainAmountLine || kind == MillAmountLine || kind == RollDiceAdvantageLine ||
+               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
+               kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == DamageRedirectLine ||
+               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
+               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
+               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine;
     }
     [[nodiscard]] QString reason() const
     {
