@@ -117,6 +117,11 @@ struct CopySpec
     bool mayChooseTarget = false; ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
     QString targetType;           ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
     StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader
+    /// `RememberNewCard$ True` / `RememberCopies$ True`: the copies this link makes join the resolve's remembered
+    /// set, so a later link names them (`Defined$ Remembered`). The server files them under one token group, the
+    /// way a Token link's tokens are filed, and the chain pauses before the first link that reads them.
+    bool rememberNewCard = false;
+    bool rememberCopies = false;
 
     // Clone.
     /// Q5a: a Clone whose `Defined$` names the card to copy (`Self`, `Remembered`, `Imprinted`, `ChosenCard`,
