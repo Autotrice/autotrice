@@ -9467,16 +9467,32 @@ QString runResolveSegment(SegmentContext &seg,
         const QString prevBoardChangedBy = boardChangedBy;
         const ChangedPlayers prevHandChangedPlayers = handChangedPlayers;
         const ChangedPlayers prevBoardChangedPlayers = boardChangedPlayers;
+        // Only notes whose cards change, so it never refuses the link: `Defined$` may name a card ("sacrifice this")
+        // or a player an earlier answer still has to give. Empty when it can't tell, which covers everyone. Only a
+        // RepeatEach pass reads the set, and a card target is not looked up as a player (that records a gap).
+        const auto changedPlayerIds = [&]() -> QList<int> {
+            if (repeatPass.isEmpty() ||
+                (rules::PlayerSpec::parse(defined).kind == rules::PlayerSpec::Kind::TargetedPlayer && !target.player)) {
+                return {};
+            }
+            const QString earlierRefusal = definedRefusal;
+            definedRefusal.clear();
+            QList<int> ids;
+            for (const Server_Player *p : definedPlayers(defined)) {
+                ids.append(p->getPlayerId());
+            }
+            if (!definedRefusal.isEmpty()) {
+                ids.clear();
+            }
+            definedRefusal = earlierRefusal;
+            return ids;
+        };
         if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
              (registeredCheck && registeredCheck->changesHand))) {
             handChangedByOther = true;
             if (api == QLatin1String("Discard")) {
                 // Whose hand: the players this Discard reads, exactly as its arm resolves them.
-                QList<int> ids;
-                for (const Server_Player *p : definedPlayers(defined)) {
-                    ids.append(p->getPlayerId());
-                }
-                handChangedPlayers.add(ids);
+                handChangedPlayers.add(changedPlayerIds());
             } else {
                 handChangedPlayers.addEveryone(); // a zone move can change several players' hands
             }
@@ -9496,11 +9512,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (api == QLatin1String("Sacrifice")) {
                 // Whose board: the players this Sacrifice reads. A permanent controlled by one player and owned
                 // by another changes its controller's board.
-                QList<int> ids;
-                for (const Server_Player *p : definedPlayers(defined)) {
-                    ids.append(p->getPlayerId());
-                }
-                boardChangedPlayers.add(ids);
+                boardChangedPlayers.add(changedPlayerIds());
             } else {
                 boardChangedPlayers.addEveryone();
             }
