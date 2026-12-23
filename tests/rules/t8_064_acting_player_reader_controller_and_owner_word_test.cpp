@@ -101,6 +101,23 @@ TEST(T8ActingPlayerReader, ChosenCardControllerNeedsAChooseCard)
                     .contains(QStringLiteral("defined:GainLife.ChosenCardController-without-producer")));
 }
 
+TEST(T8ActingPlayerReader, TargetKeysNeedTheirPlayerProducer)
+{
+    // TargetingPlayer$ reads the same player table, so an imprinted/chosen card word needs the producer there too.
+    EXPECT_TRUE(faceReasons("A:SP$ Tap | ValidTgts$ Creature | TargetingPlayer$ ImprintedController\n")
+                    .contains(QStringLiteral("param:Tap.TargetingPlayer-without-producer")));
+    EXPECT_EQ(joined(faceReasons("A:SP$ Mill | NumCards$ 1 | Imprint$ True | SubAbility$ DBTap\n"
+                                 "SVar:DBTap:DB$ Tap | ValidTgts$ Creature | TargetingPlayer$ ImprintedController\n")),
+              QString());
+    EXPECT_TRUE(
+        faceReasons("A:SP$ Destroy | ValidTgts$ Creature | TargetsWithDefinedController$ ChosenCardController\n")
+            .contains(QStringLiteral("param:Destroy.TargetsWithDefinedController-without-producer")));
+    EXPECT_EQ(joined(faceReasons("A:SP$ ChooseCard | Choices$ Creature | AtRandom$ True | SubAbility$ DBDestroy\n"
+                                 "SVar:DBDestroy:DB$ Destroy | ValidTgts$ Creature | "
+                                 "TargetsWithDefinedController$ ChosenCardController\n")),
+              QString());
+}
+
 TEST(T8ActingPlayerReader, OriginalHostControllerIsAlwaysRead)
 {
     // A printed ability's host is its source; a granted one's is the grantor. Either way the resolver knows it.

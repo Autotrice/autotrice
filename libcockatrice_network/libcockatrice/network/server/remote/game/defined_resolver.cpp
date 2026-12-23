@@ -1127,7 +1127,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                     named.insert(who);
                 }
             }
-            if (named.isEmpty() && ctx.parentTargetController) {
+            if (named.isEmpty() && ctx.parentTargetController && !ctx.parentTargetController->getConceded()) {
                 named.insert(ctx.parentTargetController);
             }
             if (named.size() != 1) {
@@ -1472,20 +1472,6 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                     .arg(spec.form);
             }
             one(*named.begin());
-            return {};
-        }
-        case Kind::OriginalHostController: {
-            // The controller of the card that granted the ability (its original host), or of the source for a
-            // printed one: the same host the card-valued OriginalHost names.
-            Server_Card *host = ctx.spell ? ctx.spell->getOriginalHost() : nullptr;
-            if (!host) {
-                host = ctx.sourcePermanent;
-            }
-            if (!host && ctx.spell && !ctx.spell->isOfferedTrigger()) {
-                host = ctx.spell;
-            }
-            Server_Player *who = controllerOf(host);
-            one(who ? who : ctx.caster);
             return {};
         }
         case Kind::IsRemembered: {

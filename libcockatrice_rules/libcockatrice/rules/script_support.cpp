@@ -482,8 +482,6 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::ImprintedOwner:
         // The chosen card of an earlier ChooseCard link: checkChain wants that producer (or stored memory).
         case PlayerSpec::Kind::ChosenCardController:
-        // The granting card's controller (the source's for a printed ability): the resolver always knows it.
-        case PlayerSpec::Kind::OriginalHostController:
         // `Player.Other`, the one spelling of the opponents not already in supportedDefinedPlayers().
         case PlayerSpec::Kind::Opponents:
             return true;
@@ -4798,6 +4796,24 @@ void checkChain(const CardFace &face,
         }
         if (remembered.kind == PlayerSpec::Kind::ChosenCardController && !flow.choseCard && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
+        }
+    }
+    // T5-TARGET-KEYS: TargetingPlayer$ / TargetsWithDefinedController$ read the same player table through
+    // definedPlayerSupported, which has no chain context, so the forms that name an imprinted or chosen card need
+    // the producer check here too (an earlier link, or the source permanent's stored memory).
+    for (const QString &key : {QStringLiteral("TargetingPlayer"), QStringLiteral("TargetsWithDefinedController")}) {
+        if (!ability.has(key) || !ability.has(QStringLiteral("ValidTgts"))) {
+            continue;
+        }
+        if (key == QLatin1String("TargetsWithDefinedController") && ability.api == QLatin1String("ChangeZone")) {
+            continue; // zone.cpp judges its own TargetsWithDefinedController
+        }
+        const PlayerSpec who = PlayerSpec::parse(ability.param(key));
+        const bool needsImprint =
+            who.kind == PlayerSpec::Kind::ImprintedController || who.kind == PlayerSpec::Kind::ImprintedOwner;
+        const bool needsChosen = who.kind == PlayerSpec::Kind::ChosenCardController;
+        if (((needsImprint && !flow.imprints) || (needsChosen && !flow.choseCard)) && !readsStoredMemory(face)) {
+            reasons.append(QStringLiteral("param:%1.%2-without-producer").arg(ability.api, key));
         }
     }
     // DAMAGE-DEFINED: DealDamage is not in takesDefinedCards (its Defined$ also names players), so its own

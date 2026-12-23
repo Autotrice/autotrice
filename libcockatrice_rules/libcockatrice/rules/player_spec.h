@@ -126,9 +126,6 @@ struct PlayerSpec
         SourceController,
         /// `CardOwner` / `Player.CardOwner`: the owner of the ability's source card.
         CardOwner,
-        /// `OriginalHostController`: the controller of the card that granted the ability (the original host of a
-        /// granted ability token), or of the ability's source for a printed one.
-        OriginalHostController,
         /// `ActivePlayer` / `Player.ActivePlayer`: the player whose turn it is.
         ActivePlayer,
         /// `NextPlayerToYourRight`: the seat to the caster's right (the seat before it in turn order).
