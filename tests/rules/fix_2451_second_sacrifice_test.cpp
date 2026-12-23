@@ -30,6 +30,14 @@ QStringList reasonsFor(const QString &first, const QString &second = {}, QMap<QS
     return rules::checkAbilityLink(loop, false, &svars);
 }
 
+/// The reasons the support check gives for a whole made-up sorcery with these script lines.
+QStringList spellReasons(const QString &lines)
+{
+    const auto script = rules::CardScript::parse("Name:Test Loop\nManaCost:R\nTypes:Sorcery\n" + lines);
+    const auto support = rules::checkSupport(script.faces.first());
+    return support.abilities.isEmpty() ? QStringList{"no ability"} : support.abilities.first().reasons;
+}
+
 } // namespace
 
 TEST(Fix2451SecondSacrifice, ASecondSacrificeByTheSamePlayerStaysManual)
@@ -77,4 +85,36 @@ TEST(Fix2451SecondSacrifice, ADiscardThatAsksNobodyIsStillAccepted)
 {
     // The server picks the whole hand when the step runs.
     EXPECT_EQ(reasonsFor(kDiscard, "DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand"), QStringList());
+}
+
+TEST(Fix2451SecondSacrifice, ALaterLinkWithItsOwnConditionIsStillAccepted)
+{
+    // Natural Balance: a player with too few lands searches after the sacrifice link. When nobody does, every
+    // sacrifice runs, so the card keeps its support.
+    const QMap<QString, QString> lands{{"L", "Count$Valid Land.RememberedPlayerCtrl"}};
+    EXPECT_FALSE(reasonsFor(kSacLand, kToken + " | ConditionCheckSVar$ L | ConditionSVarCompare$ LT5", lands)
+                     .contains("prompt:after-token"));
+}
+
+TEST(Fix2451SecondSacrifice, ALoopThatSacrificesAfterTheSpellChangedTheBoardStaysManual)
+{
+    // Omen of Fire: the Islands go back to hand before the loop, and the server refuses the loop after that.
+    const QString loop = "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBSac\n"
+                         "SVar:DBSac:DB$ Sacrifice | Defined$ Player.IsRemembered | Amount$ X | SacValid$ Creature\n"
+                         "SVar:X:Count$Valid Permanent.White+RememberedPlayerCtrl\n";
+    const QString bounce =
+        "A:SP$ ChangeZoneAll | ChangeType$ Island | Origin$ Battlefield | Destination$ Hand | SubAbility$ DBLoop\n";
+    EXPECT_TRUE(spellReasons(bounce + loop).contains("prompt:after-changezoneall"));
+    // Losing life first leaves the board alone.
+    EXPECT_EQ(spellReasons("A:SP$ LoseLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBLoop\n" + loop),
+              QStringList());
+    // Vona's Hunger: the sacrifice before the loop has the opposite condition, so only one of them runs.
+    const QString vona = "A:SP$ Sacrifice | SacValid$ Creature | Defined$ Player.Opponent | ConditionCheckSVar$ B | "
+                         "ConditionSVarCompare$ EQ0 | SubAbility$ DBLoop\n"
+                         "SVar:B:Count$Blessing.1.0\n";
+    QString gatedLoop = loop;
+    gatedLoop.replace("RepeatPlayers$ Player", "RepeatPlayers$ Opponent | ConditionCheckSVar$ B | "
+                                               "ConditionSVarCompare$ EQ1");
+    gatedLoop.replace("Permanent.White", "Creature.White");
+    EXPECT_FALSE(spellReasons(vona + gatedLoop).join(',').contains("prompt:after"));
 }

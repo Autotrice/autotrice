@@ -600,6 +600,8 @@ bool actsOnIterationPlayer(const ScriptAbility &sub)
 /// loop never pauses, so the server refuses a Discard once that player's hand has changed and a Sacrifice once their
 /// board has (`prompt:after-*`, server_card_effects.cpp; keep the two in step). It keeps the changes per player for a
 /// Discard or Sacrifice only: every other link counts for all players, so it also stops the pick of the next pass.
+/// A link with a condition of its own may do nothing and then stops no pick, so it is passed over (Natural Balance:
+/// a player searches only when they control too few lands).
 QString pickBlockedBy(const QList<ScriptAbility> &chain, int index)
 {
     const ScriptAbility &pick = chain.at(index);
@@ -611,6 +613,9 @@ QString pickBlockedBy(const QList<ScriptAbility> &chain, int index)
                                                 "DealDamage", "DamageAll", "Sacrifice"};
     for (int i = 0; i < chain.size(); ++i) {
         const ScriptAbility &other = chain.at(i);
+        if (LinkGate::parse(other).present || other.has(QStringLiteral("ConditionCheckSVar"))) {
+            continue;
+        }
         const EffectCheck *registered = EffectRegistry::instance().find(other.api);
         const bool changes = discard
                                  ? other.api == QLatin1String("ChangeZone") || other.api == QLatin1String("Discard") ||
@@ -1592,6 +1597,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     }
     r.removeDuplicates();
     return plan;
+}
+
+bool RepeatEachPlan::asksForPick(const QString &api) const
+{
+    return over == Over::Players && std::any_of(chain.cbegin(), chain.cend(), [&api](const ScriptAbility &sub) {
+               return sub.api == api && !unpromptedPick(LinkGate::without(sub));
+           });
 }
 
 bool RepeatEachPlan::countsDisturbedBy(const QList<ScriptAbility> &earlier) const

@@ -3722,6 +3722,11 @@ struct ChainFlow
 {
     QString hand;
     QString board;
+    /// #2451: the first earlier link that changes hands or the board for all players as the resolver counts it: not a
+    /// Discard or Sacrifice, whose players it knows, and not a link with a condition, which may do nothing. A later
+    /// player loop never pauses, so its own pick can't be asked after one.
+    QString loopHand;
+    QString loopBoard;
     /// The latest targeted link may target a player, so ParentTarget may name no card.
     bool parentMayTargetPlayer = false;
     bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
@@ -4432,6 +4437,28 @@ void checkChain(const CardFace &face,
         if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty() &&
             !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.board);
+        }
+        const bool gated = ability.has(QStringLiteral("ConditionCheckSVar")) || LinkGate::parse(ability).present;
+        if (api == QLatin1String("RepeatEach") && !gated && !(flow.loopHand.isEmpty() && flow.loopBoard.isEmpty())) {
+            const RepeatEachPlan loop = RepeatEachPlan::parse(ability, face.svars);
+            if (!flow.loopHand.isEmpty() && loop.asksForPick(QStringLiteral("Discard"))) {
+                reasons.append(QStringLiteral("prompt:after-") + flow.loopHand);
+            }
+            if (!flow.loopBoard.isEmpty() && loop.asksForPick(QStringLiteral("Sacrifice"))) {
+                reasons.append(QStringLiteral("prompt:after-") + flow.loopBoard);
+            }
+        }
+        if (!gated && api != QLatin1String("Discard") && api != QLatin1String("Sacrifice")) {
+            if (flow.loopHand.isEmpty() &&
+                (api == QLatin1String("ChangeZone") || (registered && registered->changesHand))) {
+                flow.loopHand = name;
+            }
+            if (flow.loopBoard.isEmpty() && (api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
+                                             api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
+                                             api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
+                                             (registered && registered->changesBoard))) {
+                flow.loopBoard = name;
+            }
         }
         if (api == QLatin1String("Scry") || api == QLatin1String("Surveil") || pausedPick(pickAbility, &face.svars)) {
             flow.paused = true;
