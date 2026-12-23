@@ -418,7 +418,11 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
                 if (!serverrules::legendRuleApplies(card)) {
                     continue;
                 }
-                const QString name = face->name.isEmpty() ? card->getName() : face->name;
+                // NAME-IN-EFFECT: an Animate's Name$ or a copy's NewName$ groups the permanent under that name (two
+                // legends that share only the new name clash); without one the face's name is the card's.
+                const QString effectName = serverrules::nameInEffect(card);
+                const QString name =
+                    !effectName.isEmpty() ? effectName : (face->name.isEmpty() ? card->getName() : face->name);
                 if (!byName.contains(name)) {
                     names.append(name);
                 }
