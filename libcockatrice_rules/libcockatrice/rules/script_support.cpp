@@ -137,9 +137,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
         // ValidCards$ is not a subject Forge's PutCounter reads (CountersPutEffect), so the ValidCards group below
         // only takes it when it repeats the link's default subject.
+        // Choices$ with Chooser$: the named player picks the permanent the counters go on (Choices$ alone: the caster).
         {"PutCounter",
          {"CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
-          "DividedAsYouChoose", "Subtract"}},
+          "DividedAsYouChoose", "Subtract", "Choices", "Chooser"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
@@ -3243,6 +3244,19 @@ void checkParams(const ScriptAbility &ability,
     if (ability.api == QLatin1String("ExchangeLifeVariant") && !ability.has(QStringLiteral("Mode"))) {
         // EXCHANGE-LIFE-VARIANT: what of the source is exchanged with the life total.
         reasons.append(QStringLiteral("param:ExchangeLifeVariant.Mode"));
+    }
+    if (ability.api == QLatin1String("PutCounter")) {
+        // ACTING-PLAYER: `Choices$` names the permanents to pick from and `Chooser$` who answers the pick (the caster
+        // when it is left out). One player must be able to answer, and there must be something to pick.
+        if (ability.has(QStringLiteral("Chooser")) &&
+            (!chooserNamesOnePlayer(ability.param(QStringLiteral("Chooser"))) ||
+             !ability.has(QStringLiteral("Choices")))) {
+            reasons.append(QStringLiteral("param:PutCounter.Chooser"));
+        }
+        if (ability.has(QStringLiteral("Choices")) &&
+            !ValidSelector::unsupportedWithSVars(ability.param(QStringLiteral("Choices")).trimmed(), svars).isEmpty()) {
+            reasons.append(QStringLiteral("param:PutCounter.Choices"));
+        }
     }
     if (ability.api == QLatin1String("Bookkeeping")) {
         // MEMORY-BOOKKEEPING: the extra memory links read a named set. ImprintCards$ names what to keep as
@@ -6616,6 +6630,22 @@ QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString,
         }
     }
     return {QStringLiteral("param:%1.%2").arg(ability.api, key)};
+}
+
+bool chooserNamesOnePlayer(const QString &who)
+{
+    const QString form = who.trimmed();
+    if (form.isEmpty()) {
+        return false;
+    }
+    // One opponent at the table: the server asks the caster which one when several are left (chooserOrAsk). The
+    // PlayerSpec form is a set (all opponents), so it is read here instead.
+    if (form == QLatin1String("Opponent") || form == QLatin1String("Player.Opponent")) {
+        return true;
+    }
+    // The server reads Forge's spelling of the attacked player as the trigger's defending player.
+    const QString specForm = form == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : form;
+    return PlayerSpec::parse(specForm).namesOnePlayer();
 }
 
 bool definedBesidePlayerTarget(const ScriptAbility &ability)

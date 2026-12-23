@@ -60,7 +60,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         "TargetMin",     "TargetMax",      "Adapt",           "Monstrosity",        "Choices",
         "Bolster",       "CounterTypes",   "EachFromSource",  "ChoiceTitle",        "RememberCards",
         "RememberPut",   "ChoiceAmount",   "MinChoiceAmount", "DividedAsYouChoose", "UpTo",
-        "MaxFromEffect", "ChoiceOptional", "RememberAmount",  "EachExistingCounter"};
+        "MaxFromEffect", "ChoiceOptional", "RememberAmount",  "EachExistingCounter", "Chooser"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
