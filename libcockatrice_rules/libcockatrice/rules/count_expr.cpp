@@ -116,6 +116,7 @@ struct CountExpr::Node
         HistoryScried,       ///< Count$YouScryThisTurn
         PlayersAttackedYouLastTurn, ///< PlayerCount*$HasPropertyattackedYouTheirLastTurn
         SourceAttacksThisTurn,      ///< Count$CardNumAttacksThisTurn: attacks by the source card
+        SourceRegeneratedThisTurn,  ///< Count$RegeneratedThisTurn: regenerations of the source card this turn
         TopOfLibraryCmc,            ///< Count$TopOfLibraryCMC: mana value of the top card of your library
         ManaPoolAmount,             ///< Count$ManaPool:All / Count$ManaPool:<color>: mana in your pool
         TeamworkPaid,               ///< Count$Teamwork.<if cast with teamwork>.<if not>
@@ -2432,6 +2433,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->attackersTruncated ? std::nullopt : std::optional<int>(total);
             }
             break;
+        case Node::SourceRegeneratedThisTurn:
+            if (board.sourceKey && board.turnHistory) {
+                value = board.turnHistory->regeneratedThisTurn.value(*board.sourceKey, 0);
+            }
+            break;
         case Node::TopOfLibraryCmc:
             if (board.yourLibrary) {
                 if (board.yourLibrary->isEmpty()) {
@@ -4586,6 +4592,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (keyword == QLatin1String("CardNumAttacksThisTurn") && arg.isEmpty()) {
         // A per-affected-card amount (AffectedX): how often this card attacked this turn.
         node->kind = Node::SourceAttacksThisTurn;
+        return node;
+    }
+    if (keyword == QLatin1String("RegeneratedThisTurn") && arg.isEmpty()) {
+        // How often the source permanent has regenerated this turn (Spiny Starfish).
+        node->kind = Node::SourceRegeneratedThisTurn;
         return node;
     }
     if (keyword == QLatin1String("TopOfLibraryCMC") && arg.isEmpty()) {
