@@ -270,6 +270,7 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
                               const TriggerScope &triggerScope,
                               bool hasTarget,
                               bool loneParentTarget,
+                              const QMap<QString, QString> *svars,
                               bool &shared);
 
 /// The effects that act on each of several targets, one arrow per target (TargetMin$ / TargetMax$ above 1).
@@ -689,10 +690,21 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
                               const TriggerScope &triggerScope,
                               bool hasTarget,
                               bool loneParentTarget,
+                              const QMap<QString, QString> *svars,
                               bool &shared)
 {
     shared = true;
     const bool trueFlag = ability.param(key).trimmed() == QLatin1String("True");
+    if (key == QLatin1String("ValidAfterStack")) {
+        // AFTER-STACK: a target restriction applied once the ability is on the stack. Only the
+        // `Ability.IsTargeting <player selector>` form on a link that targets a player is read; the `Spell.<props>`
+        // spelling belongs to a MayPlay Continuous static (play_permission_static), another mechanism.
+        if (!ability.has(QStringLiteral("ValidTgts")) ||
+            TargetSpec::parseWithSVars(ability.param(QStringLiteral("ValidTgts")), svars).players == TargetSpec::None) {
+            return false;
+        }
+        return AfterStackTargets::parse(ability.param(key), svars).isSupported();
+    }
     if (key == QLatin1String("TargetingPlayer")) {
         // S1a2: another player picks the target. The server asks that player through the pick prompt, whatever
         // the effect, so the chooser only has to be a player form the resolver reads.
@@ -2114,7 +2126,7 @@ void checkParams(const ScriptAbility &ability,
         }
         bool sharedTargetKey = false;
         const bool sharedTargetKeyOk =
-            sharedTargetKeySupported(ability, key, triggerScope, hasTarget, loneParentTarget, sharedTargetKey);
+            sharedTargetKeySupported(ability, key, triggerScope, hasTarget, loneParentTarget, svars, sharedTargetKey);
         if (sharedTargetKey) {
             // T5-TARGET-KEYS: judged once for every API by the shared target reader (see the helper).
             if (!sharedTargetKeyOk) {
@@ -3218,7 +3230,8 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             // judgment reads this form. Keys the shared reader can't read yet keep the family's reason.
             bool shared = false;
             settled =
-                sharedTargetKeySupported(ability, what, triggerScope, hasTarget, loneParentTarget, shared) && shared;
+                sharedTargetKeySupported(ability, what, triggerScope, hasTarget, loneParentTarget, svars, shared) &&
+                shared;
         }
         if (settled) {
             reasons.removeAt(i);
