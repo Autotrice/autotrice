@@ -15056,7 +15056,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 if (!snap.wasToken) {
                     if (snap.destinationZone == QLatin1String(ZoneNames::DECK)) {
                         const QList<Server_Card *> &deckCards = destZone->getCards();
-                        const int idx = snap.destinationX == -1 ? deckCards.size() - 1 : 0;
+                        const int idx = effectsupport::libraryIndexOf(snap.destinationX, int(deckCards.size()));
                         const Server_Card *moved = deckCards.value(idx, nullptr);
                         // #2790: a shuffle after the move is undone first and puts the card back where the move left
                         // it, so look for the card that was there when the shuffle started, wherever it is now.
@@ -15068,7 +15068,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                                 order.isEmpty()) {
                                 continue;
                             }
-                            const int movedId = (snap.destinationX == -1 ? order.last() : order.first()).toInt();
+                            const int movedId =
+                                order.value(effectsupport::libraryIndexOf(snap.destinationX, int(order.size())))
+                                    .toInt();
                             const auto at = std::find_if(deckCards.cbegin(), deckCards.cend(),
                                                          [&](const Server_Card *c) { return c->getId() == movedId; });
                             moved = at == deckCards.cend() ? nullptr : *at;
@@ -15233,7 +15235,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     }
                     CardToMove ret;
                     if (snap.destinationZone == QLatin1String(ZoneNames::DECK)) {
-                        ret.set_card_id(snap.destinationX == -1 ? destZone->getCards().size() - 1 : 0);
+                        ret.set_card_id(
+                            effectsupport::libraryIndexOf(snap.destinationX, int(destZone->getCards().size())));
                     } else {
                         ret.set_card_id(snap.movedCardId);
                     }
