@@ -961,7 +961,7 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         if (remembered) {
             spec.fromRemembered = true;
         }
-        if (!spec.library || (!remembered && !(owned && randomPick))) {
+        if (!remembered && (!spec.library || !(owned && randomPick))) {
             // The library is hidden: only remembered cards or a random pick of the caster's own cards are read.
             spec.library = false;
             spec.zones.removeAll(QStringLiteral("Library"));
