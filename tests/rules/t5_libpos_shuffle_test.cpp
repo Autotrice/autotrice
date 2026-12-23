@@ -137,7 +137,7 @@ TEST(T5LibposShuffle, ChangeZoneAllShuffleBeforeALibraryReadStaysManual)
                           "Shuffle$ True | SubAbility$ DBDig",
                           "SVar:DBDig:DB$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | "
                           "DestinationZone$ Exile\n"));
-    // A scry is still planned against the library as it was before the shuffle.
+    // A scry is not on the support check's list of links that may follow the shuffle.
     const QStringList r = reasons("ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | "
                                   "Shuffle$ True | SubAbility$ DBScry",
                                   "SVar:DBScry:DB$ Scry | ScryNum$ 1\n");

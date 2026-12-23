@@ -187,8 +187,9 @@ TEST(DamageRunchainSpecTest, GainLifeBodyWithNoTailGainsLifeAndDoesNotRetire)
     EXPECT_TRUE(read.gainsLife);
     EXPECT_FALSE(read.retiresEffect);
     // A tail that is not the self-exile is still not read.
-    const EffectReplacementLine other = effectReplacementLine(
-        kOnceLine, onceSvars(QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ Other")));
+    auto drawTail = onceSvars(QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ Other"));
+    drawTail.insert(QStringLiteral("Other"), QStringLiteral("DB$ Draw | NumCards$ 1"));
+    const EffectReplacementLine other = effectReplacementLine(kOnceLine, drawTail);
     EXPECT_FALSE(other.gainsLife);
     EXPECT_FALSE(other.retiresEffect);
 }
