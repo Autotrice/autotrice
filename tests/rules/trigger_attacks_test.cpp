@@ -110,8 +110,7 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
     // ATTACHED-BY-VALID: EquippedBy is judged now.
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.EquippedBy | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ Attacks | Execute$ X"), QStringList{"valid:(none)"});
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.controlsLand_GE8 | Execute$ X"),
-              QStringList{"trigger-param:Attacks.Attacked"});
+    EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.controlsLand_GE8 | Execute$ X").isEmpty());
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Battle | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | IsPresent$ Creature | Execute$ X"),
               QStringList{"trigger-param:Attacks.IsPresent"});
@@ -134,8 +133,7 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
                     .isEmpty());
     EXPECT_EQ(reasons("Mode$ AttackersDeclared | AttackingPlayer$ Creature.YouCtrl | Execute$ X"),
               QStringList{"trigger-param:AttackersDeclared.AttackingPlayer"});
-    EXPECT_EQ(reasons("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ X"),
-              QStringList{"trigger-param:AttackersDeclaredOneTarget.AttackedTarget"});
+    EXPECT_TRUE(reasons("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ X").isEmpty());
 }
 
 TEST(TriggerAttacks, BattleTargetIsAcceptedOnlyWhenListed)

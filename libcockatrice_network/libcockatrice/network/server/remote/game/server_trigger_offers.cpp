@@ -1773,6 +1773,30 @@ void offerTriggers(Server_Game *game,
                         into.attackedHasInitiative =
                             defenderId >= 0 &&
                             game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == defenderId;
+                        // `Player.controlsLand_GE8`: the attacked player's lands, unread (-1) when the board can't be.
+                        into.attackedLandsControlled = -1;
+                        if (defender) {
+                            if (const std::optional<int> lands = serverrules::countControlledPermanentsOfType(
+                                    *library, defender, QStringLiteral("Land"))) {
+                                into.attackedLandsControlled = *lands;
+                            }
+                        }
+                        // `lifeGTX`: more life than another opponent of the watcher's controller (Forge's X is an
+                        // opponent's life total, e.g. PlayerCountOpponents$LowestLifeTotal).
+                        into.attackedHasMoreLifeThanAnotherOpponent = false;
+                        if (defender && defenderId != watcherId) {
+                            for (Server_AbstractPlayer *abstract : game->getPlayers()) {
+                                auto *other = qobject_cast<Server_Player *>(abstract);
+                                if (!other || other == defender || other == watcher.controller ||
+                                    other->getConceded()) {
+                                    continue;
+                                }
+                                if (other->getLifeTotal() < defender->getLifeTotal()) {
+                                    into.attackedHasMoreLifeThanAnotherOpponent = true;
+                                    break;
+                                }
+                            }
+                        }
                     };
                     fillAttacked(context, event.defenderPlayerId, event.defenderCardId, event.defenderIsPlaneswalker,
                                  event.defenderIsBattle);
