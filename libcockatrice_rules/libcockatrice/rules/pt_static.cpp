@@ -215,6 +215,8 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     static const QSet<QString> setKeys = {
         "Affected", "AffectedDefined", "SetPower", "SetToughness", "AddKeyword", "AffectedZone", "AddType", "Station",
         "EffectZone", "AddAbility", "AddTrigger", "AddSVar", "SetColor", "Goad", "Secondary", "TopCardOfLibraryIs",
+        // AddColor$ is the colour layer's, read beside a base P/T set ("is a blue 0/4 Wall").
+        "AddColor",
         // A granted replacement rides beside base P/T: AbilityGrant judges it, the P/T half is still read.
         "AddReplacementEffect", "AddReplacementEffects"};
     if (sets && (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")))) {

@@ -42,6 +42,14 @@ struct EffectCheck
                               const QMap<QString, QString> *svars,
                               const TriggerScope &triggerScope)>
         checkWithScope;
+    /// Like `checkWithSvars`, for a family whose check runs sub-chains of the link (RepeatEach) and must judge
+    /// them with the target the chain already took, which the resolver keeps as the parent target.
+    std::function<QStringList(const ScriptAbility &ability,
+                              bool playerChosen,
+                              const QMap<QString, QString> *svars,
+                              bool hasTarget,
+                              bool loneParentTarget)>
+        checkWithTargets;
     /// Running the link may change a player's hand or the battlefield, so a later Discard or Sacrifice pick
     /// in the same chain can't be asked up front (reported as `prompt:after-<api>`).
     bool changesHand = false;

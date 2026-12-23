@@ -334,6 +334,10 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
          "Destination$ Battlefield | WithCountersType$ P1P1 | SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ "
          "True\n",
          ""},
+        // #2612: a library search places the counters on the card it puts onto the battlefield
+        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
+         "WithCountersType$ STUN\n",
+         ""},
         // already worked before J4d: the other condition readers and the commander moves
         {"A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Hand | ConditionDefined$ "
          "Targeted | ConditionPresent$ Card.Green,Card.Red | ConditionCompare$ EQ0\n",
@@ -351,9 +355,12 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
 TEST(ZoneMoveJ4d, FormsThatStayManualKeepTheirReason)
 {
     const J4dCase refused[] = {
-        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
-         "WithCountersType$ STUN\n",
-         "WithCountersType"},
+        // a library search reads counters only onto the battlefield (#2612), and never a keyword it doesn't run
+        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | WithCountersType$ STUN\n",
+         "ChangeZone.WithCounters"},
+        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature | "
+         "WithCountersType$ Decayed\n",
+         "ChangeZone.WithCounters"},
         // the steal-from-hand pick onto the battlefield is automated by #1813; to another zone it stays manual
         {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Exile | ValidTgts$ Opponent | ChangeType$ Creature | "
          "GainControl$ True | RememberChanged$ True\n",

@@ -2625,8 +2625,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     }
     facts.enteredUnderId = card->getDefaultControllerId();
     // OWNED-BY: a card outside the battlefield and the stack sits in its owner's zone, so the owner is that zone's
-    // player. The battlefield's owner is not tracked (a control change moves the card between battlefields) and a
-    // spell on the stack is in its caster's zone: both stay unknown unless a caller resolves the owner.
+    // player. On the battlefield the owner is recorded on the card when it is created (a control change moves it
+    // between battlefields, the owner stays); -1 there means unknown, never "not yours". A spell on the stack is in
+    // its caster's zone, not its owner's, so it stays unknown unless a caller resolves the owner.
     if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer()) {
         if (Server_Game *zoneGame = zone->getPlayer()->getGame()) {
             // OwnedBy Player.Active: the player whose turn it is, in every zone.
@@ -2641,7 +2642,18 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
         }
         const QString &zoneName = zone->getName();
-        if (zoneName != QLatin1String(ZoneNames::TABLE) && zoneName != QLatin1String(ZoneNames::STACK)) {
+        if (zoneName == QLatin1String(ZoneNames::TABLE)) {
+            if (card->getOwnerPlayerId() >= 0) {
+                facts.ownerId = card->getOwnerPlayerId();
+                // youOwn is only certain when the caller named the resolving player (you, or the source's
+                // controller); otherwise leave the question open rather than guess.
+                const int you = youControl ? zone->getPlayer()->getPlayerId() : facts.sourceControllerId;
+                if (you >= 0) {
+                    facts.ownerKnown = true;
+                    facts.youOwn = facts.ownerId == you;
+                }
+            }
+        } else if (zoneName != QLatin1String(ZoneNames::STACK)) {
             facts.ownerId = zone->getPlayer()->getPlayerId();
             // youOwn is only certain when the caller named the resolving player (source controller) or the card is
             // theirs; otherwise leave the question open rather than guess.
@@ -3638,6 +3650,8 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
     }
     const int monarch =
         controller->getGame() ? controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) : -1;
+    const int initiative =
+        controller->getGame() ? controller->getGame()->getDesignationHolder(Command_SetDesignation::INITIATIVE) : -1;
     if (controller->getGame()) {
         board.startingLife = controller->getGame()->getStartingLifeTotal();
     }
@@ -3650,6 +3664,7 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
         stats.you = player == controller;
         stats.id = player->getPlayerId();
         stats.monarch = player->getPlayerId() == monarch;
+        stats.initiative = player->getPlayerId() == initiative;
         const auto size = [player](const char *name) {
             const Server_CardZone *zone = player->getZones().value(name);
             return zone ? static_cast<int>(zone->getCards().size()) : 0;
@@ -4053,6 +4068,13 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                 rules::CardFacts facts =
                     buildFacts(library, card, mine, card == source, source && source->getParentCard() == card, source,
                                true, &typesMutable, includeKeywords);
+                // OWNED-BY: the board knows every permanent's controller, so an opponent's permanent (where
+                // buildFacts has no `you`) still answers whether it is owned by the resolving player.
+                if (controller && card->getOwnerPlayerId() >= 0) {
+                    facts.ownerId = card->getOwnerPlayerId();
+                    facts.ownerKnown = true;
+                    facts.youOwn = facts.ownerId == controller->getPlayerId();
+                }
                 if (card->getFaceDown()) {
                     facts.typesKnown = false;
                     facts.types.clear();
@@ -4201,7 +4223,7 @@ rules::Match phaseGateHolds(Server_Game *game,
             return rules::Match::No;
         }
     }
-    return gateConditionHolds(game, library, spec.gate, face, controller, source, triggeredCard);
+    return gateConditionHolds(game, library, spec.gate, face, controller, source, triggeredCard, context);
 }
 
 rules::Match gateConditionHolds(Server_Game *game,
@@ -4210,7 +4232,8 @@ rules::Match gateConditionHolds(Server_Game *game,
                                 const rules::CardFace &face,
                                 const Server_Player *controller,
                                 const Server_Card *source,
-                                const Server_Card *triggeredCard)
+                                const Server_Card *triggeredCard,
+                                const rules::TriggerContext *context)
 {
     if (!condition.conditional) {
         return rules::Match::Yes;
@@ -4220,6 +4243,11 @@ rules::Match gateConditionHolds(Server_Game *game,
     }
     const QList<Server_Player *> players = livePlayers(game);
     rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    // The attacked players of the declaration, for `PlayerCountDefinedTriggeredAttackedTargetAndYou$`. Only an
+    // attack declaration context knows them; elsewhere the set stays unknown (the condition runs on as Unknown).
+    if (context && context->attackedPlayersKnown) {
+        board.attackedPlayerIds = context->attackedPlayerIds;
+    }
     // A gate count that looks inside the controller's own library (`Count$ValidLibrary ...`) gets the same listing the
     // effect amounts get: only the count leaves this function, and the library is the controller's own.
     const auto looksInLibrary = [&face](const QString &name) {
@@ -4267,6 +4295,8 @@ rules::Match gateConditionHolds(Server_Game *game,
             remembered.append(facts);
         }
         board.remembered = remembered;
+        // The stored memory keeps its players with its cards; `Count$RememberedSize` counts the whole set.
+        board.rememberedPlayerCount = static_cast<int>(source->getRememberedPlayers().size());
     }
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
