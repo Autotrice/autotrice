@@ -101,8 +101,11 @@ TEST(TriggerDamageDone, NonCombatAndOptionalAndZones)
     EXPECT_TRUE(spec.optional);
     EXPECT_EQ(spec.optionalDecider, TriggerSpec::TriggerPlayer::Watcher);
 
-    EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Hand | Execute$ X").unsupported,
-              (QStringList{"trigger-zone:TriggerZones.Hand"}));
+    // #2721 watches the hand; the ante zone has no watcher.
+    EXPECT_TRUE(
+        specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Hand | Execute$ X").unsupported.isEmpty());
+    EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Ante | Execute$ X").unsupported,
+              (QStringList{"trigger-zone:TriggerZones.Ante"}));
 }
 
 TEST(TriggerDamageDone, OnceVariantIsMarkedAndKeepsItsOwnGate)

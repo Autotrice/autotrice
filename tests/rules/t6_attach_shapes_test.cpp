@@ -41,15 +41,19 @@ TEST(T6AttachShapesTest, AttachChooserAsksTheNamedPlayer)
     EXPECT_FALSE(reasons("DB$ Attach | Object$ Self | Chooser$ Each | Choices$ Land").isEmpty());
 }
 
-TEST(T6AttachShapesTest, AttachChoicesRelationsStayManual)
+TEST(T6AttachShapesTest, AttachChoicesReadTheHostsController)
 {
-    // Glamer Spinners / Simic Guildmage: `sharesControllerWith` is the ValidSelector seam (owned by another
-    // slice), so the attach check keeps these lines manual rather than guessing the relation.
+    // Simic Guildmage (#2733): another permanent with the same controller as the one the targeted Aura is on.
+    EXPECT_EQ(reasons("AB$ Attach | ValidTgts$ Aura.AttachedTo Permanent | Object$ Targeted | "
+                      "Choices$ Permanent.sharesControllerWith AttachedBy Targeted | Move$ True"),
+              QStringList{});
+}
+
+TEST(T6AttachShapesTest, OtherAttachChoicesRelationsStayManual)
+{
+    // Glamer Spinners: the relation to the target itself, not to the host of a targeted Aura, is still not read.
     EXPECT_TRUE(reasons("DB$ Attach | ValidTgts$ Permanent | Object$ Valid Aura.AttachedTo Targeted | "
                         "Choices$ Permanent.sharesControllerWith Targeted | Move$ True")
-                    .contains("attach:choices"));
-    EXPECT_TRUE(reasons("AB$ Attach | ValidTgts$ Aura.AttachedTo Permanent | Object$ Targeted | "
-                        "Choices$ Permanent.sharesControllerWith AttachedBy Targeted | Move$ True")
                     .contains("attach:choices"));
     // Enchantment Alteration: the type relation reads the attached Aura as its reference.
     EXPECT_TRUE(reasons("SP$ Attach | ValidTgts$ Aura.AttachedTo Creature,Aura.AttachedTo Land | Object$ Targeted | "
