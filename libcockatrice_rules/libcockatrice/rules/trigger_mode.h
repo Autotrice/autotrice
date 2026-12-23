@@ -78,6 +78,9 @@ struct TriggerContext
     /// ... controls a permanent matching the trigger's `controls<Type>...` qualifier, as facts. Left empty unless a
     /// spec of that watcher asks for it (the scan is the board walk).
     QList<CardFacts> subjectControlled;
+    /// LosesGame events: the creatures that attacked the losing player this turn, as the watcher sees them
+    /// (`wasAttackedThisTurnBy <selector>`). Empty when the event is not about attacks or the history was cut.
+    QList<CardFacts> subjectAttackersThisTurn;
     int drawNumber = -1; ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown
     /// Drawn events: 1 for the first card its drawer drew in the current draw step, 0 for another card of that step,
     /// -1 outside a draw step (or unknown).

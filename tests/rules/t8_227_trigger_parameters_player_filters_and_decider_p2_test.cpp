@@ -135,13 +135,28 @@ TEST(T8_227TriggerPlayers, LosesGameValidPlayerReadsEnchantedPlayer)
     EXPECT_FALSE(rule->matches(spec, context));
 }
 
-TEST(T8_227TriggerPlayers, LosesGameValidPlayerUnreadableTailStaysManual)
+TEST(T8_227TriggerPlayers, LosesGameValidPlayerReadsAttackedThisTurnBy)
 {
-    // "another player who was attacked this turn by an Assassin you control": a per-player history tail no fact
-    // answers yet.
+    // Ramses, Assassin Lord: "another player who was attacked this turn by an Assassin you control".
     const QString line = QStringLiteral("Mode$ LosesGame | ValidPlayer$ Player.Other+wasAttackedThisTurnBy "
                                         "Assassin.YouCtrl | Execute$ TrigDraw");
-    EXPECT_EQ(reasonsOf(line), QStringList{"trigger-param:LosesGame.ValidPlayer"});
+    EXPECT_TRUE(supported(line)) << joined(reasonsOf(line));
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+    EXPECT_EQ(spec.player, TriggerSpec::PlayerFilter::Opponent);
+    EXPECT_EQ(spec.playerAttackedBy.source, QStringLiteral("Assassin.YouCtrl"));
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::LosesGame);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    CardFacts assassin;
+    assassin.typesKnown = true;
+    assassin.types = {QStringLiteral("Creature"), QStringLiteral("Assassin")};
+    assassin.youControl = true;
+    assassin.attacking = true;
+    context.subjectAttackersThisTurn = {assassin};
+    EXPECT_TRUE(rule->matches(spec, context));
+    // A creature of another type attacking the loser is not the qualifier.
+    context.subjectAttackersThisTurn.first().types = {QStringLiteral("Creature"), QStringLiteral("Bear")};
+    EXPECT_FALSE(rule->matches(spec, context));
 }
 
 TEST(T8_227TriggerPlayers, PhaseMonarchPlayerStillMatchesFromTheSharedReader)

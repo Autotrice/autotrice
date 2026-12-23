@@ -3063,6 +3063,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                                                          "NotDefinedTriggeredAttackers",
                                                          "attackingSame",
                                                          "attackingYouOrYourPW",
+                                                         "attackingYouOrYourPWLKI",
                                                          "blockedBySourceThisTurn",
                                                          "blockedByThisTurn",
                                                          "gotBlockedThisTurn",
@@ -3077,6 +3078,8 @@ ValidSelector ValidSelector::parse(const QString &text,
                 // cannot name stays manual rather than answering Unknown forever.
                 if (!answersAttacking(PlayerSpec::parse(attackingWho))) {
                     selector.unsupported.append(prop);
+                } else {
+                    selector.combatFactsUsed = true;
                 }
                 continue;
             }
@@ -3090,9 +3093,13 @@ ValidSelector ValidSelector::parse(const QString &text,
             if (combatRefProps.contains(prop)) {
                 // TGT-SAC-SOURCE: attackingYouOrYourPW reads the attack's player, not the source's entry.
                 const bool attackingOnly =
-                    allowAttackingRefs && !allowCombatRefs && prop == QLatin1String("attackingYouOrYourPW");
+                    allowAttackingRefs && !allowCombatRefs &&
+                    (prop == QLatin1String("attackingYouOrYourPW") ||
+                     prop == QLatin1String("attackingYouOrYourPWLKI"));
                 if (!allowCombatRefs && !attackingOnly) {
                     selector.unsupported.append(prop);
+                } else {
+                    selector.combatFactsUsed = true;
                 }
                 continue;
             }
@@ -3829,11 +3836,12 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             const bool held = card.enteredThisTurn && (from.isEmpty() || card.enteredFromZone == from);
             m = !card.enteredKnown ? Match::Unknown : (held != enteredNegated) ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("firstTurnControlled")) {
-            // Controlled by its controller continuously since that player's most recent turn began (CR 302.6, the
-            // inverse of summoning sickness); unknown where the server does not read the flag.
+            // Forge's word means the permanent came under its controller's control this turn (Erg Raiders: "unless
+            // it came under your control this turn"), i.e. it has not been controlled since that player's most
+            // recent turn began (CR 302.6, summoning sickness). Unknown where the server does not read the flag.
             m = !card.controlledSinceTurnKnown  ? Match::Unknown
-                : card.controlledSinceTurnStart ? Match::Yes
-                                                : Match::No;
+                : card.controlledSinceTurnStart ? Match::No
+                                                : Match::Yes;
         } else if (prop == QLatin1String("CastSaSource") || prop == QLatin1String("CastSaSource$CardManaCost")) {
             // Q1b: the card is the resolving source itself, or (the `$CardManaCost` form) costs what it costs. Only
             // a caller that compared the card with the source can answer; elsewhere it is Unknown, never "every".
@@ -4062,8 +4070,10 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             // name.
             const Match attack = attackingPlayerMatch(attackingWho, card);
             m = attackingNegated ? notType(attack) : attack;
-        } else if (prop == QLatin1String("attackingYouOrYourPW")) {
-            // The attack on you or on a planeswalker/battle you control: the same fact attackingYou reads.
+        } else if (prop == QLatin1String("attackingYouOrYourPW") ||
+                   prop == QLatin1String("attackingYouOrYourPWLKI")) {
+            // The attack on you or on a planeswalker/battle you control: the same fact attackingYou reads. The LKI
+            // spelling is the one an attack trigger uses for a creature that already left combat.
             m = !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("attackingAlone")) {
             m = !card.combat.attackingAloneKnown ? Match::Unknown : card.combat.attackingAlone ? Match::Yes : Match::No;

@@ -412,7 +412,9 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     } else if (mode == QLatin1String("MustAttack")) {
         result.kind = MustAttack;
         attackerKey = QStringLiteral("ValidCreature");
-        allowed |= {"ValidCreature", "MustAttack"};
+        // AffectedZone$ Battlefield is the ordinary case (Siren's Call's "attack this turn if able"): the affected
+        // creatures are on the battlefield. Any other zone is refused below.
+        allowed |= {"ValidCreature", "MustAttack", "AffectedZone"};
     } else if (mode == QLatin1String("MustBlock")) {
         result.kind = MustBlock;
         blockerKey = QStringLiteral("ValidCreature");
@@ -562,6 +564,12 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     }
     // ZONE-WORDS: a static from the command zone (an emblem or effect) is as active as one on the battlefield.
     staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
+    // A MustAttack requirement only makes sense for creatures on the battlefield; any other affected zone is not
+    // enforced and keeps its reason.
+    if (result.kind == MustAttack && ability.has(QStringLiteral("AffectedZone")) &&
+        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+        result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:AffectedZone")));
+    }
 
     const bool allowX = result.kind == CantBeBlocked || result.kind == CantAttack || result.kind == CantBlock;
     if (!attackerKey.isEmpty()) {

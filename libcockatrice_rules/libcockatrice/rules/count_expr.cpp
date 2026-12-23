@@ -279,7 +279,7 @@ struct CountExpr::Node
     QString least;
     QString toZone;                        ///< HistoryEntered: zone name entered
     QString fromZone;                      ///< HistoryEntered: zone name left, empty for any
-    bool lastTurn = false;                 ///< HistoryEntered: read the previous turn's moves (LastTurnEntered)
+    bool lastTurn = false;                 ///< HistoryEntered / HistoryDamageTaken: read the previous turn's record
     SpellFilter spellFilter;               ///< HistoryCast
     bool castByTriggeredPlayer = false;    ///< HistoryCast: only the triggered player's spells
     bool castByTriggeredActivator = false; ///< HistoryCast: only the triggered activator's spells
@@ -2759,8 +2759,10 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::HistoryDamageTaken:
             if (board.turnHistory) {
                 auto taken = [&](int id) {
-                    const int all = board.turnHistory->damageTaken.value(id, 0);
-                    const int combat = board.turnHistory->combatDamageTaken.value(id, 0);
+                    const int all = node.lastTurn ? board.turnHistory->damageTakenLastTurn.value(id, 0)
+                                                  : board.turnHistory->damageTaken.value(id, 0);
+                    const int combat = node.lastTurn ? board.turnHistory->combatDamageTakenLastTurn.value(id, 0)
+                                                     : board.turnHistory->combatDamageTaken.value(id, 0);
                     return node.listProp == QLatin1String("Combat")      ? combat
                            : node.listProp == QLatin1String("NonCombat") ? all - combat
                                                                          : all;
@@ -4073,11 +4075,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return node;
     }
     static const QRegularExpression damagedForm{QStringLiteral(
-        "^PlayerCount(Players|Opponents|RegisteredOpponents)\\$HasPropertywasDealt(Combat|NonCombat)?DamageThisTurn$")};
+        "^PlayerCount(Players|Opponents|RegisteredOpponents)\\$HasPropertywasDealt(Combat|NonCombat)?Damage"
+        "(ThisTurn|LastTurn)$")};
     if (const auto damaged = damagedForm.match(head); damaged.hasMatch()) {
         node->kind = Node::HistoryDamageTaken;
         node->listName = damaged.captured(1);
         node->listProp = damaged.captured(2);
+        node->lastTurn = damaged.captured(3) == QLatin1String("LastTurn");
         return node;
     }
     if (head == QLatin1String("Count$YouDescendedThisTurn")) {
@@ -5505,6 +5509,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     bool commandZone = false;
     bool selfOnly = false;
     bool zonesKnown = true;
+    bool allZones = false;
     for (const QString &part : keyword.split(QLatin1Char(','))) {
         // Only the first zone carries the `Valid` prefix (`ValidGraveyard,Exile`).
         QString zone = part.trimmed();
@@ -5535,10 +5540,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             // VALID-ALL: Forge's ValidAll names every matching card of the game, whichever zone it is in (a
             // commander may sit in the command zone, a graveyard or a library). The resolving board lists every
             // zone; hand and library are listed for the caster only, which the guard below keeps.
+            allZones = true;
             battlefieldZone = graveyardZone = exileZone = stackZone = handZone = libraryZone = commandZone = true;
         } else {
             zonesKnown = false; // a zone the board does not carry (Sideboard, ...)
         }
+    }
+    // A ValidAll selector that reads combat facts matches no card in a hand or a library (nothing there is in
+    // combat), so those two zones are left out instead of refusing the whole count.
+    if (allZones && ValidSelector::parse(arg.section(QLatin1Char('$'), 0, 0).section(QLatin1Char('/'), 0, 0), false,
+                                        false, true)
+                         .usesCombatFacts()) {
+        handZone = libraryZone = false;
     }
     // Only the caster's own hand and library are listed: a selector another player's cards could match there stays
     // manual (#1909).

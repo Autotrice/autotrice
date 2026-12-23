@@ -58,7 +58,8 @@ inline bool playerFilter(const QString &text,
                          int *active = nullptr,
                          ValidSelector *controls = nullptr,
                          PlayerWords words = PlayerWords::Base,
-                         bool *notRemembered = nullptr)
+                         bool *notRemembered = nullptr,
+                         ValidSelector *attackedBy = nullptr)
 {
     QStringList parts = text.trimmed().split(QLatin1Char('+'));
     QString base = parts.takeFirst().trimmed();
@@ -91,6 +92,14 @@ inline bool playerFilter(const QString &text,
                 return false;
             }
             *controls = selector;
+        } else if (attackedBy && qualifier.startsWith(QLatin1String("wasAttackedThisTurnBy"))) {
+            // `wasAttackedThisTurnBy <selector>`: a creature matching it attacked this player this turn.
+            const QString nested = qualifier.mid(21).trimmed();
+            const ValidSelector selector = ValidSelector::parse(nested, false, false, true);
+            if (nested.isEmpty() || !selector.isSupported()) {
+                return false;
+            }
+            *attackedBy = selector;
         } else {
             return false; // a qualifier this reader cannot judge
         }
@@ -180,14 +189,30 @@ inline bool playerAccepts(TriggerSpec::PlayerFilter filter, int active, bool isC
 }
 
 /// Whether @p spec's player filter accepts a player @p facts describes. A `controls<Type>...` qualifier is judged
-/// against @p controlled (the player's permanents as facts); an event that did not list them accepts nothing.
-inline bool
-playerFilterAccepts(const TriggerSpec &spec, const PlayerFacts &facts, const QList<CardFacts> &controlled = {})
+/// against @p controlled (the player's permanents as facts); an event that did not list them accepts nothing. A
+/// `wasAttackedThisTurnBy <selector>` qualifier is judged against @p attackers (the creatures that attacked that
+/// player this turn, as the watcher sees them); an event that did not list them accepts nothing.
+inline bool playerFilterAccepts(const TriggerSpec &spec,
+                                const PlayerFacts &facts,
+                                const QList<CardFacts> &controlled = {},
+                                const QList<CardFacts> &attackers = {})
 {
     if (!spec.playerControls.source.isEmpty()) {
         bool found = false;
         for (const CardFacts &card : controlled) {
             if (spec.playerControls.matches(card) == Match::Yes) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return false;
+        }
+    }
+    if (!spec.playerAttackedBy.source.isEmpty()) {
+        bool found = false;
+        for (const CardFacts &attacker : attackers) {
+            if (spec.playerAttackedBy.matches(attacker) == Match::Yes) {
                 found = true;
                 break;
             }

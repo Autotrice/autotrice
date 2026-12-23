@@ -308,7 +308,8 @@ bool playerSubjectMatches(const TriggerSpec &spec, const TriggerContext &context
     facts.isEnchantedPlayer = context.subjectIsEnchantedPlayer;
     facts.isRemembered = context.subjectIsRemembered;
     facts.controlsRememberedCard = context.subjectControlsRemembered;
-    return eventparams::playerFilterAccepts(spec, facts, context.subjectControlled);
+    return eventparams::playerFilterAccepts(spec, facts, context.subjectControlled,
+                                            context.subjectAttackersThisTurn);
 }
 
 /// Mode$ Crewed: a creature crewed a Vehicle. ValidCrew$ judges the crewing creature (TriggerContext::crew); the
@@ -850,7 +851,8 @@ void parsePlayerSubject(const ScriptAbility &trigger,
     }
     eventparams::checkParams(trigger, spec, mode, known);
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr,
-                                   &spec.playerControls, eventparams::PlayerWords::Event)) {
+                                   &spec.playerControls, eventparams::PlayerWords::Event, nullptr,
+                                   &spec.playerAttackedBy)) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
     }
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");

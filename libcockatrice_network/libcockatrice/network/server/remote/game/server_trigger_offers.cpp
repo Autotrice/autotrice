@@ -1485,6 +1485,25 @@ void offerTriggers(Server_Game *game,
                         }
                     }
                 }
+                // `wasAttackedThisTurnBy <selector>`: the creatures that attacked this player this turn, from the
+                // turn history, as the watcher sees them. A truncated history lists none: the qualifier accepts
+                // nothing rather than guessing.
+                context.subjectAttackersThisTurn.clear();
+                if (event.kind == rules::TriggerSpec::Event::LosesGame && event.controllerId >= 0) {
+                    if (const auto history = game->getTurnHistory();
+                        history && !history->attackersTruncated) {
+                        for (const rules::TurnAttacker &attacker : history->attackers) {
+                            if (attacker.defenderId != event.controllerId) {
+                                continue;
+                            }
+                            rules::CardFacts attackerFacts = attacker.facts;
+                            attackerFacts.youControl =
+                                attacker.controllerId == watcher.controller->getPlayerId();
+                            attackerFacts.attacking = true;
+                            context.subjectAttackersThisTurn.append(attackerFacts);
+                        }
+                    }
+                }
                 // `Player.Active` / `+Active` / `+!Active`: the player it happened to is (not) the turn player.
                 context.subjectIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
