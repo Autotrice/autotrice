@@ -16,7 +16,7 @@ namespace
 TriggerSpec specOf(const QString &validCard)
 {
     return TriggerSpec::parse(ScriptAbility::parse(QStringLiteral("Mode$ Drawn | ValidCard$ ") + validCard +
-                                                  QStringLiteral(" | TriggerZones$ Battlefield | Execute$ X")));
+                                                   QStringLiteral(" | TriggerZones$ Battlefield | Execute$ X")));
 }
 
 bool matches(const TriggerSpec &spec, bool isController, bool isTurnPlayer)
