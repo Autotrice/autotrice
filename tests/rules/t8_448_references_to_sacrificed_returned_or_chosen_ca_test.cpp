@@ -82,14 +82,24 @@ TEST(T8_448References, SacrificeAllStillRefusesAnotherController)
     EXPECT_TRUE(hasReason(checkSupport(f).abilities.value(0).reasons, QStringLiteral("param:SacrificeAll.Controller")));
 }
 
-// ConditionDefined$ Returned stays manual until the card a cost returned is recorded for the gate: the parser
-// must not accept a line the server would answer wrongly.
-TEST(T8_448References, ConditionDefinedReturnedStaysManual)
+// ConditionDefined$ Returned reads the card a `Return<N/...>` cost returned, recorded when the cost is paid.
+TEST(T8_448References, ConditionDefinedReturnedReadsTheReturnedCostCard)
 {
     const CardFace f = face("Name:Test Sage\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/3\n"
                             "A:AB$ Draw | Cost$ T Return<1/Land> | NumCards$ 1 | SubAbility$ DBDiscard\n"
                             "SVar:DBDiscard:DB$ Discard | ConditionDefined$ Returned | ConditionPresent$ "
                             "Land.hasANonBasicLandType | ConditionCompare$ EQ0 | Defined$ You | NumCards$ 1 | "
                             "Mode$ TgtChoose\n");
+    const QStringList reasons = checkSupport(f).abilities.value(0).reasons;
+    EXPECT_FALSE(hasReason(reasons, QStringLiteral("defined:Returned"))) << reasons.join(",").toStdString();
+}
+
+// Without a Return cost there is no returned card for the gate to read, so it stays manual.
+TEST(T8_448References, ConditionDefinedReturnedNeedsAReturnCost)
+{
+    const CardFace f = face("Name:Test Sage\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/3\n"
+                            "A:AB$ Draw | Cost$ T | NumCards$ 1 | SubAbility$ DBDiscard\n"
+                            "SVar:DBDiscard:DB$ Discard | ConditionDefined$ Returned | ConditionPresent$ Land | "
+                            "Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n");
     EXPECT_TRUE(hasReason(checkSupport(f).abilities.value(0).reasons, QStringLiteral("defined:Returned")));
 }

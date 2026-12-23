@@ -470,6 +470,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         named.defined = gate.noDifferentColors;
         named.parentTarget = false;
         named.sacrificed = false;
+        named.returned = false;
         named.lki = false;
         QList<Server_Card *> cards;
         bool remembered = false;
@@ -577,6 +578,20 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                 return manual;
             }
             for (const rules::CardFacts &facts : *ctx.spell->getPaidSacrificed()) {
+                const rules::Match m = sel.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return manual;
+                }
+                if (m == rules::Match::Yes) {
+                    ++into;
+                }
+            }
+        } else if (gate.returned) {
+            // COST-PAID-LKI: the same for a card returned to hand as the cost (`ConditionDefined$ Returned`).
+            if (!ctx.spell || !ctx.spell->isOfferedAbility() || !ctx.spell->getPaidReturned()) {
+                return manual;
+            }
+            for (const rules::CardFacts &facts : *ctx.spell->getPaidReturned()) {
                 const rules::Match m = sel.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return manual;
