@@ -27,11 +27,20 @@ QStringList checkFixedTokens(const ScriptAbility &ability, bool playerChosen)
     const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
     const bool playerTarget = ability.has(QStringLiteral("ValidTgts")) && target.players != TargetSpec::None &&
                               !target.hasCards && target.isSupported() && !ability.has(QStringLiteral("Defined"));
-    QSet<QString> allowed = {QString::fromLatin1(maker ? maker->amountParam : "Num"), "Defined"};
+    QSet<QString> allowed = {QString::fromLatin1(maker ? maker->amountParam : "Num"), "Defined",
+                             "RememberInvestigatingPlayers"};
     if (playerTarget) {
         allowed.insert(QStringLiteral("ValidTgts"));
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // RememberInvestigatingPlayers$ True: the investigating player joins this resolve's remembered players, so a
+    // later link reads them as `Defined$ Remembered`. Any other value is not a flag.
+    if (ability.has(QStringLiteral("RememberInvestigatingPlayers"))) {
+        const QString flag = ability.param(QStringLiteral("RememberInvestigatingPlayers")).trimmed();
+        if (flag != QLatin1String("True") && flag != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:%1.RememberInvestigatingPlayers").arg(ability.api));
+        }
+    }
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
     if (!defined.isEmpty() && defined != QLatin1String("You")) {
         const QString reason = QStringLiteral("defined:%1.%2").arg(ability.api, defined);

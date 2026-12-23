@@ -123,6 +123,15 @@ public:
             }
             tokenMaker = named.first();
         }
+        // RememberInvestigatingPlayers$ True: the investigating player joins this resolve's remembered players, so a
+        // later link reads them as `Defined$ Remembered` (the same set a RememberDiscardingPlayers$ Discard fills).
+        if (link.param(QStringLiteral("RememberInvestigatingPlayers")).trimmed() == QLatin1String("True") &&
+            ctx.remembered && tokenMaker) {
+            if (!ctx.remembered->players.contains(tokenMaker)) {
+                ctx.remembered->players.append(tokenMaker);
+            }
+            ctx.remembered->playersProduced = true;
+        }
         int amount = 1;
         if (link.has(QString::fromLatin1(maker->amountParam)) &&
             !effectsupport::amountOf(link, QString::fromLatin1(maker->amountParam), ctx, &amount,

@@ -2038,6 +2038,30 @@ void checkParams(const ScriptAbility &ability,
         if (playerProtection && (key == QLatin1String("Defined") || key == QLatin1String("KW"))) {
             continue; // PLAYER-PROTECTION: read by isPlayerProtectionPump
         }
+        if (key == QLatin1String("Defined") && !allowed.contains(key)) {
+            // ACTING-PLAYER: a group effect that sweeps one player's permanents reads `Defined$` as that player
+            // (TapAll / UntapAll: Power Sink's target spell controller, Sands of Time's upkeep player; the
+            // server's sweep loop is restricted to them). PumpAll reads only the target-player word: the pump
+            // arm already sweeps the targeted player's permanents, and the chain supplies that target.
+            const QString who = value.trimmed();
+            const bool group = ability.api == QLatin1String("TapAll") || ability.api == QLatin1String("UntapAll");
+            if (group && PlayerSpec::parse(who).namesOnePlayer()) {
+                // The one player's permanents are swept; the trigger scope decides at resolve which player a
+                // Triggered* word names (definedresolver), and a word it can't name refuses rather than guesses.
+                continue;
+            }
+            if (ability.api == QLatin1String("PumpAll") &&
+                (who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer")) &&
+                chainTargetPlayerSupported(ability, who, hasTarget)) {
+                continue;
+            }
+        }
+        if (key == QLatin1String("Defined") && allowed.contains(key) &&
+            !PlayerSpec::topOfLibraryPlayer(value).isEmpty()) {
+            // ACTING-PLAYER: the top card of one player's library (`ValidLibrary Card.TopLibrary+ControlledBy P`)
+            // is read as `DefinedPlayer$ P` by the handler; the card selector itself is not a DefinedSpec form.
+            continue;
+        }
         if (ability.kind != QLatin1String("AB") &&
             (key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed") ||
              key == QLatin1String("Exhaust") || key == QLatin1String("Activation"))) {
