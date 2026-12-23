@@ -414,9 +414,10 @@ struct BoardView
  * `Count$TotalDamage{DoneBy,Received}ThisTurn`, `Count$CountersAddedThisTurn <kind> {You,Player} <sel>`,
  * `TargetedPlayer${LifeTotal,LifeLostThisTurn,CardsDrawn,CreaturesInPlay,DomainPlayer,Valid <sel>,ValidGraveyard
  * <sel>}`, `PlayerCountPropertyYou${Valid <sel>,CardsInLibrary,DomainPlayer,HasPropertyActive,
- * OpponentsAttackedThisCombat}`, `TargetedController${CardsInHand,CardsInLibrary,CardsInGraveyard,Counters.<kind>,
- * Speed,LandsInGraveyard}`, the card lists a Defined form names (`Remembered$<prop>`, `Targeted$<prop>`,
- * `Sacrificed$<prop>`, `Discarded$<prop>`, `ChosenCard$<prop>`, `Revealed$<prop>`, `Imprinted$<prop>`, ... with
+ * OpponentsAttackedThisCombat,BeenDealtCombatDamageSinceLastTurn}`,
+ * `TargetedController${CardsInHand,CardsInLibrary,CardsInGraveyard,Counters.<kind>, Speed,LandsInGraveyard}`, the card
+ * lists a Defined form names (`Remembered$<prop>`, `Targeted$<prop>`, `Sacrificed$<prop>`, `Discarded$<prop>`,
+ * `ChosenCard$<prop>`, `Revealed$<prop>`, `Imprinted$<prop>`, ... with
  * `<prop>` one of the card properties such as CardPower or DifferentCardNames), each followed by any
  * of the suffixes `/Plus.N`, `/Minus.N`, `/Times.N`, `/NMinus.N`, `/LimitMax.N`,
  * `/LimitMin.N`, `/Twice`,
