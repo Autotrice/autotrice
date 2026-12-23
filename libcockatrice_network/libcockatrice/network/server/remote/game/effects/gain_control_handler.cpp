@@ -36,6 +36,7 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_arrow.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -52,6 +53,8 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/control_spec.h>
@@ -325,8 +328,47 @@ private:
     QString sourceName;
 };
 
+/// The ids of the arrows @p player has from @p spell.
+QVariantList arrowIdsFrom(const Server_Player *player, const Server_Card *spell)
+{
+    QVariantList ids;
+    for (const Server_Arrow *arrow : player->getArrows()) {
+        if (arrow->getStartCard() == spell) {
+            ids.append(arrow->getId());
+        }
+    }
+    return ids;
+}
+
+/// Hands the arrows @p ids that still start at @p spell from @p from to @p to. Clients keep arrows per player, so each
+/// one is deleted for the old player and created for the new one.
+void handOverArrows(const QVariantList &ids,
+                    const Server_Card *spell,
+                    Server_Player *from,
+                    Server_Player *to,
+                    GameEventStorage &ges)
+{
+    for (const QVariant &each : ids) {
+        const int id = each.toInt();
+        const Server_Arrow *held = from->getArrows().value(id, nullptr);
+        if (!held || held->getStartCard() != spell) {
+            continue; // deleted since
+        }
+        Event_DeleteArrow gone;
+        gone.set_arrow_id(id);
+        ges.enqueueGameEvent(gone, from->getPlayerId());
+        Server_Arrow *arrow = from->takeArrow(id);
+        to->addArrow(arrow);
+        Event_CreateArrow made;
+        arrow->getInfo(made.mutable_arrow_info());
+        ges.enqueueGameEvent(made, to->getPlayerId());
+    }
+}
+
 /// CONTROL-SPELL (T8-494): moves a spell from one player's stack to another's, in the same global slot and keeping
-/// its arrows (the move between stack zones keeps the cast state). `Mode$ Exchange` also swaps the source permanent's
+/// its cast state (the move between stack zones keeps it). A spell's targets are its controller's arrows, so the old
+/// controller's arrows go to the new one; an arrow the new controller had already drawn from it was only a pointer and
+/// goes the other way, so it doesn't become a target. `Mode$ Exchange` also swaps the source permanent's
 /// controller with the spell's in the same step: the permanent goes to the spell's old controller through a control
 /// effect (the layer-2 winner that holds it there), so both halves are undone together.
 class ControlSpellEffect : public PlannedEffect
@@ -386,6 +428,10 @@ public:
             }
         }
         game->setStackSlot(to->getPlayerId(), spell->getId(), globalIndex);
+        const QVariantList targets = arrowIdsFrom(from, spell);
+        const QVariantList pointers = arrowIdsFrom(to, spell);
+        handOverArrows(targets, spell, from, to, ges);
+        handOverArrows(pointers, spell, to, from, ges);
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
         step.handler = kFamily;
@@ -397,6 +443,8 @@ public:
         step.data.insert(QStringLiteral("stackIndex"), stackIndex);
         step.data.insert(QStringLiteral("globalIndex"), globalIndex);
         step.data.insert(QStringLiteral("exchangeEffect"), exchangeEffectId);
+        step.data.insert(QStringLiteral("targetArrows"), targets);
+        step.data.insert(QStringLiteral("pointerArrows"), pointers);
         undoSteps.append(step);
     }
 
@@ -1051,6 +1099,8 @@ public:
             }
             game->setStackSlot(from->getPlayerId(), card->getId(),
                                step.data.value(QStringLiteral("globalIndex")).toInt());
+            handOverArrows(step.data.value(QStringLiteral("targetArrows")).toList(), card, to, from, ges);
+            handOverArrows(step.data.value(QStringLiteral("pointerArrows")).toList(), card, from, to, ges);
             return;
         }
         Server_Card *card = stepCard(game, step);

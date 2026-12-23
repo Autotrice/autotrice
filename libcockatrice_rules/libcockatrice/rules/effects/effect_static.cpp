@@ -2058,8 +2058,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const bool onceOnlyDrawBody = read.retiresEffect && parsed.runChain &&
                                           (parsed.events & ReplacementSpec::DrawEvent) && parsed.bodySupported(scratch);
             // t8-483: an Effect-held DamageDone chain body the damage chain planner can run (Soul Echo's
-            // "remove an echo counter instead").
-            const bool heldDamageBody = parsed.kind == ReplacementSpec::DamageBodyLine && parsed.bodySupported(scratch);
+            // "remove an echo counter instead"). bodySupported() is true for every redirect, so only a chain counts
+            // here; the redirects the server applies are the two forms checked below.
+            const bool heldDamageBody = parsed.kind == ReplacementSpec::DamageBodyLine &&
+                                        parsed.damageBody.api == ReplacementSpec::DamageBody::Chain &&
+                                        parsed.bodySupported(scratch);
             if (onceOnlyDrawBody || heldDamageBody) {
                 // kept below
             } else if (parsed.prevention.present) {

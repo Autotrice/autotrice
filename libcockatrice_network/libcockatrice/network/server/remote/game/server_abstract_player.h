@@ -235,6 +235,8 @@ public:
     void addArrow(Server_Arrow *arrow);
     void updateArrowId(int id);
     bool deleteArrow(int arrowId);
+    /// Takes the arrow out of this player's list without deleting it (null when there is none), to hand it to another.
+    Server_Arrow *takeArrow(int arrowId);
 
     virtual void setupZones();
     virtual void clearZones();
