@@ -71,11 +71,16 @@ TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaLineWithATargetStaysManual)
 {
     // Bigger on the Inside: the granted ability targets a player, and a granted mana line is one tap
     // with no targeting step to answer it.
-    const ScriptAbility granted = ScriptAbility::parse(
-        QStringLiteral("AB$ Mana | Cost$ T | Defined$ Targeted | ValidTgts$ Player | Produced$ Any | Amount$ 2"));
-    const ManaAbility mana = parseGrantedMana(grantorFace(), granted, QStringLiteral("G:0:0:Targeted"));
+    const ScriptAbility targeted =
+        ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Defined$ Targeted | Produced$ Any"));
+    const ManaAbility mana = parseGrantedMana(grantorFace(), targeted, QStringLiteral("G:0:0:Targeted"));
     EXPECT_TRUE(mana.unsupported.contains(QStringLiteral("grant:Mana.target")))
         << mana.unsupported.join(',').toStdString();
+    // A `ValidTgts$` line is refused by the mana path itself, before the grant is even built.
+    const ScriptAbility withTarget = ScriptAbility::parse(
+        QStringLiteral("AB$ Mana | Cost$ T | Defined$ Targeted | ValidTgts$ Player | Produced$ Any | Amount$ 2"));
+    EXPECT_TRUE(parseGrantedMana(grantorFace(), withTarget, QStringLiteral("G:0:0:Target"))
+                    .unsupported.contains(QStringLiteral("grant:Mana.cost")));
     const QStringList veto = vetoOf(cardText(
         QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | AddAbility$ ABMana"),
         QStringLiteral("SVar:ABMana:AB$ Mana | Cost$ T | Defined$ Targeted | ValidTgts$ Player | Produced$ Any | "
