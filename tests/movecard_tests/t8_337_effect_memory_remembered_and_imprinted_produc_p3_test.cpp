@@ -95,6 +95,17 @@ const char *kScripts[][2] = {
     {"plain", "Name:Test Plain\nManaCost:1 G\nTypes:Enchantment\n"
               "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 2 | SubAbility$ DBToken\n"
               "SVar:DBToken:DB$ Token | TokenScript$ mem_token | TokenOwner$ You\n"},
+    // Synth Eradicator: an optional player counter remembers the player, and a later Effect reads that memory.
+    {"battery", "Name:Test Battery\nManaCost:1\nTypes:Artifact\n"
+                "A:AB$ PutCounter | Cost$ 0 | Defined$ You | CounterType$ ENERGY | CounterNum$ 2 | "
+                "RememberPut$ True | SubAbility$ DBRead\n"
+                "SVar:DBRead:DB$ GainLife | LifeAmount$ 3 | ConditionDefined$ Remembered | "
+                "ConditionPresent$ Player | ConditionCompare$ GE1\n"},
+    {"batteryopp", "Name:Test Battery Opp\nManaCost:1\nTypes:Artifact\n"
+                   "A:AB$ PutCounter | Cost$ 0 | Defined$ Opponent | CounterType$ ENERGY | CounterNum$ 1 | "
+                   "RememberPut$ True | SubAbility$ DBRead\n"
+                   "SVar:DBRead:DB$ GainLife | LifeAmount$ 3 | ConditionDefined$ Remembered | "
+                   "ConditionPresent$ Opponent | ConditionCompare$ GE1\n"},
 };
 
 const char *kMemToken =
@@ -105,7 +116,8 @@ const char *kMemToken =
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Grime", "Test Grime", "Test Plain", "Test Plain"}) {
+    for (const char *name : {"Test Grime", "Test Grime", "Test Plain", "Test Plain", "Test Battery", "Test Battery",
+                             "Test Battery Opp", "Test Battery Opp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -247,6 +259,23 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static int life(Server_Player *player)
+    {
+        const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr);
+        return life ? life->getCount() : 0;
+    }
+
+    /// A player counter by name ("energy", "poison", ...), 0 when the player has none.
+    static int playerCounter(Server_Player *player, const QString &name)
+    {
+        for (const Server_Counter *counter : player->getCounters()) {
+            if (counter->getName().compare(name, Qt::CaseInsensitive) == 0) {
+                return counter->getCount();
+            }
+        }
+        return 0;
+    }
+
     /// The first token made from @p script on @p player's battlefield.
     static Server_Card *token(Server_Player *player, const QString &script)
     {
@@ -344,4 +373,57 @@ TEST_F(T8337EffectMemoryP3Test, UndoRemovesTheTokenAndTheSourceCounters)
     EXPECT_EQ(source->getCounter(source->counterIdForType(QStringLiteral("P1P1"))), 0);
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// PutCounter RememberPut$ on a player counter: the player is remembered, and a later condition counts it.
+// ---------------------------------------------------------------------------------------------------------------
+
+TEST_F(T8337EffectMemoryP3Test, PutCounterRememberPutOnAPlayerIsRead)
+{
+    const QStringList reasons = chainReasons(QStringLiteral(
+        "SP$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 2 | RememberPut$ True"));
+    EXPECT_FALSE(reasons.contains(QStringLiteral("param:PutCounter.RememberPut-with-form")))
+        << reasons.join(',').toStdString();
+}
+
+TEST_F(T8337EffectMemoryP3Test, RememberedPlayerSatisfiesALaterCondition)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Battery");
+    ASSERT_NE(source, nullptr);
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    // The energy counters landed and the later link saw one remembered player (GE1), so it gained 3 life.
+    EXPECT_EQ(playerCounter(players[0], QStringLiteral("energy")), 2);
+    EXPECT_EQ(life(players[0]), before + 3);
+}
+
+TEST_F(T8337EffectMemoryP3Test, RememberedOpponentSatisfiesTheOpponentCondition)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Battery Opp");
+    ASSERT_NE(source, nullptr);
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    EXPECT_EQ(playerCounter(players[1], QStringLiteral("energy")), 1);
+    EXPECT_EQ(life(players[0]), before + 3);
+}
+
+TEST_F(T8337EffectMemoryP3Test, UndoRemovesThePlayerCounterAndTheLife)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Battery");
+    ASSERT_NE(source, nullptr);
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    ASSERT_EQ(life(players[0]), before + 3);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(playerCounter(players[0], QStringLiteral("energy")), 0);
+    EXPECT_EQ(life(players[0]), before);
+}
+
 } // namespace
+
