@@ -5,6 +5,7 @@
 #include "animate_spec.h"
 #include "count_expr.h"
 #include "script_support.h"
+#include "target_spec.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -2436,8 +2437,8 @@ parseDamageCounterRemoval(const CardFace &face, const ScriptAbility &r, Replacem
     const bool prevention = r.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True");
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone") || !onlyKeys(r, lineKeys) ||
         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
-        (!needsCounter && target != QLatin1String("Card.Self")) ||
-        (prevention && r.param(QStringLiteral("AlwaysReplace")).trimmed() != QLatin1String("True"))) {
+        (!needsCounter && target != QLatin1String("Card.Self")) || !prevention ||
+        r.param(QStringLiteral("AlwaysReplace")).trimmed() != QLatin1String("True")) {
         return false;
     }
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
@@ -2476,7 +2477,6 @@ parseDamageCounterRemoval(const CardFace &face, const ScriptAbility &r, Replacem
     out.count = thatMany ? 0 : count;
     out.thatMany = thatMany;
     out.needsCounter = needsCounter;
-    out.prevention = prevention;
     out.tail = tail;
     return true;
 }
@@ -3029,10 +3029,11 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
         static const QSet<QString> keys = {"Execute",    "TriggerAmount",    "RememberSVarAmount",
                                            "SubAbility", "SpellDescription", "StackDescription"};
         const QString execute = link.param(QStringLiteral("Execute")).trimmed();
-        // t8-482: a reflex that asks for a target of its own (Phyrexian Vindicator's "any other target") is not
-        // planned yet: the offer would need the target question answered as it resolves.
+        // t8-484: a reflex that asks for its own target is fine when it resolves as its own offered trigger (the
+        // target is chosen then, not while this body is planned); a target form the resolver can't read is not.
         const ScriptAbility reflex = ScriptAbility::parse(face.svars.value(execute));
-        if (reflex.has(QStringLiteral("ValidTgts"))) {
+        if (reflex.has(QStringLiteral("ValidTgts")) &&
+            !rules::TargetSpec::parse(reflex.param(QStringLiteral("ValidTgts")), true).isSupported()) {
             return false;
         }
         return onlyKeys(link, keys) && !execute.isEmpty() && face.svars.contains(execute) &&

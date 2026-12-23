@@ -112,6 +112,18 @@ const char *kScripts[][2] = {
      "SVar:RememberZ:Count$RememberedNumber\n"
      "SVar:RememberX:ReplaceCount$DamageAmount\n"
      "SVar:RememberCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"pummeler",
+     "Name:Test Pummeler\nManaCost:2 R R\nTypes:Creature Elemental\nPT:2/4\n"
+     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self+counters_GE1_P1P1 | ReplaceWith$ "
+     "PumCounters | PreventionEffect$ True | AlwaysReplace$ True | Description$ x\n"
+     "SVar:PumCounters:DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ PumY | "
+     "RememberRemoved$ True | SubAbility$ PumTrigger\n"
+     "SVar:PumY:ReplaceCount$DamageAmount\n"
+     "SVar:PumTrigger:DB$ ImmediateTrigger | Execute$ PumDamage | RememberSVarAmount$ PumZ | SubAbility$ "
+     "PumCleanup | TriggerDescription$ x\n"
+     "SVar:PumDamage:DB$ DealDamage | ValidTgts$ Any | NumDmg$ Count$TriggerRememberAmount\n"
+     "SVar:PumZ:Count$RememberedSize\n"
+     "SVar:PumCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 std::string makeDeck()
@@ -123,6 +135,7 @@ std::string makeDeck()
         deck.addCard("Test Bolt Five", "main");
         deck.addCard("Test Spirit Guide", "main");
         deck.addCard("Test Rememberer", "main");
+        deck.addCard("Test Pummeler", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -330,6 +343,26 @@ TEST_F(DamageRemovesCountersThenSomethingTest, TailReadsTheRemovedCountWhenTheCa
     EXPECT_EQ(counters(rememberer, "P1P1"), 0);
     EXPECT_EQ(rememberer->getDamage(), 0);
     EXPECT_EQ(players[0]->getLifeTotal(), life + 2); // two counters came off, not five damage
+}
+
+// Magma Pummeler: the reflexive trigger carries the removed count as its remembered number.
+TEST_F(DamageRemovesCountersThenSomethingTest, ReflexiveTailCarriesTheRemovedCount)
+{
+    startGame();
+    Server_Card *pummeler = put(players[0], "Test Pummeler");
+    ASSERT_TRUE(pummeler);
+    setCounter(pummeler, "P1P1", 3);
+    bolt(players[1], pummeler, "Test Bolt Five");
+    EXPECT_EQ(counters(pummeler, "P1P1"), 0);
+    Server_Card *offer = nullptr;
+    for (Server_Card *c : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedTrigger()) {
+            offer = c;
+        }
+    }
+    ASSERT_NE(offer, nullptr);
+    EXPECT_EQ(offer->getOfferedTriggerSvar(), QStringLiteral("PumDamage"));
+    EXPECT_EQ(offer->getOfferedEventRememberedAmount(), 3);
 }
 
 TEST_F(DamageRemovesCountersThenSomethingTest, ZeroCountersLeavesTheLineInactive)
