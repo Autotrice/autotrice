@@ -3938,6 +3938,13 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->turnHistory->attackedPlayersLastTurn = rules->lastTurnHistory->attackedPlayersLastTurn;
     // blockedSinceUpkeep: each player's window runs from the end of their own last upkeep, kept across turns.
     rules->turnHistory->blockedSinceUpkeep = rules->lastTurnHistory->blockedSinceUpkeep;
+    // BeenDealtCombatDamageSinceLastTurn: each player's window runs to the end of their own next turn, so the
+    // outgoing player's mark is dropped as their turn ends and every other player keeps theirs.
+    rules->turnHistory->playersDealtCombatDamageSinceLastTurn =
+        rules->lastTurnHistory->playersDealtCombatDamageSinceLastTurn;
+    if (rules->turnChange.outgoingPlayer >= 0) {
+        rules->turnHistory->playersDealtCombatDamageSinceLastTurn.remove(rules->turnChange.outgoingPlayer);
+    }
     // attackedLastTurn: the outgoing player's attackers are now their last turn's; every other player keeps what their
     // own last turn left.
     rules->turnHistory->attackersLastTurnByController = rules->lastTurnHistory->attackersLastTurnByController;
@@ -7336,6 +7343,11 @@ void Server_Game::notePlayerDamage(int playerId, int amount, bool combat)
     history.damageTaken[playerId] += amount;
     if (combat) {
         history.combatDamageTaken[playerId] += amount;
+        if (amount > 0) {
+            // The window for `BeenDealtCombatDamageSinceLastTurn` runs to the end of this player's own next turn.
+            history.playersDealtCombatDamageSinceLastTurn.insert(playerId);
+            serverrules::invalidateActiveEvalCache(this);
+        }
     }
 }
 

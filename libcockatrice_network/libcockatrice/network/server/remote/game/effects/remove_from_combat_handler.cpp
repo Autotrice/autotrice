@@ -50,6 +50,21 @@ QString keyOf(const DefenderRef &d)
                         : QStringLiteral("c%1:%2").arg(d.playerId).arg(d.cardId);
 }
 
+/// Whether @p card is in combat now: an attacker, or a blocker of some attack.
+bool inCombat(Server_Game *game, int playerId, const Server_Card *card)
+{
+    const CombatState &state = game->getCombat();
+    if (state.findAttack(playerId, card->getId())) {
+        return true;
+    }
+    for (const CombatAttack &attack : state.getAttacks()) {
+        if (attack.blockers.contains({playerId, card->getId()})) {
+            return true;
+        }
+    }
+    return false;
+}
+
 class ChangeEffect : public PlannedEffect
 {
 public:
@@ -314,12 +329,23 @@ public:
             subjects.append({nullptr, card, qobject_cast<Server_Player *>(card->getZone()->getPlayer())});
         }
         const bool unblock = !link.param(QStringLiteral("UnblockCreaturesBlockedOnlyBy")).trimmed().isEmpty();
+        // RememberRemovedFromCombat$ True: the creatures actually in combat are kept for the later links (the
+        // Forge script clears them with Cleanup ClearRemembered$ when it is done). Planned here, where the resolve's
+        // remembered set lives; a creature not in combat is not remembered, since the removal does nothing to it.
+        const bool rememberRemoved =
+            link.param(QStringLiteral("RememberRemovedFromCombat")).trimmed() == QLatin1String("True");
         for (const EffectTarget &each : subjects) {
             if (!each.card || !each.controller) {
                 return QStringLiteral("the creature to remove from combat is not on the battlefield; do it by hand");
             }
-            out.effects.append(
-                std::make_shared<RemoveEffect>(ctx.game, each.card, each.controller->getPlayerId(), unblock));
+            const int controllerId = each.controller->getPlayerId();
+            if (rememberRemoved && ctx.remembered && inCombat(ctx.game, controllerId, each.card)) {
+                ctx.remembered->produced = true;
+                if (!ctx.remembered->cards.contains(each.card)) {
+                    ctx.remembered->cards.append(each.card);
+                }
+            }
+            out.effects.append(std::make_shared<RemoveEffect>(ctx.game, each.card, controllerId, unblock));
         }
         return {};
     }
