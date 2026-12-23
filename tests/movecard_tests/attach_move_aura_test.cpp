@@ -38,6 +38,9 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// Grouped test: the `rng` the server_remote library references is defined once by movecard_rng.cpp.
+extern RNG_Abstract *rng;
+
 namespace
 {
 
