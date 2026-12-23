@@ -180,8 +180,12 @@ void noteExploited(Server_Game *game,
 /// damage is planned and plans the "exile instead of dying this turn" marks. Returns the refusal, or empty.
 QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link);
 /// DR2g (effects/deal_damage_arm.cpp): `RememberDamaged$ True` on a DealDamage / DamageAll link appends the permanents
-/// the link damaged (@p damaged, in damage order) to the chain's Remembered list. Players are not listed.
-void rememberDamaged(PlanArmContext &arm, const rules::ScriptAbility &link, const QList<Server_Card *> &damaged);
+/// the link damaged (@p damaged, in damage order) and the players it damaged (@p damagedPlayers) to the chain's
+/// Remembered list.
+void rememberDamaged(PlanArmContext &arm,
+                     const rules::ScriptAbility &link,
+                     const QList<Server_Card *> &damaged,
+                     const QList<Server_Player *> &damagedPlayers);
 /// DealDamage `Defined$ TriggeredTarget` (effects/deal_damage_arm.cpp): true when the damage that set the trigger off
 /// hit a permanent. @p out then holds it, or no card when it has since left the battlefield (nothing is dealt).
 bool triggeredTargetPermanent(const PlanArmContext &arm, const QString &defined, Target &out);

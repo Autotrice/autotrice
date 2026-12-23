@@ -544,6 +544,20 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
             if (word == QLatin1String("Threshold") || word == QLatin1String("Delirium") ||
                 word == QLatin1String("Hellbent") || word == QLatin1String("Metalcraft")) {
                 name(QStringLiteral("Activation"), word);
+            } else if (word == QLatin1String("Solved")) {
+                // ACTIVATION-WORD: a Case's solved designation, read as the source itself matching
+                // `Card.Self+IsSolved` (the server keeps it on the permanent). One presence count fits a line.
+                result.conditional = true;
+                if (result.hasPresence) {
+                    result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Activation")));
+                } else {
+                    result.hasPresence = true;
+                    result.presentSelfOnly = true;
+                    result.presentSelector = ValidSelector::parse(QStringLiteral("Card.Self+IsSolved"));
+                    for (const QString &part : result.presentSelector.unsupported) {
+                        result.reasons.append(QStringLiteral("selector:") + part);
+                    }
+                }
             } else if (word != QLatin1String("Blessing")) { // Blessing is judged by ActivationRestriction
                 result.conditional = true;
                 result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Activation")));

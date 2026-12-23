@@ -117,6 +117,9 @@ struct CopySpec
     bool mayChooseTarget = false; ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
     QString targetType;           ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
     StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader
+    /// `TargetValidTargeting$`: what the targeted stack object must itself target (a player word or a card
+    /// selector). Empty when absent; the shared reader judges the value in effects/copy_spell.cpp.
+    QString targetValidTargeting;
     /// `RememberNewCard$ True` / `RememberCopies$ True`: the copies this link makes join the resolve's remembered
     /// set, so a later link names them (`Defined$ Remembered`). The server files them under one token group, the
     /// way a Token link's tokens are filed, and the chain pauses before the first link that reads them.
@@ -176,6 +179,17 @@ struct CopySpec
     {
         return api == Api::CopyPermanent && pumpKeywords == QStringList{QStringLiteral("Haste")} &&
                duration == Duration::UntilYourNextTurn && !populate;
+    }
+
+    /// COPY-POPULATE-HASTE: `Populate$ True` whose only pump is `Haste` and which also leaves the new token at the
+    /// next end step (`AtEOT$`). The Haste is not a copy exception there: it is applied as a buff on the token
+    /// (copy_permanent_handler.cpp armHaste) instead of a copy mod, so the populate stays automated. Any other
+    /// pump keyword, or a populate with no end-step duty, is still a copy exception (the token would keep the
+    /// keyword past the turn the pump covers).
+    [[nodiscard]] bool populatePumpsHasteAtEot() const
+    {
+        return api == Api::CopyPermanent && populate && pumpKeywords == QStringList{QStringLiteral("Haste")} &&
+               atEot != TokenEffect::EndStep::None;
     }
 
     /// Short reasons for the coverage report, deduplicated, in the order met.
