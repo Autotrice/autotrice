@@ -65,6 +65,23 @@ inline bool plainBeforePause(const QString &api)
     return apis.contains(api);
 }
 
+/// #2900: links an optional Repeat's pass may hold. The resolver runs the pass and pauses before it asks "again?", so
+/// each must run straight through. A Dig counts here: it moves its cards when it runs, and a pick it asks for is
+/// answered before the pass runs.
+inline bool plainInOptionalPass(const QString &api)
+{
+    return api == QLatin1String("Dig") || plainBeforePause(api);
+}
+
+/// #2900: `RepeatOptional$ True`: after each pass the caster is asked whether to run another. The resolver plans one
+/// pass and pauses at the Repeat's marker, so the question comes after the pass has run.
+inline bool isOptionalRepeat(const ScriptAbility &link)
+{
+    return link.api == QLatin1String("Repeat") &&
+           link.param(QStringLiteral("RepeatOptional")).trimmed() == QLatin1String("True") &&
+           link.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True");
+}
+
 /// F1-4: a pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step
 /// runs): "sacrifice this", "discard your hand" and "discard N at random" with a literal N, for a fixed player group.
 /// Any other parameter keeps the pick manual (the server reads the same list; keep the two in step).

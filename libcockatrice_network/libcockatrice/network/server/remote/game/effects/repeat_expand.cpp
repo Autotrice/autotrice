@@ -11,6 +11,7 @@
 #include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/planned_set_zones.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -18,10 +19,6 @@
 
 namespace effectsupport
 {
-
-/// T8-514: the most passes one optional Repeat plans. The 64-link cap is per plan, and every pass is planned again
-/// when an answer arrives, so an optional loop needs its own limit.
-constexpr int kMaxOptionalPasses = 16;
 
 void repeatPasses(const rules::ScriptAbility &link,
                   EffectPlanContext ctx,
@@ -32,23 +29,18 @@ void repeatPasses(const rules::ScriptAbility &link,
                   bool *lazy)
 {
     ctx.players = players;
-    const bool stops = hasRepeatStop(link);
+    // #2900: an optional Repeat ("you may repeat this process") plans its first pass only, like a stop form. The
+    // resolver runs it and asks at the marker, once the players have seen what the pass did.
+    const bool optional = rules::isOptionalRepeat(link);
+    const bool stops = optional || hasRepeatStop(link);
     if (lazy) {
         *lazy = stops;
     }
     const QString head = link.param(QStringLiteral("RepeatSubAbility")).trimmed();
     const rules::ScriptAbility first =
         ctx.svars ? rules::ScriptAbility::parse(ctx.svars->value(head)) : rules::ScriptAbility();
-    // T8-514: `RepeatOptional$ True` runs a pass, then asks whether to run another (Forge asks after each pass).
-    // It is a do-while: the first pass always runs, as Ad Nauseam's "you may repeat this process" does.
-    const bool optional = link.param(QStringLiteral("RepeatOptional")).trimmed() == QLatin1String("True") &&
-                          link.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True");
     int times = 0;
-    bool unbounded = false;
-    if (optional && !stops && !link.has(QStringLiteral("MaxRepeat"))) {
-        times = 1; // the first pass; each yes plans one more
-        unbounded = true;
-    } else if (stops && first.isValid() && !link.has(QStringLiteral("MaxRepeat"))) {
+    if (stops && first.isValid() && !link.has(QStringLiteral("MaxRepeat"))) {
         times = 1; // RP1: do-while, the first pass always runs; the marker measures whether another follows
     } else if (!first.isValid() || !amountOf(link, QStringLiteral("MaxRepeat"), ctx, &times)) {
         *halted = true;
@@ -60,7 +52,7 @@ void repeatPasses(const rules::ScriptAbility &link,
     for (QString key = head; !key.isEmpty() && passLinks <= 8; ++passLinks) {
         key = rules::ScriptAbility::parse(ctx.svars->value(key)).param(QStringLiteral("SubAbility")).trimmed();
     }
-    if ((unbounded ? kMaxOptionalPasses : times) * passLinks > 64) {
+    if ((optional ? qMin(times, 1) : times) * passLinks > 64) { // an optional Repeat plans one pass at a time
         *halted = true;
         *refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
         return;
@@ -81,41 +73,8 @@ void repeatPasses(const rules::ScriptAbility &link,
     if (stops && times > 1) {
         times = 1; // MaxRepeat caps the marker's passes; only the first is planned here
     }
-    int done = 0;
-    while (!*halted) {
-        if (!unbounded && done >= times) {
-            break;
-        }
+    for (int i = 0; i < times && !*halted; ++i) {
         pass(first);
-        ++done;
-        if (*halted) {
-            break;
-        }
-        if (!optional) {
-            continue;
-        }
-        if (!unbounded && done >= times) {
-            break;
-        }
-        if (done >= kMaxOptionalPasses || (done + 1) * passLinks > 64) {
-            *halted = true;
-            *refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
-            return;
-        }
-        PromptSpec spec;
-        spec.kind = PromptSpec::Confirm;
-        const QString text = link.param(QStringLiteral("RepeatOptionalMessage")).trimmed();
-        spec.text = text.isEmpty() ? QStringLiteral("Repeat this effect?") : text;
-        spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
-        spec.responderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
-        QStringList keys;
-        if (!ctx.ask || !ctx.ask(spec, keys)) {
-            *halted = true; // the question is open: the resolve is planned again with the answer
-            return;
-        }
-        if (keys.value(0) != QLatin1String("yes")) {
-            break;
-        }
     }
 }
 
@@ -207,6 +166,9 @@ RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContex
         if (passes >= max) {
             return RepeatVerdict::Stop;
         }
+    }
+    if (!hasRepeatStop(marker)) {
+        return RepeatVerdict::Again; // an optional Repeat with no stop condition: only the players' answer ends it
     }
     const QString svarKey = marker.param(QStringLiteral("RepeatCheckSVar")).trimmed();
     const QString defined = marker.param(QStringLiteral("RepeatDefined")).trimmed();
