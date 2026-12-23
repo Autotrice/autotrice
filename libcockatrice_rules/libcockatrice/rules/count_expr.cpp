@@ -193,6 +193,9 @@ struct CountExpr::Node
     int number = 0;
     int number2 = 0; ///< Kicked: the amount when not kicked
     ValidSelector selector;
+    /// The SVar a stat test in `selector` names (`powerLEY` names Y), as the count that fills it: evaluated
+    /// when this node is, and bound before the selector matches. Never bound at parse time.
+    std::shared_ptr<const Node> selectorX;
     bool battlefield = false;
     bool exile = false; ///< `Count$ValidExile <selector>`: count the cards in exile
     bool stack = false; ///< `Count$ValidStack <selector>`: count the cards on the stack
@@ -244,6 +247,9 @@ struct CountExpr::Node
     /// ListProp: a filter from the list's Defined form (`Remembered.Creature$CardPower`): only matching cards count.
     ValidSelector listFilter;
     bool hasListFilter = false;
+    /// ListProp: `Count$RememberedSize` counts the remembered players too (Forge keeps them in the set; Mind Bomb's
+    /// `Minus.1` takes the iteration player off). `Remembered$Amount` stays cards-only (Dark Deal's script says so).
+    bool countsRememberedPlayers = false;
     /// ListProp: `CardMulticolor.<A>.<B>`'s two results (A for a multicoloured card, B for one with fewer colours).
     int multicolorTrue = 1;
     int multicolorFalse = 0;
@@ -1271,6 +1277,16 @@ bool playerCountSet(const QString &set, const BoardView &board, QList<int> &ids)
     if (set == QLatin1String("TriggeredAttackedTarget")) {
         return one(board.triggeredAttackedTargetId);
     }
+    if (set == QLatin1String("TriggeredAttackedTargetAndYou")) {
+        if (!board.attackedPlayerIds || board.viewerId < 0) {
+            return false;
+        }
+        ids = *board.attackedPlayerIds;
+        if (!ids.contains(board.viewerId)) {
+            ids.append(board.viewerId);
+        }
+        return true;
+    }
     if (set == QLatin1String("TriggeredCardOwner")) {
         return one(board.triggeredCardOwnerId);
     }
@@ -1397,6 +1413,10 @@ std::optional<bool> playerTest(const Node &node, const BoardView &board, int id)
     if (test == QLatin1String("isMonarch")) {
         const PlayerStats *player = statsOf(id, board);
         return player ? std::optional<bool>(player->monarch) : std::nullopt;
+    }
+    if (test == QLatin1String("hasInitiative")) {
+        const PlayerStats *player = statsOf(id, board);
+        return player ? std::optional<bool>(player->initiative) : std::nullopt;
     }
     if (test == QLatin1String("Defending")) {
         if (!board.turnHistory) {
@@ -1810,6 +1830,18 @@ std::optional<int> countForTriggeredPlayer(const Node &node, const BoardView &bo
 
 std::optional<int> evaluateNode(const Node &node, const BoardView &board)
 {
+    if (node.selectorX) {
+        // The selector's stat test names an SVar: read it now, bind it on a copy (a parsed expression is
+        // reused), and evaluate the bound copy. An unknown value stays unknown, never 0.
+        const std::optional<int> x = evaluateNode(*node.selectorX, board);
+        if (!x) {
+            return std::nullopt;
+        }
+        Node bound = node;
+        bound.selectorX.reset();
+        bound.selector.bindX(*x);
+        return evaluateNode(bound, board);
+    }
     std::optional<int> value;
     switch (node.kind) {
         case Node::Number:
@@ -1900,6 +1932,13 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                     // nothing recorded: unknown
                 } else if (board.remembered) {
                     value = listProp(*board.remembered, node);
+                    // Forge keeps remembered players in the same set as the cards, and `Count$RememberedSize`
+                    // counts both (Mind Bomb writes `Minus.1` for the iteration player). `Remembered$Amount` is
+                    // cards-only, as Dark Deal's script notes.
+                    if (value && node.countsRememberedPlayers && !node.hasListFilter &&
+                        board.rememberedPlayerCount.has_value()) {
+                        *value += *board.rememberedPlayerCount;
+                    }
                 }
             } else if (node.listName == QLatin1String("ChosenCard")) {
                 // CHOSEN-STATE: the cards a ChooseCard link chose, resolved like Defined$ ChosenCard.
@@ -2904,7 +2943,12 @@ bool selectorLimitedToCaster(const QString &arg)
     return !selector.isEmpty();
 }
 
-bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QStringList &reasons)
+bool parseCountSelector(const QString &arg,
+                        bool offBattlefield,
+                        Node &node,
+                        QStringList &reasons,
+                        const QMap<QString, QString> *svars = nullptr,
+                        int depth = 0)
 {
     if (arg.contains(QLatin1Char('$'))) {
         reasons.append(QStringLiteral("valid:") + arg.mid(arg.indexOf(QLatin1Char('$'))));
@@ -2929,7 +2973,17 @@ bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QSt
         }
     }
     // Count$Valid reads a board the server fills the combat references of and refuses an Unknown answer.
-    node.selector = ValidSelector::parse(arg, false, false, true);
+    node.selector =
+        svars ? ValidSelector::parseWithSVars(arg, svars, true) : ValidSelector::parse(arg, false, false, true);
+    if (svars && node.selector.usesX() && !node.selector.xVar.isEmpty() && svars->contains(node.selector.xVar)) {
+        // The stat test names an SVar (`powerLEY` names Y): keep the count that fills it, and bind it when this
+        // node is evaluated. Binding here would freeze a value the board decides. A built-in count value
+        // (`ChosenNumber`, `CardPower`, ...) is no SVar entry: the caller binds it (CardFacts::xValue), as before.
+        node.selectorX = parseNode(svars->value(node.selector.xVar), *svars, depth + 1, reasons);
+        if (!node.selectorX) {
+            ok = false;
+        }
+    }
     for (const QString &part : node.selector.unsupported) {
         reasons.append(QStringLiteral("valid:") + part);
         ok = false;
@@ -2975,7 +3029,11 @@ QString countListName(const QString &word)
 
 /// One card property of a Defined list (`Remembered$CardPower`, `Discarded$CardMulticolor.4.2`), shared by every
 /// list head. Fills @p node, or appends the `count:<list>$<prop>` reason when it can't be read.
-bool parseCardProp(const QString &prop, Node &node, QStringList &reasons)
+bool parseCardProp(const QString &prop,
+                   Node &node,
+                   QStringList &reasons,
+                   const QMap<QString, QString> *svars = nullptr,
+                   int depth = 0)
 {
     static const QStringList known = {"Amount",
                                       "CardPower",
@@ -3049,7 +3107,7 @@ bool parseCardProp(const QString &prop, Node &node, QStringList &reasons)
     if (prop.startsWith(QLatin1String("Valid "))) {
         node.listProp = QStringLiteral("Valid");
         QStringList sub;
-        if (!parseCountSelector(prop.mid(6).trimmed(), false, node, sub)) {
+        if (!parseCountSelector(prop.mid(6).trimmed(), false, node, sub, svars, depth)) {
             reasons.append(sub);
             return false;
         }
@@ -3061,7 +3119,11 @@ bool parseCardProp(const QString &prop, Node &node, QStringList &reasons)
 
 /// `Remembered$CardPower`, `ChosenCard$Amount`: a list head (resolved through DefinedSpec, filter included) and one
 /// property of its cards. False when the property can't be read.
-bool parseListPropHead(const QString &head, Node &node, QStringList &reasons)
+bool parseListPropHead(const QString &head,
+                       Node &node,
+                       QStringList &reasons,
+                       const QMap<QString, QString> *svars = nullptr,
+                       int depth = 0)
 {
     const QString word = head.section(QLatin1Char('$'), 0, 0);
     const QString prop = head.section(QLatin1Char('$'), 1).trimmed();
@@ -3086,7 +3148,7 @@ bool parseListPropHead(const QString &head, Node &node, QStringList &reasons)
         reasons.append(QStringLiteral("count:") + node.listName);
         return false;
     }
-    return parseCardProp(prop, node, reasons);
+    return parseCardProp(prop, node, reasons, svars, depth);
 }
 
 /// One result of a two-way count: an integer, or the name of an SVar holding an expression. False (with a reason
@@ -3199,6 +3261,7 @@ QString playerCountSetName(const QString &setText)
         {QStringLiteral("HasLost"), QStringLiteral("HasLost")},
         {QStringLiteral("DefinedNonTriggeredTarget"), QStringLiteral("DefinedNonTriggeredTarget")},
         {QStringLiteral("DefinedTriggeredAttackedTarget"), QStringLiteral("TriggeredAttackedTarget")},
+        {QStringLiteral("DefinedTriggeredAttackedTargetAndYou"), QStringLiteral("TriggeredAttackedTargetAndYou")},
         {QStringLiteral("DefinedTriggeredCardOwner"), QStringLiteral("TriggeredCardOwner")},
         {QStringLiteral("DefinedTriggeredSourceController"), QStringLiteral("TriggeredSourceController")},
         {QStringLiteral("DefinedPlayer.PlayerUID_RelativePlayerUID"), QStringLiteral("RelativePlayer")},
@@ -3265,8 +3328,9 @@ bool parsePlayerCountTest(const QString &test,
                           Node &node,
                           QStringList &reasons)
 {
-    static const QStringList plain = {"LostLifeThisTurn", "hasFewerCreaturesInPlayThanYou", "IsRememberedOrController",
-                                      "Defending", "isMonarch"};
+    static const QStringList plain = {
+        "LostLifeThisTurn", "hasFewerCreaturesInPlayThanYou", "IsRememberedOrController", "Defending", "isMonarch",
+        "hasInitiative"};
     if (plain.contains(test)) {
         node.listProp = test;
         return true;
@@ -3503,7 +3567,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->listName = QStringLiteral("TriggeredCard");
             node->listProp = QStringLiteral("Valid");
             QStringList sub;
-            if (!parseCountSelector(prop.mid(6).trimmed(), false, *node, sub)) {
+            if (!parseCountSelector(prop.mid(6).trimmed(), false, *node, sub, &svars, depth)) {
                 reasons.append(sub);
                 return nullptr;
             }
@@ -3578,7 +3642,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     // `Remembered$CardPower`, `Targeted$CardManaCost`, `ChosenCard$Amount`, `Revealed$CardPower`: the list a
     // Defined form names, read through DefinedSpec (filter included), then one property of its cards.
     if (head.contains(QLatin1Char('$')) && !countListName(head.section(QLatin1Char('$'), 0, 0)).isEmpty()) {
-        return parseListPropHead(head, *node, reasons) ? node : nullptr;
+        return parseListPropHead(head, *node, reasons, &svars, depth) ? node : nullptr;
     }
     if (head.startsWith(QLatin1String("PlayerCountOpponents$HighestValid ")) ||
         head.startsWith(QLatin1String("PlayerCountRegisteredOpponents$HighestValid "))) {
@@ -4159,6 +4223,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::ListProp;
         node->listName = QStringLiteral("Remembered");
         node->listProp = QStringLiteral("Amount");
+        // Forge's RememberedSize is the whole remembered set, players included.
+        node->countsRememberedPlayers = true;
         return node;
     }
     if (keyword == QLatin1String("ImprintedSize") && arg.isEmpty()) {
@@ -5359,7 +5425,7 @@ template <typename Test> bool anyNode(const Node &node, const Test &test)
     if (test(node)) {
         return true;
     }
-    for (const auto &child : {node.ref, node.thenRef, node.elseRef, node.cmpRef}) {
+    for (const auto &child : {node.ref, node.thenRef, node.elseRef, node.cmpRef, node.selectorX}) {
         if (child && anyNode(*child, test)) {
             return true;
         }
@@ -5584,6 +5650,8 @@ QStringList CountExpr::usesTriggeredPlayerCounts() const
         QString value;
         if (node.listName == QLatin1String("TriggeredAttackedTarget")) {
             value = QStringLiteral("TriggeredDefendingPlayer");
+        } else if (node.listName == QLatin1String("TriggeredAttackedTargetAndYou")) {
+            value = QStringLiteral("TriggeredAttackedTargetAndYou");
         } else if (node.listName == QLatin1String("TriggeredCardOwner")) {
             value = QStringLiteral("TriggeredCardOwner");
         } else if (node.listName == QLatin1String("TriggeredSourceController")) {

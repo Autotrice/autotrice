@@ -360,9 +360,28 @@ public:
         }
         if (condition.present) {
             int count = 0;
-            const QList<Server_Card *> &counted = condition.onRemembered ? cards : table->getCards();
+            // ConditionZone$ counts the cards of every player in that zone; with none the battlefield is counted,
+            // and ConditionDefined$ Remembered counts the remembered cards wherever they are.
+            QList<Server_Card *> counted;
+            if (condition.onRemembered) {
+                counted = cards;
+            } else if (!condition.zone.isEmpty()) {
+                for (Server_Player *each : serverrules::livePlayers(controller->getGame())) {
+                    if (Server_CardZone *zone = each->getZones().value(condition.zone)) {
+                        counted.append(zone->getCards());
+                    }
+                }
+            } else {
+                counted = table->getCards();
+            }
             for (const Server_Card *card : counted) {
-                rules::CardFacts facts = serverrules::factsOf(*library, card, true, false);
+                Server_CardZone *zone = card->getZone();
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                rules::CardFacts facts = serverrules::factsOf(*library, card, holder == controller, false);
+                if (zone && zone->getName() != ZoneNames::TABLE) {
+                    facts.ownerKnown = true; // off the battlefield a card is in its owner's zone
+                    facts.youOwn = holder == controller;
+                }
                 facts.rememberedKnown = true;
                 facts.isRemembered = cards.contains(const_cast<Server_Card *>(card));
                 if (condition.selector.matches(facts) == rules::Match::Yes) {

@@ -40,6 +40,9 @@ struct LifeStatic
     bool payActivated = false; ///< ValidCause$ names Activated (a mana ability is an activated ability too)
     bool payActivatedNotMana = false; ///< ValidCause$ names Activated.!ManaAbility
     Players players = You;
+    /// `ValidPlayer$ Player.EnchantedBy`: the player the static's source enchants (a Curse attached to a player).
+    /// Judged beside @ref players: the source must enchant @p player.
+    bool enchantedBy = false;
     QStringList reasons; ///< why the static stays manual
 
     [[nodiscard]] bool supported() const

@@ -22,10 +22,11 @@ Match both(Match a, Match b)
 }
 
 /// Cast modes a `Spell.<mode>` term can name: the mode is running, not running, or (a mode the server cannot see
-/// chosen) unknown. Later parts add modes here with the fact their caller can read.
+/// chosen) unknown. Later parts add modes here with the fact their caller can read. `MayPlaySource` is the cast
+/// through a play permission (`MayPlay$`), which the server notes for the spell it cast.
 bool isCastModeProp(const QString &prop)
 {
-    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback"};
+    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource"};
     return modes.contains(prop);
 }
 

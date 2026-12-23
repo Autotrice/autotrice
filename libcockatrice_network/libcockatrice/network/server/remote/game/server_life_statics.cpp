@@ -38,7 +38,8 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
         return false;
     }
     BoardEvalScope evalScope(game, *library);
-    const auto covers = [player, lock, payment](const rules::ScriptAbility &ability, const Server_Player *controller) {
+    const auto covers = [player, lock, payment](const rules::ScriptAbility &ability, const Server_Player *controller,
+                                                const Server_Card *source) {
         const rules::LifeStatic spec = rules::LifeStatic::parse(ability);
         const bool stops = lock == LifeLock::Gain   ? spec.stopsGain
                            : lock == LifeLock::Loss ? spec.stopsLoss
@@ -48,6 +49,10 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
         }
         if (lock == LifeLock::Pay && !spec.stopsPayment(payment)) {
             return false;
+        }
+        if (spec.enchantedBy) {
+            // `ValidPlayer$ Player.EnchantedBy`: the player the source enchants (a Curse attached to a player).
+            return source && source->getEnchantedPlayerId() == player->getPlayerId();
         }
         return spec.players == rules::LifeStatic::Everyone ||
                (spec.players == rules::LifeStatic::You) == (controller == player);
@@ -70,14 +75,14 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (covers(ability, controller)) {
+                if (covers(ability, controller, card)) {
                     return true;
                 }
             }
         }
     }
     for (const EffectStaticSource &source : effectStaticSources(game, *library)) {
-        if (covers(source.ability, source.controller)) {
+        if (covers(source.ability, source.controller, source.card)) {
             return true;
         }
     }

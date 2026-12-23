@@ -25,7 +25,7 @@ inline bool plainBeforePause(const QString &api)
         "GainLife",   "Tap",           "LoseLife",      "Untap",      "Pump",          "PumpAll",        "Cleanup",
         "PutCounter", "PutCounterAll", "RemoveCounter", "Mill",       "Discard",       "Sacrifice",      "Scry",
         "Surveil",    "DamageResolve", "Nothing",       "TargetOnly", "BecomeMonarch", "TakeInitiative", "MakeCard",
-        "Seek",
+        "Seek",       "CopySpellAbility",
     };
     return apis.contains(api);
 }
