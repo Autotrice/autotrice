@@ -583,6 +583,7 @@ struct Options
     QString telemetry;
     QString probeCard; ///< --probe-card: play one card alone (see runProbe)
     int probeLore = 0; ///< --probe-lore N: set the cast permanent's lore counters to N once it is in play
+    bool noAttack = false; ///< --no-attack: a --probe-card of a card with an attack trigger does not attack with it
 };
 
 struct Result
@@ -605,6 +606,7 @@ struct Result
     // Undo probe
     int probesResolve = 0;
     int probesCombatDamage = 0;
+    int probesAttack = 0; ///< --probe-card: attacks made to test the card's own attack trigger
     int probesMana = 0;
     int probeUndoRefused = 0; ///< undo refused (and verified to change nothing)
     QStringList promptUndoWarnings; ///< prompt-resumed resolves whose undo/redo did not restore the state (soft)
@@ -984,6 +986,8 @@ private:
     }
 
     /// A probe mismatch. @p soft (a prompt was involved): warning only. Known bug: XFAIL. Otherwise a failure.
+    bool attackSoft = false; ///< inside probeAttack: undo mismatches become the probe's finding instead of failing the run
+
     void reportProbe(const QString &kind, const QString &subject, const QString &diff, bool soft)
     {
         const QString key = kind + ":" + subject;
@@ -1002,6 +1006,13 @@ private:
                 }
                 return;
             }
+        }
+        if (attackSoft) {
+            // The attack part of a card probe: a mismatch is recorded as the card's finding (first one wins, so "attack
+            // trigger not offered" is not hidden by a later undo mismatch) and the probe plays on without more undo probes.
+            probeFinding("undo_mismatch", "5 undo probe: " + text);
+            probesDisabled = true;
+            return;
         }
         fail("5 undo probe", text);
     }
@@ -1944,12 +1955,196 @@ private:
         if (failed) {
             return;
         }
+        if (!opt.noAttack && cf.isCreature && !failed) {
+            probeAttack(card);
+        }
+        if (failed) {
+            return;
+        }
         // Next turn once.
         newPhase(END_STEP);
         discardToSeven(0);
         checkEliminations();
         passTurn();
         checkpoint(true);
+    }
+
+
+    /// What a card's script says about triggers that fire when the card itself attacks.
+    struct AttackTrigger
+    {
+        int kind = 0;       ///< 0 none, 1 conditional (attack anyway, no verdict), 2 unconditional (the server must offer it)
+        bool mana = false;  ///< the trigger adds mana (Firebending, or Execute$ an SVar with DB$ Mana)
+    };
+
+    /// Detects attack triggers of the card itself: "T:Mode$ Attacks" with ValidCard$ Card.Self, and the keywords that are
+    /// attack triggers. Kept small on purpose: Exalted (attacks alone, another creature's), Raid (not a trigger), Afflict
+    /// (fires when blocked), Training and Mentor (need a second attacker with other power) are not in it, nor are
+    /// Dethrone and Provoke. Triggers carrying a condition (a Present/CheckSVar clause, "attacks alone", a defender
+    /// restriction, a Card.Self+filter) still get the attack but give no "not offered" verdict.
+    static AttackTrigger attackTriggerOf(const QString &script)
+    {
+        static const QRegularExpression conditional(
+            "\\b(IsPresent|Present\\w*|CheckSVar|Condition\\w*|Alone|Attacked\\w*|ValidDefender|Defender\\w*|NumAttackers|"
+            "Metalcraft|Threshold|Delirium|Revolt|OpponentTurn|PlayerTurn|DayTime|Phase|TriggerPhases|Secondary|Unless\\w*)\\$");
+        static const QRegularExpression keyword("^K:(Firebending|Annihilator|Battle cry|Myriad|Melee)\\b");
+        AttackTrigger t;
+        QStringList lines = script.split('\n');
+        for (QString line : lines) {
+            line = line.trimmed();
+            if (line == "ALTERNATE") {
+                break; // the other face is not the one on the battlefield
+            }
+            if (keyword.match(line).hasMatch()) {
+                t.kind = 2;
+                t.mana = t.mana || line.startsWith("K:Firebending");
+                continue;
+            }
+            if (!line.startsWith("T:")) {
+                continue;
+            }
+            const QString body = line.mid(2);
+            if (lineParam(body, "Mode") != "Attacks") {
+                continue;
+            }
+            const QStringList valid = lineParam(body, "ValidCard").split(',');
+            if (!valid.contains("Card.Self") && !valid.contains("Creature.Self")) {
+                continue;
+            }
+            const QString zones = lineParam(body, "TriggerZones");
+            if (!zones.isEmpty() && !zones.contains("Battlefield")) {
+                continue;
+            }
+            const bool plain = valid.size() == 1 && !body.contains(conditional);
+            t.kind = qMax(t.kind, plain ? 2 : 1);
+            const QString exec = lineParam(body, "Execute");
+            for (const QString &l : lines) {
+                if (!exec.isEmpty() && l.startsWith("SVar:" + exec + ":")) {
+                    t.mana = t.mana || l.contains("DB$ Mana");
+                }
+            }
+        }
+        return t;
+    }
+
+    int stackTotal() const
+    {
+        int n = 0;
+        for (int i = 0; i < SEATS; ++i) {
+            n += zone(i, ZoneNames::STACK) ? int(zone(i, ZoneNames::STACK)->getCards().size()) : 0;
+        }
+        return n;
+    }
+
+    /// Attacks the opponent with the probed card (when its script has an attack trigger), resolves what the server offers,
+    /// undo/redo-probes each resolve, and carries on through blockers, combat damage and end of combat.
+    void probeAttack(const QString &card)
+    {
+        const QString script = readFile(opt.cards + "/" + scriptFile(card));
+        const AttackTrigger trig = attackTriggerOf(script);
+        if (trig.kind == 0 || game->getActivePlayer() != 0 || players[1]->getConceded()) {
+            return;
+        }
+        Server_Card *atk = nullptr;
+        for (Server_Card *c : zone(0, ZoneNames::TABLE)->getCards()) {
+            if (c->getName() == card && (!atk || (atk->getTapped() && !c->getTapped()))) {
+                atk = c;
+            }
+        }
+        if (!atk) {
+            return; // an earlier ability spent every copy
+        }
+        const int atkId = atk->getId();
+        const auto setAttr = [&](CardAttribute attr, const char *value, const QString &what) {
+            GameCommand c;
+            auto *cmd = c.MutableExtension(Command_SetCardAttr::ext);
+            cmd->set_zone(ZoneNames::TABLE);
+            cmd->set_card_id(atkId);
+            cmd->set_attribute(attr);
+            cmd->set_attr_value(value);
+            return send(0, c, what) == Response::RespOk;
+        };
+        if (atk->getTapped()) {
+            setAttr(AttrTapped, "0", "untap " + card + " to attack");
+        }
+        if (atk->getSummoningSick() && !setAttr(AttrSummoningSick, "0", "ready " + card + " to attack")) {
+            atk->setSummoningSick(false);
+        }
+        ++result.probesAttack;
+        attackSoft = true;
+        const auto softOff = qScopeGuard([&]() { attackSoft = false; });
+        resolveProbeBudget = 2;
+        phaseActions = 0;
+        turnActions = 0;
+        newPhase(DECLARE_ATTACKERS);
+        resolveStack();
+        answerPrompts();
+        if (failed) {
+            return;
+        }
+        const int stackBefore = stackTotal();
+        const int poolBefore = poolTotal(0);
+        GameCommand declare;
+        auto *dc = declare.MutableExtension(Command_DeclareAttacker::ext);
+        dc->set_card_id(atkId);
+        dc->set_defender_player_id(players[1]->getPlayerId());
+        dc->set_defender_card_id(-1);
+        if (send(0, declare, "attack with " + card) != Response::RespOk) {
+            if (!script.contains("K:Defender") && !script.contains("CantAttack")) {
+                probeFinding("support_mismatch", "attack refused, code " + QString::number(int(lastCode)) +
+                                                     (lastRefusalReason.isEmpty() ? QString() : ": " + lastRefusalReason));
+            }
+            return;
+        }
+        ++result.attacks;
+        bool offered = stackTotal() > stackBefore;
+        GameCommand confirm;
+        auto *cc = confirm.MutableExtension(Command_ConfirmCombat::ext);
+        cc->set_step(Command_ConfirmCombat::ATTACKERS);
+        cc->set_unconfirm(false);
+        send(0, confirm, "confirm attackers");
+        offered = offered || stackTotal() > stackBefore;
+        if (!offered && trig.kind == 2 && !failed) {
+            probeFinding("support_mismatch", "attack trigger not offered");
+        }
+        resolveStack();
+        answerPrompts();
+        if (qEnvironmentVariableIsSet("SIM_TRACE")) {
+            std::cerr << "attack probe " << card.toStdString() << ": offered=" << offered << " pool " << poolBefore << " -> "
+                      << poolTotal(0) << std::endl;
+        }
+        if (offered && trig.mana && trig.kind == 2 && opt.policy == "normal" && !failed && poolTotal(0) <= poolBefore) {
+            probeFinding("support_mismatch", "attack trigger resolved but no mana was added");
+        }
+        if (failed) {
+            return;
+        }
+        newPhase(DECLARE_BLOCKERS);
+        resolveStack();
+        GameCommand blocks;
+        auto *bc = blocks.MutableExtension(Command_ConfirmCombat::ext);
+        bc->set_step(Command_ConfirmCombat::BLOCKERS);
+        bc->set_unconfirm(false);
+        send(1, blocks, "no blocks");
+        newPhase(COMBAT_DAMAGE);
+        GameCommand damage;
+        damage.MutableExtension(Command_DealCombatDamage::ext);
+        const bool probe = sampleProbe();
+        Dump pre;
+        const quint64 rngBefore = seededRng.calls;
+        const int promptsBefore = promptsAnswered;
+        if (probe) {
+            pre = dumpState();
+        }
+        if (send(0, damage, "combat damage") == Response::RespOk && probe) {
+            probeResolve(0, damage, "combat damage", pre, rngBefore, promptsBefore, true);
+        }
+        answerPrompts();
+        resolveStack();
+        newPhase(8); // end of combat
+        resolveStack();
+        answerPrompts();
+        checkEliminations();
     }
 
 
@@ -3591,6 +3786,7 @@ QJsonObject telemetryOf(const Options &opt, const Result &r, const QString &tier
     QJsonObject probe;
     probe["resolve"] = r.probesResolve;
     probe["combat_damage"] = r.probesCombatDamage;
+    probe["attack"] = r.probesAttack;
     probe["mana"] = r.probesMana;
     probe["undo_refused"] = r.probeUndoRefused;
     probe["prompt_undo_warnings"] = QJsonArray::fromStringList(r.promptUndoWarnings);
@@ -4149,6 +4345,8 @@ int main(int argc, char **argv)
             g_ledger = next();
         } else if (arg == "--emit-scenario") {
             g_emitDir = next();
+        } else if (arg == "--no-attack") {
+            cli.noAttack = true;
         } else if (arg == "--no-shrink") {
             g_noShrink = true;
         } else if (arg == "--scenario-runner") {
