@@ -114,5 +114,7 @@ TEST(T8425NewControllersAndTokenOwnersSpecTest, FewestCreaturesTokenOwnerNeedsIt
         "SVar:TrigToken:DB$ Token | TokenScript$ u_4_3_salamander_warrior | "
         "TokenOwner$ Player.controlsCreature_EQX\n"
         "SVar:X:PlayerCountPlayers$HighestValid Creature.YouCtrl\n";
-    EXPECT_TRUE(reasonsOf(otherX.constData()).contains(QStringLiteral("token-owner:Player.controlsCreature_EQX")));
+    const QStringList otherReasons = reasonsOf(otherX.constData());
+    EXPECT_TRUE(otherReasons.contains(QStringLiteral("token-owner:Player.controlsCreature_EQX")))
+        << joined(otherReasons);
 }

@@ -1364,7 +1364,9 @@ bool hasComputableX(const QMap<QString, QString> &svars)
 bool tokenOwnerReadsTarget(const rules::ScriptAbility &link, const QMap<QString, QString> *svars)
 {
     const rules::PlayerSpec::Kind kind = rules::PlayerSpec::parse(link.param(QStringLiteral("TokenOwner"))).kind;
-    if (kind == rules::PlayerSpec::Kind::TargetedPlayer || kind == rules::PlayerSpec::Kind::TargetedAndYou) {
+    if (kind == rules::PlayerSpec::Kind::TargetedPlayer || kind == rules::PlayerSpec::Kind::TargetedAndYou ||
+        // `NonTargeted` is every player but this link's target.
+        kind == rules::PlayerSpec::Kind::NotTargetedPlayer) {
         return true;
     }
     for (const QString &key :
