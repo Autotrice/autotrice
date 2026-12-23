@@ -112,7 +112,7 @@ TEST(T8_123ForEachLoopBodiesValidCards, ImprintedValidCardsStaysManualUntilTheSe
     const QStringList reasons = reasonsOf(QStringLiteral(
         "A:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | RepeatSubAbility$ DBA\n"
         "SVar:DBA:DB$ NameCard | Defined$ You | AtRandom$ True | ValidCards$ Card.ManaCost=Imprinted\n"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:NameCard.ValidCards"))) << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("choose:name-validcards"))) << reasons.join(",").toStdString();
 }
 
 TEST(T8_123ForEachLoopBodiesValidCards, OtherChainStateInASelectorStaysManual)

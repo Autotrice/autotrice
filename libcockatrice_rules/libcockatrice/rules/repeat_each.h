@@ -6,6 +6,7 @@
 #include "card_script.h"
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <functional>
@@ -145,6 +146,11 @@ struct RepeatEachPlan
     bool clearRememberedBeforePasses = false;
     QList<ScriptAbility> chain; ///< SubAbility$ removed, Defined$ rewritten
     QList<Amount> amounts;
+    /// The SVars the count amounts were read with, chain-state operands rewritten to their per-iteration
+    /// form (iterationSvars()). The resolver hands this to the count it reads for a pass, so the operand it
+    /// evaluates is the one the support check judged (RepeatEachPlayer), not the card's original chain state.
+    /// Empty when no amount is a count.
+    QMap<QString, QString> countSvars;
     QStringList reasons; ///< why the ability can't be automated; empty when it can
 
     [[nodiscard]] bool isSupported() const

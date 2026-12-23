@@ -303,7 +303,8 @@ bool namesChainState(const QString &selector)
         QStringLiteral("Remember|Target|Trigger|Chosen|Imprint|Defend|Source|AttachedBy|EquippedBy|EnchantedBy"));
     QString rest = selector;
     // Every `TargetedPlayer*` word is the rewrite of the iteration player itself.
-    rest.remove(QRegularExpression(QStringLiteral("!?TargetedPlayer[A-Za-z]*")));
+    static const QRegularExpression targetedPlayer(QStringLiteral("!?TargetedPlayer[A-Za-z]*"));
+    rest.remove(targetedPlayer);
     return chainState.match(rest).hasMatch();
 }
 
@@ -1128,6 +1129,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     amount.link = linkIndex;
                     amount.key = key;
                     amount.condition = condition;
+                    if (amount.count) {
+                        // The resolver evaluates this count with the same rewritten operands the check above
+                        // used (countSvars), not the card's original chain state.
+                        plan.countSvars = iterationSvars(svars);
+                    }
                     plan.amounts.append(amount);
                 }
             }

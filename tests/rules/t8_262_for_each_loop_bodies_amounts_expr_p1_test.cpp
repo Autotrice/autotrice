@@ -40,13 +40,14 @@ TEST(T8_262ForEachAmounts, ALibraryCountOfTheIterationPlayerIsItsSize)
     EXPECT_EQ(statOf(plan), "Count$ValidLibrary Card.TargetedPlayerOwn/Minus.6");
 }
 
-TEST(T8_262ForEachAmounts, TheSpellsChosenColorStaysManual)
+TEST(T8_262ForEachAmounts, TheSpellsChosenColorIsLeftToTheResolver)
 {
-    // Searing Rays: the colour is chosen by an earlier ChooseColor link while the chain runs, after the RepeatEach
-    // amounts are planned, so the per-pass count can't be worked out yet.
-    EXPECT_EQ(statOf(planFor("DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ X",
-                             "Count$Valid Creature.RememberedPlayerCtrl+ChosenColor")),
-              "repeat:DealDamage.NumDmg.expr");
+    // Searing Rays: the colour is chosen by an earlier ChooseColor link while the chain runs, so the per-pass count
+    // is not baked; the resolver reads it when the pass is planned, after the choice.
+    const RepeatEachPlan plan = planFor("DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ X",
+                                        "Count$Valid Creature.RememberedPlayerCtrl+ChosenColor");
+    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.amounts.isEmpty());
 }
 
 TEST(T8_262ForEachAmounts, AThirdRoundedUpIsReadAndRounded)
@@ -65,8 +66,8 @@ TEST(T8_262ForEachAmounts, AThirdRoundedUpIsReadAndRounded)
 
 TEST(T8_262ForEachAmounts, ACountRoundedAThirdIsKept)
 {
-    // Pox's creature count: a third of the creatures that player controls, rounded up.
-    const RepeatEachPlan plan = planFor("DB$ Sacrifice | SacValid$ Creature | Amount$ X | Defined$ Player.IsRemembered",
+    // The shape of Pox's creature count on a damage link: a third of the creatures that player controls, rounded up.
+    const RepeatEachPlan plan = planFor("DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ X",
                                         "PlayerCountRemembered$Valid Creature.RememberedPlayerCtrl/ThirdUp");
     ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     EXPECT_EQ(statOf(plan), "Count$Valid Creature.TargetedPlayerCtrl/ThirdUp");
@@ -84,15 +85,17 @@ TEST(T8_262ForEachAmounts, AMathOperandThatIsItselfAPerIterationCountIsKept)
     EXPECT_EQ(statOf(plan), "Count$Valid Permanent.TargetedPlayerCtrl/Minus.Y");
 }
 
-TEST(T8_262ForEachAmounts, AChainStateOperandIsStillRefused)
+TEST(T8_262ForEachAmounts, AChainStateOperandIsLeftToTheResolver)
 {
-    // The operand reads the chain's remembered set, not the iteration player: not rewritten, so X is refused.
+    // The operand reads the chain's remembered set, not the iteration player: it is not rewritten, so X is not baked;
+    // the resolver reads it with the pass's real memory when it plans the pass.
     const QMap<QString, QString> svars{
         {"Y", "Count$Valid Permanent.IsRemembered"},
     };
-    EXPECT_EQ(statOf(planFor("DB$ Discard | NumCards$ X | Defined$ Player.IsRemembered",
-                             "Count$Valid Permanent.RememberedPlayerCtrl/Minus.Y", svars)),
-              "repeat:Discard.NumCards.expr");
+    const RepeatEachPlan plan = planFor("DB$ Discard | NumCards$ X | Defined$ Player.IsRemembered",
+                                        "Count$Valid Permanent.RememberedPlayerCtrl/Minus.Y", svars);
+    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.amounts.isEmpty());
 }
 
 TEST(T8_262ForEachAmounts, ASelfReferentialOperandTerminates)
