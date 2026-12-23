@@ -1569,8 +1569,7 @@ void offerTriggers(Server_Game *game,
                 context.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
-                context.upkeepPaid =
-                    event.kind == rules::TriggerSpec::Event::PayCumulativeUpkeep && event.upkeepPaid;
+                context.upkeepPaid = event.kind == rules::TriggerSpec::Event::PayCumulativeUpkeep && event.upkeepPaid;
                 serverrules::rebaseNestedYou(context.facts, watcher.controller->getPlayerId());
                 context.facts.isSource = isSource;
                 // ChangesController: ValidOriginalController$ judges the controller the card had before the change.

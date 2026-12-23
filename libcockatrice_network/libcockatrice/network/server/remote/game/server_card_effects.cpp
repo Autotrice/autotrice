@@ -5960,7 +5960,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     upkeepEvent.name = nameOf(sourcePermanent);
                     upkeepEvent.activeFace = sourcePermanent->getActiveFace();
                     upkeepEvent.providerId = sourcePermanent->getProviderId();
-                    upkeepEvent.controllerId = paidBy >= 0       ? paidBy
+                    upkeepEvent.controllerId = paidBy >= 0        ? paidBy
                                                : payers.isEmpty() ? caster->getPlayerId()
                                                                   : payers.first()->getPlayerId();
                     upkeepEvent.turnPlayerId = game->getActivePlayer();

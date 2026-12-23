@@ -105,7 +105,7 @@ struct TriggerSpec
         Devoured,
         /// A player gave a gift promised as a spell was cast (CR 702.174; trigger_mode.cpp).
         GiveGift,
-        Exerted,           ///< a permanent became exerted (attack exert or an exert cost; trigger_mode.cpp)
+        Exerted, ///< a permanent became exerted (attack exert or an exert cost; trigger_mode.cpp)
         /// A cumulative upkeep was paid or not paid (the expanded `K:Cumulative upkeep` link; trigger_mode.cpp).
         PayCumulativeUpkeep,
         Explores,          ///< a creature explored (trigger_mode.cpp; the revealed card is ValidExplored$)
