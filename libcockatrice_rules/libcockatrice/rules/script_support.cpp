@@ -248,13 +248,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
 /// Parameters any ability may carry: chaining and costs. Costs are not paid or checked yet.
 const QSet<QString> &commonParams()
 {
-    static const QSet<QString> params = {"Cost",
-                                         "SubAbility",
-                                         "Optional",
-                                         "OptionalDecider",
-                                         "ConditionCheckSVar",
-                                         "ConditionSVarCompare",
-                                         "OrOtherConditionSVarCompare",
+    static const QSet<QString> params = {"Cost", "SubAbility", "Optional", "OptionalDecider", "ConditionCheckSVar",
+                                         // T8-514: the comparator of a ConditionCheckSVar$ guard (Forge pairs the
+                                         // two; a ConditionCompare$ with no presence count is the gate's own).
+                                         "ConditionCompare", "ConditionSVarCompare", "OrOtherConditionSVarCompare",
                                          "ActivationZone"};
     return params;
 }
@@ -7241,16 +7238,16 @@ QString attributedParamReason(const QString &api, const QString &reason)
 }
 
 /// KW-COMBAT-TEXT: the `K:` families whose line is combat text rather than a parameter the server resolves: the
-/// numbered families (`K:Bloodthirst:<N>`, `K:Firebending:<N>`, `K:Soulshift:<N>`, `K:Toxic:<N>`), the
+/// numbered families (`K:Bloodthirst:<N>`, `K:Firebending:<N>`, `K:Toxic:<N>`), the
 /// `MustBeBlockedBy <ValidCard>` restriction and the sentence forms (`Living Weapon`, `Prevent all ... damage ...
 /// CARDNAME.`). True when the line belongs to one of them; @p reason names a shape the parser cannot read.
 /// `X` is an amount only when the script defines it. Bushido and Annihilator are expanded (`CardScript::parse`), so
-/// their unexpanded shapes are reported by checkKeywords instead.
+/// their unexpanded shapes are reported by checkKeywords instead. Soulshift is expanded too (KW-SOULSHIFT below).
 static bool combatTextKeyword(const CardFace &face, const QString &line, QString &reason)
 {
     const QString text = line.trimmed();
     const QString family = text.section(QLatin1Char(':'), 0, 0).trimmed();
-    static const QSet<QString> numbered = {"Bloodthirst", "Firebending", "Soulshift", "Toxic"};
+    static const QSet<QString> numbered = {"Bloodthirst", "Firebending", "Toxic"};
     if (numbered.contains(family)) {
         const QStringList parts = text.split(QLatin1Char(':'));
         const QString amount = parts.size() == 2 ? parts[1].trimmed() : QString();
@@ -7761,6 +7758,42 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 entry.reasons.append(
                     QStringLiteral("keyword:%1.%2")
                         .arg(entry.family, numbered ? QStringLiteral("amount") : QStringLiteral("shape")));
+            }
+        } else if (entry.family == QLatin1String("Persist") || entry.family == QLatin1String("Undying")) {
+            // KW-PERSIST / KW-UNDYING: CardScript::parse expands the plain keyword into a dies trigger returning the
+            // card with the opposite counter, which the `T:` and effect checks judge. A parameter is another shape.
+            entry.recognised = true;
+            if (line.trimmed() != entry.family) {
+                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+            }
+        } else if (entry.family == QLatin1String("Afterlife") || entry.family == QLatin1String("Soulshift")) {
+            // KW-AFTERLIFE / KW-SOULSHIFT: CardScript::parse expands `K:<family>:<N>` (a plain positive integer) into
+            // a dies trigger that makes N Spirit tokens / returns a Spirit card, which the `T:` and effect checks
+            // judge. X or any other shape is not expanded and stays manual by name.
+            entry.recognised = true;
+            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (!ok || amount < 1) {
+                entry.reasons.append(QStringLiteral("keyword:%1.amount").arg(entry.family));
+            }
+        } else if (entry.family == QLatin1String("Recover")) {
+            // KW-RECOVER: CardScript::parse expands `K:Recover:<cost>` into a graveyard dies trigger whose unless
+            // link returns the card or (WhenNotPaid) exiles it, only when UnlessSpec reads the cost. Any other cost
+            // (Garza's Assassin: half your life) stays manual by name.
+            entry.recognised = true;
+            QString cost = line.trimmed().mid(8); // "Recover:"
+            if (const int colon = cost.indexOf(QLatin1Char(':')); colon >= 0) {
+                cost = cost.left(colon); // the trailing text is Forge's description
+            }
+            cost = cost.trimmed();
+            const ScriptAbility link = ScriptAbility::parse(
+                QStringLiteral("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Hand | "
+                               "UnlessCost$ %1 | UnlessPayer$ You | UnlessSwitched$ True | UnlessResolveSubs$ "
+                               "WhenNotPaid")
+                    .arg(cost));
+            if (cost.isEmpty() || !UnlessSpec::parse(link, &face.svars).isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Recover.cost"));
             }
         } else if (line.trimmed() == QLatin1String("Umbra armor")) {
             // KW-UMBRA (CR 702.88a): the server replaces the destruction of the enchanted permanent by destroying

@@ -50,6 +50,8 @@ struct Hit
     int countersRemoved = 0;
     QString counterTypeRemoved;
     bool unpreventable = false; ///< the damage can't be prevented (CR 615.12): the line removes its counter anyway
+    /// t8-484: the rest of the removal line's body, run after the counters come off.
+    QList<std::shared_ptr<PlannedEffect>> followUp;
 };
 
 class EachDamageEffect : public PlannedEffect
@@ -77,6 +79,9 @@ public:
                             undoSteps.append(step);
                         }
                     }
+                }
+                for (const std::shared_ptr<PlannedEffect> &effect : hit.followUp) {
+                    effect->execute(ges, undoSteps);
                 }
                 if (!hit.unpreventable) {
                     continue; // what was left of the damage was prevented
@@ -462,6 +467,7 @@ public:
             hits[event.first()].removesCounters = true;
             hits[event.first()].countersRemoved = outcome.removed;
             hits[event.first()].counterTypeRemoved = outcome.counterType;
+            hits[event.first()].followUp = outcome.followUp;
         }
         for (const Hit &hit : hits) {
             if (!hit.card || hit.asCounter) {

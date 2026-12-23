@@ -4162,7 +4162,11 @@ CostChanges costChanges(Server_Game *game,
             const bool optional = costKeyword == QLatin1String("Kicker") ||
                                   costKeyword == QLatin1String("Multikicker") ||
                                   costKeyword == QLatin1String("Buyback");
-            if (keyword.startsWith(costKeyword) && !(optional && optionalCostsChosen)) {
+            // 17b: an AlternateAdditionalCost the server reads is asked at cast and charged, so it no longer makes the
+            // cost uncertain. One it can't read stays a stop (the card is manual).
+            const bool readableExtraCost = costKeyword == QLatin1String("AlternateAdditionalCost") &&
+                                           rules::ExtraCostChoice::forFace(spellFace).isSupported();
+            if (keyword.startsWith(costKeyword) && !(optional && optionalCostsChosen) && !readableExtraCost) {
                 out.vetoer = spell->getName();
             }
         }
@@ -5470,29 +5474,59 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    // 17b: `K:AlternateAdditionalCost` is a required additional cost with a choice, answered as the spell was cast
+    // (openCastChoice). The chosen option is added to the cost before the pick part below is taken out of it. A free
+    // cast (altCost) still pays it; a pick on top of an alternative cost is left in the cost and refused by the plan.
+    if (spellFace && !spell->isOfferedAbility() && !request.hasCost && costProblems.isEmpty()) {
+        const rules::ExtraCostChoice extra = rules::ExtraCostChoice::forFace(*spellFace);
+        if (extra.isSupported()) {
+            const int chosen = spell->getExtraCostChoice();
+            if (chosen < 0 || chosen >= extra.options.size()) {
+                costProblems << QStringLiteral("cost:extra-choice");
+                result.issues << QStringLiteral("choose the additional cost first");
+            } else {
+                cost = cost.plus(extra.options.at(chosen));
+                // The cost text stays readable: one generic shard ("2 G", not "1 G 1").
+                int generic = 0;
+                for (int i = cost.mana.shards.size() - 1; i >= 0; --i) {
+                    if (cost.mana.shards[i].kind == rules::ManaShard::Generic) {
+                        generic += cost.mana.shards[i].generic;
+                        cost.mana.shards.removeAt(i);
+                    }
+                }
+                if (generic > 0) {
+                    rules::ManaShard shard;
+                    shard.kind = rules::ManaShard::Generic;
+                    shard.generic = generic;
+                    shard.text = QString::number(generic);
+                    cost.mana.shards.prepend(shard);
+                }
+            }
+        }
+    }
     // COST-PAID-LKI: an activated ability whose cost sacrifices or discards cards, or a spell whose own cost has
     // exactly one sacrifice. The part is taken out of the cost the pool pays, the payer picks the cards (or it is the
     // source itself), and the cards' last-known facts go on the token.
+    const auto pickPartsOf = [](const rules::Cost &paid) {
+        int count = 0;
+        for (const rules::CostPart &part : paid.parts) {
+            count += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
+                      part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave") ||
+                      part.kind == QLatin1String("ExileFromHand") || part.kind == QLatin1String("tapXType") ||
+                      part.kind == QLatin1String("Unattach"))
+                         ? 1
+                         : 0;
+        }
+        return count;
+    };
     bool spellSacPicked = false;
     if (!spell->isOfferedAbility() && !request.hasCost && !request.altCost && costProblems.isEmpty() && library) {
-        int sacParts = 0;
-        for (const rules::CostPart &part : cost.parts) {
-            sacParts += part.kind == QLatin1String("Sac") ? 1 : 0;
-        }
-        spellSacPicked = sacParts == 1;
+        spellSacPicked = pickPartsOf(cost) == 1;
     }
     bool abilityPicked = false;
     if ((spell->isOfferedAbility() || spellSacPicked) && !request.hasCost && !request.altCost &&
         costProblems.isEmpty() && library) {
-        int pickParts = 0;
-        for (const rules::CostPart &part : cost.parts) {
-            pickParts += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
-                          part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave") ||
-                          part.kind == QLatin1String("ExileFromHand") || part.kind == QLatin1String("tapXType") ||
-                          part.kind == QLatin1String("Unattach"))
-                             ? 1
-                             : 0;
-        }
+        const int pickParts = pickPartsOf(cost);
         if (pickParts == 1) {
             rules::AltCostPick pick;
             QStringList why;
