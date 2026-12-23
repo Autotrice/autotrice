@@ -505,19 +505,19 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         refuse(QStringLiteral("zone-param:NoShuffle"));
     }
     if (spec.sourceMovesToo) {
-        // Read only for a plain targeted move of an ability's source. With no target the resolver stops before the
-        // move, so at least one target must be required (`TargetMin$ 0` stays manual). Two cards put into a library
-        // without a shuffle would need an order.
+        // Read only for a plain targeted move of an ability's source. `TargetMin$ 0` is allowed: the resolver runs
+        // the link for the source alone when no target was chosen (namesItselfBesideTargets in
+        // server_card_effects.cpp). Two cards put into a library without a shuffle would need an order.
         static const QSet<QString> plain = {
             QStringLiteral("Origin"),  QStringLiteral("Destination"),        QStringLiteral("LibraryPosition"),
             QStringLiteral("Shuffle"), QStringLiteral("ThisDefinedAndTgts"), QStringLiteral("Tapped")};
-        auto atLeastOne = [&](const QString &key) {
+        auto atLeast = [&](const QString &key, int least) {
             bool ok = false;
             const int n = ability.param(key).trimmed().toInt(&ok);
-            return !ability.has(key) || (ok && n >= 1);
+            return !ability.has(key) || (ok && n >= least);
         };
         bool supported = ability.kind != QLatin1String("SP") && ability.has(QStringLiteral("ValidTgts")) &&
-                         atLeastOne(QStringLiteral("TargetMin")) && atLeastOne(QStringLiteral("TargetMax")) &&
+                         atLeast(QStringLiteral("TargetMin"), 0) && atLeast(QStringLiteral("TargetMax"), 1) &&
                          spec.origins.size() == 1 &&
                          (spec.origins.first() == Zone::Battlefield || spec.origins.first() == Zone::Graveyard) &&
                          (spec.destination != Zone::Library || spec.shuffle);

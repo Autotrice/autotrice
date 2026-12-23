@@ -2758,11 +2758,15 @@ public:
                     "resolve it by hand");
             }
         }
+        // `ThisDefinedAndTgts$ Self` may run with no target at all (TargetMin$ 0): the source joins below, so the
+        // single-target fallback must not invent a targetless entry that would be refused as a player arrow.
         QList<EffectTarget> targets =
             useDefined ? named
-                       : (!ctx.targets.isEmpty()
-                              ? ctx.targets
-                              : QList<EffectTarget>{{ctx.targetPlayer, ctx.targetCard, ctx.targetController}});
+                       : (!ctx.targets.isEmpty() ? ctx.targets
+                                                : (spec.sourceMovesToo
+                                                       ? QList<EffectTarget>()
+                                                       : QList<EffectTarget>{{ctx.targetPlayer, ctx.targetCard,
+                                                                              ctx.targetController}}));
         if (!spec.targetsController.isEmpty()) {
             // CHANGEZONE-V6: "target card in that player's graveyard": every target is in a named player's zone.
             if (!ctx.targeted || useDefined) {

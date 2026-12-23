@@ -145,117 +145,142 @@ public:
         return {QStringLiteral("RemoveFromCombat"), QStringLiteral("ChangeCombatants")};
     }
 
+    // t8-518: planChange acts on every entry of EffectPlanContext::targets, and plan already loops over its
+    // subjects, so several arrows are read instead of refused.
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString planChange(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        Server_Card *card = nullptr;
+        // t8-518: each arrowed attacking creature gets its own question, one after the other. The targets are
+        // independent, so a target that can't be reselected (not attacking, no other defender) is skipped, and a
+        // declined question only skips that creature.
+        QList<EffectTarget> subjects;
         if (link.has(QStringLiteral("ValidTgts"))) {
-            if (!ctx.targeted || !ctx.targetCard) {
+            if (!ctx.targeted || ctx.targets.isEmpty()) {
                 if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
                     return {};
                 }
                 return QStringLiteral("this effect needs an attacking creature as its target");
             }
-            if (ctx.targetZone != ZoneNames::TABLE) {
-                return QStringLiteral("this effect needs a creature on the battlefield as its target");
+            for (const EffectTarget &each : ctx.targets) {
+                if (!each.card || !each.card->getZone() ||
+                    each.card->getZone()->getName() != ZoneNames::TABLE) {
+                    return QStringLiteral("this effect needs a creature on the battlefield as its target");
+                }
+                subjects.append(each);
             }
-            card = ctx.targetCard;
         } else {
-            card = ctx.sourcePermanent;
+            Server_Card *card = ctx.sourcePermanent;
             if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
                 return QStringLiteral("the attacking creature is not on the battlefield; change its defender by hand");
             }
+            subjects.append({nullptr, card, qobject_cast<Server_Player *>(card->getZone()->getPlayer())});
         }
-        auto *controller = card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
-        if (!controller) {
-            return QStringLiteral("the attacking creature has no controller; change its defender by hand");
-        }
-        const CombatAttack *attack = ctx.game->getCombat().findAttack(controller->getPlayerId(), card->getId());
-        if (!attack) {
-            return {}; // not attacking: nothing to reselect
-        }
-        QList<DefenderRef> candidates;
-        for (Server_Player *player : ctx.players) {
-            if (!player || player == controller) {
-                continue;
+        for (const EffectTarget &each : subjects) {
+            Server_Card *card = each.card;
+            Server_Player *controller = each.controller;
+            if (!controller && card && card->getZone()) {
+                controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
             }
-            const DefenderRef whole{player->getPlayerId(), -1};
-            if (!(attack->defenderPlayerId == whole.playerId && attack->defenderCardId == -1)) {
-                candidates.append(whole);
+            if (!card || !controller) {
+                return QStringLiteral("the attacking creature has no controller; change its defender by hand");
             }
-            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            if (!table) {
-                continue;
+            const CombatAttack *attack = ctx.game->getCombat().findAttack(controller->getPlayerId(), card->getId());
+            if (!attack) {
+                continue; // not attacking: nothing to reselect
             }
-            if (!ctx.library) {
-                return QStringLiteral("no card scripts; change the defender by hand");
-            }
-            for (Server_Card *permanent : table->getCards()) {
-                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, false);
-                if (!facts.typesKnown) {
+            QList<DefenderRef> candidates;
+            for (Server_Player *player : ctx.players) {
+                if (!player || player == controller) {
                     continue;
                 }
-                if (!facts.types.contains(QStringLiteral("Planeswalker"))) {
+                const DefenderRef whole{player->getPlayerId(), -1};
+                if (!(attack->defenderPlayerId == whole.playerId && attack->defenderCardId == -1)) {
+                    candidates.append(whole);
+                }
+                Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                if (!table) {
                     continue;
                 }
-                const DefenderRef ref{player->getPlayerId(), permanent->getId()};
-                if (!(attack->defenderPlayerId == ref.playerId && attack->defenderCardId == ref.cardId)) {
-                    candidates.append(ref);
+                if (!ctx.library) {
+                    return QStringLiteral("no card scripts; change the defender by hand");
+                }
+                for (Server_Card *permanent : table->getCards()) {
+                    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, false);
+                    if (!facts.typesKnown) {
+                        continue;
+                    }
+                    if (!facts.types.contains(QStringLiteral("Planeswalker"))) {
+                        continue;
+                    }
+                    const DefenderRef ref{player->getPlayerId(), permanent->getId()};
+                    if (!(attack->defenderPlayerId == ref.playerId && attack->defenderCardId == ref.cardId)) {
+                        candidates.append(ref);
+                    }
                 }
             }
-        }
-        if (candidates.isEmpty()) {
-            return {}; // nothing else to attack: it keeps its defender
-        }
-        auto labelOf = [&](const DefenderRef &d) {
-            Server_Player *player = findLivePlayer(ctx.game, d.playerId);
-            if (!player) {
-                return QString();
+            if (candidates.isEmpty()) {
+                continue; // nothing else to attack: it keeps its defender
             }
-            if (d.cardId < 0) {
-                return QString::fromStdString(player->getUserInfo()->name());
+            auto labelOf = [&](const DefenderRef &d) {
+                Server_Player *player = findLivePlayer(ctx.game, d.playerId);
+                if (!player) {
+                    return QString();
+                }
+                if (d.cardId < 0) {
+                    return QString::fromStdString(player->getUserInfo()->name());
+                }
+                Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                Server_Card *permanent = table ? table->getCard(d.cardId) : nullptr;
+                return permanent ? nameOf(permanent) : QString();
+            };
+            bool anyCard = false;
+            bool anyPlayer = false;
+            for (const DefenderRef &c : candidates) {
+                (c.cardId < 0 ? anyPlayer : anyCard) = true;
             }
-            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            Server_Card *permanent = table ? table->getCard(d.cardId) : nullptr;
-            return permanent ? nameOf(permanent) : QString();
-        };
-        bool anyCard = false;
-        bool anyPlayer = false;
-        for (const DefenderRef &c : candidates) {
-            (c.cardId < 0 ? anyPlayer : anyCard) = true;
-        }
-        PromptSpec prompt;
-        prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode
-                      : anyCard            ? PromptSpec::PickCards
-                                           : PromptSpec::PickPlayer;
-        prompt.responderId = controller->getPlayerId(); // the attacking creature's controller picks (CR 508.1b)
-        prompt.min = 1; // "you may" (OptionalDecider$) was already asked by the resolver as a yes / no
-        prompt.max = 1;
-        prompt.text = QStringLiteral("Choose what %1 attacks").arg(nameOf(card));
-        for (const DefenderRef &c : candidates) {
-            PromptOption o;
-            o.key = keyOf(c);
-            o.label = labelOf(c);
-            o.playerId = c.playerId;
-            if (c.cardId >= 0) {
-                o.zoneName = ZoneNames::TABLE;
-                o.cardId = c.cardId;
+            PromptSpec prompt;
+            prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode
+                          : anyCard            ? PromptSpec::PickCards
+                                               : PromptSpec::PickPlayer;
+            prompt.responderId = controller->getPlayerId(); // the attacking creature's controller picks (CR 508.1b)
+            prompt.min = 1; // "you may" (OptionalDecider$) was already asked by the resolver as a yes / no
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Choose what %1 attacks").arg(nameOf(card));
+            for (const DefenderRef &c : candidates) {
+                PromptOption o;
+                o.key = keyOf(c);
+                o.label = labelOf(c);
+                o.playerId = c.playerId;
+                if (c.cardId >= 0) {
+                    o.zoneName = ZoneNames::TABLE;
+                    o.cardId = c.cardId;
+                }
+                prompt.options.append(o);
             }
-            prompt.options.append(o);
-        }
-        QStringList keys;
-        if (!ctx.ask || !ctx.ask(prompt, keys)) {
-            return {};
-        }
-        if (keys.isEmpty()) {
-            return {};
-        }
-        for (const DefenderRef &c : candidates) {
-            if (keyOf(c) == keys.first()) {
-                out.effects.append(std::make_shared<ChangeEffect>(ctx.game, card, controller->getPlayerId(), c));
+            QStringList keys;
+            if (!ctx.ask || !ctx.ask(prompt, keys)) {
                 return {};
             }
+            if (keys.isEmpty()) {
+                continue; // declined for this creature
+            }
+            bool chosen = false;
+            for (const DefenderRef &c : candidates) {
+                if (keyOf(c) == keys.first()) {
+                    out.effects.append(std::make_shared<ChangeEffect>(ctx.game, card, controller->getPlayerId(), c));
+                    chosen = true;
+                    break;
+                }
+            }
+            if (!chosen) {
+                return QStringLiteral("the chosen defender is not offered; change it by hand");
+            }
         }
-        return QStringLiteral("the chosen defender is not offered; change it by hand");
+        return {};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override

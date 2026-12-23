@@ -1391,12 +1391,14 @@ Legality targetValidTargetingLegality(const rules::CardScriptLibrary &library,
     return Legality::Illegal;
 }
 
-/// A targeted link that also acts on its own permanent: `Defined$ Self & Targeted` (PutCounter, Phases) or a Pump with
-/// `ThisDefinedAndTgts$ Self`. "This and up to one target" acts on the permanent when no target was chosen.
+/// A targeted link that also acts on its own permanent: `Defined$ Self & Targeted` (PutCounter, Phases), a Pump or a
+/// ChangeZone with `ThisDefinedAndTgts$ Self` (or ParentTarget, which names the parent link's target instead).
+/// "This and up to one target" acts on the permanent when no target was chosen.
 bool namesItselfBesideTargets(const rules::ScriptAbility &link)
 {
-    if (link.api == QLatin1String("Pump")) {
-        return link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed() == QLatin1String("Self");
+    if (link.api == QLatin1String("Pump") || link.api == QLatin1String("ChangeZone")) {
+        const QString defined = link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed();
+        return defined == QLatin1String("Self") || defined == QLatin1String("ParentTarget");
     }
     return (link.api == QLatin1String("PutCounter") || link.api == QLatin1String("Phases")) &&
            rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed()).kind ==
