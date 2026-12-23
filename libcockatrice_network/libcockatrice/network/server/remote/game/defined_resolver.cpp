@@ -1322,6 +1322,22 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::EquippedController:
             one(controllerOf(host()));
             return {};
+        case Kind::OriginalHostController: {
+            // R6a: the controller of the card the ability was printed on (a granted ability token keeps its
+            // grantor), else of the ability's own source.
+            Server_Card *original = ctx.spell ? ctx.spell->getOriginalHost() : nullptr;
+            if (!original) {
+                original = ctx.sourcePermanent;
+            }
+            Server_Player *controller = controllerOf(original);
+            if (!controller) {
+                return QStringLiteral("Defined$ %1 needs the card the ability came from, and it has no controller "
+                                      "now; resolve it by hand")
+                    .arg(spec.form);
+            }
+            one(controller);
+            return {};
+        }
         case Kind::EnchantedOwner:
         case Kind::EquippedOwner: {
             Server_Card *hostCard = host();
