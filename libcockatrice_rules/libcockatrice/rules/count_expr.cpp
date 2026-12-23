@@ -173,6 +173,8 @@ struct CountExpr::Node
                              ///< (listProp)
         TriggeredPlayerStat, ///< TriggeredPlayer$CardsInHand / $LifeTotal: the player whose phase began (listProp)
         TriggeredPlayerDomain, ///< TriggeredPlayer$DomainPlayer: basic land types among that player's lands
+        TriggeredPlayerDamageToOpps, ///< TriggeredPlayer$DamageToOppsThisTurn: damage taken by that player's opponents
+        TriggeredPlayerLifeStarted,  ///< TriggeredPlayer$LifeStartedThisTurnWith: that player's life as the turn began
         HighestNonTriggered,   ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
                                ///< any other player controls
         HistoryLandsPlayed,    ///< PlayerCountPropertyYou$LandsPlayed
@@ -2036,6 +2038,12 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 }
             } else if (node.listName == QLatin1String("TriggerObjectsCurrentCastSpells")) {
                 value = countStackCards(node, board);
+            } else if (node.listName == QLatin1String("TriggeredSpellAbilityTargets")) {
+                // The triggering spell's targets, from its arrows on the stack; unset when the server could not read
+                // them, so the count stays manual.
+                if (board.triggeredSpellAbilityTargets) {
+                    value = listProp(*board.triggeredSpellAbilityTargets, node);
+                }
             } else if (node.listName == QLatin1String("ParentTargeted")) {
                 if (board.parentTargetedCard) {
                     value = listProp(QList<CardFacts>{*board.parentTargetedCard}, node);
@@ -2357,6 +2365,37 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TriggeredPlayerStat:
             value = node.listProp == QLatin1String("Life") ? board.triggeredPlayerLife : board.triggeredPlayerHand;
             break;
+        case Node::TriggeredPlayerLifeStarted:
+            if (board.triggeredPlayerId && board.turnHistory) {
+                const auto life = board.turnHistory->lifeStarted.constFind(*board.triggeredPlayerId);
+                if (life != board.turnHistory->lifeStarted.constEnd()) {
+                    value = *life;
+                }
+            }
+            break;
+        case Node::TriggeredPlayerDamageToOpps: {
+            if (board.triggeredPlayerId && board.turnHistory) {
+                // The triggered player's opponents: every other live player the board lists (the player stat set is
+                // the one place the board names all players, from any seat).
+                QList<int> opponents;
+                for (const PlayerStats &stats : board.playerStats) {
+                    if (stats.id >= 0 && stats.id != *board.triggeredPlayerId) {
+                        opponents.append(stats.id);
+                    }
+                }
+                if (opponents.isEmpty() && *board.triggeredPlayerId == board.viewerId) {
+                    opponents = board.opponentIds;
+                }
+                if (!opponents.isEmpty()) {
+                    int sum = 0;
+                    for (int id : opponents) {
+                        sum += board.turnHistory->damageTaken.value(id, 0);
+                    }
+                    value = sum;
+                }
+            }
+            break;
+        }
         case Node::YourHand:
             value = board.yourHandSize;
             break;
@@ -3050,10 +3089,16 @@ QString countListName(const QString &word)
         {QStringLiteral("Revealed"), QStringLiteral("Revealed")},
         {QStringLiteral("RevealedCards"), QStringLiteral("Revealed")},
         {QStringLiteral("ParentTargeted"), QStringLiteral("ParentTargeted")},
-        {QStringLiteral("TriggerRemembered"), QStringLiteral("TriggerRemembered")}};
+        {QStringLiteral("TriggerRemembered"), QStringLiteral("TriggerRemembered")},
+        // The exploited creature is the event's subject card, read like `TriggeredCard$` (Henry Wu).
+        {QStringLiteral("TriggeredExploited"), QStringLiteral("TriggeredCard")}};
     const QString base = word.section(QLatin1Char('.'), 0, 0);
     if (legacy.contains(base)) {
         return legacy.value(base);
+    }
+    if (base == QLatin1String("TriggerObjectsSpellAbilityTargets")) {
+        // Forge's count spelling of the Defined form `TriggeredSpellAbilityTargets`: the triggering spell's targets.
+        return QStringLiteral("TriggeredSpellAbilityTargets");
     }
     const DefinedSpec spec = DefinedSpec::parse(word);
     switch (spec.kind) {
@@ -4090,6 +4135,16 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->listProp = prop == QLatin1String("LifeTotal") ? QStringLiteral("Life") : QStringLiteral("Hand");
             return node;
         }
+        if (object == QLatin1String("TriggeredPlayer") && prop == QLatin1String("DamageToOppsThisTurn")) {
+            // The damage this turn to the opponents of the player the trigger is about (Antagonism).
+            node->kind = Node::TriggeredPlayerDamageToOpps;
+            return node;
+        }
+        if (object == QLatin1String("TriggeredPlayer") && prop == QLatin1String("LifeStartedThisTurnWith")) {
+            // That player's life total as the turn began (Sengir, the Dark Baron).
+            node->kind = Node::TriggeredPlayerLifeStarted;
+            return node;
+        }
         if (parseTriggeredPlayerProp(object, prop, *node, reasons)) {
             return node;
         }
@@ -4147,6 +4202,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     const int space = body.indexOf(QLatin1Char(' '));
     const QString keyword = (space < 0 ? body : body.left(space)).trimmed();
     const QString arg = space < 0 ? QString() : body.mid(space + 1).trimmed();
+    // A head whose branch above is written without the prefix: the SVar value keeps `Count$`, so
+    // `Count$TriggeredManaCostDevotion.Red` reads the same as the bare name (Managorger Phoenix).
+    if (keyword.startsWith(QLatin1String("TriggeredManaCostDevotion."))) {
+        return parseHead(keyword, svars, depth, reasons);
+    }
     // DifferentCounterKinds_<selector>: how many different counter kinds the matching cards have between them.
     if (keyword.startsWith(QLatin1String("DifferentCounterKinds_")) && arg.isEmpty()) {
         const QString selector = keyword.mid(22);
@@ -5482,7 +5542,9 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("Targeted$")) || trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
         trimmed.startsWith(QLatin1String("TriggerRemembered$")) || trimmed.startsWith(QLatin1String("TriggerCount$")) ||
         trimmed.startsWith(QLatin1String("TriggerObjectsAttackers$")) ||
+        trimmed.startsWith(QLatin1String("TriggerObjectsSpellAbilityTargets$")) ||
         trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredExploited$")) ||
         trimmed.startsWith(QLatin1String("TriggeredSpellAbility$")) || trimmed.startsWith(QLatin1String("Number$")) ||
         trimmed.startsWith(QLatin1String("SVar$")) || trimmed.startsWith(QLatin1String("Remembered$")) ||
         trimmed.startsWith(QLatin1String("PlayerCount")) || trimmed.startsWith(QLatin1String("Sacrificed$")) ||
@@ -5809,8 +5871,16 @@ bool CountExpr::usesTriggeredPlayerNamed() const
 {
     return root && anyNode(*root, [](const Node &node) {
                return node.kind == Node::TriggeredPlayerStat || node.kind == Node::TriggeredPlayerDomain ||
-                      node.kind == Node::HighestNonTriggered ||
+                      node.kind == Node::TriggeredPlayerDamageToOpps ||
+                      node.kind == Node::TriggeredPlayerLifeStarted || node.kind == Node::HighestNonTriggered ||
                       (node.kind == Node::HistoryCast && node.castByTriggeredPlayer);
+           });
+}
+
+bool CountExpr::usesTriggeredSpellAbilityTargets() const
+{
+    return root && anyNode(*root, [](const Node &node) {
+               return node.kind == Node::ListProp && node.listName == QLatin1String("TriggeredSpellAbilityTargets");
            });
 }
 

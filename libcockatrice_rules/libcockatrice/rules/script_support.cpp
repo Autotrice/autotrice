@@ -885,6 +885,7 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggeredSpell() || abilityCost || scope.hasTriggeredSpell) &&
            (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer) &&
            (!expr.usesTriggeredPlayerNamed() || scope.hasTriggeredPlayer) &&
+           (!expr.usesTriggeredSpellAbilityTargets() || scope.hasTriggeredSpellAbilityTargets) &&
            (!expr.usesTriggeredTargetPlayer() || scope.hasTriggeredTarget);
 }
 
