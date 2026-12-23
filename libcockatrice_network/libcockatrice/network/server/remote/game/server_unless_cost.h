@@ -229,6 +229,9 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     }
     if (part.kind == QLatin1String("tapXType")) {
         // N untapped permanents of the type the payer controls, tapped through the Tap link.
+        if (part.selector == QLatin1String("Card.TriggeredCard") && triggerEvent && !triggerEvent->cardPtr()) {
+            return false; // the permanent the trigger is about has left, so it can't be tapped (Charismatic Conqueror)
+        }
         const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
         if (!table) {
             return false;

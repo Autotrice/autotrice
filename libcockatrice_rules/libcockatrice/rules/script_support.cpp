@@ -7612,6 +7612,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (line.trimmed() != QLatin1String("Flanking")) {
                 entry.reasons.append(QStringLiteral("keyword:Flanking.shape"));
             }
+        } else if (entry.family == QLatin1String("Provoke")) {
+            // KW-PROVOKE: CardScript::parse expands the plain keyword into an Attacks trigger (OptionalDecider$) whose
+            // chain untaps the defender's creature and marks it must-block, which the `T:` and effect checks judge.
+            // Any parameter is another shape and stays manual.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Provoke")) {
+                entry.reasons.append(QStringLiteral("keyword:Provoke.shape"));
+            }
         } else if (line.trimmed() == QLatin1String("Start your engines")) {
             // SPEED: the server gives the controller speed 1 when the permanent enters and they have none
             // (Server_AbstractPlayer::moveCard); the speed rises in Server_Player::noteLifeLost.

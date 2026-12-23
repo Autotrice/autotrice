@@ -708,7 +708,9 @@ set(MOVECARD_STANDARD_TESTS
   t8_470_graveyard_cards_that_gain_escape_or_unearth_test
   t8_480_pause_after_a_library_shuffle_test
   t8_474_several_targets_for_face_down_and_reveal_test
+  t8_482_damage_to_a_creature_replaced_by_other_test
   t8_520_combat_bonuses_exalted_bushido_rampage_flankin_test
+  t8_557_flash_for_a_price_mayflashcost_mayflashsac_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -726,6 +728,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_481_names_a_permanent_has_already_chosen_test
   train_t8_487_prevention_that_gains_life_and_two_rewrites_test
   t8_477_removing_counters_of_any_kind_from_chosen_test
+  train_t8_489_counters_on_players_gained_and_lost_test
   t8_518_acting_on_several_cards_at_once_test
   train_t8_490_combat_facts_of_a_creature_sacrificed_as_test
   t8_499_cumulative_upkeep_paid_or_not_paid_test
@@ -736,6 +739,8 @@ set(MOVECARD_STANDARD_TESTS
   t8_513_loops_that_change_a_different_player_each_test
   train_t8_498_choices_inside_mana_ability_costs_test
   t8_519_four_one_card_loop_and_choice_pieces_test
+  t8_525_provoke_test
+  train_t8_501_mana_abilities_that_target_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test

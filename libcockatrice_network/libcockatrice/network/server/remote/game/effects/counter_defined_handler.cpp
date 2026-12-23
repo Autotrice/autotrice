@@ -202,6 +202,15 @@ public:
             p->changeCounter(id, amount, ges);
             const int change = counter->getCount() - before;
             if (change != 0) {
+                // A player counter placement is a CounterAddedOnce event (one per placement, with the total);
+                // paying or losing counters is what `Count$CountersRemovedThisTurn` tallies.
+                if (Server_Game *game = p->getGame()) {
+                    if (change > 0) {
+                        game->notePlayerCounterEvent(p->getPlayerId(), name, change);
+                    } else {
+                        game->notePlayerCountersRemoved(p->getPlayerId(), name, -change);
+                    }
+                }
                 ResolveUndoStep step;
                 step.kind = ResolveUndoStep::Counter;
                 step.playerId = p->getPlayerId();

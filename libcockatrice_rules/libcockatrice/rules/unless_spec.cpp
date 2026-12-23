@@ -68,6 +68,12 @@ bool isSourceSelector(const QString &selector)
     return selector == QLatin1String("CARDNAME") || selector == QLatin1String("NICKNAME");
 }
 
+/// The plural `Card.TriggeredSources`: every source of a damage batch, not the one object `Card.TriggeredSource` names.
+bool isTriggeredSourceList(const QString &selector)
+{
+    return DefinedSpec::parse(selector.startsWith(QLatin1String("Card.")) ? selector.mid(5) : selector).plural;
+}
+
 /// t5b-cost-trigger: Forge cost words are not consistent about the case of a type (`ExileFromGrave<2/card>`), while
 /// the selector parser is. Upper-cases a lone type word so both spellings mean the same card set.
 QString normalizedCostSelector(const QString &selector)
@@ -263,9 +269,10 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         return ValidSelector::parse(own).isSupported();
     }
     if (part.kind == QLatin1String("Sac") && isTriggeredSourceSelector(part.selector)) {
-        // t5b-cost-trigger: sacrifice the object the trigger event names. t6-cost-trigger: the plural form
-        // (`Card.TriggeredSources`, a damage batch) is the same one object list.
-        return part.amount == 1;
+        // t5b-cost-trigger: sacrifice the object the trigger event names. The plural form (`Card.TriggeredSources`, a
+        // damage batch) is one pick among several objects, which the Sacrifice link can't ask for: it stays manual
+        // (Descendants' Fury).
+        return part.amount == 1 && !isTriggeredSourceList(part.selector);
     }
     if (part.kind == QLatin1String("Draw")) {
         // G9b: `Draw<N/You>` (or `Draw<N>`): the payer draws N cards. t5b-cost-unless reads the player forms Forge
@@ -408,7 +415,8 @@ namespace
 {
 /// S3a1/t8-077: whether a part's payment link reads its amount, so paying it once per counter is the same link
 /// with the amount multiplied. A kind that pays one fixed card, the source itself, or half a life total is not
-/// repeatable and stays manual per counter.
+/// repeatable and stays manual per counter. So does AddCounter on another permanent: each counter is a payment of its
+/// own that may pick a different permanent, while the link asks once and puts them all on that one (#2772).
 bool amountScalesPerCounter(const CostPart &part)
 {
     const QString &kind = part.kind;
@@ -417,6 +425,10 @@ bool amountScalesPerCounter(const CostPart &part)
     }
     if (kind == QLatin1String("Discard")) {
         return part.selector != QLatin1String("Hand");
+    }
+    if (kind == QLatin1String("AddCounter")) {
+        const QString where = part.description.section(QLatin1Char('/'), 0, 0);
+        return where.isEmpty() || where == QLatin1String("CARDNAME");
     }
     if ((kind == QLatin1String("Return") || kind == QLatin1String("ExileFromGrave")) &&
         (isSourceSelector(part.selector) || isTriggeredSourceSelector(part.selector))) {
@@ -841,7 +853,7 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
     } else if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
         text = QStringLiteral("DB$ Sacrifice | Defined$ Self");
     } else if (part.kind == QLatin1String("Sac") && isTriggeredSourceSelector(part.selector)) {
-        // t5b-cost-trigger: "sacrifice that creature": the object the trigger event names (t6: the plural form too).
+        // t5b-cost-trigger: "sacrifice that creature": the object the trigger event names.
         QString defined = part.selector;
         if (defined.startsWith(QLatin1String("Card."))) {
             defined = defined.mid(5);

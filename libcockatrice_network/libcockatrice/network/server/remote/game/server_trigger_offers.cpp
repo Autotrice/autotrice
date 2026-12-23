@@ -1316,6 +1316,14 @@ void offerTriggers(Server_Game *game,
                 const int actor = event.counterPutter >= 0 ? event.counterPutter : event.sourceControllerId;
                 context.sourceKnown = actor >= 0;
                 context.sourceIsController = actor == watcher.controller->getPlayerId();
+                // ValidPlayer$: for a player counter the player it went on, otherwise the permanent's controller.
+                if (event.playerSubject) {
+                    context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();
+                    context.subjectIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
+                } else {
+                    context.subjectIsController = subjectController == watcher.controller->getPlayerId();
+                    context.subjectIsTurnPlayer = event.turnPlayerId >= 0 && subjectController == event.turnPlayerId;
+                }
             }
             if (event.kind == rules::TriggerSpec::Event::Taps || event.kind == rules::TriggerSpec::Event::Untaps ||
                 event.kind == rules::TriggerSpec::Event::TapsForMana) {
