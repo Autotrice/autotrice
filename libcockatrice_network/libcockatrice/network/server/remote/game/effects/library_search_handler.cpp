@@ -667,6 +667,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
         QList<Server_Card *> candidates;
         QSet<const Server_Card *> unchecked; // candidates the server couldn't check: offered by hand, marked
         int considered = 0;
+        // SHARES-VALID-REF: a filter that shares with a nested `Valid <selector>` reads that reference once.
+        rules::CardFacts selectorRefs;
+        serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
+                                          searcher ? searcher->getPlayerId() : -1);
         for (Server_Card *card : pool) {
             if (ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
                 continue; // an earlier link of this plan already takes it
@@ -679,6 +683,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             }
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
             facts.xValue = selectorX;
+            facts.selectorRefs = selectorRefs.selectorRefs;
             facts.ownerKnown = true; // a library is its owner's
             facts.youOwn = true;
             facts.rememberedKnown = ctx.remembered != nullptr;
@@ -922,8 +927,16 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 if (m != rules::Match::Yes) {
                     continue;
                 }
-                if (!effecthandlers::attachedToRefusal(ctx, chosenCards.first(), searcher, permanent, p).isEmpty()) {
-                    continue; // an illegal host (enchant/equip restriction, protection): never offered
+                bool unsure = false;
+                if (!effecthandlers::attachedToRefusal(ctx, chosenCards.first(), searcher, permanent, p, nullptr,
+                                                       &unsure)
+                         .isEmpty()) {
+                    if (unsure) {
+                        // The found card is private until it enters, so the reason doesn't name it.
+                        return QStringLiteral("can't tell whether %1 can host the found card; resolve it by hand")
+                            .arg(nameOf(permanent));
+                    }
+                    continue; // an illegal host (an Aura's Enchant, protection, "can't be equipped"): never offered
                 }
                 PromptOption option;
                 option.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(permanent->getId());
@@ -933,10 +946,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 option.cardId = permanent->getId();
                 prompt.options.append(option);
                 byKey.insert(option.key, {permanent, p});
+                if (prompt.options.size() > 40) {
+                    return QStringLiteral("too many permanents can host the found card; attach it by hand");
+                }
             }
-        }
-        if (prompt.options.size() > 40) {
-            return QStringLiteral("too many permanents can host the found card; attach it by hand");
         }
         if (!prompt.options.isEmpty()) {
             QString chosenKey;

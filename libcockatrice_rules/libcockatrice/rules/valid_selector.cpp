@@ -1176,14 +1176,47 @@ const QSet<QString> &nameOnlyShareRefs()
     return refs;
 }
 
+/// SHARES-VALID-REF: a reference that is itself a selector (`sharesCreatureTypeWith Valid Creature.YouCtrl`, and
+/// Forge's `ValidExile <selector>` spelling). The nested selector is parsed to know the form is supported; the cards
+/// it matches are filled into CardFacts::selectorRefs by the server.
+bool validShareRef(const QString &ref)
+{
+    if (!ref.startsWith(QLatin1String("Valid ")) && !ref.startsWith(QLatin1String("ValidExile "))) {
+        return false;
+    }
+    // A nested selector may name a shares reference again; a few levels are read, deeper text is refused.
+    static thread_local int depth = 0;
+    if (depth >= 4) {
+        return false;
+    }
+    ++depth;
+    struct Guard
+    {
+        ~Guard()
+        {
+            --depth;
+        }
+    } guard;
+    return ValidSelector::parse(ref.section(QLatin1Char(' '), 1)).isSupported();
+}
+
+bool shareTypeRef(const QString &ref, const QSet<QString> &typeRefs)
+{
+    return typeRefs.contains(ref) || validShareRef(ref);
+}
+
 bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
 {
     // MEMORY-REFS: `Imprinted.ExiledWithSource` names the imprinted cards still in exile, the record `Imprinted`
     // keeps (an imprint forget trigger drops a card that leaves exile). Read the suffix as the plain reference.
-    QString prop = QString(rawProp).replace(QLatin1String(" Imprinted.ExiledWithSource"), QLatin1String(" Imprinted"));
-    // `ExiledWithSource` is the same reference as `Exiled`: the cards the source exiled that are still in exile.
-    if (prop.endsWith(QLatin1String(" ExiledWithSource"))) {
-        prop.chop(10); // "WithSource": "... ExiledWithSource" -> "... Exiled"
+    // A nested `Valid <selector>` keeps its own text: ExiledWithSource is a property of the nested selector there.
+    QString prop = rawProp;
+    if (!prop.contains(QLatin1String(" Valid ")) && !prop.contains(QLatin1String(" ValidExile "))) {
+        prop.replace(QLatin1String(" Imprinted.ExiledWithSource"), QLatin1String(" Imprinted"));
+        // `ExiledWithSource` is the same reference as `Exiled`: the cards the source exiled that are still in exile.
+        if (prop.endsWith(QLatin1String(" ExiledWithSource"))) {
+            prop.chop(10); // "WithSource": "... ExiledWithSource" -> "... Exiled"
+        }
     }
     kind = SharesKind::None;
     ref.clear();
@@ -1202,7 +1235,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesNameWith "))) {
         ref = prop.mid(15).trimmed();
-        if (!nameRefs.contains(ref)) {
+        if (!nameRefs.contains(ref) && !validShareRef(ref)) {
             return false;
         }
         kind = SharesKind::SharesName;
@@ -1215,7 +1248,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("doesNotShareNameWith "))) {
         ref = prop.mid(21).trimmed();
-        if (!nameRefs.contains(ref)) {
+        if (!nameRefs.contains(ref) && !validShareRef(ref)) {
             return false;
         }
         kind = SharesKind::DoesNotShareName;
@@ -1228,7 +1261,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesCreatureTypeWith "))) {
         ref = prop.mid(23).trimmed();
-        if (!typeRefs.contains(ref)) {
+        if (!shareTypeRef(ref, typeRefs)) {
             return false;
         }
         kind = SharesKind::SharesCreatureType;
@@ -1241,7 +1274,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesCardTypeWith "))) {
         ref = prop.mid(19).trimmed();
-        if (!typeRefs.contains(ref)) {
+        if (!shareTypeRef(ref, typeRefs)) {
             return false;
         }
         kind = SharesKind::SharesCardType;
@@ -1249,7 +1282,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesPermanentTypeWith "))) {
         ref = prop.mid(24).trimmed();
-        if (!typeRefs.contains(ref)) {
+        if (!shareTypeRef(ref, typeRefs)) {
             return false;
         }
         kind = SharesKind::SharesPermanentType;
@@ -1272,7 +1305,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
                                                 QStringLiteral("TriggeredCardLKICopy"),
                                                 QStringLiteral("LastCastThisTurn"),
                                                 QStringLiteral("MostProminentColor")};
-        if (!colorRefs.contains(ref)) {
+        if (!colorRefs.contains(ref) && !validShareRef(ref)) {
             return false;
         }
         kind = SharesKind::SharesColor;
@@ -1285,7 +1318,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesLandTypeWith "))) {
         ref = prop.mid(19).trimmed();
-        if (!typeRefs.contains(ref)) {
+        if (!shareTypeRef(ref, typeRefs)) {
             return false;
         }
         kind = SharesKind::SharesLandType;
@@ -1295,7 +1328,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     if (prop.startsWith(QLatin1String("SharesCMCWith")) || prop.startsWith(QLatin1String("sharesCMCWith"))) {
         const QString refText = prop.mid(13).trimmed();
         ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
-        if (!typeRefs.contains(ref)) {
+        if (!shareTypeRef(ref, typeRefs)) {
             return false;
         }
         kind = SharesKind::SharesCMC;
@@ -1446,6 +1479,17 @@ const CardFacts::NameRef *nameRefFor(const CardFacts &card, const QString &ref)
     return nullptr;
 }
 
+/// SHARES-VALID-REF: the cards a nested `Valid <selector>` reference matched, as the server filled them. Null when
+/// the reference was not supplied, which makes the shares test Unknown.
+const CardFacts::CardSetRef *selectorRefFor(const CardFacts &card, const QString &ref)
+{
+    if (!ref.startsWith(QLatin1String("Valid ")) && !ref.startsWith(QLatin1String("ValidExile "))) {
+        return nullptr;
+    }
+    const auto found = card.selectorRefs.constFind(ref);
+    return found == card.selectorRefs.constEnd() ? nullptr : &*found;
+}
+
 /// CR 201.2 / 708.2: a nameless (face-down) card has no name and shares a name with nothing.
 Match matchSharesName(const CardFacts &card, const QString &ref)
 {
@@ -1462,6 +1506,8 @@ Match matchSharesName(const CardFacts &card, const QString &ref)
         if (card.nameBothHalves && card.name.contains(QLatin1String(" // "))) {
             effective.names.append(splitNameHalves(card.name));
         }
+    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, ref)) {
+        effective = set->names;
     } else if (const CardFacts::NameRef *slot = nameRefFor(card, ref)) {
         effective = *slot;
     } else {
@@ -1580,6 +1626,8 @@ Match matchSharesTypeOf(const CardFacts &card, const QString &ref, const QString
         effective = card.chosenCardTypeRef;
     } else if (ref == QLatin1String("Imprinted")) {
         effective = card.imprintedTypeRef;
+    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, ref)) {
+        effective = set->types;
     } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, ref)) {
         effective = *slot;
     }
@@ -1616,6 +1664,8 @@ Match matchSharesCreatureType(const CardFacts &card, const QString &ref)
         effective = card.chosenCardTypeRef;
     } else if (ref == QLatin1String("Imprinted")) {
         effective = card.imprintedTypeRef;
+    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, ref)) {
+        effective = set->types;
     } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, ref)) {
         effective = *slot;
     }
@@ -1683,6 +1733,8 @@ Match matchSharesColor(const CardFacts &card, const QString &ref)
     } else if (ref == QLatin1String("Self") && card.isSource && !card.sourceColorRef.known) {
         effective.known = card.colorsKnown;
         effective.colors = card.colors;
+    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, ref)) {
+        effective = set->colors;
     } else if (const CardFacts::ColorRef *slot = colorRefFor(card, ref)) {
         effective = *slot;
     } else {
@@ -1718,6 +1770,8 @@ Match matchSharesLandType(const CardFacts &card, const QString &ref)
         effective = card.chosenCardTypeRef;
     } else if (ref == QLatin1String("Imprinted")) {
         effective = card.imprintedTypeRef;
+    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, ref)) {
+        effective = set->types;
     } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, ref)) {
         effective = *slot;
     }
@@ -1743,6 +1797,8 @@ Match matchSharesCMC(const CardFacts &card, const QString &ref)
     if (ref == QLatin1String("Self") && card.isSource && !card.sourceNameRef.manaValues.known) {
         effective.known = true;
         effective.values = {card.cmc};
+    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, ref)) {
+        effective = set->names.manaValues;
     } else if (const CardFacts::NameRef *slot = nameRefFor(card, ref)) {
         effective = slot->manaValues;
     } else {
@@ -2710,7 +2766,14 @@ ValidSelector ValidSelector::parse(const QString &text,
         const bool bareKeywordProp = !bareAttachment && !barePlayerRef && !bareNamedProp && !bareCombatRefProp &&
                                      parseKeywordProp(part, bareKeyword, bareKeywordNegated);
         const bool wholeProp = bareAttachment || barePlayerRef || bareNamedProp || bareCombatRefProp || bareKeywordProp;
-        const int dot = wholeProp ? -1 : part.indexOf(QLatin1Char('.'));
+        // SHARES-VALID-REF: a nested `Valid <selector>` reference carries dots of its own
+        // (`!sharesCreatureTypeWith Valid Creature.YouCtrl`): only the text before it names the base.
+        int validAt = part.indexOf(QLatin1String(" Valid "));
+        if (validAt < 0) {
+            validAt = part.indexOf(QLatin1String(" ValidExile "));
+        }
+        const QString beforeValid = validAt < 0 ? part : part.left(validAt);
+        const int dot = wholeProp ? -1 : beforeValid.indexOf(QLatin1Char('.'));
         // Forge also writes a conjunction without a dot (`Artifact+Creature`, `Creature+YouCtrl`): the first word is
         // the base and the rest are properties of the same card.
         QStringList plusParts;
@@ -4515,6 +4578,22 @@ Match ValidSelector::matches(const CardFacts &card) const
         reportGap(QStringLiteral("valid:unknown"), source); // GAP-LOG
     }
     return result;
+}
+
+QStringList ValidSelector::shareValidRefs() const
+{
+    QStringList refs;
+    for (const Term &term : alternatives) {
+        for (const QString &raw : term.props) {
+            const QString prop = raw.startsWith(QLatin1Char('!')) ? raw.mid(1) : raw;
+            SharesKind kind = SharesKind::None;
+            QString ref;
+            if (parseSharesProp(prop, kind, ref) && validShareRef(ref) && !refs.contains(ref)) {
+                refs.append(ref);
+            }
+        }
+    }
+    return refs;
 }
 
 QStringList ValidSelector::requiredWords() const
