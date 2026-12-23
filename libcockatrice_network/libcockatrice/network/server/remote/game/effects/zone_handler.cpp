@@ -2295,11 +2295,14 @@ public:
             !spec.chooseFromDefined.isEmpty() ||
             (origin == QLatin1String(ZoneNames::EXILE) &&
              link.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
-        // `AtRandom$ True` is otherwise read only by the untargeted hand or graveyard pick (planChosen).
-        if (spec.atRandom &&
-            (ctx.targeted || !spec.defined.isEmpty() || graveOrExile || !spec.chooser.isEmpty() ||
-             (!boundedRandom && origin != QLatin1String(ZoneNames::HAND) && origin != QLatin1String(ZoneNames::GRAVE) &&
-              origin != QLatin1String(ZoneNames::SIDEBOARD)))) {
+        // `AtRandom$ True` is otherwise read by the untargeted hand, graveyard or library pick (planChosen,
+        // planLibrarySearch).
+        const bool randomOriginOk = origin == QLatin1String(ZoneNames::HAND) ||
+                                    origin == QLatin1String(ZoneNames::GRAVE) ||
+                                    origin == QLatin1String(ZoneNames::SIDEBOARD) ||
+                                    (origin == QLatin1String(ZoneNames::DECK) && !ctx.targeted);
+        if (spec.atRandom && (ctx.targeted || !spec.defined.isEmpty() || graveOrExile || !spec.chooser.isEmpty() ||
+                              (!boundedRandom && !randomOriginOk))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // W13-CHOOSER: only the picks read Chooser$; a library search only when the searcher is the chooser.
@@ -4075,8 +4078,10 @@ private:
         QList<Server_Card *> chosen;
         // `AtRandom$ True`: the server picks `most` of the candidates itself; nobody is asked. Q6b: a pool bounded by
         // cards the effect knows (ExiledWithSource, ChooseFromDefined) may hold another player's cards.
+        // A random pick across every graveyard (Call from the Grave) enters under the caster's control like the
+        // picked one: the other graveyards' cards are the point, not a reason to refuse.
         if (spec.atRandom &&
-            (!ctx.spell || !rng || spec.reorder || graveOrExile || anyGrave || (!holders.isEmpty() && !boundedPool))) {
+            (!ctx.spell || !rng || spec.reorder || graveOrExile || (!holders.isEmpty() && !boundedPool && !anyGrave))) {
             return manual;
         }
         const bool forced = !spec.atRandom && mustChoose && candidates.size() <= wanted;
