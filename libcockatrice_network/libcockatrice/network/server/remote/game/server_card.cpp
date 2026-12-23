@@ -140,6 +140,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenType.clear();
         chosenColor.clear();
         chosenName.clear();
+        chosenNames.clear();
         chosenMode.clear();
     }
     // F3-6: a leaves-the-battlefield trigger reads what the permanent knew as it left; keep it before it is cleared.

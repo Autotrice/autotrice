@@ -1399,12 +1399,14 @@ Legality targetValidTargetingLegality(const rules::CardScriptLibrary &library,
     return Legality::Illegal;
 }
 
-/// A targeted link that also acts on its own permanent: `Defined$ Self & Targeted` (PutCounter, Phases) or a Pump with
-/// `ThisDefinedAndTgts$ Self`. "This and up to one target" acts on the permanent when no target was chosen.
+/// A targeted link that also acts on its own permanent: `Defined$ Self & Targeted` (PutCounter, Phases), a Pump or a
+/// ChangeZone with `ThisDefinedAndTgts$ Self` (or ParentTarget, which names the parent link's target instead).
+/// "This and up to one target" acts on the permanent when no target was chosen.
 bool namesItselfBesideTargets(const rules::ScriptAbility &link)
 {
-    if (link.api == QLatin1String("Pump")) {
-        return link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed() == QLatin1String("Self");
+    if (link.api == QLatin1String("Pump") || link.api == QLatin1String("ChangeZone")) {
+        const QString defined = link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed();
+        return defined == QLatin1String("Self") || defined == QLatin1String("ParentTarget");
     }
     return (link.api == QLatin1String("PutCounter") || link.api == QLatin1String("Phases")) &&
            rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed()).kind ==
@@ -8727,6 +8729,22 @@ QString runResolveSegment(SegmentContext &seg,
         }
         const bool isNoOpLink = api == QLatin1String("Nothing") || api == QLatin1String("DamageResolve") ||
                                 api == QLatin1String("Cleanup") || link.isSpellSelfExile();
+        // A count of remembered cards in a zone is wrong while an earlier link's move of them is only planned. The
+        // planning board follows permanents that leave, nothing else.
+        handlerContext.rememberedMoved = false;
+        if (!steps.isEmpty()) {
+            bool moves = false;
+            for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
+                moves = moves || rules::linkfacts::movesCardsOffBoard(supportedLinks.at(earlier));
+            }
+            for (const Server_Card *each : std::as_const(remembered.cards)) {
+                handlerContext.rememberedMoved =
+                    handlerContext.rememberedMoved ||
+                    (moves && each &&
+                     (!each->getZone() || each->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+                      leaving.contains(each)));
+            }
+        }
         if (!steps.isEmpty() && allowPause && !isNoOpLink) {
             const QString definedParam = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
             const bool targetedLink = link.has(QStringLiteral("ValidTgts"));
@@ -8788,6 +8806,11 @@ QString runResolveSegment(SegmentContext &seg,
                 readsPendingTokenMemory(linkGates.at(linkIndex), tokenImprintPending)) {
                 // The tokens an earlier Token link of this chain makes exist only once its steps run, so this link
                 // is planned in the resumed segment, on the real board (the remembered list then holds them).
+                shouldPause = true;
+            }
+            if (!shouldPause && handlerContext.rememberedMoved && !seg.repeatPass.contains(linkIndex) &&
+                rules::linkfacts::countsRememberedInZone(link, *handlerContext.svars)) {
+                // Planned in the resumed segment, once the remembered cards are where the earlier link puts them.
                 shouldPause = true;
             }
             if (!shouldPause && !seg.repeatPass.contains(linkIndex) && libraryShuffled && linkTouchesLibrary(link)) {
