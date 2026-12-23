@@ -654,8 +654,8 @@ TEST_F(T8560RequiredExtraCostAskWhichCostAtTest, AnUnsupportedOptionStaysManualA
 TEST(T8560ExtraCostChoice, ParsesTheOptionsAndMarksTheUnpayableOnes)
 {
     const auto faceOf = [](const char *keyword) {
-        const QString text = QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nK:%1\n")
-                                 .arg(QString::fromLatin1(keyword));
+        const QString text =
+            QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nK:%1\n").arg(QString::fromLatin1(keyword));
         return rules::CardScript::parse(text).faces[0];
     };
     const rules::ExtraCostChoice two =

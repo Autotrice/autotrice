@@ -2247,9 +2247,8 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             Event_GameLogNotice event;
             event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
             event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-            event.set_reason(pending->castChoice == PendingResolve::CastExtraCost
-                                 ? "choose the additional cost first"
-                                 : "choose the spell's modes first");
+            event.set_reason(pending->castChoice == PendingResolve::CastExtraCost ? "choose the additional cost first"
+                                                                                  : "choose the spell's modes first");
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
         }
