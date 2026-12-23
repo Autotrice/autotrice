@@ -5206,6 +5206,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (!permissionMode.isEmpty() && !request.altCost && !request.hasCost) {
         // A permission that names a cast mode only lets the card be played through that mode: the normal cost is not
         // an option (a blitz permission from a graveyard is not a normal cast from there).
+        gaplog::recordGap(game, QStringLiteral("refused:cast-mode"), spell->getName(), {}, {},
+                          QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
+                          QStringLiteral("mana"));
         return refusedPayment(result, QStringLiteral("cast it with the %1 mode: the permission does not allow its "
                                                      "normal cost").arg(permissionMode));
     }
@@ -5255,6 +5258,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 continue; // only Mayhem, Harmonize and a permitted cast mode work from a graveyard here
             }
             if (!permissionMode.isEmpty() && !alt.isCastMode(permissionMode)) {
+                gaplog::recordGap(game, QStringLiteral("refused:cast-mode"), spell->getName(), {}, {},
+                                  QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
+                                  QStringLiteral("mana"));
                 unavailable << QStringLiteral("alt-cost: the permission is for the %1 cast only").arg(permissionMode);
                 continue;
             }
