@@ -385,14 +385,17 @@ inline bool parsePhaseSteps(const QString &text, bool priorityOnly, QList<int> &
     return !out.isEmpty();
 }
 
-/// True when every zone of a `TriggerZones$` list is one a watcher can sit in (battlefield, graveyard, exile or the
-/// command zone); TriggerSpec::watchZones carries the zones themselves.
+/// True when every zone of a `TriggerZones$` list is one a watcher can sit in: the battlefield, a graveyard, exile,
+/// the command zone, or the hidden and transient zones a card can carry a static trigger from (hand, library, stack);
+/// TriggerSpec::watchZones carries the zones themselves.
 inline bool watchZonesSupported(const QString &triggerZones)
 {
+    static const QSet<QString> zones = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"),
+                                        QStringLiteral("Exile"),       QStringLiteral("Command"),
+                                        QStringLiteral("Hand"),        QStringLiteral("Library"),
+                                        QStringLiteral("Stack")};
     for (const QString &raw : triggerZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString zone = raw.trimmed();
-        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Graveyard") &&
-            zone != QLatin1String("Exile") && zone != QLatin1String("Command")) {
+        if (!zones.contains(raw.trimmed())) {
             return false;
         }
     }
