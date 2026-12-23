@@ -79,8 +79,12 @@ struct ManaAbility
     /// both. Empty when the cost has none.
     QString tapValid;
     ValidSelector tapSelector;
-    int tapAmount = 1;      ///< MANA-TAPX: the N of `tapXType<N/Valid>` (1 for the older single-pick form)
+    int tapAmount = 1; ///< MANA-TAPX: the N of `tapXType<N/Valid>` (1 for the older single-pick form)
+    /// MANA-X-TAP: the N is `X` (`tapXType<X/Valid>`): the player picks at least one permanent and X is how many they
+    /// picked. The amount must then be that same X (`Amount$ X` with `SVar:X:Count$xPaid`).
+    bool tapAmountIsX = false;
     QString tapDescription; ///< the cost's own words (`untapped legendary creature`), empty when it has none
+    QString tapRaw;         ///< the whole cost part as written, for naming it in a reason
     /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` cost part. The
     /// player picks N matching cards from the hand (or the graveyard for ExileFromGrave), sent like the tap picks
     /// above; a cost has at most one of these today.
@@ -90,6 +94,9 @@ struct ManaAbility
         QString valid;
         ValidSelector selector;
         int amount = 1;
+        /// `CollectEvidence<N>`: `amount` is the least summed mana value of the picks (any number of cards), not the
+        /// count of them.
+        bool totalManaValue = false;
         /// `Discard<0/Hand>`: the whole hand is discarded, with nothing to pick.
         bool wholeHand = false;
         QString description; ///< the cost's own words, empty when it has none

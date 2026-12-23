@@ -67,6 +67,10 @@ inline bool playerFilter(const QString &text,
         base == QLatin1String("Player.ActivePlayer")) {
         base = QStringLiteral("Player");
         activeValue = 1;
+    } else if (base == QLatin1String("Player.!Active") || base == QLatin1String("NotActivePlayer")) {
+        // Price of Glory writes `Activator$ Player.!Active`: any player, when it is not their turn.
+        base = QStringLiteral("Player");
+        activeValue = -1;
     } else if (base == QLatin1String("Opponent.Active")) {
         base = QStringLiteral("Opponent");
         activeValue = 1;

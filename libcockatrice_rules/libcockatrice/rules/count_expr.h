@@ -29,7 +29,8 @@ struct PlayerStats
     QMap<QString, int> counters; ///< player counters by lower-case kind (poison, energy, experience, ticket)
     int id = -1; ///< the server's player id, so a `PlayerCount<set>$` set names the same player (last, so the existing
                  ///< positional initializations keep their meaning)
-    bool monarch = false; ///< this player is the monarch (`PlayerCountPlayers$HasPropertyisMonarch`)
+    bool monarch = false;    ///< this player is the monarch (`PlayerCountPlayers$HasPropertyisMonarch`)
+    bool initiative = false; ///< this player has the initiative (`PlayerCountPlayers$HasPropertyhasInitiative`)
 };
 
 /**
@@ -189,6 +190,10 @@ struct BoardView
     /// Explicit remembered count (e.g. `MoveCounter | RememberPut$ True` remembering how many counters moved);
     /// overrides `remembered->size()` for `Remembered$Amount` when set.
     std::optional<int> rememberedAmount;
+    /// The remembered players that belong to @ref remembered: Forge keeps cards and players in one remembered
+    /// set, and `Count$RememberedSize` counts both (Mind Bomb subtracts the iteration player it knows is in the
+    /// set). `Remembered$Amount` stays cards-only. Set with @ref remembered; unset when the list is.
+    std::optional<int> rememberedPlayerCount;
     /// The cards imprinted on the source permanent (`Count$ImprintedSize`, `Imprinted$CardManaCost`), as facts; unset
     /// when the server didn't say, so the amount stays manual. An empty list means nothing is imprinted.
     std::optional<QList<CardFacts>> imprinted;
@@ -245,7 +250,7 @@ struct BoardView
     QList<PlayerStats> playerStats;
     /// The player sets a `PlayerCount<set>$` operand names, as the server knows them: unset when it cannot say (the
     /// amount stays manual), empty when the set really is empty.
-    std::optional<QList<int>> rememberedPlayerIds;   ///< `Remembered`: the players an earlier link remembered
+    std::optional<QList<int>> rememberedPlayerIds; ///< `Remembered`: the players an earlier link remembered
     /// The player an earlier `ChoosePlayer` link picked (`ChosenCtrl` hand counts); unset when none did, so the
     /// amount stays manual.
     std::optional<int> chosenPlayerId;
@@ -253,10 +258,13 @@ struct BoardView
     std::optional<QList<int>> lostPlayerIds;         ///< `HasLost`: the players who lost the game
     std::optional<QList<int>> nonTriggeredTargetIds; ///< `DefinedNonTriggeredTarget`: every player but the trigger's
                                                      ///< target
-    std::optional<int> triggeredAttackedTargetId;    ///< `DefinedTriggeredAttackedTarget`: the attacked player
-    std::optional<int> triggeredCardOwnerId;         ///< `DefinedTriggeredCardOwner`: the triggering card's owner
-    std::optional<int> triggeredSourceControllerId;  ///< `DefinedTriggeredSourceController`: the damage source's
-                                                     ///< controller
+    /// `DefinedTriggeredAttackedTargetAndYou`: every player the attack declaration attacked; the set evaluator adds
+    /// you. Unset when the board cannot say who they were (the amount stays manual).
+    std::optional<QList<int>> attackedPlayerIds;
+    std::optional<int> triggeredAttackedTargetId;   ///< `DefinedTriggeredAttackedTarget`: the attacked player
+    std::optional<int> triggeredCardOwnerId;        ///< `DefinedTriggeredCardOwner`: the triggering card's owner
+    std::optional<int> triggeredSourceControllerId; ///< `DefinedTriggeredSourceController`: the damage source's
+                                                    ///< controller
     /// The player a per-player condition is about (in `PlayerCountOpponents$ConditionLTZ LifeTotal`, Z reads it as
     /// `DefinedPlayer.PlayerUID_RelativePlayerUID`); -1 outside such a condition.
     int relativePlayerId = -1;
