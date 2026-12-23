@@ -142,8 +142,9 @@ TEST(RemoveTypesStatic, UnsupportedCombinationsKeepACoverageReason)
         EXPECT_TRUE(result.vetoReasons.contains("static-param:Continuous.RemoveCreatureTypes"))
             << rest << ": " << why(result);
     }
-    // Goad$ is read by GoadStatic beside the type change (#2669).
-    EXPECT_FALSE(supportOf(base + " | Goad$ True").vetoed) << why(supportOf(base + " | Goad$ True"));
+    // Goad$ beside the type change is read by its own reader (#2669).
+    const auto goaded = supportOf(base + " | Goad$ True");
+    EXPECT_FALSE(goaded.vetoed) << why(goaded);
     EXPECT_TRUE(
         supportOf("S:Mode$ Continuous | Affected$ Creature | RemoveType$ Goblin").vetoReasons.contains("type:Goblin"));
     EXPECT_TRUE(supportOf("S:Mode$ Continuous | Affected$ Creature | AddAllCreatureTypes$ Maybe")

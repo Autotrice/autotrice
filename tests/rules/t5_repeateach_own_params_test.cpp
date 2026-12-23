@@ -131,6 +131,19 @@ TEST(RepeatEachOwnParams, PrecostDescIsTheOnlyBlockerOfTheShamanScript)
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
 }
 
+TEST(RepeatEachOwnParams, AReadableGateDoesNotHideAnUnreadableBody)
+{
+    // The gate is read by the shared pass; the chain the loop runs is still checked and keeps the line manual.
+    const FaceSupport s = supportOf("AB$ RepeatEach | Cost$ T | CheckSVar$ X | SVarCompare$ GE8 | "
+                                    "RepeatPlayers$ Player | RepeatSubAbility$ DBBad",
+                                    "SVar:X:Count$Valid Creature.YouCtrl\n"
+                                    "SVar:DBBad:DB$ NoSuchEffect | Defined$ You\n");
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_FALSE(s.abilities[0].reasons.contains(QStringLiteral("param:RepeatEach.CheckSVar")))
+        << s.abilities[0].reasons.join(",").toStdString();
+}
+
 TEST(RepeatEachOwnParams, RepeatPlayersFormsOutsideTheTwoGroupsStayManual)
 {
     // Forge reads RepeatPlayers through its generic defined-player reader; the resolver here repeats over the
