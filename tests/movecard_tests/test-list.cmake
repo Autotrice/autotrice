@@ -89,6 +89,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_restrict_forms_test
   cast_restrict_test
   cast_through_source_test
+  cast_trigger_pay_test
   cda_condition_test
   change_targets_test
   change_zone_forget_targets_test
@@ -187,6 +188,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_1940_tgt_constraints_enforcement_test
   fix_2106_archon_valor_cast_test
   fix_2121_charm_targets_test
+  fix_2579_mana_ability_facts_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test
@@ -546,6 +548,7 @@ set(MOVECARD_STANDARD_TESTS
   reconfigurekw_test
   reconnect_test
   recruit_test
+  redo_granted_ability_test
   reducecost_amount_test
   reducecost_first_spell_test
   reducecost_relative_test
@@ -694,6 +697,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_380_trigger_parameters_game_long_counter_p2_test
   t8_405_damage_turned_into_tokens_exile_or_sacrifice_test
   t8_436_host_tied_durations_test
+  t8_461_remembered_cards_and_references_test
   t8_449_durations_and_effect_bookkeeping_test
   t8_455_small_statics_and_player_selectors_test
   taken_card_enters_test
@@ -702,6 +706,7 @@ set(MOVECARD_STANDARD_TESTS
   tap_power_value_test
   tap_remember_tapped_test
   tap_untap_all_test
+  twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
   taps_mana_bonus_test
@@ -817,11 +822,13 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_031_effect_memory_small_single_effect_pieces_2_test
   t8_094_copies_and_tokens_small_single_effect_pieces_test
   t8_089_condition_gates_conditiondefined_test
+  t8_040_replacement_bodies_smaller_keys_part_2_of_test
   train_t8_106_effect_that_carries_its_own_activated_abilitie_test
   t8_183_copypermanent_subjects_enchanted_exiled_imprin_test
   t8_184_copypermanent_subjects_sacrificed_remembered_z_test
   train_t8_080_static_abilities_small_single_effect_pieces_4_test
   t8_162_zone_move_options_changetype_test
+  train_t8_203_repeat_loops_optional_and_per_player_forms_test
   train_t8_207_spawner_subjects_test
   t8_174_key_votecard_param_across_1_effects_test
   t8_181_hidden_rules_behind_started_slices_test
@@ -855,6 +862,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_421_counts_over_this_turn_history_test
   train_t8_409_destroy_and_counter_replacements_test
   train_t8_425_new_controllers_and_token_owners_test
+  t8_430_attach_choices_and_targets_test
   train_t8_431_mana_ability_costs_with_x_test
   t8_420_target_count_and_target_forms_test
   t8_432_mana_ability_costs_with_fixed_parts_test
@@ -868,6 +876,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_460_copies_clones_and_granted_pieces_test
   t8_458_moves_and_tokens_with_counters_and_after_test
   train_t8_456_choices_and_for_each_loop_keys_test
+  t8_463_later_steps_that_check_a_remembered_card_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test
@@ -936,6 +945,7 @@ set(MOVECARD_STANDARD_TESTS
   ward_costs_test
   wheels_test
   x_paid_test
+  x_paid_undo_redo_test
   yarus_faceup_return_test
   zero_amount_looks_test
   zone_all_defined_test

@@ -110,9 +110,10 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
 
 TEST(ReplacementIgnoreRetireTest, GameLossAndGameWinStayInertAndDoNotVeto)
 {
-    // A GameLoss line the shield reader does not read (outside the battlefield) stays an inert notice.
+    // A GameLoss line the shield reader does not read (outside the battlefield) stays an inert notice, and so does a
+    // GameWin line it does not read.
     for (const char *line : {"Event$ GameLoss | ActiveZones$ Graveyard | ValidPlayer$ You | Layer$ CantHappen",
-                             "Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Layer$ CantHappen"}) {
+                             "Event$ GameWin | ActiveZones$ Graveyard | ValidPlayer$ Opponent | Layer$ CantHappen"}) {
         const ReplacementSpec spec = parseReplacement(line);
         EXPECT_TRUE(spec.isInert()) << line;
         EXPECT_EQ(spec.kind, ReplacementSpec::Inert) << line;
@@ -129,6 +130,15 @@ TEST(ReplacementIgnoreRetireTest, GameLossAndGameWinStayInertAndDoNotVeto)
         const char *line = "Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen";
         const ReplacementSpec spec = parseReplacement(line);
         EXPECT_EQ(spec.kind, ReplacementSpec::GameLossShieldLine) << line;
+        EXPECT_TRUE(spec.isApplied()) << line;
+        EXPECT_FALSE(supportForReplacement(line).vetoed) << line;
+    }
+
+    // the same for a battlefield "your opponents can't win the game" line and the GameWin shield.
+    {
+        const char *line = "Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Layer$ CantHappen";
+        const ReplacementSpec spec = parseReplacement(line);
+        EXPECT_EQ(spec.kind, ReplacementSpec::GameWinShieldLine) << line;
         EXPECT_TRUE(spec.isApplied()) << line;
         EXPECT_FALSE(supportForReplacement(line).vetoed) << line;
     }

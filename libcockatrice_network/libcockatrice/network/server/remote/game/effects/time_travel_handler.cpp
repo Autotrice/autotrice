@@ -2,9 +2,9 @@
 //
 // CR 701.56: for each suspended card the caster owns (a face-up card in their exile with a suspend ability and a time
 // counter) and each permanent they control with a time counter, they may add one time counter or remove one. The caster
-// answers one PICK_MODE prompt per object, in battlefield-then-exile order, offering add, remove and "leave it". Add and
-// remove are always both legal here, since only objects with at least one time counter are asked about. The undo step
-// lists every counter changed with the value it reached and refuses when one has changed since.
+// answers one PICK_MODE prompt per object, in battlefield-then-exile order, offering add, remove and "leave it". Add
+// and remove are always both legal here, since only objects with at least one time counter are asked about. The undo
+// step lists every counter changed with the value it reached and refuses when one has changed since.
 
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
@@ -17,6 +17,7 @@
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
 
+#include <algorithm>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -73,23 +74,41 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        QVariantList done; // flattened (player id, zone, card id, delta, value after)
+        // Several passes may change one card's counters: apply them together, so the undo step holds one entry per
+        // card and the whole resolve reverts as one unit.
+        struct Total
+        {
+            Server_Player *holder;
+            QString zoneName;
+            int cardId;
+            int delta;
+        };
+        QList<Total> totals;
         for (const Change &change : changes) {
-            Server_CardZone *zone = change.holder->getZones().value(change.zoneName);
-            Server_Card *card = zone ? zone->getCard(change.cardId) : nullptr;
+            auto found = std::find_if(totals.begin(), totals.end(), [&](const Total &total) {
+                return total.cardId == change.cardId && total.holder == change.holder &&
+                       total.zoneName == change.zoneName;
+            });
+            if (found == totals.end()) {
+                totals.append({change.holder, change.zoneName, change.cardId, change.delta});
+            } else {
+                found->delta += change.delta;
+            }
+        }
+        QVariantList done; // flattened (player id, zone, card id, delta, value after)
+        for (const Total &total : std::as_const(totals)) {
+            Server_CardZone *zone = total.holder->getZones().value(total.zoneName);
+            Server_Card *card = zone ? zone->getCard(total.cardId) : nullptr;
             if (!card) {
                 continue; // it left since the question was asked: skip, never refuse
             }
             const int before = timeCounters(card);
-            if (change.delta < 0 && before <= 0) {
+            const int after = qMax(0, before + total.delta);
+            if (after == before) {
                 continue;
             }
-            (void)mutators::setCardCounterByType(ges, change.holder->getPlayerId(), zone, card, kTime,
-                                                 qMax(0, before + change.delta));
-            const int after = timeCounters(card);
-            if (after != before) {
-                done << change.holder->getPlayerId() << change.zoneName << card->getId() << (after - before) << after;
-            }
+            (void)mutators::setCardCounterByType(ges, total.holder->getPlayerId(), zone, card, kTime, after);
+            done << total.holder->getPlayerId() << total.zoneName << card->getId() << (after - before) << after;
         }
         if (done.isEmpty()) {
             return;
@@ -130,66 +149,87 @@ public:
         if (ctx.targeted) {
             return refuse(QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api));
         }
+        // Amount$ N repeats the pass N times ("time travel three times"); the support check reads the same cap
+        // (rules/effects/time_travel.cpp).
+        constexpr int kMaxPasses = 10;
+        int passes = 1;
+        if (link.has(QStringLiteral("Amount"))) {
+            bool ok = false;
+            passes = link.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
+            if (!ok || passes < 1 || passes > kMaxPasses) {
+                return refuse(QStringLiteral("time traveling %1 times can't be planned; resolve it by hand")
+                                  .arg(link.param(QStringLiteral("Amount"))));
+            }
+        }
         struct Object
         {
             Server_Player *holder;
             QString zoneName;
             Server_Card *card;
         };
-        QList<Object> objects;
-        // Permanents the caster controls with a time counter, then suspended cards they own (face-up in exile).
-        if (Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE)) {
-            for (Server_Card *card : table->getCards()) {
-                if (timeCounters(card) > 0) {
-                    objects.append({ctx.caster, ZoneNames::TABLE, card});
-                }
-            }
-        }
-        if (Server_CardZone *exile = ctx.caster->getZones().value(ZoneNames::EXILE)) {
-            for (Server_Card *card : exile->getCards()) {
-                if (!card->getFaceDown() && suspended(*ctx.library, card) && timeCounters(card) > 0) {
-                    objects.append({ctx.caster, ZoneNames::EXILE, card});
-                }
-            }
-        }
-        if (objects.isEmpty()) {
-            return {}; // nothing to time travel
-        }
-        if (objects.size() > kMaxObjects) {
-            return refuse(QStringLiteral("too many objects with time counters to ask about; time travel by hand"));
-        }
+        // What earlier passes plan to change, so a later pass asks about the counters each object will have then.
+        QHash<const Server_Card *, int> plannedDelta;
         QList<TimeTravelEffect::Change> changes;
-        for (const Object &object : objects) {
-            PromptSpec prompt;
-            prompt.kind = PromptSpec::PickMode;
-            prompt.responderId = ctx.caster->getPlayerId();
-            prompt.min = 1;
-            prompt.max = 1;
-            prompt.text = QStringLiteral("Time travel: add or remove a time counter on %1 (now %2)")
-                              .arg(nameOf(object.card))
-                              .arg(timeCounters(object.card));
-            PromptOption add;
-            add.key = kAdd;
-            add.label = QStringLiteral("Add a time counter");
-            PromptOption remove;
-            remove.key = kRemove;
-            remove.label = QStringLiteral("Remove a time counter");
-            PromptOption leave;
-            leave.key = kLeave;
-            leave.label = QStringLiteral("Leave it as it is");
-            for (PromptOption *o : {&add, &remove, &leave}) {
-                o->playerId = object.holder->getPlayerId();
-                o->zoneName = object.zoneName;
-                o->cardId = object.card->getId();
+        for (int pass = 0; pass < passes; ++pass) {
+            const auto countersNow = [&](const Server_Card *card) {
+                return qMax(0, timeCounters(card) + plannedDelta.value(card));
+            };
+            QList<Object> objects;
+            // Permanents the caster controls with a time counter, then suspended cards they own (face-up in exile).
+            if (Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE)) {
+                for (Server_Card *card : table->getCards()) {
+                    if (countersNow(card) > 0) {
+                        objects.append({ctx.caster, ZoneNames::TABLE, card});
+                    }
+                }
             }
-            prompt.options = {add, remove, leave};
-            QStringList keys;
-            if (!ctx.ask(prompt, keys)) {
-                return {}; // the resolver reports the question, or why the stored answer no longer fits
+            if (Server_CardZone *exile = ctx.caster->getZones().value(ZoneNames::EXILE)) {
+                for (Server_Card *card : exile->getCards()) {
+                    if (!card->getFaceDown() && suspended(*ctx.library, card) && countersNow(card) > 0) {
+                        objects.append({ctx.caster, ZoneNames::EXILE, card});
+                    }
+                }
             }
-            const QString key = keys.value(0);
-            if (key == kAdd || key == kRemove) {
-                changes.append({object.holder, object.zoneName, object.card->getId(), key == kAdd ? 1 : -1});
+            if (objects.isEmpty()) {
+                break; // nothing left to time travel
+            }
+            if (objects.size() > kMaxObjects) {
+                return refuse(QStringLiteral("too many objects with time counters to ask about; time travel by hand"));
+            }
+            for (const Object &object : objects) {
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickMode;
+                prompt.responderId = ctx.caster->getPlayerId();
+                prompt.min = 1;
+                prompt.max = 1;
+                prompt.text = QStringLiteral("Time travel: add or remove a time counter on %1 (now %2)")
+                                  .arg(nameOf(object.card))
+                                  .arg(countersNow(object.card));
+                PromptOption add;
+                add.key = kAdd;
+                add.label = QStringLiteral("Add a time counter");
+                PromptOption remove;
+                remove.key = kRemove;
+                remove.label = QStringLiteral("Remove a time counter");
+                PromptOption leave;
+                leave.key = kLeave;
+                leave.label = QStringLiteral("Leave it as it is");
+                for (PromptOption *o : {&add, &remove, &leave}) {
+                    o->playerId = object.holder->getPlayerId();
+                    o->zoneName = object.zoneName;
+                    o->cardId = object.card->getId();
+                }
+                prompt.options = {add, remove, leave};
+                QStringList keys;
+                if (!ctx.ask(prompt, keys)) {
+                    return {}; // the resolver reports the question, or why the stored answer no longer fits
+                }
+                const QString key = keys.value(0);
+                if (key == kAdd || key == kRemove) {
+                    const int delta = key == kAdd ? 1 : -1;
+                    plannedDelta[object.card] += delta;
+                    changes.append({object.holder, object.zoneName, object.card->getId(), delta});
+                }
             }
         }
         if (!changes.isEmpty()) {
