@@ -215,7 +215,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // public one, so the server already shows them to everyone (the resolve arm ignores it).
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
-          "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards"}},
+          "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards", "Destroy"}},
         // LIFE-MANA-SMALL (#2059) API BidLife is not listed: no server handler resolves it yet, so its cards stay
         // manual (#2286). checkLifeManaSmallParam keeps its parameter reader for when the handler lands. ChangeX and
         // DrainMana have handlers now: ChangeX is judged at the link and by checkLifeManaSmallParam (only the spell a
@@ -2695,6 +2695,15 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("Destroy") && ability.api == QLatin1String("Sacrifice") && allowed.contains(key)) {
+            // DESTROY-SAC: the picked permanents are destroyed instead of sacrificed (the arm notes them for
+            // Mode$ Destroyed and skips an indestructible pick). Only a plain boolean is read.
+            const QString v = value.trimmed();
+            if (v != QLatin1String("True") && v != QLatin1String("False")) {
+                reasons.append(QStringLiteral("param:Sacrifice.Destroy"));
+            }
+            continue;
+        }
         if (key == QLatin1String("Mode") && ability.api == QLatin1String("Sacrifice")) {
             // T6u: TgtChoose is the pick the arm already asks (each affected player chooses). Other modes
             // (SacEachValid aside) change who picks or how, so they stay manual.
@@ -2772,13 +2781,14 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("ValidTgts") && allowed.contains(key)) {
             // J5c: a single-card target is judged with the source's combat entry (cardTargetLegality fills the
             // relations for a battlefield card), so every API may read the combat-reference forms. An ability whose
-            // cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal.
+            // cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal - except for
+            // the attacking forms, which read the target's attack and the resolving player (TGT-SAC-SOURCE).
             const QString cost = ability.param(QStringLiteral("Cost"));
             const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
             const bool combatRefs = !sacSource;
             // SELX: X, Y and named-value stat tests are read like the Valid group's: the server binds the variable
             // the selector names (valid_selector's shared reader) when it works out the legal targets.
-            for (const QString &part : TargetSpec::parseWithSVars(value, svars, combatRefs).unsupported) {
+            for (const QString &part : TargetSpec::parseWithSVars(value, svars, combatRefs, sacSource).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
             continue;
@@ -4072,11 +4082,12 @@ void checkChain(const CardFace &face,
             const bool pausesSvarHere = flow.plain && !ability.has(QStringLiteral("Optional")) && !anyRememberedText &&
                                         (pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                          ability.api == QLatin1String("Surveil"));
-            // A non-literal amount is read when the step runs when the handler computes it there (amountIsComputable),
-            // so an earlier link that changes what it counts is no refusal for it.
+            // The handlers work a non-literal amount out when the link is planned, before the earlier links have run,
+            // so it stands only when none of them can change what it counts.
             const bool amountReadable =
                 amount.isEmpty() || isInteger(amount) ||
-                amountIsComputable(ability, amountKey, amount, &chainSvars, triggerScope, targeted > 0);
+                (stable(textOf(amount)) &&
+                 amountIsComputable(ability, amountKey, amount, &chainSvars, triggerScope, targeted > 0));
             if (!pausesSvarHere && ((!reread && !allStable) || !amountReadable)) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }
@@ -4549,7 +4560,10 @@ void checkChain(const CardFace &face,
                 refFlow.remembers = flow.remembers || readsStoredMemory(face);
             }
             if (anyTargeted) {
-                refFlow.remembers = refFlow.remembers || (flow.parentTargets && flow.parentLoneTarget);
+                refFlow.remembers = refFlow.remembers || (flow.parentTargets && flow.parentLoneTarget) ||
+                                    // The reflex link's own target rides along too: RememberObjects$ Targeted
+                                    // gathers it into the offer (Behemoth of Vault 0).
+                                    ability.has(QStringLiteral("ValidTgts"));
             }
             if (anyAttacker) {
                 refFlow.remembers = refFlow.remembers || triggerScope.hasTriggeredAttacker;
@@ -5314,6 +5328,16 @@ void checkTrigger(const CardFace &face,
     }
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
+    // X binding (t8-191): a SpellCast ValidCard$ stat test against an SVar (`Card.cmcEQX`) is bound from the
+    // watcher's own card when the cast is judged. An Effect-hosted trigger has no watcher card to count from, and
+    // an SVar the count parser cannot read is no value either: both keep the ValidCard reason.
+    if (spec.spellFilter.usesX() && (effectHosted || !spec.spellFilter.unreadableX(face.svars).isEmpty())) {
+        const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+        const QString reason = QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("Card") : valid);
+        if (!reasons.contains(reason)) {
+            reasons.append(reason);
+        }
+    }
     // F3-10: a Phase trigger on `Player.IsRemembered` is judged by an Effect's own watcher (it alone knows the player).
     // A delayed trigger with `DelayedTriggerDefinedPlayer$ Targeted` carries that player, so it counts as remembering
     // one even when it carries no cards.

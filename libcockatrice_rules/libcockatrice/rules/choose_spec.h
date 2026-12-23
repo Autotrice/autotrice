@@ -100,6 +100,8 @@ struct ChooseCardSpec
     bool targetedChooser = false;
     bool ofRememberedPlayer = false; ///< only the iteration player's cards are candidates
     int controllerId = -1;           ///< that player; -1 in the support check
+    /// `ChoiceOwner$`: only cards owned by that player are candidates (written by RepeatEachPlan); -1 otherwise.
+    int ownerId = -1;
     bool chooserCards = false; ///< `ControlledByPlayer$ Chooser`/`You`: only the chooser's own cards are candidates
     /// `ControlledByPlayer$ Left|Right`: only the cards of the chooser's neighbour in turn order (left is the next
     /// player, right the previous one). Empty otherwise.

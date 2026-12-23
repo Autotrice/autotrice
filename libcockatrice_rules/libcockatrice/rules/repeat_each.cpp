@@ -978,7 +978,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 params.append({key, value});
                 continue;
             }
-            if (overCards) {
+            if (sub.api == QLatin1String("Branch") && key == QLatin1String("BranchConditionSVar")) {
+                // BranchConditionSVar names an SVar the Branch evaluates when it runs, with the pass frame in
+                // place; branch_spec checks the expression itself. The name may say Remembered (NumRememberedCard)
+                // without being a value of the iteration.
+            } else if (overCards) {
                 // The remembered thing is a card: only its controller and "it deals the damage" are read.
                 // L1a: `UnlessPayer$ RememberedController` is the same player: the card's controller pays.
                 const QString trimmed = value.trimmed();
@@ -991,6 +995,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 } else if (namesIterationPlayer(key) && isRememberedPlayerForm(trimmed)) {
                     // The iteration card's controller stands in for the remembered player (as Defined above).
                     value = QString::fromLatin1(kRememberedController);
+                } else if (key == QLatin1String("AlternativeDecider") &&
+                           (trimmed == QLatin1String("RememberedOwner") ||
+                            (plan.useImprinted && trimmed == QLatin1String("ImprintedOwner")))) {
+                    // The iteration card is what the body acts on: its owner decides where it goes, which the
+                    // zone handler reads as the owner of the moved card (TargetedOwner).
+                    value = QStringLiteral("TargetedOwner");
                 } else if (namesIterationCard(key) &&
                            (isRememberedCardForm(trimmed) || (plan.useImprinted && isImprintedCardForm(trimmed)))) {
                     // The iteration card is the remembered one (or, with UseImprinted$, the imprinted one); the
@@ -1001,7 +1011,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 } else if (readsIterationCard(key) &&
                            (isRememberedCardForm(trimmed) ||
                             (plan.useImprinted && key == QLatin1String("Defined") && isImprintedCardForm(trimmed)) ||
-                            (plan.useImprinted && key == QLatin1String("Choices") && readsRealRememberedSet(trimmed)) ||
+                            (plan.useImprinted && key != QLatin1String("Defined") &&
+                             trimmed.contains(QLatin1String("Imprinted"))) ||
+                            readsRealRememberedSet(trimmed) ||
                             (key != QLatin1String("Defined") && key != QLatin1String("DefinedCards") &&
                              iterationCardWords(trimmed) &&
                              ValidSelector::parse(trimmed, false, false, true).isSupported()))) {
@@ -1075,9 +1087,17 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 const QString zone = sub.param(QStringLiteral("ChoiceZone")).trimmed();
                 if (value.contains(QLatin1String("RememberedPlayerOwn")) &&
                     (zone.isEmpty() || zone == QLatin1String("Battlefield"))) {
-                    // The server doesn't track who owns a permanent (a control change moves it between
-                    // battlefields), so "a permanent that player owns" can't be read (Expropriate, #2255).
-                    r << QStringLiteral("repeat:ChooseCard.Choices.ownedPermanent");
+                    // "a permanent that player owns" (Expropriate, #2255): the pool is every battlefield and the
+                    // owner recorded on each permanent decides, so it is not narrowed to one player's zone.
+                    QString checked = value;
+                    if (!rememberedChoices(checked, svars, greatest)) {
+                        r << QStringLiteral("repeat:ChooseCard.Choices");
+                    } else {
+                        params.append({QStringLiteral("ChoiceOwner"), QString::fromLatin1(kRememberedPlayer)});
+                        if (!greatest.isEmpty()) {
+                            params.append({QStringLiteral("ChoiceGreatest"), greatest});
+                        }
+                    }
                 } else if (!rememberedChoices(value, svars, greatest)) {
                     r << QStringLiteral("repeat:ChooseCard.Choices");
                 } else {
@@ -1360,9 +1380,9 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
         for (ScriptAbility &sub : out) {
             for (auto &pair : sub.params) {
                 if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("ChoiceController") ||
-                     pair.first == QLatin1String("TokenOwner") || pair.first == QLatin1String("DefinedPlayer") ||
-                     pair.first == QLatin1String("Chooser") || pair.first == QLatin1String("UnlessPayer") ||
-                     namesIterationPlayer(pair.first)) &&
+                     pair.first == QLatin1String("ChoiceOwner") || pair.first == QLatin1String("TokenOwner") ||
+                     pair.first == QLatin1String("DefinedPlayer") || pair.first == QLatin1String("Chooser") ||
+                     pair.first == QLatin1String("UnlessPayer") || namesIterationPlayer(pair.first)) &&
                     pair.second == QLatin1String(kRememberedPlayer)) {
                     pair.second = QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId);
                 } else if (pair.first == QLatin1String("TokenAttacking") &&

@@ -984,8 +984,10 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
     }
     facts.xValue = xValue;
     effectsupport::applyTriggeredTargetFacts(facts, targeting, controller->getPlayerId());
-    if (onBattlefield && source && caster && caster->getGame()) {
+    if (onBattlefield && caster && caster->getGame()) {
         // J5c: `blockingSource` / `blockedBySource` read the source's combat entry; unknown until blocks are settled.
+        // TGT-SAC-SOURCE: the attacking forms read the caster, so they stay answerable after a cost sacrificed the
+        // source (fillCombatRelations leaves the source-relative facts unknown without it).
         serverrules::fillCombatRelations(facts, card, source, nullptr, caster->getGame()->getCombat(), caster);
     }
     const rules::Match m = spec.cards.matches(facts);
@@ -4842,6 +4844,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 for (const int one : std::as_const(kept)) {
                     result += one;
                 }
+                if (dice.useHighestRoll && !kept.isEmpty()) {
+                    // "roll a d20 for each player being attacked and ignore all but the highest": the highest kept
+                    // die picks the branch instead of the sum (Modifier$ still shifts the result it picks by).
+                    result = *std::max_element(kept.cbegin(), kept.cend());
+                }
                 result += modifier;
                 QStringList stores; // `name=value` pairs the handler stores for the links planned after the roll
                 if (!dice.chosenSVar.isEmpty()) {
@@ -4911,6 +4918,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 rolled.params.append({rules::rolledParam(), QString::number(result)});
                 if (!dice.isCoin) {
                     rolled.params.append({rules::rolledDiceParam(), diceValues.join(',')});
+                    // Which of those dice count (an advantage line's ignored die is announced but rolled back):
+                    // only a kept die is a RolledDie event, so only it advances the Number$ ordinal.
+                    QStringList keptText;
+                    for (const int one : std::as_const(kept)) {
+                        keptText.append(QString::number(one));
+                    }
+                    rolled.params.append({rules::rolledKeptParam(), keptText.join(',')});
                 }
                 if (!stores.isEmpty()) {
                     rolled.params.append({rules::rolledStoreParam(), stores.join(',')});
@@ -4922,8 +4936,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (link.has(QStringLiteral("ValidTgts"))) {
                     expandedHasTarget = true; // L6a: the branch reads the flip's target (Defined$ Targeted)
                 }
-                const QString branch = dice.branchFor(result);
-                if (!branch.isEmpty()) {
+                const auto runBranch = [&](int branchResult) {
+                    const QString branch = dice.branchFor(branchResult);
+                    if (branch.isEmpty()) {
+                        return;
+                    }
                     const rules::ScriptAbility branchLink = rules::ScriptAbility::parse(face.svars.value(branch));
                     if (!branchLink.isValid()) {
                         halted = true;
@@ -4939,6 +4956,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         expandedHasTarget = true;
                     }
                     self(self, branchLink, depth + 1);
+                };
+                if (dice.subsForEach) {
+                    // "for each result": every kept die runs its own branch, in roll order (the same branch may run
+                    // twice, like a coin flipped twice).
+                    for (const int one : std::as_const(kept)) {
+                        runBranch(one);
+                        if (halted) {
+                            return;
+                        }
+                    }
+                } else {
+                    runBranch(result);
                     if (halted) {
                         return;
                     }
