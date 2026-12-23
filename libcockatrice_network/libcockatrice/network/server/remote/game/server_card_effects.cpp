@@ -429,7 +429,12 @@ bool unlessOwed(const rules::UnlessSpec &unless,
         return true;
     }
     if (!unless.variable) {
-        cost = unless.cost;
+        // t8-077: a per-counter cost repeats the whole cost, mana included. The caller already multiplied the
+        // part's amount, so the mana is multiplied here; none of it is owed when there are no counters.
+        cost = unless.perCounter.isEmpty() ? unless.cost : rules::Cost().plus(unless.cost, qMax(0, times));
+        if (!unless.perCounter.isEmpty()) {
+            free = times <= 0;
+        }
         if (unless.manaX) {
             // t6-cost-trigger: an X shard in the trigger's own cost is the announced X, stored on the card by the
             // X prompt above; price the mana with it.
@@ -456,8 +461,8 @@ bool unlessOwed(const rules::UnlessSpec &unless,
         if (unless.hasPart) {
             // G9c: the mana (when the cost has some) and every part, as one cost.
             QStringList pieces;
-            const QList<rules::ManaShard> shards =
-                ownManaCost ? cost.mana.shards : (unless.hasMana ? unless.cost.mana.shards : QList<rules::ManaShard>());
+            const QList<rules::ManaShard> shards = ownManaCost || unless.hasMana ? cost.mana.shards
+                                                                               : QList<rules::ManaShard>();
             for (const rules::ManaShard &shard : shards) {
                 pieces.append(QStringLiteral("{%1}").arg(shard.text));
             }

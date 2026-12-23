@@ -452,7 +452,8 @@ PlayerSpec PlayerSpec::parse(const QString &value)
     } else if (f == QLatin1String("TargetedOwner")) {
         spec.kind = K::TargetedOwner;
     } else if (f == QLatin1String("Targeted") || f == QLatin1String("TargetedPlayer") ||
-               f == QLatin1String("ThisTargetedPlayer")) {
+               f == QLatin1String("ThisTargetedPlayer") || f == QLatin1String("Player.targetedBy")) {
+        // Player.targetedBy is Forge's property spelling of the link's targeted player.
         spec.kind = K::TargetedPlayer;
     } else if (f == QLatin1String("TargetedAndYou")) {
         spec.kind = K::TargetedAndYou;
@@ -492,7 +493,9 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::TriggeredPlayer;
     } else if (f == QLatin1String("TriggeredActivator")) {
         spec.kind = K::TriggeredActivator;
-    } else if (f == QLatin1String("TriggeredCardController")) {
+    } else if (f == QLatin1String("TriggeredCardController") ||
+               f == QLatin1String("TriggeredCardLKIController")) {
+        // TriggeredCardLKIController is Forge's last-known-information spelling of the same recorded controller.
         spec.kind = K::TriggeredCardController;
     } else if (f == QLatin1String("TriggeredCardOwner")) {
         spec.kind = K::TriggeredCardOwner;
@@ -523,10 +526,12 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         // The plural spelling: every damaged player of a batch trigger, not the one.
         spec.kind = K::TriggeredTargets;
     } else if (f == QLatin1String("TriggeredSourceController") || f == QLatin1String("TriggeredSourcesController") ||
-               f == QLatin1String("TriggeredSourceSAController")) {
+               f == QLatin1String("TriggeredSourceSAController") ||
+               f == QLatin1String("TriggeredSpellAbilityController")) {
         // TriggeredSourcesController is the controller of the sources a batch trigger saw; the record keeps one
         // source controller, which is every one of them when they agree. TriggeredSourceSAController is the
         // controller of the triggering spell or ability, the same recorded field for BecomesTarget.
+        // TriggeredSpellAbilityController is Forge's spelling of that spell ability's controller.
         spec.kind = K::TriggeredSourceController;
     } else if (f == QLatin1String("TriggeredCauseController")) {
         // The controller of the spell or ability that caused the event (a discard), as recorded when it happened.

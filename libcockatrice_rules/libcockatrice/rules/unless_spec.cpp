@@ -39,9 +39,12 @@ bool isDefinedPayer(const QString &payer)
     switch (PlayerSpec::parse(payer).kind) {
         case K::RememberedPlayers:
         case K::RememberedPlayer: // a RepeatEach iteration's player or card controller (repeat_each.h)
+        case K::RememberedController: // the controller of a card the source remembers (Cut the Tethers)
         case K::Opponents:
         case K::ChosenPlayer:
         case K::TriggeredCardOwner:
+        case K::TriggeredCardController: // the card that triggered, also spelled TriggeredCardLKIController
+        case K::NonTriggeredCardController: // any player other than that card's controller (Ice Cave)
         case K::TriggeredDefendingPlayer:
         case K::TriggeredAttackerController:
         case K::TriggeredBlockerController:
@@ -271,7 +274,8 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         return (part.selector.isEmpty() || part.selector == QLatin1String("You") ||
                 part.selector == QLatin1String("Player.Activator") ||
                 part.selector == QLatin1String("Player.TriggeredPlayer") ||
-                part.selector == QLatin1String("Player.TriggeredTarget")) &&
+                part.selector == QLatin1String("Player.TriggeredTarget") ||
+                part.selector == QLatin1String("Player.targetedBy")) &&
                part.description.isEmpty();
     }
     if (part.kind == QLatin1String("Mill")) {
@@ -399,6 +403,30 @@ bool isTriggeredSourceSelector(const QString &selector)
     const QString form = selector.startsWith(QLatin1String("Card.")) ? selector.mid(5) : selector;
     return DefinedSpec::parse(form).kind == DefinedSpec::TriggeredSource;
 }
+
+namespace
+{
+/// S3a1/t8-077: whether a part's payment link reads its amount, so paying it once per counter is the same link
+/// with the amount multiplied. A kind that pays one fixed card, the source itself, or half a life total is not
+/// repeatable and stays manual per counter.
+bool amountScalesPerCounter(const CostPart &part)
+{
+    const QString &kind = part.kind;
+    if (kind == QLatin1String("Sac")) {
+        return !isSourceSelector(part.selector) && !isTriggeredSourceSelector(part.selector);
+    }
+    if (kind == QLatin1String("Discard")) {
+        return part.selector != QLatin1String("Hand");
+    }
+    if ((kind == QLatin1String("Return") || kind == QLatin1String("ExileFromGrave")) &&
+        (isSourceSelector(part.selector) || isTriggeredSourceSelector(part.selector))) {
+        return false;
+    }
+    return kind != QLatin1String("ExileAnyGrave") && kind != QLatin1String("RemoveAnyCounter") &&
+           kind != QLatin1String("LifeTotalHalfUp") && kind != QLatin1String("Behold") &&
+           kind != QLatin1String("DefinedCost_Self") && kind != QLatin1String("Mana");
+}
+} // namespace
 
 UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QString> *svars)
 {
@@ -576,6 +604,9 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         payer == QLatin1String("ParentTarget")) {
         // ParentTarget is the chain's latest target: a targeted player, or a targeted card's controller.
         payer = QStringLiteral("TargetedController");
+    } else if (payer == QLatin1String("Player.targetedBy")) {
+        // The link's targeted player, read once targets are known (Kuroki, Thief of Talents).
+        payer = QStringLiteral("Targeted");
     } else if (payer == QLatin1String("DefendingPlayer")) {
         payer = QStringLiteral("TriggeredDefendingPlayer");
     } else if (payer == QLatin1String("TriggeredSourceSAController")) {
@@ -590,8 +621,11 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         if (each.kind != QLatin1String("Draw") || each.selector.isEmpty() || each.selector == QLatin1String("You")) {
             continue;
         }
+        const PlayerSpec drawsTo = PlayerSpec::parse(each.selector);
+        const PlayerSpec whoPays = PlayerSpec::parse(payer);
         const bool same =
             each.selector == QLatin1String("Player.Activator") ||
+            (drawsTo.kind != PlayerSpec::Kind::Unsupported && drawsTo.kind == whoPays.kind) ||
             (each.selector == QLatin1String("Player.TriggeredPlayer") && payer == QLatin1String("TriggeredPlayer")) ||
             (each.selector == QLatin1String("Player.TriggeredTarget") && payer == QLatin1String("TriggeredTarget"));
         if (!same) {
@@ -689,11 +723,8 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         // the parts whose amount scales the same way (an opponent gains N life, N cards from one graveyard). t8-318:
         // an AddMana cost adds its mana once per counter.
         const bool scalablePerCounter =
-            spec.hasPart &&
-            (spec.part.kind == QLatin1String("PayLife") || spec.part.kind == QLatin1String("GainLife") ||
-             spec.part.kind == QLatin1String("PutCardToLibFromSameGrave") ||
-             spec.part.kind == QLatin1String("AddMana")) &&
-            spec.extraParts.isEmpty() && !spec.hasMana && !spec.variable && !UnlessSpec::isVariableAmount(spec.part);
+            spec.hasPart && amountScalesPerCounter(spec.part) && spec.extraParts.isEmpty() && !spec.variable &&
+            !UnlessSpec::isVariableAmount(spec.part);
         if (spec.perCounter.isEmpty() || spec.variable || (spec.hasPart && !scalablePerCounter) ||
             spec.payer != Payer::You || spec.switched) {
             spec.unsupported.append(QStringLiteral("unless:per-counter"));
