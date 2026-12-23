@@ -81,11 +81,9 @@ TEST(MoveCounterForms, TargetsWithSameControllerOnlyOnTheTwoTargetForm)
 
 TEST(MoveCounterForms, ManyGiversOrReceiversStayManual)
 {
-    // ValidSource$ with Defined$ Self, one fixed kind and CounterNum$ All is automated (#2651); a number per giver,
-    // several kinds or another receiver stays manual.
-    EXPECT_EQ(reasonsOf("DB$ MoveCounter | ValidSource$ Creature.YouCtrl | Defined$ Self | CounterType$ P1P1 | "
-                        "CounterNum$ All"),
-              QStringList{});
+    // #2651 reads ValidSource$ with Defined$ Self, one fixed kind and CounterNum$ All (t8_420 covers it; with several
+    // givers its replacement effects are wrong, #2658). A number per giver, several kinds or another receiver stays
+    // manual.
     for (const char *line :
          {"DB$ MoveCounter | ValidSource$ Creature.YouCtrl | Defined$ Self | CounterType$ P1P1 | "
           "CounterNum$ 1",
