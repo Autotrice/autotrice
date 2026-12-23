@@ -5048,7 +5048,28 @@ int Server_Game::handSizeLimit(Server_Player *player)
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
             std::optional<int> fixed;
             int delta = 0;
-            for (Server_Player *controller : serverrules::livePlayers(this)) {
+            const QList<Server_Player *> players = serverrules::livePlayers(this);
+            std::optional<bool> typesMutable;
+            // A dynamic amount (`SetMaxHandSize$ X`) is counted with the static's own card as the source: its
+            // counters and the rest of its facts. An amount that can't be known now is not applied (never guessed).
+            const auto amountOf = [&](const rules::HandSizeStatic &hs, const Server_Player *controller,
+                                      const Server_Card *card) -> std::optional<int> {
+                if (!hs.amount) {
+                    return hs.value;
+                }
+                if (!typesMutable) {
+                    typesMutable = serverrules::anyTypeChangingStatic(players, *library);
+                }
+                rules::BoardView board = serverrules::buildBoard(players, *library, controller, card, *typesMutable);
+                if (card) {
+                    const rules::CardFacts own = serverrules::factsOf(*library, card, true, true);
+                    if (own.countersKnown) {
+                        board.sourceCounters = own.counters;
+                    }
+                }
+                return hs.amount->evaluate(board);
+            };
+            for (Server_Player *controller : players) {
                 const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
                 if (!table) {
                     continue;
@@ -5063,7 +5084,7 @@ int Server_Game::handSizeLimit(Server_Player *player)
                         continue;
                     }
                     for (const rules::ScriptAbility &ability : face->statics) {
-                        const rules::HandSizeStatic hs = rules::HandSizeStatic::parse(ability);
+                        const rules::HandSizeStatic hs = rules::HandSizeStatic::parse(ability, face->svars);
                         if (!hs.isSupported()) {
                             continue;
                         }
@@ -5075,18 +5096,27 @@ int Server_Game::handSizeLimit(Server_Player *player)
                         }
                         if (hs.kind == rules::HandSizeStatic::SetUnlimited) {
                             unlimitedHandSize = true;
-                        } else if (hs.kind == rules::HandSizeStatic::SetFixed) {
-                            fixed = hs.value;
+                            continue;
+                        }
+                        const std::optional<int> value = amountOf(hs, controller, card);
+                        if (!value) {
+                            continue;
+                        }
+                        if (hs.kind == rules::HandSizeStatic::SetFixed) {
+                            fixed = *value;
                         } else if (hs.kind == rules::HandSizeStatic::Raise) {
-                            delta += hs.value;
+                            delta += *value;
                         }
                     }
                 }
             }
             // The statics of an Effect (an emblem, or one lasting a turn), read after the battlefield ones.
             for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(this, *library)) {
-                const rules::HandSizeStatic hs = rules::HandSizeStatic::parse(effect.ability);
-                if (!hs.isSupported() || !effect.controller) {
+                if (!effect.controller || !effect.face) {
+                    continue;
+                }
+                const rules::HandSizeStatic hs = rules::HandSizeStatic::parse(effect.ability, effect.face->svars);
+                if (!hs.isSupported()) {
                     continue;
                 }
                 const bool isSelf = effect.controller == player;
@@ -5098,10 +5128,16 @@ int Server_Game::handSizeLimit(Server_Player *player)
                 }
                 if (hs.kind == rules::HandSizeStatic::SetUnlimited) {
                     unlimitedHandSize = true;
-                } else if (hs.kind == rules::HandSizeStatic::SetFixed) {
-                    fixed = hs.value;
+                    continue;
+                }
+                const std::optional<int> value = amountOf(hs, effect.controller, effect.card);
+                if (!value) {
+                    continue;
+                }
+                if (hs.kind == rules::HandSizeStatic::SetFixed) {
+                    fixed = *value;
                 } else if (hs.kind == rules::HandSizeStatic::Raise) {
-                    delta += hs.value;
+                    delta += *value;
                 }
             }
             if (!unlimitedHandSize) {
@@ -5111,6 +5147,7 @@ int Server_Game::handSizeLimit(Server_Player *player)
     }
     return unlimitedHandSize ? -1 : maxHandSize;
 }
+
 
 bool Server_Game::announceHandSize(Server_Player *player, GameEventStorage &ges)
 {

@@ -2487,7 +2487,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             anyReason = true;
         }
-        const HandSizeStatic handSize = HandSizeStatic::parse(ability);
+        const HandSizeStatic handSize = HandSizeStatic::parse(ability, svars);
         if (handSize.isSupported()) {
             usable = true; // maximum hand size: read by Server_Game::runCleanupHooks
         } else if (ability.has(QStringLiteral("SetMaxHandSize")) || ability.has(QStringLiteral("RaiseMaxHandSize"))) {
