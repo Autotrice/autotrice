@@ -810,8 +810,7 @@ CardScript CardScript::parse(const QString &text)
                                                 "creature token, then attach this to it.)"));
         expandAttachTokenKeyword(face, QStringLiteral("For Mirrodin"), QStringLiteral("ForMirrodin"),
                                  QStringLiteral("r_2_2_rebel"),
-                                 QStringLiteral("For Mirrodin! (When this Equipment enters, create a 2/2 red Rebel "
-                                                "creature token, then attach this to it.)"));
+                                 QStringLiteral("For Mirrodin! On entering, make a 2/2 red Rebel and attach this Equipment to it."));
     }
     // KW-LIVING-METAL (CR 702.148): "During your turn, this permanent is a creature in addition to its other types."
     // The printed type line stays and the existing AddType static adds Creature while its controller's turn it is, so
@@ -1628,6 +1627,18 @@ CardScript CardScript::parse(const QString &text)
                                                    "TokenAttacking$ Remembered | AtEOT$ ExileCombat"));
             ++instance;
         }
+    }
+    // KW-ENLIST (CR 702.154): each plain `K:Enlist` line is the optional attack cost it stands for: as this creature
+    // attacks, you may tap a nonattacking creature you control without summoning sickness; if you do, this creature
+    // gets +X/+0 until end of turn, X being the tapped creature's power. Written as Forge's attack-cost static
+    // (`Mode$ OptionalAttackCost | Cost$ Enlist`), so the attack-cost offer path runs it; the server resolves it as
+    // `DB$ AttackEnlist` (attack_enlist_handler.cpp).
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QLatin1String("Enlist"))) {
+            continue;
+        }
+        face.statics.append(
+            ScriptAbility::parse(QStringLiteral("Mode$ OptionalAttackCost | ValidCard$ Card.Self | Cost$ Enlist")));
     }
     // KW-CASCADE: each plain `K:Cascade` line is the triggered ability it stands for (CR 702.85): when this spell is
     // cast, its controller exiles from the top of their library until a nonland card with a lesser mana value, may cast

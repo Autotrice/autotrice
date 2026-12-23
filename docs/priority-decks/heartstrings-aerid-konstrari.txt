@@ -1,4 +1,4 @@
-# name: Heart~Strings | Aerid Konstrari (duplicated from monarchtempest)
+# name: Heart~Strings | Aerid Konstrari
 # commander: Aerid Konstrari
 # tier: seed
 1 Aerid Konstrari

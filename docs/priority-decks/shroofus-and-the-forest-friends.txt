@@ -1,4 +1,4 @@
-# name: Shroofus and the Forest Friends (duplicated from Grix18)
+# name: Shroofus and the Forest Friends
 # commander: Shroofus Sproutsire
 # tier: seed
 1 Shroofus Sproutsire

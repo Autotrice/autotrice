@@ -1,4 +1,4 @@
-# name: KIDNEY STONE (duplicated from PlaguePriest)
+# name: KIDNEY STONE
 # commander: Yurlok of Scorch Thrash
 # tier: seed
 1 Yurlok of Scorch Thrash

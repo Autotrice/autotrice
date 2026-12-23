@@ -681,7 +681,8 @@ public:
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         QString valid;
-        bool onlyCasterControlled = false;
+        bool restrictControllers = false;
+        QList<Server_Player *> sacrificeControllers;
         bool useDefined = false;
         QList<QPair<Server_Player *, Server_Card *>> definedCards;
         bool fromBattlefield = true;
@@ -701,8 +702,22 @@ public:
         rules::ZoneMoveSpec zoneSpec; ///< the ChangeZoneAll's parsed options (unset for SacrificeAll)
         if (link.api == QLatin1String("SacrificeAll")) {
             valid = link.param(QStringLiteral("ValidCards"));
-            // Controller$ You: only the caster's own permanents (SACRIFICE-PARAMS; the checker admits no other form).
-            onlyCasterControlled = link.param(QStringLiteral("Controller")).trimmed() == QLatin1String("You");
+            // Controller$: whose permanents are sacrificed, resolved by the shared player reader (the caster for
+            // You, the trigger's player, the player an earlier choice picked, ...). Only those players' cards go.
+            const QString controllerText = link.param(QStringLiteral("Controller")).trimmed();
+            if (!controllerText.isEmpty()) {
+                restrictControllers = true;
+                const rules::PlayerSpec who = rules::PlayerSpec::parse(controllerText);
+                if (const QString reason = definedresolver::resolvePlayers(who, ctx, sacrificeControllers);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                if (sacrificeControllers.isEmpty()) {
+                    return QStringLiteral("SacrificeAll can't tell whose permanents to sacrifice (%1); resolve it by "
+                                          "hand")
+                        .arg(controllerText);
+                }
+            }
             if (link.has(QStringLiteral("Defined"))) {
                 const rules::DefinedSpec defined = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
                 if (!defined.isSupported() || link.has(QStringLiteral("ValidCards"))) {
@@ -979,7 +994,7 @@ public:
             Server_Player *p = entry.first;
             Server_Card *card = entry.second;
             {
-                if (onlyCasterControlled && p != ctx.caster) {
+                if (restrictControllers && !sacrificeControllers.contains(p)) {
                     continue;
                 }
                 if (!serverrules::exists(card)) {
