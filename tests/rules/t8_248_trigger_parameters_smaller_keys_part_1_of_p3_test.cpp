@@ -158,17 +158,15 @@ TEST(T8248TriggerParameters, ConditionCheckSVarIsReadAsTheGate)
     EXPECT_EQ(spec.gate.svarName, QStringLiteral("RaidTest"));
     EXPECT_EQ(spec.gate.svarCompare.op, ConditionCompare::GE);
     EXPECT_EQ(spec.gate.svarCompare.value, 1);
-    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("ConditionCheckSVar")))
-        << joined(spec.unsupported).toStdString();
+    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("ConditionCheckSVar"))) << joined(spec.unsupported).toStdString();
 
     // An explicit compare is read instead of the default.
     const TriggerSpec ge2 = parseTrigger("Mode$ SpellCast | ConditionCheckSVar$ RaidTest | "
-                                        "ConditionSVarCompare$ GE2 | Execute$ X");
+                                         "ConditionSVarCompare$ GE2 | Execute$ X");
     EXPECT_TRUE(ge2.gate.hasSVarCheck);
     EXPECT_EQ(ge2.gate.svarCompare.op, ConditionCompare::GE);
     EXPECT_EQ(ge2.gate.svarCompare.value, 2);
-    EXPECT_FALSE(hasModeReason(ge2, QStringLiteral("ConditionSVarCompare")))
-        << joined(ge2.unsupported).toStdString();
+    EXPECT_FALSE(hasModeReason(ge2, QStringLiteral("ConditionSVarCompare"))) << joined(ge2.unsupported).toStdString();
 
     // A compare the gate cannot parse keeps the reason.
     const TriggerSpec bad =
@@ -192,8 +190,7 @@ TEST(T8248TriggerParameters, ShuffledShuffleFromEffectStaysManual)
 // query the cast event does not answer.
 TEST(T8248TriggerParameters, SpellCastCanTargetOtherConditionStaysManual)
 {
-    const TriggerSpec spec =
-        parseTrigger("Mode$ SpellCast | CanTargetOtherCondition$ Creature.YouCtrl | Execute$ X");
+    const TriggerSpec spec = parseTrigger("Mode$ SpellCast | CanTargetOtherCondition$ Creature.YouCtrl | Execute$ X");
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("CanTargetOtherCondition")))
         << joined(spec.unsupported).toStdString();
 }

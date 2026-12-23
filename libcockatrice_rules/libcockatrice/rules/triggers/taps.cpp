@@ -59,8 +59,7 @@ bool tappedMatches(const TriggerSpec &spec, const TriggerContext &context)
         return false;
     }
     // `+Active` / `+!Active`: the tapper is, or is not, the turn player. Unknown never matches.
-    if (spec.playerActive != 0 &&
-        (!context.sourceTurnKnown || (spec.playerActive > 0) != context.sourceIsTurnPlayer)) {
+    if (spec.playerActive != 0 && (!context.sourceTurnKnown || (spec.playerActive > 0) != context.sourceIsTurnPlayer)) {
         return false;
     }
     // Attacker$ True / False: whether the tap came from the declaration of an attacker.

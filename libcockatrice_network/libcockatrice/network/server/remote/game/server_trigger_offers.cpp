@@ -1310,7 +1310,7 @@ void offerTriggers(Server_Game *game,
                 // ValidPlayer$ / Activator$: who tapped (or untapped) it. A TapsForMana event names the tapper as
                 // its controller; a Taps / Untaps event carries it as the source controller.
                 const int tapper = event.kind == rules::TriggerSpec::Event::TapsForMana ? event.controllerId
-                                                                                       : event.sourceControllerId;
+                                                                                        : event.sourceControllerId;
                 const int turnPlayer = event.turnPlayerId >= 0 ? event.turnPlayerId : game->getActivePlayer();
                 context.sourceKnown = tapper >= 0;
                 context.sourceIsController = tapper == watcher.controller->getPlayerId();
