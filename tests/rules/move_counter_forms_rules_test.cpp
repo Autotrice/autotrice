@@ -50,9 +50,10 @@ TEST(MoveCounterForms, ParentTargetGivesAndThisTargetGets)
               QStringList{});
     // No target of its own, two targets, or a Defined$ besides: stays manual.
     EXPECT_FALSE(reasonsOf("DB$ MoveCounter | Source$ ParentTarget | CounterType$ P1P1").isEmpty());
-    EXPECT_TRUE(reasonsOf("DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
-                          "CounterType$ P1P1")
-                    .contains(QStringLiteral("defined:MoveCounter.Source.ParentTarget")));
+    EXPECT_TRUE(
+        reasonsOf("DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
+                  "CounterType$ P1P1")
+            .contains(QStringLiteral("defined:MoveCounter.Source.ParentTarget")));
     EXPECT_FALSE(
         reasonsOf("DB$ MoveCounter | Source$ ParentTarget | Defined$ Self | ValidTgts$ Creature | CounterType$ P1P1")
             .isEmpty());
@@ -80,9 +81,20 @@ TEST(MoveCounterForms, TargetsWithSameControllerOnlyOnTheTwoTargetForm)
 
 TEST(MoveCounterForms, ManyGiversOrReceiversStayManual)
 {
-    EXPECT_FALSE(reasonsOf("DB$ MoveCounter | ValidSource$ Creature.YouCtrl | Defined$ Self | CounterType$ P1P1 | "
-                           "CounterNum$ All")
-                     .isEmpty());
+    // ValidSource$ with Defined$ Self, one fixed kind and CounterNum$ All is automated (#2651); a number per giver,
+    // several kinds or another receiver stays manual.
+    EXPECT_EQ(reasonsOf("DB$ MoveCounter | ValidSource$ Creature.YouCtrl | Defined$ Self | CounterType$ P1P1 | "
+                        "CounterNum$ All"),
+              QStringList{});
+    for (const char *line :
+         {"DB$ MoveCounter | ValidSource$ Creature.YouCtrl | Defined$ Self | CounterType$ P1P1 | "
+          "CounterNum$ 1",
+          "DB$ MoveCounter | ValidSource$ Creature.YouCtrl | Defined$ Self | CounterType$ All | "
+          "CounterNum$ All",
+          "DB$ MoveCounter | ValidSource$ Creature.YouCtrl | Defined$ Enchanted | CounterType$ P1P1 | "
+          "CounterNum$ All"}) {
+        EXPECT_TRUE(reasonsOf(line).contains(QStringLiteral("targets:MoveCounter"))) << line;
+    }
     // ValidDefined$ with Source$ Self and one fixed kind is automated (the player splits the counters); other
     // shapes of it stay manual.
     EXPECT_TRUE(reasonsOf("DB$ MoveCounter | Source$ Self | ValidDefined$ Creature.Other | CounterType$ P1P1 | "
