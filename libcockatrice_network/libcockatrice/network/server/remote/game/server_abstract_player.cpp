@@ -30,6 +30,7 @@
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
+#include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
@@ -79,6 +80,7 @@
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_dump_zone.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
@@ -719,6 +721,32 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
     return event;
 }
 
+/// KW-BLITZ: a spell with blitz, printed or granted, is about to enter and the server didn't see what was paid for it
+/// (paid by hand, as a granted blitz always is). Its player is told to run the blitz riders if it was blitzed.
+static void noteUnknownBlitz(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (!game->getAutomateCardEffects() || !library || spell->isOfferedTrigger() || spell->getFaceDown() ||
+        spell->isBlitzed() || spell->getAltCostPaid() >= 0) {
+        return;
+    }
+    serverrules::BoardEvalScope evalScope(game, *library);
+    const rules::CardFace *face = serverrules::printedFaceOf(*library, spell);
+    const bool printed = face && std::any_of(face->keywords.cbegin(), face->keywords.cend(), [](const QString &line) {
+                             return line.startsWith(QLatin1String("Blitz:"));
+                         });
+    if (!printed && !hasGrantedBlitz(game, *library, spell)) {
+        return;
+    }
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_name(spell->getName().toStdString());
+    notice.set_reason("if it was cast for its blitz cost, by hand: give it haste, sacrifice it at the beginning of the "
+                      "next end step and draw a card when it dies");
+    ges.enqueueGameEvent(notice, playerId);
+}
+
 Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                                                        Server_CardZone *startzone,
                                                        const QList<const CardToMove *> &_cards,
@@ -851,6 +879,9 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
     movedCards.reserve(static_cast<qsizetype>(cardsToMove.size()));
 
     auto moveOne = [&](const MoveCardStruct &card) {
+        if (startzone->getName() == ZoneNames::STACK && targetzone->getName() == ZoneNames::TABLE) {
+            noteUnknownBlitz(game, card.card, targetzone->getPlayer()->getPlayerId(), ges);
+        }
         const int cardY = resolvedRows.contains(card.card) ? resolvedRows.value(card.card) : yCoord;
         auto it = preMoveLki.constFind(card.card);
         const PreMoveLki *lki = (it != preMoveLki.constEnd()) ? &it.value() : nullptr;

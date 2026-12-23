@@ -63,6 +63,7 @@ set(MOVECARD_STANDARD_TESTS
   behold_exile_test
   blessing_gates_server_test
   blight_test
+  blitz_test
   blocking_selector_test
   branch_conditionsvar_test
   branch_phasing_rest_test

@@ -5269,6 +5269,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, QStringLiteral("alt-cost: not combined with a graveyard cast: pay by hand"));
         }
         if (alts.isEmpty()) {
+            if (hasGrantedBlitz(game, *library, spell)) {
+                return refusedPayment(result, QStringLiteral("blitz given by another card isn't automated: pay the "
+                                                             "blitz cost by hand"));
+            }
             return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
         }
         QStringList unavailable;

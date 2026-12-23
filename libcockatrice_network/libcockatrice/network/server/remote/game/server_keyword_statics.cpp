@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/protection_spec.h>
+#include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -1127,6 +1128,23 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
         }
     });
     return result;
+}
+
+bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    for (const QString &keyword : grantedStackKeywordsOf(game, library, card).keywords) {
+        if (!keyword.startsWith(QLatin1String("Blitz:"))) {
+            continue;
+        }
+        const auto selector = rules::SpellAbilitySelector::parse(keyword.section(QLatin1Char(':'), 2));
+        rules::SpellAbilityFacts facts;
+        facts.isSpell = true;
+        facts.spell = serverrules::factsOf(library, card, true);
+        if (!selector.isSupported() || selector.matches(facts) != rules::Match::No) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)

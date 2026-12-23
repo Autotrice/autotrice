@@ -686,7 +686,9 @@ CardScript CardScript::parse(const QString &text)
     // KW-BLITZ: `K:Blitz:<cost>` (CR 702.152) is a way to cast the spell for <cost> instead of its mana cost. The
     // permanent gains haste, "when this creature dies, draw a card", and is sacrificed at the next end step. Like
     // Evoke, the alternative cost is the generic AlternativeCost static the payer picks with alt_cost (marked Blitz$),
-    // and each rider is gated on `Condition$ Blitzed`, which the payment records on the card.
+    // which the payment records on the card. Both triggers are offered only for a blitzed card (`Card.Self+blitzed`).
+    // The dies trigger looks back at the permanent as it last was on the battlefield (CR 603.10a), so its draw has no
+    // `Condition$ Blitzed`: by the time it resolves the card has left and the record is gone.
     for (CardFace &face : script.faces) {
         for (const QString &keyword : std::as_const(face.keywords)) {
             if (!keyword.startsWith(QLatin1String("Blitz:"))) {
@@ -697,8 +699,9 @@ CardScript CardScript::parse(const QString &text)
                                "Cost$ %1 | EffectZone$ All | Blitz$ True")
                     .arg(keyword.mid(6).trimmed())));
             face.triggers.append(ScriptAbility::parse(
-                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-                               "Execute$ BlitzEnter | TriggerDescription$ Blitz (If this creature was cast for its "
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                               "ValidCard$ Card.Self+blitzed | Execute$ BlitzEnter | TriggerDescription$ Blitz (If "
+                               "this creature was cast for its "
                                "blitz cost, it gains haste and \"When this creature dies, draw a card.\" Sacrifice it "
                                "at the beginning of the next end step.)")));
             face.svars.insert(QStringLiteral("BlitzEnter"),
@@ -709,12 +712,11 @@ CardScript CardScript::parse(const QString &text)
                                              "RememberObjects$ Self | Execute$ BlitzSac | TriggerDescription$ "
                                              "Sacrifice this creature at the beginning of the next end step."));
             face.svars.insert(QStringLiteral("BlitzSac"), QStringLiteral("DB$ Sacrifice | Condition$ Blitzed"));
-            face.triggers.append(ScriptAbility::parse(
-                QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ "
-                               "Card.Self | Execute$ BlitzDraw | TriggerDescription$ When this creature dies, draw a "
-                               "card.")));
-            face.svars.insert(QStringLiteral("BlitzDraw"),
-                              QStringLiteral("DB$ Draw | NumCards$ 1 | Condition$ Blitzed"));
+            face.triggers.append(ScriptAbility::parse(QStringLiteral(
+                "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ "
+                "Card.Self+blitzed | Execute$ BlitzDraw | TriggerDescription$ When this creature dies, draw a "
+                "card.")));
+            face.svars.insert(QStringLiteral("BlitzDraw"), QStringLiteral("DB$ Draw | NumCards$ 1"));
             break;
         }
     }
