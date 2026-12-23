@@ -6457,9 +6457,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // EXCESS-DAMAGE: an earlier link stores excess damage in an SVar (ExcessSVar$), which later links read. The
     // partition judges each link with the SVars the links before it produce, as the support side does.
     QMap<QString, QString> chainSvars = face.svars;
-    for (const rules::ScriptAbility &link : chain) {
+    for (qsizetype at = 0; at < chain.size(); ++at) {
+        const rules::ScriptAbility &link = chain.at(at);
+        rules::ScriptAbility judged = link;
+        if (link.has(QStringLiteral("__RepeatPass"))) {
+            // #2900: the marker's own targets were moved to the TargetOnly link ahead of the first pass. It is judged
+            // with them, or a pass that reads Targeted looks as if it had no target and the loop ends after one pass.
+            const rules::ScriptAbility lead = chain.value(at - link.param(QStringLiteral("__RepeatLinks")).toInt());
+            if (lead.api == QLatin1String("TargetOnly") && lead.has(QStringLiteral("ValidTgts"))) {
+                judged.params.append({QStringLiteral("ValidTgts"), lead.param(QStringLiteral("ValidTgts"))});
+            }
+        }
         const QStringList linkReasons =
-            rules::checkAbilityLink(link, playerWasChosen, &chainSvars, triggerScope, !targetedIdx.isEmpty());
+            rules::checkAbilityLink(judged, playerWasChosen, &chainSvars, triggerScope, !targetedIdx.isEmpty());
         if (stoppedAtUnsupported) {
             skippedHasTarget = skippedHasTarget || link.has(QStringLiteral("ValidTgts"));
             if (link.api != QLatin1String("Cleanup") && link.api != QLatin1String("DamageResolve") &&
@@ -12964,6 +12974,8 @@ QString runResolveSegment(SegmentContext &seg,
         notices.append(notice);
     }
     if (repeatLimitHit) {
+        gaplog::recordGap(game, QStringLiteral("partial:step-skipped"), card->getName(), {}, QStringLiteral("Repeat"),
+                          QStringLiteral("repeat:optional-limit"), QStringLiteral("resolve"));
         Event_GameLogNotice limitNotice;
         limitNotice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         limitNotice.set_card_name(nameOf(card).toStdString());

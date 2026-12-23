@@ -576,12 +576,16 @@ TEST_F(T8_514LoopsTest, TheLoopsOwnTargetHoldsForEveryPass)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(partialReasons(ges).isEmpty()) << partialReasons(ges).join('|').toStdString();
     const auto counters = [&] { return bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))); };
     EXPECT_EQ(counters(), 1);
     answerRepeat(players[0], true);
     EXPECT_EQ(counters(), 2);
     answerRepeat(players[0], false);
     EXPECT_EQ(counters(), 2);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(counters(), 0);
 }
 
 TEST_F(T8_514LoopsTest, AnEmptyLibraryStillLetsThePlayerStop)
