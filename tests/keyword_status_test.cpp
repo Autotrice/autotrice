@@ -85,7 +85,7 @@ TEST_F(KeywordStatusTest, InfectIsPartlyAndFlyingAddsNothing)
     const Result r = query("Test Stinger");
     EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
     EXPECT_EQ(r.out.reasons_size(), 1);
-    EXPECT_TRUE(r.hasReason(QStringLiteral("Infect is partly automated: put its damage to creatures on as -1/-1 counters")));
+    EXPECT_TRUE(r.hasReason(QStringLiteral("Infect is partly automated: send combat damage to creatures by hand as -1/-1 counters")));
 }
 
 TEST_F(KeywordStatusTest, DeckOnlyKeywordIsIgnored)
@@ -126,5 +126,5 @@ TEST_F(KeywordStatusTest, StillManualTableShipsEmptyAndTakesAParameter)
     const auto other = library.find(QStringLiteral("Test Squire"));
     EXPECT_EQ(rules::keywordGaps(other.script->faces[0], rules::checkSupport(other.script->faces[0]), notes).size(), 1);
     EXPECT_EQ(rules::keywordGaps(other.script->faces[0], rules::checkSupport(other.script->faces[0]), notes)[0].code,
-              QStringLiteral("manual:unknown"));
+              QStringLiteral("manual:keyword"));
 }
