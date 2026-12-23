@@ -2422,8 +2422,10 @@ static bool parseDamageRedirect(const CardFace &face, const ScriptAbility &r, Re
 }
 
 /// F2-7: "If damage would be dealt to CARDNAME (while it has a +1/+1 counter on it), prevent that damage and remove a /
-/// that many +1/+1 counter(s) from it." Nothing but these parameters: a source filter or another part of the body
-/// leaves the line unsupported.
+/// that many +1/+1 counter(s) from it." t8-484: the removal may carry a tail (`SubAbility$`), run after it with the
+/// removed count remembered as a number, and the line may replace the damage instead of preventing it.
+static bool damageChainOk(const CardFace &face, const ScriptAbility &first);
+
 static bool
 parseDamageCounterRemoval(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageCounterRemoval &out)
 {
@@ -2431,19 +2433,29 @@ parseDamageCounterRemoval(const CardFace &face, const ScriptAbility &r, Replacem
         "Event", "ActiveZones", "ValidTarget", "ReplaceWith", "PreventionEffect", "AlwaysReplace", "Description"};
     const QString target = r.param(QStringLiteral("ValidTarget")).trimmed();
     const bool needsCounter = target == QLatin1String("Card.Self+counters_GE1_P1P1");
+    const bool prevention = r.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True");
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone") || !onlyKeys(r, lineKeys) ||
         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
         (!needsCounter && target != QLatin1String("Card.Self")) ||
-        r.param(QStringLiteral("PreventionEffect")).trimmed() != QLatin1String("True") ||
-        r.param(QStringLiteral("AlwaysReplace")).trimmed() != QLatin1String("True")) {
+        (prevention && r.param(QStringLiteral("AlwaysReplace")).trimmed() != QLatin1String("True"))) {
         return false;
     }
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
-    static const QSet<QString> bodyKeys = {"Defined", "CounterType", "CounterNum"};
+    static const QSet<QString> bodyKeys = {"Defined",    "CounterType",    "CounterNum",
+                                           "SubAbility", "RememberAmount", "RememberRemoved"};
     const QString defined = body.param(QStringLiteral("Defined")).trimmed();
     if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("RemoveCounter") ||
-        !onlyKeys(body, bodyKeys) || (defined != QLatin1String("Self") && defined != QLatin1String("ReplacedTarget")) ||
-        body.param(QStringLiteral("CounterType")).trimmed() != QLatin1String("P1P1")) {
+        !onlyKeys(body, bodyKeys) ||
+        (!defined.isEmpty() && defined != QLatin1String("Self") && defined != QLatin1String("ReplacedTarget"))) {
+        return false;
+    }
+    // The counter kinds the server names: +1/+1 and -1/-1 have their own names, any other is its lowercase type.
+    const QString rawType = body.param(QStringLiteral("CounterType")).trimmed();
+    const QString counterType = rawType == QLatin1String("P1P1")       ? QStringLiteral("+1/+1")
+                                : rawType == QLatin1String("M1M1")     ? QStringLiteral("-1/-1")
+                                : rawType == QLatin1String("EYESTALK") ? QStringLiteral("eyestalk")
+                                                                       : QString();
+    if (counterType.isEmpty()) {
         return false;
     }
     const QString num = body.param(QStringLiteral("CounterNum")).trimmed();
@@ -2454,10 +2466,18 @@ parseDamageCounterRemoval(const CardFace &face, const ScriptAbility &r, Replacem
     if (!thatMany && (!literal || count < 1)) {
         return false;
     }
-    out.counterType = QStringLiteral("+1/+1");
+    // The tail after the removal runs in the same resolve: every link must be one a DamageDone body can plan.
+    const QString tailSvar = body.param(QStringLiteral("SubAbility")).trimmed();
+    const ScriptAbility tail = tailSvar.isEmpty() ? ScriptAbility() : ScriptAbility::parse(face.svars.value(tailSvar));
+    if (!tailSvar.isEmpty() && !damageChainOk(face, tail)) {
+        return false;
+    }
+    out.counterType = counterType;
     out.count = thatMany ? 0 : count;
     out.thatMany = thatMany;
     out.needsCounter = needsCounter;
+    out.prevention = prevention;
+    out.tail = tail;
     return true;
 }
 
@@ -2911,6 +2931,12 @@ static bool damageBodyAmountOk(const CardFace &face, const QString &raw, bool al
          ++depth) {
         text = face.svars.value(text).trimmed();
     }
+    // t8-484: the number an earlier part of the replacement remembered (the counters a removal line took off) is
+    // bound when the body is planned, so a link may read it.
+    if (text == QLatin1String("Remembered$Amount") || text.startsWith(QLatin1String("Count$RememberedNumber")) ||
+        text.startsWith(QLatin1String("Count$RememberedSize"))) {
+        return true;
+    }
     bool ok = false;
     const int literal = text.toInt(&ok);
     if (ok) {
@@ -2932,7 +2958,7 @@ static const QSet<QString> &damageChainApis()
 {
     static const QSet<QString> apis = {"PutCounter", "RemoveCounter", "DealDamage", "ChangeZone", "ImmediateTrigger",
                                        "GainLife",   "Mill",          "Draw",       "Token",      "Dig",
-                                       "HealDamage"};
+                                       "HealDamage", "Cleanup"};
     return apis;
 }
 
@@ -3014,6 +3040,11 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
                 damageBodyAmountOk(face, link.param(QStringLiteral("TriggerAmount")), true)) &&
                (!link.has(QStringLiteral("RememberSVarAmount")) ||
                 damageBodyAmountOk(face, link.param(QStringLiteral("RememberSVarAmount")), true));
+    }
+    if (link.api == QLatin1String("Cleanup")) {
+        // Forge's bookkeeping tail: it only clears plan-local memory, which the server does itself.
+        static const QSet<QString> keys = {"ClearRemembered", "SubAbility", "SpellDescription", "StackDescription"};
+        return onlyKeys(link, keys);
     }
     if (link.api == QLatin1String("GainLife")) {
         static const QSet<QString> keys = {"Defined", "LifeAmount", "SubAbility", "SpellDescription",

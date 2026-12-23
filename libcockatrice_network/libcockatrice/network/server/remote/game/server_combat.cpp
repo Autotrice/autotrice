@@ -3413,24 +3413,30 @@ QString CombatResolver::deal(Server_Player *dealer,
     for (auto it = removals.cbegin(); it != removals.cend(); ++it) {
         Server_Player *holder = findLivePlayer(game, it.key().first);
         Server_Card *card = tableCard(game, it.key().first, it.key().second);
-        if (!holder || !card || it.value().removed <= 0) {
+        if (!holder || !card) {
             continue;
         }
-        ResolveUndoStep off;
-        off.kind = ResolveUndoStep::CardCounter;
-        off.playerId = holder->getPlayerId();
-        const int before = card->getCounter(card->counterIdForType(it.value().counterType));
-        if (mutators::setCardCounterByType(ges, holder->getPlayerId(), holder->getZones().value(ZoneNames::TABLE), card,
-                                           it.value().counterType, before - it.value().removed, &off)) {
-            record.steps.append(off);
-            countersWent = true;
-            summary += QStringLiteral("; %1 lost %2 %3 counter(s)")
-                           .arg(nameOf(card), QString::number(it.value().removed), it.value().counterType);
-            if (card->getDamage() > 0 && !damagedNames.contains(it.key())) {
-                // Damage it already has may be lethal without the counter.
-                damaged.append({card, holder, 0, false});
-                damagedNames.insert(it.key(), nameOf(card));
+        if (it.value().removed > 0) {
+            ResolveUndoStep off;
+            off.kind = ResolveUndoStep::CardCounter;
+            off.playerId = holder->getPlayerId();
+            const int before = card->getCounter(card->counterIdForType(it.value().counterType));
+            if (mutators::setCardCounterByType(ges, holder->getPlayerId(), holder->getZones().value(ZoneNames::TABLE),
+                                               card, it.value().counterType, before - it.value().removed, &off)) {
+                record.steps.append(off);
+                countersWent = true;
+                summary += QStringLiteral("; %1 lost %2 %3 counter(s)")
+                               .arg(nameOf(card), QString::number(it.value().removed), it.value().counterType);
+                if (card->getDamage() > 0 && !damagedNames.contains(it.key())) {
+                    // Damage it already has may be lethal without the counter.
+                    damaged.append({card, holder, 0, false});
+                    damagedNames.insert(it.key(), nameOf(card));
+                }
             }
+        }
+        // t8-484: the rest of the removal line's body runs after the counters come off.
+        for (const std::shared_ptr<PlannedEffect> &effect : it.value().followUp) {
+            effect->execute(ges, record.steps);
         }
     }
     if (preventedTotal > 0) {

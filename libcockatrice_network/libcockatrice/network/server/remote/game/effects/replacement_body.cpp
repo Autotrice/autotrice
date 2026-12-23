@@ -968,6 +968,12 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     // S2a1: the card a Moved replacement already sent elsewhere is the chain's Remembered card for its follow-ups.
     remembered->cards = request.seededRemembered;
     remembered->produced = !request.seededRemembered.isEmpty();
+    // t8-484: a number an earlier part of the replacement produced (counters off a damage-removal line) is what the
+    // body's `Count$RememberedNumber` / `Count$RememberedSize` read.
+    if (request.seededRememberedAmount >= 0) {
+        remembered->amount = request.seededRememberedAmount;
+        remembered->produced = true;
+    }
     // t5b: a DamageDone body reads the damage it replaces as `ReplaceCount$DamageAmount`: bind it (as `X` too) so
     // the ordinary amount readers can work it out.
     const QMap<QString, QString> boundSvars =
@@ -1110,7 +1116,13 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             link = rules::ScriptAbility::parse(request.face.svars.value(chosen));
             continue;
         }
-        if (link.api == QLatin1String("Token")) {
+        if (link.api == QLatin1String("Cleanup")) {
+            // Forge's bookkeeping tail: the memory it clears is plan-local, so the server only forgets it here.
+            if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
+                remembered->cleared = true;
+                remembered->amount.reset();
+            }
+        } else if (link.api == QLatin1String("Token")) {
             // S2a1: a plain Token link; the token planner reads its script and who owns the tokens.
             const rules::TokenEffect effect = rules::TokenEffect::parse(link, &boundSvars);
             if (!effect.unsupported.isEmpty() || !effect.attachedTo.isEmpty()) {

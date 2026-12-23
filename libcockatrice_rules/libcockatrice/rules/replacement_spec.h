@@ -658,6 +658,11 @@ struct ReplacementSpec
         int count = 1;
         bool thatMany = false;
         bool needsCounter = false; ///< `ValidTarget$ Card.Self+counters_GE1_P1P1`: only while it has such a counter
+        /// `PreventionEffect$ True`: the damage is prevented. False: it is replaced ("instead remove ...").
+        bool prevention = true;
+        /// The links after the RemoveCounter (`SubAbility$`), run once its counters are off with the removed count
+        /// remembered as a number.
+        ScriptAbility tail;
     } damageRemoval;
 
     /// LIFE-GAIN-REPLACE: a `LifeGainAmountLine` makes the life gained `gained * multiplier + add`
