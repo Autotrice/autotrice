@@ -697,17 +697,21 @@ set(MOVECARD_STANDARD_TESTS
   t8_380_trigger_parameters_game_long_counter_p2_test
   t8_405_damage_turned_into_tokens_exile_or_sacrifice_test
   t8_436_host_tied_durations_test
+  t8_451_random_picks_and_shuffles_on_zone_moves_test
   t8_461_remembered_cards_and_references_test
   t8_449_durations_and_effect_bookkeeping_test
   t8_455_small_statics_and_player_selectors_test
   t8_468_counts_over_hands_libraries_and_remembered_per_test
   t8_469_sacrificed_as_a_spell_cost_and_self_test
+  t8_470_graveyard_cards_that_gain_escape_or_unearth_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
   tap_power_value_test
   tap_remember_tapped_test
   tap_untap_all_test
+  t8_464_which_step_remembered_the_card_or_player_test
+  t8_471_destroy_all_and_tap_all_relative_to_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
@@ -879,6 +883,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_458_moves_and_tokens_with_counters_and_after_test
   train_t8_456_choices_and_for_each_loop_keys_test
   t8_463_later_steps_that_check_a_remembered_card_test
+  t8_472_one_of_each_sacrifice_and_choosing_a_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

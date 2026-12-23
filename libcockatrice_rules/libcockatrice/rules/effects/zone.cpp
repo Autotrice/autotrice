@@ -44,6 +44,12 @@ QStringList imprintReasons(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("Imprint")) && !imprints(ability)) {
         return {QStringLiteral("param:ChangeZone.Imprint")};
     }
+    // ImprintLast$ narrows what Imprint$ keeps: without an Imprint$ on the same link there is nothing to narrow, and
+    // the server would silently ignore it.
+    if (ability.has(QStringLiteral("ImprintLast")) &&
+        ability.param(QStringLiteral("ImprintLast")).trimmed() != QLatin1String("False") && !imprints(ability)) {
+        return {QStringLiteral("param:ChangeZone.ImprintLast")};
+    }
     return {};
 }
 
@@ -648,20 +654,26 @@ QStringList targetsComparedReasons(const ScriptAbility &ability, const QString &
     return {};
 }
 
-/// `AtRandom$ True` on an untargeted hand or graveyard pick: the server picks the cards at random, so nothing a player
-/// chooses (`Chooser$`, `Reorder$`, `Optional$`, `Imprint$`, a player target) may be combined with it. `DefinedPlayer$`
-/// only names whose zone it is (definedPlayerReasons checks the player), so it may be combined with it.
+/// `AtRandom$ True` on an untargeted hand, graveyard or sideboard pick: the server picks the cards at random, so
+/// nothing a player chooses (`Chooser$`, `Reorder$`, `Optional$`, `Imprint$`, a player target) may be combined with it.
+/// `DefinedPlayer$` only names whose zone it is (definedPlayerReasons checks the player), so it may be combined with
+/// it.
 QStringList atRandomReasons(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("AtRandom"))) {
         return {};
     }
     const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+    // A random creature from a random graveyard entering under the caster's control (Call from the Grave) reads the
+    // control change like the hand pick does.
+    const bool gainControlOk = ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("True") &&
+                               origin == QLatin1String("Graveyard");
     if (ability.param(QStringLiteral("AtRandom")).trimmed() != QLatin1String("True") ||
-        (origin != QLatin1String("Hand") && origin != QLatin1String("Graveyard")) ||
+        (origin != QLatin1String("Hand") && origin != QLatin1String("Graveyard") &&
+         origin != QLatin1String("Sideboard")) ||
         ability.has(QStringLiteral("Chooser")) || ability.has(QStringLiteral("Reorder")) ||
         ability.has(QStringLiteral("Optional")) || ability.has(QStringLiteral("Imprint")) ||
-        ability.has(QStringLiteral("GainControl")) || ability.has(QStringLiteral("ValidTgts"))) {
+        (ability.has(QStringLiteral("GainControl")) && !gainControlOk) || ability.has(QStringLiteral("ValidTgts"))) {
         return {QStringLiteral("param:ChangeZone.AtRandom")};
     }
     return {};
@@ -2182,6 +2194,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                                           "Defined",
                                           "RememberChanged",
                                           "Imprint",
+                                          "ImprintLast",
                                           "TgtZone",
                                           "RememberTargets",
                                           "GainControl",

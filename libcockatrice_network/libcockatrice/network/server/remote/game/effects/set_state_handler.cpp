@@ -723,6 +723,76 @@ public:
     }
 
 private:
+    /// UNLOCK-DOOR-CHOICES: the Room an UnlockDoor link's `Choices$` selector lists, picked by the controller
+    /// (Ghostly Dancers) instead of targeted. One candidate is taken without asking, unless the link is optional.
+    /// None does nothing. @p picked stays empty while a question is open.
+    static QString
+    planUnlockChoices(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectTarget &picked)
+    {
+        if (!ctx.library || !ctx.caster) {
+            return QStringLiteral("can't read the cards to choose from; change the doors by hand");
+        }
+        const QString valid = link.param(QStringLiteral("Choices")).trimmed();
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        if (!selector.isSupported()) {
+            return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
+        }
+        const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.min = optional ? 0 : 1;
+        prompt.max = 1;
+        const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
+        prompt.text = title.isEmpty() ? QStringLiteral("Choose a Room whose doors to change") : title;
+        QMap<QString, EffectTarget> byKey;
+        for (Server_Player *p : ctx.players) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+                    continue;
+                }
+                rules::CardFacts facts = serverrules::factsOf(
+                    *ctx.library, card, p == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
+                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+                const rules::Match m = selector.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; choose it by hand").arg(nameOf(card), valid);
+                }
+                if (m != rules::Match::Yes) {
+                    continue;
+                }
+                PromptOption o;
+                o.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(card->getId());
+                o.label = nameOf(card);
+                o.playerId = p->getPlayerId();
+                o.zoneName = ZoneNames::TABLE;
+                o.cardId = card->getId();
+                prompt.options.append(o);
+                byKey.insert(o.key, {nullptr, card, p});
+            }
+        }
+        if (prompt.options.isEmpty()) {
+            return {};
+        }
+        QStringList keys;
+        if (prompt.options.size() > 1 || optional) {
+            if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                return {}; // asked: the resolver reports the question
+            }
+            if (keys.isEmpty()) {
+                return {}; // declined: the "may" was answered no
+            }
+        } else {
+            keys.append(prompt.options.first().key);
+        }
+        if (!byKey.contains(keys.first())) {
+            return QStringLiteral("the chosen Room is no longer there; change its doors by hand");
+        }
+        picked = byKey.value(keys.first());
+        return {};
+    }
+
     /// UnlockDoor: unlocks or locks one door of a target Room (CR 709.5). A Room on the battlefield has one
     /// unlocked door; unlocking opens the other half, locking closes the second one again.
     static QString planUnlockDoor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
@@ -732,10 +802,22 @@ private:
         }
         bool targetMin0 = false;
         link.param(QStringLiteral("TargetMin")).trimmed().toInt(&targetMin0);
-        if (!ctx.targetCard && targetMin0) {
+        const bool choices = link.has(QStringLiteral("Choices"));
+        if (!ctx.targetCard && targetMin0 && !choices) {
             return {}; // an optional target that wasn't taken: nothing to unlock
         }
         Server_Card *card = ctx.targetCard;
+        if (!card && choices) {
+            // The controller picks a Room the selector lists instead of targeting one.
+            EffectTarget picked;
+            if (const QString reason = planUnlockChoices(link, ctx, picked); !reason.isEmpty()) {
+                return reason;
+            }
+            if (!picked.card) {
+                return {}; // nothing matched, or the question is open / was declined
+            }
+            card = picked.card;
+        }
         Server_CardZone *table = card ? card->getZone() : nullptr;
         if (!card || !table || table->getName() != ZoneNames::TABLE) {
             return QStringLiteral("UnlockDoor needs a permanent on the battlefield as its target");

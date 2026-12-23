@@ -3798,6 +3798,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                               !game->hasCitysBlessing(caster->getPlayerId()) &&
                               serverrules::countControlledPermanents(caster) >= 10;
     Server_Player *chosenPlayer = nullptr;
+    // The players a ChoosePlayer link with RememberChosen$ picked while the chain expands; a later Choices$
+    // `Player.!IsRemembered` reads them, and the segment starts with them in its remembered-player set.
+    RememberedCards expansionRemembered;
     Server_Player *targetedController = nullptr;
     Server_Player *targetedOwner = nullptr; // DIG-TARGETED-OWNER: the owner of the latest link's single targeted card
     // PLAYER-SUBJECTS S1: definedresolver::resolvePlayers does the reading; this shim hands it the planning state. A
@@ -3811,6 +3814,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         playersContext.sourcePermanent = sourcePermanent; // EnchantedController and kin read the host
         playersContext.players = players;
         playersContext.chosenPlayer = chosenPlayer;
+        playersContext.remembered = &expansionRemembered;
         playersContext.targetedController = targetedController;
         playersContext.targetedOwner = targetedOwner;
         playersContext.library = &library; // the board scans (ControlsCreature, ControlsPermanent) read card scripts
@@ -5389,6 +5393,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 chosenPlayer = findLivePlayer(game, keys.first().mid(1).toInt());
             }
             playerWasChosen = true;
+            if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True")) {
+                // CHOICES-PLAYER: the chosen player joins the resolve's remembered players, so a later
+                // `Choices$ Player.!IsRemembered`, `Player.IsRemembered` or `Defined$ Remembered` reads it.
+                expansionRemembered.players.append(chosenPlayer);
+                expansionRemembered.playersProduced = true;
+            }
         } else {
             bool run = true;
             // LKI-PAID: an Optional$ Sacrifice with SacValid$ asks its own "up to Amount" pick instead.
@@ -7197,6 +7207,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
     }
     seg.remembered.playersProduced = !delayedPlayers.isEmpty();
+    // The players a ChoosePlayer link with RememberChosen$ picked while the chain expanded.
+    for (Server_Player *p : std::as_const(expansionRemembered.players)) {
+        if (!seg.remembered.players.contains(p)) {
+            seg.remembered.players.append(p);
+        }
+    }
+    seg.remembered.playersProduced = seg.remembered.playersProduced || expansionRemembered.playersProduced;
     seg.remembered.damageSkipped = unlessRememberDamaged;
     seg.remembered.chosen = delayedChosen;
     seg.remembered.chosenProduced = !delayedChosen.isEmpty();
@@ -7269,6 +7286,7 @@ QString runResolveSegment(SegmentContext &seg,
         playersContext.spell = card;
         playersContext.sourcePermanent = sourcePermanent;
         playersContext.players = players;
+        playersContext.library = &library; // a leaves trigger reads its departed memory through the face
         playersContext.remembered = rememberedForPlayers;
         playersContext.chosenPlayer = chosenPlayer;
         playersContext.targetedController = targetedController;
@@ -9755,6 +9773,27 @@ QString runResolveSegment(SegmentContext &seg,
                     return why;
                 }
             }
+            // RememberTargets$ / ForgetOtherTargets$ (the pair Destroy reads): the targeted players stay on the
+            // source, where a later resolve (a leaves trigger) reads them as `Defined$ Remembered`.
+            const bool rememberTargets =
+                link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
+            if (link.param(QStringLiteral("ForgetOtherTargets")).trimmed() == QLatin1String("True")) {
+                remembered.cards.clear();
+                remembered.amount.reset();
+                remembered.pendingTokenGroups.clear();
+                remembered.players.clear();
+                remembered.produced = true;
+                remembered.playersProduced = true;
+            }
+            if (rememberTargets) {
+                for (Server_Player *each : affected) {
+                    if (!remembered.players.contains(each)) {
+                        remembered.players.append(each);
+                    }
+                }
+                remembered.playersProduced = true;
+                remembered.produced = remembered.produced || !affected.isEmpty();
+            }
             if (const QString reason =
                     blocked(api == QLatin1String("GainLife") ? rules::ReplacementSpec::LifeGainEvent
                                                              : rules::ReplacementSpec::LifeLossEvent);
@@ -9781,12 +9820,15 @@ QString runResolveSegment(SegmentContext &seg,
             ++supportedEffects;
         } else if (api == QLatin1String("DestroyAll")) {
             // L6a: "all <cards> target player controls": the one targeted player's permanents only.
+            // t8-471: a card target is what `AttachedTo Targeted` and `Targeted$CardPower` read.
             Server_Player *onlyPlayer = nullptr;
+            Server_Card *targetCard = nullptr;
             if (targeted) {
-                if (allTargets.size() != 1 || !allTargets.first().player || allTargets.first().card) {
-                    return QStringLiteral("DestroyAll needs one targeted player; resolve it by hand");
+                if (allTargets.size() != 1 || (!allTargets.first().player && !allTargets.first().card)) {
+                    return QStringLiteral("DestroyAll needs one targeted player or card; resolve it by hand");
                 }
                 onlyPlayer = allTargets.first().player;
+                targetCard = allTargets.first().card;
             }
             const QString valid = link.param(QStringLiteral("ValidCards"));
             rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, true, true, true);
@@ -9821,6 +9863,18 @@ QString runResolveSegment(SegmentContext &seg,
                     if (onlyPlayer) {
                         facts.targetPlayerKnown = true;
                         facts.controlledByTarget = true;
+                    }
+                    if (targetCard) {
+                        // t8-471: the target card, and the host of every attachment judged with its facts, so
+                        // `AttachedTo Targeted` answers Yes for the target's attachments and No for the rest.
+                        facts.targetedCardKnown = true;
+                        facts.isTargetedCard = permanent == targetCard;
+                        if (facts.attachedToFacts) {
+                            auto host = std::make_shared<rules::CardFacts>(*facts.attachedToFacts);
+                            host->targetedCardKnown = true;
+                            host->isTargetedCard = permanent->getParentCard() == targetCard;
+                            facts.attachedToFacts = std::move(host);
+                        }
                     }
                     effectsupport::applySpellChosenType(facts, &remembered); // E7: a name chosen earlier in this chain
                     effectsupport::applyRememberedPlayers(facts, &remembered, p);
