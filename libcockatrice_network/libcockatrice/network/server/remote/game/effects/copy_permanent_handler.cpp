@@ -546,7 +546,7 @@ private:
     int attackCardId = -1;
     int blockAttackerPlayerId = -1; ///< armBlock: the attacker the new tokens block
     int blockAttackerCardId = -1;
-    bool blocked = false;          ///< at least one token was added as a blocker
+    bool blocked = false; ///< at least one token was added as a blocker
     rules::TokenEffect::EndStep endStep = rules::TokenEffect::EndStep::None;
     QString endStepSource;
     QString hasteSource;             ///< non-null: grant the new tokens Haste until end of turn

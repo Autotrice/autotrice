@@ -27,7 +27,8 @@ namespace
 RepeatEachPlan planFor(const QString &repeatCards, const QMap<QString, QString> &svars)
 {
     return RepeatEachPlan::parse(
-        ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | RepeatCards$ %1 | RepeatSubAbility$ DBSub").arg(repeatCards)),
+        ScriptAbility::parse(
+            QStringLiteral("DB$ RepeatEach | RepeatCards$ %1 | RepeatSubAbility$ DBSub").arg(repeatCards)),
         svars);
 }
 
@@ -59,8 +60,7 @@ TEST(T8_491CombatWordsInsideCardLoops, MirrorMatchPoolIsSupported)
     const QMap<QString, QString> svars{
         {QStringLiteral("DBSub"), QStringLiteral("DB$ CopyPermanent | Defined$ Imprinted | "
                                                  "TokenBlocking$ Imprinted | RememberTokens$ True")}};
-    const RepeatEachPlan plan =
-        planFor(QStringLiteral("Creature.attackingYouOrYourPW"), svars);
+    const RepeatEachPlan plan = planFor(QStringLiteral("Creature.attackingYouOrYourPW"), svars);
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(QLatin1Char(',')).toStdString();
 }
 
@@ -74,8 +74,8 @@ TEST(T8_491CombatWordsInsideCardLoops, PoolCombatWordsStillRefusedForOtherForms)
 
 TEST(T8_491CombatWordsInsideCardLoops, DefenderCtrlForRememberedNeedsCombatRefs)
 {
-    EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Creature.DefenderCtrlForRemembered"), false, false, true)
-                    .isSupported());
+    EXPECT_TRUE(
+        ValidSelector::parse(QStringLiteral("Creature.DefenderCtrlForRemembered"), false, false, true).isSupported());
     // Everywhere else it stays unsupported, so the ability is reported manual instead of answering Unknown forever.
     const ValidSelector plain = ValidSelector::parse(QStringLiteral("Creature.DefenderCtrlForRemembered"));
     EXPECT_FALSE(plain.isSupported());
@@ -107,9 +107,9 @@ TEST(T8_491CombatWordsInsideCardLoops, DefenderCtrlForRememberedReadsTheAttack)
 TEST(T8_491CombatWordsInsideCardLoops, TokenBlockingParsesAndIsSupported)
 {
     CopySpec spec;
-    ASSERT_TRUE(CopySpec::parse(ScriptAbility::parse(QStringLiteral(
-                                    "DB$ CopyPermanent | Defined$ Imprinted | TokenBlocking$ Imprinted")),
-                                {}, spec));
+    ASSERT_TRUE(CopySpec::parse(
+        ScriptAbility::parse(QStringLiteral("DB$ CopyPermanent | Defined$ Imprinted | TokenBlocking$ Imprinted")), {},
+        spec));
     EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(QLatin1Char(',')).toStdString();
     EXPECT_TRUE(spec.blocking);
     EXPECT_EQ(spec.blockingDefined, QStringLiteral("Imprinted"));
@@ -125,12 +125,11 @@ TEST(T8_491CombatWordsInsideCardLoops, TokenBlockingParsesAndIsSupported)
     face.name = QStringLiteral("Test Match");
     face.manaCost = QStringLiteral("1 U");
     face.types = QStringLiteral("Instant");
-    face.abilities = {ScriptAbility::parse(
-        QStringLiteral("SP$ CopyPermanent | Defined$ Imprinted | TokenBlocking$ Imprinted"))};
+    face.abilities = {
+        ScriptAbility::parse(QStringLiteral("SP$ CopyPermanent | Defined$ Imprinted | TokenBlocking$ Imprinted"))};
     const FaceSupport support = checkSupport(face);
     ASSERT_EQ(support.abilities.size(), 1);
-    EXPECT_TRUE(support.abilities[0].supported)
-        << support.abilities[0].reasons.join(QLatin1Char(',')).toStdString();
+    EXPECT_TRUE(support.abilities[0].supported) << support.abilities[0].reasons.join(QLatin1Char(',')).toStdString();
 
     // The form the handler can't plan (it only reads the imprinted set) stays manual.
     CardFace other;

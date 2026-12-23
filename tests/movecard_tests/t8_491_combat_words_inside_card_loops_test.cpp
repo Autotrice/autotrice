@@ -27,8 +27,8 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -99,17 +99,15 @@ const char *kScripts[][2] = {
              "TriggerDescription$ Whenever this creature blocks, nothing.\n"
              "SVar:TrigNothing:DB$ Nothing\n"},
     {"defender", "Name:Test Defender\nManaCost:1 G\nTypes:Creature Human Soldier\nPT:1/1\n"},
-    {"holga",
-     "Name:Test Holga\nManaCost:2 R\nTypes:Artifact\n"
-     "A:AB$ RepeatEach | Cost$ 0 | RepeatCards$ Creature.attacking Player | RepeatSubAbility$ DBPump\n"
-     "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ +X\n"
-     "SVar:X:Count$Valid Creature.DefenderCtrlForRemembered\n"},
-    {"mirror",
-     "Name:Test Mirror\nManaCost:2 U\nTypes:Artifact\n"
-     "A:AB$ RepeatEach | Cost$ 0 | RepeatCards$ Creature.attackingYouOrYourPW | UseImprinted$ True | "
-     "RepeatSubAbility$ DBCloneAndBlock | ChangeZoneTable$ True\n"
-     "SVar:DBCloneAndBlock:DB$ CopyPermanent | Defined$ Imprinted | TokenBlocking$ Imprinted | "
-     "RememberTokens$ True\n"},
+    {"holga", "Name:Test Holga\nManaCost:2 R\nTypes:Artifact\n"
+              "A:AB$ RepeatEach | Cost$ 0 | RepeatCards$ Creature.attacking Player | RepeatSubAbility$ DBPump\n"
+              "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ +X\n"
+              "SVar:X:Count$Valid Creature.DefenderCtrlForRemembered\n"},
+    {"mirror", "Name:Test Mirror\nManaCost:2 U\nTypes:Artifact\n"
+               "A:AB$ RepeatEach | Cost$ 0 | RepeatCards$ Creature.attackingYouOrYourPW | UseImprinted$ True | "
+               "RepeatSubAbility$ DBCloneAndBlock | ChangeZoneTable$ True\n"
+               "SVar:DBCloneAndBlock:DB$ CopyPermanent | Defined$ Imprinted | TokenBlocking$ Imprinted | "
+               "RememberTokens$ True\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
