@@ -13,17 +13,20 @@ namespace rules
 {
 
 /**
- * `S:Mode$ UntapOtherPlayer | ValidCard$ <selector> [| ValidPlayer$ Opponent]`: "untap <those permanents> during each
- * other player's untap step". The selector is judged from the source controller's side (`YouCtrl`). Without
- * `ValidPlayer$` it runs in every other player's untap step; `ValidPlayer$ Opponent` only in an opponent's.
+ * `S:Mode$ UntapOtherPlayer | ValidCard$ <selector> [| ValidPlayer$ Opponent] [| IsPresent$ <condition>]`: "untap
+ * <those permanents> during each other player's untap step". The selector is judged from the source controller's side
+ * (`YouCtrl`). Without `ValidPlayer$` it runs in every other player's untap step; `ValidPlayer$ Opponent` only in an
+ * opponent's. A `StaticCondition` gate is judged on the board during that untap step (Quest for Renewal's
+ * `IsPresent$ Card.Self+counters_GE4_QUEST`).
  *
- * A gate (`IsPresent$`), a source in the command zone, or a selector the server can't read keeps the line unsupported.
+ * A source in the command zone, an unread gate, or a selector the server can't read keeps the line unsupported.
  */
 struct UntapOtherStatic
 {
     bool present = false; ///< a Mode$ UntapOtherPlayer line
     ValidSelector valid;
     bool opponentOnly = false;
+    StaticCondition condition; ///< the `IsPresent$` / `CheckSVar$` gate; not conditional when none
     QStringList reasons; ///< stable reasons (`param:...`, `valid:...`, `zone:...`)
 
     [[nodiscard]] bool isSupported() const

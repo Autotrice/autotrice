@@ -236,6 +236,14 @@ public:
              link.param(QStringLiteral("Keywords")).split(QStringLiteral(" & "), Qt::SkipEmptyParts)) {
             keywords.append(part.trimmed());
         }
+        // AllSuffixKeywords$ walk: the shared removal matcher takes every keyword ending with the suffix, so the
+        // family is stored as one marker and stays dynamic for keywords granted later.
+        for (const QString &part :
+             link.param(QStringLiteral("AllSuffixKeywords")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+            if (const QString suffix = part.trimmed(); !suffix.isEmpty()) {
+                keywords.append(QStringLiteral("AllSuffixKeywords:") + suffix);
+            }
+        }
         if (keywords.isEmpty()) {
             return QStringLiteral("this effect names no keyword to remove");
         }
