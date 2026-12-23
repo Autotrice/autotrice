@@ -786,6 +786,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_582_delve_and_improvise_a_count_pick_that_test
   t8_566_extra_cost_per_mode_or_target_entwine_test
   t8_567_splice_offer_the_splice_and_charge_it_test
+  t8_568_splice_run_the_spliced_text_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
   t8_599_loop_amounts_and_remembered_objects_in_loops_test

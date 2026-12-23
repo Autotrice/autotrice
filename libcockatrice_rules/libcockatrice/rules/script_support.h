@@ -158,6 +158,21 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
                              const TriggerScope &triggerScope = {},
                              bool hasTarget = false);
 
+/// SPLICE (CR 702.46c): one card spliced onto a spell, read as part of that spell's chain.
+struct SplicedChain
+{
+    CardFace face;                ///< the host face with the spliced card's SVars merged in under their final names
+    QList<ScriptAbility> links;   ///< the spliced card's `SP$` links, SVar references renamed to match face.svars
+    QMap<QString, QString> added; ///< the SVars it adds to the spell, final name -> value
+};
+
+/// SPLICE: @p spliced's text merged into @p host. A name @p host or @p taken (the SVars of the cards spliced in
+/// before it) already defines is renamed under @p prefix, and every reference to it in the card's own values and
+/// links is renamed with it, so two cards' DBDraw never overwrite each other. The links keep the same chain check
+/// as any other link (they are expanded into the host's chain like a Charm mode's).
+SplicedChain
+spliceChain(const CardFace &host, const CardFace &spliced, const QString &prefix, const QMap<QString, QString> &taken);
+
 /// ZONE-MOVE-OPTIONS `MaxTotalTargetCMC$` / `MaxTotalTargetPower$` (@p key) on a targeted card move (ChangeZone,
 /// Destroy): the targets' total value may not pass the limit. An integer, or an `X` / `Count$...` amount the server
 /// works out when it plans the move (needs the face's @p svars). A limit reading a target or a trigger value, or one
