@@ -418,6 +418,28 @@ TEST_F(CloneTargetTest, InheritedTargetWithValidSelectorBecomesACopyOfTheParentT
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
 }
 
+// The Animus: the link's own target becomes a copy of the card an earlier link targeted (`Defined$ ParentTarget`),
+// read as the copied card while `CloneTarget$ ThisTargetedCard` names the permanent that becomes the copy.
+TEST_F(CloneTargetTest, ThisTargetedCardBecomesACopyOfADefinedParentTarget)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *giant = put(players[1], "Test Giant");
+    EffectPlan plan;
+    ASSERT_EQ(planLine(*this,
+                       "DB$ Clone | Defined$ ParentTarget | ValidTgts$ Creature.YouCtrl | "
+                       "CloneTarget$ ThisTargetedCard | Duration$ UntilYourNextTurn",
+                       nullptr, bear, {giant}, plan)
+                  .toStdString(),
+              std::string());
+    ASSERT_EQ(plan.effects.size(), 1);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> steps;
+    plan.effects.first()->execute(ges, steps);
+    EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
+    EXPECT_TRUE(giant->getCopyOf().isEmpty());
+}
+
 // The optional form asks once for the whole set of permanents: no plans nothing, yes plans the copies.
 TEST_F(CloneTargetTest, OptionalValidAsksBeforeBecomingACopy)
 {
