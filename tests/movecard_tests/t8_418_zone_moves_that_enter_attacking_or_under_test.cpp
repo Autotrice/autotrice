@@ -20,11 +20,13 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -95,12 +97,16 @@ const char *kScripts[][2] = {
                "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ChangeType$ Permanent.YouOwn | "
                "DifferentNames$ True | ChangeNum$ X | Hidden$ True\n"
                "SVar:X:Count$ValidGraveyard Permanent.YouOwn$DifferentCardNames\n"},
+    // Shelob, Dread Weaver's shape: a targeted exiled card returns under the caster's control.
+    {"reclaim", "Name:Test Reclaim\nManaCost:1 B\nTypes:Sorcery\n"
+                "A:SP$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ValidTgts$ Creature | "
+                "GainControl$ True | Tapped$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Return", "Test Zombie"}) {
+    for (const char *name : {"Test Return", "Test Reclaim", "Test Zombie"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -109,6 +115,18 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
+}
+
+QString notices(const GameEventStorage &ges)
+{
+    QStringList out;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            out.append(QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason()));
+        }
+    }
+    return out.join(QStringLiteral(" | "));
 }
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
@@ -242,6 +260,21 @@ protected:
         return player->cmdPromptResponse(reply, rc, ges);
     }
 
+    static Response::ResponseCode
+    arrowToCard(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        arrow.set_target_zone(target->getZone()->getName().toStdString());
+        arrow.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(arrow, rc, ges);
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player)
     {
         Command_UndoResolve cmd;
@@ -280,6 +313,29 @@ TEST_F(T8_418_ZoneMovesTest, TriggeredReturnFromAListedOriginReadsGainControl)
     EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Battlefield | "
                         "Defined$ TriggeredNewCardLKICopy | GainControl$ ChosenPlayer")
                     .contains(QStringLiteral("param:ChangeZone.GainControl")));
+    // Shelob, Dread Weaver: a targeted exiled card returns under the caster's control.
+    EXPECT_FALSE(reasons("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ValidTgts$ Creature | "
+                         "GainControl$ True | Tapped$ True")
+                     .contains(QStringLiteral("param:ChangeZone.GainControl")));
+    EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ValidTgts$ Creature | "
+                        "GainControl$ ChosenPlayer")
+                    .contains(QStringLiteral("param:ChangeZone.GainControl")));
+}
+
+TEST_F(T8_418_ZoneMovesTest, TargetedExiledCardComesBackUnderTheCastersControl)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], QStringLiteral("Test Zombie"), ZoneNames::EXILE);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Reclaim"), ZoneNames::STACK);
+    ASSERT_EQ(arrowToCard(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], spell, done), Response::RespOk) << notices(done).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Zombie"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Zombie"), 0);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Zombie"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Zombie"), 1);
 }
 
 TEST_F(T8_418_ZoneMovesTest, PickRefusesTwoCardsWithTheSameName)

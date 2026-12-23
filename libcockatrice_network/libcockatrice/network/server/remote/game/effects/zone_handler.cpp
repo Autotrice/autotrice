@@ -2488,12 +2488,15 @@ public:
         if (spec.rememberLki && !ctx.remembered) {
             return QStringLiteral("this remembers the moved cards the server can't follow; resolve it by hand");
         }
+        // A card named by the effect (Remembered, ExiledWith), or one leaving a graveyard, a library or a hand, may
+        // change controller; so may an exiled card, picked (planChosen) or targeted (planCards moves it out of exile
+        // with the taker).
         if (spec.gainControl &&
             (destination != QLatin1String(ZoneNames::TABLE) || !ctx.caster ||
              (spec.defined != QLatin1String("Remembered") && spec.defined != QLatin1String("ExiledWith") &&
               origin != QLatin1String(ZoneNames::GRAVE) && origin != QLatin1String(ZoneNames::DECK) &&
               origin != QLatin1String(ZoneNames::HAND) && !definedAnywhere &&
-              !(origin == QLatin1String(ZoneNames::EXILE) && !ctx.targeted && spec.defined.isEmpty())))) {
+              !(origin == QLatin1String(ZoneNames::EXILE) && spec.defined.isEmpty())))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         Server_Player *taker = spec.gainControl ? ctx.caster : nullptr;

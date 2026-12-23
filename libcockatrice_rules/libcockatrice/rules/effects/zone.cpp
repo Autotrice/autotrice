@@ -2327,6 +2327,11 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     if (ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard")) {
         reasons.append(gainControlReasons(ability, ability.param(QStringLiteral("Destination")).trimmed(),
                                           QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
+    } else if (ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Exile")) {
+        // ZONE-EXILE-TARGET: a targeted exiled card put onto the battlefield enters under the caster's control
+        // (Shelob, Dread Weaver); the server moves it out of exile with the taker.
+        reasons.append(gainControlReasons(ability, ability.param(QStringLiteral("Destination")).trimmed(),
+                                          QStringLiteral("ChangeZone"), GainControlForms::TrueOnly));
     } else if (ability.has(QStringLiteral("GainControl"))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
