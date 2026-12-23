@@ -486,6 +486,16 @@ bool keywordRemovalMatches(const QString &lost, const QString &keyword)
     if (lost == QLatin1String("Ward")) {
         return keyword.startsWith(QLatin1String("Ward"));
     }
+    // `AllSuffixKeywords$ walk` ("loses all landwalk abilities"): every keyword of the family ends with the suffix.
+    // The family is dynamic (`Forestwalk`, `Landwalk:Forest`, `Landwalk:ChosenType`), so the suffix is matched
+    // against the keyword the reader has, case-insensitively like Forge.
+    if (lost.startsWith(QLatin1String("AllSuffixKeywords:"))) {
+        const QString suffix = lost.mid(18).trimmed();
+        // `Landwalk:Forest` is the landwalk family with a parameter: the base name carries the suffix.
+        const QString base = keyword.section(QLatin1Char(':'), 0, 0);
+        return !suffix.isEmpty() &&
+               (keyword.endsWith(suffix, Qt::CaseInsensitive) || base.endsWith(suffix, Qt::CaseInsensitive));
+    }
     return false;
 }
 

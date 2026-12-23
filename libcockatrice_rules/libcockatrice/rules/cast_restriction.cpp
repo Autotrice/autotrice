@@ -74,14 +74,15 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         }
     }
 
-    const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (effectZone == QLatin1String("All")) {
-        out.everyZone = true;
-    } else if (effectZone == QLatin1String("Command") && out.kind == CastWithFlash) {
-        out.commandZone = true;
-    } else if (effectZone != QLatin1String("Battlefield")) {
-        out.reasons.append(QStringLiteral("zone:") + effectZone);
+    // ZONE-WORDS: the zones the static is active in, read by the one shared helper. A flash grant from an emblem or
+    // effect in the command zone is read; `All` (every zone) is kept as a flag.
+    QSet<QString> activeZones = {QStringLiteral("Battlefield")};
+    if (out.kind == CastWithFlash) {
+        activeZones.insert(QStringLiteral("Command"));
     }
+    bool commandZone = false;
+    staticZoneOk(ability, activeZones, out.reasons, QStringLiteral("EffectZone"), &out.everyZone, &commandZone);
+    out.commandZone = out.commandZone || commandZone;
 
     if (ability.has(QStringLiteral("ValidCard"))) {
         QString validCard = ability.param(QStringLiteral("ValidCard"));
@@ -250,11 +251,21 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             out.sa = SaKind::Equip;
         } else {
             // The shared spell/ability selector: a CastWithFlash naming spell properties is judged when the
-            // spell is cast (CastRestrictionStatic::saSelector). The other kinds keep their own server check,
-            // which the enum above is, so a form it does not name stays a reason.
+            // spell is cast, and a CantBeActivated naming activated-ability kinds the activation check reads is
+            // judged when the ability is activated (CastRestrictionStatic::saSelector). The other kinds keep
+            // their own server check, which the enum above is, so a form it does not name stays a reason.
             SpellAbilitySelector selector = SpellAbilitySelector::parse(sa);
+            static const QSet<QString> activationKinds = {"ManaAbility", "Loyalty", "hasTapCost"};
+            bool withinActivationKinds = true;
+            for (const QString &kind : selector.namedActivatedKinds()) {
+                withinActivationKinds = withinActivationKinds && activationKinds.contains(kind);
+            }
+            const bool activationReadable =
+                selector.isSupported() && selector.namesActivated() && !selector.namesSpell() && withinActivationKinds;
             if (out.kind == CastWithFlash && selector.isSupported() && selector.namesSpell() &&
                 !selector.namesActivated()) {
+                out.saSelector = selector;
+            } else if (out.kind == CantBeActivated && activationReadable) {
                 out.saSelector = selector;
             } else {
                 out.reasons.append(QStringLiteral("valid_sa:") + sa);

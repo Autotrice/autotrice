@@ -2888,6 +2888,16 @@ void offerTriggers(Server_Game *game,
             offer->setXPaid(watcher.card->getXPaid());
         }
         offer->setOfferedEvent(recordFor(game, c, event));
+        if (fromEffect) {
+            // SPAWNER-REF: a delayed trigger carries the record of the trigger that made it, so its chain's
+            // `Spawner>` subjects read the original event instead of this offer's own.
+            for (const EffectStatic &entry : game->getEffectStatics()) {
+                if (entry.id == watcher.effectId && entry.spawnerEvent) {
+                    offer->setSpawnerEvent(*entry.spawnerEvent);
+                    break;
+                }
+            }
+        }
         if (limit > 0) {
             if (watcher.card) {
                 watcher.card->addActivation(limitKey, limitEpoch);
@@ -2977,6 +2987,12 @@ void offerAttackCosts(Server_Game *game,
         for (const rules::ScriptAbility &line : face->statics) {
             const rules::OptionalAttackCost cost = rules::OptionalAttackCost::parse(line);
             if (!cost.isSupported() || (!cost.triggerSvar.isEmpty() && !face->svars.contains(cost.triggerSvar))) {
+                continue;
+            }
+            // OPT-ATTACK-COST: the gate ("if CARDNAME hasn't been exerted this turn") must provably hold before the
+            // cost is offered: a wrong offer is worse than none.
+            if (cost.condition.conditional && serverrules::gateConditionHolds(game, *library, cost.condition, *face,
+                                                                              controller, card) != rules::Match::Yes) {
                 continue;
             }
             QString text = line.param(QStringLiteral("Description")).trimmed();

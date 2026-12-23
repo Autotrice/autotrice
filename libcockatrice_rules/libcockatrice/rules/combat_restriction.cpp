@@ -127,18 +127,17 @@ AttackRequirement AttackRequirement::parse(const ScriptAbility &ability)
         result.reasons.append(result.condition.reasons);
     }
     for (const auto &[key, value] : ability.params) {
-        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || StaticCondition::isGateKey(key)) {
+        Q_UNUSED(value);
+        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || StaticCondition::isGateKey(key) ||
+            key == QLatin1String("EffectZone")) {
             continue;
         }
-        if (key == QLatin1String("EffectZone")) {
-            // An emblem or effect static is as active as a battlefield one.
-            if (value.trimmed() != QLatin1String("Battlefield") && value.trimmed() != QLatin1String("Command")) {
-                result.reasons.append(QStringLiteral("zone:") + value.trimmed());
-            }
-        } else if (key != QLatin1String("ValidCard") && key != QLatin1String("ValidAttacker")) {
+        if (key != QLatin1String("ValidCard") && key != QLatin1String("ValidAttacker")) {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
     }
+    // ZONE-WORDS: a requirement from the battlefield or the command zone (an emblem or effect) is read.
+    staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
     for (const QString &key : {QStringLiteral("ValidCard"), QStringLiteral("ValidAttacker")}) {
         if (!ability.has(key)) {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
@@ -271,10 +270,8 @@ DeclaresCombat DeclaresCombat::parse(const ScriptAbility &ability)
     if (affectedZone != QLatin1String("Battlefield")) {
         result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:AffectedZone")));
     }
-    const QString zone = rest.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
-        result.reasons.append(QStringLiteral("zone:") + zone);
-    }
+    // ZONE-WORDS: a restriction from the battlefield or the command zone (an emblem or effect) is read.
+    staticZoneOk(rest, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
     return result;
 }
 
@@ -343,10 +340,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         if (affectedZone != QLatin1String("Battlefield")) {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:AffectedZone")));
         }
-        const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
-            result.reasons.append(QStringLiteral("zone:") + zone);
-        }
+        // ZONE-WORDS: a restriction from the battlefield or the command zone (an emblem or effect) is read.
+        staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
         return result;
     }
     if (ability.api == QLatin1String("Continuous")) {
@@ -565,11 +560,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             result.unlessDefender.append(test);
         }
     }
-    // A static from the command zone (an emblem or effect) is as active as one on the battlefield.
-    const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
-        result.reasons.append(QStringLiteral("zone:") + zone);
-    }
+    // ZONE-WORDS: a static from the command zone (an emblem or effect) is as active as one on the battlefield.
+    staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
 
     const bool allowX = result.kind == CantBeBlocked || result.kind == CantAttack || result.kind == CantBlock;
     if (!attackerKey.isEmpty()) {

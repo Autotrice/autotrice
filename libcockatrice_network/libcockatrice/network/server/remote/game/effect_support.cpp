@@ -573,6 +573,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             board.exileKnown = true;
         }
+        // `Count$ValidCommand`: the command zone is public, so every player's commanders are listed as facts.
+        for (const Server_Card *card : cardsIn(player, ZoneNames::COMMAND)) {
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            placeFacts(facts, card, player, ZoneNames::COMMAND);
+            facts.ownerKnown = true;
+            facts.youOwn = mine;
+            board.commandZone.append(facts);
+        }
+        board.commandKnown = true; // every command zone was listed above, so an empty count is a real 0
         // `Count$ValidStack`: every stack object, the resolving spell included. Cast-from facts come from the card's
         // cast record, so a selector that needs them stays Unknown when the server never saw it cast.
         if (const Server_CardZone *stackZone = player->getZones().value(ZoneNames::STACK)) {
@@ -1404,6 +1413,8 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
         snap.offeredTrigger = card->getOfferedTrigger();
         snap.offeredTriggerSvar = card->getOfferedTriggerSvar();
         snap.offeredEvent = card->getOfferedEvent();
+        snap.spawnerEvent = card->getSpawnerEvent();
+        snap.spawnerEventSet = card->hasSpawnerEvent();
         snap.offeredAbility = card->getOfferedAbility();
         if (const Server_Card *source = card->getOfferedTriggerSource()) {
             snap.offeredTriggerSourceId = source->getId();
@@ -1580,6 +1591,9 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
                     c->setOfferedTrigger(snap.offeredTrigger, source);
                     c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
                     c->setOfferedEvent(snap.offeredEvent);
+                    if (snap.spawnerEventSet) {
+                        c->setSpawnerEvent(snap.spawnerEvent);
+                    }
                 }
             }
             return c;

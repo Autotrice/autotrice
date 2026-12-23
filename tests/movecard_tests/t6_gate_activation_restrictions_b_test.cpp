@@ -3,7 +3,7 @@
  *         OpponentTurn, ActivationZone, Activator, ActivationLimit, SorcerySpeed, GameActivationLimit,
  *         Activation, Activate) never blocks a link that is not an activated ability, nor a registered
  *         family's activated ability whose value the engine interprets. A value it cannot interpret stays
- *         manual, and ValidAfterStack$ (a target constraint, not an activation key) stays manual too.
+ *         manual, and ValidAfterStack$ is judged by the shared target reader beside ValidTgts$.
  *         Made-up scripts only.
  *  @ingroup Tests
  */
@@ -113,20 +113,22 @@ TEST(T6GateActivationRestrictionsB, UninterpretedActivationValuesStayManual)
     expectReason("A:AB$ RemoveCounter | Cost$ 1 | CounterType$ P1P1 | CounterNum$ 1 | "
                  "Activator$ Player.EnchantedController",
                  "param:RemoveCounter.Activator");
-    expectReason("A:AB$ Animate | Cost$ 1 | Defined$ Self | Activation$ Solved", "param:Animate.Activation");
+    // A Case's solved designation is read (#2684); a word nothing reads is not.
+    expectSupported("A:AB$ ChangeZone | Cost$ 1 | Defined$ Self | Origin$ Battlefield | Destination$ Hand | "
+                    "Activation$ Solved");
+    expectReason("A:AB$ Animate | Cost$ 1 | Defined$ Self | Activation$ NoSuchWord", "param:Animate.Activation");
 }
 
-TEST(T6GateActivationRestrictionsB, ValidAfterStackStaysManual)
+TEST(T6GateActivationRestrictionsB, ValidAfterStackIsAStackTimeTargetRestriction)
 {
-    // ValidAfterStack$ narrows the targets by a property they had as the ability was activated. It is a
-    // target constraint the target step would have to judge, not an activation key, so it stays manual.
-    expectReason("A:AB$ DealDamage | Cost$ 1 | ValidTgts$ Opponent | "
-                 "ValidAfterStack$ Ability.IsTargeting Player.hasMoreLife | NumDmg$ 2",
-                 "param:DealDamage.ValidAfterStack");
+    // ValidAfterStack$ narrows the targets by a property they had as the ability was activated. The shared target
+    // reader judges `Ability.IsTargeting <player selector>` beside ValidTgts$ (t8-159).
+    expectSupported("A:AB$ DealDamage | Cost$ 1 | ValidTgts$ Opponent | "
+                    "ValidAfterStack$ Ability.IsTargeting Player.hasMoreLife | NumDmg$ 2");
+    expectSupported("A:AB$ TargetOnly | Cost$ 1 | ValidTgts$ Opponent | "
+                    "ValidAfterStack$ Ability.IsTargeting Player.hasMoreLife");
+    // A count whose amount the face does not define stays manual.
     expectReason("A:AB$ Draw | Cost$ 1 | ValidTgts$ Opponent | "
                  "ValidAfterStack$ Ability.IsTargeting Player.HasCardsInHand_Card_GEY | Defined$ You | NumCards$ 1",
                  "param:Draw.ValidAfterStack");
-    expectReason("A:AB$ TargetOnly | Cost$ 1 | ValidTgts$ Opponent | "
-                 "ValidAfterStack$ Ability.IsTargeting Player.hasMoreLife",
-                 "param:TargetOnly.ValidAfterStack");
 }
