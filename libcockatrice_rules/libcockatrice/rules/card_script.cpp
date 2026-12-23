@@ -963,11 +963,12 @@ CardScript CardScript::parse(const QString &text)
                 if (counters > 0) {
                     etbKeywords.append(QStringLiteral("etbCounter:TIME:%1").arg(counters));
                 }
-                face.triggers.append(ScriptAbility::parse(QStringLiteral(
-                    "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-                    "Execute$ VanishingRemove")));
-                face.svars.insert(QStringLiteral("VanishingRemove"),
-                                  QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1"));
+                face.triggers.append(ScriptAbility::parse(
+                    QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                                   "Execute$ VanishingRemove")));
+                face.svars.insert(
+                    QStringLiteral("VanishingRemove"),
+                    QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1"));
                 face.triggers.append(ScriptAbility::parse(
                     QStringLiteral("Mode$ CounterRemoved | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
                                    "CounterType$ TIME | NewCounterAmount$ 0 | Execute$ VanishingSac")));
@@ -977,15 +978,16 @@ CardScript CardScript::parse(const QString &text)
                 if (counters > 0) {
                     etbKeywords.append(QStringLiteral("etbCounter:FADE:%1").arg(counters));
                 }
-                face.triggers.append(ScriptAbility::parse(QStringLiteral(
-                    "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-                    "CheckSVar$ FadingLeft | SVarCompare$ GE1 | Execute$ FadingRemove")));
-                face.triggers.append(ScriptAbility::parse(QStringLiteral(
-                    "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-                    "CheckSVar$ FadingLeft | SVarCompare$ LT1 | Execute$ FadingSac")));
+                face.triggers.append(ScriptAbility::parse(
+                    QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                                   "CheckSVar$ FadingLeft | SVarCompare$ GE1 | Execute$ FadingRemove")));
+                face.triggers.append(ScriptAbility::parse(
+                    QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                                   "CheckSVar$ FadingLeft | SVarCompare$ LT1 | Execute$ FadingSac")));
                 face.svars.insert(QStringLiteral("FadingLeft"), QStringLiteral("Count$CardCounters.FADE"));
-                face.svars.insert(QStringLiteral("FadingRemove"),
-                                  QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ FADE | CounterNum$ 1"));
+                face.svars.insert(
+                    QStringLiteral("FadingRemove"),
+                    QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ FADE | CounterNum$ 1"));
                 face.svars.insert(QStringLiteral("FadingSac"), QStringLiteral("DB$ Sacrifice"));
             }
         }

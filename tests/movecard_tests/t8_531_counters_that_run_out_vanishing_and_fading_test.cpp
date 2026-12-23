@@ -1,7 +1,7 @@
 /** @file t8_531_counters_that_run_out_vanishing_and_fading_test.cpp
  *  @brief K:Vanishing / K:Fading enter with their counters, lose one each upkeep and are sacrificed when they run out
- *         (KW-VANISHING, KW-FADING). Scripts are made-up cards in Forge syntax plus real cards when FORGE_CARDSFOLDER is
- *         set.
+ *         (KW-VANISHING, KW-FADING). Scripts are made-up cards in Forge syntax plus real cards when FORGE_CARDSFOLDER
+ * is set.
  *  @ingroup Tests
  */
 
@@ -101,10 +101,9 @@ const char *kScripts[][2] = {
     {"vwall", "Name:Test Vanishing Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Vanishing:2\n"},
     {"fwall", "Name:Test Fading Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Fading:3\n"},
     {"bare", "Name:Test Bare Vanisher\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:etbCounter:TIME:2\nK:Vanishing\n"},
-    {"drain",
-     "Name:Test Time Drain\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Vanishing:2\n"
-     "A:AB$ RemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ TIME | CounterNum$ 2 | "
-     "SpellDescription$ Remove two time counters from CARDNAME.\n"},
+    {"drain", "Name:Test Time Drain\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Vanishing:2\n"
+              "A:AB$ RemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ TIME | CounterNum$ 2 | "
+              "SpellDescription$ Remove two time counters from CARDNAME.\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -367,8 +366,7 @@ TEST(VanishingFadingParse, VanishingExpandsToEtbCountersUpkeepRemovalAndSacrific
         rules::CardScript::parse(QStringLiteral("Name:X\nTypes:Creature\nPT:1/1\nK:Vanishing:2\n"));
     ASSERT_EQ(script.faces.size(), 1);
     const rules::CardFace &face = script.faces[0];
-    EXPECT_TRUE(face.keywords.contains(QStringLiteral("etbCounter:TIME:2")))
-        << face.keywords.join(",").toStdString();
+    EXPECT_TRUE(face.keywords.contains(QStringLiteral("etbCounter:TIME:2"))) << face.keywords.join(",").toStdString();
     ASSERT_EQ(face.triggers.size(), 2);
     EXPECT_EQ(face.triggers[0].api, QStringLiteral("Phase"));
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Phase")), QStringLiteral("Upkeep"));
@@ -389,8 +387,8 @@ TEST(VanishingFadingParse, VanishingExpandsToEtbCountersUpkeepRemovalAndSacrific
     EXPECT_TRUE(support.keywordLines[0].parsed) << support.keywordLines[0].reasons.join(",").toStdString();
     EXPECT_TRUE(support.keywordLines[1].parsed) << support.keywordLines[1].reasons.join(",").toStdString();
     for (const rules::AbilitySupport &ability : support.abilities) {
-        EXPECT_TRUE(ability.reasons.isEmpty()) << ability.source.toStdString() << ": "
-                                               << ability.reasons.join(",").toStdString();
+        EXPECT_TRUE(ability.reasons.isEmpty())
+            << ability.source.toStdString() << ": " << ability.reasons.join(",").toStdString();
     }
 }
 
@@ -400,8 +398,7 @@ TEST(VanishingFadingParse, FadingExpandsToEtbCountersAndGatedUpkeepTriggersThatC
         rules::CardScript::parse(QStringLiteral("Name:X\nTypes:Creature\nPT:1/1\nK:Fading:3\n"));
     ASSERT_EQ(script.faces.size(), 1);
     const rules::CardFace &face = script.faces[0];
-    EXPECT_TRUE(face.keywords.contains(QStringLiteral("etbCounter:FADE:3")))
-        << face.keywords.join(",").toStdString();
+    EXPECT_TRUE(face.keywords.contains(QStringLiteral("etbCounter:FADE:3"))) << face.keywords.join(",").toStdString();
     ASSERT_EQ(face.triggers.size(), 2) << "one removes while there is a counter, one sacrifices when there is none";
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Phase")), QStringLiteral("Upkeep"));
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("CheckSVar")), QStringLiteral("FadingLeft"));
@@ -422,8 +419,8 @@ TEST(VanishingFadingParse, FadingExpandsToEtbCountersAndGatedUpkeepTriggersThatC
     EXPECT_TRUE(support.keywordLines[0].parsed) << support.keywordLines[0].reasons.join(",").toStdString();
     EXPECT_TRUE(support.keywordLines[1].parsed) << support.keywordLines[1].reasons.join(",").toStdString();
     for (const rules::AbilitySupport &ability : support.abilities) {
-        EXPECT_TRUE(ability.reasons.isEmpty()) << ability.source.toStdString() << ": "
-                                               << ability.reasons.join(",").toStdString();
+        EXPECT_TRUE(ability.reasons.isEmpty())
+            << ability.source.toStdString() << ": " << ability.reasons.join(",").toStdString();
     }
 }
 
