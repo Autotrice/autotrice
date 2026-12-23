@@ -663,6 +663,11 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
     if (spec.cloneTarget == QLatin1String("Self") || spec.cloneTarget == QLatin1String("ParentTarget")) {
         return copiesTarget && spec.defined.isEmpty();
     }
+    if (spec.cloneTarget == QLatin1String("ThisTargetedCard")) {
+        // The link's own target becomes the copy and `Defined$` names the card being copied: planCloneTarget reads
+        // the two separately. Keep this in step with the checkCopy allowance in effects/copy_permanent.cpp.
+        return copiesTarget && !spec.defined.isEmpty() && rules::DefinedSpec::parse(spec.defined).isSupported();
+    }
     return false;
 }
 
