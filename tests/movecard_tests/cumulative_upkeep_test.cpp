@@ -122,13 +122,14 @@ public:
 const char *kScripts[][2] = {
     {"wall", "Name:Test Aging Wall\nManaCost:1\nTypes:Enchantment\nK:Cumulative upkeep:1 G\n"},
     {"hurt", "Name:Test Aching Wall\nManaCost:1\nTypes:Enchantment\nK:Cumulative upkeep:PayLife<1>:Pay 1 life.\n"},
+    {"dark", "Name:Test Dark Wall\nManaCost:1\nTypes:Enchantment\nK:Cumulative upkeep:B PayLife<1>:Pay {B} and 1 life.\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Aging Wall", "Test Aching Wall", "Mystic Remora", "Glacial Chasm"}) {
+    for (const char *name : {"Test Aging Wall", "Test Aching Wall", "Test Dark Wall", "Mystic Remora", "Glacial Chasm"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -512,6 +513,38 @@ TEST_F(CumulativeUpkeepTest, AgeCounterEachUpkeepAndThePaymentScalesWithIt)
     EXPECT_EQ(ageOf(wall), 2);
     EXPECT_EQ(pool(players[0], 'G'), 0) << "{1}{G} twice";
     EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, wall));
+}
+
+TEST_F(CumulativeUpkeepTest, ManaAndLifeCostRepeatsWithTheAgeCounters)
+{
+    // t8-077: "Pay {B} and 1 life" is the whole cost once per age counter, mana included.
+    startGame();
+    Server_Card *wall = put(players[0], "Test Dark Wall");
+    ASSERT_NE(wall, nullptr);
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    floatMana(players[0], 'B', 3);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("{B}, 1 life")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    answer(players[0], 0);
+    EXPECT_EQ(ageOf(wall), 1);
+    EXPECT_EQ(pool(players[0], 'B'), 2) << "{B} once";
+    EXPECT_EQ(players[0]->getLifeTotal(), 39) << "1 life once";
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, wall));
+
+    toNextUpkeepOfPlayerZero();
+    floatMana(players[0], 'B', 3); // the pool emptied between phases; 3 would cover one {B}, not two
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("{B}{B}, 2 life")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    answer(players[0], 0);
+    EXPECT_EQ(ageOf(wall), 2);
+    EXPECT_EQ(pool(players[0], 'B'), 1) << "{B} twice of 3";
+    EXPECT_EQ(players[0]->getLifeTotal(), 37) << "1 life twice";
 }
 
 TEST_F(CumulativeUpkeepTest, PayingTheScaledCostSpendsItAndUndoReturnsItAndTheCounter)
