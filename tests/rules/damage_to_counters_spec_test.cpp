@@ -34,17 +34,28 @@ TEST(DamageToCounters, PlusAndMinusCounters)
     EXPECT_EQ(shrink.damageAmount.counterType, "-1/-1");
 }
 
-TEST(DamageToCounters, OtherShapesAreReadAsAPlainBody)
+TEST(DamageToCounters, AFixedCountAndASourceFilterAreRead)
 {
-    // These are not the counter line above, but damage to a card runs its body as a chain since #2810.
-    for (const ReplacementSpec &spec :
-         {parse("DB$ PutCounter | Defined$ Self | CounterType$ DEPLETION | CounterNum$ X"),
-          parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1"),
-          parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X",
-                " | ValidSource$ Card.YouCtrl")}) {
-        EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-        EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Chain);
-    }
+    // Since #2823 (Ironscale Hydra puts one counter, only for damage from a creature).
+    const ReplacementSpec one = parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1");
+    ASSERT_EQ(one.kind, ReplacementSpec::DamageAmountLine);
+    EXPECT_EQ(one.damageAmount.mode, ReplacementSpec::DamageAmount::ToCounters);
+    EXPECT_EQ(one.damageAmount.counterAmount, 1);
+    EXPECT_TRUE(one.damageAmount.countersOnHolder);
+    const ReplacementSpec source =
+        parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X", " | ValidSource$ Card.YouCtrl");
+    ASSERT_EQ(source.kind, ReplacementSpec::DamageAmountLine);
+    EXPECT_EQ(source.damageAmount.mode, ReplacementSpec::DamageAmount::ToCounters);
+    EXPECT_EQ(source.damageAmount.counterAmount, 0); // that many
+    EXPECT_FALSE(source.damageAmount.filter.anySource);
+}
+
+TEST(DamageToCounters, AnotherKindOfCounterIsReadAsAPlainBody)
+{
+    // Not the counter line above, but damage to a card runs its body as a chain since #2810.
+    const ReplacementSpec spec = parse("DB$ PutCounter | Defined$ Self | CounterType$ DEPLETION | CounterNum$ X");
+    EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Chain);
 }
 
 TEST(DamageToCounters, UnreadableShapesStayUnsupported)
