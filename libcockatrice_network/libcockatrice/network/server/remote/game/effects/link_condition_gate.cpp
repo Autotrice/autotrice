@@ -1,5 +1,6 @@
 #include "link_condition_gate.h"
 
+#include "../defined_resolver.h"
 #include "../effect_support.h"
 #include "../server_arrow.h"
 #include "../server_card.h"
@@ -15,6 +16,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -223,6 +225,15 @@ const QString &skip()
     return value;
 }
 
+const char *conditionZoneName(const QString &forgeZone)
+{
+    return forgeZone == QLatin1String("Graveyard") ? ZoneNames::GRAVE
+           : forgeZone == QLatin1String("Exile")   ? ZoneNames::EXILE
+           : forgeZone == QLatin1String("Hand")    ? ZoneNames::HAND
+           : forgeZone == QLatin1String("Library") ? ZoneNames::DECK
+                                                   : ZoneNames::STACK;
+}
+
 const QString &dependsOnEarlier()
 {
     static const QString value =
@@ -376,6 +387,17 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         gate.noDifferentColors.kind == rules::DefinedSpec::Kind::Unsupported && gate.lifeTotal.isEmpty() &&
         gate.playerContains.isEmpty() && gate.chosenColor.isEmpty()) {
         return {}; // only a turn, phase, combat or mana gate, and it holds
+    }
+    // `ConditionPlayerDefined$ Remembered` when nobody was remembered: the set contains no one, so the condition fails
+    // (Mishra's War Machine after the discard: no damage, no tap). No earlier link can change that, so it is read
+    // before the writes are judged. A memory the server doesn't know stays with the resolver below, except after a
+    // damage link that a paid UnlessCost$ skipped: that link remembered nobody.
+    if (!gate.playerContains.isEmpty() &&
+        rules::PlayerSpec::parse(gate.playerDefined).kind == rules::PlayerSpec::Kind::RememberedPlayers) {
+        const std::optional<QList<int>> ids = definedresolver::rememberedPlayerIds(ctx);
+        if (ids ? ids->isEmpty() : (ctx.remembered && ctx.remembered->damageSkipped)) {
+            return skip();
+        }
     }
     // LINK-FACTS-FIX: a type or colour test is only as good as the board's types. When a static ability on the board
     // adds, removes or sets card types (a Spacecraft that is a creature from N counters, a permanent that is one from
@@ -624,11 +646,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                     }
                     continue;
                 }
-                const char *name = zoneName == QLatin1String("Graveyard") ? ZoneNames::GRAVE
-                                   : zoneName == QLatin1String("Exile")   ? ZoneNames::EXILE
-                                   : zoneName == QLatin1String("Hand")    ? ZoneNames::HAND
-                                   : zoneName == QLatin1String("Library") ? ZoneNames::DECK
-                                                                          : ZoneNames::STACK;
+                const char *name = conditionZoneName(zoneName);
                 for (Server_Player *player : ctx.players) {
                     Server_CardZone *cards = player->getZones().value(name);
                     for (const Server_Card *card : cards ? cards->getCards() : QList<Server_Card *>()) {
