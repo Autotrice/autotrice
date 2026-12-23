@@ -639,6 +639,8 @@ struct DamageTokenPrevention
     Server_Player *controller = nullptr; ///< who gets the tokens; null when no such line applies
     QString tokenScript;
     QString effectName;
+    /// t8-487: the EffectStatic the line belongs to when the line retires it after the tokens are made, else -1.
+    int effectId = -1;
 };
 DamageTokenPrevention effectTokenPrevention(Server_Game *game,
                                             const rules::CardScriptLibrary &library,

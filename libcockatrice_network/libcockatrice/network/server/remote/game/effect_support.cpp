@@ -3,6 +3,7 @@
 #include "defined_resolver.h"
 #include "effects/link_condition_gate.h"
 #include "effects/replacement_order.h"
+#include "server_arrow.h"
 #include "server_cant_actions.h"
 #include "server_cant_target.h"
 #include "server_card.h"
@@ -1081,6 +1082,24 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 cards.append(serverrules::factsOf(library, card, mine));
             }
             board.triggeredObjectsCards = cards;
+        }
+        // TriggerObjectsSpellAbilityTargets$Valid: the triggering spell's targets, read from the arrows it still has
+        // on the stack (the trigger resolves above it). A spell that has left the stack leaves the count unset.
+        Server_Card *spellCard = event.spellPtr();
+        Server_CardZone *stackZone = spellCard ? spellCard->getZone() : nullptr;
+        auto *spellCaster = stackZone ? qobject_cast<Server_Player *>(stackZone->getPlayer()) : nullptr;
+        if (spellCard && spellCaster && stackZone->getName() == ZoneNames::STACK) {
+            QList<rules::CardFacts> targets;
+            for (const Server_Arrow *arrow : spellCaster->getArrows()) {
+                if (arrow->getStartCard() != spellCard) {
+                    continue;
+                }
+                if (auto *card = qobject_cast<Server_Card *>(arrow->getTargetItem())) {
+                    targets.append(serverrules::factsOf(
+                        library, card, ctx.caster && card->getZone() && card->getZone()->getPlayer() == ctx.caster));
+                }
+            }
+            board.triggeredSpellAbilityTargets = targets;
         }
         const auto fillPlayer = [&](std::optional<rules::BoardView::TriggeredPlayerView> &view, int id) {
             if (id < 0) {
@@ -3310,6 +3329,11 @@ bool effectPreventsDamage(Server_Game *game,
                 if (effectName) {
                     *effectName = entry.card->getName();
                 }
+                // t8-487: a turn-long shield that gains life (Chant of Vitu-Ghazi) reports its controller for every
+                // prevented amount; the caller adds the life.
+                if (!retires && by && i < entry.gainsLife.size() && entry.gainsLife[i]) {
+                    by->gainLifePlayerId = entry.controller->getPlayerId();
+                }
                 return true;
             }
             if (by->spent.contains(entry.effectId)) {
@@ -3422,7 +3446,8 @@ DamageTokenPrevention tokenPreventionLine(Server_Game *game,
             if (line) {
                 *line = entry.card;
             }
-            return {entry.controller, spec.prevention.tokenScript, entry.card->getName()};
+            return {entry.controller, spec.prevention.tokenScript, entry.card->getName(),
+                    spec.prevention.retiresEffect ? entry.effectId : -1};
         }
     }
     return {};

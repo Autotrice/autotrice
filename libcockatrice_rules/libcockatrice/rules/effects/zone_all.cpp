@@ -19,8 +19,9 @@ namespace
 {
 
 /// The links after a shuffle (or a move into a library) are planned against the library as it was before it, so only
-/// links that read no library card may follow.
-bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+/// links that read no library card may follow. @p shuffled says the link before the chain already shuffles it: a Mill
+/// then runs after the resolver's pause, planned on the shuffled library.
+bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString> *svars, bool shuffled = false)
 {
     static const QSet<QString> safe = {"Draw",       "GainLife",      "LoseLife",   "Fog",         "Cleanup",
                                        "Nothing",    "SetLife",       "Untap",      "Tap",         "Effect",
@@ -50,7 +51,10 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
         const bool nonLibMove =
             (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
             !link.param(QStringLiteral("Origin")).contains(QLatin1String("Library"));
-        if (!safe.contains(link.api) && !nonLibMove) {
+        // T8-480: a Mill after the shuffle is planned once the shuffle has run (the resolver pauses), so it reads
+        // the library the shuffle leaves. Other library readers stay manual here.
+        const bool millAfterShuffle = shuffled && link.api == QLatin1String("Mill");
+        if (!safe.contains(link.api) && !nonLibMove && !millAfterShuffle) {
             return false;
         }
         next = link.param(QStringLiteral("SubAbility")).trimmed();
@@ -362,7 +366,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         const bool toLib = spec.hasDestination && spec.destination == ZoneMoveSpec::Zone::Library;
         const bool shuffleFalseNonLib = shuffleVal == QLatin1String("False") && spec.hasDestination && !toLib;
         const bool shuffleTrueOk =
-            shuffleTrue && spec.hasDestination && (toLib || fromLibrary) && shuffleChainSafe(ability, svars);
+            shuffleTrue && spec.hasDestination && (toLib || fromLibrary) && shuffleChainSafe(ability, svars, true);
         if (!shuffleFalseNonLib && !shuffleTrueOk) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.Shuffle"));
         }

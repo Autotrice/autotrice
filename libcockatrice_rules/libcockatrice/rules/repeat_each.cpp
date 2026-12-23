@@ -429,8 +429,8 @@ bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, 
         }
         if (library) {
             // A library is all its owner's, so its size is read as that player's own cards (the CountExpr's
-            // TargetedPlayer library form).
-            if (part != QLatin1String("Card.TargetedPlayerCtrl")) {
+            // TargetedPlayer library form). `Card.TargetedPlayerOwn` is the same read already written that way.
+            if (part != QLatin1String("Card.TargetedPlayerCtrl") && part != QLatin1String("Card.TargetedPlayerOwn")) {
                 return false;
             }
             counted << QStringLiteral("Card.TargetedPlayerOwn");
@@ -461,6 +461,26 @@ bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, 
                counted.join(QLatin1Char(',')) + math;
     out.count = true;
     return CountExpr::parse(out.stat, iterationSvars(svars, depth)).isSupported();
+}
+
+/// The per-iteration amount a link's value names: a whole count expression first (the iteration player standing in
+/// for the remembered one), then a plain player stat (`PlayerCountRemembered$LifeTotal/ThirdUp`). A failed count read
+/// leaves nothing behind in @p out.
+bool parseIterationAmount(const QString &text, const QMap<QString, QString> &svars, RepeatEachPlan::Amount &out)
+{
+    {
+        RepeatEachPlan::Amount counted;
+        if (parseCountAmount(text, svars, counted)) {
+            out = counted;
+            return true;
+        }
+    }
+    RepeatEachPlan::Amount stat;
+    if (parseAmount(text, stat)) {
+        out = stat;
+        return true;
+    }
+    return false;
 }
 
 bool takesCountAmount(const QString &api, const QString &key)
@@ -506,6 +526,7 @@ bool takesDeferredAmount(const QString &api, const QString &key)
         {"Draw", {"NumCards"}},       {"Mill", {"NumCards"}},     {"LoseLife", {"LifeAmount"}},
         {"GainLife", {"LifeAmount"}}, {"DealDamage", {"NumDmg"}}, {"Discard", {"NumCards"}},
         {"Sacrifice", {"Amount"}},    {"Token", {"TokenAmount"}}, {"Repeat", {"MaxRepeat"}},
+        {"Mana", {"Amount"}},
     };
     return keys.value(api).contains(key);
 }
@@ -634,6 +655,13 @@ bool earlierLinkDisturbsStat(int index, const QString &stat, const QList<ScriptA
 linkfacts::Reads deferredCountReads(const RepeatEachPlan::Amount &amount)
 {
     linkfacts::Reads reads = countReads(amount);
+    // A remembered LKI list holds last-known values: a link that changes the cards (counters, pump, a move) does
+    // not change what the list records, so only a write to the remembered set itself disturbs it.
+    if (amount.stat.startsWith(QLatin1String("RememberedLKI$"))) {
+        reads.facts = linkfacts::Facts();
+        reads.facts.bits = linkfacts::Other;
+        return reads;
+    }
     const QString head = amount.stat.section(QLatin1Char(' '), 0, 0);
     if (head == QLatin1String("Count$ValidHand")) {
         reads.facts.bits |= linkfacts::Hand;
@@ -1069,6 +1097,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         amount.key = key;
         amount.stat = text.trimmed();
         amount.count = true;
+        amount.lastKnownList = amount.stat.startsWith(QLatin1String("RememberedLKI$"));
         deferredCounts.append(amount);
     };
     QSet<QString> seen;
@@ -1332,13 +1361,19 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // Phyresis Outbreak: `-X` from the pass player's counters. It is worked out when the resolve is
                 // planned, before an earlier link (`Poison`) gives them, and no check here sees that link.
                 r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
-            } else if (Amount amount; takesCountAmount(sub.api, key) && parseCountAmount(value, svars, amount)) {
+            } else if (Amount amount; takesCountAmount(sub.api, key) && parseIterationAmount(value, svars, amount)) {
                 // A count written out on the link itself (not an SVar name), measured per pass: the iteration player
                 // stands in for the remembered one and the number is baked like every other amount
-                // (Killing Wave's ChooseCard | Amount$ Count$Valid Creature.RememberedPlayerCtrl).
-                amount.link = linkIndex;
-                amount.key = key;
-                plan.amounts.append(amount);
+                // (Killing Wave's ChooseCard | Amount$ Count$Valid Creature.RememberedPlayerCtrl). A plain player
+                // stat (`PlayerCountRemembered$LifeTotal/HalfUp`) is baked the same way, and is stale if a link
+                // before it in the pass writes what it reads.
+                if (!amount.count && earlierLinkDisturbsStat(linkIndex, amount.stat, plan.chain)) {
+                    r << QStringLiteral("repeat:%1.%2.after-effect").arg(sub.api, key);
+                } else {
+                    amount.link = linkIndex;
+                    amount.key = key;
+                    plan.amounts.append(amount);
+                }
             } else if ((key == QLatin1String("DefinedCards") ||
                         (readsIterationPlayerSelector(key) &&
                          ValidSelector::parse(iterationPlayerSelector(value)).isSupported())) &&
@@ -1361,16 +1396,22 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 const QString amountText = svars.value(value.trimmed());
                 if (!parseAmount(amountText, amount) &&
                     !((takesCountAmount(sub.api, key) || condition) && parseCountAmount(amountText, svars, amount))) {
-                    // T8-439: a count the plan cannot bake is left to the resolver when the ordinary amount reader
-                    // can work it out while the pass runs (the pass frame supplies the remembered player or card):
-                    // RememberedLKI, TriggeredCard totals, a colour chosen earlier in the chain. A plain
-                    // Remembered$Amount stays with the remembered-set machinery above.
-                    const bool deferred = takesCountAmount(sub.api, key) && !rememberedAmountText(amountText) &&
-                                          CountExpr::parseAmount(value, svars).isSupported();
-                    if (!deferred) {
-                        r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                    if (condition && CountExpr::parseAmount(value, svars).isSupported()) {
+                        // The gate is measured when the link runs, with the pass frame in place (the iteration
+                        // player is the remembered one and the chain's cards are its memory), and the link's own
+                        // check reads the expression (Kroxa's discarded nonland cards).
                     } else {
-                        deferCount(linkIndex, key, amountText);
+                        // T8-439: a count the plan cannot bake is left to the resolver when the ordinary amount
+                        // reader can work it out while the pass runs (the pass frame supplies the remembered player
+                        // or card): RememberedLKI, TriggeredCard totals, a colour chosen earlier in the chain. A
+                        // plain Remembered$Amount stays with the remembered-set machinery above.
+                        const bool deferred = takesCountAmount(sub.api, key) && !rememberedAmountText(amountText) &&
+                                              CountExpr::parseAmount(value, svars).isSupported();
+                        if (!deferred) {
+                            r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                        } else {
+                            deferCount(linkIndex, key, amountText);
+                        }
                     }
                 } else if (linkIndex != 0 && !amount.count &&
                            earlierLinkDisturbsStat(linkIndex, amount.stat, plan.chain)) {
@@ -1494,7 +1535,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             }
         }
         const QString where = QStringLiteral("repeat:%1.%2").arg(plan.chain[amount.link].api, amount.key);
-        if (linkfacts::conflicts(reads, iteration) && !scopedWrites) {
+        // A remembered last-known list is materialized when the pass is planned: a link that changes the cards does
+        // not change what it records, so only the turn-history check below applies to it.
+        if (!amount.lastKnownList && linkfacts::conflicts(reads, iteration) && !scopedWrites) {
             r << where + QStringLiteral(".after-iteration");
         }
         // A turn-history count is read before the pass runs, so a link before it in this iteration that changes

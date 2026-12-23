@@ -588,7 +588,9 @@ TEST_F(GainControlTest, ACardThatLeftIsPrunedAndUndoIsRefused)
     EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
     game->setActivePlayer(1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 2); // the spell and the bear
+    // CR 400.3: the stolen bear goes to its owner's graveyard, not the taker's.
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1); // the spell
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1); // the bear
 }
 
 TEST_F(GainControlTest, StealingTwiceInATurnReturnsTheCardToTheFirstController)

@@ -116,7 +116,7 @@ const char *kScripts[][2] = {
     {"fofface",
      "Name:Test Fof Face\nManaCost:B\nTypes:Instant\nA:SP$ PeekAndReveal | PeekAmount$ 3 | RememberRevealed$ True | "
      "NoPeek$ True | SubAbility$ DBTwoPiles\nSVar:DBTwoPiles:DB$ TwoPiles | Defined$ You | DefinedCards$ Remembered | "
-     "Separator$ Opponent | FaceDown$ One | ChosenPile$ DBHand\nSVar:DBHand:DB$ ChangeZone | Defined$ Remembered | "
+     "Separator$ Opponent | FaceDown$ Bogus | ChosenPile$ DBHand\nSVar:DBHand:DB$ ChangeZone | Defined$ Remembered | "
      "Origin$ Library | Destination$ Hand\n"},
     // trigger:Clashed: Won$ True/False narrows a Mode$ Clashed watcher to the winner or the loser of the clash.
     {"clashwatcher",

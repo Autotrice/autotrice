@@ -4755,6 +4755,20 @@ rules::Match gateConditionHolds(Server_Game *game,
     if (!controller) {
         return rules::Match::Unknown;
     }
+    // `CheckOnTriggeredCard$`: the count is for the card the event is about (the land that entered), so that card is
+    // the source of this gate and its controller is "you". If the card can no longer be read, the gate is Unknown (the
+    // server then runs on), never No.
+    if (condition.eventCardSource) {
+        if (!triggeredCard || !triggeredCard->getZone()) {
+            return rules::Match::Unknown;
+        }
+        auto *eventPlayer = qobject_cast<Server_Player *>(triggeredCard->getZone()->getPlayer());
+        if (!eventPlayer) {
+            return rules::Match::Unknown;
+        }
+        source = triggeredCard;
+        controller = eventPlayer;
+    }
     const QList<Server_Player *> players = livePlayers(game);
     rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
     // The attacked players of the declaration, for `PlayerCountDefinedTriggeredAttackedTargetAndYou$`. Only an
