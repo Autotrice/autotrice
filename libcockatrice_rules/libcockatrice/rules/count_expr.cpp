@@ -737,6 +737,9 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
         if (node.library && (!board.yourLibrary || !scan(*board.yourLibrary, true))) {
             return std::nullopt; // the server didn't list the caster's library
         }
+        if (node.command && !board.commandKnown) {
+            return std::nullopt; // the server didn't list the command zones, so a count would be a guess
+        }
         if ((node.battlefield && !scan(board.battlefield)) || (node.graveyard && !scan(board.yourGraveyard, true)) ||
             (node.graveyard && !scan(board.oppGraveyards, true)) || (node.command && !scan(board.commandZone, true))) {
             return std::nullopt;

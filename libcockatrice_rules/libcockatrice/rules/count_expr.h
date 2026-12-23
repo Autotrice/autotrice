@@ -47,9 +47,10 @@ struct BoardView
     BoardSummary boardSummary;
     QList<CardFacts> yourGraveyard;
     QList<CardFacts> oppGraveyards; ///< every opponent's graveyard together
-    /// Every card in every player's command zone (`Count$ValidCommand`), a public zone; empty when the server did
-    /// not list it.
+    /// Every card in every player's command zone (`Count$ValidCommand`), a public zone; only meaningful when
+    /// commandKnown, which the server sets once it lists them.
     QList<CardFacts> commandZone;
+    bool commandKnown = false;
     /// Cards on the stack, every player's stack objects together (`Count$ValidStack <selector>`); the resolving
     /// spell itself is one of them.
     QList<CardFacts> stackCards;
@@ -248,7 +249,7 @@ struct BoardView
     QList<PlayerStats> playerStats;
     /// The player sets a `PlayerCount<set>$` operand names, as the server knows them: unset when it cannot say (the
     /// amount stays manual), empty when the set really is empty.
-    std::optional<QList<int>> rememberedPlayerIds;   ///< `Remembered`: the players an earlier link remembered
+    std::optional<QList<int>> rememberedPlayerIds; ///< `Remembered`: the players an earlier link remembered
     /// The player an earlier `ChoosePlayer` link picked (`ChosenCtrl` hand counts); unset when none did, so the
     /// amount stays manual.
     std::optional<int> chosenPlayerId;

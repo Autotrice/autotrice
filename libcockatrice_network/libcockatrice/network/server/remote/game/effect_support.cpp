@@ -564,6 +564,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             facts.youOwn = mine;
             board.commandZone.append(facts);
         }
+        board.commandKnown = true; // every command zone was listed above, so an empty count is a real 0
         // `Count$ValidStack`: every stack object, the resolving spell included. Cast-from facts come from the card's
         // cast record, so a selector that needs them stays Unknown when the server never saw it cast.
         if (const Server_CardZone *stackZone = player->getZones().value(ZoneNames::STACK)) {

@@ -116,9 +116,14 @@ TEST(T8_004AmountAndCountReaderCountFormsPart, CommandZoneCounts)
     commander.cmcKnown = true;
     commander.cmc = 5;
     view.commandZone = {commander};
+    view.commandKnown = true;
     EXPECT_EQ(eval("Count$ValidCommand Creature", view), 1);
     EXPECT_EQ(eval("Count$ValidCommand Card.YouOwn", view), 1);
     EXPECT_EQ(eval("Count$ValidCommand Dragon", view), 0);
+    // A board that did not list the command zones keeps the count unknown instead of answering 0.
+    BoardView unlisted = board();
+    unlisted.commandZone = {commander};
+    EXPECT_EQ(eval("Count$ValidCommand Creature", unlisted), std::nullopt);
     // Battlefield and command zone together, the greatest mana value over both: you have a 2 and a 7, the
     // command zone a 5.
     view.battlefield = {permanent(QStringLiteral("Creature")), permanent(QStringLiteral("Creature"))};
@@ -131,6 +136,20 @@ TEST(T8_004AmountAndCountReaderCountFormsPart, CommandZoneCounts)
     // A zone the board does not carry stays manual.
     const CountExpr sideboard = CountExpr::parseAmount("Count$ValidSideboard Card.YouOwn", {});
     EXPECT_FALSE(sideboard.isSupported());
+}
+
+// A mixed zone list is read by the `$Greatest` gate too: the greatest mana value over battlefield and graveyard.
+TEST(T8_004AmountAndCountReaderCountFormsPart, GreatestReadsMixedZones)
+{
+    BoardView view = board();
+    view.battlefield = {permanent(QStringLiteral("Creature"))};
+    view.battlefield[0].cmcKnown = true;
+    view.battlefield[0].cmc = 2;
+    CardFacts buried = permanent(QStringLiteral("Creature"));
+    buried.cmcKnown = true;
+    buried.cmc = 6;
+    view.yourGraveyard = {buried};
+    EXPECT_EQ(eval("Count$ValidBattlefield,Graveyard Creature$GreatestCardManaCost", view), 6);
 }
 
 // A selector the reader cannot judge still leaves the form manual.
