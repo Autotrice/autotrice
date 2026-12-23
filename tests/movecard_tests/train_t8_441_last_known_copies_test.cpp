@@ -11,7 +11,6 @@
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_game.h"
-#include "game/server_granted_abilities.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
@@ -28,8 +27,6 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/ability_grant.h>
-#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
@@ -97,15 +94,6 @@ const char *kScripts[][2] = {
     {"unhurried", "Name:Test Unhurried Populator\nManaCost:1 G\nTypes:Sorcery\nA:SP$ CopyPermanent | Populate$ True | "
                   "PumpKeywords$ Haste\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // Decaying Soil: a Threshold static granting a dies trigger and the ability it executes. That ability names the
-    // event card in its new zone (TriggeredNewCardLKICopy), which only the trigger's scope carries.
-    {"soil", "Name:Test Soil\nManaCost:1 B\nTypes:Enchantment\n"
-             "S:Mode$ Continuous | AffectedDefined$ Self | AddTrigger$ TrigDies | AddAbility$ TrigReturn | "
-             "Condition$ Threshold\n"
-             "SVar:TrigDies:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ "
-             "Creature.!token+YouOwn | Execute$ TrigReturn | TriggerZones$ Battlefield\n"
-             "SVar:TrigReturn:AB$ ChangeZone | Cost$ 1 | Defined$ TriggeredNewCardLKICopy | Origin$ Graveyard | "
-             "Destination$ Hand\n"},
 };
 
 const char *kTokens[][2] = {
@@ -120,9 +108,7 @@ std::string makeDeck()
     deck.addCard("Test Hurried Populator", "main");
     deck.addCard("Test Unhurried Populator", "main");
     deck.addCard("Test Unhurried Populator", "main");
-    deck.addCard("Test Soil", "main");
-    deck.addCard("Test Soil", "main");
-    for (int i = 0; i < 20; ++i) {
+    for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -289,62 +275,6 @@ TEST_F(LastKnownCopiesTest, PopulateHasteAtEndStepIsNotACopyException)
         reasons("SP$ CopyPermanent | Populate$ True | PumpKeywords$ Haste & Flying | AtEOT$ Sacrifice").isEmpty());
     // And so is a real exception next to Haste.
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Populate$ True | AddKeywords$ Haste | AtEOT$ Sacrifice").isEmpty());
-}
-
-TEST_F(LastKnownCopiesTest, AGrantedTriggersExecuteIsJudgedAsTheTriggerNotAnActivatedAbility)
-{
-    // Decaying Soil: the Continuous grant adds the dies trigger and the ability it executes. The ability names the
-    // event card in its new zone (TriggeredNewCardLKICopy), which only the trigger's scope carries.
-    const auto grantOf = [](const char *addAbility) {
-        const QString text =
-            QStringLiteral("Name:Test Soil\nManaCost:1 B\nTypes:Enchantment\n"
-                           "S:Mode$ Continuous | AffectedDefined$ Self | AddTrigger$ TrigDies | AddAbility$ ") +
-            QString::fromLatin1(addAbility) +
-            QStringLiteral(" | Condition$ Threshold\n"
-                           "SVar:TrigDies:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
-                           "ValidCard$ Creature.!token+YouOwn | Execute$ TrigReturn | TriggerZones$ Battlefield\n"
-                           "SVar:TrigReturn:AB$ ChangeZone | Cost$ 1 | Defined$ TriggeredNewCardLKICopy | Origin$ "
-                           "Graveyard | Destination$ Hand\n"
-                           "SVar:TrigDraw:AB$ Draw | NumCards$ 1\n");
-        const rules::CardFace face = rules::CardScript::parse(text).faces[0];
-        return rules::AbilityGrant::parse(face.statics.value(0), face);
-    };
-    const rules::AbilityGrant soil = grantOf("TrigReturn");
-    EXPECT_TRUE(soil.unsupported.isEmpty()) << soil.unsupported.join(',').toStdString();
-    EXPECT_TRUE(soil.triggers.contains(QStringLiteral("TrigDies")));
-    EXPECT_FALSE(soil.abilities.contains(QStringLiteral("TrigReturn")));
-    EXPECT_TRUE(soil.runs);
-    // A name no co-granted trigger executes is still read as an activated ability.
-    const rules::AbilityGrant mixed = grantOf("TrigReturn & TrigDraw");
-    EXPECT_TRUE(mixed.unsupported.isEmpty()) << mixed.unsupported.join(',').toStdString();
-    EXPECT_FALSE(mixed.abilities.contains(QStringLiteral("TrigReturn")));
-    EXPECT_TRUE(mixed.abilities.contains(QStringLiteral("TrigDraw")));
-}
-
-TEST_F(LastKnownCopiesTest, TheGrantedDiesTriggerIsOfferedAndTheAbilityItExecutesIsNot)
-{
-    startGame();
-    Server_Card *soil = put(players[0], "Test Soil", ZoneNames::TABLE);
-    ASSERT_NE(soil, nullptr);
-    for (int i = 0; i < 7; ++i) { // Threshold: seven or more cards in the graveyard
-        ASSERT_NE(put(players[0], "Test Bear", ZoneNames::GRAVE), nullptr);
-    }
-    const GrantedTriggerSet triggers = grantedTriggersOf(game, server.library, soil);
-    ASSERT_EQ(triggers.lines.size(), 1);
-    EXPECT_EQ(triggers.lines[0].svars, QStringList({QStringLiteral("TrigDies")}));
-    // TrigReturn is the trigger's Execute$: run by the trigger, never offered as an activated ability.
-    EXPECT_TRUE(grantedAbilitiesOf(game, server.library, soil).isEmpty());
-}
-
-TEST_F(LastKnownCopiesTest, BelowThresholdTheDiesGrantIsOff)
-{
-    startGame();
-    Server_Card *soil = put(players[0], "Test Soil", ZoneNames::TABLE);
-    ASSERT_NE(soil, nullptr);
-    for (int i = 0; i < 6; ++i) {
-        ASSERT_NE(put(players[0], "Test Bear", ZoneNames::GRAVE), nullptr);
-    }
-    EXPECT_TRUE(grantedTriggersOf(game, server.library, soil).lines.isEmpty());
 }
 
 TEST_F(LastKnownCopiesTest, HurriedPopulateMakesAHasteTokenAndSacrificesItAtTheEndStep)

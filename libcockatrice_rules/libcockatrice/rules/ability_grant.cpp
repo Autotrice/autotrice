@@ -141,19 +141,6 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
 
     // AddAbility$: each name is an SVar holding an `AB$` / `SP$`-style line; checked with its whole SubAbility$ chain.
     result.abilities = namesOf(ability, QStringLiteral("AddAbility"));
-    // A name that is the Execute$ of one of this line's own AddTrigger$ grants is run by that trigger, so it is
-    // judged through checkTriggerLine (which has the trigger's event scope) and not as a stand-alone activated
-    // ability: the trigger's effect may name the event card (TriggeredNewCardLKICopy), which no activated scope
-    // carries. The server offers such a name only from the trigger path (grantedAbilitiesOf reads
-    // activatedAbilities), so dropping it here keeps support and the server in step.
-    QStringList triggerExecutes;
-    for (const QString &name : namesOf(ability, QStringLiteral("AddTrigger"))) {
-        const QString execute = grantedAbilityLine(grantorFace, name).param(QStringLiteral("Execute")).trimmed();
-        if (!execute.isEmpty() && !triggerExecutes.contains(execute)) {
-            triggerExecutes.append(execute);
-        }
-    }
-    result.abilities.removeIf([&triggerExecutes](const QString &name) { return triggerExecutes.contains(name); });
     QStringList abilityReasons; // the AddAbility$ lines' own reasons, kept apart from the outer line's
     for (const QString &name : result.abilities) {
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);
