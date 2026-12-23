@@ -160,8 +160,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         eventparams::parseZones(origin, QStringLiteral("Origin"), spec.originZones, spec);
         eventparams::parseZones(destination, QStringLiteral("Destination"), spec.destinationZones, spec);
     }
-    const QString valid =
-        TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState);
+    const QString valid = TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState);
     // The mana spent is read off the permanent as it enters; a leaver no longer carries it.
     if (spec.movedManaSpentColor >= 0 && spec.event != TriggerSpec::Event::Entered) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaSpent"));
@@ -187,22 +186,35 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     spec.selfOnly = valid == QLatin1String("Card.Self");
     // COMBAT-REFS: a card that changes zone is judged with the combat-reference forms the facts can answer
-    // (goaded, blocked this turn, ...); one no fact fills matches Unknown and the trigger is not offered.
+    // (blocked this turn, ...); a form no server fact fills yet (goaded, enlisted, had to attack) keeps its reason
+    // through appendSelectorReasons, which adds nothing for any other readable selector (#2426).
     spec.validCard = ValidSelector::parse(valid, false, false, true);
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
-    if (valid.isEmpty() || !spec.validCard.isSupported()) {
-        eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
-    }
+    eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
     // Watchers sit on the battlefield, in a graveyard or in the command zone (TriggerSpec::watchZones).
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
     if (!eventparams::watchZonesSupported(zones)) {
         spec.unsupported.append(QStringLiteral("trigger-zone:TriggerZones.") + zones);
     }
+    // Every comma-separated alternative must be YouCtrl-constrained, or an opponent's card could match another one.
+    bool youCtrlOnly = !valid.isEmpty();
+    for (const QString &alt : valid.split(QLatin1Char(','))) {
+        const QStringList tokens = alt.trimmed().split(QRegularExpression(QStringLiteral("[.+]")));
+        youCtrlOnly = youCtrlOnly && tokens.contains(QStringLiteral("YouCtrl"));
+    }
     // OptionalDecider$ / TriggerController$: the shared readers take You and TriggeredCardController (the controller
     // of the card that moved), any other word keeps its reason. The engine has no "may" prompt for a trigger, so the
     // decider is recorded only; a TriggerController$ naming the moved card's controller moves the offer onto that
     // player's stack (server_trigger_offers.cpp), since the trigger belongs to them.
-    if (!eventparams::readOptionalDecider(trigger, spec)) {
+    // OptionalDecider$ TriggeredCardController: that player is the watcher's controller only when the moved card is
+    // the watcher itself or one it controls (Card.Self, every alternative YouCtrl). Any other ValidCard$ keeps the
+    // reason until the offer (or its accept/decline) can go to the moved card's controller.
+    const QString deciderWord = trigger.param(QStringLiteral("OptionalDecider")).trimmed();
+    const bool cardDeciderAccepted =
+        deciderWord != QLatin1String("TriggeredCardController") || spec.selfOnly || youCtrlOnly;
+    if (!cardDeciderAccepted) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
+    } else if (!eventparams::readOptionalDecider(trigger, spec)) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
     }
     if (!eventparams::readTriggerController(trigger, spec)) {
@@ -211,11 +223,6 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     // A `Static$ True` line runs in the causing command, so a trigger it belongs to the moved card's controller has
     // its run queued for that player (spec.triggerControllerIsCard). Only when the moved card is not provably the
     // watcher's controller's: a gate on such a line is judged as the wrong "you" (staticLineRuns).
-    bool youCtrlOnly = !valid.isEmpty();
-    for (const QString &alt : valid.split(QLatin1Char(','))) {
-        const QStringList tokens = alt.trimmed().split(QRegularExpression(QStringLiteral("[.+]")));
-        youCtrlOnly = youCtrlOnly && tokens.contains(QStringLiteral("YouCtrl"));
-    }
     if (spec.staticCleanup && spec.triggerController == TriggerSpec::TriggerPlayer::TriggeredCardController) {
         spec.triggerControllerIsCard = !(spec.selfOnly || youCtrlOnly);
     }

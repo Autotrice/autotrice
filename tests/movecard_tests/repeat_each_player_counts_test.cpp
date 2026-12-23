@@ -33,6 +33,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every movecard test links it).
 
 namespace
 {
@@ -126,13 +127,21 @@ const char *kScripts[][2] = {
                   "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
                   "SVar:DBA:DB$ Sacrifice | Defined$ Remembered | Amount$ X | SacValid$ "
                   "Creature\nSVar:X:Count$ValidGraveyard Card.RememberedPlayerCtrl\n"},
+    {"owner loop", "Name:Test Owner Loop\nManaCost:B\nTypes:Sorcery\n"
+                   "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
+                   "SVar:DBA:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | "
+                   "DefinedPlayer$ RememberedOwner | ChangeNum$ 1\n"},
+    {"owner card", "Name:Test Owner Card\nManaCost:B\nTypes:Sorcery\n"
+                   "A:SP$ RepeatEach | RepeatCards$ Creature.OppCtrl | RepeatSubAbility$ DBA\n"
+                   "SVar:DBA:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | "
+                   "DefinedPlayer$ RememberedOwner | Mandatory$ True | ChangeNum$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Creatures", "Test Graves", "Test Burn", "Test Less", "Test Cull", "Test Turn",
-                             "Test Wrath", "Test Gain", "Test Sac Grave"}) {
+                             "Test Wrath", "Test Gain", "Test Sac Grave", "Test Owner Loop", "Test Owner Card"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -274,6 +283,15 @@ protected:
         return zone(player, zoneName)->getCards().size();
     }
 
+    static int named(Server_Player *player, const char *zoneName, const QString &name)
+    {
+        int n = 0;
+        for (const Server_Card *card : zone(player, zoneName)->getCards()) {
+            n += card->getName() == name;
+        }
+        return n;
+    }
+
     /// Puts @p spell on the first player's stack and resolves it.
     Response::ResponseCode cast(const QString &name)
     {
@@ -404,6 +422,32 @@ TEST_F(RepeatEachPlayerCountsTest, UnsupportedCountsStayManual)
         expectLife(40, 40, 40);
         EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1) << name;
     }
+}
+
+// #2504: a player pass has no iteration card, so `DefinedPlayer$ RememberedOwner` names nothing: the form stays
+// manual instead of reading an earlier link's cards.
+TEST_F(RepeatEachPlayerCountsTest, RememberedOwnerInAPlayerLoopStaysManual)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    EXPECT_NE(cast("Test Owner Loop"), Response::RespOk);
+    EXPECT_EQ(named(players[1], ZoneNames::GRAVE, "Test Bear"), 1) << "nothing ran";
+}
+
+// Over cards the iteration card is the remembered one: its owner's graveyard is the one searched, not the caster's.
+TEST_F(RepeatEachPlayerCountsTest, RememberedOwnerInACardLoopIsTheIterationCardsOwner)
+{
+    startGame();
+    put(players[1], "Test Bear");                   // the iteration card: B's creature
+    put(players[1], "Test Bear", ZoneNames::GRAVE); // what the iteration card owner's graveyard read finds
+    put(players[0], "Test Bear", ZoneNames::GRAVE); // the caster's, which is not the iteration card's
+    const int bGrave = named(players[1], ZoneNames::GRAVE, "Test Bear");
+    const int bHand = named(players[1], ZoneNames::HAND, "Test Bear");
+    const int aGrave = named(players[0], ZoneNames::GRAVE, "Test Bear");
+    ASSERT_EQ(cast("Test Owner Card"), Response::RespOk);
+    EXPECT_EQ(named(players[1], ZoneNames::GRAVE, "Test Bear"), bGrave - 1);
+    EXPECT_EQ(named(players[1], ZoneNames::HAND, "Test Bear"), bHand + 1);
+    EXPECT_EQ(named(players[0], ZoneNames::GRAVE, "Test Bear"), aGrave) << "not the caster's graveyard";
 }
 
 TEST_F(RepeatEachPlayerCountsTest, AutomationOffAutomatesNothing)

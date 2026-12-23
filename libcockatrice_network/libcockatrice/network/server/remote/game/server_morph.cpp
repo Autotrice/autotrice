@@ -12,6 +12,7 @@
  */
 
 #include "../server.h"
+#include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
@@ -59,6 +60,17 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     Event_GameLogNotice event;
     event.set_card_id(card->getId());
     event.set_zone_name(ZoneNames::TABLE);
+    // A `Event$ TurnFaceUp` replacement may keep it face down (Karlov Watchdog, Unable to Scream) or give it
+    // counters: both are judged before the cost is paid, so a refusal changes nothing.
+    const QString turnUpRefusal = effectsupport::turnFaceUpRefusal(game, *library, card, this);
+    if (!turnUpRefusal.isEmpty()) {
+        gaplog::recordGap(game, QStringLiteral("refused:turn-face-up"), card->getName(), QStringLiteral("morph"), {},
+                          turnUpRefusal, QStringLiteral("activate"));
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason(turnUpRefusal.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    }
     // The card is still hidden: notices don't name it until the flip succeeds.
     QString refusal;
     bool unsupported = false;
@@ -94,8 +106,8 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     }
     if (!refusal.isEmpty()) {
         if (unsupported) {
-            gaplog::recordGap(game, QStringLiteral("refused:turn-face-up"), card->getName(), QStringLiteral("morph"), {},
-                              refusal, QStringLiteral("activate"));
+            gaplog::recordGap(game, QStringLiteral("refused:turn-face-up"), card->getName(), QStringLiteral("morph"),
+                              {}, refusal, QStringLiteral("activate"));
         }
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(refusal.toStdString());
@@ -114,6 +126,15 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     }
     request.cost = cloakTurnUp ? cloakCost : spec.cost;
     CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+    // The price is not the one on the card when a static changed it: say which ones did.
+    QStringList changedBy;
+    for (const CostAdjustment &adjustment : std::as_const(paid.adjustments)) {
+        changedBy << adjustment.cardName;
+    }
+    changedBy.removeDuplicates();
+    const QString changed = changedBy.isEmpty()
+                                ? QString()
+                                : QStringLiteral("the cost is changed by %1").arg(changedBy.join(QStringLiteral(", ")));
     if (paid.outcome != CostPayResult::Paid) {
         QStringList why = paid.issues;
         if (!paid.reason.isEmpty()) {
@@ -121,6 +142,9 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
         }
         if (why.isEmpty()) {
             why << QStringLiteral("the turn-face-up cost was not paid");
+        }
+        if (!changed.isEmpty()) {
+            why << changed;
         }
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(why.join(QStringLiteral("; ")).toStdString());
@@ -134,6 +158,22 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     record.megamorphRecorded = spec.megamorph;
     recordManaAction(record);
     const Response::ResponseCode flipped = Server_AbstractPlayer::cmdFlipCard(cmd, rc, ges);
+    if (flipped == Response::RespOk && !manaHistory.isEmpty() && manaHistory.last().turnedUpRecorded &&
+        manaHistory.last().cardId == card->getId()) {
+        // The counters the turn-up replacement put on are part of this payment's undo: turning it down takes them off.
+        manaHistory.last().turnUpCounters = getLastFlipCounters();
+    }
+    if (!changed.isEmpty() && flipped == Response::RespOk) {
+        QString spent = paid.spend.spend.toString();
+        if (paid.spend.life > 0) {
+            spent += QStringLiteral(", %1 life").arg(paid.spend.life);
+        }
+        event.set_notice_type(Event_GameLogNotice::COST_PAID);
+        event.set_card_name(card->getName().toStdString()); // face up now, so it may be named
+        event.set_value(paid.spend.spend.total());
+        event.set_reason(QStringLiteral("%1; %2").arg(spent, changed).toStdString());
+        ges.enqueueGameEvent(event, playerId);
+    }
     if (spec.megamorph && flipped == Response::RespOk && !card->getFaceDown()) {
         // CR 702.37b: a Megamorph permanent turned face up gets a +1/+1 counter. Command_UndoMana takes it off again.
         const QString plusOne = QStringLiteral("+1/+1");

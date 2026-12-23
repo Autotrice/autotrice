@@ -139,6 +139,12 @@ const char *kScripts[][2] = {
                     "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 2 | "
                     "AddToughness$ 2 | AddKeyword$ Intimidate | AddType$ Zombie | RemoveCreatureTypes$ True | "
                     "SetColor$ Black\n"},
+    // Fallaji Wayfarer's shape: the server hosts the line from the battlefield only (#2302).
+    {"every_color", "Name:Test Every Color\nManaCost:G\nTypes:Creature Scout\nPT:1/1\n"
+                    "S:Mode$ Continuous | EffectZone$ All | Affected$ Card.Self | CharacteristicDefining$ False | "
+                    "SetColor$ All\n"},
+    {"command_color", "Name:Test Command Color\nManaCost:2\nTypes:Enchantment\n"
+                      "S:Mode$ Continuous | EffectZone$ Command | Affected$ Creature | SetColor$ Black\n"},
     {"plain_land", "Name:Test Plain Land\nTypes:Land\n"},
     {"toxic_lands", "Name:Test Toxic Lands\nManaCost:2 G\nTypes:Enchantment\n"
                     "S:Mode$ Continuous | Affected$ Land | AddAbility$ Mana | RemoveAllAbilities$ True\n"
@@ -154,12 +160,13 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear",           "Test Set Black",   "Test Set Blue",       "Test Set Blue B",
-          "Test Set UR",         "Test Set RU",      "Test Add Red",        "Test Add White",
-          "Test Add Blue",       "Test Color CDA",   "Test Color Anim",     "Test Color Anim",
-          "Test Add Color Anim", "Test Shatter",     "Test DFC Color",      "Test Effect Color Source",
-          "Test Blue Buff",      "Test Counter CDA", "Test Set Power Only", "Test Manual Spell",
-          "Test Dark Mantle",    "Test Plain Land",  "Test Toxic Lands",    "Test Strip Lands"}) {
+         {"Test Bear",           "Test Set Black",    "Test Set Blue",       "Test Set Blue B",
+          "Test Set UR",         "Test Set RU",       "Test Add Red",        "Test Add White",
+          "Test Add Blue",       "Test Color CDA",    "Test Color Anim",     "Test Color Anim",
+          "Test Add Color Anim", "Test Shatter",      "Test DFC Color",      "Test Effect Color Source",
+          "Test Blue Buff",      "Test Counter CDA",  "Test Set Power Only", "Test Manual Spell",
+          "Test Dark Mantle",    "Test Plain Land",   "Test Toxic Lands",    "Test Strip Lands",
+          "Test Every Color",    "Test Command Color"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -395,6 +402,21 @@ TEST_F(StaticsSetPtColorTest, CompetingSetColorStaticsOrderByTimestampAndUndoRes
     const rules::CardFacts f3 = facts(bear);
     EXPECT_TRUE(f3.colorsKnown);
     EXPECT_EQ(f3.colors, QStringList{"Blue"});
+}
+
+TEST_F(StaticsSetPtColorTest, EffectZoneAllAppliesFromTheBattlefieldAndCommandDoesNot)
+{
+    startGame();
+    Server_Card *every = put(players[0], "Test Every Color");
+    ASSERT_NE(every, nullptr);
+    QStringList colors = facts(every).colors;
+    colors.sort();
+    EXPECT_EQ(colors, (QStringList{"Black", "Blue", "Green", "Red", "White"}));
+
+    Server_Card *bear = put(players[0], "Test Bear");
+    const QStringList printed = facts(bear).colors;
+    ASSERT_NE(put(players[0], "Test Command Color"), nullptr);
+    EXPECT_EQ(facts(bear).colors, printed) << "a command-zone static does nothing from the battlefield";
 }
 
 TEST_F(StaticsSetPtColorTest, TiedSetColorStaticsStayManualOnlyWhenResultsDiffer)

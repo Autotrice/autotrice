@@ -48,9 +48,9 @@ void clearArrows(GameEventStorage &ges, Server_Card *card)
             if (a->getStartCard() == card || qobject_cast<Server_Card *>(a->getTargetItem()) == card) {
                 ids.append(a->getId());
                 // FIZZLE-SINGLE-TARGET: a target that was legal and phased out is vanished for stack spells.
-                if (a->getTargetItem() == card && a->getStartCard() != card &&
-                    a->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && a->getStartCard() &&
-                    a->getStartCard()->getZone() && a->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
+                if (a->getTargetItem() == card && a->getStartCard() != card && a->getStartCard() &&
+                    a->countsWhenTargetLeaves() && a->getStartCard()->getZone() &&
+                    a->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
                     a->getStartCard()->setVanishedTargets(a->getStartCard()->getVanishedTargets() + 1);
                 }
             }

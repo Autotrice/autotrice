@@ -23,6 +23,7 @@
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_reverse_turn.pb.h>
@@ -504,6 +505,18 @@ public:
                     if (!each.card) {
                         return QStringLiteral("this spell targets a card, not a player");
                     }
+                    subjects.append(each);
+                }
+            }
+            // `Defined$ Self & Targeted` (U.S.S. Defiant): the parts beside the link's own targets.
+            QList<EffectTarget> besides;
+            if (const QString reason = definedresolver::resolvePartsBesideTargets(link, ctx, ZoneNames::TABLE, besides);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : besides) {
+                if (std::none_of(subjects.cbegin(), subjects.cend(),
+                                 [&each](const EffectTarget &have) { return have.card == each.card; })) {
                     subjects.append(each);
                 }
             }

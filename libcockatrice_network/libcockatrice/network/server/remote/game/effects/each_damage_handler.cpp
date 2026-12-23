@@ -240,9 +240,12 @@ public:
         const bool playerTargets =
             !toItself && !toEachOther && link.has(QStringLiteral("ValidTgts")) &&
             rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != rules::TargetSpec::None;
-        const rules::PlayerSpec definedPlayer = (!toItself && !toEachOther && link.has(QStringLiteral("Defined")))
-                                                    ? rules::PlayerSpec::parse(link.param(QStringLiteral("Defined")))
-                                                    : rules::PlayerSpec();
+        // #2454: beside ValidTgts$, Defined$ (only `Targeted`, checkEachDamage) restates the link's own target: the
+        // recipients are ctx.targets (Forge's getTargetEntities reads the targets first), not a player Defined$ names.
+        const bool definedRecipients =
+            !toItself && !toEachOther && !link.has(QStringLiteral("ValidTgts")) && link.has(QStringLiteral("Defined"));
+        const rules::PlayerSpec definedPlayer =
+            definedRecipients ? rules::PlayerSpec::parse(link.param(QStringLiteral("Defined"))) : rules::PlayerSpec();
         const bool definedPlayers = definedPlayer.kind == rules::PlayerSpec::Kind::You ||
                                     definedPlayer.kind == rules::PlayerSpec::Kind::Opponents ||
                                     definedPlayer.kind == rules::PlayerSpec::Kind::TargetedPlayer;

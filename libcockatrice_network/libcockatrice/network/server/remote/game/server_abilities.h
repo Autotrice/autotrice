@@ -55,6 +55,12 @@ struct CrewCandidate
     int power = 0;
 };
 
+/// TAP-POWER-VALUE: the bonus @p card's own `Mode$ TapPowerValue` statics add when it pays @p kinds (bit 1 Crew,
+/// bit 2 Saddle, bit 4 Station, bit 8 Station when the stationed permanent is a Spacecraft: pass 4|8 then, so a plain
+/// `Activated.Station` term still applies). @p toughness is set when a matching static says the creature pays with
+/// its toughness instead of its power.
+int tapPowerValueBonus(const rules::CardScriptLibrary &library, const Server_Card *card, int kinds, bool &toughness);
+
 /// KW-CREW-COST: the untapped creatures @p player controls that can pay `Crew @p needed` of @p vehicle (CR 702.122: any
 /// untapped creature, summoning-sick ones too, never the Vehicle itself) with the power each adds, as the P/T compute
 /// left it. Returns why the server cannot offer the crew (a creature it cannot read, total power below @p needed, too

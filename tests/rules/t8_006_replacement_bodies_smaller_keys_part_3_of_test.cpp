@@ -60,16 +60,16 @@ TEST(T8_006ReplacementBodies, DamageDoneRowRunsTheDamageChain)
 
 TEST(T8_006ReplacementBodies, RefusalIsLabelledByTheFirstUnsupportedBodyApi)
 {
-    // Bubble Smuggler's shape: a TurnFaceUp line whose body puts counters on the card. The label is the body API
-    // (the smaller key), not the SVar name.
+    // Gift of Doom's shape: a TurnFaceUp line whose body attaches the card (the PutCounter body is read now, the
+    // T8-412 turn-face-up counters). The label is the body API (the smaller key), not the SVar name.
     const Parsed p =
         parseCard("Event$ TurnFaceUp | ValidCard$ Card.Self | ActiveZones$ Battlefield | ReplaceWith$ Body",
-                  "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 4");
+                  "DB$ Attach | Defined$ Self");
     ASSERT_TRUE(p.spec.runChain.has_value());
     EXPECT_FALSE(p.spec.bodySupported(p.face));
-    EXPECT_EQ(p.spec.firstUnsupportedBodyApi(p.face), "PutCounter");
-    EXPECT_EQ(p.spec.label, "TurnFaceUp.PutCounter");
-    EXPECT_EQ(p.spec.reason(), "replacement:TurnFaceUp.PutCounter");
+    EXPECT_EQ(p.spec.firstUnsupportedBodyApi(p.face), "Attach");
+    EXPECT_EQ(p.spec.label, "TurnFaceUp.Attach");
+    EXPECT_EQ(p.spec.reason(), "replacement:TurnFaceUp.Attach");
 }
 
 TEST(T8_006ReplacementBodies, TheFirstFailingLinkIsFollowedThroughSubAbility)

@@ -79,7 +79,7 @@ TEST(CounterDefinedTargetSpecTest, TriggeredSourceSAReadsTheTriggeringAbility)
 TEST(CounterDefinedTargetSpecTest, ValidStackScansTheStacks)
 {
     EXPECT_TRUE(triggerSupported("DB$ Counter | Defined$ ValidStack Spell.Other"));
-    EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ ValidStack Spell.sharesNameWith ExiledWithSource"));
+    EXPECT_TRUE(triggerSupported("DB$ Counter | Defined$ ValidStack Spell.sharesNameWith ExiledWithSource"));
     EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ ValidStack Spell.Other | ValidTgts$ Card"));
 }
 

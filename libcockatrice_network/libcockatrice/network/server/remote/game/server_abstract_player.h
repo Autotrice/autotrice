@@ -76,6 +76,8 @@ private:
     class MoveCardCompareFunctor;
 
     QMap<int, Server_Arrow *> arrows;
+    /// T8-412: the counters the last turn-face-up put on the permanent (getLastFlipCounters), for the undo record.
+    QList<std::pair<QString, int>> lastFlipCounters;
     QList<QSharedPointer<BorrowedCast>> borrowedCasts; ///< CAST-OTHERS: what taking such a cast back restores
 
     /// Names the owner in the annotation of @p card, which just moved to another player: @p recordedOwner if the card
@@ -342,6 +344,12 @@ public:
     cmdMoveCard(const Command_MoveCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     virtual Response::ResponseCode
     cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    /// T8-412: the counters the last successful turn-face-up put on the permanent; a caller that records an undo
+    /// takes them off again with it.
+    [[nodiscard]] QList<std::pair<QString, int>> getLastFlipCounters() const
+    {
+        return lastFlipCounters;
+    }
     virtual Response::ResponseCode
     cmdAttachCard(const Command_AttachCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     virtual Response::ResponseCode

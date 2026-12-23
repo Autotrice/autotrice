@@ -161,6 +161,12 @@ const char *kScripts[][2] = {
      "Name:Test Radix\nManaCost:2\nTypes:Artifact\n"
      "S:Mode$ ReduceCost | ValidCard$ Artifact | Activator$ Player | Type$ Spell | Amount$ X | Relative$ True\n"
      "SVar:X:Count$Valid Artifact.YouCtrl\n"},
+    {"morphtax", "Name:Test Morph Tax\nManaCost:1 W\nTypes:Creature Cleric\nPT:1/2\n"
+                 "S:Mode$ RaiseCost | ValidCard$ Creature.faceDown | ValidSpell$ Static.MorphUp | Amount$ 2\n"},
+    {"dasher", "Name:Test Dasher\nManaCost:2\nTypes:Artifact\n"
+               "S:Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Dash | Activator$ You | Amount$ 2\n"},
+    {"blitzer", "Name:Test Blitzer\nManaCost:2\nTypes:Artifact\n"
+                "S:Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Blitz | Activator$ You | Amount$ 1\n"},
 };
 
 std::string makeDeck(bool withBanner)
@@ -207,7 +213,10 @@ std::string makeDeck(bool withBanner)
                              "Nightscape Familiar",
                              "Divination",
                              "Urza's Incubator",
-                             "Curiosity Crafter"}) {
+                             "Curiosity Crafter",
+                             "Test Morph Tax",
+                             "Test Dasher",
+                             "Test Blitzer"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -1166,3 +1175,50 @@ TEST_F(CostChangeTest, RealShadowOfMortalityCostsTheLifeLostLess)
 }
 
 } // namespace
+
+/// #2564: a price for turning a morph face up is no spell's or ability's business: neither is changed nor put in doubt.
+TEST_F(CostChangeTest, AMorphCostStaticLeavesAbilitiesAndSpellsAlone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Morph Tax"), nullptr);
+    Server_Card *tool = put(p, "Test Tool"); // its {2} ability costs {1} with its own static
+    Command_ActivateAbility act;
+    act.set_card_id(tool->getId());
+    act.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+    const QList<Server_Card *> stack = zone(p, ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    GameEventStorage abilityGes;
+    const Paid ability = pay(p, stack.last(), abilityGes, Pay{.preview = true});
+    ASSERT_EQ(ability.code, Response::RespOk);
+    EXPECT_FALSE(ability.hasIssueContaining("may be changed"));
+    EXPECT_EQ(ability.response.cost(), "1");
+
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    GameEventStorage spellGes;
+    const Paid spell = pay(p, charm, spellGes, Pay{.preview = true});
+    ASSERT_EQ(spell.code, Response::RespOk);
+    EXPECT_FALSE(spell.hasIssueContaining("may be changed"));
+    EXPECT_EQ(spell.response.adjustments_size(), 0);
+}
+
+/// #2564: the server never offers a dash or blitz cast, so a discount for one is not applied but the payer is told.
+TEST_F(CostChangeTest, ADashOrBlitzDiscountIsLeftToThePayer)
+{
+    for (const char *source : {"Test Dasher", "Test Blitzer"}) {
+        delete game;
+        game = nullptr;
+        startGame();
+        Server_Player *p = players[0];
+        ASSERT_NE(put(p, source), nullptr);
+        Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+        GameEventStorage preview;
+        const Paid planned = pay(p, charm, preview, Pay{.preview = true});
+        ASSERT_EQ(planned.code, Response::RespOk);
+        EXPECT_TRUE(planned.hasIssueContaining(source)) << source;
+        EXPECT_EQ(planned.response.adjustments_size(), 0) << source;
+    }
+}

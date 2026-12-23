@@ -82,14 +82,15 @@ public:
         out.counts = false; // it only chooses: a resolve with nothing else supported is still "not automated"
         // `RememberObjects$` remembers this link's own targets: `Targeted` / `ThisTargetedCard` (cards, and the
         // players a player target made) and `TargetedController` (the player whose zone the target is in).
+        // `RememberTargets$ True` keeps the card targets, as it always did.
         const QString objects = link.param(QStringLiteral("RememberObjects")).trimmed();
+        const bool rememberTargets = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
         const bool rememberCards = objects == QLatin1String("Targeted") || objects == QLatin1String("ThisTargetedCard");
         const bool rememberController = objects == QLatin1String("TargetedController");
-        const bool remember = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True") ||
-                              rememberCards || rememberController;
+        const bool remember = rememberTargets || rememberCards || rememberController;
         if (remember && ctx.remembered) {
             for (const EffectTarget &each : named) {
-                if (rememberCards && each.card && !ctx.remembered->cards.contains(each.card)) {
+                if ((rememberTargets || rememberCards) && each.card && !ctx.remembered->cards.contains(each.card)) {
                     ctx.remembered->cards.append(each.card);
                 }
                 Server_Player *who = nullptr;

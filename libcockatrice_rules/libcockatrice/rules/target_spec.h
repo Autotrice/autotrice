@@ -74,8 +74,12 @@ struct TargetSpec
     /// parse() with X, Y and named SVar tests enabled, for a caller that binds the selector's variable from
     /// @p svars at resolve. A stat test against an SVar that is missing or unreadable is reported as unsupported,
     /// so the link stays manual instead of being accepted with an unbound value.
-    static TargetSpec
-    parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs = false);
+    /// @p allowAttackingRefs: see ValidSelector::parse; it keeps the attacking forms for a caller that reads the
+    /// attacker's defender but not the source's own combat entry (a cost that sacrificed the source).
+    static TargetSpec parseWithSVars(const QString &text,
+                                     const QMap<QString, QString> *svars,
+                                     bool allowCombatRefs = false,
+                                     bool allowAttackingRefs = false);
 
     [[nodiscard]] bool isSupported() const
     {

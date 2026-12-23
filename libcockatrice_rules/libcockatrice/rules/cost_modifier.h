@@ -33,9 +33,10 @@ struct CostModifier
     };
     enum class Applies
     {
-        Any,     ///< no `Type$` and no `ValidSpell$`
-        Spell,   ///< `Type$ Spell`
-        Ability, ///< `Type$ Ability`, or `ValidSpell$ Activated...`
+        Any,          ///< no `Type$` and no `ValidSpell$`
+        Spell,        ///< `Type$ Spell`
+        Ability,      ///< `Type$ Ability`, or `ValidSpell$ Activated...`
+        SpecialAction ///< `ValidSpell$ Static...`: a special action (turning a morph face up), never a spell or ability
     };
     enum class Activator
     {
@@ -54,7 +55,7 @@ struct CostModifier
     QString activatorText;
     ValidSelector validCard; ///< `ValidCard$`; every card when absent
     QString validCardText;
-    QString validSpell;   ///< `ValidSpell$` as written (`Activated.Equip`)
+    QString validSpell; ///< `ValidSpell$` as written (`Activated.Equip`)
     /// The shared spell/ability selector for `ValidSpell$ Spell.<prop>` / `Activated.<prop>` (and unions of them).
     /// The server judges it against the spell or ability it is pricing; a form it cannot read keeps the reason.
     SpellAbilitySelector validSpellSelector;
