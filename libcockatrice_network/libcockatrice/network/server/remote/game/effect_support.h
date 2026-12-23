@@ -10,6 +10,7 @@
 #include <QSet>
 #include <QString>
 #include <functional>
+#include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -232,13 +233,15 @@ Server_Player *cardOwner(Server_Game *game, const Server_Card *card, Server_Play
 
 /// Moves @p cards from @p from to @p to (position @p x) through the ordinary move primitive. A non-empty
 /// @p activeFace is the face the cards enter the battlefield (or stack) showing; it is ignored for other zones.
-void moveCards(GameEventStorage &ges,
-               Server_Player *mover,
-               Server_CardZone *from,
-               const QList<Server_Card *> &cards,
-               Server_CardZone *to,
-               int x,
-               const QString &activeFace = QString());
+/// Returns the move's answer. One missing card stops the whole list (RespNameNotFound), so check it for a list whose
+/// cards something else may have moved.
+Response::ResponseCode moveCards(GameEventStorage &ges,
+                                 Server_Player *mover,
+                                 Server_CardZone *from,
+                                 const QList<Server_Card *> &cards,
+                                 Server_CardZone *to,
+                                 int x,
+                                 const QString &activeFace = QString());
 
 /// CHANGEZONE-V3: where a card put in a library at @p destinationX (0 top, -1 bottom, n from the top) sits now, in a
 /// library of @p size cards (the position clamps to the last card when the library was short).
