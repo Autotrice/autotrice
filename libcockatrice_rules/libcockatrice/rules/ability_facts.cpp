@@ -378,7 +378,8 @@ AbilityFacts AbilityFacts::ofFace(const CardFace &face)
         facts.addKeyword(keyword);
     }
     for (const ScriptAbility &trigger : face.triggers) {
-        if (trigger.kind != QLatin1String("Mode") || trigger.api != QLatin1String("TapsForMana")) {
+        if (trigger.kind != QLatin1String("Mode") ||
+            (trigger.api != QLatin1String("TapsForMana") && trigger.api != QLatin1String("ManaAdded"))) {
             continue;
         }
         // CR 605.1b: a trigger on mana being made that adds mana is a mana ability too.
@@ -483,6 +484,9 @@ void AbilityFacts::addKeyword(const QString &keyword, bool certain)
 
 void AbilityFacts::dropActivated()
 {
+    if (activatedKnown && !hasActivated) {
+        return; // none to lose
+    }
     hasActivated = false;
     hasTap = false;
     hasNonTap = false;
@@ -496,13 +500,23 @@ void AbilityFacts::addUnread()
     activatedKnown = false;
 }
 
+bool takesLandTypes(const ScriptAbility &line)
+{
+    return line.has(QStringLiteral("RemoveLandTypes")) || line.has(QStringLiteral("RemoveCardTypes")) ||
+           line.has(QStringLiteral("RemoveSubTypes")) || line.has(QStringLiteral("SetType")) ||
+           line.param(QStringLiteral("RemoveType")).contains(QLatin1String("Land"));
+}
+
+bool namesLandType(const QStringList &types)
+{
+    return types.contains(QLatin1String("Land")) ||
+           std::any_of(basicLandTypes().cbegin(), basicLandTypes().cend(),
+                       [&types](const QString &basic) { return types.contains(basic); });
+}
+
 bool changesLandTypes(const ScriptAbility &line)
 {
-    if (line.has(QStringLiteral("RemoveLandTypes")) || line.has(QStringLiteral("RemoveCardTypes")) ||
-        line.has(QStringLiteral("RemoveSubTypes")) || line.has(QStringLiteral("SetType"))) {
-        return true;
-    }
-    if (line.param(QStringLiteral("RemoveType")).contains(QLatin1String("Land"))) {
+    if (takesLandTypes(line)) {
         return true;
     }
     const QString added = line.param(QStringLiteral("AddType"));

@@ -68,6 +68,10 @@ bool changesAbilityFacts(const CardFace &face, const ScriptAbility &line);
 bool grantsAbilityChangingStatic(const CardFace &face, const ScriptAbility &line);
 /// The type half: the line may add or remove a basic land type or the Land type.
 bool changesLandTypes(const ScriptAbility &line);
+/// Whether such a line takes types away, rather than only adding some.
+bool takesLandTypes(const ScriptAbility &line);
+/// Whether @p types has Land or a basic land type.
+bool namesLandType(const QStringList &types);
 
 } // namespace rules
 

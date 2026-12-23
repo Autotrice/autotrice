@@ -144,6 +144,17 @@ TEST(AbilityFacts, StaticsThatChangeAbilitiesAreFound)
     EXPECT_FALSE(changes("Mode$ Continuous | Affected$ Creature | AddType$ Angel"));
 }
 
+// Caged Sun: CR 605.1b counts a trigger on mana being added.
+TEST(AbilityFacts, ManaAddedTriggerIsAManaAbility)
+{
+    const AbilityFacts facts = AbilityFacts::ofFace(
+        faceOf("T:Mode$ ManaAdded | ValidSource$ Land | Player$ You | Static$ True | Execute$ TrigMana\n"
+               "SVar:TrigMana:DB$ Mana | Produced$ Chosen\n"));
+    EXPECT_TRUE(facts.hasMana);
+    EXPECT_FALSE(facts.producedKnown);
+    EXPECT_FALSE(facts.hasActivated);
+}
+
 TEST(AbilityFacts, CacheFollowsAnEditedFace)
 {
     CardFace face = faceOf("K:Flying\n");

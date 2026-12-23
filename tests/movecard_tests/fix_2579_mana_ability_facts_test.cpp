@@ -24,6 +24,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -158,6 +159,26 @@ const char *kScripts[][2] = {
             "S:Mode$ Continuous | Affected$ Land | RemoveNonManaAbilities$ True\n"},
     {"mill", "Name:Test Mill\nTypes:Land\nA:AB$ Draw | Cost$ 2 T | NumCards$ 1\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
+    // Song of the Dryads for enchantments only; Urborg; Prismatic Omen; Phantasmal Terrain
+    {"grove", "Name:Test Grove Song\nManaCost:2 G\nTypes:Artifact\n"
+              "S:Mode$ Continuous | Affected$ Enchantment | AddType$ Land & Forest | RemoveCardTypes$ True | "
+              "RemoveLandTypes$ True\n"},
+    {"tree", "Name:Test Tree\nTypes:Land\nS:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ AnyMana\n"
+             "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"},
+    {"urborg", "Name:Test Urborg\nTypes:Legendary Land\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp\n"},
+    {"omen", "Name:Test Omen\nManaCost:1 G\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Island\n"},
+    {"terrain", "Name:Test Terrain\nManaCost:U U\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | Affected$ Land | AddType$ ChosenType | RemoveLandTypes$ True\n"},
+    // Paradise Mantle, Squirrel Nest
+    {"mantle", "Name:Test Mantle\nManaCost:0\nTypes:Artifact Equipment\nK:Equip:1\n"
+               "S:Mode$ Continuous | Affected$ Creature.EquippedBy | AddAbility$ AnyMana\n"
+               "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"},
+    {"cage", "Name:Test Cage\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+             "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | RemoveAllAbilities$ True\n"},
+    // An Animate that makes a land a Swamp
+    {"mire", "Name:Test Mire\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ Animate | ValidTgts$ Land | Types$ Swamp | RemoveLandTypes$ True | Duration$ UntilEndOfTurn\n"},
     // Ashiok, Dream Render's static, with a keyword no list has
     {"gag", "Name:Test Gag\nManaCost:2\nTypes:Enchantment\n"
             "S:Mode$ Continuous | Affected$ Opponent | AddKeyword$ NobodyKnowsThis\n"},
@@ -344,6 +365,19 @@ protected:
             return aimed;
         }
         return resolveCmd(caster, spell);
+    }
+
+    void attach(Server_Card *attachment, Server_Card *host)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_AttachCard::ext);
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->set_card_id(attachment->getId());
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_target_card_id(host->getId());
+        ASSERT_EQ(send(players[0], command), Response::RespOk);
+        ASSERT_EQ(attachment->getParentCard(), host);
     }
 
     /// The first ability of @p source aimed at @p target (a permanent of @p owner) and resolved.
@@ -610,6 +644,106 @@ TEST_F(ManaAbilityFactsTest, LostNonManaAbilitiesAreNotClaimed)
     EXPECT_EQ(is("Land.hasAbility Activated.hasTapCost", forest), rules::Match::Yes);
     EXPECT_EQ(is("Land.hasManaAbility", forest), rules::Match::Yes);
     EXPECT_EQ(is("Creature.hasAbility Activated", dork), rules::Match::Yes);
+}
+
+// Song of the Dryads on Cryptolith Rite: the Rite is a Forest with no other ability, so it grants nothing.
+TEST_F(ManaAbilityFactsTest, SourceThatLostItsTextGrantsNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(put(players[0], "Test Boss"), nullptr);
+    ASSERT_NE(put(players[0], "Test Rite"), nullptr);
+    recompute();
+    EXPECT_EQ(bear->getPT(), "4/4");
+    ASSERT_NE(put(players[1], "Test Grove Song"), nullptr);
+    recompute();
+    EXPECT_EQ(is("Creature.hasManaAbility", bear), rules::Match::No);
+    EXPECT_EQ(bear->getPT(), "2/2");
+}
+
+// The World Tree under Blood Moon grants nothing; under Blood Sun it isn't claimed.
+TEST_F(ManaAbilityFactsTest, LandSourceThatLostItsText)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Tree"), nullptr);
+    Server_Card *forest = put(players[0], "Test Forest");
+    EXPECT_EQ(is("Land.canProduceManaColor Blue", forest), rules::Match::Yes);
+    Server_Card *sun = put(players[1], "Test Sun");
+    EXPECT_EQ(is("Land.canProduceManaColor Blue", forest), rules::Match::Unknown);
+    CardToMove move;
+    move.set_card_id(sun->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    ASSERT_NE(put(players[1], "Test Moon"), nullptr);
+    EXPECT_EQ(is("Land.canProduceManaColor Blue", forest), rules::Match::No);
+    EXPECT_EQ(is("Land.canProduceManaColor Green", forest), rules::Match::Yes);
+}
+
+// Urborg under Blood Moon gives no Swamps, but the type walk still adds them: nothing is claimed.
+TEST_F(ManaAbilityFactsTest, TypeSourceThatLostItsTextStaysManual)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Urborg"), nullptr);
+    Server_Card *forest = put(players[0], "Test Forest");
+    EXPECT_EQ(is("Land.canProduceManaColor Black", forest), rules::Match::Yes);
+    ASSERT_NE(put(players[1], "Test Moon"), nullptr);
+    EXPECT_EQ(is("Land.canProduceManaColor Black", forest), rules::Match::Unknown);
+}
+
+// Prismatic Omen and Blood Moon: the timestamps decide, not the seats.
+TEST_F(ManaAbilityFactsTest, TwoLandTypeChangesStayManual)
+{
+    startGame();
+    Server_Card *tomb = put(players[0], "Test Tomb");
+    Server_Card *forest = put(players[0], "Test Forest");
+    ASSERT_NE(put(players[1], "Test Moon"), nullptr);
+    EXPECT_EQ(is("Land.canProduceManaColor Red", tomb), rules::Match::Yes);
+    ASSERT_NE(put(players[0], "Test Omen"), nullptr);
+    EXPECT_EQ(is("Land.canProduceManaColor Blue", tomb), rules::Match::Unknown);
+    EXPECT_EQ(is("Land.canProduceManaColor Blue", forest), rules::Match::Yes); // the Moon leaves basics alone
+}
+
+TEST_F(ManaAbilityFactsTest, UnrecordedChosenTypeStaysManual)
+{
+    startGame();
+    Server_Card *mill = put(players[0], "Test Mill");
+    EXPECT_EQ(is("Land.hasManaAbility", mill), rules::Match::No);
+    Server_Card *terrain = put(players[1], "Test Terrain");
+    ASSERT_NE(terrain, nullptr);
+    ASSERT_TRUE(terrain->getChosenType().isEmpty());
+    EXPECT_EQ(is("Land.hasManaAbility", mill), rules::Match::Unknown);
+}
+
+// Paradise Mantle and an Aura that takes abilities: only the permanent each is attached to changes.
+TEST_F(ManaAbilityFactsTest, AttachedLinesReachTheirHostOnly)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *other = put(players[0], "Test Bear");
+    Server_Card *dork = put(players[0], "Test Dork");
+    Server_Card *otherDork = put(players[0], "Test Dork");
+    attach(put(players[0], "Test Mantle"), bear);
+    attach(put(players[0], "Test Cage"), dork);
+    EXPECT_EQ(is("Creature.hasManaAbility", bear), rules::Match::Yes);
+    EXPECT_EQ(is("Creature.hasManaAbility", other), rules::Match::No);
+    EXPECT_EQ(is("Creature.hasManaAbility", dork), rules::Match::No);
+    EXPECT_EQ(is("Creature.hasManaAbility", otherDork), rules::Match::Yes);
+    serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_EQ(is("Creature.hasManaAbility", otherDork), rules::Match::Yes);
+    EXPECT_EQ(is("Creature.hasManaAbility", bear), rules::Match::Yes);
+    EXPECT_EQ(is("Creature.hasManaAbility", other), rules::Match::No);
+    EXPECT_EQ(is("Creature.hasManaAbility", dork), rules::Match::No);
+}
+
+TEST_F(ManaAbilityFactsTest, AnimateToABasicTypeTakesThePrintedAbilities)
+{
+    startGame();
+    Server_Card *tomb = put(players[0], "Test Tomb");
+    ASSERT_EQ(castAt(players[0], "Test Mire", players[0], tomb), Response::RespOk);
+    EXPECT_EQ(is("Land.canProduceManaColor Black", tomb), rules::Match::Yes);
+    EXPECT_EQ(is("Land.canProduceManaColor Colorless", tomb), rules::Match::No);
 }
 
 TEST_F(ManaAbilityFactsTest, PlayerKeywordLeavesCardsKnown)

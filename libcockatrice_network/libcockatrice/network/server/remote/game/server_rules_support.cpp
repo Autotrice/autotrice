@@ -2048,8 +2048,65 @@ AbilityChange abilityChangeOf(const ContinuousStatic &line)
         const rules::TypeGrant grant = typeGrantOf(ability, svars, &removesLandTypes);
         // typeGrantsOf applied the line when it is supported and holds; then the final types already show it.
         change.readable = change.readable && (grant.supported() || removesLandTypes);
+        if (ability.param(QStringLiteral("AddType")).contains(QLatin1String("Chosen")) &&
+            line.source->getChosenType().isEmpty()) {
+            change.readable = false; // a type was chosen as it entered, but the server doesn't know which
+        }
     }
     return change;
+}
+
+/// Whether an Animate made @p card a basic land type in place of its land types: it lost the abilities its text gave
+/// it (CR 305.7), as losesIntrinsicAbilities says of a static.
+bool buffSetsBasicLandType(const EndOfTurnBuff &buff)
+{
+    static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
+                                       QStringLiteral("Mountain"), QStringLiteral("Forest")};
+    return buff.removeLandTypes && std::any_of(basics.cbegin(), basics.cend(),
+                                               [&buff](const QString &basic) { return buff.addTypes.contains(basic); });
+}
+
+/// CR 305.7 for the sources: a permanent made a basic land type has lost the static the line is, so the line grants
+/// nothing. typeGrantsOf doesn't know that (Urborg under Blood Moon), so such a line that changes land types leaves
+/// the lands it names undecided. So does a land that may have lost its statics to a RemoveNonManaAbilities$.
+void judgeSources(Server_Game *game, const rules::CardScriptLibrary &library, QList<AbilityChange> &lines)
+{
+    const auto any = [&lines](bool AbilityChange::*flag) {
+        return std::any_of(lines.cbegin(), lines.cend(), [flag](const auto &line) { return line.*flag; });
+    };
+    const QList<EndOfTurnBuff> buffs = game->getEotBuffs();
+    const bool drops = any(&AbilityChange::dropsNonMana);
+    if (!drops && !any(&AbilityChange::landTypes) &&
+        std::none_of(buffs.cbegin(), buffs.cend(), buffSetsBasicLandType)) {
+        return;
+    }
+    QSet<const Server_Card *> lost;
+    bool typesInDoubt = false; // a land-type line that shouldn't apply may be what took another source's text
+    for (AbilityChange &line : lines) {
+        const Server_CardZone *zone = line.source->getZone();
+        if (line.effect || !zone || !zone->getPlayer() || zone->getName() != ZoneNames::TABLE) {
+            continue;
+        }
+        const int playerId = zone->getPlayer()->getPlayerId();
+        if (losesIntrinsicAbilities(library, line.source) ||
+            std::any_of(buffs.cbegin(), buffs.cend(), [&](const EndOfTurnBuff &buff) {
+                return buff.targetPlayerId == playerId && buff.targetCardId == line.source->getId() &&
+                       buffSetsBasicLandType(buff);
+            })) {
+            lost.insert(line.source);
+            typesInDoubt = typesInDoubt || line.landTypes;
+        } else if (drops && !line.dropsNonMana &&
+                   factsOf(library, line.source, false).types.contains(QLatin1String("Land"))) {
+            line.uncertain = true;
+        }
+    }
+    lines.removeIf([&](AbilityChange &line) {
+        if (line.effect || !lost.contains(line.source)) {
+            return false;
+        }
+        line.uncertain = true;
+        return !line.landTypes && !typesInDoubt;
+    });
 }
 
 /// The lines on the board that change abilities, parsed once per BoardEvalScope.
@@ -2069,6 +2126,7 @@ abilityChangesOn(Server_Game *game, const rules::CardScriptLibrary &library, con
             built->lines.append(abilityChangeOf(line));
         }
     });
+    judgeSources(game, library, built->lines);
     if (cache) {
         cache->parsedAbilityChanges = built;
     }
@@ -2111,16 +2169,6 @@ rules::Match abilityChangeReaches(const AbilityChange &change,
         }
     }
     return change.readable && !change.uncertain ? reaches : rules::Match::Unknown;
-}
-
-/// Whether an Animate made @p card a basic land type in place of its land types: it lost the abilities its text gave
-/// it (CR 305.7), as losesIntrinsicAbilities says of a static.
-bool buffSetsBasicLandType(const EndOfTurnBuff &buff)
-{
-    static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
-                                       QStringLiteral("Mountain"), QStringLiteral("Forest")};
-    return buff.removeLandTypes && std::any_of(basics.cbegin(), basics.cend(),
-                                               [&buff](const QString &basic) { return buff.addTypes.contains(basic); });
 }
 
 rules::AbilityFacts abilityFactsIn(const rules::CardFacts &facts)
@@ -2191,6 +2239,18 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
         rules::Match match;
     };
     QList<Reached> reached;
+    // Two changes of its land types, one of which takes types away: which comes last (CR 613.7) and which depends on
+    // the other (CR 613.8) decide the result, and typeGrantsOf goes by seat.
+    int landSteps = 0;
+    bool stepTakes = false;
+    for (const TypeGrantStep &step : typeGrantsOf(library, card)) {
+        const bool takes =
+            step.removesLand || step.removal.cardTypes || step.removal.words.contains(QLatin1String("Land"));
+        stepTakes = stepTakes || takes;
+        landSteps += takes || rules::namesLandType(step.types) ? 1 : 0;
+    }
+    int landLines = 0;
+    bool lineTakes = false;
     ContinuousWalk walk(game, library, card);
     const std::shared_ptr<const AbilityChanges> changes = abilityChangesOn(game, library, card);
     for (const AbilityChange &change : changes->lines) {
@@ -2210,7 +2270,11 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
         if (match == rules::Match::No) {
             continue;
         }
-        uncertain = uncertain || (change.landTypes && match == rules::Match::Unknown);
+        if (change.landTypes) {
+            uncertain = uncertain || match == rules::Match::Unknown;
+            ++landLines;
+            lineTakes = lineTakes || rules::takesLandTypes(change.ability);
+        }
         if (survival == GrantedSurvival::Lost) {
             continue;
         }
@@ -2219,7 +2283,8 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
         }
         reached.append({&change, match});
     }
-    if (uncertain) {
+    if (uncertain || (landSteps > 1 && stepTakes) || (landLines > 1 && lineTakes)) {
+        uncertain = true;
         facts = rules::AbilityFacts{};
     }
     if (nestedGrant) {

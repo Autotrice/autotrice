@@ -1160,7 +1160,11 @@ TEST_F(RulesRecomputePerfTest, AbilityFactsParityAndLatency)
         serverrules::setEvalCacheEnabledForTest(false);
         const auto uncached = read(false);
         serverrules::setEvalCacheEnabledForTest(true);
+        const auto unscopedStart = std::chrono::steady_clock::now();
         EXPECT_EQ(read(false), uncached); // each read outside a scope
+        std::cout << "[PERF] the same outside a scope: "
+                  << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - unscopedStart).count()
+                  << " ms\n";
         serverrules::BoardEvalScope scope(game, server.library);
         const auto start = std::chrono::steady_clock::now();
         const auto cached = read(true);
