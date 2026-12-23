@@ -298,13 +298,20 @@ TEST_F(FourCombatAdditionsTest, SupportCheck)
         rules::checkAbilityLink(ScriptAbility::parse("DB$ RemoveFromCombat | Defined$ Valid Creature.attacking | "
                                                      "RememberRemovedFromCombat$ Bogus"))
             .isEmpty());
-    // AttackVigilance is a static the server reads.
+    // AttackVigilance is a static the server reads, also when an Effect hosts it (Johan's shape).
     {
         const auto lookup = server.library.find("Test Standard");
         ASSERT_TRUE(lookup);
         const rules::CardFace &face = lookup.script->faces[lookup.face];
         ASSERT_EQ(face.statics.size(), 1);
         EXPECT_EQ(rules::checkStaticLine(face, face.statics[0]), QStringList{});
+        rules::CardFace host;
+        host.name = QStringLiteral("Test Johan");
+        host.svars = {{QStringLiteral("STVigilance"),
+                       QStringLiteral("Mode$ AttackVigilance | ValidCard$ Creature.YouCtrl | IsPresent$ "
+                                      "Card.EffectSource+untapped")}};
+        EXPECT_EQ(rules::checkAbilityChain(host, ScriptAbility::parse("DB$ Effect | StaticAbilities$ STVigilance")),
+                  QStringList{});
     }
     // The Attacks trigger reads the defenders count.
     for (const char *name : {"Test Melee", "Test Monarch"}) {

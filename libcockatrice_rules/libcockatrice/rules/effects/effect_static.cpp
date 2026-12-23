@@ -2457,6 +2457,35 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 anyReason = true;
             }
         }
+        // ATTACK-VIGILANCE: `Mode$ AttackVigilance` hosted by an effect ("attacking doesn't cause creatures you
+        // control to tap this combat if EFFECTSOURCE is untapped"), read at the attack tap beside the printed
+        // statics. The gate is judged there with the effect's source in hand, so `Card.EffectSource+untapped` is
+        // readable; the selector picks the creatures.
+        if (ability.api == QLatin1String("AttackVigilance")) {
+            const ValidSelector affected = ValidSelector::parse(ability.param(QStringLiteral("ValidCard")));
+            const StaticCondition condition = StaticCondition::parseParams(ability);
+            const QStringList gateCauses = condition.isSupported() ? condition.unmeasurable(svars) : condition.reasons;
+            bool shaped = affected.isSupported() && gateCauses.isEmpty();
+            for (const auto &[key, value] : ability.params) {
+                Q_UNUSED(value);
+                shaped = shaped && (key == QLatin1String("Mode") || key == QLatin1String("ValidCard") ||
+                                    key == QLatin1String("Secondary") || StaticCondition::isGateKey(key) ||
+                                    key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")));
+            }
+            if (shaped) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:mode.AttackVigilance"));
+                for (const QString &why : affected.unsupported) {
+                    spec.reasons.append(QStringLiteral("static:AttackVigilance:valid:") + why);
+                }
+                for (const QString &why : gateCauses) {
+                    spec.reasons.append(QStringLiteral("static:AttackVigilance:") + why);
+                }
+                anyReason = true;
+            }
+            continue;
+        }
         const PtStatic pt = PtStatic::parse(ability, svars);
         // Additive and Set P/T are both applied by server_pt_statics to an Effect's statics (Set is layer 7b).
         if ((pt.kind == PtStatic::Additive || pt.kind == PtStatic::Set) && !pt.defining && pt.reasons.isEmpty()) {
