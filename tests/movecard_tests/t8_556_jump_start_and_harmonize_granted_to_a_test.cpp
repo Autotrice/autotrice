@@ -32,6 +32,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -251,9 +252,13 @@ protected:
         ASSERT_EQ(player->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
     }
 
+    /// The reasons of the game-log notices the last resolve() left.
+    QList<QString> lastNoticeReasons;
+
     /// Resolves @p card through the command path, answering each prompt with its first option.
     Response::ResponseCode resolve(Server_Player *player, const Server_Card *card)
     {
+        lastNoticeReasons.clear();
         GameCommand command;
         command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
         for (int guard = 0; guard < 5; ++guard) {
@@ -262,8 +267,13 @@ protected:
             const auto code = player->processGameCommand(command, rc, ges);
             int promptId = -1;
             for (const auto *item : ges.getGameEventList()) {
-                if (item->getGameEvent().HasExtension(Event_PromptRequest::ext)) {
-                    promptId = int(item->getGameEvent().GetExtension(Event_PromptRequest::ext).prompt().prompt_id());
+                const GameEvent &event = item->getGameEvent();
+                if (event.HasExtension(Event_GameLogNotice::ext)) {
+                    lastNoticeReasons.append(
+                        QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason()));
+                }
+                if (event.HasExtension(Event_PromptRequest::ext)) {
+                    promptId = int(event.GetExtension(Event_PromptRequest::ext).prompt().prompt_id());
                 }
             }
             ges.sendToGame(game);
@@ -476,6 +486,7 @@ TEST_F(T8556JumpStartAndHarmonizeGrantedToATest, GrantedHarmonizeTapsACreatureTo
     EXPECT_NE(zone(players[0], ZoneNames::EXILE)->getCard(card->getId()), nullptr)
         << "exiled, not put back into the graveyard";
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCard(card->getId()), nullptr);
+    EXPECT_TRUE(lastNoticeReasons.contains(QStringLiteral("harmonize"))) << lastNoticeReasons.join(',').toStdString();
 }
 
 TEST_F(T8556JumpStartAndHarmonizeGrantedToATest, APricedHarmonizeGrantReadsTheCardsOwnCost)
@@ -514,6 +525,7 @@ TEST_F(T8556JumpStartAndHarmonizeGrantedToATest, GrantedJumpStartDiscardsPricesA
 
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::EXILE)) << "Jump-start exiles the spell";
+    EXPECT_TRUE(lastNoticeReasons.contains(QStringLiteral("jump-start"))) << lastNoticeReasons.join(',').toStdString();
 
     // Undo the resolve, then the payment: the spell is back on the stack and the discarded card back in hand.
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
