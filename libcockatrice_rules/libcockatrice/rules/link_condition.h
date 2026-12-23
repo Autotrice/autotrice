@@ -32,6 +32,9 @@ struct LinkCondition
 {
     bool present = false;      ///< the link carries a ConditionPresent$
     bool onRemembered = false; ///< ConditionDefined$ Remembered: count the remembered cards, not the battlefield
+    /// `ConditionZone$` other than Battlefield (Graveyard, Hand, Exile, Library, Stack): count the cards of every
+    /// player in that zone instead of the battlefield. Empty = the battlefield.
+    QString zone;
     ValidSelector selector;
     ConditionCompare compare;
     /// Why it can't be evaluated, named by the value that is missing: `valid:<part>`, `defined:<form>`,
@@ -50,10 +53,15 @@ struct LinkCondition
         const bool hasDefined = link.has(QStringLiteral("ConditionDefined"));
         const bool hasCompare = link.has(QStringLiteral("ConditionCompare"));
         const bool hasPresent = link.has(QStringLiteral("ConditionPresent"));
+        const bool hasZone = link.has(QStringLiteral("ConditionZone"));
+        const QString prefix = QStringLiteral("param:%1.").arg(link.api);
         if (!hasDefined && !hasCompare && !hasPresent) {
+            // A zone alone is no count: Forge reads ConditionZone$ beside ConditionPresent$.
+            if (hasZone) {
+                out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
+            }
             return out;
         }
-        const QString prefix = QStringLiteral("param:%1.").arg(link.api);
         if (!hasPresent) {
             out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
             return out;
@@ -93,6 +101,18 @@ struct LinkCondition
                                  : op == QLatin1String("EQ") ? ConditionCompare::EQ
                                                              : ConditionCompare::NE;
                 out.compare.value = match.captured(2).toInt();
+            }
+        }
+        if (hasZone) {
+            const QString zone = link.param(QStringLiteral("ConditionZone")).trimmed();
+            static const QStringList zones = {"Graveyard", "Hand", "Exile", "Library", "Stack"};
+            if (zone == QLatin1String("Battlefield")) {
+                // The default zone: nothing to count differently.
+            } else if (!zones.contains(zone)) {
+                out.reasons.append(prefix + QStringLiteral("ConditionZone"));
+            } else if (!out.onRemembered) {
+                // Forge ignores ConditionZone when ConditionDefined$ names the objects to count.
+                out.zone = zone;
             }
         }
         return out;
@@ -138,6 +158,9 @@ struct LinkGate
     /// ConditionDefined$ Sacrificed: the cards the activated ability's cost sacrificed, read from the facts recorded
     /// when it was paid. The support check keeps the reason unless the ability's cost records them.
     bool sacrificed = false;
+    /// ConditionDefined$ Returned: the cards the activated ability's cost returned to hand, read from the facts
+    /// recorded when it was paid. Kept manual unless the ability's cost records them, like sacrificed.
+    bool returned = false;
     /// `ConditionZone$` other than Battlefield (Graveyard, Hand, Exile, Library, Stack): count the cards of every
     /// player in that zone that match the selector. Empty = the battlefield. Ignored when ConditionDefined$ is set,
     /// as in Forge.
@@ -153,6 +176,10 @@ struct LinkGate
     /// ("if the remembered player is you").
     QString playerDefined;
     QString playerContains;
+    /// `ConditionChosenColor$`: a comma list of colour words; the colour the source permanent chose as it entered
+    /// (a ChooseColor answer kept on the card) must be one of them. The token links of a card that enters with a
+    /// colour choice run only for the colour it chose.
+    QString chosenColor;
     /// `ConditionLifeTotal$` / `ConditionLifeAmount$`: whose life to read and how to compare it ("if an opponent has
     /// more life than you": `You` against `GTX`, X the greatest opponent life).
     QString lifeTotal;
@@ -178,8 +205,11 @@ struct LinkGate
 
     static bool hasPresenceKeys(const ScriptAbility &link)
     {
+        // T8-514: ConditionCompare$ belongs to the generic ConditionCheckSVar$ guard when the link has one (the
+        // resolver measures it when the step is reached); it is no presence count of its own then.
         return link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
-               link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone"));
+               (link.has(QStringLiteral("ConditionCompare")) && !link.has(QStringLiteral("ConditionCheckSVar"))) ||
+               link.has(QStringLiteral("ConditionZone"));
     }
 
     /// Forge's own presence keys (`IsPresent$` with `PresentCompare$` / `PresentZone$` / `PresentDefined$`), the
@@ -249,7 +279,8 @@ struct LinkGate
                link.has(QStringLiteral("ConditionPlayerDefined")) ||
                link.has(QStringLiteral("ConditionPlayerContains")) || link.has(QStringLiteral("ConditionLifeTotal")) ||
                link.has(QStringLiteral("ConditionLifeAmount")) || link.has(QStringLiteral("ConditionManaNotSpent")) ||
-               link.has(QStringLiteral("ConditionNoDifferentColors"));
+               link.has(QStringLiteral("ConditionNoDifferentColors")) ||
+               link.has(QStringLiteral("ConditionChosenColor"));
     }
 
     static bool hasKeys(const ScriptAbility &link)
@@ -322,21 +353,49 @@ struct LinkGate
     }
 
     /// The player forms this gate can name: the ones a resolve can read without remembering players across links.
+    /// `Remembered` names the players this resolve remembered (a damage link's damaged player, a discard's
+    /// discarding player), resolved on the server from the resolve's remembered set or the source's stored one.
     static bool playerFormReadable(const QString &form)
     {
         using Kind = PlayerSpec::Kind;
         const PlayerSpec spec = PlayerSpec::parse(form);
-        return spec.kind != Kind::Unsupported && spec.kind != Kind::RememberedPlayers &&
-               spec.kind != Kind::RememberedPlayer;
+        return spec.kind != Kind::Unsupported;
     }
 
-    /// The `ConditionDefined$` forms the resolve can name as cards (linkgate::definedCards on the server).
-    static bool cardFormReadable(const DefinedSpec &spec)
+    /// The `ConditionDefined$` forms the resolve can name as cards: one whitelist shared by the generic gate, the
+    /// ImmediateTrigger and Effect condition readers and the Choose family, so a form is added once.
+    /// linkgate::definedCards on the server reads each of them.
+    static bool definedForm(const DefinedSpec &spec)
     {
         using Kind = DefinedSpec::Kind;
-        static const QList<Kind> readable = {Kind::Self,       Kind::Targeted,  Kind::Enchanted,  Kind::Equipped,
-                                             Kind::Remembered, Kind::Triggered, Kind::ChosenCard, Kind::Imprinted};
+        static const QList<Kind> readable = {Kind::Self,
+                                             Kind::Targeted,
+                                             Kind::Enchanted,
+                                             Kind::Equipped,
+                                             Kind::Remembered,
+                                             Kind::Triggered,
+                                             Kind::TriggeredNew,
+                                             Kind::TriggeredAttacker,
+                                             Kind::TriggeredBlocker,
+                                             Kind::TriggeredTarget,
+                                             Kind::TriggeredSource,
+                                             Kind::TriggeredSpellAbilityTargets,
+                                             Kind::ChosenCard,
+                                             Kind::Imprinted,
+                                             Kind::OriginalHost,
+                                             Kind::Sacrificed,
+                                             Kind::DiscardedCards};
+        if (spec.kind == Kind::StackObject) {
+            // STACK-OBJECTS: the spell a SpellCast trigger is about.
+            return spec.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
+        }
         return spec.isSupported() && readable.contains(spec.kind);
+    }
+
+    /// The same whitelist for a written form (`ConditionDefined$ <form>`).
+    static bool definedForm(const QString &form)
+    {
+        return definedForm(DefinedSpec::parse(form));
     }
 
     /// Effects that read these keys themselves (RAMP-SEARCH Untap/ChangeZone from the library, DelayedTrigger's
@@ -487,11 +546,29 @@ struct LinkGate
             if (link.has(QStringLiteral("ConditionNoDifferentColors"))) {
                 const QString form = link.param(QStringLiteral("ConditionNoDifferentColors")).trimmed();
                 out.noDifferentColors = DefinedSpec::parse(form);
-                if (!cardFormReadable(out.noDifferentColors)) {
+                if (!definedForm(out.noDifferentColors)) {
                     out.reasons.append(prefix + QStringLiteral("ConditionNoDifferentColors"));
                 } else {
                     // The colours of the named cards: an effect that changes them disturbs this gate.
                     out.reads.facts = linkfacts::Facts::everything();
+                }
+            }
+            if (link.has(QStringLiteral("ConditionChosenColor"))) {
+                static const QStringList colors = {"white", "blue", "black", "red", "green"};
+                QStringList chosen;
+                bool readable = true;
+                for (const QString &raw : link.param(QStringLiteral("ConditionChosenColor")).split(QLatin1Char(','))) {
+                    const QString color = raw.trimmed().toLower();
+                    if (!colors.contains(color)) {
+                        readable = false;
+                    } else if (!chosen.contains(color)) {
+                        chosen.append(color);
+                    }
+                }
+                if (!readable || chosen.isEmpty()) {
+                    out.reasons.append(prefix + QStringLiteral("ConditionChosenColor"));
+                } else {
+                    out.chosenColor = chosen.join(QLatin1Char(','));
                 }
             }
         }
@@ -534,23 +611,13 @@ struct LinkGate
                 if (out.lki && !lkiSelectorReadable(present)) {
                     out.reasons.append(QStringLiteral("defined:") + form);
                 }
-                using Kind = DefinedSpec::Kind;
-                static const QList<Kind> readable = {
-                    Kind::Self, Kind::Targeted, Kind::Enchanted, Kind::Equipped, Kind::Remembered, Kind::Triggered,
-                    Kind::TriggeredNew, Kind::TriggeredAttacker, Kind::TriggeredBlocker, Kind::TriggeredTarget,
-                    Kind::TriggeredSource, Kind::TriggeredSpellAbilityTargets, Kind::ChosenCard, Kind::Imprinted,
-                    // T6u: the grantor of a granted ability, named by the shared Defined reader on the token.
-                    Kind::OriginalHost};
                 // STACK-OBJECTS: `ConditionDefined$ TriggeredSpellAbility` reads the spell a SpellCast trigger is
                 // about (the link gate names it from the offer's record).
-                const bool stackSpell = out.defined.kind == Kind::StackObject &&
-                                        out.defined.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
-                if (!out.parentTarget && !stackSpell &&
-                    (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
+                if (!out.parentTarget && !definedForm(out.defined)) {
                     out.reasons.append(QStringLiteral("defined:") + form);
                 }
-                out.reads.onTargeted =
-                    !out.parentTarget && out.defined.kind == Kind::Targeted && !link.has(QStringLiteral("ValidTgts"));
+                out.reads.onTargeted = !out.parentTarget && out.defined.kind == DefinedSpec::Kind::Targeted &&
+                                       !link.has(QStringLiteral("ValidTgts"));
                 if (link.has(QStringLiteral("PresentZone")) &&
                     link.param(QStringLiteral("PresentZone")).contains(QLatin1String("Hand"))) {
                     out.reasons.append(QStringLiteral("zone:Hand"));
@@ -623,8 +690,11 @@ struct LinkGate
             out.compare.op = ConditionCompare::EQ;
             out.compare.value = 0;
         }
-        out.selector =
-            ValidSelector::parse(present, true, false, false, false, true); // J5e: `Spell.Blue` on a targeted spell
+        // SELX: the selector may read an SVar the ability carries (`Card.cmcLEX`, `Permanent.cmcLEY`); the caller
+        // checks that the named value can be counted, and the resolver binds it before matching.
+        out.selector = ValidSelector::parse(present, /*allowX=*/true, /*allowY=*/true, /*allowCombatRefs=*/false,
+                                            /*allowNamedVar=*/false,
+                                            /*allowSpellBase=*/true); // J5e: `Spell.Blue` on a targeted spell
         for (const QString &part : out.selector.unsupported) {
             out.reasons.append(QStringLiteral("valid:") + part);
         }
@@ -638,28 +708,17 @@ struct LinkGate
             const QString form = link.param(QStringLiteral("ConditionDefined")).trimmed();
             out.parentTarget = form == QLatin1String("ParentTarget");
             out.sacrificed = form == QLatin1String("Sacrificed");
+            out.returned = form == QLatin1String("Returned");
             out.lki = form == QLatin1String("RememberedLKI");
             out.defined = DefinedSpec::parse(out.lki ? QStringLiteral("Remembered") : form);
             if (out.lki && !lkiSelectorReadable(present)) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
-            using Kind = DefinedSpec::Kind;
-            static const QList<Kind> readable = {
-                Kind::Self, Kind::Targeted, Kind::Enchanted, Kind::Equipped, Kind::Remembered, Kind::Triggered,
-                Kind::TriggeredNew, Kind::TriggeredAttacker, Kind::TriggeredBlocker, Kind::TriggeredTarget,
-                Kind::TriggeredSource, Kind::TriggeredSpellAbilityTargets, Kind::ChosenCard, Kind::Imprinted,
-                // T6u: the grantor of a granted ability, named by the shared Defined reader on the token.
-                Kind::OriginalHost};
-            // STACK-OBJECTS: `ConditionDefined$ TriggeredSpellAbility` reads the spell a SpellCast trigger is about
-            // (the link gate names it from the offer's record).
-            const bool stackSpell = out.defined.kind == Kind::StackObject &&
-                                    out.defined.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
-            if (!out.parentTarget && !out.sacrificed && !stackSpell &&
-                (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
+            if (!out.parentTarget && !out.sacrificed && !out.returned && !definedForm(out.defined)) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
-        if (!out.sacrificed) { // the sacrificed cards were fixed when the cost was paid: no earlier link changes them
+        if (!out.sacrificed && !out.returned) { // the paid cards were fixed when the cost was paid: no earlier link changes them
             out.reads.facts = linkfacts::selectorFacts(present);
         }
         if (out.onBattlefield) {
@@ -728,14 +787,29 @@ struct LinkGate
         return out;
     }
 
+    /// `Count$CardPower` / `Count$CardToughness` read the source's own P/T: a plain card move (the source is not the
+    /// card that moved) leaves them alone, while an earlier link that pumps, puts counters on, damages or sacrifices
+    /// it does not. Read conservatively: power, toughness and counters together.
+    static bool sourceStatStable(const QString &svar, const linkfacts::Writes &writes)
+    {
+        const QString expr = svar.trimmed();
+        if (expr != QLatin1String("Count$CardPower") && expr != QLatin1String("Count$CardToughness")) {
+            return false;
+        }
+        linkfacts::Reads reads;
+        reads.facts.bits = linkfacts::Power | linkfacts::Counters;
+        return !linkfacts::conflicts(reads, writes);
+    }
+
     /// Whether the `X` of the selector (the SVar's text @p svar) still reads the same after the earlier links of the
     /// resolve: a count fixed when the spell was cast never changes, the controller's player counters survive plain
     /// card moves, and a count over the board stands when no earlier link writes what it reads.
     static bool xStableAfter(const QString &svar, bool onlyMovesEarlier, const linkfacts::Writes &writes)
     {
         const QString expr = svar.trimmed();
-        return linkfacts::castFixedCount(expr) || // P6a: counts fixed at cast read no board fact
-               linkfacts::svarStableAfter(expr, writes) ||
+        return linkfacts::castFixedCount(expr) ||  // P6a: counts fixed at cast read no board fact
+               linkfacts::eventFixedCount(expr) || // the trigger event's record is not changed by a link
+               linkfacts::svarStableAfter(expr, writes) || sourceStatStable(expr, writes) ||
                (onlyMovesEarlier && expr.startsWith(QLatin1String("Count$YourCounters")));
     }
 
@@ -799,7 +873,8 @@ struct LinkGate
                    p.first == QLatin1String("ConditionPlayerContains") ||
                    p.first == QLatin1String("ConditionLifeTotal") || p.first == QLatin1String("ConditionLifeAmount") ||
                    p.first == QLatin1String("ConditionManaNotSpent") ||
-                   p.first == QLatin1String("ConditionNoDifferentColors");
+                   p.first == QLatin1String("ConditionNoDifferentColors") ||
+                   p.first == QLatin1String("ConditionChosenColor");
         });
         return out;
     }

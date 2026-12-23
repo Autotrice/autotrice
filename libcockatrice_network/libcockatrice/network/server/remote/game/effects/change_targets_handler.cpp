@@ -102,16 +102,30 @@ Server_ArrowTarget *targetOf(Server_Game *game, const TargetRef &ref)
     return zone ? zone->getCard(ref.cardId) : nullptr;
 }
 
-/// Draws an arrow from @p start on its controller's stack to @p target, owned by @p owner. Returns its id.
+/// The player who holds the arrow @p arrowId now, or null. A link earlier in the same resolve may have handed it over
+/// with its spell (ControlSpell), so the player seen at planning may no longer have it.
+Server_Player *holderOfArrow(Server_Game *game, int arrowId)
+{
+    for (Server_AbstractPlayer *player : game->getPlayers()) {
+        if (player->getArrows().contains(arrowId)) {
+            return qobject_cast<Server_Player *>(player);
+        }
+    }
+    return nullptr;
+}
+
+/// Draws an arrow from @p start on its controller's stack to @p target, owned by @p owner. It gets the id @p wantedId
+/// when that is free, a new one otherwise. Returns its id.
 int drawArrow(Server_Game *game,
               Server_Player *owner,
               Server_Card *start,
               Server_ArrowTarget *target,
               const color &arrowColor,
-              GameEventStorage &ges)
+              GameEventStorage &ges,
+              int wantedId = -1)
 {
-    auto *made = new Server_Arrow(game->generateArrowId(), start, target, arrowColor, game->getActivePhase(),
-                                  game->getActivePhase());
+    const int id = wantedId >= 0 && !holderOfArrow(game, wantedId) ? wantedId : game->generateArrowId();
+    auto *made = new Server_Arrow(id, start, target, arrowColor, game->getActivePhase(), game->getActivePhase());
     owner->addArrow(made);
     Event_CreateArrow event;
     ServerInfo_Arrow *info = event.mutable_arrow_info();
@@ -223,34 +237,26 @@ bool restrictionAllows(const QList<rules::ValidSelector::PlayerWord> &players,
     return match == rules::Match::Yes;
 }
 
-/// One arrow to change: the arrow from @p spell, drawn by @p owner.
+/// One arrow to change: the arrow from @p spell.
 struct ArrowChange
 {
     Server_Card *spell = nullptr;
     Server_Arrow *arrow = nullptr;
-    Server_Player *owner = nullptr;
 };
 
 class ChangeTargetsEffect : public PlannedEffect
 {
 public:
-    ChangeTargetsEffect(Server_Game *_game, Server_Card *_spell, int _arrowId, int _ownerId, TargetRef _to)
-        : game(_game), spell(_spell), arrowId(_arrowId), ownerId(_ownerId), to(_to)
+    ChangeTargetsEffect(Server_Game *_game, Server_Card *_spell, int _arrowId, TargetRef _to)
+        : game(_game), spell(_spell), arrowId(_arrowId), to(_to)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        Server_Player *owner = findLivePlayer(game, ownerId);
+        Server_Player *owner = holderOfArrow(game, arrowId);
         Server_ArrowTarget *newTarget = targetOf(game, to);
-        Server_Arrow *old = nullptr;
-        if (owner) {
-            for (Server_Arrow *arrow : owner->getArrows()) {
-                if (arrow->getId() == arrowId) {
-                    old = arrow;
-                }
-            }
-        }
+        const Server_Arrow *old = owner ? owner->getArrows().value(arrowId) : nullptr;
         if (!old || !newTarget || !spell->getZone()) {
             return;
         }
@@ -264,7 +270,8 @@ public:
         step.handler = kFamily;
         step.playerId = spell->getZone()->getPlayer()->getPlayerId();
         step.cardId = spell->getId();
-        step.data.insert("owner", ownerId);
+        step.data.insert("owner", owner->getPlayerId());
+        step.data.insert("oldArrow", arrowId);
         step.data.insert("made", madeId);
         step.data.insert("from", from.toMap());
         step.data.insert("to", to.toMap());
@@ -276,7 +283,6 @@ private:
     Server_Game *game;
     Server_Card *spell;
     int arrowId;
-    int ownerId;
     TargetRef to;
 };
 
@@ -393,7 +399,7 @@ public:
             for (auto *player : ctx.game->getPlayers()) {
                 for (Server_Arrow *candidate : player->getArrows()) {
                     if (candidate->getStartCard() == spell) {
-                        arrows.append({spell, candidate, qobject_cast<Server_Player *>(player)});
+                        arrows.append({spell, candidate});
                     }
                 }
             }
@@ -573,8 +579,7 @@ public:
                 if (!picked) {
                     continue;
                 }
-                out.effects.append(std::make_shared<ChangeTargetsEffect>(ctx.game, spell, each.arrow->getId(),
-                                                                         each.owner->getPlayerId(), pick));
+                out.effects.append(std::make_shared<ChangeTargetsEffect>(ctx.game, spell, each.arrow->getId(), pick));
                 taken.remove(keyOf(current));
                 taken.insert(keyOf(pick));
             }
@@ -610,8 +615,9 @@ public:
         color arrowColor;
         arrowColor.ParseFromString(step.data.value("color").toByteArray().toStdString());
         eraseArrow(owner, step.data.value("made").toInt(), ges);
+        // Under its old id: the undo of an earlier step (a ControlSpell that handed it over) looks for it by id.
         drawArrow(game, owner, spell, targetOf(game, TargetRef::fromMap(step.data.value("from").toMap())), arrowColor,
-                  ges);
+                  ges, step.data.value("oldArrow", -1).toInt());
     }
 };
 

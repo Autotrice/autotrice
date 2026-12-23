@@ -46,6 +46,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -141,6 +142,9 @@ const char *kScripts[][2] = {
     // KW-SNEAK: an alternative cost usable during declare blockers by returning an unblocked attacker.
     {"sneak", "Name:Test Sneak\nManaCost:3 U\nTypes:Creature Human Ninja\nPT:2/2\nK:Sneak:1 U\n"},
     {"sneaksorc", "Name:Test Sneak Spell\nManaCost:2 U\nTypes:Sorcery\nK:Sneak:U\nA:SP$ Draw | NumCards$ 1\n"},
+    // A permanent that grants a cost to other spells (Rooftop Storm).
+    {"storm", "Name:Test Storm\nManaCost:5 U\nTypes:Enchantment\nS:Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ "
+              "Creature.Bear | ValidPlayer$ You | Cost$ 0 | Description$ x\n"},
     {"reprieve", "Name:Test Reprieve\nManaCost:1 W\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | "
                  "TgtZone$ Stack | Origin$ Stack | Destination$ Hand\n"},
 };
@@ -163,13 +167,13 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear",        "Test Deluge",       "Test Life",       "Test Night",
-                             "Test Odd",         "Test Kick",         "Test Blue Card",  "Test Sac",
-                             "Test Return",      "Test Reveal Alt",   "Force of Vigor",  "Fierce Guardianship",
-                             "Deadly Rollick",   "Force of Negation", "Invigorate",      "Refreshing Rain",
-                             "Massacre",         "Test Stack Alt",    "Test Shoal",      "Test Blue Two",
-                             "Test Grave Alt",   "Test Harmonize",    "Test Reprieve",   "Test Sneak",
-                             "Test Sneak Spell", "Test Scout",        "Skyshroud Cutter"}) {
+    for (const char *name : {"Test Bear",        "Test Deluge",       "Test Life",        "Test Night",
+                             "Test Odd",         "Test Kick",         "Test Blue Card",   "Test Sac",
+                             "Test Return",      "Test Reveal Alt",   "Force of Vigor",   "Fierce Guardianship",
+                             "Deadly Rollick",   "Force of Negation", "Invigorate",       "Refreshing Rain",
+                             "Massacre",         "Test Stack Alt",    "Test Shoal",       "Test Blue Two",
+                             "Test Grave Alt",   "Test Harmonize",    "Test Reprieve",    "Test Sneak",
+                             "Test Sneak Spell", "Test Scout",        "Skyshroud Cutter", "Test Storm"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -1145,6 +1149,29 @@ QList<Event_GameLogNotice> exileNotices(const GameEventStorage &ges)
         }
     }
     return result;
+}
+
+// #2718: a cost a permanent grants to other spells is not read: the card says so, and neither it nor the spell offers
+// the cost. The spell is still paid for with its mana cost.
+TEST_F(AltCostTest, ACostGrantedToOtherSpellsStaysManual)
+{
+    startGame();
+    Response_CardSupport storm;
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Storm"), QString(), storm));
+    EXPECT_EQ(storm.alt_costs_size(), 0) << "the cost is not for casting this card";
+    const rules::CardScriptLibrary::Lookup found = server.library.find(QStringLiteral("Test Storm"));
+    ASSERT_NE(found.script, nullptr);
+    EXPECT_TRUE(rules::checkSupport(found.script->faces.first()).vetoed);
+
+    put(players[0], "Test Storm");
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    setPool(players[0], "g", 2);
+    GameEventStorage ges;
+    EXPECT_NE(pay(players[0], bear, ges, {.alt = true}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 2) << "nothing is charged";
+    GameEventStorage ges2;
+    EXPECT_EQ(pay(players[0], bear, ges2).code, Response::RespOk) << refusalNotice(ges2).toStdString();
+    EXPECT_EQ(pool(players[0], "g"), 0);
 }
 
 // ALT-COST-ADVERTISE: the card preview lists the spell's alternative costs, readable or not.

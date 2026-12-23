@@ -9,7 +9,40 @@
 namespace rules
 {
 
-HandSizeStatic HandSizeStatic::parse(const ScriptAbility &ability)
+namespace
+{
+
+/// Reads an integer amount, or a count expression resolved through the face's svars. @p nonNegative keeps a
+/// maximum hand size from going below zero by a literal; a dynamic amount can still count to zero. Records the
+/// reason when neither form is usable.
+void parseAmount(const QString &raw,
+                 bool nonNegative,
+                 const QMap<QString, QString> &svars,
+                 int &value,
+                 std::optional<CountExpr> &amount,
+                 QStringList &reasons)
+{
+    bool ok = false;
+    const int number = raw.toInt(&ok);
+    if (ok && (!nonNegative || number >= 0)) {
+        value = number;
+        return;
+    }
+    if (!ok) {
+        // A named svar (`X`) or inline Count$ text. The server evaluates it with the static's own card as the
+        // source; an amount that needs a target or the library can't be worked out from a static.
+        const CountExpr expr = CountExpr::parseAmount(raw, svars);
+        if (expr.isSupported() && !expr.usesTarget() && !expr.usesLibraryCards()) {
+            amount = expr;
+            return;
+        }
+    }
+    reasons.append(QStringLiteral("hand-size:amount.") + raw);
+}
+
+} // namespace
+
+HandSizeStatic HandSizeStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     HandSizeStatic result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
@@ -31,25 +64,13 @@ HandSizeStatic HandSizeStatic::parse(const ScriptAbility &ability)
         if (raw == QLatin1String("Unlimited")) {
             result.kind = SetUnlimited;
         } else {
-            bool ok = false;
-            const int n = raw.toInt(&ok);
             result.kind = SetFixed;
-            if (ok && n >= 0) {
-                result.value = n;
-            } else {
-                result.reasons.append(QStringLiteral("hand-size:amount.") + raw);
-            }
+            parseAmount(raw, true, svars, result.value, result.amount, result.reasons);
         }
     } else {
         const QString raw = ability.param(QStringLiteral("RaiseMaxHandSize")).trimmed();
-        bool ok = false;
-        const int n = raw.toInt(&ok);
         result.kind = Raise;
-        if (ok) {
-            result.value = n;
-        } else {
-            result.reasons.append(QStringLiteral("hand-size:amount.") + raw);
-        }
+        parseAmount(raw, false, svars, result.value, result.amount, result.reasons);
     }
 
     static const QSet<QString> allowed = {"Affected", "EffectZone", "SetMaxHandSize", "RaiseMaxHandSize"};
@@ -60,10 +81,8 @@ HandSizeStatic HandSizeStatic::parse(const ScriptAbility &ability)
         result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
     }
 
-    const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
-        result.reasons.append(QStringLiteral("zone:") + zone);
-    }
+    // ZONE-WORDS: a hand-size static from the battlefield or the command zone (an emblem or effect) is read.
+    staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
 
     const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
     if (affected == QLatin1String("You")) {

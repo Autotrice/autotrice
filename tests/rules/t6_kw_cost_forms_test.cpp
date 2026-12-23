@@ -1,7 +1,8 @@
 // KW-COST-FORMS (second pass): a cost-bearing keyword a static grants - Equip (fixed, selector, X alternative,
-// ReduceCost), Crew, Saddle, Outlast, Cumulative upkeep non-mana, Ward non-mana, Morph/Disguise non-mana and
+// ReduceCost), Crew, Saddle, Outlast, Ward non-mana, Morph/Disguise non-mana and
 // Mobilize X - is read by the same shape parsers the printed `K:` line uses. The keyword is shown on the card;
 // the mechanic behind it stays with the players (KCOV). Scripts are made-up cards shaped like the Forge corpus.
+// A granted Cumulative upkeep stays manual: only the printed keyword is expanded into its upkeep trigger (#2459).
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -74,11 +75,13 @@ TEST(T6KwCostForms, AGrantedCrewAndSaddleXNeedADefinedX)
     EXPECT_FALSE(grantRead(QStringLiteral("Saddle:X")));
 }
 
-TEST(T6KwCostForms, AGrantedCumulativeUpkeepNonManaIsRead)
+TEST(T6KwCostForms, AGrantedCumulativeUpkeepStaysManual)
 {
+    // #2459: nothing expands a granted Cumulative upkeep into its upkeep trigger, so no shape of it is read (the
+    // printed `K:` line is: KwCostForms.CumulativeUpkeepNonManaIsStillRead).
     for (const char *kw : {"Cumulative upkeep:1", "Cumulative upkeep:U", "Cumulative upkeep:PayLife<1>:Pay 1 life.",
                            "Cumulative upkeep:PayLife<2>:Pay 2 life."}) {
-        EXPECT_TRUE(grantRead(QString::fromUtf8(kw))) << kw;
+        EXPECT_FALSE(grantRead(QString::fromUtf8(kw))) << kw;
     }
 }
 
@@ -110,11 +113,16 @@ TEST(T6KwCostForms, AGrantedMorphOrDisguiseCardManaCostIsRead)
 
 TEST(T6KwCostForms, AGrantedKeywordOnAnEnchantedCreatureIsRead)
 {
-    // Mana Chains shape: the grant names the enchanted creature.
+    // The grant names the enchanted creature (an Aura shaped like Mana Chains).
     const QStringList reasons =
         staticReasons(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
-                                     "AddKeyword$ Cumulative upkeep:1 | Description$ Test\n"));
+                                     "AddKeyword$ Outlast:2 | Description$ Test\n"));
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
+    // Mana Chains itself grants Cumulative upkeep, which nothing runs (#2459): it stays manual.
+    const QStringList manaChains =
+        staticReasons(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
+                                     "AddKeyword$ Cumulative upkeep:1 | Description$ Test\n"));
+    EXPECT_FALSE(manaChains.isEmpty());
 }
 
 TEST(T6KwCostForms, MalformedGrantedCostKeywordsStayManual)

@@ -23,7 +23,9 @@
 #include "server_prompt.h"
 #include "server_rules_support.h"
 #include "server_saga.h"
+#include "undo_entries.h"
 
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/event_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -189,6 +191,113 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     }
     game->openDeferredEnterPrompt(ges);
     return Response::RespOk;
+}
+
+/// T8-511: the first readable "as this is turned face up" question on @p face, or None.
+rules::ReplacementSpec::TurnFaceUpPrompt turnUpPromptOf(const rules::CardFace &face)
+{
+    for (const rules::ScriptAbility &line : face.replacements) {
+        const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, line);
+        if (spec.kind == rules::ReplacementSpec::TurnFaceUpPromptLine) {
+            return spec.turnFaceUpPrompt;
+        }
+    }
+    return {};
+}
+
+/// The permanents @p selector names on any battlefield, with @p source judged as the source (so `Other` leaves it
+/// out). With @p copyable only ones the server can copy are offered.
+QList<Server_Card *> turnUpCandidates(Server_Game *game,
+                                      const rules::CardScriptLibrary &library,
+                                      Server_Player *controller,
+                                      Server_Card *source,
+                                      const rules::ValidSelector &selector,
+                                      bool copyable)
+{
+    QList<Server_Card *> out;
+    for (Server_Player *p : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
+            if (!serverrules::exists(candidate) || candidate->isOfferedTrigger()) {
+                continue;
+            }
+            if (copyable && !effecthandlers::copyBlockReason(library, candidate).isEmpty()) {
+                continue;
+            }
+            const rules::CardFacts facts =
+                serverrules::factsOf(library, candidate, p == controller, candidate == source);
+            if (selector.matches(facts) == rules::Match::Yes) {
+                out.append(candidate);
+            }
+        }
+    }
+    return out;
+}
+
+/// One option per candidate permanent, keyed by its id (as the enter prompts key cards).
+void appendCardOptions(PromptSpec &spec, const QList<Server_Card *> &candidates)
+{
+    for (const Server_Card *candidate : candidates) {
+        PromptOption o;
+        o.key = keyOf(candidate);
+        o.label = candidate->getName();
+        o.playerId = candidate->getZone()->getPlayer()->getPlayerId();
+        o.zoneName = candidate->getZone()->getName();
+        o.cardId = candidate->getId();
+        spec.options.append(o);
+    }
+}
+
+/// T8-511: the question a permanent's turn-up replacement asks, or nullopt when there is nothing to ask (or no
+/// candidate for it).
+std::optional<PendingResolve> turnUpQuestionFor(Server_Game *game,
+                                                const rules::CardScriptLibrary &library,
+                                                Server_Player *controller,
+                                                Server_Card *card)
+{
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face) {
+        return std::nullopt;
+    }
+    const rules::ReplacementSpec::TurnFaceUpPrompt spec = turnUpPromptOf(*face);
+    if (spec.kind == rules::ReplacementSpec::TurnFaceUpPrompt::Kind::None) {
+        return std::nullopt;
+    }
+    PendingResolve pending = questionFor(controller, card);
+    pending.turnUpChoice = true;
+    pending.spec.min = spec.optional ? 0 : 1;
+    pending.spec.max = 1;
+    if (spec.kind == rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Branch) {
+        pending.spec.kind = PromptSpec::PickMode;
+        pending.spec.text = QStringLiteral("Choose what %1 becomes as it turns face up").arg(card->getName());
+        for (const QString &name : spec.branches) {
+            const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
+            pending.spec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
+        }
+        return pending;
+    }
+    if (spec.kind == rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Attach) {
+        const QList<Server_Card *> candidates =
+            turnUpCandidates(game, library, controller, card, rules::ValidSelector::parse(spec.choices), false);
+        if (candidates.isEmpty()) {
+            return std::nullopt;
+        }
+        pending.spec.kind = PromptSpec::PickCards;
+        pending.spec.text = spec.choiceTitle.isEmpty()
+                                ? QStringLiteral("Choose a permanent for %1 to attach to").arg(card->getName())
+                                : spec.choiceTitle;
+        appendCardOptions(pending.spec, candidates);
+        return pending;
+    }
+    const QList<Server_Card *> candidates =
+        turnUpCandidates(game, library, controller, card, spec.clone.choicesSelector, true);
+    if (candidates.isEmpty()) {
+        return std::nullopt;
+    }
+    pending.spec.kind = PromptSpec::PickCards;
+    pending.spec.text = QStringLiteral("Choose a permanent for %1 to become a copy of").arg(card->getName());
+    appendCardOptions(pending.spec, candidates);
+    return pending;
 }
 
 /// The face's first readable `K:Devour` keyword or R: Moved sacrifice question; @p unreadable gets the reason for
@@ -1109,6 +1218,18 @@ Server_Card *EnterPromptQueue::presentCard(const Server_Game *game, const Entry 
     return here ? card : nullptr;
 }
 
+Server_Card *EnterPromptQueue::presentTurnUpCard(const Server_Game *game, const TurnUpEntry &entry)
+{
+    auto *card = qobject_cast<Server_Card *>(entry.card.data());
+    Server_CardZone *zone = card ? card->getZone() : nullptr;
+    auto *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+    const bool here = controller && !controller->getConceded() &&
+                      game->getPlayers().value(controller->getPlayerId(), nullptr) == controller &&
+                      zone->getName() == QLatin1String(ZoneNames::TABLE) && zone->getCards().contains(card) &&
+                      card->getZoneChanges() == entry.zoneChanges && !card->getFaceDown();
+    return here ? card : nullptr;
+}
+
 int EnterPromptQueue::indexOfPrompt(int promptId) const
 {
     for (int i = 0; i < entries.size(); ++i) {
@@ -1119,8 +1240,24 @@ int EnterPromptQueue::indexOfPrompt(int promptId) const
     return -1;
 }
 
+int EnterPromptQueue::indexOfTurnUp(int promptId) const
+{
+    for (int i = 0; i < turnUps.size(); ++i) {
+        if (turnUps[i].promptId != 0 && turnUps[i].promptId == promptId) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 Server_Card *EnterPromptQueue::cardOf(const Server_Game *game, const PendingResolve &pending) const
 {
+    if (pending.turnUpChoice) {
+        const int index = indexOfTurnUp(pending.promptId);
+        Server_Card *card = index >= 0 ? presentTurnUpCard(game, turnUps[index]) : nullptr;
+        // Under another player's control by now: the question was its old controller's.
+        return card && card->getZone()->getPlayer()->getPlayerId() == pending.casterId ? card : nullptr;
+    }
     const int index = indexOfPrompt(pending.promptId);
     Server_Card *card = index >= 0 ? presentCard(game, entries[index]) : nullptr;
     // Under another player's control by now: the question was its old controller's.
@@ -1170,6 +1307,41 @@ void EnterPromptQueue::hold(Server_Game *game, Server_Card *card, const std::opt
         }
     }
     holdPlan(game, card, EnterPlan::fromEvent(game, synthetic), tapQuestion);
+}
+
+bool EnterPromptQueue::holdTurnUp(Server_Game *game, Server_Card *card, bool paid)
+{
+    const rules::CardScriptLibrary *library = game && game->getAutomateCardEffects() && game->getRoom()
+                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                  : nullptr;
+    const rules::CardFace *face = library && card ? serverrules::faceOf(*library, card) : nullptr;
+    if (!face || card->getFaceDown()) {
+        return false;
+    }
+    bool asks = false;
+    for (const rules::ScriptAbility &line : face->replacements) {
+        asks = asks || rules::ReplacementSpec::parse(*face, line).kind == rules::ReplacementSpec::TurnFaceUpPromptLine;
+    }
+    if (!asks) {
+        return false;
+    }
+    TurnUpEntry entry;
+    entry.card = card;
+    entry.zoneChanges = card->getZoneChanges();
+    entry.playerId = card->getZone()->getPlayer()->getPlayerId();
+    entry.paid = paid;
+    turnUps.append(entry);
+    return true;
+}
+
+bool EnterPromptQueue::hasPendingTurnUp(const Server_Card *card) const
+{
+    for (const TurnUpEntry &entry : turnUps) {
+        if (entry.card.data() == card) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void EnterPromptQueue::onCopyAnswered(int promptId, bool copied, bool intoPlayTapped)
@@ -1230,6 +1402,17 @@ void EnterPromptQueue::onTapUnlessAnswered(int promptId, bool paidOrRevealed)
 
 void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, bool answered, GameEventStorage &ges)
 {
+    if (pending.turnUpChoice) {
+        const int turnUp = indexOfTurnUp(pending.promptId);
+        if (turnUp < 0) {
+            return;
+        }
+        TurnUpEntry entry = turnUps.takeAt(turnUp);
+        entry.answered = answered;
+        entry.settled = true;
+        finishTurnUp(game, entry, ges);
+        return;
+    }
     const int index = indexOfPrompt(pending.promptId);
     if (index < 0) {
         return;
@@ -1513,6 +1696,12 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
     // attaches only offers to the resolve that put the card there (whose own undo removes the card).
     if (entry.cardAnswerRecord > 0) {
         game->addToResolve(entry.cardAnswerRecord, offers, steps);
+        // The answer's tap, counters and offers now ride on that record: the command answering the prompt makes no
+        // Snapshot entry of them too, or undo would take them back twice (#2458). Only when something was joined, so
+        // a command that merely cancelled the prompt (the card left the battlefield) keeps its own entry.
+        if (!steps.isEmpty() || !offers.isEmpty()) {
+            undoentries::noteJoinedRecord(game);
+        }
     } else {
         game->addToResolve(entry.originRecord, offers, {});
     }
@@ -1561,12 +1750,81 @@ void EnterPromptQueue::advance(Server_Game *game, GameEventStorage &ges)
             finishEntry(game, finished, ges);
             continue;
         }
-        if (open || entries.isEmpty()) {
+        if (open) {
+            break;
+        }
+        if (entries.isEmpty()) {
+            advanceTurnUps(game, ges); // T8-511: a turn-up question waits for the enter ones
             break;
         }
         ask(game, entries[nextToAsk(game)], ges);
     }
     advancing = false;
+}
+
+void EnterPromptQueue::advanceTurnUps(Server_Game *game, GameEventStorage &ges)
+{
+    while (true) {
+        if (game->getPendingResolve()) {
+            return;
+        }
+        for (TurnUpEntry &entry : turnUps) {
+            if (!entry.settled && !presentTurnUpCard(game, entry)) {
+                entry.settled = true; // it left: nothing is asked about it any more
+            }
+        }
+        int settled = -1;
+        for (int i = 0; i < turnUps.size() && settled < 0; ++i) {
+            if (turnUps[i].settled) {
+                settled = i;
+            }
+        }
+        if (settled >= 0) {
+            TurnUpEntry entry = turnUps.takeAt(settled);
+            finishTurnUp(game, entry, ges);
+            continue;
+        }
+        if (turnUps.isEmpty()) {
+            return;
+        }
+        askTurnUp(game, turnUps.first(), ges);
+        if (game->getPendingResolve()) {
+            return;
+        }
+        // nothing was asked: the entry is settled and finished on the next pass
+    }
+}
+
+void EnterPromptQueue::askTurnUp(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getAutomateCardEffects() && game->getRoom()
+                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                  : nullptr;
+    Server_Card *card = presentTurnUpCard(game, entry);
+    auto *controller = card ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
+    entry.settled = true;
+    if (!library || !card || !controller) {
+        return;
+    }
+    std::optional<PendingResolve> question = turnUpQuestionFor(game, *library, controller, card);
+    if (!question) {
+        return; // nothing to ask: it turns up with no choice
+    }
+    question->promptId = game->newPromptId();
+    question->deadline = game->promptDeadline();
+    entry.promptId = question->promptId;
+    entry.settled = false;
+    game->openPrompt(*question, ges);
+}
+
+void EnterPromptQueue::finishTurnUp(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges)
+{
+    if (Server_Card *card = presentTurnUpCard(game, entry)) {
+        // A paid flip (the morph or disguise special action) is its controller's own doing (ValidCause$); a plain
+        // flip does not say who turned it up, so no cause is given.
+        game->noteCardEvent(rules::TriggerSpec::Event::TurnFaceUp, card, entry.paid ? entry.playerId : -1);
+    }
+    game->offerTriggers(ges);
 }
 
 /// AURA-HOST (CR 303.4f): applies the answer to an Aura entering without being cast: it is attached to the chosen
@@ -1630,6 +1888,108 @@ Response::ResponseCode answerEnterAttachHost(Server_Game *game,
     return Response::RespOk;
 }
 
+/// T8-511: applies the answer to a turn-up choice prompt (a morph form, an attach, a copy); an empty answer
+/// declines an optional one. The TurnFaceUp event is offered when the prompt closes.
+Response::ResponseCode
+answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(pending.casterId, nullptr));
+    Server_Card *card = game->getEnterPrompts().cardOf(game, pending);
+    const rules::CardFace *face = card && library ? serverrules::faceOf(*library, card) : nullptr;
+    if (!card || !controller || !face || card->getFaceDown()) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the permanent is no longer on the battlefield"),
+                          ges);
+        return Response::RespContextError;
+    }
+    const rules::ReplacementSpec::TurnFaceUpPrompt spec = turnUpPromptOf(*face);
+    if (spec.kind == rules::ReplacementSpec::TurnFaceUpPrompt::Kind::None) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+        return Response::RespContextError;
+    }
+    if (spec.kind == rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Branch) {
+        rules::CopySpec branchSpec;
+        const QString branchName = keys.value(0);
+        const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(branchName));
+        if (keys.size() != 1 || !spec.branches.contains(branchName) ||
+            !rules::CopySpec::parse(branch, face->svars, branchSpec)) {
+            return Response::RespContextError; // a bad key is the player's mistake: the prompt stays open
+        }
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Turned face up as a choice");
+        record.casterPlayerId = controller->getPlayerId();
+        QList<ResolveUndoStep> steps; // the answer command's own snapshot is the undo unit
+        effecthandlers::applyCloneCopy(card, controller, card->getName(), ges, steps, &branchSpec);
+        if (branchSpec.setsPower && branchSpec.setsToughness) {
+            // The face's own `*` gives no base for the copy's exception to apply to, so the chosen form's P/T is
+            // written as the permanent's P/T.
+            controller->setCardAttrHelper(
+                ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrPT,
+                QStringLiteral("%1/%2").arg(branchSpec.setPower).arg(branchSpec.setToughness));
+        }
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        return Response::RespOk;
+    }
+    if (spec.kind == rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Attach) {
+        Server_Card *host = nullptr;
+        const QList<Server_Card *> candidates =
+            turnUpCandidates(game, *library, controller, card, rules::ValidSelector::parse(spec.choices), false);
+        if (!keys.isEmpty()) {
+            for (Server_Card *candidate : candidates) {
+                if (keyOf(candidate) == keys.first()) {
+                    host = candidate;
+                }
+            }
+            if (!host) {
+                game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the chosen permanent is no longer there"),
+                                  ges);
+                return Response::RespContextError;
+            }
+        }
+        if (host) {
+            Command_AttachCard cmd;
+            cmd.set_start_zone(ZoneNames::TABLE);
+            cmd.set_card_id(card->getId());
+            cmd.set_target_player_id(host->getZone()->getPlayer()->getPlayerId());
+            cmd.set_target_zone(ZoneNames::TABLE);
+            cmd.set_target_card_id(host->getId());
+            ResponseContainer rc(0);
+            controller->cmdAttachCard(cmd, rc, ges);
+        }
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        return Response::RespOk;
+    }
+    Server_Card *chosen = nullptr;
+    const QList<Server_Card *> candidates =
+        turnUpCandidates(game, *library, controller, card, spec.clone.choicesSelector, true);
+    if (!keys.isEmpty()) {
+        for (Server_Card *candidate : candidates) {
+            if (keyOf(candidate) == keys.first()) {
+                chosen = candidate;
+            }
+        }
+        if (!chosen) {
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the chosen permanent can no longer be copied"),
+                              ges);
+            return Response::RespContextError;
+        }
+    }
+    if (chosen) {
+        const QString beforeCopy = card->getCopyOf();
+        const CardRulesState::CopyMods beforeMods = card->getCopyMods();
+        const QString beforeNote = card->getAnnotation();
+        QList<ResolveUndoStep> steps; // the answer command's own snapshot is the undo unit
+        effecthandlers::applyCloneCopy(card, controller, chosen->getName(), ges, steps, &spec.clone);
+        if (spec.clone.duration == rules::CopySpec::Duration::UntilFaceDown) {
+            // -2: ends when it is turned face down (cmdFlipCard), not at cleanup or a turn start.
+            card->setTempCopy(beforeCopy, beforeMods, beforeNote, -2);
+        }
+    }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    return Response::RespOk;
+}
+
 Response::ResponseCode
 answerEnterCopy(Server_Game *game, const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
 {
@@ -1640,6 +2000,9 @@ answerEnterCopy(Server_Game *game, const PendingResolve &pending, const QStringL
     if (!card || !controller || !face || card->getFaceDown()) {
         game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the card is no longer on the battlefield"), ges);
         return Response::RespContextError;
+    }
+    if (pending.turnUpChoice) {
+        return answerTurnUpChoice(game, pending, keys, ges);
     }
     if (pending.enterAttachHost) {
         return answerEnterAttachHost(game, controller, pending, card, keys, ges);

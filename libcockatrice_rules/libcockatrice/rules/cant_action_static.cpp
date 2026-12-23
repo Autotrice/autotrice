@@ -61,16 +61,9 @@ CantDrawStatic CantDrawStatic::parse(const ScriptAbility &ability)
     static const QSet<QString> allowed = {"ValidPlayer", "DrawLimit", "EffectZone"};
     noteUnknownParams(ability, allowed, out.reasons);
 
-    for (const QString &zone : zoneWords(ability, QStringLiteral("EffectZone"))) {
-        if (zone == QLatin1String("battlefield")) {
-            continue;
-        }
-        if (zone == QLatin1String("command")) {
-            out.commandZone = true;
-        } else {
-            out.reasons.append(QStringLiteral("zone:") + zone);
-        }
-    }
+    // ZONE-WORDS: the battlefield and the command zone (an emblem or effect) are read; any other zone is refused.
+    staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, out.reasons,
+                 QStringLiteral("EffectZone"), nullptr, &out.commandZone);
 
     const QString who = ability.param(QStringLiteral("ValidPlayer"), QStringLiteral("Player")).trimmed();
     out.who = ValidSelector::parsePlayerWord(who);
@@ -255,9 +248,15 @@ CantPutCounterStatic CantPutCounterStatic::parse(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("ValidPlayer"))) {
         out.hasPlayer = true;
         const QString who = ability.param(QStringLiteral("ValidPlayer")).trimmed();
-        out.who = ValidSelector::parsePlayerWord(who);
-        if (out.who == ValidSelector::PlayerWord::None) {
-            out.reasons.append(QStringLiteral("valid:") + who);
+        if (who == QLatin1String("Player.IsRemembered")) {
+            // The players an Effect remembered: the server judges it from the Effect's held set.
+            out.rememberedPlayer = true;
+            out.who = ValidSelector::PlayerWord::Player;
+        } else {
+            out.who = ValidSelector::parsePlayerWord(who);
+            if (out.who == ValidSelector::PlayerWord::None) {
+                out.reasons.append(QStringLiteral("valid:") + who);
+            }
         }
     }
 

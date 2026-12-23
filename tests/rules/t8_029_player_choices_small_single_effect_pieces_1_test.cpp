@@ -58,23 +58,24 @@ TEST(T8_029PlayerChoices, DealDamageRandomStaysManual)
 }
 
 // choose:defined: another player making the type/colour/name choice (Conundrum Sphinx, Gollum, Scheming
-// Guide, Hall of Gemstone, Harsh Mercy, Patriarch's Bidding, Sphinx Ambassador). The handler prompts the
-// source's controller and stores the answer on the source.
+// Guide, Hall of Gemstone, Sphinx Ambassador). The handler prompts the source's controller and stores the
+// answer on the source. A RepeatEach pass player is read instead (t8-201): the prompt goes to them.
 TEST(T8_029PlayerChoices, ChooseTypeByAnotherPlayerStaysManual)
 {
-    for (const char *defined : {"Opponent", "Targeted", "Player.IsRemembered", "TriggeredPlayer"}) {
+    for (const char *defined : {"Opponent", "Targeted", "TriggeredPlayer"}) {
         const QString link =
             QStringLiteral("DB$ ChooseType | Type$ Creature | Defined$ %1").arg(QLatin1String(defined));
         EXPECT_TRUE(linkReasons(link.toLatin1().constData()).contains("choose:defined")) << defined;
     }
+    EXPECT_TRUE(linkReasons("DB$ ChooseType | Type$ Creature | Defined$ Player.IsRemembered").isEmpty());
 }
 
 // choosenumber:defined (Alliance of Arms, Collective Voyage, Errant Minion, Expert-Level Safe, Goblin
 // Game, ...): the number is chosen by the player Defined$ names, but the handler only prompts the caster.
+// A RepeatEach pass player is read instead (t8-201): the prompt goes to them.
 TEST(T8_029PlayerChoices, ChooseNumberByAnotherPlayerStaysManual)
 {
-    EXPECT_TRUE(numberReasons("DB$ ChooseNumber | Defined$ Player.IsRemembered | Min$ 0 | Max$ 5")
-                    .contains("choosenumber:defined"));
+    EXPECT_TRUE(numberReasons("DB$ ChooseNumber | Defined$ Player.IsRemembered | Min$ 0 | Max$ 5").isEmpty());
     EXPECT_TRUE(
         numberReasons("DB$ ChooseNumber | Defined$ Opponent | Min$ 1 | Max$ 3").contains("choosenumber:defined"));
     EXPECT_TRUE(
@@ -110,12 +111,16 @@ TEST(T8_029PlayerChoices, ChooseSourceByActivationColorStaysManual)
     EXPECT_TRUE(spec.reasons.contains("choosesource:choices"));
 }
 
-// choose:color-shape (Opulent Clomper): a random colour excluding the source's own colours. The options are
-// fixed when parsed, so the source's colours are only known at resolve.
-TEST(T8_029PlayerChoices, ChooseColorExcludingTheSourcesColorsStaysManual)
+// choose:color-shape (Opulent Clomper): a random colour excluding the source's own colours is read; the server
+// drops the source's colours from the options at resolve. Other colour sources stay manual.
+TEST(T8_029PlayerChoices, ChooseColorExcludingTheSourcesColorsIsRead)
 {
     const QMap<QString, QString> svars = {{"DBAnimate", "DB$ Animate | Colors$ ChosenColor"}};
     EXPECT_TRUE(chooseReasons("DB$ ChooseColor | Random$ True | ExcludeColorsFrom$ Valid Card.Self | "
+                              "SubAbility$ DBAnimate",
+                              &svars)
+                    .isEmpty());
+    EXPECT_TRUE(chooseReasons("DB$ ChooseColor | Random$ True | ExcludeColorsFrom$ Valid Permanent.YouCtrl | "
                               "SubAbility$ DBAnimate",
                               &svars)
                     .contains("choose:color-shape"));
@@ -143,8 +148,7 @@ TEST(T8_029PlayerChoices, ChooseTypeFromATargetedDeckStaysManual)
 }
 
 // choose:spell-reader: a later link of the spell reads the chosen type/colour/name through a parameter the
-// reader set does not hand it to (Comply, Look at Me I'm the DCI, Peer Pressure, Prismatic Strands, Sudden
-// Demise, Turnabout).
+// reader set does not hand it to (Look at Me I'm the DCI). The mass effects read it now, and an Effect keeps it.
 TEST(T8_029PlayerChoices, ALaterSpellLinkThatCannotReadTheChoiceStaysManual)
 {
     const QMap<QString, QString> gainControl = {
@@ -152,12 +156,19 @@ TEST(T8_029PlayerChoices, ALaterSpellLinkThatCannotReadTheChoiceStaysManual)
     EXPECT_TRUE(
         chosenTypeSpellReaderReasons(
             ScriptAbility::parse(QStringLiteral("SP$ ChooseType | Type$ Creature | SubAbility$ DBGain")), &gainControl)
-            .contains("choose:spell-reader"));
+            .isEmpty());
     const QMap<QString, QString> damageAll = {
         {"DBDmg", "DB$ DamageAll | NumDmg$ 2 | ValidCards$ Creature.ChosenColor"}};
     EXPECT_TRUE(chosenTypeSpellReaderReasons(
                     ScriptAbility::parse(QStringLiteral("SP$ ChooseColor | SubAbility$ DBDmg")), &damageAll)
-                    .contains("choose:spell-reader"));
+                    .isEmpty());
+    // The choice outlives the spell: an Effect keeps it for the lines it hosts (504).
+    const QMap<QString, QString> effect = {
+        {"DBEffect", "DB$ Effect | ReplacementEffects$ RPrevent"},
+        {"RPrevent", "Event$ DamageDone | Prevent$ True | ActiveZones$ Command | ValidSource$ Card.ChosenColor"}};
+    EXPECT_TRUE(chosenTypeSpellReaderReasons(
+                    ScriptAbility::parse(QStringLiteral("SP$ ChooseColor | SubAbility$ DBEffect")), &effect)
+                    .isEmpty());
 }
 
 // Standardize: AnimateAll takes `Types$ ChosenType` into its buff, so it is a reader like Animate.

@@ -330,6 +330,12 @@ public:
         if ((ctx.targeted && !targetsPlayers) || !ctx.caster) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
+        // MANIFEST-FROM-HAND: the cards to manifest are chosen from a player's hand (`Choices$ ...
+        // ChoiceZone$ Hand`). The server has no hand picker for Manifest yet, and taking the top of the
+        // library instead would manifest a different card.
+        if (link.has(QStringLiteral("Choices")) || link.has(QStringLiteral("ChoiceZone"))) {
+            return QStringLiteral("%1 choosing the cards from a hand is not resolved by the server yet").arg(link.api);
+        }
         // MANIFEST-TARGETS: each target player (one or several) manifests from their own library.
         if (targetsPlayers) {
             if (link.api != QLatin1String("Manifest")) {
@@ -352,7 +358,12 @@ public:
             }
         }
         const QString who = link.param(QStringLiteral("DefinedPlayer")).trimmed();
-        if (who == QLatin1String("TargetedController")) {
+        if (who == QLatin1String("Targeted")) {
+            // MANIFEST-TARGETS: the link's own player targets are the manifesters, set above.
+            if (!targetsPlayers) {
+                return QStringLiteral("%1 names its targets but takes none").arg(link.api);
+            }
+        } else if (who == QLatin1String("TargetedController")) {
             if (ctx.parentTargets.size() != 1 || !ctx.parentTargetController) {
                 return QStringLiteral("%1 needs the controller of one earlier target").arg(link.api);
             }
@@ -555,7 +566,8 @@ public:
                 }
             }
         }
-        out.effects.append(std::make_shared<ManifestEffect>(player, looked, manifested, graveyard, cloak, tapped, dread));
+        out.effects.append(
+            std::make_shared<ManifestEffect>(player, looked, manifested, graveyard, cloak, tapped, dread));
         return {};
     }
 
@@ -669,7 +681,18 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (ctx.targeted || !ctx.library || !ctx.caster) {
+        // ACTING-PLAYER: `Defined$` names the player who incubates (Excise the Imperfect: the exiled permanent's
+        // controller). You or no Defined$ is the caster.
+        Server_Player *actor = ctx.caster;
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        if (!who.isEmpty() && ctx.definedPlayers) {
+            const QList<Server_Player *> named = ctx.definedPlayers(who);
+            if (named.size() != 1) {
+                return QStringLiteral("Incubate for %1 is not resolved by the server yet").arg(who);
+            }
+            actor = named.first();
+        }
+        if ((ctx.targeted && who.isEmpty()) || !ctx.library || !actor) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         int amount = 1;
@@ -704,7 +727,7 @@ public:
             int replaced = 1;
             QString why;
             if (!effectsupport::replacedTokenCount(
-                    *ctx.library, ctx.players, ctx.caster,
+                    *ctx.library, ctx.players, actor,
                     effectsupport::plannedTokenFacts(*ctx.library, kIncubatorScript, true, false), 1, &replaced,
                     &why)) {
                 return why;
@@ -713,7 +736,7 @@ public:
                 return QStringLiteral(
                     "a replacement effect changes how many Incubator tokens are created; incubate by hand");
             }
-            out.effects.append(std::make_shared<IncubateEffect>(ctx.caster, look, amount, ctx.library, ctx.players));
+            out.effects.append(std::make_shared<IncubateEffect>(actor, look, amount, ctx.library, ctx.players));
         }
         if (ctx.tokensPlanned) {
             *ctx.tokensPlanned = tokenPlan.total;

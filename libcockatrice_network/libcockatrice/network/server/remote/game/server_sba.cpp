@@ -4,6 +4,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_enter_copy.h"
 #include "server_eval_cache.h"
 #include "server_exile_links.h"
 #include "server_game.h"
@@ -418,7 +419,11 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
                 if (!serverrules::legendRuleApplies(card)) {
                     continue;
                 }
-                const QString name = face->name.isEmpty() ? card->getName() : face->name;
+                // NAME-IN-EFFECT: an Animate's Name$ or a copy's NewName$ groups the permanent under that name (two
+                // legends that share only the new name clash); without one the face's name is the card's.
+                const QString effectName = serverrules::nameInEffect(card);
+                const QString name =
+                    !effectName.isEmpty() ? effectName : (face->name.isEmpty() ? card->getName() : face->name);
                 if (!byName.contains(name)) {
                     names.append(name);
                 }
@@ -434,6 +439,9 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
         }
 
         for (const Server_Card *card : cards) {
+            if (game->getEnterPrompts().hasPendingTurnUp(card)) {
+                continue; // T8-511: a question asked as it turned face up decides what it becomes (or attaches) first
+            }
             const rules::CardFacts facts = serverrules::factsOf(library, card, true, false, false, nullptr, false);
 
             // Zero toughness, from the P/T the statics recompute (or a player) last set.

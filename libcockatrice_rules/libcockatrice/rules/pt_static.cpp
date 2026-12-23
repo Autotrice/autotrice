@@ -215,6 +215,8 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     static const QSet<QString> setKeys = {
         "Affected", "AffectedDefined", "SetPower", "SetToughness", "AddKeyword", "AffectedZone", "AddType", "Station",
         "EffectZone", "AddAbility", "AddTrigger", "AddSVar", "SetColor", "Goad", "Secondary", "TopCardOfLibraryIs",
+        // AddColor$ is the colour layer's, read beside a base P/T set ("is a blue 0/4 Wall").
+        "AddColor",
         // A granted replacement rides beside base P/T: AbilityGrant judges it, the P/T half is still read.
         "AddReplacementEffect", "AddReplacementEffects"};
     if (sets && (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")))) {
@@ -391,11 +393,17 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
         }
         result.affected = ValidSelector::parse(QStringLiteral("Card.Self"));
     } else {
-        // The host-zone walk reads Battlefield, Graveyard, Exile, Command, Stack and All; only a zone it never walks
-        // (Hand, Library) stays manual.
-        if (!effectZonesWalked(ability)) {
-            result.unsupported.append(QStringLiteral("zone:Continuous.EffectZone.") +
-                                      ability.param(QStringLiteral("EffectZone")).trimmed());
+        // #2302: the server's colour walk (applyColorStatics) hosts a non-defining colour static from the battlefield
+        // and from the effects in the command zone only. `All` still applies while its card is on the battlefield, and
+        // `Command` on an effect's line; as a printed line either would do nothing from the zones it names.
+        const QString hostZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+        if (hostZone != QLatin1String("Battlefield")) {
+            const QString reason = QStringLiteral("zone:Continuous.EffectZone.") + hostZone;
+            if (hostZone == QLatin1String("All") || hostZone == QLatin1String("Command")) {
+                result.hostZoneReason = reason;
+            } else {
+                result.unsupported.append(reason);
+            }
         }
         QStringList why;
         const bool hasDefined = ability.has(QStringLiteral("AffectedDefined"));

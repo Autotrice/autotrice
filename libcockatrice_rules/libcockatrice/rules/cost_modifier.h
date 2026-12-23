@@ -59,6 +59,9 @@ struct CostModifier
     /// The shared spell/ability selector for `ValidSpell$ Spell.<prop>` / `Activated.<prop>` (and unions of them).
     /// The server judges it against the spell or ability it is pricing; a form it cannot read keeps the reason.
     SpellAbilitySelector validSpellSelector;
+    /// `ValidSpell$` is a readable union of a spell and an ability filter. Only its spell half is priced, so @ref
+    /// reasons names the filter and the static stays manual, while @ref pricesSpells can still hold.
+    bool abilityHalfUnpriced = false;
     QString affectedZone; ///< `AffectedZone$` as written; empty means the default
     /// Reduce: how many times `colors` (or one generic mana when there is none) is removed. Raise: the
     /// extra generic mana. Always 0 when amountReason is set.
@@ -118,6 +121,11 @@ struct CostModifier
     {
         return reasons.isEmpty();
     }
+    /// Whether the server can price a spell with this: it reads all of it, or all but the ability half of a union.
+    [[nodiscard]] bool pricesSpells() const
+    {
+        return reasons.isEmpty() || (abilityHalfUnpriced && reasons.size() == 1);
+    }
 
     /// Parses an `S:` line with `Mode$ ReduceCost` or `RaiseCost`. kind-less (not valid) otherwise: check
     /// isCostModifier first. @p svars resolves `Amount$ X` when the SVar is a plain integer.
@@ -139,6 +147,11 @@ struct CostModifier
     /// its caster controls. A counted generic reduction (the usual floor at zero applies). @p isAffinity tells whether
     /// the line is an Affinity keyword at all. Reasons when the type selector is not understood.
     static CostModifier fromAffinityKeyword(const QString &line, bool *isAffinity = nullptr);
+
+    /// FLASH-FOR-A-PRICE: `MayFlashCost:<n>` is a `{n}` generic raise, charged only when @p needsFlash (the cast is
+    /// outside the caster's sorcery timing). @p isMayFlash tells whether @p line is the keyword at all; a cost that
+    /// is not a plain number is unsupported (the card stays manual) rather than free.
+    static CostModifier fromMayFlashKeyword(const QString &line, bool needsFlash, bool *isMayFlash = nullptr);
 
     /// KW-HARMONIZE: a generic reduction of @p power, paid by tapping one creature the payer controls (the power is
     /// read by the server; 0 or less changes nothing).

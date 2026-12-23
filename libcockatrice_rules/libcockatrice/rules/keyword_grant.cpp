@@ -349,7 +349,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
     static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AddKeyword", "AddPower", "AddToughness",
                                           "AffectedZone", "EffectZone", "AddType", "SetPower", "SetToughness",
                                           "Station", "CanBlockAmount", "CanBlockAny", "AddAbility", "AddTrigger",
-                                          "AddSVar", "Goad", "SetColor",
+                                          "AddSVar", "Goad", "SetColor", "AddColor",
                                           // ANIM-SPEC-KEYS: the CDA flag is the P/T reader's (layer 7a); a keyword
                                           // granted beside it still applies.
                                           "CharacteristicDefining",
@@ -443,7 +443,9 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         }
     }
     if (!selector.isEmpty()) {
-        result.affected = ValidSelector::parse(selector);
+        // COMBAT-REFS: the keyword walk matches a battlefield grant against facts that carry the source's
+        // combat relations (ContinuousWalk::affects), so blockingSource / blockedBySource are readable there.
+        result.affected = ValidSelector::parse(selector, false, false, battlefieldStatic);
         for (const QString &part : result.affected.unsupported) {
             result.unsupported.append(QStringLiteral("valid:") + part);
         }
@@ -483,6 +485,16 @@ bool keywordRemovalMatches(const QString &lost, const QString &keyword)
     }
     if (lost == QLatin1String("Ward")) {
         return keyword.startsWith(QLatin1String("Ward"));
+    }
+    // `AllSuffixKeywords$ walk` ("loses all landwalk abilities"): every keyword of the family ends with the suffix.
+    // The family is dynamic (`Forestwalk`, `Landwalk:Forest`, `Landwalk:ChosenType`), so the suffix is matched
+    // against the keyword the reader has, case-insensitively like Forge.
+    if (lost.startsWith(QLatin1String("AllSuffixKeywords:"))) {
+        const QString suffix = lost.mid(18).trimmed();
+        // `Landwalk:Forest` is the landwalk family with a parameter: the base name carries the suffix.
+        const QString base = keyword.section(QLatin1Char(':'), 0, 0);
+        return !suffix.isEmpty() &&
+               (keyword.endsWith(suffix, Qt::CaseInsensitive) || base.endsWith(suffix, Qt::CaseInsensitive));
     }
     return false;
 }
@@ -655,10 +667,23 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
             continue;
         }
         const AltCastSpec spec = AltCastSpec::parse(keyword);
-        // Plain Cycling and TypeCycling are read when the card is cycled; Miracle when the card is drawn (KW-MIRACLE).
-        if ((spec.kind != AltCastSpec::Cycling && spec.kind != AltCastSpec::TypeCycling &&
-             spec.kind != AltCastSpec::Miracle) ||
-            !spec.isSupported()) {
+        // Plain Cycling and TypeCycling are read when the card is cycled; Miracle when the card is drawn (KW-MIRACLE);
+        // Foretell when the card is foretold (Dream Devourer grants a bare one: the cost is the affected card's mana
+        // cost reduced by {2}, read by the foretell action).
+        bool read = false;
+        switch (spec.kind) {
+            case AltCastSpec::Cycling:
+            case AltCastSpec::TypeCycling:
+            case AltCastSpec::Miracle:
+                read = spec.isSupported();
+                break;
+            case AltCastSpec::Foretell:
+                read = keyword.section(QLatin1Char(':'), 1).trimmed().isEmpty() || spec.isSupported();
+                break;
+            default:
+                break;
+        }
+        if (!read) {
             result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
         }
     }

@@ -326,20 +326,28 @@ TEST_F(TargetOnlyTest, SupportCheck)
     EXPECT_EQ(
         checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | RememberObjects$ Targeted")),
         QStringList{});
-    EXPECT_FALSE(checkAbilityLink(
-                     ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | RememberObjects$ TargetedController"))
-                     .isEmpty());
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Opponent | RememberObjects$ Targeted"))
-            .isEmpty());
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Player | RememberObjects$ Targeted"))
-            .isEmpty());
+    // T8-331: the targeted card's controller and a targeted player are remembered as players (the runtime proof is
+    // EffectStaticProhibitBTest.TargetOnlyRemembered*, where an Effect reads them as Player.IsRemembered).
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | RememberObjects$ TargetedController")),
+              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Opponent | RememberObjects$ Targeted")),
+        QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Player | RememberObjects$ Targeted")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature,Opponent | RememberObjects$ Targeted")),
+              QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ You | RememberObjects$ Targeted"))
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(
-                     ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature,Opponent | RememberObjects$ Targeted"))
-                     .isEmpty());
+    // A value naming objects the link doesn't hold, and a TargetedController with no target, stay manual.
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | RememberObjects$ TriggeredPlayer")),
+              QStringList{QStringLiteral("param:TargetOnly.RememberObjects")});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | Defined$ Self | RememberObjects$ TargetedController")),
+        QStringList{QStringLiteral("param:TargetOnly.RememberObjects")});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | Origin$ Graveyard")).isEmpty());
 }
@@ -505,7 +513,7 @@ TEST_F(TargetOnlyTest, SupportCheckForTargetedSweepsAndFlips)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidTgts$ Player | ValidCards$ Land")),
               QStringList{});
-    // A card target ("destroy all Auras attached to target creature") is not a player target: it stays manual.
+    // A card target is read on DestroyAll (#2759), but not with an X nothing defines; on DamageAll it stays manual.
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidTgts$ Creature | ValidCards$ Creature.powerGTX"))
             .isEmpty());

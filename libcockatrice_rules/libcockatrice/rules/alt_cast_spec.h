@@ -5,6 +5,7 @@
 
 #include "card_script.h"
 #include "cost.h"
+#include "spell_ability_selector.h"
 #include "static_condition.h"
 #include "turn_history.h"
 #include "valid_selector.h"
@@ -61,6 +62,9 @@ struct AltCastSpec
                      ///< power, and the spell is exiled instead of going to the graveyard
         Sneak,       ///< `Sneak:<cost>`: cast during the declare blockers step for the cost, returning an unblocked
                      ///< attacker you control to hand; a permanent enters tapped and attacking
+        Retrace,     ///< `Retrace`: cast from the graveyard for its own cost plus discarding a land (CR 702.81)
+        JumpStart,   ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
+                     ///< (CR 702.133)
     };
 
     Kind kind = None;
@@ -96,6 +100,28 @@ struct AltCastSpec
 
     /// The first supported line of @p wanted among @p face's keywords; kind None when there is none.
     static AltCastSpec firstSupported(const CardFace &face, Kind wanted);
+};
+
+/**
+ * 17b: the required additional cost choice of `K:AlternateAdditionalCost:<A>:<B>[:<C>]` ("as an additional cost to
+ * cast this spell, sacrifice a creature or discard a card"). There is no "none" option: it is an additional cost, so
+ * even a free cast pays it, and the printed cost alone is never the price. Parser only: the server asks the caster
+ * which option at cast and charges it.
+ */
+struct ExtraCostChoice
+{
+    bool has = false;    ///< the face has the keyword
+    QList<Cost> options; ///< one per cost field, in script order (an unusable field is kept so indexes stay aligned)
+    QStringList texts;   ///< each option as written, for the prompt
+    QStringList reasons; ///< why an option can't be used (`cost:Blight`, `cost:two-picks`, `cost:X`); none when all can
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return has && reasons.isEmpty() && !options.isEmpty();
+    }
+
+    /// The choice of @p face's first `AlternateAdditionalCost` line; has is false when it has none.
+    static ExtraCostChoice forFace(const CardFace &face);
 };
 
 /// ALT-S3: `Condition$ Kicked` on an ability link ("if this spell was kicked"). Other Condition$ values and
@@ -153,11 +179,12 @@ enum class GiftGate
  * (`IsPresent$` with `PresentCompare$`, `Condition$ PlayerTurn|NotPlayerTurn`, `CheckSVar$`) that StaticCondition
  * reads. ALT-COST-PICK: one `ExileFromHand<N/valid>`, `Sac<N/valid>`, `Return<N/valid>`, `Discard<N/valid>`,
  * `tapXType<N/valid>` or `GainLife<N/Player.Opponent>` part is read into `picks` (the payer is asked which cards or
- * which opponent). Anything else (two such parts, other cost parts such as `Reveal`, `ManaRestriction$`, `Secondary$`,
+ * which opponent). Anything else (two such parts, other cost parts such as `Blight`, `ManaRestriction$`, `Secondary$`,
  * an unreadable condition) keeps the kind but is not supported: the reasons say why and the card stays manual. A
  * `GainLife<N/Player.Other>` part makes every other player gain the life instead of one chosen opponent.
  */
-/// ALT-COST-PICK: a part of an alternative cost that needs the payer's choice and moves cards or life when it is paid.
+/// ALT-COST-PICK: a part of an alternative cost that needs the payer's choice and moves cards or life when it is paid
+/// (Reveal and Behold move nothing: they only show the chosen cards).
 struct AltCostPick
 {
     enum Kind
@@ -169,8 +196,11 @@ struct AltCostPick
                            ///< `GainLife<N/Player.Other>` (eachOther): every other player gains it
         Discard,           ///< `Discard<N/valid>`: discard N matching cards from the hand
         ExileFromGrave, ///< Escape: `ExileFromGrave<N/valid>`: exile N matching other cards from the payer's graveyard
-        Tap,     ///< alternative costs only: `tapXType<N/valid>`: tap N matching untapped permanents the payer controls
-        Unattach ///< ability costs only: `Unattach<OriginalHost/...>`: the grantor comes off the permanent
+        Tap, ///< alternative costs only: `tapXType<N/valid>`: tap N matching untapped permanents the payer controls
+        Unattach, ///< ability costs only: `Unattach<OriginalHost/...>`: the grantor comes off the permanent
+        Reveal,   ///< `Reveal<N/valid>`: show N matching cards from the payer's hand; they stay there
+        Behold    ///< `Behold<N/valid>`: show N matching cards from the payer's hand or matching permanents they
+                  ///< control; they stay where they are (CR 701.4)
     } kind = ExileFromHand;
     bool self = false; ///< COST-PAID-LKI, ability costs only: `Sac<N/CARDNAME>`, the ability's own permanent
     /// R6a: ability costs only: `Sac<N/OriginalHost/...>` names the grantor, not the receiving permanent.
@@ -211,6 +241,10 @@ struct AltCostPick
 /// @p out. False when the line is not Escape or its selector can't be read.
 bool escapeExilePick(const AltCastSpec &spec, AltCostPick &out);
 
+/// Retrace / Jump-start: the extra discard pick of the line (`Discard<1/Land>`, `Discard<1/Card>`) into @p out.
+/// False when the line is not one of those or the selector can't be read.
+bool graveyardKeywordPick(const AltCastSpec &spec, AltCostPick &out);
+
 struct AlternativeCostStatic
 {
     bool valid = false;
@@ -241,6 +275,16 @@ struct AlternativeCostStatic
     /// `Announce$ X`: X is announced for the cost. Read when a pick's `cmcEQX` fills it (the Shoals) or when the mana
     /// cost itself has X; the server then records the value as the spell's X.
     bool announcesX = false;
+    /// `ValidCard$` beyond `Card.Self`: the spell this cost may be paid for (Rooftop Storm's Zombies, Runeforge
+    /// Champion's Runes). Empty when the line names no card filter.
+    ValidSelector validCardSelector;
+    /// `ValidSA$` spell-property forms beyond `Spell` / `Spell.Self` (the shared selector): the spell being cast
+    /// must match it. Empty when the line names no property.
+    SpellAbilitySelector saSelector;
+    /// The line is not about its own card (neither `Spell.Self` nor `Card.Self`): a permanent that lets its controller
+    /// cast other spells for this cost (Rooftop Storm, Fist of Suns). The payment only reads the costs of the spell
+    /// being cast, so forSpell leaves these out and the support check keeps them manual (#2718).
+    bool forOtherSpells = false;
     StaticCondition condition; ///< the gate; not conditional when the static has none
     QStringList
         reasons; ///< why the server can't use it (`cost:Sac`, `param:ManaRestriction`, `validSA:Activated.Unearth`)
@@ -253,7 +297,8 @@ struct AlternativeCostStatic
     /// Parses @p line, a static of the card; valid is false when it is not an AlternativeCost static. @p svars resolves
     /// a CheckSVar$ gate.
     static AlternativeCostStatic parse(const ScriptAbility &line, const QMap<QString, QString> &svars);
-    /// The AlternativeCost statics of @p face that are for casting a spell (not an ability), in script order.
+    /// The AlternativeCost statics of @p face that are for casting that card (not an ability, and not the other spells
+    /// of forOtherSpells), in script order.
     static QList<AlternativeCostStatic> forSpell(const CardFace &face);
 };
 

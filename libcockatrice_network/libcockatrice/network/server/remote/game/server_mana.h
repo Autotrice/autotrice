@@ -106,6 +106,15 @@ struct ManaRecord
     /// permanent a `tapXType<1/Valid>` cost tapped (`cardId` itself is listed only when its cost has no `T`).
     QList<int> tappedIds;
     QStringList tappedNames;
+    /// TapForMana (MANA-UNTAP-PICK): the permanents an `untapYType<N/Valid>` cost untapped, which may be another
+    /// player's; undo taps them again.
+    struct UntappedPick
+    {
+        int playerId = -1;
+        int cardId = -1;
+        QString name;
+    };
+    QList<UntappedPick> untappedPicks;
     /// TapForMana: the life the cost itself paid (a `PayLife<N>` cost, or life a payment spent). `lifePaid` is measured
     /// after apply() too, so it also carries what self-damage really cost; undo gives all of it back.
     int lifePaid = 0;
@@ -125,6 +134,9 @@ struct ManaRecord
         bool fromGrave = false;  ///< Escape: exiled from the graveyard (undone back to it), not from the hand
     };
     QList<AltExiled> altExiled;
+    /// TapForMana: the card pick was `CollectEvidence<N>`: the picks were exiled as collecting evidence, which the
+    /// `Mode$ CollectEvidence` trigger hears (the amount is their summed mana value).
+    bool collectEvidence = false;
     QList<ResolveUndoStep> altLeft;
     struct AltLifeGain
     {
@@ -152,6 +164,9 @@ struct ManaRecord
     bool turnedUpRecorded = false;
     /// PayCost (Megamorph): the turn-up put a +1/+1 counter on `cardId`; undoing it takes the counter off again.
     bool megamorphRecorded = false;
+    /// PayCost (T8-412): the counters a `Event$ TurnFaceUp` replacement put on `cardId` as it turned up; undoing the
+    /// payment takes them off again (one unit with the turn-down).
+    QList<std::pair<QString, int>> turnUpCounters;
     bool manaSpentRecorded =
         false; ///< PayCost (K-TAIL): the payment recorded the mana spent on the spell; undoing it forgets it
     /// CS3: the payment recorded whether the alternative cost was the one paid (`Count$AltCost`); undoing it forgets
@@ -214,6 +229,8 @@ struct ManaRecord
     /// PersistentMana$ True mana spent by this action and the turn epoch it belonged to, so undo in the same turn
     /// restores persistent retention as well.
     rules::ManaPool persistentSpent;
+    /// The CombatMana$ True part of persistentSpent, so undo restores its end-of-combat bound too.
+    rules::ManaPool combatSpent;
     int persistentEpoch = -1;
     /// Unearth: the turn epoch and zone-change count of the unearthed permanent when it was put onto the battlefield,
     /// and the exact Haste buff added. Its undo is refused once the permanent left the battlefield (a new object) or

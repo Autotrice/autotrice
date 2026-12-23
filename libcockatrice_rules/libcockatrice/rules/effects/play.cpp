@@ -7,6 +7,7 @@
 #include "../cost.h"
 #include "../cost_payment.h"
 #include "../count_expr.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../target_spec.h"
@@ -153,8 +154,13 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.removeAll(QStringLiteral("param:Play.ZoneRegardless"));
         reasons.removeAll(QStringLiteral("defined:Play.RememberedLKI"));
     }
-    // Defined$ Remembered is validated below rather than as a player name.
-    reasons.removeAll(QStringLiteral("defined:Play.Remembered"));
+    // Defined$ Remembered is validated below rather than as a player name; a filter the shared selector reads
+    // (`Remembered.!ChosenCard`: everything remembered but the card a ChooseCard chose) is the same subject.
+    const QString playDefinedForm = ability.param(QStringLiteral("Defined")).trimmed();
+    const DefinedSpec playDefined = DefinedSpec::parse(playDefinedForm);
+    if (playDefined.isSupported() && playDefined.needsRemembered()) {
+        reasons.removeAll(QStringLiteral("defined:Play.") + playDefinedForm);
+    }
     // Amount$ All is validated below rather than as an integer.
     if (ability.param(QStringLiteral("Amount")).trimmed() == QLatin1String("All")) {
         reasons.removeAll(QStringLiteral("expr:Play.Amount"));
@@ -257,12 +263,12 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     }
     // PLAY-REMEMBER: `RememberPlayed$ True` leaves the cast cards in Remembered for the later links (an empty list
     // when nothing was cast). The cards must come from somewhere other than Remembered itself (a Remembered pool
-    // would stay in the list), and a copy is a token that does not exist while the chain is planned.
+    // would stay in the list). A cast copy is a token made while the plan runs: it is remembered once it exists
+    // (the resolver pauses before the first link that reads it, TOKEN-MEMORY), so CopyCard$ is allowed.
     if (ability.has(QStringLiteral("RememberPlayed"))) {
         const bool fromRemembered = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") ||
                                     ability.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered"));
         if (ability.param(QStringLiteral("RememberPlayed")).trimmed() != QLatin1String("True") || fromRemembered ||
-            ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True") ||
             ability.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True")) {
             reasons.append(QStringLiteral("param:Play.RememberPlayed"));
         }
@@ -387,6 +393,15 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         const bool rememberedExiledWith = defined == QLatin1String("Remembered.ExiledWithSource");
         if (stored.contains(defined) || rememberedExiledWith) {
             reasons.removeAll(QStringLiteral("defined:Play.") + defined);
+        } else if (defined.startsWith(QLatin1String("ValidExile "))) {
+            // PLAY-VALIDEXILE: a pool of the cards in exile the selector accepts (Spellweaver Helix casts an
+            // imprinted card that does not share a name with the triggering spell). The shared Defined resolver
+            // reads the pool; only exile is read, and the selector must be fully understood.
+            const DefinedSpec spec = DefinedSpec::parse(defined);
+            reasons.removeAll(QStringLiteral("defined:Play.") + defined);
+            if (spec.kind != DefinedSpec::ValidZone || spec.zone != QLatin1String("Exile") || !spec.isSupported()) {
+                reasons.append(QStringLiteral("defined:Play.") + defined);
+            }
         } else if (!defined.startsWith(QLatin1String("Remembered")) && !noted) {
             reasons.append(QStringLiteral("defined:Play.") + ability.param(QStringLiteral("Defined")).trimmed());
         }
@@ -440,8 +455,11 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                 namesTerm(valid, QStringLiteral("TargetedPlayerOwn")) ||
                 valid.contains(QLatin1String("ControlledBy ")) || valid.contains(QLatin1String("OwnedBy ")) ||
                 valid.contains(QLatin1String("Targeted."));
-            bool own = exiledWith || namesPlayer || exileOnly || valid.contains(QLatin1String("YouOwn")) ||
-                       valid.contains(QLatin1String("YouCtrl"));
+            // `Controller$ You`: the caster is the player whose pool is searched (Twinning Glass casts from the
+            // caster's own hand), so the selector needs no YouOwn of its own.
+            const bool casterPool = ability.param(QStringLiteral("Controller")).trimmed() == QLatin1String("You");
+            bool own = exiledWith || namesPlayer || exileOnly || casterPool ||
+                       valid.contains(QLatin1String("YouOwn")) || valid.contains(QLatin1String("YouCtrl"));
             if (!own && !sa.isEmpty()) {
                 own = true;
                 for (const QString &part : sa.split(QLatin1Char(','), Qt::SkipEmptyParts)) {

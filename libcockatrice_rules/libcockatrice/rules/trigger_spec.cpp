@@ -251,11 +251,30 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     if (!spec.selfZone.isEmpty()) {
         removeUnsupported(spec, {QStringLiteral("IsPresent"), QStringLiteral("PresentZone")});
     }
-    // Left manual on purpose (#1957): `CheckOnTriggeredCard$ <SVar> <compare>` counts on the triggered card, but the
-    // gate counts with the host as source, so a count such as `ControlledBy CardController` or `Card.StrictlySelf`
-    // would read the wrong card. `ConditionYouCastThisTurn$` ("the second spell you cast") is a fact about one cast,
-    // not a count that may change before the recheck at resolution. `Condition*` on a T: line (ConditionCheckSVar$,
-    // ConditionPresent$) is read by Forge at resolution, not as a gate. All keep their reasons.
+    // `CheckOnTriggeredCard$ <SVar> <compare>` counts for the card the event is about (the land that entered), not for
+    // the trigger's host. The gate can read it when that card is still on the battlefield to be its source (a trigger
+    // on an entering card), and when the gate holds no other expression: one gate, one source. A card that left the
+    // battlefield would need its history from before it left, so those forms stay manual (#1957).
+    bool eventCardSource = false;
+    if (trigger.has(QStringLiteral("CheckOnTriggeredCard")) && copy.params.isEmpty() &&
+        spec.event == TriggerSpec::Event::Entered) {
+        const QString text = trigger.param(QStringLiteral("CheckOnTriggeredCard")).trimmed();
+        const int space = text.indexOf(QLatin1Char(' '));
+        ConditionCompare compare;
+        if (space > 0 && ConditionCompare::parse(text.mid(space + 1).trimmed(), compare)) {
+            copy.params.append({QStringLiteral("CheckSVar"), text.left(space)});
+            copy.params.append({QStringLiteral("SVarCompare"), text.mid(space + 1).trimmed()});
+            present.append(QStringLiteral("CheckOnTriggeredCard"));
+            eventCardSource = true;
+        }
+    }
+    // Every other `CheckOnTriggeredCard$` keeps its reason (#1957): a trigger whose card leaves the battlefield (the
+    // gate would need its history from before it left), a gate that already holds an expression, and a delayed
+    // trigger (where it belongs to the link that makes the trigger, not to the trigger).
+    // `ConditionYouCastThisTurn$` ("the second spell you cast") is a fact about one cast, not a count that may change
+    // before the recheck at resolution. `Condition*` on a trigger (ConditionCheckSVar$, ConditionPresent$) is judged at
+    // resolution only: read as the gate it would also stop the offer when the count fails at first but would hold by
+    // then (#2697). All keep their reasons.
     // `Delirium$ True` on a Phase trigger is the Delirium condition; a trigger that already has a Condition$ keeps it
     // manual (the gate holds one condition).
     bool hasNamed = copy.has(QStringLiteral("Condition"));
@@ -378,7 +397,10 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     if (copy.params.isEmpty()) {
         return;
     }
-    spec.gate = StaticCondition::parseParams(copy);
+    spec.gate = StaticCondition::parseParams(copy, /*triggerGate=*/true);
+    if (eventCardSource) {
+        spec.gate.eventCardSource = true;
+    }
     const QString prefix = QStringLiteral("trigger-param:");
     if (spec.gate.isSupported()) {
         // The mode listed these as unknown; the gate now judges them. `(none)` is a mode's complaint that it has
@@ -416,6 +438,7 @@ bool namedGatePart(const StaticCondition &gate, const QString &key, StaticCondit
         named.hasSVarCheck = true;
         named.svarName = gate.svarName;
         named.svarCompare = gate.svarCompare;
+        named.eventCardSource = gate.eventCardSource;
     } else if (key == QLatin1String("CheckSecondSVar") || key == QLatin1String("SecondSVarCompare")) {
         if (!gate.hasSecondSVarCheck) {
             return false;
@@ -526,6 +549,12 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
                 // (the trap cards remember the countered card): both are one-shot notes of a command.
                 case TriggerSpec::Event::Blocks:
                 case TriggerSpec::Event::Countered:
+                // An ability activated, a player becoming the monarch and an attack declaration are one-shot
+                // notes of a command too (Vodalian War Machine, Palace Jailer, Territorial Hellkite).
+                case TriggerSpec::Event::AbilityActivated:
+                case TriggerSpec::Event::ExhaustActivated:
+                case TriggerSpec::Event::BecomeMonarch:
+                case TriggerSpec::Event::Attacks:
                     spec.staticRuns = true;
                     break;
                 default:

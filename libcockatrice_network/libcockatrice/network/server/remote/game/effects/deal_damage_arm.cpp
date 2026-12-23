@@ -111,16 +111,30 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
     return {};
 }
 
-void rememberDamaged(PlanArmContext &arm, const rules::ScriptAbility &link, const QList<Server_Card *> &damaged)
+void rememberDamaged(PlanArmContext &arm,
+                     const rules::ScriptAbility &link,
+                     const QList<Server_Card *> &damaged,
+                     const QList<Server_Player *> &damagedPlayers)
 {
     if (link.param(QStringLiteral("RememberDamaged")).trimmed() != QLatin1String("True")) {
         return;
     }
     arm.remembered.produced = true;
+    arm.remembered.damageSkipped = false; // a damage link did run after the skipped one
     for (Server_Card *card : damaged) {
         if (!arm.remembered.cards.contains(card)) {
             arm.remembered.cards.append(card);
         }
+    }
+    // A damage link can hurt players too (the Minion of Leshrac's "if it dealt damage to you this way"): Forge's
+    // remembered set holds them, so a later `ConditionPlayerDefined$ Remembered` names them.
+    for (Server_Player *player : damagedPlayers) {
+        if (!arm.remembered.players.contains(player)) {
+            arm.remembered.players.append(player);
+        }
+    }
+    if (!damagedPlayers.isEmpty()) {
+        arm.remembered.playersProduced = true;
     }
 }
 

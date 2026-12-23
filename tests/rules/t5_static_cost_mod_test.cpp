@@ -145,3 +145,10 @@ TEST(StaticCostMod, BoardCountsAndTalliesAreAlreadyRead)
                         "EffectZone$ Stack")
                     .isEmpty());
 }
+
+// #2533: X isn't known where a cost is priced, so a filter on it stays manual.
+TEST(StaticCostMod, AnXCostSpellFilterStaysManual)
+{
+    EXPECT_FALSE(reasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.XCostGE3 | Activator$ You | Amount$ 1")
+                     .isEmpty());
+}

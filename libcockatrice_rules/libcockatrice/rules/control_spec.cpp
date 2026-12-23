@@ -103,7 +103,10 @@ void readTargetCounts(const ScriptAbility &line, ControlSpec &s)
     }
 }
 
-void readValidTgts(const ScriptAbility &line, ControlSpec &s, bool allowX = false)
+void readValidTgts(const ScriptAbility &line,
+                   ControlSpec &s,
+                   bool allowX = false,
+                   const QMap<QString, QString> *svars = nullptr)
 {
     s.validTgts = line.param(QStringLiteral("ValidTgts")).trimmed();
     if (s.validTgts.isEmpty()) {
@@ -127,7 +130,10 @@ void readValidTgts(const ScriptAbility &line, ControlSpec &s, bool allowX = fals
     // resolve, so it keeps the old refusal (the same guard as script_support's ValidTgts check).
     const QString cost = line.param(QStringLiteral("Cost"));
     const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
-    s.tgts = ValidSelector::parse(s.validTgts, allowX, false, !sacSource);
+    // SELX: with the face's SVars, X, Y and named-value stat tests are read like the target picker reads them
+    // (`Creature.powerLTZ` with `Z:Count$CardPower`); without them the plain parse keeps only X.
+    s.tgts = svars ? ValidSelector::parseWithSVars(s.validTgts, svars, !sacSource)
+                   : ValidSelector::parse(s.validTgts, allowX, false, !sacSource);
     for (const QString &u : s.tgts.unsupported) {
         addReason(s, QStringLiteral("valid:") + u);
     }
@@ -206,8 +212,10 @@ void flagUnknownParams(const ScriptAbility &line, const QStringList &known, Cont
     }
 }
 
-ControlSpec
-parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = ControlSpec::Api::GainControl)
+ControlSpec parseGainControl(const ScriptAbility &line,
+                             bool allowX,
+                             const QMap<QString, QString> *svars,
+                             ControlSpec::Api api = ControlSpec::Api::GainControl)
 {
     ControlSpec s;
     s.api = api;
@@ -220,7 +228,7 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
                        // The arrow reader takes one target per player (readLinkTargets).
                        QStringLiteral("TargetsForEachPlayer")},
                       s);
-    readValidTgts(line, s, allowX);
+    readValidTgts(line, s, allowX, svars);
     if (s.targetsPlayer && line.has(QStringLiteral("TargetingPlayer"))) {
         // S1a2: another player picking a target player is a different choice; the server reads card targets only.
         addReason(s, QStringLiteral("shape:playerTargetWithTargetingPlayer"));
@@ -248,8 +256,9 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
     // ATTACHED-TO: the cards attached to the object the nested defined names (Fumble, Murderous Spoils) are read by
     // the shared Defined reader; the handler resolves them through definedresolver.
     const bool attachedTo = named.kind == DefinedSpec::AttachedTo && named.isSupported();
-    if (!s.defined.isEmpty() && !isCardRef(s.defined) && s.defined != QLatin1String("Remembered") && !combinedOk &&
-        !triggeredSpellTargets && !attachedTo) {
+    if (!s.defined.isEmpty() && !isCardRef(s.defined) &&
+        !(named.kind == DefinedSpec::Remembered && named.isSupported()) && !combinedOk && !triggeredSpellTargets &&
+        !attachedTo) {
         addReason(s, QStringLiteral("defined:") + s.defined);
     }
     if (s.targetsPlayer) {
@@ -281,9 +290,11 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
 }
 
 /// W21-8 GAINCONTROL-MASS: `GainControl | AllValid$ <selector>` with no target and no Defined$: the caster takes every
-/// matching permanent on the battlefield now, for good or `LoseControl$ EOT`, optionally untapped and with
-/// `AddKWs$` (Insurrection, Mob Rule). `NewController$` is You (the default) only; a remembered result, a condition
-/// or any other duration keeps the line manual. Which permanents match is decided at resolve; an unknown test refuses.
+/// matching permanent on the battlefield now, for good, `LoseControl$ EOT`, or while its source stays (`LeavesPlay` /
+/// `LoseControl` / `Untap`), optionally untapped and with `AddKWs$` (Insurrection, Mob Rule). `NewController$` is one
+/// player (You by default; a player read from a target only beside this link's own player target); a condition, a
+/// static command check or any mix with EOT keeps the line manual. Which permanents match is decided at resolve; an
+/// unknown test refuses.
 ControlSpec parseGainControlMassTake(const ScriptAbility &line)
 {
     ControlSpec s;
@@ -314,16 +325,30 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     // The handler hands every taken permanent to one player, read by the shared player resolver: You, the chosen
     // player of an earlier ChoosePlayer, or another single-player form (a tie refuses at resolve).
     s.newController = line.param(QStringLiteral("NewController"), QStringLiteral("You")).trimmed();
+    const PlayerSpec::Kind taker = PlayerSpec::parse(s.newController).kind;
     if (!isSinglePlayerRef(s.newController)) {
         addReason(s, QStringLiteral("newController:") + s.newController);
+    } else if (taker == PlayerSpec::Kind::TargetedOwner || taker == PlayerSpec::Kind::TargetedController ||
+               (!s.targetsPlayer &&
+                (taker == PlayerSpec::Kind::TargetedPlayer || s.newController == QLatin1String("ParentTarget")))) {
+        // #2306: a player read from a target is this link's own player target. gain_control_handler planAll refuses a
+        // mass take with no target of its own once the chain has targeted, so nothing else names that player, and a
+        // player target is no card with an owner or a controller (#2449).
+        addReason(s, QStringLiteral("newController:") + s.newController);
     }
-    const QString lose = line.param(QStringLiteral("LoseControl")).trimmed();
-    if (lose == QLatin1String("EOT")) {
-        s.loseControl.append(lose);
-        s.endOfTurn = true;
-        s.duration = ControlSpec::Duration::UntilEndOfTurn;
-    } else if (!lose.isEmpty()) {
-        addReason(s, QStringLiteral("loseControl:") + lose);
+    // GAINCONTROL-MASS-DURATION: the same LoseControl reader as the single-card form. `EOT` still runs, and the
+    // while-source forms (`LeavesPlay` / `LoseControl` / `Untap`) are read since planAll gives those effects the same
+    // while-source duration the single-card path does. A static command check and any mix with EOT stay manual.
+    if (line.has(QStringLiteral("LoseControl"))) {
+        readLoseControl(line, s);
+        if (s.staticCommandCheck) {
+            addReason(s, QStringLiteral("loseControl:StaticCommandCheck"));
+        } else if (s.untilNextTurnEnd) {
+            addReason(s, QStringLiteral("loseControl:") + line.param(QStringLiteral("LoseControl")).trimmed());
+        }
+        if ((s.endOfTurn || s.untilNextTurnEnd) && s.loseControl.size() > 1) {
+            addReason(s, QStringLiteral("loseControl:combined"));
+        }
     }
     s.untap = isTrue(line, "Untap");
     s.rememberControlled = isTrue(line, "RememberControlled");
@@ -369,7 +394,7 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     readValidTgts(line, s);
     readTargetCounts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
-    if (!s.defined.isEmpty() && !isCardRef(s.defined)) {
+    if (!s.defined.isEmpty() && !isCardRef(s.defined) && s.defined != QLatin1String("Remembered")) {
         addReason(s, QStringLiteral("defined:") + s.defined);
     }
     // The shared-type keys compare this link's target with the card the exchange names beside it, so both must name
@@ -484,6 +509,86 @@ ControlSpec parseStatic(const ScriptAbility &line)
 }
 } // namespace
 
+bool ControlSpellSpec::parse(const ScriptAbility &line, ControlSpellSpec &out)
+{
+    if (!line.isValid() || line.api != QLatin1String("ControlSpell") ||
+        (line.kind != QLatin1String("SP") && line.kind != QLatin1String("AB") && line.kind != QLatin1String("DB"))) {
+        return false;
+    }
+    out = ControlSpellSpec();
+    out.kind = line.kind;
+    auto refuse = [&out](const QString &reason) {
+        if (!out.reasons.contains(reason)) {
+            out.reasons.append(reason);
+        }
+    };
+    for (const auto &[key, rawValue] : line.params) {
+        const QString value = rawValue.trimmed();
+        if (isIgnoredParam(key) || isBenignParam(key) || isActivationOnlyParam(line, key)) {
+            continue;
+        }
+        if (key == QLatin1String("ValidTgts")) {
+            out.validTgts = value;
+            out.tgts = TargetSpec::parse(value);
+            for (const QString &part : out.tgts.unsupported) {
+                refuse(QStringLiteral("valid:") + part);
+            }
+        } else if (key == QLatin1String("TargetType")) {
+            out.targetType = value;
+            StackTargetKinds::Options options;
+            options.singleTarget = true;
+            out.targetKinds = StackTargetKinds::parse(value, options);
+            for (const QString &part : out.targetKinds.unsupported) {
+                refuse(QStringLiteral("targettype:") + part);
+            }
+        } else if (key == QLatin1String("Defined")) {
+            out.defined = value;
+            // The spell an earlier link targeted, the spell a SpellCast trigger is about, or what the resolve
+            // remembered. Everything else stays manual.
+            if (value != QLatin1String("Targeted") && value != QLatin1String("TriggeredSpellAbility") &&
+                value != QLatin1String("Remembered")) {
+                refuse(QStringLiteral("defined:ControlSpell.%1").arg(value));
+            }
+        } else if (key == QLatin1String("Mode")) {
+            out.mode = value;
+            if (value != QLatin1String("Gain") && value != QLatin1String("Exchange")) {
+                refuse(QStringLiteral("value:ControlSpell.Mode"));
+            }
+        } else if (key == QLatin1String("NewController")) {
+            out.newController = value;
+            if (!isSinglePlayerRef(value)) {
+                refuse(QStringLiteral("newController:") + value);
+            }
+        } else if (key == QLatin1String("Remember") || key == QLatin1String("RememberTargets")) {
+            bool &flag = key == QLatin1String("Remember") ? out.remember : out.rememberTargets;
+            if (value.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+                flag = true;
+            } else if (value.compare(QLatin1String("False"), Qt::CaseInsensitive) != 0) {
+                refuse(QStringLiteral("value:ControlSpell.%1").arg(key));
+            }
+        } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
+            bool ok = false;
+            const int amount = value.toInt(&ok);
+            if (!ok || amount < 0) {
+                refuse(attributedParamReason(line.api, QStringLiteral("param:") + key));
+            } else if (key == QLatin1String("TargetMin")) {
+                out.targetMin = amount;
+            } else {
+                out.targetMax = amount;
+            }
+        } else {
+            refuse(QStringLiteral("param:ControlSpell.%1").arg(key));
+        }
+    }
+    if (out.validTgts.isEmpty() && out.defined.isEmpty()) {
+        refuse(QStringLiteral("source:ControlSpell"));
+    }
+    if (!out.validTgts.isEmpty() && !out.defined.isEmpty()) {
+        refuse(QStringLiteral("defined:ControlSpell.%1").arg(out.defined));
+    }
+    return true;
+}
+
 bool isSinglePlayerRef(const QString &value)
 {
     static const QStringList refs = {
@@ -525,13 +630,22 @@ bool isSinglePlayerRef(const QString &value)
         case PlayerSpec::Kind::LifeEquals:
         // The owner of the link's single target: definedresolver reads it from the target.
         case PlayerSpec::Kind::TargetedOwner:
+        // The player an earlier link remembered (Sudden Substitution's exchange): the handler takes it only when
+        // exactly one is named.
+        case PlayerSpec::Kind::IsRemembered:
+        // The controller of the cards an earlier link of the chain remembered: script_support keeps it to a chain
+        // with such a producer, and definedresolver reads the set at resolve.
+        case PlayerSpec::Kind::RememberedController:
+        // The controller of a card imprinted on the source (Sudden Substitution's exchange): definedresolver names
+        // it from the imprinted set.
+        case PlayerSpec::Kind::ImprintedController:
             return true;
         default:
             return false;
     }
 }
 
-ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
+ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX, const QMap<QString, QString> *svars)
 {
     if (!line.isValid()) {
         return {};
@@ -549,7 +663,7 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
         if (line.has(QStringLiteral("AllValid")) && !line.has(QStringLiteral("Defined"))) {
             return parseGainControlMassTake(line);
         }
-        return parseGainControl(line, allowX);
+        return parseGainControl(line, allowX, svars);
     }
     if (line.api == QLatin1String("GainControlVariant")) {
         const QString change = line.param(QStringLiteral("ChangeController")).trimmed();
@@ -557,7 +671,7 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
             (change == QLatin1String("NextPlayerInChosenDirection") || change == QLatin1String("CardOwner"))) {
             return parseGainControlAll(line);
         }
-        return parseGainControl(line, allowX, ControlSpec::Api::GainControlVariant);
+        return parseGainControl(line, allowX, svars, ControlSpec::Api::GainControlVariant);
     }
     if (line.api == QLatin1String("ExchangeControl")) {
         return parseExchangeControl(line);
@@ -571,8 +685,8 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
 QList<ControlSpec> ControlSpec::parseFace(const CardFace &face)
 {
     QList<ControlSpec> out;
-    const auto take = [&out](const ScriptAbility &line) {
-        const ControlSpec s = parse(line);
+    const auto take = [&out, &face](const ScriptAbility &line) {
+        const ControlSpec s = parse(line, false, &face.svars);
         if (s.api != Api::None) {
             out.append(s);
         }

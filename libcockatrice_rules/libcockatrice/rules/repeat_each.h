@@ -6,6 +6,7 @@
 #include "card_script.h"
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <functional>
@@ -26,6 +27,13 @@ constexpr const char *kRememberedController = "RepeatEachController";
 bool isRememberedPlayer(const QString &defined);
 /// The id in `RepeatEachPlayer:<id>`, or -1 when there is none.
 int rememberedPlayerId(const QString &defined);
+
+/// ASSIGN-GROUP: the `RepeatSubAbility$` a choice of an AssignGroup link runs once per player, when the choice is
+/// itself a `RepeatEach | RepeatPlayers$ Remembered` over the assigned group. The server plans one pass per player
+/// anyway, so it plans that inner chain instead of nesting the two loops. `ClearRememberedBeforeLoop$ True`,
+/// `DamageMap$ True` and `ChangeZoneTable$ True` are read as no-ops: a pass starts with its player remembered,
+/// damage waits for the resolve to end, and the zone table is display only. Empty when the choice is not that shape.
+QString assignGroupPassLink(const ScriptAbility &choice);
 
 /**
  * RepeatEach over players (REPEAT-EACH). The sub-ability chain named by `RepeatSubAbility$` runs once for each
@@ -50,6 +58,12 @@ int rememberedPlayerId(const QString &defined);
  * the caster picks. The card the iteration is on stands in for `Remembered`, but only through
  * `Defined$ RememberedController` (the card's controller, as a player) and `DamageSource$ Remembered` (see
  * damageFromCard). Any other use of the remembered card (card-valued Defined$, amounts that read it) stays manual.
+ *
+ * T8-351: a body selector reads the pass's own subject. `IsRemembered` / `!IsRemembered` is read (the pass frames its
+ * subject as the remembered one, or leaves the real remembered set alone when it imprints), `Imprinted` is read under
+ * `UseImprinted$ True`, and `ChangeType$ ...RememberedPlayerCtrl` is read in a pass over players.
+ * `AlternativeDecider$ RememberedOwner` becomes `TargetedOwner` (the owner of the card the body moves), and a
+ * `BranchConditionSVar` is left to the Branch's own check.
  * A RepeatEach inside a repeated chain stays manual (`param:RepeatEach.nested`).
  *
  * REPEAT-TYPES: `RepeatTypesFrom$ Valid<Zone> <selector>` runs the chain once per distinct card type among the cards
@@ -79,6 +93,9 @@ struct RepeatEachPlan
         /// The amount is a `ConditionCheckSVar$` gate: instantiate() writes the number it read, as `Number$N`, so
         /// the link's own check runs on the per-iteration value.
         bool condition = false;
+        /// The amount reads a remembered last-known list (`RememberedLKI$...`): the list is materialized when the
+        /// pass is planned, so links of the pass changing the cards themselves don't change what it records.
+        bool lastKnownList = false;
     };
 
     /// What the RepeatEach iterates (REPEAT-CARDS / REPEAT-TYPES): players, the cards `RepeatCards$` matches,
@@ -100,12 +117,16 @@ struct RepeatEachPlan
     /// The pool is this turn's cast cards (`ThisTurnCast_Card...`) instead of a zone's cards. Over::Types
     bool typesFromCast = false;
     QString typesFrom; ///< `RepeatTypesFrom$` as written, Over::Types
-    /// `Zone$` as a server zone name (`table`, `grave`, `hand`, `rfg`, `deck`), Over::Cards and the Over::Types pool
-    QString zone;
+    /// `Zone$` as server zone names (`table`, `grave`, `hand`, `rfg`, `deck`, ...), in the script's order: Over::Cards
+    /// scans each of them, the Over::Types pool is read from the one zone its `Valid<Zone>` prefix names.
+    QStringList zones;
     /// `StartingWith$` over players: `You` or `Opponent` (the next opponent) goes first and the others follow in turn
     /// order. Empty when the script doesn't say.
     QString startingWith;
     bool chooseOrder = false; ///< `ChooseOrder$ True`: the caster orders the cards before the loop
+    /// `RepeatOptionalForEachPlayer$ True`: each player of a player loop is asked whether their pass runs
+    /// (the link's `RepeatOptionalMessage$` is the question). A declined pass simply does not run.
+    bool optionalForEachPlayer = false;
     /// A link says `DamageSource$ Remembered`: the card the iteration is on deals the damage. The parameter is dropped
     /// from the chain; the server refuses an iteration whose card has a keyword that changes damage.
     bool damageFromCard = false;
@@ -117,14 +138,30 @@ struct RepeatEachPlan
     /// `DefinedCards$ Remembered | DirectRemembered`: the cards are the ones earlier links of this resolve remembered
     /// (read while the chain is planned, spliced in place by the resolver); `DirectRemembered` after a targeted
     /// ChangeZone may instead take that link's targets.
+    /// Also `RepeatCards$` when every alternative asks for a remembered card (`Card.greatestRememberedCMC`) and
+    /// `Zone$` names every zone the card may be in, after a Discard named by an SVar that remembers its cards (the
+    /// face's own ability line can't be seen from here, so a discard written there stays manual): the resolver keeps
+    /// the remembered cards the selector matches (over stays Over::Cards). Any other `RepeatCards$` on the resolve's
+    /// memory is unsupported.
     bool fromRemembered = false;
     /// `DefinedCards$ ChosenCard`: the cards an earlier ChooseCard of the same chain chose. The resolver plans the
     /// chooser before this marker, so it splices one pass of the chain per chosen card there, as for fromRemembered.
     bool fromChosen = false;
     /// `UseImprinted$ True`: `ImprintedController` names the iteration card's controller, as `RememberedController`.
     bool useImprinted = false;
+    /// `ClearRemembered$ True` on a loop over remembered cards: the set is cleared once the subject list is taken,
+    /// so each pass sees only its own card and the links after the loop see empty memory.
+    bool clearRemembered = false;
+    /// `ClearRemembered$ True` on a loop that is not over the remembered set: the set is cleared once before the
+    /// first pass, so the chain's own Remember writes accumulate across the passes (Starlight Spectacular).
+    bool clearRememberedBeforePasses = false;
     QList<ScriptAbility> chain; ///< SubAbility$ removed, Defined$ rewritten
     QList<Amount> amounts;
+    /// The SVars the count amounts were read with, chain-state operands rewritten to their per-iteration
+    /// form (iterationSvars()). The resolver hands this to the count it reads for a pass, so the operand it
+    /// evaluates is the one the support check judged (RepeatEachPlayer), not the card's original chain state.
+    /// Empty when no amount is a count.
+    QMap<QString, QString> countSvars;
     QStringList reasons; ///< why the ability can't be automated; empty when it can
 
     [[nodiscard]] bool isSupported() const
@@ -145,6 +182,9 @@ struct RepeatEachPlan
     /// True when a count amount (Amount::count) may no longer be what the board says now once @p earlier has run: the
     /// links of this resolve that come before the RepeatEach.
     [[nodiscard]] bool countsDisturbedBy(const QList<ScriptAbility> &earlier) const;
+    /// #2451: a pass over players has an @p api link (Discard or Sacrifice) whose cards somebody picks. The server
+    /// can't ask it once an earlier link of the spell has changed every player's hand or board.
+    [[nodiscard]] bool asksForPick(const QString &api) const;
     /// The value of @p stat for a player with these numbers, rounded as @p round says.
     static int rounded(int value, const QString &round);
 };

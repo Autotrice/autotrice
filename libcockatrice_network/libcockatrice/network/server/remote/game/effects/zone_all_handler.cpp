@@ -548,6 +548,28 @@ public:
         if (ctx.targeted && ctx.targets.size() > 1) {
             return recordRefusal(QStringLiteral("%1 takes one target here; resolve it by hand").arg(link.api));
         }
+        // A targeted player acting on several origin zones at once (Identity Crisis: hand + graveyard to exile):
+        // one move per origin, each with its own undo step (the support check pairs every origin with the
+        // destination).
+        if (link.api == QLatin1String("ChangeZoneAll") && link.has(QStringLiteral("ValidTgts")) &&
+            !link.has(QStringLiteral("UseAllOriginZones")) &&
+            link.param(QStringLiteral("Origin")).contains(QLatin1Char(','))) {
+            const QStringList origins = link.param(QStringLiteral("Origin")).split(QLatin1Char(','));
+            return recordRefusal(effecthandlers::planRecordingExile(link, ctx, out, [&]() -> QString {
+                for (const QString &origin : origins) {
+                    rules::ScriptAbility one = link;
+                    for (auto &param : one.params) {
+                        if (param.first == QLatin1String("Origin")) {
+                            param.second = origin.trimmed();
+                        }
+                    }
+                    if (const QString why = planMoveAll(one, ctx, out); !why.isEmpty()) {
+                        return why;
+                    }
+                }
+                return {};
+            }));
+        }
         // UseAllOriginZones$ True with one origin zone (Origin$ Battlefield, "all artifacts target player owns") is the
         // plain single-origin move.
         const bool singleOrigin = link.api == QLatin1String("ChangeZoneAll") &&
@@ -676,6 +698,7 @@ public:
         QString counterType;   ///< ZONE-MOVE-OPTIONS `WithCountersType$`: counters each moved card enters with.
         int counterAmount = 0; ///< `WithCountersAmount$` (1 when only the type is given).
         QString destination = ZoneNames::GRAVE;
+        rules::ZoneMoveSpec zoneSpec; ///< the ChangeZoneAll's parsed options (unset for SacrificeAll)
         if (link.api == QLatin1String("SacrificeAll")) {
             valid = link.param(QStringLiteral("ValidCards"));
             // Controller$ You: only the caster's own permanents (SACRIFICE-PARAMS; the checker admits no other form).
@@ -696,13 +719,18 @@ public:
                 useDefined = true;
             }
         } else {
-            const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
+            zoneSpec = rules::ZoneMoveSpec::parse(link);
+            const rules::ZoneMoveSpec &spec = zoneSpec;
             destination = zoneNamed(spec.destination);
             // ZONE-MOVE-OPTIONS: `ExileFaceDown$ True`, already checked to end in exile.
             exileFaceDown = spec.exileFaceDown;
             // ZoneMoveSpec reads Shuffle$ for ChangeZone only.
             QStringList unsupported = spec.unsupported;
             unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
+            // T8-512: RememberChanged$ may be a selector; the memory write below reads it itself.
+            if (link.has(QStringLiteral("RememberChanged"))) {
+                unsupported.removeAll(QStringLiteral("zone-param:RememberChanged"));
+            }
             const bool hasShuffle = link.has(QStringLiteral("Shuffle"));
             const QString shuffleVal = link.param(QStringLiteral("Shuffle")).trimmed();
             shuffle = shuffleVal == QLatin1String("True");
@@ -903,6 +931,7 @@ public:
                 *ctx.library, card, holder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
                 ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
             effectsupport::applySpellChosenType(facts, ctx.remembered);
+            effectsupport::applyRememberedPlayers(facts, ctx.remembered, holder);
             facts.offBattlefield = !fromBattlefield;
             cardOwner = fromBattlefield ? ownerOfCard(ctx.game, card, holder) : holder;
             if (cardOwner) {
@@ -1080,6 +1109,27 @@ public:
                 }
             }
             ctx.remembered->produced = true;
+        } else if (ctx.remembered && changeAll && link.has(QStringLiteral("RememberChanged"))) {
+            // T8-512: a RememberChanged$ selector (Collision of Realms: `Card.!token`) remembers only the moved cards
+            // it matches. Facts are read now, before the move runs: a token is gone once it leaves the battlefield.
+            const QString remember = link.param(QStringLiteral("RememberChanged")).trimmed();
+            const rules::ValidSelector filter = rules::ValidSelector::parseWithSVars(remember, ctx.svars);
+            if (!filter.isSupported()) {
+                return QStringLiteral("this RememberChanged$ filter is not resolved by the server yet");
+            }
+            for (const Move &m : moves) {
+                Server_Player *cardOwner = nullptr;
+                const rules::CardFacts facts = fillCardFacts(m.holder, m.card, cardOwner);
+                const rules::Match match = filter.matches(facts);
+                if (match == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(m.card), remember);
+                }
+                if (match == rules::Match::Yes && !ctx.remembered->cards.contains(m.card)) {
+                    ctx.remembered->cards.append(m.card);
+                }
+            }
+            ctx.remembered->produced = true;
         }
         if (ctx.remembered && changeAll &&
             link.param(QStringLiteral("ForgetChanged")).trimmed() == QLatin1String("True")) {
@@ -1215,6 +1265,18 @@ public:
                                                            omitted, auras, ctx.game, ctx.library, ctx.caster,
                                                            ctx.spell ? ctx.spell->getName() : QString(), tapped,
                                                            libraryX, atEot, exileFaceDown, counterType, counterAmount));
+        // CHANGEZONE-STATIC: after the move, the cards that reached the battlefield get the permanent animation a
+        // `StaticEffect$` SVar names. The buff effect sits after the move, so one undo takes back both.
+        if (!zoneSpec.staticEffect.isEmpty()) {
+            QList<Server_Card *> movedCards;
+            for (const Move &m : moves) {
+                movedCards.append(m.card);
+            }
+            if (const QString reason = effecthandlers::planStaticEffectBuff(zoneSpec, ctx, movedCards, out);
+                !reason.isEmpty()) {
+                return reason;
+            }
+        }
         if (untilHost) {
             for (const Move &m : moves) {
                 if (m.card != host) {

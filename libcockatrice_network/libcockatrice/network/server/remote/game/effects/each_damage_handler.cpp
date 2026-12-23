@@ -50,6 +50,8 @@ struct Hit
     int countersRemoved = 0;
     QString counterTypeRemoved;
     bool unpreventable = false; ///< the damage can't be prevented (CR 615.12): the line removes its counter anyway
+    /// t8-484: the rest of the removal line's body, run after the counters come off.
+    QList<std::shared_ptr<PlannedEffect>> followUp;
 };
 
 class EachDamageEffect : public PlannedEffect
@@ -77,6 +79,9 @@ public:
                             undoSteps.append(step);
                         }
                     }
+                }
+                for (const std::shared_ptr<PlannedEffect> &effect : hit.followUp) {
+                    effect->execute(ges, undoSteps);
                 }
                 if (!hit.unpreventable) {
                     continue; // what was left of the damage was prevented
@@ -240,9 +245,12 @@ public:
         const bool playerTargets =
             !toItself && !toEachOther && link.has(QStringLiteral("ValidTgts")) &&
             rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != rules::TargetSpec::None;
-        const rules::PlayerSpec definedPlayer = (!toItself && !toEachOther && link.has(QStringLiteral("Defined")))
-                                                    ? rules::PlayerSpec::parse(link.param(QStringLiteral("Defined")))
-                                                    : rules::PlayerSpec();
+        // #2454: beside ValidTgts$, Defined$ (only `Targeted`, checkEachDamage) restates the link's own target: the
+        // recipients are ctx.targets (Forge's getTargetEntities reads the targets first), not a player Defined$ names.
+        const bool definedRecipients =
+            !toItself && !toEachOther && !link.has(QStringLiteral("ValidTgts")) && link.has(QStringLiteral("Defined"));
+        const rules::PlayerSpec definedPlayer =
+            definedRecipients ? rules::PlayerSpec::parse(link.param(QStringLiteral("Defined"))) : rules::PlayerSpec();
         const bool definedPlayers = definedPlayer.kind == rules::PlayerSpec::Kind::You ||
                                     definedPlayer.kind == rules::PlayerSpec::Kind::Opponents ||
                                     definedPlayer.kind == rules::PlayerSpec::Kind::TargetedPlayer;
@@ -459,6 +467,7 @@ public:
             hits[event.first()].removesCounters = true;
             hits[event.first()].countersRemoved = outcome.removed;
             hits[event.first()].counterTypeRemoved = outcome.counterType;
+            hits[event.first()].followUp = outcome.followUp;
         }
         for (const Hit &hit : hits) {
             if (!hit.card || hit.asCounter) {

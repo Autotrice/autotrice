@@ -77,6 +77,29 @@ bool readPlayerTerm(const QString &part, TargetSpec &spec, bool &anyTurnPlayerTe
                 spec.players = TargetSpec::Any;
             }
             return true;
+        // Lost life this turn: the turn history answers it for the target picker (playerTargetLegality). Only the
+        // `Player.` base is read: an `Opponent.` spelling would otherwise widen to every player.
+        case K::LostLifeThisTurn:
+            if (part != QLatin1String("Player.LostLifeThisTurn")) {
+                return false;
+            }
+            spec.lostLifeThisTurn = true;
+            anyTurnPlayerTerm = true;
+            spec.players = TargetSpec::Any;
+            return true;
+        case K::MoreLifeThanYou:
+            // `Player.hasMoreLife` / `Player.hasMoreLifeThanYou`: the player's life beats the caster's, read by the
+            // picker as of activation (Keeper of the Flame).
+            spec.moreLifeThanYou = true;
+            anyTurnPlayerTerm = true;
+            if (who.opponentsOnly) {
+                if (spec.players == TargetSpec::None) {
+                    spec.players = TargetSpec::OpponentsOnly;
+                }
+            } else {
+                spec.players = TargetSpec::Any;
+            }
+            return true;
         case K::CardOwner:
             // `Player.!CardOwner` (Crown of Doom): another player than the source card's owner. The positive form
             // is a resolution reference, not a target restriction, so it stays unsupported here.
@@ -125,7 +148,8 @@ TargetSpec parseTargets(const QString &text,
                         bool allowCombatRefs,
                         bool allowY,
                         bool allowNamedVar,
-                        const QMap<QString, QString> *svars)
+                        const QMap<QString, QString> *svars,
+                        bool allowAttackingRefs = false)
 {
     TargetSpec spec;
     QStringList cardParts;
@@ -160,7 +184,16 @@ TargetSpec parseTargets(const QString &text,
             // J5e: `Any.!Dinosaur`: players plus a creature, planeswalker or battle that has the properties. A property
             // only a card can answer (`wasDealtDamageThisTurn`) would silently drop the players, so it is refused.
             const QStringList props = part.mid(4).split(QLatin1Char('+'));
-            const bool playersToo = std::all_of(props.cbegin(), props.cend(), ValidSelector::isPlayerNeutralProp);
+            bool playersToo = true;
+            for (const QString &prop : props) {
+                if (prop == QLatin1String("wasDealtDamageThisTurn")) {
+                    // A player can answer it too: the damage dealt to them this turn (playerTargetLegality reads
+                    // the turn history). The card side reads marked damage, as it always has.
+                    spec.wasDealtDamageThisTurn = true;
+                } else if (!ValidSelector::isPlayerNeutralProp(prop)) {
+                    playersToo = false;
+                }
+            }
             if (!playersToo) {
                 spec.unsupported.append(QStringLiteral("ValidTgts.") + part);
                 continue;
@@ -197,21 +230,24 @@ TargetSpec parseTargets(const QString &text,
     // `Player,Opponent.withMoreLandsThanYou` allows any player, lands or not.
     spec.activeOnly = spec.activeOnly && !anyTurnPlayerTerm;
     spec.moreLandsThanYou = spec.moreLandsThanYou && !anyPlainPlayerTerm;
+    spec.moreLifeThanYou = spec.moreLifeThanYou && !anyPlainPlayerTerm;
     spec.attackedWithCreaturesThisTurn = spec.attackedWithCreaturesThisTurn && !anyPlainPlayerTerm;
+    spec.lostLifeThisTurn = spec.lostLifeThisTurn && !anyPlainPlayerTerm;
+    spec.wasDealtDamageThisTurn = spec.wasDealtDamageThisTurn && !anyPlainPlayerTerm;
     if (!cardParts.isEmpty()) {
         spec.hasCards = true;
         // T5A-SEL-SPELL-BASE: a `ValidTgts$` names what a link may target, and a link's target may be a spell or
         // an ability on the stack (a counterspell, a copy effect, a ChangeZone from the stack): read the stack
         // bases here, where the API's own target list says the stack is what it targets.
         const QString cardText = cardParts.join(QLatin1Char(','));
-        spec.cards = svars ? ValidSelector::parseWithSVars(cardText, svars, allowCombatRefs)
-                           : ValidSelector::parse(cardText, allowX, allowY, allowCombatRefs, allowNamedVar, true, true);
+        spec.cards = svars ? ValidSelector::parseWithSVars(cardText, svars, allowCombatRefs, allowAttackingRefs)
+                           : ValidSelector::parse(cardText, allowX, allowY, allowCombatRefs, allowNamedVar, true, true,
+                                                  allowAttackingRefs);
         // T6-SEL-SPELL-BASE: name the parameter that sent the selector, like the player forms above, so a bare tag
         // (`Unreadable`, `hasManaAbility`) groups with every other `ValidTgts$` row instead of hiding in `(bare)`.
         for (const QString &reason : spec.cards.unsupported) {
-            spec.unsupported.append(reason.startsWith(QLatin1String("ValidTgts."))
-                                        ? reason
-                                        : QStringLiteral("ValidTgts.") + reason);
+            spec.unsupported.append(
+                reason.startsWith(QLatin1String("ValidTgts.")) ? reason : QStringLiteral("ValidTgts.") + reason);
         }
     }
     return spec;
@@ -224,9 +260,91 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
     return parseTargets(text, allowX, allowCombatRefs, allowY, allowNamedVar, nullptr);
 }
 
-TargetSpec TargetSpec::parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
+TargetSpec TargetSpec::parseWithSVars(const QString &text,
+                                      const QMap<QString, QString> *svars,
+                                      bool allowCombatRefs,
+                                      bool allowAttackingRefs)
 {
-    return parseTargets(text, true, allowCombatRefs, true, true, svars);
+    return parseTargets(text, true, allowCombatRefs, true, true, svars, allowAttackingRefs);
+}
+
+namespace
+{
+/// Whether a count a `ValidAfterStack$` form compares with can be worked out: a number, or an SVar expression the
+/// face's @p svars define and the count reader understands.
+bool afterStackAmountReadable(const QString &amount, const QMap<QString, QString> *svars)
+{
+    bool ok = false;
+    amount.toInt(&ok);
+    if (ok) {
+        return true;
+    }
+    return svars && CountExpr::parseAmount(amount, *svars).isSupported();
+}
+} // namespace
+
+AfterStackTargets AfterStackTargets::parse(const QString &value, const QMap<QString, QString> *svars)
+{
+    AfterStackTargets out;
+    const QString text = value.trimmed();
+    if (text.isEmpty()) {
+        return out;
+    }
+    out.written = true;
+    const QString prefix = QStringLiteral("Ability.IsTargeting ");
+    if (!text.startsWith(prefix)) {
+        out.unsupported.append(text); // `Spell.<props>` is the MayPlay static form, another mechanism
+        return out;
+    }
+    const QString selector = text.mid(prefix.size()).trimmed();
+    const int dot = selector.indexOf(QLatin1Char('.'));
+    const QString base = dot > 0 ? selector.left(dot) : QString();
+    const QString prop = dot > 0 ? selector.mid(dot + 1) : selector;
+    // The counted forms: `HasCardsInHand_<card selector>_<GE|LE|EQ><amount>` and the graveyard spelling. The amount
+    // may be an SVar (`Y`), which the picker works out from the board.
+    static const QString handWord = QStringLiteral("HasCardsInHand_");
+    static const QString yardWord = QStringLiteral("HasCardsInGraveyard_");
+    const bool inHand = prop.startsWith(handWord);
+    const bool inYard = prop.startsWith(yardWord);
+    if (inHand || inYard) {
+        out.counted = inHand ? Counted::Hand : Counted::Graveyard;
+        const QString rest = prop.mid(inHand ? handWord.size() : yardWord.size());
+        const int underscore = rest.lastIndexOf(QLatin1Char('_'));
+        const QString suffix = underscore > 0 ? rest.mid(underscore + 1) : QString();
+        for (const auto &[word, cmp] : {std::pair{QStringLiteral("GE"), PlayerSpec::CountCompare::AtLeast},
+                                        std::pair{QStringLiteral("LE"), PlayerSpec::CountCompare::AtMost},
+                                        std::pair{QStringLiteral("EQ"), PlayerSpec::CountCompare::Exactly}}) {
+            if (suffix.startsWith(word) && suffix.size() > word.size()) {
+                out.compare = cmp;
+                out.amount = suffix.mid(word.size());
+            }
+        }
+        if (out.compare == PlayerSpec::CountCompare::None) {
+            out.unsupported.append(text);
+            return out;
+        }
+        out.selector = ValidSelector::parse(rest.left(underscore));
+        if (!out.selector.isSupported() || !afterStackAmountReadable(out.amount, svars)) {
+            out.unsupported.append(text);
+            return out;
+        }
+        if (base == QLatin1String("Opponent") || base == QLatin1String("Player.Opponent") ||
+            base == QLatin1String("Player.Other")) {
+            out.spec.players = TargetSpec::OpponentsOnly;
+        } else if (base == QLatin1String("Player")) {
+            out.spec.players = TargetSpec::Any;
+        } else {
+            out.unsupported.append(text);
+        }
+        return out;
+    }
+    out.spec = TargetSpec::parseWithSVars(selector, svars);
+    // The ability's target is a player: a card alternative, or a selector with no player term, has nothing this
+    // restriction can be tested against.
+    if (!out.spec.isSupported() || out.spec.players == TargetSpec::None || out.spec.hasCards) {
+        out.unsupported.append(text);
+    }
+    return out;
 }
 
 ControllerProperty parseControllerProperty(const QString &text)

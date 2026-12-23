@@ -140,6 +140,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenType.clear();
         chosenColor.clear();
         chosenName.clear();
+        chosenNames.clear();
         chosenMode.clear();
     }
     // F3-6: a leaves-the-battlefield trigger reads what the permanent knew as it left; keep it before it is cleared.
@@ -211,6 +212,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // KW-FORETELL: a foretold card stays foretold in exile and while it is cast from there; any other move ends it.
     if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
         foretoldEpoch = -1;
+        foretoldGrantedCost.clear();
     }
     // KW-SUSPEND: a suspend cast lasts while the spell resolves onto the battlefield; any other move ends it.
     if (fromZone != toZone && !(fromZone == ZoneNames::STACK && toTable)) {
@@ -244,14 +246,17 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
+        paidReturned.reset();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();
         castModes.clear();
         castModesChosen = false;
+        extraCostChoice = -1;
     } else if (!toStack) {
         castModes.clear();
         castModesChosen = false;
+        extraCostChoice = -1;
         castFromZone.clear();
         castTaxOwed = 0;
         castInOwnMainPhase = -1;
@@ -271,6 +276,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
+        paidReturned.reset();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();
@@ -301,6 +307,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     }
     if (!resolving && fromZone == ZoneNames::STACK && !toStack) {
         exhaustKey.clear();
+    }
+    if (fromZone == ZoneNames::STACK && !toStack) {
+        combatBlockSnapshot.reset(); // COMBAT-SAC-SOURCE: the snapshot belongs to the stack entry
     }
 }
 

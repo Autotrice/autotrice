@@ -83,8 +83,8 @@ TEST(CardScriptParse, LivingWeaponBecomesItsEntersTrigger)
 {
     // KW-LIVING-WEAPON: the keyword is written as the enters trigger that makes the Germ and attaches the Equipment
     // to it, in one chain (the Germ is 0/0, so the attach must be part of the same resolve).
-    const CardScript script = CardScript::parse(QStringLiteral(
-        "Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"));
+    const CardScript script = CardScript::parse(
+        QStringLiteral("Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"));
     ASSERT_EQ(script.faces.size(), 1);
     const CardFace &face = script.faces[0];
     ASSERT_EQ(face.triggers.size(), 1);
@@ -468,10 +468,11 @@ TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
     FaceSupport s = checkSupport(face);
     EXPECT_FALSE(s.vetoed);
     EXPECT_FALSE(s.vetoedByReplacement);
-    // S5c: the can't-lose layer of GameLoss is applied by the life-end handler; GameWin stays a notice.
+    // S5c: the can't-lose layer of GameLoss and the can't-win layer of GameWin are applied by the life-end handler.
     EXPECT_EQ(ReplacementSpec::parse(face, face.replacements[0]).kind, ReplacementSpec::GameLossShieldLine);
     EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[0]).isApplied());
-    EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[1]).isInert());
+    EXPECT_EQ(ReplacementSpec::parse(face, face.replacements[1]).kind, ReplacementSpec::GameWinShieldLine);
+    EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[1]).isApplied());
 
     face.replacements.append(ScriptAbility::parse("Event$ Counter | ValidSA$ Spell | ReplaceWith$ Nothing"));
     s = checkSupport(face);
@@ -670,8 +671,8 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.IsCommander+YouOwn | TriggerZones$ Graveyard | "
                         "Execute$ TrigDraw")
                     .isEmpty());
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Hand | Execute$ TrigDraw"),
-              QStringList{"trigger-zone:TriggerZones.Hand"});
+    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Ante | Execute$ TrigDraw"),
+              QStringList{"trigger-zone:TriggerZones.Ante"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Nope"),
               QStringList{"svar-missing:Nope"});
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Subgame"), QStringList{"api:Subgame"});
@@ -708,16 +709,17 @@ TEST(ScriptSupport, TriggerModesBatchBAndTheirParams)
     EXPECT_EQ(day.newDayTime, 2);
     EXPECT_EQ(reasons("Mode$ DayTimeChanges | NewDayTime$ Twilight | Execute$ TrigDraw"),
               QStringList{"trigger-param:DayTimeChanges.NewDayTime"});
-    // ChangesController judges the card as it is now and the controller it had. Only the default TriggerController$
-    // (the new controller's trigger) is read.
+    // ChangesController judges the card as it is now and the controller it had. The default TriggerController$ (the
+    // new controller's trigger) and TriggeredOriginalController (the player who lost the permanent) are read.
     const TriggerSpec changed =
         spec("Mode$ ChangesController | ValidCard$ Card.Self | ValidOriginalController$ You | Execute$ TrigDraw");
     EXPECT_TRUE(changed.supported()) << changed.unsupported.join(", ").toStdString();
     EXPECT_TRUE(changed.selfOnly);
     EXPECT_EQ(changed.originalController, TriggerSpec::PlayerFilter::You);
-    EXPECT_EQ(reasons("Mode$ ChangesController | ValidCard$ Card.Self | "
-                      "TriggerController$ TriggeredOriginalController | Execute$ TrigDraw"),
-              QStringList{"trigger-param:ChangesController.TriggerController"});
+    const TriggerSpec original = spec("Mode$ ChangesController | ValidCard$ Card.Self | "
+                                      "TriggerController$ TriggeredOriginalController | Execute$ TrigDraw");
+    EXPECT_TRUE(original.supported()) << original.unsupported.join(", ").toStdString();
+    EXPECT_EQ(original.triggerController, TriggerSpec::TriggerPlayer::TriggeredOriginalController);
     // OptionalDecider$ You is declining the offer; another decider stays manual.
     EXPECT_TRUE(reasons("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ You | Execute$ TrigDraw").isEmpty());
     EXPECT_EQ(reasons("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ Opponent | Execute$ TrigDraw"),
@@ -1283,7 +1285,13 @@ TEST(ValidSelector, TriggeredRefsReadTheTriggerScope)
     EXPECT_EQ(sharesColor.matches(card), Match::Unknown) << "no trigger card colours handed in";
     card.triggeredCardColorRef.known = true;
     card.triggeredCardColorRef.colors = {"Green"};
+    // `Other` under a Triggered base is "not the trigger's card", so the trigger card must be known.
+    EXPECT_EQ(sharesColor.matches(card), Match::Unknown) << "no trigger card handed in";
+    card.triggeredCardObject.known = true;
+    card.triggeredCardObject.isObject = false;
     EXPECT_EQ(sharesColor.matches(card), Match::Yes);
+    card.triggeredCardObject.isObject = true;
+    EXPECT_EQ(sharesColor.matches(card), Match::No);
 }
 
 TEST(ValidSelector, TriggerObjectsAndChosenCardStrict)
@@ -2549,12 +2557,12 @@ TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
     ASSERT_EQ(noRem.faces.size(), 1);
     EXPECT_FALSE(checkSupport(noRem.faces[0]).abilities[0].supported);
 
-    // RememberObjects$ TriggeredCardLKICopy outside a SpellCast trigger is rejected.
-    const CardScript notSpellCast = CardScript::parse(
-        "Name:Test Not SpellCast\nManaCost:U\nTypes:Creature\nPT:1/1\n"
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ DBImm\n"
-        "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy | Execute$ DBGain\n"
-        "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
+    // RememberObjects$ TriggeredCardLKICopy where the trigger offers no event card is rejected (a draw trigger).
+    const CardScript notSpellCast =
+        CardScript::parse("Name:Test Not SpellCast\nManaCost:U\nTypes:Creature\nPT:1/1\n"
+                          "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | Execute$ DBImm\n"
+                          "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy | Execute$ DBGain\n"
+                          "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
     ASSERT_EQ(notSpellCast.faces.size(), 1);
     EXPECT_FALSE(checkSupport(notSpellCast.faces[0]).abilities[0].supported);
 

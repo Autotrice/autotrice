@@ -108,7 +108,6 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
                           "SVar:DB:DB$ Sacrifice | SacValid$ Creature | Optional$ True\n")
                     .contains(QStringLiteral("prompt:after-token")));
     // Non-plain branch/choice before a pick remains manual: the server's pausableChain can't pause inside a mode.
-    // #2199 made the support check accept this; that is the bug in #2443, so this expectation fails until it is fixed.
     EXPECT_TRUE(reasonsOf("Charm | CharmNum$ 1 | Choices$ T",
                           "SVar:T:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ S\n"
                           "SVar:S:DB$ Sacrifice | SacValid$ Creature\n")

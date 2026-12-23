@@ -22,10 +22,11 @@ Match both(Match a, Match b)
 }
 
 /// Cast modes a `Spell.<mode>` term can name: the mode is running, not running, or (a mode the server cannot see
-/// chosen) unknown. Later parts add modes here with the fact their caller can read.
+/// chosen) unknown. Later parts add modes here with the fact their caller can read. `MayPlaySource` is the cast
+/// through a play permission (`MayPlay$`), which the server notes for the spell it cast.
 bool isCastModeProp(const QString &prop)
 {
-    static const QSet<QString> modes = {"Flashback", "Bargain", "Blitz", "Buyback", "Dash"};
+    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource"};
     return modes.contains(prop);
 }
 
@@ -35,9 +36,9 @@ bool isCastModeProp(const QString &prop)
 /// judged against the cast facts instead.
 bool castModeTheServerCannotRun(const QString &prop)
 {
-    static const QSet<QString> modes = {"Teamwork",  "Mutate", "Warp",    "Bestow",  "Spectacle",
-                                        "Surge",     "Prowl",  "Sneak",   "Miracle", "Disturb",
-                                        "Harmonize", "Emerge", "Madness", "Mayhem"};
+    static const QSet<QString> modes = {"Teamwork", "Mutate", "Warp",    "Bestow",  "Spectacle", "Surge",
+                                        "Prowl",    "Sneak",  "Miracle", "Disturb", "Harmonize", "Emerge",
+                                        "Madness",  "Mayhem", "Dash",    "Blitz"};
     return modes.contains(prop);
 }
 
@@ -104,6 +105,8 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                     term.manaAbility = Tri::No;
                 } else if (p == QLatin1String("Loyalty")) {
                     term.loyalty = Tri::Yes;
+                } else if (p == QLatin1String("!Loyalty")) {
+                    term.loyalty = Tri::No;
                 } else if (p == QLatin1String("hasTapCost")) {
                     term.tapCost = Tri::Yes;
                 } else if (p == QLatin1String("Equip")) {
@@ -114,11 +117,30 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                     out.unsupported.append(p);
                 }
             }
+            if (term.manaAbility != Tri::Unset) {
+                term.activatedKinds.insert(QStringLiteral("ManaAbility"));
+            }
+            if (term.loyalty != Tri::Unset) {
+                term.activatedKinds.insert(QStringLiteral("Loyalty"));
+            }
+            if (term.tapCost != Tri::Unset) {
+                term.activatedKinds.insert(QStringLiteral("hasTapCost"));
+            }
+            if (term.equip != Tri::Unset) {
+                term.activatedKinds.insert(QStringLiteral("Equip"));
+            }
+            if (term.cycling != Tri::Unset) {
+                term.activatedKinds.insert(QStringLiteral("Cycling"));
+            }
         } else if (term.base == QLatin1String("Static")) {
             for (const QString &prop : props) {
                 const QString p = prop.trimmed();
                 if (p == QLatin1String("MorphUp")) {
                     term.morphUp = true;
+                } else if (p == QLatin1String("Foretelling")) {
+                    term.foretell = true;
+                } else if (p == QLatin1String("isTurnFaceUp")) {
+                    term.turnFaceUp = true;
                 } else {
                     out.unsupported.append(p);
                 }
@@ -163,6 +185,15 @@ bool SpellAbilitySelector::namesSpecialAction() const
         }
     }
     return false;
+}
+
+QSet<QString> SpellAbilitySelector::namedActivatedKinds() const
+{
+    QSet<QString> out;
+    for (const Term &term : terms) {
+        out.unite(term.activatedKinds);
+    }
+    return out;
 }
 
 Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
@@ -251,8 +282,10 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
             if (!facts.isSpecialAction) {
                 continue;
             }
+            const bool turnFaceUp =
+                facts.isTurnFaceUp || facts.specialAction == SpellAbilityFacts::SpecialAction::TurnFaceUp;
             if (term.morphUp) {
-                if (!facts.isTurnFaceUp) {
+                if (!turnFaceUp) {
                     result = both(result, Match::No);
                 } else if (facts.turnUpKeyword == QLatin1String("Morph")) {
                     result = both(result, Match::Yes);
@@ -261,6 +294,14 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
                 } else {
                     result = both(result, Match::No); // Disguise, Cloak: not a morph turn-up
                 }
+            }
+            if (term.foretell) {
+                // `Static.Foretelling`: only foretelling a card is that action; turning a permanent face up is not.
+                result = both(result, facts.specialAction == SpellAbilityFacts::SpecialAction::Foretell ? Match::Yes
+                                                                                                        : Match::No);
+            }
+            if (term.turnFaceUp) {
+                result = both(result, turnFaceUp ? Match::Yes : Match::No);
             }
         } else {
             result = Match::Unknown;

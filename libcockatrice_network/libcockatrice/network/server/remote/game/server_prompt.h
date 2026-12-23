@@ -254,6 +254,10 @@ struct PendingResolve
     /// PROMPT-S4b: with enterCopy, the question is a card's "as it enters, choose a type / color" (PICK_MODE) and the
     /// answer is stored on the card (server_enter_copy.cpp).
     bool enterChoice = false;
+    /// T8-511: with enterCopy, the question is a permanent's "as it is turned face up" choice (a morph form, an
+    /// Aura's attach, a copy). The card is face up on the battlefield; the answer applies it and the TurnFaceUp
+    /// event is offered after it (server_enter_copy.cpp).
+    bool turnUpChoice = false;
     /// DEVOUR: with enterCopy, the question is a card's "sacrifice any number of other creatures as it enters"
     /// (PICK_CARDS, min 0, the controller's permanents the keyword allows); the answer sacrifices them and puts the counters.
     bool enterDevour = false;
@@ -297,6 +301,9 @@ struct PendingResolve
     {
         NoCastChoice = 0,
         CastModes = 1,
+        /// 17b: which `K:AlternateAdditionalCost` option to pay (PICK_MODE, one option per cost field, keyed by
+        /// index). Asked first; answering it reopens the question for the modes.
+        CastExtraCost = 2,
     } castChoice = NoCastChoice;
 };
 

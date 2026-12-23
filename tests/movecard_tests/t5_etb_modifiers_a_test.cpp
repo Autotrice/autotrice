@@ -135,14 +135,21 @@ const char *kScripts[][2] = {
                   "Execute$ TrigReturn\n"
                   "SVar:TrigReturn:DB$ ChangeZone | Defined$ TriggeredNewCardLKICopy | Destination$ Battlefield | "
                   "GainControl$ True\n"},
+    // The dies trigger Presumed Dead grants, printed on the creature: the second link names the card the first returns.
+    {"presumed", "Name:Test Presumed\nManaCost:1 B\nTypes:Creature Rogue\nPT:2/2\n"
+                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ "
+                 "TrigReturn | TriggerController$ TriggeredCardController\n"
+                 "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ "
+                 "TriggeredNewCardLKICopy | SubAbility$ DBSuspect\n"
+                 "SVar:DBSuspect:DB$ AlterAttribute | Attributes$ Suspected | Defined$ TriggeredNewCardLKICopy\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Bear", "Test Aura", "Test Binder", "Test Attacher", "Test Return Counters",
-          "Test Hand Exile Down", "Test Face Down", "Test Attack Return", "Test Kaalia", "Test Communion"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Aura", "Test Binder", "Test Attacher",
+                             "Test Return Counters", "Test Hand Exile Down", "Test Face Down", "Test Attack Return",
+                             "Test Kaalia", "Test Communion", "Test Presumed"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -390,9 +397,12 @@ TEST(EtbModifiersSupport, GainControlIsReadOnTheShapesThatTakeControl)
     EXPECT_FALSE(reasonsFor("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
                             "GainControl$ True")
                      .contains(kGainControl));
-    // Another origin keeps it manual.
+    // #2778: so does a targeted exiled card, but only for the caster.
+    EXPECT_FALSE(reasonsFor("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ValidTgts$ Creature | "
+                            "GainControl$ True")
+                     .contains(kGainControl));
     EXPECT_TRUE(reasonsFor("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ValidTgts$ Creature | "
-                           "GainControl$ True")
+                           "GainControl$ ChosenPlayer")
                     .contains(kGainControl));
 }
 
@@ -705,4 +715,36 @@ TEST_F(EtbModifiersTest, ReturnWithNoOriginComesBackUnderTheCastersControl)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().contains(bear));
     EXPECT_FALSE(onTable(players[0], bear));
+}
+
+/// #2555: "return it to the battlefield under its owner's control and suspect it" (Presumed Dead).
+TEST_F(EtbModifiersTest, AReturnedCardIsSuspectedByTheNextLinkAndUndoes)
+{
+    startGame(2);
+    Server_Card *rogue = put(players[0], "Test Presumed", ZoneNames::TABLE);
+    ASSERT_NE(rogue, nullptr);
+    CommandContainer container;
+    container.set_game_id(1);
+    Command_MoveCard *cmd = container.add_game_command()->MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::TABLE);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(rogue->getId());
+    cmd->set_target_player_id(players[0]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::GRAVE);
+    ResponseContainer rc(0);
+    GameEventStorage moved;
+    ASSERT_EQ(players[0]->processGameCommand(container.game_command(0), rc, moved), Response::RespOk);
+    moved.sendToGame(game);
+
+    Server_Card *offer = offerOf(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], offer, ges), Response::RespOk);
+    ASSERT_TRUE(onTable(players[0], rogue));
+    EXPECT_TRUE(rogue->isSuspected());
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(rogue));
+    EXPECT_FALSE(onTable(players[0], rogue));
+    EXPECT_FALSE(rogue->isSuspected());
 }

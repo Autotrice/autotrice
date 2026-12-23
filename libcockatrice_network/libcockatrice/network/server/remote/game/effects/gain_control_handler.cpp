@@ -22,6 +22,9 @@
 // GainControlVariant reads and resolves identically (rules::ControlSpec tells the two apis apart only to keep the
 // one the script was written with); cards use it for a NewController$ other than You.
 //
+// GAINCONTROL-MASS-DURATION: a mass take (`AllValid$`) with the same `LeavesPlay / LoseControl / Untap` LoseControl$
+// gets the same while-source duration on every effect it makes.
+//
 // GAINCONTROL-DIRECTION: `AllValid$ | ChangeController$ NextPlayerInChosenDirection` (after a ChooseDirection link)
 // hands every matching permanent to the previous player in that direction, for good (planAll).
 //
@@ -33,6 +36,7 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_arrow.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -48,6 +52,9 @@
 #include <QVariantMap>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/control_spec.h>
@@ -75,9 +82,8 @@ namespace
 const QString kFamily = QStringLiteral("GainControl");
 
 /// The player who takes the card, or null with @p why set when the script's NewController$ can't be read.
-Server_Player *newControllerOf(const rules::ControlSpec &spec, const EffectPlanContext &ctx, QString &why)
+Server_Player *newControllerOf(const QString &who, const EffectPlanContext &ctx, QString &why)
 {
-    const QString &who = spec.newController;
     Server_Player *chosen = nullptr;
     if (who == QLatin1String("You")) {
         chosen = ctx.caster;
@@ -322,6 +328,134 @@ private:
     QString sourceName;
 };
 
+/// The ids of the arrows @p player has from @p spell.
+QVariantList arrowIdsFrom(const Server_Player *player, const Server_Card *spell)
+{
+    QVariantList ids;
+    for (const Server_Arrow *arrow : player->getArrows()) {
+        if (arrow->getStartCard() == spell) {
+            ids.append(arrow->getId());
+        }
+    }
+    return ids;
+}
+
+/// Hands the arrows @p ids that still start at @p spell from @p from to @p to. Clients keep arrows per player, so each
+/// one is deleted for the old player and created for the new one.
+void handOverArrows(const QVariantList &ids,
+                    const Server_Card *spell,
+                    Server_Player *from,
+                    Server_Player *to,
+                    GameEventStorage &ges)
+{
+    for (const QVariant &each : ids) {
+        const int id = each.toInt();
+        const Server_Arrow *held = from->getArrows().value(id, nullptr);
+        if (!held || held->getStartCard() != spell) {
+            continue; // deleted since
+        }
+        Event_DeleteArrow gone;
+        gone.set_arrow_id(id);
+        ges.enqueueGameEvent(gone, from->getPlayerId());
+        Server_Arrow *arrow = from->takeArrow(id);
+        to->addArrow(arrow);
+        Event_CreateArrow made;
+        arrow->getInfo(made.mutable_arrow_info());
+        ges.enqueueGameEvent(made, to->getPlayerId());
+    }
+}
+
+/// CONTROL-SPELL (T8-494): moves a spell from one player's stack to another's, in the same global slot and keeping
+/// its cast state (the move between stack zones keeps it). A spell's targets are its controller's arrows, so the old
+/// controller's arrows go to the new one; an arrow the new controller had already drawn from it was only a pointer and
+/// goes the other way, so it doesn't become a target. `Mode$ Exchange` also swaps the source permanent's
+/// controller with the spell's in the same step: the permanent goes to the spell's old controller through a control
+/// effect (the layer-2 winner that holds it there), so both halves are undone together.
+class ControlSpellEffect : public PlannedEffect
+{
+public:
+    ControlSpellEffect(Server_Game *_game,
+                       Server_Card *_spell,
+                       Server_Player *_from,
+                       Server_Player *_to,
+                       Server_Card *_exchangeWith = nullptr)
+        : game(_game), spell(_spell), from(_from), to(_to), exchangeWith(_exchangeWith)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *fromStack = from->getZones().value(ZoneNames::STACK);
+        Server_CardZone *toStack = to->getZones().value(ZoneNames::STACK);
+        if (!fromStack || !toStack || fromStack->getCard(spell->getId()) != spell) {
+            return;
+        }
+        int exchangeEffectId = -1;
+        if (exchangeWith) {
+            // Both halves or neither: the permanent must still be on the taker's battlefield.
+            Server_CardZone *table = to->getZones().value(ZoneNames::TABLE);
+            if (!table || table->getCard(exchangeWith->getId()) != exchangeWith) {
+                return;
+            }
+            ControlEffect ce;
+            ce.subject = exchangeWith;
+            ce.subjectZoneChanges = exchangeWith->getZoneChanges();
+            ce.timestamp = game->nextTimestamp();
+            ce.controllerId = from->getPlayerId();
+            ce.kind = ControlEffect::Kind::Resolution;
+            ce.baselineControllerId = to->getPlayerId();
+            ce.duration = serverrules::Duration::permanent();
+            exchangeEffectId = game->addControlEffect(ce);
+            game->evaluateLayer2(ges);
+            if (!exchangeWith->getZone() || exchangeWith->getZone()->getPlayer() != from) {
+                game->removeControlEffect(exchangeEffectId);
+                return;
+            }
+        }
+        const int globalIndex = game->globalStackIndexOf(from->getPlayerId(), spell->getId());
+        const int stackIndex = qMax(0, int(fromStack->getCards().indexOf(spell)));
+        const int oldId = spell->getId();
+        CardToMove move;
+        move.set_card_id(oldId);
+        {
+            const Server_AbstractPlayer::CrossOwnerMoves cross(to);
+            if (mutators::moveCard(to, ges, fromStack, {&move}, toStack, stackIndex, 0, false) != Response::RespOk) {
+                if (exchangeEffectId > 0) {
+                    game->removeControlEffect(exchangeEffectId);
+                    game->evaluateLayer2(ges);
+                }
+                return;
+            }
+        }
+        game->setStackSlot(to->getPlayerId(), spell->getId(), globalIndex);
+        const QVariantList targets = arrowIdsFrom(from, spell);
+        const QVariantList pointers = arrowIdsFrom(to, spell);
+        handOverArrows(targets, spell, from, to, ges);
+        handOverArrows(pointers, spell, to, from, ges);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = to->getPlayerId();
+        step.cardId = spell->getId();
+        step.data.insert(QStringLiteral("controlSpell"), true);
+        step.data.insert(QStringLiteral("from"), from->getPlayerId());
+        step.data.insert(QStringLiteral("fromCardId"), oldId);
+        step.data.insert(QStringLiteral("stackIndex"), stackIndex);
+        step.data.insert(QStringLiteral("globalIndex"), globalIndex);
+        step.data.insert(QStringLiteral("exchangeEffect"), exchangeEffectId);
+        step.data.insert(QStringLiteral("targetArrows"), targets);
+        step.data.insert(QStringLiteral("pointerArrows"), pointers);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Game *game;
+    Server_Card *spell;
+    Server_Player *from;
+    Server_Player *to;
+    Server_Card *exchangeWith;
+};
+
 class GainControlHandler : public EffectHandler
 {
 public:
@@ -332,7 +466,8 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("GainControl"), QStringLiteral("GainControlVariant"), QStringLiteral("ExchangeControl")};
+        return {QStringLiteral("GainControl"), QStringLiteral("GainControlVariant"), QStringLiteral("ExchangeControl"),
+                QStringLiteral("ControlSpell")};
     }
 
     /// ExchangeControl names two permanents; GainControl acts on its first target only.
@@ -469,11 +604,56 @@ public:
         }
         // #2306: when `NewController$` names the player this effect targeted (`TargetedPlayer`, and the same form
         // written `Targeted` or `ParentTarget`), every match goes to that player, not to the caster. Any other
-        // NewController$ keeps the caster.
+        // single-player NewController$ (ChosenPlayer, SourceController, a Triggered* player ...) is read like the
+        // single-card take reads it; one that names nobody here refuses instead of handing the cards to the caster.
         const bool takesToTarget = targetedPlayer && (spec.newController == QLatin1String("TargetedPlayer") ||
                                                       spec.newController == QLatin1String("Targeted") ||
                                                       spec.newController == QLatin1String("ParentTarget"));
         Server_Player *massTaker = takesToTarget ? targetedPlayer : ctx.caster;
+        if (massTake && !takesToTarget && spec.newController != QLatin1String("You")) {
+            QString why;
+            massTaker = newControllerOf(spec.newController, ctx, why);
+            if (!massTaker) {
+                return why;
+            }
+        }
+        // GAINCONTROL-MASS-DURATION: `LoseControl$ LeavesPlay / LoseControl / Untap` on a mass take lasts while its
+        // source stays on the battlefield, so the single-card path's checks are repeated here: the source must be an
+        // offered ability or trigger still on the battlefield, under the caster when `LoseControl` asks, and tapped
+        // when `Untap` asks (CR 611.2b: a condition already unmet makes the effect do nothing).
+        const bool whileSourceDuration = massTake && spec.duration == rules::ControlSpec::Duration::WhileSource;
+        Server_Card *whileSourceCard = ctx.sourcePermanent;
+        if (whileSourceDuration) {
+            if (!ctx.spell || (!ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger())) {
+                return QStringLiteral("this change of control lasts as long as another permanent does; do it by hand");
+            }
+            if (!whileSourceCard || !whileSourceCard->getZone() ||
+                whileSourceCard->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+                (ctx.isLeaving && ctx.isLeaving(whileSourceCard))) {
+                return {};
+            }
+            if (spec.loseControlCondition &&
+                (!ctx.caster || !whileSourceCard->getZone()->getPlayer() ||
+                 whileSourceCard->getZone()->getPlayer() != ctx.caster)) {
+                return {};
+            }
+            if (spec.untapCondition && !whileSourceCard->getTapped()) {
+                return {};
+            }
+        }
+        // Every effect of a while-source mass take ends like the single-card one: with the source leaving, and, as
+        // asked, with its controller changing or its untapping.
+        const auto applyWhileSource = [&](const std::shared_ptr<GainControlEffect> &effect) {
+            if (whileSourceDuration) {
+                GainControlEffect::WhileSource duration;
+                duration.source = whileSourceCard;
+                duration.controllerId = ctx.caster->getPlayerId();
+                duration.endOnControlChange = spec.loseControlCondition;
+                duration.endOnUntap = spec.untapCondition;
+                effect->setWhileSource(duration);
+            }
+            return effect;
+        };
         if (!massTake && !spec.toOwner && (!ctx.remembered || !ctx.remembered->chosenRight)) {
             return QStringLiteral("no direction was chosen here; change control by hand");
         }
@@ -498,6 +678,7 @@ public:
                 const bool attachedTo = source && source->getParentCard() == card;
                 rules::CardFacts facts =
                     serverrules::factsOf(*ctx.library, card, holder == ctx.caster, card == source, attachedTo, source);
+                effectsupport::applySpellChosenType(facts, ctx.remembered); // the type this spell chose
                 if (targetedPlayer) {
                     facts.targetPlayerKnown = true;
                     facts.controlledByTarget = holder == targetedPlayer;
@@ -519,6 +700,10 @@ public:
                     facts.ownedBy.triggeredTarget = event.damagedPlayer;
                     facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
+                // COMBAT-REFS: the mass scan judges every battlefield permanent, so its combat relations are filled
+                // like the other group scans do (Card.blockingSource for The Wretched's end-of-combat take).
+                serverrules::fillCombatRelations(facts, card, source, nullptr, ctx.game->getCombat(), ctx.caster,
+                                                 ctx.remembered ? &ctx.remembered->cards : nullptr);
                 const rules::Match match = spec.allSelector.matches(facts);
                 if (match == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; change control by hand")
@@ -534,8 +719,8 @@ public:
                         // of turn" still apply to it.
                         const bool untilEot = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn;
                         if (spec.untap || (untilEot && !spec.addKeywords.isEmpty())) {
-                            own.append(std::make_shared<GainControlEffect>(ctx.game, taker, holder, card, spec.untap,
-                                                                           untilEot, spec.addKeywords, sourceName));
+                            own.append(applyWhileSource(std::make_shared<GainControlEffect>(
+                                ctx.game, taker, holder, card, spec.untap, untilEot, spec.addKeywords, sourceName)));
                         }
                         continue;
                     }
@@ -556,10 +741,10 @@ public:
                         continue;
                     }
                 }
-                auto effect = std::make_shared<GainControlEffect>(
+                auto effect = applyWhileSource(std::make_shared<GainControlEffect>(
                     ctx.game, taker, holder, card, massTake && spec.untap,
                     massTake && spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn,
-                    massTake ? spec.addKeywords : QStringList(), sourceName);
+                    massTake ? spec.addKeywords : QStringList(), sourceName));
                 changes.append(effect);
                 changed.append(card);
             }
@@ -584,8 +769,132 @@ public:
         return {};
     }
 
+    /// The zones a card target of this family's links may be in: the battlefield for a control change of a
+    /// permanent, the stack for ControlSpell.
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        return link.api == QLatin1String("ControlSpell") ? QStringList{QString::fromLatin1(ZoneNames::STACK)}
+                                                         : QStringList{QString::fromLatin1(ZoneNames::TABLE)};
+    }
+
+    /// CONTROL-SPELL (T8-494): take control of a spell on the stack. The spell is named by the link's target
+    /// (`ValidTgts$ ... | TargetType$ Spell`) or by `Defined$` (what an earlier link targeted, the spell a SpellCast
+    /// trigger is about, what the resolve remembered), and `NewController$` says who takes it (the caster by
+    /// default). `Mode$ Exchange` swaps it with the source permanent instead.
+    QString planControlSpell(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        rules::ControlSpellSpec spec;
+        if (!rules::ControlSpellSpec::parse(link, spec) || !spec.isSupported()) {
+            return QStringLiteral("this control change is done by hand");
+        }
+        QList<Server_Card *> spells;
+        auto addSpell = [&spells](Server_Card *card) {
+            if (card && !spells.contains(card)) {
+                spells.append(card);
+            }
+        };
+        if (!spec.validTgts.isEmpty()) {
+            if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != QLatin1String(ZoneNames::STACK)) {
+                return QStringLiteral("draw an arrow from this to the spell on the stack, then resolve");
+            }
+            addSpell(ctx.targetCard);
+        } else if (spec.defined == QLatin1String("TriggeredSpellAbility")) {
+            addSpell(ctx.triggeredSpell);
+            if (spells.isEmpty()) {
+                return QStringLiteral("the spell is no longer on the stack; take control of it by hand");
+            }
+        } else if (spec.defined == QLatin1String("Targeted")) {
+            for (const EffectTarget &each : ctx.targeted ? ctx.targets : ctx.parentTargets) {
+                addSpell(each.card);
+            }
+        } else if (spec.defined == QLatin1String("Remembered")) {
+            if (!ctx.remembered) {
+                return QStringLiteral("no memory to take a spell from; take control of it by hand");
+            }
+            if (!ctx.remembered->produced) {
+                return QStringLiteral("this effect reads cards remembered by another resolve, which the server does "
+                                      "not keep; take control of it by hand");
+            }
+            for (Server_Card *each : ctx.remembered->cards) {
+                addSpell(each);
+            }
+        } else {
+            return QStringLiteral("this control change is done by hand");
+        }
+        if (spells.isEmpty()) {
+            return {}; // nothing named: nothing to take
+        }
+        for (Server_Card *spell : spells) {
+            Server_CardZone *stack = spell->getZone();
+            Server_Player *holder = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
+            if (!stack || stack->getName() != QLatin1String(ZoneNames::STACK) ||
+                stack->getCard(spell->getId()) != spell || !holder) {
+                return QStringLiteral("%1 is no longer on the stack; take control of it by hand").arg(nameOf(spell));
+            }
+            if (spell == ctx.spell || spell->isOfferedTrigger() || spell->isOfferedAbility()) {
+                return QStringLiteral("%1 is not a spell whose controller can change; do it by hand")
+                    .arg(nameOf(spell));
+            }
+            if (ctx.isLeaving && ctx.isLeaving(spell)) {
+                return QStringLiteral("%1 is leaving the stack; take control of it by hand").arg(nameOf(spell));
+            }
+            if (!ctx.caster) {
+                return QStringLiteral("this control change is done by hand");
+            }
+            Server_Player *taker = nullptr;
+            if (spec.mode == QLatin1String("Exchange")) {
+                // The exchange always gives the spell to the source permanent's controller; a NewController$
+                // other than the default would be a second subject.
+                if (!rules::isSinglePlayerRef(spec.newController) || spec.newController != QLatin1String("You")) {
+                    return QStringLiteral("this exchange is done by hand");
+                }
+                taker = ctx.caster;
+            } else {
+                QString why;
+                taker = newControllerOf(spec.newController, ctx, why);
+                if (!taker) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                      QStringLiteral("resolve"));
+                    return why;
+                }
+            }
+            if (taker == holder) {
+                continue; // already theirs: nothing changes
+            }
+            Server_Card *exchangeWith = nullptr;
+            if (spec.mode == QLatin1String("Exchange")) {
+                exchangeWith = ctx.sourcePermanent;
+                if (!exchangeWith || !exchangeWith->getZone() ||
+                    exchangeWith->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+                    exchangeWith->getZone()->getPlayer() != taker || (ctx.isLeaving && ctx.isLeaving(exchangeWith))) {
+                    return QStringLiteral("the permanent to exchange is not on the battlefield; do it by hand");
+                }
+                if (exchangeWith == spell) {
+                    continue;
+                }
+            }
+            out.effects.append(std::make_shared<ControlSpellEffect>(ctx.game, spell, holder, taker, exchangeWith));
+            if (spec.remember || spec.rememberTargets) {
+                if (!ctx.remembered) {
+                    return QStringLiteral("this effect remembers the spell, which the server does not keep here; "
+                                          "take control of it by hand");
+                }
+                ctx.remembered->produced = true;
+                for (Server_Card *each : {spell, exchangeWith}) {
+                    if (each && !ctx.remembered->cards.contains(each)) {
+                        ctx.remembered->cards.append(each);
+                    }
+                }
+            }
+        }
+        return {};
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("ControlSpell")) {
+            return planControlSpell(link, ctx, out);
+        }
         if (link.api == QLatin1String("ExchangeControl")) {
             return planExchange(link, ctx, out);
         }
@@ -607,8 +916,8 @@ public:
         if (spec.controllerIsTarget && ctx.targets.isEmpty() && spec.targetMin == 0) {
             return {}; // "up to one" with none chosen
         }
-        Server_Player *taker =
-            spec.controllerIsTarget ? (ctx.targeted ? ctx.targetPlayer : nullptr) : newControllerOf(spec, ctx, why);
+        Server_Player *taker = spec.controllerIsTarget ? (ctx.targeted ? ctx.targetPlayer : nullptr)
+                                                       : newControllerOf(spec.newController, ctx, why);
         if (spec.controllerIsTarget && (!taker || taker->getConceded())) {
             return QStringLiteral("this effect needs a player as its target");
         }
@@ -721,6 +1030,18 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (step.data.value(QStringLiteral("controlSpell")).toBool()) {
+            Server_Player *to = findLivePlayer(game, step.playerId);
+            Server_CardZone *toStack = to ? to->getZones().value(ZoneNames::STACK) : nullptr;
+            if (!toStack || !toStack->getCard(step.cardId)) {
+                return QStringLiteral("the spell taken from the stack has left it");
+            }
+            Server_Player *from = findLivePlayer(game, step.data.value(QStringLiteral("from")).toInt());
+            if (!from || !from->getZones().value(ZoneNames::STACK)) {
+                return QStringLiteral("the player the spell was taken from has left the game");
+            }
+            return {};
+        }
         const Server_Card *card = stepCard(game, step);
         if (!card) {
             return QStringLiteral("a permanent that was taken is no longer on the battlefield you took it to");
@@ -750,6 +1071,38 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
+        if (step.data.value(QStringLiteral("controlSpell")).toBool()) {
+            const int exchangeEffectId = step.data.value(QStringLiteral("exchangeEffect")).toInt();
+            if (exchangeEffectId > 0) {
+                // Undo the permanent's exchange first: the control effect held it on the new battlefield.
+                game->removeControlEffect(exchangeEffectId);
+                game->evaluateLayer2(ges);
+            }
+            Server_Player *to = findLivePlayer(game, step.playerId);
+            Server_Player *from = findLivePlayer(game, step.data.value(QStringLiteral("from")).toInt());
+            if (!to || !from) {
+                return;
+            }
+            Server_CardZone *toStack = to->getZones().value(ZoneNames::STACK);
+            Server_CardZone *fromStack = from->getZones().value(ZoneNames::STACK);
+            Server_Card *card = toStack ? toStack->getCard(step.cardId) : nullptr;
+            if (!card || !fromStack) {
+                return;
+            }
+            CardToMove back;
+            back.set_card_id(step.cardId);
+            const int stackIndex =
+                qMin(step.data.value(QStringLiteral("stackIndex")).toInt(), int(fromStack->getCards().size()));
+            {
+                const Server_AbstractPlayer::CrossOwnerMoves cross(from);
+                mutators::moveCard(from, ges, toStack, {&back}, fromStack, stackIndex, 0, false);
+            }
+            game->setStackSlot(from->getPlayerId(), card->getId(),
+                               step.data.value(QStringLiteral("globalIndex")).toInt());
+            handOverArrows(step.data.value(QStringLiteral("targetArrows")).toList(), card, to, from, ges);
+            handOverArrows(step.data.value(QStringLiteral("pointerArrows")).toList(), card, from, to, ges);
+            return;
+        }
         Server_Card *card = stepCard(game, step);
         Server_AbstractPlayer *taker = holderOf(card) ? holderOf(card) : findLivePlayer(game, step.playerId);
         const int cardId = card ? card->getId() : step.cardId;

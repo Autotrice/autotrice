@@ -160,8 +160,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         eventparams::parseZones(origin, QStringLiteral("Origin"), spec.originZones, spec);
         eventparams::parseZones(destination, QStringLiteral("Destination"), spec.destinationZones, spec);
     }
-    const QString valid =
-        TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState);
+    const QString valid = TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState);
     // The mana spent is read off the permanent as it enters; a leaver no longer carries it.
     if (spec.movedManaSpentColor >= 0 && spec.event != TriggerSpec::Event::Entered) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaSpent"));
@@ -187,12 +186,11 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     spec.selfOnly = valid == QLatin1String("Card.Self");
     // COMBAT-REFS: a card that changes zone is judged with the combat-reference forms the facts can answer
-    // (goaded, blocked this turn, ...); one no fact fills matches Unknown and the trigger is not offered.
+    // (blocked this turn, ...); a form no server fact fills yet (goaded, enlisted, had to attack) keeps its reason
+    // through appendSelectorReasons, which adds nothing for any other readable selector (#2426).
     spec.validCard = ValidSelector::parse(valid, false, false, true);
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
-    if (valid.isEmpty() || !spec.validCard.isSupported()) {
-        eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
-    }
+    eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
     // Watchers sit on the battlefield, in a graveyard or in the command zone (TriggerSpec::watchZones).
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
     if (!eventparams::watchZonesSupported(zones)) {

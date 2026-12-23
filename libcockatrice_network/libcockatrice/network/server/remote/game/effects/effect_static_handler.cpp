@@ -17,6 +17,7 @@
 #include "../server_rules_support.h"
 
 #include <algorithm>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost_modifier.h>
@@ -429,9 +430,10 @@ public:
                              bool _once,
                              Server_Card *_victim = nullptr,
                              Server_Player *_victimController = nullptr,
-                             bool _gainsLife = false)
+                             bool _gainsLife = false,
+                             bool _anyVictim = false)
         : game(_game), player(_player), source(_source), name(_name), once(_once), victim(_victim),
-          victimController(_victimController), gainsLife(_gainsLife)
+          victimController(_victimController), gainsLife(_gainsLife), anyVictim(_anyVictim)
     {
     }
 
@@ -441,6 +443,8 @@ public:
         // RX1: a shield on the caster, or on the one card the effect imprinted ("damage dealt to that creature").
         shield.targetPlayerId = victim ? victimController->getPlayerId() : player->getPlayerId();
         shield.targetCardId = victim ? victim->getId() : -1;
+        // t8-407: a line with no ValidTarget$ stops the chosen source's damage to any victim.
+        shield.preventAnyVictim = anyVictim;
         shield.sourceName = name;
         shield.preventAmount = EndOfTurnBuff::kPreventAll;
         shield.preventOnce = once;
@@ -468,6 +472,7 @@ private:
     Server_Card *victim;
     Server_Player *victimController;
     bool gainsLife;
+    bool anyVictim;
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -570,7 +575,7 @@ public:
                 const QString by = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
                 out.effects.append(std::make_shared<ChosenSourceShieldEffect>(
                     ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController,
-                    line.prevention.gainsLife));
+                    line.prevention.gainsLife, line.prevention.anyTarget));
                 return {};
             }
         }
@@ -640,6 +645,17 @@ public:
                     .arg(spec.chosenNumber);
             }
             entry.chosenNumber = chosen;
+            if (ctx.remembered) {
+                // Later links of this resolve read the stamped number as `Count$ChosenNumber` (a MayPlay grant's
+                // `cmcLTX` selector binds X from it).
+                ctx.remembered->chosenNumber = chosen;
+            }
+        }
+        if (ctx.remembered) {
+            // The colour or name a ChooseColor / NameCard link of this resolve chose: the spell is gone by the time
+            // the effect's lines are read, so the Effect keeps them (read as `ChosenColor` / `NamedCard`).
+            entry.chosenColor = ctx.remembered->spellChosenColor.value_or(QString());
+            entry.chosenName = ctx.remembered->plannedChosenName.value_or(QString());
         }
         if (ctx.chosenPlayer) {
             // The player an earlier ChoosePlayer link picked: a combat static reads it as `MustAttack$ ChosenPlayer`.
@@ -724,11 +740,14 @@ public:
         entry.abilities = spec.effectAbilities;
         entry.boon = spec.boon;
         entry.boonRemaining = spec.boon ? spec.boonCount : 0;
-        // `ExileOnMoved$` with nothing remembered watches the card its lines read as `EffectSource`: the effect ends
-        // when that card leaves the named zone. A source that isn't in that zone has nothing to watch, and the
-        // effect keeps its ordinary duration.
+        // `ExileOnMoved$` / `ForgetOnMoved$` with nothing remembered watches the card its lines read as
+        // `EffectSource`: the effect ends when that card leaves the named zone. A source that isn't in that zone has
+        // nothing to watch, and the effect keeps its ordinary duration.
         if (spec.watchesEffectSource) {
-            const QStringList watched = zoneNamesOf(link.param(QStringLiteral("ExileOnMoved")));
+            const QString watches = !link.param(QStringLiteral("ExileOnMoved")).trimmed().isEmpty()
+                                        ? link.param(QStringLiteral("ExileOnMoved"))
+                                        : link.param(QStringLiteral("ForgetOnMoved"));
+            const QStringList watched = zoneNamesOf(watches);
             const Server_CardZone *sourceZone = source->getZone();
             if (!watched.isEmpty() && sourceZone && watched.contains(sourceZone->getName())) {
                 entry.exileOnMovedSource = true;
@@ -822,9 +841,10 @@ public:
         }
         // M2-1: `ValidTgts$ Any` + `RememberObjects$ Targeted` remembers a targeted player as it would for a
         // player-only target; a targeted card takes the card path below. A `&` value may name both kinds: each goes
-        // into the one remembered set (cards and players).
-        const bool targetedPlayerOnly = !spec.remembersPlayer && form == QLatin1String("Targeted") &&
-                                        link.has(QStringLiteral("ValidTgts")) && !ctx.targets.isEmpty() &&
+        // into the one remembered set (cards and players). F3-10: a `ValidTgts$ Player` link (spec.remembersPlayer)
+        // takes the same player path: the shared Defined reader would read `Targeted` as a card form.
+        const bool targetedPlayerOnly = form == QLatin1String("Targeted") && link.has(QStringLiteral("ValidTgts")) &&
+                                        !ctx.targets.isEmpty() &&
                                         std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
                                                     [](const EffectTarget &t) { return t.player && !t.card; });
         QStringList cardForms;
@@ -1037,7 +1057,7 @@ public:
                              ((!spec.exileOnMoved.isEmpty() && !spec.watchesLeaving) || spec.endsWhenRememberedLeave);
         // CE6: an end trigger on `IsImprinted` cards leaving the battlefield: the imprinted set is watched too.
         entry.exileOnImprintedMoved = spec.endsWhenImprintedLeave;
-        entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty() && !spec.watchesLeaving;
+        entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty() && !spec.watchesLeaving && !spec.watchesEffectSource;
         QString moved = !spec.exileOnMoved.isEmpty() ? spec.exileOnMoved : spec.forgetOnMoved;
         if (moved.isEmpty() && (spec.endsWhenRememberedLeave || spec.endsWhenImprintedLeave)) {
             moved = QStringLiteral("Battlefield");
@@ -1094,6 +1114,39 @@ public:
 };
 
 const QString kFlashbackFamily = QStringLiteral("FlashbackGrant");
+
+/// GRAVEYARD-KEYWORDS: the `Escape:`, `Unearth:`, `Harmonize` or `Jump-start` keyword a `PumpZone$ Graveyard` Pump
+/// grants, as written (`CardManaCost` included), or empty. The same form graveyardKeywordPump in
+/// rules/script_support.cpp accepts.
+QString graveyardKeywordOf(const rules::ScriptAbility &link)
+{
+    if ((link.api != QLatin1String("Pump") && link.api != QLatin1String("PumpAll")) ||
+        link.param(QStringLiteral("PumpZone")).trimmed() != QLatin1String("Graveyard")) {
+        return {};
+    }
+    if (link.has(QStringLiteral("ValidTgts")) &&
+        link.param(QStringLiteral("TgtZone")).trimmed() != QLatin1String("Graveyard")) {
+        return {};
+    }
+    const QString duration = link.param(QStringLiteral("Duration")).trimmed();
+    if (!duration.isEmpty() && duration != QLatin1String("EOT") && duration != QLatin1String("EndOfTurn") &&
+        duration != QLatin1String("UntilEndOfTurn")) {
+        return {};
+    }
+    const QString keyword = link.param(QStringLiteral("KW")).trimmed();
+    QString text = keyword;
+    text.replace(QLatin1String("CardManaCost"), QLatin1String("1")); // the card's own cost, substituted when read
+    if (text == QLatin1String("Harmonize")) {
+        text = QStringLiteral("Harmonize:1"); // a bare Harmonize is priced with the card's own cost
+    }
+    const rules::AltCastSpec spec = rules::AltCastSpec::parse(text);
+    if ((spec.kind != rules::AltCastSpec::Escape && spec.kind != rules::AltCastSpec::Unearth &&
+         spec.kind != rules::AltCastSpec::Harmonize && spec.kind != rules::AltCastSpec::JumpStart) ||
+        !spec.isSupported()) {
+        return {};
+    }
+    return keyword;
+}
 
 /// FLASHBACK-GRANT: the cards in the graveyards that @p link's ValidCards$ takes, as they are now. @p unknown is set
 /// when one can't be judged.
@@ -1155,12 +1208,31 @@ public:
             }
         }
         QStringList keys;
+        QStringList keywordIds;
+        // GRAVEYARD-KEYWORDS: Escape or Unearth granted to the cards; empty for a Flashback pump.
+        const QString graveyardKeyword = graveyardKeywordOf(link);
         for (Server_Card *card : cards) {
             const Server_CardZone *zone = card->getZone();
+            if (!zone || zone->getName() != QLatin1String(ZoneNames::GRAVE) || card->getFaceDown()) {
+                continue;
+            }
+            if (!graveyardKeyword.isEmpty()) {
+                // Kept as a cast keyword, which outlives the card leaving the graveyard: the spell cast from there
+                // is priced from it (grantedGraveyardKeywordsOf) and the unearth activation reads it in the
+                // graveyard. It ends with the turn, and a card that left and came back is a new object (CR 400.7).
+                serverrules::CastKeyword grant;
+                grant.playerId = caster->getPlayerId();
+                grant.zone = zone->getName();
+                grant.card = card;
+                grant.zoneChanges = card->getZoneChanges();
+                grant.epoch = game->getTurnHistoryEpoch();
+                grant.keyword = graveyardKeyword;
+                keywordIds.append(QString::number(game->getPlayBook().addCastKeyword(grant)));
+                continue;
+            }
             const rules::CardFace *face = serverrules::faceOf(*library, card);
             // A card without a mana cost has a Flashback nobody can pay (CR 118.6): it isn't offered.
-            if (!zone || zone->getName() != QLatin1String(ZoneNames::GRAVE) || card->getFaceDown() || !face ||
-                !rules::hasPayableManaCost(face->manaCost)) {
+            if (!face || !rules::hasPayableManaCost(face->manaCost)) {
                 continue;
             }
             serverrules::PlayPermission g;
@@ -1173,6 +1245,11 @@ public:
             g.duration = serverrules::PlayDuration::ThisTurn;
             g.epoch = game->getTurnHistoryEpoch();
             g.exileAfter = true;
+            // FLASHBACK-GRANT: a `Flashback:<plain mana>` prices the cast instead of the card's own cost.
+            const QString keyword = link.param(QStringLiteral("KW")).trimmed();
+            if (keyword.startsWith(QLatin1String("Flashback:"))) {
+                g.altManaCost = keyword.mid(10).trimmed();
+            }
             g.card = card;
             g.cardZoneChanges = card->getZoneChanges();
             const QString key = grantKey(g);
@@ -1190,6 +1267,7 @@ public:
         step.handler = kFlashbackFamily;
         step.playerId = caster->getPlayerId();
         step.data.insert(QStringLiteral("grants"), keys.join(QLatin1Char(';')));
+        step.data.insert(QStringLiteral("castKeywords"), keywordIds.join(QLatin1Char(',')));
         undoSteps.append(step);
     }
 
@@ -1205,6 +1283,8 @@ private:
 
 /// FLASHBACK-GRANT: `PumpZone$ Graveyard | KW$ Flashback` on a Pump (its targets) or a PumpAll (every matching card):
 /// the cards may be cast from their graveyard this turn, and the spell is exiled afterwards.
+/// GRAVEYARD-KEYWORDS: the same pump with `KW$ Escape:...` or `KW$ Unearth:...` keeps that keyword where
+/// grantedGraveyardKeywordsOf reads it (the play book's cast keywords), so the card may be cast or unearthed.
 class FlashbackGrantHandler : public EffectHandler
 {
 public:
@@ -1220,7 +1300,7 @@ public:
 
     bool handles(const rules::ScriptAbility &link) const override
     {
-        return rules::isFlashbackPump(link);
+        return rules::isFlashbackPump(link) || !graveyardKeywordOf(link).isEmpty();
     }
 
     /// Every other pump keeps the built-in targeting (no list of its own).
@@ -1283,6 +1363,10 @@ public:
         for (const QString &key :
              step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
             game->getPlayBook().remove(grantOfKey(key));
+        }
+        for (const QString &id :
+             step.data.value(QStringLiteral("castKeywords")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            game->getPlayBook().removeCastKeyword(id.toInt()); // GRAVEYARD-KEYWORDS: the granted Escape / Unearth
         }
     }
 };

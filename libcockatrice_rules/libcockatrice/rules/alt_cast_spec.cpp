@@ -30,6 +30,46 @@ bool takeCost(const QString &text, Cost &out, QStringList &reasons)
     return ok;
 }
 
+/// 17b: why one `AlternateAdditionalCost` option can't be paid by the server: empty when it can. One pick part (the
+/// payer chooses cards for it) and plain life are fine; anything else (Blight, two picks, X) is not.
+QStringList extraCostOptionProblems(const Cost &cost)
+{
+    QStringList problems;
+    if (cost.empty) {
+        problems.append(QStringLiteral("cost:empty"));
+    }
+    if (!cost.mana.valid) {
+        problems.append(QStringLiteral("cost:mana"));
+    }
+    for (const ManaShard &shard : cost.mana.shards) {
+        if (shard.kind == ManaShard::X) {
+            problems.append(QStringLiteral("cost:X")); // no X is announced for an additional cost
+        }
+    }
+    int picks = 0;
+    for (const CostPart &part : cost.parts) {
+        if (cost.unknownTokens.contains(part.raw)) {
+            problems.append(QStringLiteral("cost:unknown"));
+            continue;
+        }
+        if (part.kind == QLatin1String("PayLife") && !part.amountIsX && part.amountText.toInt() > 0) {
+            continue; // paid from life like any PayLife
+        }
+        AltCostPick pick;
+        QStringList why;
+        if (AltCostPick::fromAbilityCostPart(part, pick, why)) {
+            ++picks;
+            continue;
+        }
+        problems.append(QStringLiteral("cost:") + part.kind);
+    }
+    if (picks > 1) {
+        // Only one pick part can be taken out of the cost before it is planned.
+        problems.append(QStringLiteral("cost:two-picks"));
+    }
+    return problems;
+}
+
 } // namespace
 
 AltCastSpec AltCastSpec::parse(const QString &keyword)
@@ -79,7 +119,20 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Harmonize; // KW-HARMONIZE
     } else if (name == QLatin1String("Sneak")) {
         spec.kind = Sneak; // KW-SNEAK
+    } else if (name == QLatin1String("Retrace")) {
+        spec.kind = Retrace; // KW-RETRACE
+    } else if (name == QLatin1String("Jump-start")) {
+        spec.kind = JumpStart; // KW-JUMPSTART
     } else {
+        return spec;
+    }
+
+    if (spec.kind == Retrace || spec.kind == JumpStart) {
+        // KW-RETRACE / KW-JUMPSTART: bare keywords. The cost is the card's own (read from the face by the server)
+        // plus one discard, so there is no cost field to read here.
+        if (fields.size() > 1) {
+            spec.reasons.append(QStringLiteral("field:extra"));
+        }
         return spec;
     }
 
@@ -167,6 +220,33 @@ AltCastSpec AltCastSpec::firstSupported(const CardFace &face, Kind wanted)
         }
     }
     return AltCastSpec();
+}
+
+ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
+{
+    ExtraCostChoice out;
+    for (const QString &line : face.keywords) {
+        const QStringList fields = line.split(QLatin1Char(':'));
+        if (fields.first().trimmed() != QLatin1String("AlternateAdditionalCost")) {
+            continue;
+        }
+        if (out.has) {
+            continue; // the first line is the choice; a second one is not read
+        }
+        out.has = true;
+        if (fields.size() < 3) {
+            out.reasons.append(QStringLiteral("field:cost"));
+            continue;
+        }
+        for (qsizetype i = 1; i < fields.size(); ++i) {
+            const QString text = fields.at(i).trimmed();
+            const Cost cost = Cost::parse(text);
+            out.options.append(cost);
+            out.texts.append(text);
+            out.reasons.append(extraCostOptionProblems(cost));
+        }
+    }
+    return out;
 }
 
 ScriptAbility AltCastSpec::typeCyclingLink() const
@@ -448,6 +528,23 @@ bool escapeExilePick(const AltCastSpec &spec, AltCostPick &out)
     return readPickBody(part, out, reasons, false);
 }
 
+bool graveyardKeywordPick(const AltCastSpec &spec, AltCostPick &out)
+{
+    if (spec.kind != AltCastSpec::Retrace && spec.kind != AltCastSpec::JumpStart) {
+        return false;
+    }
+    CostPart part;
+    part.kind = QStringLiteral("Discard");
+    part.amountText = QStringLiteral("1");
+    part.amount = 1;
+    part.selector = spec.kind == AltCastSpec::Retrace ? QStringLiteral("Land") : QStringLiteral("Card");
+    part.raw = QStringLiteral("Discard<1/%1>").arg(part.selector);
+    out = AltCostPick();
+    out.kind = AltCostPick::Discard;
+    QStringList reasons;
+    return readPickBody(part, out, reasons, false);
+}
+
 AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, const QMap<QString, QString> &svars)
 {
     AlternativeCostStatic out;
@@ -473,11 +570,23 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     }
     const QString validSA = line.param(QStringLiteral("ValidSA")).trimmed();
     if (validSA != QLatin1String("Spell") && validSA != QLatin1String("Spell.Self")) {
-        out.reasons.append(QStringLiteral("validSA:") + validSA);
+        // The shared spell selector judges a `Spell.<prop>` form against the spell being cast (Spell.Samurai is a
+        // card property). A form it does not read, or one for an ability, keeps the reason.
+        out.saSelector = SpellAbilitySelector::parse(validSA);
+        if (!out.saSelector.isSupported() || !out.saSelector.namesSpell() || out.saSelector.namesActivated()) {
+            out.saSelector = SpellAbilitySelector();
+            out.reasons.append(QStringLiteral("validSA:") + validSA);
+        }
     }
+    out.forOtherSpells = validSA != QLatin1String("Spell.Self") &&
+                         line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self");
     if (line.has(QStringLiteral("ValidCard")) &&
         line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
-        out.reasons.append(QStringLiteral("validCard:") + line.param(QStringLiteral("ValidCard")).trimmed());
+        out.validCardSelector = ValidSelector::parse(line.param(QStringLiteral("ValidCard")).trimmed());
+        if (!out.validCardSelector.isSupported()) {
+            out.validCardSelector = ValidSelector();
+            out.reasons.append(QStringLiteral("validCard:") + line.param(QStringLiteral("ValidCard")).trimmed());
+        }
     }
     if (line.has(QStringLiteral("ValidPlayer")) &&
         line.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
@@ -529,7 +638,8 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
     QList<AlternativeCostStatic> result;
     for (const ScriptAbility &line : face.statics) {
         const AlternativeCostStatic parsed = parse(line, face.svars);
-        if (parsed.valid && !line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Activated"))) {
+        if (parsed.valid && !parsed.forOtherSpells &&
+            !line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Activated"))) {
             result.append(parsed);
         }
     }
@@ -640,6 +750,10 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         out.kind = ExileFromHand;
     } else if (part.kind == QLatin1String("tapXType")) {
         out.kind = Tap; // `tapXType<N/Valid>`: tap N untapped permanents the payer controls
+    } else if (part.kind == QLatin1String("Reveal")) {
+        out.kind = Reveal; // `Reveal<N/Valid>`: show N matching cards from the payer's hand; they stay there
+    } else if (part.kind == QLatin1String("Behold")) {
+        out.kind = Behold; // `Behold<N/Valid>`: a matching hand card or a matching permanent the payer controls
     } else {
         return false;
     }

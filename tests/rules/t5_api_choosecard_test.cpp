@@ -103,9 +103,10 @@ TEST(ChooseCardLibrary, ATargetedOpponentPicksFromTheCastersRememberedLibrary)
     EXPECT_TRUE(spec.fromRemembered);
     EXPECT_TRUE(supported("ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | "
                           "ChoiceZone$ Library | Amount$ 1 | Mandatory$ True"));
-    // the whole library, or a non-targeted chooser of it, stays manual
+    // a chooser the line names picks from the same remembered cards; the whole library stays manual
     EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Opponent | Choices$ Creature | ChoiceZone$ Library"));
-    EXPECT_FALSE(supported("ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library"));
+    EXPECT_FALSE(supported("ChooseCard | Defined$ Opponent | Choices$ Creature | ChoiceZone$ Library"));
+    EXPECT_TRUE(supported("ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library"));
 }
 
 TEST(ChooseCardDefinedCards, RememberedReadsTheResolvesRememberedPool)

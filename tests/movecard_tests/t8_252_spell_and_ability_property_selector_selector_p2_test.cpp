@@ -1,7 +1,7 @@
 /** @file t8_252_spell_and_ability_property_selector_selector_p2_test.cpp
  *  @brief t8-252: spell and ability property selector (part 2): the cast modes a cost can run
- *         (`Spell.Flashback`, `Spell.Bargain`, `Spell.Blitz`, `Spell.Buyback`, `Spell.Dash`) and the special action
- *         `Static.MorphUp`, read by the cost modifiers. Uses made-up scripts only.
+ *         (`Spell.Flashback`, `Spell.Bargain`, `Spell.Buyback`) and the special action `Static.MorphUp`, read by the
+ *         cost modifiers. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -33,7 +33,7 @@ TEST(T8252SpellAndAbilityPropertySelectorSelectorP2Test, CastModesAreReadAgainst
     using rules::Match;
     using rules::SpellAbilityFacts;
     using rules::SpellAbilitySelector;
-    for (const char *mode : {"Spell.Flashback", "Spell.Bargain", "Spell.Blitz", "Spell.Buyback", "Spell.Dash"}) {
+    for (const char *mode : {"Spell.Flashback", "Spell.Bargain", "Spell.Buyback"}) {
         EXPECT_TRUE(SpellAbilitySelector::parse(QString::fromLatin1(mode)).isSupported()) << mode;
     }
     const SpellAbilitySelector flashback = SpellAbilitySelector::parse(QStringLiteral("Spell.Flashback"));
@@ -89,7 +89,7 @@ TEST(T8252SpellAndAbilityPropertySelectorSelectorP2Test, MorphUpIsReadAsASpecial
     EXPECT_EQ(morphUp.matches(spell), Match::No);
 }
 
-TEST(T8252SpellAndAbilityPropertySelectorSelectorP2Test, CostModifierReadsTheSixForms)
+TEST(T8252SpellAndAbilityPropertySelectorSelectorP2Test, CostModifierReadsTheFourForms)
 {
     using rules::CostModifier;
     struct Case
@@ -104,11 +104,7 @@ TEST(T8252SpellAndAbilityPropertySelectorSelectorP2Test, CostModifierReadsTheSix
          CostModifier::Applies::SpecialAction},
         {"Mode$ ReduceCost | ValidSpell$ Spell.Bargain | Type$ Spell | ValidCard$ Card.Self | Amount$ 2",
          CostModifier::Applies::Spell},
-        {"Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Blitz | Activator$ You | Amount$ 1",
-         CostModifier::Applies::Spell},
         {"Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Buyback | Activator$ Player | Amount$ 2",
-         CostModifier::Applies::Spell},
-        {"Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Dash | Activator$ You | Amount$ 2",
          CostModifier::Applies::Spell},
     };
     for (const Case &one : cases) {
@@ -120,14 +116,25 @@ TEST(T8252SpellAndAbilityPropertySelectorSelectorP2Test, CostModifierReadsTheSix
 
 TEST(T8252SpellAndAbilityPropertySelectorSelectorP2Test, FormsTheServerCannotRunStillKeepTheirReason)
 {
-    // Teamwork is a cast mode this server never offers, so a permission or a price naming it stays manual.
-    EXPECT_TRUE(reasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Teamwork | Activator$ You | Amount$ 1")
-                    .contains(QStringLiteral("validSpell:Spell.Teamwork")));
-    // A union of a spell and an ability filter is not half-applied.
-    EXPECT_TRUE(
-        reasons("Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | ValidSpell$ Spell,Activated.!ManaAbility | "
-                "Amount$ 1")
-            .contains(QStringLiteral("validSpell:Spell,Activated.!ManaAbility")));
+    // Cast modes this server never offers: a permission or a price naming one would never apply, so it stays manual.
+    for (const char *mode : {"Spell.Teamwork", "Spell.Dash", "Spell.Blitz"}) {
+        const QString word = QString::fromLatin1(mode);
+        EXPECT_FALSE(rules::SpellAbilitySelector::parse(word).isSupported()) << mode;
+        const QByteArray line =
+            (QStringLiteral("Mode$ ReduceCost | ValidCard$ Card | Activator$ You | Amount$ 1 | ValidSpell$ ") + word)
+                .toLatin1();
+        EXPECT_TRUE(reasons(line.constData()).contains(QStringLiteral("validSpell:") + word)) << mode;
+        EXPECT_FALSE(mod(line.constData()).isSupported()) << mode;
+    }
+    // A union of a spell and an ability filter is priced for a spell only; its ability half is paid by hand, so the
+    // static stays manual (#2598).
+    const rules::CostModifier unionMod =
+        mod("Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | ValidSpell$ Spell,Activated.!ManaAbility | "
+            "Amount$ 1");
+    EXPECT_FALSE(unionMod.isSupported());
+    EXPECT_EQ(unionMod.reasons, QStringList{QStringLiteral("validSpell:Spell,Activated.!ManaAbility")});
+    EXPECT_TRUE(unionMod.pricesSpells());
+    EXPECT_EQ(unionMod.applies, rules::CostModifier::Applies::Any);
 }
 
 } // namespace

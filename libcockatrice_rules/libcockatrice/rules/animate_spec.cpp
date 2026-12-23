@@ -290,8 +290,7 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                 }
                 // A cost SVar the combat reader prices is read from this same face (CombatRestriction::costVar),
                 // so it does not name a second face's SVar.
-                if (param.first == QLatin1String("Cost") &&
-                    !CombatRestriction::parse(line, svars).costVar.isEmpty()) {
+                if (param.first == QLatin1String("Cost") && !CombatRestriction::parse(line, svars).costVar.isEmpty()) {
                     continue;
                 }
                 static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));
@@ -551,6 +550,68 @@ void applyTypeChange(QStringList &types,
     types = kept;
 }
 
+/// The params of the SVar @p name without its kind key or Description$; empty when the line is not of the wanted
+/// kind and api.
+QMap<QString, QString>
+lineParams(const QMap<QString, QString> &svars, const QString &name, const char *kind, const char *api)
+{
+    const ScriptAbility line = svars.contains(name) ? ScriptAbility::parse(svars.value(name)) : ScriptAbility();
+    QMap<QString, QString> params;
+    if (!line.isValid() || line.kind != QLatin1String(kind) || line.api != QLatin1String(api)) {
+        return params;
+    }
+    for (const auto &[key, value] : line.params) {
+        if (key != QLatin1String(kind) && key != QLatin1String("Description")) {
+            params.insert(key, value.trimmed());
+        }
+    }
+    return params;
+}
+
+/// `Replacements$ A`: one SVar holding "instead of the move, exile it": `Event$ Moved`, from the battlefield, on
+/// the animated permanent itself, whose `ReplaceWith$` is a `ChangeZone` from the battlefield to exile of the
+/// replaced card. With no `Destination$` the permanent is exiled whenever it would leave the battlefield (the
+/// buff's exileIfLeaves); with `Destination$ Graveyard` only when it would die (exileIfDies, so a bounce still
+/// moves it normally). `ActiveZones$ Battlefield`, `ExcludeDestination$ Exile` and `Description$` are allowed;
+/// any other shape (another event, destination or body) stays manual.
+void parseReplacements(AnimateSpec &spec, const QString &value, const QMap<QString, QString> &svars)
+{
+    const QStringList names = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (names.size() != 1) {
+        refuse(spec, QStringLiteral("grants:Replacements"));
+        return;
+    }
+    const QString name = names.first().trimmed();
+    if (!svars.contains(name)) {
+        refuse(spec, QStringLiteral("svar-missing:") + name);
+        return;
+    }
+    QMap<QString, QString> event = lineParams(svars, name, "Event", "Moved");
+    const QString bodyName = event.take(QStringLiteral("ReplaceWith"));
+    if (event.value(QStringLiteral("ActiveZones")) == QLatin1String("Battlefield")) {
+        event.remove(QStringLiteral("ActiveZones"));
+    }
+    if (event.value(QStringLiteral("ExcludeDestination")) == QLatin1String("Exile")) {
+        event.remove(QStringLiteral("ExcludeDestination"));
+    }
+    const QString destination = event.take(QStringLiteral("Destination"));
+    const QMap<QString, QString> wantedEvent = {{QStringLiteral("Origin"), QStringLiteral("Battlefield")},
+                                                {QStringLiteral("ValidCard"), QStringLiteral("Card.Self")}};
+    const QMap<QString, QString> wantedBody = {{QStringLiteral("Origin"), QStringLiteral("Battlefield")},
+                                               {QStringLiteral("Destination"), QStringLiteral("Exile")},
+                                               {QStringLiteral("Defined"), QStringLiteral("ReplacedCard")}};
+    if (event != wantedEvent || lineParams(svars, bodyName, "DB", "ChangeZone") != wantedBody ||
+        (!destination.isEmpty() && destination != QLatin1String("Graveyard"))) {
+        refuse(spec, QStringLiteral("grants:Replacements"));
+        return;
+    }
+    if (destination == QLatin1String("Graveyard")) {
+        spec.exileIfDies = true;
+    } else {
+        spec.exileIfLeaves = true;
+    }
+}
+
 AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     AnimateSpec spec;
@@ -598,6 +659,14 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             parseStaticAbilities(spec, value, svars);
         } else if (key == QLatin1String("RememberObjects") && isAnimate && value == QLatin1String("RememberedLKI")) {
             spec.noteRemembered = true;
+        } else if (key == QLatin1String("RememberAnimated") || key == QLatin1String("RememberTargets")) {
+            // MEMORY-PRODUCERS: the animated permanents are what this link remembers (the same set for both
+            // spellings: Animate acts on its targets), read by later links as `Defined$ Remembered`.
+            if (isTrue(value)) {
+                spec.remembersAffected = true;
+            } else if (value != QLatin1String("False")) {
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            }
         } else if (key == QLatin1String("sVars")) {
             // ANIM-SVARS: the SVars are handed to the permanent, but every granted line is read from the
             // animating card's face, where they already live. A name the face lacks is the only refusal.
@@ -608,9 +677,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 }
             }
         } else if (key == QLatin1String("Replacements")) {
-            // The animation would hand the permanent replacement effects; the server has no per-object grant of
-            // those from a buff yet.
-            refuse(spec, QStringLiteral("grants:Replacements"));
+            parseReplacements(spec, value, svars);
         } else if (key == QLatin1String("Defined")) {
             hasDefined = true;
             definedTargeted = value == QLatin1String("Targeted");
@@ -618,6 +685,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 spec.defineSelf = true;
             } else if (value == QLatin1String("Targeted") || value == QLatin1String("ParentTarget")) {
                 spec.defineTargeted = true; // a target an earlier link of the chain chose
+                spec.defineTargetedForm = value;
             } else if (value == QLatin1String("TriggeredCard") || value == QLatin1String("TriggeredCardLKICopy") ||
                        value == QLatin1String("TriggeredAttacker") ||
                        value == QLatin1String("TriggeredAttackerLKICopy") ||
@@ -666,6 +734,15 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("Toughness")) {
             parsePtSide(spec, key, value, svars, spec.hasToughness, spec.toughness, spec.toughnessIsExpr,
                         spec.toughnessExpr);
+        } else if (key == QLatin1String("Name")) {
+            // NAME-IN-EFFECT: the animation renames the permanent. Only a plain name is kept: a name a choice or an
+            // imprint fills in can't be read here, and CARDNAME is the card's own name, which the buff need not set.
+            if (value.isEmpty() || value == QLatin1String("CARDNAME") || value.startsWith(QLatin1String("Chosen")) ||
+                value.startsWith(QLatin1String("Imprint")) || value.startsWith(QLatin1String("Remembered"))) {
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            } else {
+                spec.newName = value;
+            }
         } else if (key == QLatin1String("Types")) {
             for (const QString &raw : value.split(QLatin1Char(','))) {
                 const QString name = raw.trimmed();
@@ -903,7 +980,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     // first and the grant after it (grantedSurvives reads the buff as the same line), so both ride the buff. Triggers
     // and static abilities granted by the same line would have to outlast the removal through another reader, and a
     // leaving replacement would contradict it: those stay manual.
-    if (spec.removeAllAbilities && (!spec.triggers.isEmpty() || !spec.statics.isEmpty() || spec.exileIfLeaves)) {
+    if (spec.removeAllAbilities &&
+        (!spec.triggers.isEmpty() || !spec.statics.isEmpty() || spec.exileIfLeaves || spec.exileIfDies)) {
         refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:RemoveAllAbilities+grants")));
     }
 

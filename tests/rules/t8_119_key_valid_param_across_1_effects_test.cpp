@@ -67,13 +67,13 @@ TEST(T8KeyValidParam, NotedForAPlayerPoolStaysManual)
     EXPECT_TRUE(has(reasons, "param:Play.Valid")) << reasons.join(',').toStdString();
 }
 
-// Kuroki, Thief of Talents: the hand of the player this effect targeted. Still manual:
-// `Player.targetedBy` is not a player form PlayerSpec reads.
-TEST(T8KeyValidParam, ControlledByTargetedByPoolStaysManual)
+// Kuroki, Thief of Talents: the hand of the player this effect targeted. t8-077 reads `Player.targetedBy`
+// as the link's targeted player, so the pool is one the server can name.
+TEST(T8KeyValidParam, ControlledByTargetedByPoolIsRead)
 {
     const QStringList reasons = reasonsOf("Play | Valid$ Card.ControlledBy Player.targetedBy | ValidZone$ Hand | "
                                           "ValidSA$ Spell | WithoutManaCost$ True | Optional$ True");
-    EXPECT_TRUE(has(reasons, "param:Play.Valid")) << reasons.join(',').toStdString();
+    EXPECT_FALSE(has(reasons, "param:Play.Valid")) << reasons.join(',').toStdString();
 }
 
 // Illusionary Mask: a creature you own whose mana cost the X mana could pay. Still manual:
@@ -103,11 +103,11 @@ TEST(T8KeyValidParam, UnqualifiedHandPoolIsRead)
     EXPECT_FALSE(has(reasons, "param:Play.Valid")) << reasons.join(',').toStdString();
 }
 
-// Twinning Glass: a card in hand that shares a name with a spell cast this turn. Still manual:
-// `sharesNameWith ThisTurnCast` needs the names of this turn's casts, which the facts do not keep.
-TEST(T8KeyValidParam, SharesNameWithThisTurnCastPoolStaysManual)
+// Twinning Glass: a card in hand that shares a name with a spell cast this turn. Read now: the
+// `ThisTurnCast` name reference is supplied by the play handler from the turn history.
+TEST(T8KeyValidParam, SharesNameWithThisTurnCastPoolIsRead)
 {
     const QStringList reasons = reasonsOf("Play | Valid$ Card.nonLand+sharesNameWith ThisTurnCast | ValidZone$ Hand | "
                                           "ValidSA$ Spell | Controller$ You | WithoutManaCost$ True | Optional$ True");
-    EXPECT_TRUE(has(reasons, "param:Play.Valid")) << reasons.join(',').toStdString();
+    EXPECT_FALSE(has(reasons, "param:Play.Valid")) << reasons.join(',').toStdString();
 }

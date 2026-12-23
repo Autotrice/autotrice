@@ -17,6 +17,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -27,6 +28,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -134,14 +136,19 @@ public:
             if (original->isOfferedTrigger()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());
                 copy->setOfferedEvent(original->getOfferedEvent()); // the whole record, every Triggered* field
+                if (original->hasSpawnerEvent()) {
+                    copy->setSpawnerEvent(original->getSpawnerEvent()); // and what its `Spawner>` subjects read
+                }
             }
             if (original->isOfferedAbility()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar()); // a granted ability's line
             }
-            // A copy copies the choices made for the original: X, kicker and chosen modes (707.10).
+            // A copy copies the choices made for the original: X, kicker, gift and the foretell state, and the chosen
+            // modes (707.10).
             copy->setXPaid(original->getXPaid());
             copy->setKickerPaid(original->getTimesKicked(), false);
             copy->setGiftPromisedTo(original->getGiftPromisedTo());
+            copy->setForetoldEpoch(original->getForetoldEpoch());
             if (original->getCastModesChosen()) {
                 copy->setCastModes(original->getCastModes());
             }
@@ -156,6 +163,9 @@ public:
             }
             if (!original->getChosenName().isEmpty()) {
                 copy->setChosenName(original->getChosenName());
+            }
+            if (!original->getChosenNames().isEmpty()) {
+                copy->setChosenNames(original->getChosenNames());
             }
             // A copy of a permanent spell enters as a token permanent: it keeps the copiable values (the copy's
             // exceptions included) of what it copies, read from this snapshot when the original is gone (LKI).
@@ -196,6 +206,7 @@ public:
                 ges.enqueueGameEvent(event, caster->getPlayerId());
             }
             ids.append(copy->getId());
+            copies.append(copy);
             // P5d: Mode$ SpellCopy triggers see the copied spell (a copy is made, not cast). A copied ability is
             // not a spell, so only a spell original is noted.
             if (!original->isOfferedTrigger() && !original->isOfferedAbility()) {
@@ -225,6 +236,13 @@ public:
         undoSteps.append(step);
     }
 
+    /// `RememberNewCard$` / `RememberCopies$`: the copies are filed under the link's token group, so the later links
+    /// of this resolve name them as remembered cards (the resolver pauses before the first reader).
+    [[nodiscard]] QList<Server_Card *> madeTokens() const override
+    {
+        return copies;
+    }
+
 private:
     Server_Game *game;
     Server_Player *caster;
@@ -232,6 +250,7 @@ private:
     const rules::CardScriptLibrary *library; ///< to read the original's face (a permanent spell or not)
     int amount;
     bool nonLegendary; ///< `NonLegendary$ True`: the copy of a legendary permanent spell isn't legendary
+    QList<Server_Card *> copies; ///< the copies execute() made
 };
 
 class CopySpellHandler : public EffectHandler
@@ -267,8 +286,13 @@ public:
         // read below, anything else keeps the copy manual.
         const QString controller = link.param(QStringLiteral("Controller")).trimmed();
         const bool controlledByOriginal = controller == QLatin1String("TriggeredCardController");
-        if (controller == QLatin1String("You") || (controlledByOriginal && spec.validTgts.isEmpty() &&
-                                                   spec.defined == QLatin1String("TriggeredSpellAbility"))) {
+        // SPAWNER-REF: the spell that spawned a reflex trigger, read from the spawning trigger's record.
+        const rules::DefinedSpec definedSubject = rules::DefinedSpec::parse(spec.defined);
+        const bool spawnerSubject = definedSubject.spawner && definedSubject.kind == rules::DefinedSpec::StackObject &&
+                                    definedSubject.stackRef == rules::DefinedSpec::StackRef::TriggeredSpellAbility;
+        if (controller == QLatin1String("You") ||
+            (controlledByOriginal && spec.validTgts.isEmpty() &&
+             (spec.defined == QLatin1String("TriggeredSpellAbility") || spawnerSubject))) {
             spec.unsupported.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
         }
         if (!spec.isSupported()) {
@@ -296,10 +320,17 @@ public:
             }
             originals.append(ctx.targetCard);
         } else if (spec.defined == QLatin1String("TriggeredSpellAbility") ||
-                   spec.defined == QLatin1String("TriggeredSourceSA")) {
-            // STACK-OBJECTS: the spell or ability the trigger's event is about.
-            Server_Card *original =
-                spec.defined == QLatin1String("TriggeredSourceSA") ? ctx.triggeredSourceSa : ctx.triggeredSpell;
+                   spec.defined == QLatin1String("TriggeredSourceSA") || spawnerSubject) {
+            // STACK-OBJECTS: the spell or ability the trigger's event is about. A Spawner> form reads the record of
+            // the trigger that spawned this reflex link instead of the reflex's own.
+            Server_Card *original = nullptr;
+            if (spawnerSubject) {
+                original =
+                    ctx.spell && ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent().spellPtr() : nullptr;
+            } else {
+                original =
+                    spec.defined == QLatin1String("TriggeredSourceSA") ? ctx.triggeredSourceSa : ctx.triggeredSpell;
+            }
             if (!original || !original->getZone() ||
                 original->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
                 return QStringLiteral("the spell to copy is no longer on the stack; move this away");
@@ -416,6 +447,21 @@ public:
                 out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount,
                                                                      spec.nonLegendary));
             }
+        }
+        if (spec.rememberNewCard || spec.rememberCopies) {
+            // The copies exist only once the plan runs: they join one token group, which the resolver turns into
+            // remembered cards when it resumes before the first link that reads them (TOKEN-MEMORY).
+            if (!ctx.remembered || !ctx.nextTokenGroup) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                  QStringLiteral("the copy's new card has nowhere to be remembered"),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral("this copy's new card can't be remembered here; copy by hand");
+            }
+            const int group = (*ctx.nextTokenGroup)++;
+            for (const auto &effect : out.effects) {
+                effect->tokenGroup = group;
+            }
+            ctx.remembered->pendingTokenGroups.append(group);
         }
         return {};
     }

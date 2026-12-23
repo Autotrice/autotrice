@@ -60,11 +60,10 @@ TEST(T8_123ForEachLoopBodiesValidCards, PlayerPassReadsValidCardsOfTheIterationP
 {
     // One form per API the mechanism covers: each handler matches ValidCards$ itself.
     const char *bodies[] = {
-        "DB$ DamageAll | ValidCards$ Creature.RememberedPlayerCtrl | NumDmg$ 2",
         "DB$ PumpAll | ValidCards$ Creature.RememberedPlayerCtrl | NumAtt$ 1 | NumDef$ 1",
+        "DB$ DamageAll | ValidCards$ Creature.RememberedPlayerCtrl | NumDmg$ 2",
         "DB$ PutCounterAll | ValidCards$ Creature.RememberedPlayerCtrl | CounterType$ P1P1 | CounterNum$ 1",
         "DB$ SacrificeAll | ValidCards$ Creature.!IsRemembered",
-        "DB$ TwoPiles | Defined$ Remembered | ValidCards$ Creature.RememberedPlayerCtrl | Zone$ Battlefield",
         "DB$ TapAll | ValidCards$ Creature.RememberedPlayerCtrl",
         "DB$ ProtectionAll | ValidCards$ Creature.RememberedPlayerCtrl | Gains$ ChosenColor",
     };
@@ -77,15 +76,24 @@ TEST(T8_123ForEachLoopBodiesValidCards, PlayerPassReadsValidCardsOfTheIterationP
 TEST(T8_123ForEachLoopBodiesValidCards, PlayerPassReadsTheSeparatorAsTheIterationPlayer)
 {
     // The carried rule from T8-011: `Separator$ Remembered` is the player the pass is on.
-    const QStringList reasons = reasonsOf(playerPassBody(
-        QStringLiteral("DB$ TwoPiles | Defined$ Remembered | Separator$ Remembered | ValidCards$ Creature | Zone$ "
-                       "Battlefield")));
-    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
     const auto plan = planFor(
         QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA"),
         {{QStringLiteral("DBA"), QStringLiteral("DB$ TwoPiles | Defined$ Remembered | Separator$ Remembered")}});
     ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     EXPECT_EQ(plan.chain.first().param(QStringLiteral("Separator")), QString::fromLatin1(rules::kRememberedPlayer));
+}
+
+TEST(T8_123ForEachLoopBodiesValidCards, TwoPilesValidCardsStaysManual)
+{
+    // The TwoPiles handler never reads ValidCards$, so the resolver refuses Make an Example's and Stand or Fall's loop.
+    for (const char *selector : {"Creature.RememberedPlayerCtrl", "Creature"}) {
+        const QStringList reasons = reasonsOf(playerPassBody(
+            QStringLiteral("DB$ TwoPiles | Defined$ Remembered | Separator$ Remembered | ValidCards$ %1 | Zone$ "
+                           "Battlefield")
+                .arg(QLatin1String(selector))));
+        EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:TwoPiles.ValidCards")))
+            << selector << ": " << reasons.join(",").toStdString();
+    }
 }
 
 TEST(T8_123ForEachLoopBodiesValidCards, CardPassReadsBlockingRemembered)
@@ -99,12 +107,13 @@ TEST(T8_123ForEachLoopBodiesValidCards, CardPassReadsBlockingRemembered)
 
 TEST(T8_123ForEachLoopBodiesValidCards, ImprintedValidCardsStaysManualUntilTheSelectorReadsIt)
 {
-    // Maelstrom Archangel Avatar: a random card with the mana cost of the imprinted (iteration) card. The RepeatEach
-    // body cannot frame it yet: the shared selector reader does not read `ManaCost=<reference>`.
+    // Maelstrom Archangel Avatar: a random card with the mana cost of the imprinted (iteration) card. The pass frames
+    // its own card (repeat_each.cpp), but the NameCard's own check still does not read `ManaCost=<reference>` in a
+    // selector.
     const QStringList reasons = reasonsOf(QStringLiteral(
         "A:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | RepeatSubAbility$ DBA\n"
         "SVar:DBA:DB$ NameCard | Defined$ You | AtRandom$ True | ValidCards$ Card.ManaCost=Imprinted\n"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:NameCard.ValidCards"))) << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("choose:name-validcards"))) << reasons.join(",").toStdString();
 }
 
 TEST(T8_123ForEachLoopBodiesValidCards, OtherChainStateInASelectorStaysManual)
@@ -118,16 +127,16 @@ TEST(T8_123ForEachLoopBodiesValidCards, OtherChainStateInASelectorStaysManual)
         << plan.reasons.join(",").toStdString();
 }
 
-TEST(T8_123ForEachLoopBodiesValidCards, SelectorTheSharedReaderCannotJudgeStaysManual)
+TEST(T8_123ForEachLoopBodiesValidCards, PlayerIsRememberedIsThePassPlayer)
 {
-    // Promise of Loyalty: `ControlledBy Player.IsRemembered` is not a controller reference ValidSelector reads, so the
-    // link keeps its RepeatEach reason instead of being renamed into a valid: one.
+    // Promise of Loyalty: `ControlledBy Player.IsRemembered` names the player the pass is on, which the body reader
+    // writes as the `Remembered` controller reference ValidSelector reads (the resolver frames that player).
     const auto plan =
         planFor(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA"),
                 {{QStringLiteral("DBA"), QStringLiteral("DB$ SacrificeAll | ValidCards$ "
                                                         "Creature.!IsRemembered+ControlledBy Player.IsRemembered")}});
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:SacrificeAll.ValidCards")))
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_FALSE(plan.reasons.contains(QStringLiteral("repeat:SacrificeAll.ValidCards")))
         << plan.reasons.join(",").toStdString();
 }
 
@@ -153,12 +162,16 @@ TEST(T8_123ForEachLoopBodiesValidCards, InciteRebellionDealsDamagePerPlayer)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
 
-TEST(T8_123ForEachLoopBodiesValidCards, PhyresisOutbreakPumpsPerPlayer)
+TEST(T8_123ForEachLoopBodiesValidCards, PhyresisOutbreakCountsPoisonGivenByItsOwnFirstLink)
 {
+    // The real card. The pump amount is worked out before the Poison link gives its counter, so an opponent at 0 poison
+    // would get -0/-0 instead of -1/-1: it stays manual.
     const QStringList reasons = reasonsOf(
-        QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBDebuff\n"
+        QStringLiteral("A:SP$ Poison | Defined$ Opponent | Num$ 1 | SubAbility$ RepeatPlayers\n"
+                       "SVar:RepeatPlayers:DB$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBDebuff\n"
                        "SVar:DBDebuff:DB$ PumpAll | ValidCards$ Creature.RememberedPlayerCtrl | NumAtt$ -X | NumDef$ "
                        "-X\n"
                        "SVar:X:PlayerCountRemembered$Counters.Poison\n"));
-    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:PumpAll.NumAtt.expr"))) << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:PumpAll.NumDef.expr"))) << reasons.join(",").toStdString();
 }

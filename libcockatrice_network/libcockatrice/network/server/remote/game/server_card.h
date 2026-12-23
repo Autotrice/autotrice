@@ -183,6 +183,22 @@ struct TriggerEventRecord
                                                           const QList<int> &zoneChanges);
 };
 
+/// COMBAT-SAC-SOURCE: the block relations of a permanent at the moment an ability that may sacrifice it as a cost
+/// was activated. A pair names a card by (player id, card id) and keeps the card's zoneChanges, so a card that left
+/// the battlefield and came back is not mistaken for the one that blocked.
+struct CombatBlockSnapshot
+{
+    struct CardRef
+    {
+        int playerId = -1;
+        int cardId = -1;
+        int zoneChanges = -1;
+    };
+    CardRef source;
+    QList<CardRef> blockersOfSource; ///< the cards blocking the source (`blockingSource`)
+    QList<CardRef> blockedBySource;  ///< the attackers the source blocks (`blockedBySource`)
+};
+
 /// Per-card rules state: everything the rules engine tracks on a Server_Card beyond its board attributes (tapped,
 /// counters, P/T, annotation...). Server-only except what fillInfo() sends. Grouped so that clearing on a zone
 /// change, serialising for a client and capturing for undo each have one place (docs/forge-rules.md, "Card state
@@ -229,6 +245,7 @@ struct CardRulesState
         QStringList addKeywords;
         bool setsColor = false; ///< "except it's red": `colors` replaces the copied colours (empty = colourless)
         QStringList colors;
+        QStringList addColors;          ///< "in addition to its other colors": added to the copied colours
         bool removeCardTypes = false;   ///< "except it's no longer an X": the copied card types are dropped (CR 707.9b)
         bool removeSubTypes = false;    ///< the copied subtypes are dropped
         bool setsCreatureTypes = false; ///< `creatureTypes` replace the copied creature subtypes
@@ -246,8 +263,8 @@ struct CardRulesState
         [[nodiscard]] bool isEmpty() const
         {
             return grantedAbility.isEmpty() && addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower &&
-                   !setsToughness && !nonLegendary && !setsColor && !removeCardTypes && !removeSubTypes &&
-                   !setsCreatureTypes && newName.isEmpty();
+                   !setsToughness && !nonLegendary && !setsColor && addColors.isEmpty() && !removeCardTypes &&
+                   !removeSubTypes && !setsCreatureTypes && newName.isEmpty();
         }
         /// The copied flat type list (supertypes, card types, subtypes) as the copy has it: the copied types go
         /// (RemoveCardTypes/RemoveSubTypes/SetCreatureTypes), then AddTypes and the new creature types are added.
@@ -294,6 +311,10 @@ struct CardRulesState
     /// E6: the card name a NameCard effect chose for this permanent. Z: any reset except onto the stack; R: chosen
     /// (summary); U: yes.
     QString chosenName;
+    /// EXCLUDE-CHOSEN: every name this permanent has chosen, oldest first, so a later `ExcludeChosen$` NameCard drops
+    /// them from its options. The last one is also in @ref chosenName. Z: any reset except onto the stack; R: no;
+    /// U: yes (the Choose undo step restores the list).
+    QStringList chosenNames;
     /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded (statics and triggers read `ChosenMode<Name>`).
     /// Z: any reset except onto the stack; R: no; U: yes (the ChosenModeRecord step restores it).
     QString chosenMode;
@@ -368,6 +389,11 @@ struct CardRulesState
     /// its foretell cost on a later turn. Z: cleared on any zone change except exile -> stack (the spell stays foretold
     /// while it is cast); R: no (server-only; the face-down card is all a client sees); U: yes (whole-struct snapshot).
     int foretoldEpoch = -1;
+    /// KW-FORETELL, server-only: the foretell cost a hand grant gave the card when it was foretold (Dream Devourer:
+    /// its mana cost reduced by {2}), empty when the printed face carries the keyword. Stored because the granting
+    /// permanent may be gone when the card is cast. Z: cleared with foretoldEpoch; R: no; U: yes (whole-struct
+    /// snapshot).
+    QString foretoldGrantedCost;
     /// KW-CLOAK (CR 701.58), server-only: this card was put onto the battlefield face down by `DB$ Cloak`, so it is a
     /// 2/2 creature and its controller may turn it face up for its mana cost if it is a creature card. Its ward {2}
     /// is read where a face-down permanent's keywords are (#1986). A manual face-down flip clears it. Read only while
@@ -396,6 +422,9 @@ struct CardRulesState
     /// prompt is re-sent with the pending prompt); U: yes (the whole rules state is snapshotted).
     QStringList castModes;
     bool castModesChosen = false;
+    /// 17b: the `K:AlternateAdditionalCost` option the caster chose at cast (index into
+    /// rules::ExtraCostChoice::options), asked with the modes; -1 when not chosen. Z, R, U as castModes.
+    int extraCostChoice = -1;
     /// ALT-S2, server-only: the permanent came back with Unearth. Z: on any move off the battlefield; R: no; U: yes.
     bool unearthed = false;
     /// X-PAID, server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
@@ -450,9 +479,16 @@ struct CardRulesState
     /// battlefield); R: no (server-only, nothing the client shows); U: yes (undoing the PayCost clears them).
     std::optional<QList<rules::CardFacts>> paidSacrificed;
     std::optional<QList<rules::CardFacts>> paidDiscarded;
+    /// COMBAT-SAC-SOURCE, server-only, on an ability token: the source's block relations copied before a cost
+    /// sacrificed it, so a target check after it left the battlefield reads them like a live combat entry. Z:
+    /// cleared when the token leaves the stack; R: no (server-only); U: yes (whole-struct snapshot).
+    std::optional<CombatBlockSnapshot> combatBlockSnapshot;
     /// The cards an ExileFromGrave cost exiled from a graveyard (`Exiled$CardManaCost`), as they were when paid. Z, R,
     /// U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidExiled;
+    /// The cards a `Return<N/...>` cost returned to hand, as they were on the battlefield
+    /// (`ConditionDefined$ Returned`). Z, R, U: as paidSacrificed.
+    std::optional<QList<rules::CardFacts>> paidReturned;
     /// DR2j: the same cards as objects, so a reflexive trigger's `RememberObjects$ Sacrificed|Discarded` can carry
     /// them. Recorded after the cost moved them. Z, R, U: as paidSacrificed.
     QList<RememberedObject> paidSacrificedObjects;
@@ -609,6 +645,9 @@ class Server_Card : public Server_ArrowTarget
 private:
     Server_CardZone *zone;
     int lastTablePlayerId = -1; ///< transient: tracks TABLE -> TABLE player transitions for ManualOverride detection
+    /// OWNED-BY: the player who owns this card, set once when it is created and never changed (a control change
+    /// moves it between battlefields, the owner stays). -1 means unknown, never "not yours".
+    int ownerPlayerId = -1;
     /// Fell off a permanent that left the battlefield (#1179); see getHostLeftBattlefield.
     bool hostLeftBattlefield = false;
     int id;
@@ -666,6 +705,11 @@ private:
     // record. Filled where the offer is created (server_trigger_offers.cpp); read through getOfferedEvent() or the
     // per-field accessors below.
     TriggerEventRecord offeredEvent;
+    /// SPAWNER-REF: the event record of the trigger that spawned this link (a reflexive trigger's parent or a delayed
+    /// trigger's creator), for `Defined$ Spawner>...`. Kept beside @ref offeredEvent: the link's own event stays what
+    /// the bare `Triggered*` names read. Empty for every offer that was not spawned by one.
+    TriggerEventRecord spawnerEvent;
+    bool spawnerEventSet = false;
     /// G1a: the members of a grouped trigger offer after the current one (offeredEvent and offeredTriggerSource), in
     /// the order they resolve. Empty for every other token. Z: the token (gone with it, so declining declines the
     /// group); R: no (the count is offer_count in the card info); U: yes (the resolve record names the member it took).
@@ -686,8 +730,9 @@ private:
 public:
     /// Every field of this card (board attributes, links, offer data and the whole CardRulesState) as a value.
     [[nodiscard]] Server_CardState captureAll() const;
-    /// Puts back ALL of @p state in place, including what CardRulesState::restore() keeps live (activeFace, summoningSick,
-    /// damage, resolving, phasing). Writes the fields directly: no events, no triggers, no zone bookkeeping.
+    /// Puts back ALL of @p state in place, including what CardRulesState::restore() keeps live (activeFace,
+    /// summoningSick, damage, resolving, phasing). Writes the fields directly: no events, no triggers, no zone
+    /// bookkeeping.
     void restoreAll(const Server_CardState &state);
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
     ~Server_Card() override;
@@ -704,6 +749,14 @@ public:
     void setDefaultControllerId(int playerId)
     {
         rules.defaultControllerId = playerId;
+    }
+    int getOwnerPlayerId() const
+    {
+        return ownerPlayerId;
+    }
+    void setOwnerPlayerId(int playerId)
+    {
+        ownerPlayerId = playerId;
     }
 
     int getId() const
@@ -989,9 +1042,27 @@ public:
         rules.castModes = modes;
         rules.castModesChosen = true;
     }
+    /// 17b: the additional cost chosen at cast (-1: not chosen).
+    int getExtraCostChoice() const
+    {
+        return rules.extraCostChoice;
+    }
+    void setExtraCostChoice(int index)
+    {
+        rules.extraCostChoice = index;
+    }
     int getForetoldEpoch() const
     {
         return rules.foretoldEpoch;
+    }
+    /// KW-FORETELL: the foretell cost a hand grant gave the card when it was foretold, empty for a printed one.
+    const QString &getForetoldGrantedCost() const
+    {
+        return rules.foretoldGrantedCost;
+    }
+    void setForetoldGrantedCost(const QString &cost)
+    {
+        rules.foretoldGrantedCost = cost;
     }
     /// KW-CLOAK: this face-down permanent was cloaked (CR 701.58); it has ward {2} while face down and may be turned
     /// face up for its mana cost if it is a creature card.
@@ -1202,6 +1273,14 @@ public:
     {
         return rules.paidSacrificed;
     }
+    const std::optional<CombatBlockSnapshot> &getCombatBlockSnapshot() const
+    {
+        return rules.combatBlockSnapshot;
+    }
+    void setCombatBlockSnapshot(std::optional<CombatBlockSnapshot> snapshot)
+    {
+        rules.combatBlockSnapshot = std::move(snapshot);
+    }
     const std::optional<QList<rules::CardFacts>> &getPaidDiscarded() const
     {
         return rules.paidDiscarded;
@@ -1209,6 +1288,14 @@ public:
     const std::optional<QList<rules::CardFacts>> &getPaidExiled() const
     {
         return rules.paidExiled;
+    }
+    const std::optional<QList<rules::CardFacts>> &getPaidReturned() const
+    {
+        return rules.paidReturned;
+    }
+    void setPaidReturned(std::optional<QList<rules::CardFacts>> returned)
+    {
+        rules.paidReturned = std::move(returned);
     }
     void setPaidCards(std::optional<QList<rules::CardFacts>> sacrificed,
                       std::optional<QList<rules::CardFacts>> discarded,
@@ -1515,6 +1602,22 @@ public:
     {
         rules.chosenName = value;
     }
+    /// EXCLUDE-CHOSEN: the names this permanent has chosen, oldest first.
+    const QStringList &getChosenNames() const
+    {
+        return rules.chosenNames;
+    }
+    void setChosenNames(const QStringList &names)
+    {
+        rules.chosenNames = names;
+    }
+    /// Adds @p name to the chosen names once; chosenName keeps only the last.
+    void addChosenName(const QString &name)
+    {
+        if (!name.isEmpty() && !rules.chosenNames.contains(name)) {
+            rules.chosenNames.append(name);
+        }
+    }
     /// CHOSEN-STATE: the chosen / imprinted cards that still exist, in the order they were added.
     QList<Server_Card *> getChosenCards() const;
     QList<Server_Card *> getImprintedCards() const;
@@ -1765,6 +1868,20 @@ public:
     void setOfferedEvent(const TriggerEventRecord &event)
     {
         offeredEvent = event;
+    }
+    /// SPAWNER-REF: the spawning trigger's record, if this offer was made by one (a reflex or delayed trigger).
+    const TriggerEventRecord &getSpawnerEvent() const
+    {
+        return spawnerEvent;
+    }
+    bool hasSpawnerEvent() const
+    {
+        return spawnerEventSet;
+    }
+    void setSpawnerEvent(const TriggerEventRecord &event)
+    {
+        spawnerEvent = event;
+        spawnerEventSet = true;
     }
     /// G1a: how many members a trigger offer stands for (1 for an ungrouped offer).
     int getOfferCount() const

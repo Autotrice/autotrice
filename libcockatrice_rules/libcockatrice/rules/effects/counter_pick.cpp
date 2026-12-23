@@ -137,9 +137,9 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
                                                 "UpTo",           "Choices",    "ChoiceAmount",    "MinChoiceAmount",
                                                 "ChoiceOptional", "ChoiceZone"};
     static const QSet<QString> moveAllowed = {
-        "CounterType", "CounterNum", "Defined",     "Source",         "ValidTgts",    "TargetMin",
-        "TargetMax",   "NonZero",    "RememberPut", "RememberAmount", "TargetUnique", "TargetsWithSameController",
-        "ValidDefined"};
+        "CounterType",  "CounterNum", "Defined",     "Source",         "ValidTgts",    "TargetMin",
+        "TargetMax",    "NonZero",    "RememberPut", "RememberAmount", "TargetUnique", "TargetsWithSameController",
+        "ValidDefined", "ValidSource"};
     QStringList reasons = checkLinkParams(ability, move ? moveAllowed : removeAllowed, playerChosen, svars);
     const QString counterType = ability.param(QStringLiteral("CounterType")).trimmed();
     const QString num = ability.param(QStringLiteral("CounterNum")).trimmed();
@@ -155,8 +155,9 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("Choices"))).unsupported) {
             reasons.append(QStringLiteral("valid:") + part);
         }
-        if (counterType.isEmpty() || counterType == QLatin1String("Any") || counterType == QLatin1String("All") ||
-            counterType == QLatin1String("EachNotOn") || counterType.contains(QLatin1Char(','))) {
+        // One kind per picked permanent: a fixed kind, or Any (the kind is picked from what the permanent holds).
+        if (counterType.isEmpty() || counterType == QLatin1String("All") || counterType == QLatin1String("EachNotOn") ||
+            counterType.contains(QLatin1Char(','))) {
             reasons.append(QStringLiteral("param:RemoveCounter.Choices"));
         }
         if (ability.has(QStringLiteral("ChoiceZone")) &&
@@ -174,12 +175,15 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
                 reasons.append(QStringLiteral("param:RemoveCounter.%1").arg(key));
             }
         }
-        // A fixed number per picked permanent, or Any (the player says how many): not All, not UpTo, not a
-        // remembered card list.
+        // A fixed number per picked permanent, Any (the player says how many), or a computed amount the server
+        // reads at resolve: not All, not UpTo.
         bool fixedOk = false;
         num.toInt(&fixedOk);
-        if ((!num.isEmpty() && num != QLatin1String("Any") && (!fixedOk || num.toInt() < 1)) ||
-            ability.has(QStringLiteral("UpTo")) || rememberRemovedTrue(ability)) {
+        const bool computedOk = !fixedOk && !num.isEmpty() && num != QLatin1String("Any") &&
+                                num != QLatin1String("All") &&
+                                !reasons.contains(QStringLiteral("expr:RemoveCounter.CounterNum"));
+        if ((!num.isEmpty() && num != QLatin1String("Any") && !fixedOk && !computedOk) ||
+            (fixedOk && num.toInt() < 1) || ability.has(QStringLiteral("UpTo"))) {
             reasons.append(QStringLiteral("param:RemoveCounter.Choices"));
         }
     }
@@ -281,6 +285,22 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         reasons.append(QStringLiteral("param:MoveCounter.TargetUnique"));
     }
     if (twoTargets || parentTarget) {
+        return reasons;
+    }
+    if (ability.has(QStringLiteral("ValidSource"))) {
+        // No target: ValidSource$ <selector> + Defined$ Self, one fixed kind and CounterNum$ All. Every matching
+        // permanent gives all its counters of the kind to the effect's own permanent, with no prompt.
+        const bool fixedKind = !counterType.isEmpty() && counterType != QLatin1String("Any") &&
+                               counterType != QLatin1String("All") && counterType != QLatin1String("EachNotOn") &&
+                               !counterType.contains(QLatin1Char(','));
+        const bool validSourceRead =
+            !targeted && definedSelf && !ability.has(QStringLiteral("Source")) && allNum && fixedKind &&
+            !ability.has(QStringLiteral("NonZero")) && !ability.has(QStringLiteral("RememberPut")) &&
+            !ability.has(QStringLiteral("RememberAmount")) && !ability.has(QStringLiteral("ValidDefined")) &&
+            ValidSelector::parse(ability.param(QStringLiteral("ValidSource"))).isSupported();
+        if (!validSourceRead) {
+            reasons.append(QStringLiteral("targets:MoveCounter"));
+        }
         return reasons;
     }
     if (ability.has(QStringLiteral("ValidDefined"))) {

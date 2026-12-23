@@ -66,6 +66,7 @@ struct TriggerEvent
     int ownerId = -1;      ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
     int priorThisTurn = -1; ///< LifeGained: life the player had gained earlier this turn (FirstTime$); -1 unknown
     int rollSides = 0;      ///< RolledDie events: sides of the die
+    int rollNumber = -1;    ///< RolledDie events: the Nth die this player rolled this turn (Number$); -1 unknown
     int eventAmount = -1;   ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it
                             ///< was (1 = first); -1 when not applicable
     int firstCardInDrawStep =
@@ -128,6 +129,7 @@ struct TriggerEvent
     // Blocks events: the subject is the blocker; blockerCard / blockerControllerId / blockerFacts describe the attacker
     // it blocks.
     QString produced;              ///< TapsForMana events: the mana letters the tap added
+    bool tappedAsAttacker = false; ///< Taps events: the tap came from declaring the permanent an attacker
     rules::CardFacts blockerFacts; ///< the blocker's facts (blocking set)
     // Attached events: the subject is the card that became attached, `facts` its facts then and controllerId its
     // controller. attachedTo is the permanent (or player) it attached to.
@@ -152,6 +154,8 @@ struct TriggerEvent
     bool firstTokenBatch = false;  ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
     int expendBefore = 0;          ///< ManaExpend: mana spent casting spells this turn before paying this cost
     bool firstCombat = false;      ///< Phase events: this is the turn's first combat phase (FirstCombat$)
+    /// PayCumulativeUpkeep events: the expanded cumulative upkeep was paid (true) or declined (false).
+    bool upkeepPaid = false;
     int originalControllerId = -1; ///< ChangesController: who controlled the card before the change; -1 unknown
     // Crewed events: the subject is the Vehicle; this is the creature that crewed it (one event per crewer).
     QPointer<QObject> crewCard;    ///< the crewing Server_Card

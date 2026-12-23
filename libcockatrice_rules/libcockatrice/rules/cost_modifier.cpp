@@ -211,18 +211,26 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
                                    !mod.validSpellSelector.namesSpecialAction();
         const bool specialOnly = mod.validSpellSelector.namesSpecialAction() && !mod.validSpellSelector.namesSpell() &&
                                  !mod.validSpellSelector.namesActivated();
+        const bool xCost =
+            mod.validSpell.contains(QLatin1String(".XCost")) || mod.validSpell.contains(QLatin1String("+XCost"));
         if (activatedOnly && mod.applies == Applies::Ability) {
             // An activated-ability filter: the pricing seam reads it, and vetoes when it can't.
-        } else if (spellOnly && mod.validSpellSelector.isSupported()) {
+        } else if (spellOnly && mod.validSpellSelector.isSupported() && !xCost) {
+            // (`Spell.XCost<op><n>` stays manual, #2533: the X isn't known where a cost is priced.)
             // A `Spell.<prop>` filter prices spells; the pricing seam matches it against the spell being priced.
             mod.applies = Applies::Spell;
         } else if (specialOnly && mod.validSpellSelector.isSupported()) {
             // `Static.MorphUp`: a special action's cost, not a spell's or an ability's. The turn-face-up payment
             // matches it; ordinary spell pricing skips it.
             mod.applies = Applies::SpecialAction;
+        } else if (!spellOnly && !activatedOnly && !specialOnly && mod.applies == Applies::Any &&
+                   mod.validSpellSelector.isSupported() && !xCost) {
+            // A union of a spell and an ability filter (`Spell,Activated.!ManaAbility`, Tithe Taker): the pricing seam
+            // judges the spell half, but never charges the ability half (paid by hand), so the static stays manual.
+            mod.abilityHalfUnpriced = true;
+            mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
         } else {
-            // A filter the server can't test, or a union of a spell and an ability filter, would price every
-            // spell or ability: the static stays manual.
+            // A filter the server can't test would price every spell or ability: the static stays manual.
             mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
         }
     }
@@ -473,6 +481,32 @@ CostModifier CostModifier::fromAffinityKeyword(const QString &line, bool *isAffi
         return mod;
     }
     mod.counted = true;
+    return mod;
+}
+
+CostModifier CostModifier::fromMayFlashKeyword(const QString &line, bool needsFlash, bool *isMayFlash)
+{
+    const QStringList parts = line.split(QLatin1Char(':'));
+    const bool is = parts.first().trimmed().compare(QLatin1String("MayFlashCost"), Qt::CaseInsensitive) == 0;
+    if (isMayFlash) {
+        *isMayFlash = is;
+    }
+    CostModifier mod;
+    if (!is) {
+        mod.reasons.append(QStringLiteral("not-mayflashcost"));
+        return mod;
+    }
+    mod.kind = Kind::Raise;
+    mod.applies = Applies::Spell;
+    mod.validCardText = QStringLiteral("Card.Self");
+    mod.validCard = ValidSelector::parse(mod.validCardText);
+    bool ok = false;
+    const int amount = parts.size() >= 2 ? parts.at(1).trimmed().toInt(&ok) : 0;
+    if (!ok || amount < 0) {
+        mod.reasons.append(QStringLiteral("mayflashcost:") + (parts.size() >= 2 ? parts.at(1).trimmed() : QString()));
+        return mod;
+    }
+    mod.amount = needsFlash ? amount : 0;
     return mod;
 }
 

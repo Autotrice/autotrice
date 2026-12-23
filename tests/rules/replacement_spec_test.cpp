@@ -828,6 +828,7 @@ CardFace gatedWinFace(const QString &winLine)
     f.svars.insert("Ult", "DB$ Draw | NumCards$ 7 | SubAbility$ WinGame");
     f.svars.insert("WinGame", winLine);
     f.svars.insert("X", "Count$ValidLibrary Card.YouOwn");
+    f.svars.insert("Later", "DB$ Draw | NumCards$ 1");
     f.abilities.append(
         ScriptAbility::parse("AB$ Draw | Cost$ SubCounter<8/LOYALTY> | Planeswalker$ True | NumCards$ 7 | "
                              "SubAbility$ WinGame"));
@@ -846,14 +847,18 @@ TEST(ReplacementRunChain, GatedWinsGameAfterADrawIsSupported)
 {
     const CardFace f = gatedWinFace("DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0");
     EXPECT_FALSE(abilityVetoed(f));
+    // #2723: "you may" beside the gate is asked too.
+    EXPECT_FALSE(abilityVetoed(gatedWinFace("DB$ WinsGame | Defined$ You | Optional$ True | ConditionCheckSVar$ X | "
+                                            "ConditionSVarCompare$ EQ0")));
 }
 
 TEST(ReplacementRunChain, GatedWinsGameWithUnreadableConditionStaysRefused)
 {
+    // The last one: an ungated link after the win keeps the optional gate from being read again after the draw.
     for (const char *line : {"DB$ WinsGame | Defined$ You | ConditionCheckSVar$ Missing | ConditionSVarCompare$ EQ0",
                              "DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ Nonsense",
                              "DB$ WinsGame | Defined$ You | Optional$ True | ConditionCheckSVar$ X | "
-                             "ConditionSVarCompare$ EQ0"}) {
+                             "ConditionSVarCompare$ EQ0 | SubAbility$ Later"}) {
         EXPECT_TRUE(abilityVetoed(gatedWinFace(QString::fromLatin1(line)))) << line;
     }
 }

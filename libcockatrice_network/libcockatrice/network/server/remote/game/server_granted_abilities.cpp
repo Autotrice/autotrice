@@ -8,6 +8,7 @@
 #include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
+#include "server_top_card_statics.h"
 
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -106,6 +107,11 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
     const bool youControl = card->getZone() && card->getZone()->getPlayer() == line.player;
     rules::CardFacts facts = serverrules::factsOf(library, card, youControl, line.source == card,
                                                   line.source->getParentCard() == card, line.source);
+    // COMBAT-SELECTOR-PROPS: a keyword grant's Affected$ may name the source's combat relations
+    // (blockingSource / blockedBySource); the walk's own board is the one they are read from.
+    if (game) {
+        serverrules::fillCombatRelations(facts, card, line.source, nullptr, game->getCombat(), line.player);
+    }
     if (line.effect) {
         serverrules::markRemembered(facts, *line.effect, card);
     }
@@ -120,7 +126,14 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
         }
         facts.keywords = list;
     }
-    const rules::Match match = affected.matches(facts);
+    rules::Match match = rules::Match::No;
+    rules::ValidSelector selector = affected;
+    if (line.effect && line.effect->chosenNumber && selector.readsChosenNumber(line.face->svars)) {
+        // `Creature.cmcEQChosen`, `Card.cmcLTX` with `X:Count$ChosenNumber`: the Effect stamped the number, so the
+        // selector's X is that number (a card's own xValue still wins in ValidSelector::matches).
+        selector.bindX(*line.effect->chosenNumber);
+    }
+    match = selector.matches(facts);
     // GRANT-STATIC: the grantor's own gate or selector was undecidable, so a Yes here is only a maybe.
     return line.uncertain && match == rules::Match::Yes ? rules::Match::Unknown : match;
 }
@@ -597,7 +610,15 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             (gains.condition.conditional && walk.gate(line, gains.condition) != rules::Match::Yes)) {
             return;
         }
+        // TOP-CARD-GATE: "as long as the top card of your library is ..." is read from the live top card.
+        if (gains.hasTopCard &&
+            serverrules::topCardOfLibraryMatches(library, line.player, gains.topCard) != rules::Match::Yes) {
+            return;
+        }
         QSet<QString> seen;
+        // EXILED-WITH: the cards exiled with the static's source, from the records its own exile abilities made.
+        // Read once for the whole static; a card in exile then answers `ExiledWithSource` exactly.
+        const QSet<const Server_Card *> exiledWithCards = serverrules::exiledWithHost(game, line.source);
         const auto add = [&](const rules::CardFace *face, const QString &svar, const rules::ScriptAbility &ability,
                              const Server_Card *printedOn) {
             const QString name = face->name + svar;
@@ -620,6 +641,12 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             if (!table) {
                 facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
                 facts.youOwn = player == line.player;
+                // EXILED-WITH: a card in exile is one the source exiled when the record says so. A host that
+                // exiled nothing has an empty record, so the answer is a real No there.
+                if (from->getZone() && from->getZone()->getName() == QLatin1String(ZoneNames::EXILE)) {
+                    facts.exiledWithSourceKnown = true;
+                    facts.exiledWithSource = exiledWithCards.contains(from);
+                }
             }
             bool gainsActivated = gains.hasFrom;
             if (gainsActivated) {
@@ -679,10 +706,22 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
         for (const Server_Player *player : serverrules::livePlayers(game)) {
             for (const QString &zoneWord : gains.zones) {
                 const bool table = zoneWord == QLatin1String("Battlefield");
+                const bool libraryZone = zoneWord == QLatin1String("Library");
                 const Server_CardZone *zone = player->getZones().value(
                     table ? ZoneNames::TABLE
+                          : libraryZone ? ZoneNames::DECK
                           : (zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE : ZoneNames::EXILE));
                 if (!zone) {
+                    continue;
+                }
+                if (libraryZone) {
+                    // Only the top card of a library is read, and only when its owner can see it (a MayLookAt$
+                    // static reveals it): a hidden top card grants nothing.
+                    if (zone->getCards().isEmpty() ||
+                        (!zone->getAlwaysRevealTopCard() && !zone->getAlwaysLookAtTopCard())) {
+                        continue;
+                    }
+                    readFrom(player, false, zone->getCards().first());
                     continue;
                 }
                 for (const Server_Card *from : zone->getCards()) {

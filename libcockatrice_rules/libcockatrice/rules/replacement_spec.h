@@ -4,6 +4,7 @@
 #define COCKATRICE_RULES_REPLACEMENT_SPEC_H
 
 #include "card_script.h"
+#include "copy_spec.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -51,6 +52,18 @@ struct ReplacementSpec
         /// (Containment Protocol, Bind the Monster style "enchanted creature doesn't untap during its controller's
         /// untap step"). The server holds the matching tapped permanents of the active player through their untap step.
         UntapPrevention,
+        /// `Event$ TurnFaceUp | ValidCard$ <selector> | Layer$ CantHappen [| ActiveZones$ Battlefield]
+        /// [| PlayerTurn$ True]` on a permanent (Karlov Watchdog, Unable to Scream style "permanents can't be turned
+        /// face up"). The server refuses the flip of a matching face-down permanent.
+        TurnFaceUpPrevention,
+        /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
+        /// CounterType$ T[,T...] | CounterNum$ N>` (a morph or disguise permanent turned up with counters). The
+        /// server puts the counters as the permanent is turned face up.
+        TurnFaceUpCounterLine,
+        /// T8-511: `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar>` where the SVar asks the
+        /// controller something as the permanent turns up (a morph form, an Aura's attach, a copy). The server asks
+        /// the question in both flip paths and applies the answer; see @ref TurnFaceUpPrompt.
+        TurnFaceUpPromptLine,
         /// `Event$ DamageDone | Prevent$ True` on a permanent whose filters the selector code reads
         /// (`prevention.permanentSupported()`). The server applies it to the damage it automates (combat, effect
         /// damage, fights).
@@ -119,6 +132,12 @@ struct ReplacementSpec
         /// server skips an automated Counter aimed at a spell the `counterGrant` selectors match, judged from the
         /// holder's controller ("You"); its condition and cause are judged as the counter resolves (CR 101.2).
         GrantedCantBeCountered,
+        /// `Event$ Destroy | [ActiveZones$ Battlefield |] ValidCard$ Card.Self | Regeneration$ True | ReplaceWith$
+        /// <SVar: DB$ Regeneration | Defined$ ReplacedCard>` ("if CARDNAME would be destroyed, regenerate it"). The
+        /// server treats it as an intrinsic regeneration: the destroy and lethal-damage paths regenerate the
+        /// permanent instead (wouldRegenerate), and the use consumes no shield buff (regenerateCard), unless a
+        /// `Mode$ CantRegenerate` static or a `NoRegen$` destroy covers it.
+        SelfRegeneration,
         /// C3a: `Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ <selector> | DamageTarget$ Self |
         /// ReplaceWith$ <SVar: DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card>` on a permanent
         /// (Empyrial Archangel, Palisade Giant, Ancient Adamantoise style "all damage that would be dealt to you
@@ -157,6 +176,11 @@ struct ReplacementSpec
         /// ("you can't lose the game", "your opponents can't lose the game"). The life-end handler leaves that player
         /// in the game when a `LosesGame` effect would make them lose. A `ValidLoseReason$` narrows it to one cause.
         GameLossShieldLine,
+        /// S5c: `Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$ CantHappen`
+        /// ("you can't win the game", "your opponents can't win the game"). The life-end handler drops that player
+        /// from the winners when a `WinsGame` effect would make them win, so the game does not end. A
+        /// `ValidWinReason$` narrows it to one cause.
+        GameWinShieldLine,
         /// S5c: `Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You[.lifeGE<n>] | Result$ LT<m> |
         /// IsDamage$ True | ReplaceWith$ ReduceLoss` where the body limits the loss to the player's life above a
         /// floor (Worship, Ali from Cairo, Elderscale Wurm, Angel of Grace). Applied by lifeReplace's loss path.
@@ -493,7 +517,9 @@ struct ReplacementSpec
         /// RX1: the Effect's line ended with the self-exile tail (`effectReplacementLine` dropped it): the Effect is
         /// used up once the line prevented a damage event. For a chosen-source shield it only means @ref nextOnly.
         bool retiresEffect = false;
-        /// RX2: with @ref retiresEffect: the Effect's controller also gains life equal to the damage prevented.
+        /// RX2: the Effect's controller also gains life equal to the damage prevented. With @ref retiresEffect the
+        /// life is gained once and the Effect ends; without it (t8-487) the shield lasts and each prevented amount
+        /// gains life.
         bool gainsLife = false;
         /// RX3: with @ref retiresEffect: the damage is not prevented but dealt to this player instead: `You` (the
         /// Effect's controller) or `ReplacedSourceController` (the controller of the damage's source). Empty for a
@@ -561,6 +587,10 @@ struct ReplacementSpec
         int amount = 0;       ///< PreventN: how much of the damage is prevented; Plus: how much is added;
                               ///< Minus: how much is taken off; PreventAllButN: how much still gets through
         QString counterType;  ///< ToCounters: `+1/+1` or `-1/-1`
+        /// ToCounters: a fixed `CounterNum$ <n>` (Ironscale Hydra's one counter); 0 means "that many", the damage.
+        int counterAmount = 0;
+        /// ToCounters: the body says `Defined$ Self`, so the counters go on the holder, not the damaged card.
+        bool countersOnHolder = false;
         /// PreventN or Plus: a count (`Amount$ X` with `SVar:X:Count$...`) the server evaluates from the holder's
         /// side each time instead of `amount`; empty for a literal. A count that can't be worked out applies nothing.
         QString amountVar;
@@ -618,6 +648,9 @@ struct ReplacementSpec
         int fixedCount = 0;  ///< PutCounter: a literal `CounterNum$ N` (then `multiplier` is unused); 0 = the amount
         bool prevention = false;    ///< `PreventionEffect$ True`: the damage is prevented (else "instead")
         bool alwaysReplace = false; ///< `AlwaysReplace$ True`: the body runs even when nothing could be prevented
+        /// `ReplacementResult$ Updated`: the event still happens after the body (the damage is dealt; Wolverine
+        /// heals the damage already on him but takes the new damage).
+        bool updated = false;
         Prevention filter;
     } damageBody;
 
@@ -630,6 +663,9 @@ struct ReplacementSpec
         int count = 1;
         bool thatMany = false;
         bool needsCounter = false; ///< `ValidTarget$ Card.Self+counters_GE1_P1P1`: only while it has such a counter
+        /// The links after the RemoveCounter (`SubAbility$`), run once its counters are off with the removed count
+        /// remembered as a number.
+        ScriptAbility tail;
     } damageRemoval;
 
     /// LIFE-GAIN-REPLACE: a `LifeGainAmountLine` makes the life gained `gained * multiplier + add`
@@ -790,8 +826,9 @@ struct ReplacementSpec
         bool anyPlayer = false; ///< no ValidPlayer$ (or Player): every player's pool, else only the holder's controller
     } loseManaConvert;
 
-    /// S5c: a `GameLossShieldLine`: who does not lose the game while the holder is on the battlefield.
-    struct GameLossShield
+    /// S5c: a `GameLossShieldLine`/`GameWinShieldLine`: who does not lose (or win) the game while the holder is
+    /// active.
+    struct GameEndShield
     {
         bool present = false;
         enum class Who
@@ -801,14 +838,18 @@ struct ReplacementSpec
             Player,   ///< `ValidPlayer$ Player`: every player
         };
         Who who = Who::You;
-        /// `ValidLoseReason$` verbatim (`LifeReachedZero`, `Milled`, ...); empty = every way of losing. A caller that
-        /// knows the reason only applies the shield when it matches.
-        QString loseReason;
-        /// Whether a player @p playerId loses the game from @p reason while the holder is controlled by
+        /// `ValidLoseReason$` (or, for a win shield, `ValidWinReason$`) verbatim (`LifeReachedZero`, `Milled`, ...);
+        /// empty = every way of losing or winning. A caller that knows the reason only applies the shield when it
+        /// matches.
+        QString reason;
+        /// A gate the server measures before the shield applies (`IsPresent$ Planeswalker.Gideon+YouCtrl` on
+        /// Gideon of the Trials); unconditional when not conditional.
+        StaticCondition condition;
+        /// Whether a player @p playerId loses (or wins) the game from @p reason while the holder is controlled by
         /// @p holderPlayerId. @p reason empty means the caller can't tell: only a shield for every reason applies.
-        [[nodiscard]] bool shields(int playerId, int holderPlayerId, const QString &reason) const
+        [[nodiscard]] bool shields(int playerId, int holderPlayerId, const QString &why) const
         {
-            if (!present || (!loseReason.isEmpty() && (reason.isEmpty() || loseReason != reason))) {
+            if (!present || (!reason.isEmpty() && (why.isEmpty() || reason != why))) {
                 return false;
             }
             switch (who) {
@@ -821,7 +862,7 @@ struct ReplacementSpec
             }
             return false;
         }
-    } gameLoss;
+    } gameLoss, gameWin;
 
     /// S5c: a `LifeReducedLine`: a life loss is limited so the total does not drop below @ref floor.
     struct LifeReduced
@@ -988,6 +1029,46 @@ struct ReplacementSpec
     /// own line goes through parse()).
     static bool parseEffectUntapBlock(const ScriptAbility &line, UntapBlock &out);
 
+    /// `Event$ TurnFaceUp | Layer$ CantHappen` on a permanent: which permanents can't be turned face up.
+    struct TurnFaceUpBlock
+    {
+        ValidSelector validCard;
+        /// The line's gate (`PlayerTurn$ True`, `CheckSVar$`, ...): the block holds only while it does. Judged from
+        /// the holder's controller, as the shared StaticCondition reader does everywhere else.
+        StaticCondition condition;
+    } turnFaceUpBlock;
+
+    /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
+    /// CounterType$ T[,T...] | CounterNum$ N>`: the counters a face-down permanent gets as it is turned face up.
+    struct TurnFaceUpCounters
+    {
+        QStringList counterTypes; ///< CounterType$/CounterTypes$, one or more
+        int counterNum = 0;       ///< a literal amount; 0 when @ref counterExpr is set
+        QString counterExpr;      ///< a computed amount (`Count$...`), read against the permanent at apply time
+    } turnFaceUpCounters;
+
+    /// T8-511: `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar>` where the SVar is a question asked
+    /// as the permanent turns up. Only the shapes the server can ask and apply are read.
+    struct TurnFaceUpPrompt
+    {
+        enum class Kind
+        {
+            None,
+            /// `DB$ GenericChoice | Defined$ You | Choices$ A,B`: pick one branch, each a Clone of the permanent.
+            Branch,
+            /// `DB$ Attach | Choices$ <selector> | Object$ Self [| Optional$ True]`: attach to a chosen permanent.
+            Attach,
+            /// `DB$ Clone | Choices$ <selector> [| Duration$ UntilFacedown]`: become a copy of a chosen permanent.
+            Clone,
+        };
+        Kind kind = Kind::None;
+        QStringList branches; ///< Branch: the Choices$ SVar names, in order
+        QString choices;      ///< Attach/Clone: the Choices$ selector as written
+        QString choiceTitle;  ///< Attach: ChoiceTitle$ (the prompt text)
+        bool optional = false;
+        CopySpec clone; ///< Clone: the parsed copy (choicesSelector names the candidates)
+    } turnFaceUpPrompt;
+
     /// GrantedCantBeCountered: the spells shielded. Each alternative is `ValidSA$` (leading `Spell` read as `Card`)
     /// and, when the line has one, ANDed with `ValidCard$`.
     struct CounterGrant
@@ -1044,15 +1125,16 @@ struct ReplacementSpec
     [[nodiscard]] bool isApplied() const
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
-               kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
+               kind == CounterAmountLine || kind == UntapPrevention || kind == TurnFaceUpPrevention ||
+               kind == TurnFaceUpCounterLine || kind == TurnFaceUpPromptLine || kind == DamagePrevention ||
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
                kind == LifeGainAmountLine || kind == MillAmountLine || kind == RollDiceAdvantageLine ||
                kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
-               kind == GrantedCantBeCountered || kind == DamageRedirectLine || kind == DamageBodyLine ||
-               kind == MoveBodyLine || kind == EnterDayTimeLine || kind == LoseManaConvertLine ||
-               kind == ManaProduceLine || kind == GameLossShieldLine || kind == LifeReducedLine ||
-               kind == EnterPromptLine;
+               kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == DamageRedirectLine ||
+               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
+               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
+               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine;
     }
     [[nodiscard]] QString reason() const
     {
@@ -1073,7 +1155,15 @@ struct ReplacementSpec
     /// there is no run chain): a refusal is labelled by that smaller key.
     [[nodiscard]] QString firstUnsupportedBodyApi(const CardFace &face) const;
 
+    /// `K:Daybound` read as the `DayTime$ Neither` enter line it stands for: "If it's neither day nor night, it
+    /// becomes day as this permanent enters" (CR 702.145a). True with @p out set to Day. Nightbound names only a
+    /// back face, so it has no enter line.
+    static bool parseDayNightKeywordEnter(const CardFace &face, EnterDayTime &out);
+
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
+    /// True when @p face carries the applied self-regeneration replacement (see @ref SelfRegeneration): the server
+    /// regenerates the permanent instead of destroying it, without spending a shield.
+    static bool hasSelfRegeneration(const CardFace &face);
     /// F2-6: true for any `Event$ Moved` line into the battlefield whose body is `DB$ Untap`, whether or not `parse`
     /// supports it (an `IsPresent$` or `ValidCause$` form is not). The server leaves taps manual while one exists.
     static bool isEntersUntappedShape(const CardFace &face, const ScriptAbility &line);

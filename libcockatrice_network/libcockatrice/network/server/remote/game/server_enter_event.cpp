@@ -1446,6 +1446,12 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
                     facts.colorsKnown = true;
                     facts.colors = copySpec.clone.setColors;
                 }
+                for (const QString &color : copySpec.clone.addColors) {
+                    facts.colorsKnown = true;
+                    if (!facts.colors.contains(color)) {
+                        facts.colors.append(color);
+                    }
+                }
                 for (const QString &kw : copySpec.clone.addKeywords) {
                     if (!facts.keywords.contains(kw)) {
                         facts.keywords.append(kw);
@@ -1560,6 +1566,12 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
             facts.colorsKnown = true;
             facts.colors = card->getCopyMods().colors;
         }
+        for (const QString &color : card->getCopyMods().addColors) {
+            facts.colorsKnown = true;
+            if (!facts.colors.contains(color)) {
+                facts.colors.append(color);
+            }
+        }
         if (rules::keywordsHaveDevoid(face->keywords)) {
             facts.colorsKnown = true;
             facts.colors.clear();
@@ -1589,7 +1601,11 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
         for (const QString &keyword : facts.keywords) {
             facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
         }
-        if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
+        const QString effectName = serverrules::nameInEffect(card);
+        if (!effectName.isEmpty()) {
+            facts.nameKnown = true;
+            facts.name = effectName;
+        } else if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
             facts.nameKnown = true;
             facts.name = card->getName();
         }
@@ -4090,11 +4106,21 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             applyEnterAnimate(game, controller, card, read.animateKeywords, read.animateStatics, undoSteps);
         }
 
-        // S2a2: a `DayTime$ Neither` enter line makes it day (or night) as the card enters (CR 730).
-        for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
-            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
-            if (spec.kind != rules::ReplacementSpec::EnterDayTimeLine || !spec.enterDayTime.present) {
-                continue;
+        // S2a2: a `DayTime$ Neither` enter line makes it day (or night) as the card enters (CR 730). `K:Daybound` is
+        // the same line written as a keyword (CR 702.145a), so it is read as one more line at the end.
+        rules::ReplacementSpec::EnterDayTime keywordEnter;
+        const bool keywordDay = rules::ReplacementSpec::parseDayNightKeywordEnter(*face, keywordEnter);
+        const int dayLines = face->replacements.size() + (keywordDay ? 1 : 0);
+        for (int rIdx = 0; rIdx < dayLines; ++rIdx) {
+            rules::ReplacementSpec::EnterDayTime enter;
+            if (rIdx < face->replacements.size()) {
+                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
+                if (spec.kind != rules::ReplacementSpec::EnterDayTimeLine || !spec.enterDayTime.present) {
+                    continue;
+                }
+                enter = spec.enterDayTime;
+            } else {
+                enter = keywordEnter;
             }
             const QString dayKey = QStringLiteral("dayTime:%1:%2").arg(prof).arg(rIdx);
             if (plan.usedLines.contains(dayKey)) {
@@ -4116,9 +4142,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             if (before != Server_Game::DayTime::Neither) {
                 continue;
             }
-            game->setDayTime(spec.enterDayTime.value == rules::ReplacementSpec::EnterDayTime::Day
-                                 ? Server_Game::DayTime::Day
-                                 : Server_Game::DayTime::Night);
+            game->setDayTime(enter.value == rules::ReplacementSpec::EnterDayTime::Day ? Server_Game::DayTime::Day
+                                                                                      : Server_Game::DayTime::Night);
             game->noteDayTimeChanged(before, game->getDayTime(), controller->getPlayerId()); // Mode$ DayTimeChanges
             if (undoSteps) {
                 ResolveUndoStep step;

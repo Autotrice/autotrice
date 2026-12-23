@@ -8,6 +8,7 @@
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -19,6 +20,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -104,14 +106,21 @@ const char *kScripts[][2] = {
      "A:SP$ DamageAll | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | RememberDamaged$ True | SubAbility$ DBPump\n"
      "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBClean\n"
      "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"},
+    // F3-5: the first ability remembers a card onto the permanent; the second one's gate reads that stored
+    // memory in a later resolve, where this resolve's RememberedCards has no producer.
+    {"recall", "Name:Test Recall\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ ChangeZone | Cost$ T | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | "
+               "ChangeNum$ 1 | Mandatory$ True | RememberChanged$ True\n"
+               "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1 | ConditionCheckSVar$ X | ConditionSVarCompare$ GE1\n"
+               "SVar:X:Remembered$Amount\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        static const char *const names[] = {"Test Bear", "Test Chain", "Test Hit", "Test Sweep"};
-        deck.addCard(names[i % 4], "main");
+        static const char *const names[] = {"Test Bear", "Test Chain", "Test Hit", "Test Sweep", "Test Recall"};
+        deck.addCard(names[i % 5], "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -231,6 +240,27 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static Response::ResponseCode activate(Server_Player *player, Server_Card *card, int index, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        ResponseContainer rc(0);
+        return player->cmdActivateAbility(cmd, rc, ges);
+    }
+
+    static int life(Server_Player *player)
+    {
+        const Server_Counter *counter = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr);
+        return counter ? counter->getCount() : 0;
+    }
+
+    static Server_Card *stackTop(Server_Player *player)
+    {
+        const QList<Server_Card *> cards = zone(player, ZoneNames::STACK)->getCards();
+        return cards.isEmpty() ? nullptr : cards.last();
+    }
+
     static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_Card *target)
     {
         Command_CreateArrow cmd;
@@ -331,6 +361,30 @@ TEST_F(ConditionRememberedTest, DamageAllRemembersEveryCreatureItDamaged)
     game->recomputeStatics(ges3);
     EXPECT_EQ(mine->getDamage(), 0);
     EXPECT_EQ(mine->getPT(), QString("2/2"));
+}
+
+TEST_F(ConditionRememberedTest, StoredMemoryCountsForALaterActivatedAbility)
+{
+    startGame();
+    Server_Card *artifact = put(players[0], "Test Recall");
+    ASSERT_NE(artifact, nullptr);
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::GRAVE), nullptr);
+    const int lifeBefore = life(players[0]);
+    // The first ability exiles the graveyard creature and remembers it on the artifact.
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[0], artifact, 0, ges), Response::RespOk);
+    Server_Card *first = stackTop(players[0]);
+    ASSERT_NE(first, nullptr);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], first, ges2), Response::RespOk) << noticeText(ges2).toStdString();
+    // The second ability's gate reads Remembered$Amount in a later resolve: the stored card is the only producer.
+    GameEventStorage ges3;
+    ASSERT_EQ(activate(players[0], artifact, 1, ges3), Response::RespOk);
+    Server_Card *second = stackTop(players[0]);
+    ASSERT_NE(second, nullptr);
+    GameEventStorage ges4;
+    ASSERT_EQ(resolve(players[0], second, ges4), Response::RespOk) << noticeText(ges4).toStdString();
+    EXPECT_EQ(life(players[0]), lifeBefore + 1);
 }
 
 TEST_F(ConditionRememberedTest, AutomationOffAppliesNothing)

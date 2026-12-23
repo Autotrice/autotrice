@@ -5,6 +5,7 @@
 #include "defined_spec.h"
 #include "script_support.h"
 #include "static_condition.h"
+#include "target_spec.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -191,7 +192,14 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
         } else if (key == QLatin1String("Secondary")) {
             out.meldSecondary = value;
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
-            if (value != QLatin1String("1") && !(key == QLatin1String("TargetMin") && value == QLatin1String("0"))) {
+            // TGT-COUNT-BOUNDS: SetState turns every arrowed permanent over, so several arrows are read. The shared
+            // reader judges the bounds: an integer pair must make sense, and an amount (`X`, `Count$...`) must be
+            // one the face's SVars can count. Without a face the SVars are unknown (the resolve side already has
+            // the chosen arrows); the audit judges them with the face.
+            if (face) {
+                out.reasons.append(targetCountReasons(line, face->svars));
+            } else if (isMeld && value != QLatin1String("1") &&
+                       !(key == QLatin1String("TargetMin") && value == QLatin1String("0"))) {
                 out.reasons.append(QStringLiteral("targets:many"));
             }
         } else if (key == QLatin1String("Choices")) {
@@ -207,10 +215,44 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
             if (out.mode != TurnFaceUp || !out.validTgts.isEmpty() || !out.defined.isEmpty()) {
                 out.reasons.append(QStringLiteral("param:SetState.Choices"));
             }
+        } else if (key == QLatin1String("FaceDownPower") || key == QLatin1String("FaceDownToughness") ||
+                   key == QLatin1String("FaceDownSetType")) {
+            // FACEDOWN: the face-down permanent's P/T and extra types (Cyber Conversion). Only turning a permanent
+            // face down reads them; the values are judged after the loop.
+            if (out.mode != TurnFaceDown) {
+                out.reasons.append(QStringLiteral("param:SetState.") + key);
+            }
         }
+        const bool faceDownKey = key == QLatin1String("FaceDownPower") || key == QLatin1String("FaceDownToughness") ||
+                                 key == QLatin1String("FaceDownSetType");
         const bool gateKey = key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare");
-        if (!handled.contains(key) && !(activationGate && gateKey) && !isIgnoredParam(key)) {
+        if (!handled.contains(key) && !faceDownKey && !(activationGate && gateKey) && !isIgnoredParam(key)) {
             out.reasons.append(QStringLiteral("param:SetState.") + key);
+        }
+    }
+    if (out.mode == TurnFaceDown) {
+        // FACEDOWN: P/T both or neither, literal integers, and only the face-down default 2/2 (the server sets no
+        // other P/T). The set types are read by the server and must include `Creature`.
+        const bool hasPower = line.has(QStringLiteral("FaceDownPower"));
+        bool powerOk = false;
+        bool toughnessOk = false;
+        const int power = line.param(QStringLiteral("FaceDownPower")).trimmed().toInt(&powerOk);
+        const int toughness = line.param(QStringLiteral("FaceDownToughness")).trimmed().toInt(&toughnessOk);
+        if (hasPower != line.has(QStringLiteral("FaceDownToughness")) ||
+            (hasPower && (!powerOk || !toughnessOk || power != 2 || toughness != 2))) {
+            out.reasons.append(QStringLiteral("param:SetState.FaceDownPower"));
+        }
+        if (line.has(QStringLiteral("FaceDownSetType"))) {
+            QStringList types = line.param(QStringLiteral("FaceDownSetType")).split(QLatin1Char('&'));
+            for (QString &type : types) {
+                type = type.trimmed();
+            }
+            types.removeAll(QString());
+            if (!types.contains(QStringLiteral("Creature"))) {
+                out.reasons.append(QStringLiteral("param:SetState.FaceDownSetType"));
+            } else {
+                out.faceDownSetType = types;
+            }
         }
     }
     if (isMeld && (out.meldName.isEmpty() || out.meldPrimary.isEmpty() || out.meldSecondary.isEmpty())) {

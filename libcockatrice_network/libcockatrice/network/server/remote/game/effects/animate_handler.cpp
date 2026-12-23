@@ -358,9 +358,12 @@ public:
                     return QStringLiteral("this Animate needs a permanent; animate it by hand");
                 }
             } else if (spec.defineTargeted) {
-                // The permanents an earlier link of the chain targeted (a Pump's, say).
-                if (const QString reason = definedresolver::resolveCards(
-                        rules::DefinedSpec::parse(QStringLiteral("Targeted")), ctx, ZoneNames::TABLE, subjects);
+                // The permanents an earlier link of the chain targeted (a Pump's, say); `ParentTarget` names the
+                // latest targeted link's own targets, however many it took.
+                const QString form =
+                    spec.defineTargetedForm.isEmpty() ? QStringLiteral("Targeted") : spec.defineTargetedForm;
+                if (const QString reason =
+                        definedresolver::resolveCards(rules::DefinedSpec::parse(form), ctx, ZoneNames::TABLE, subjects);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -384,6 +387,27 @@ public:
                 }
             }
         }
+        if (spec.remembersAffected) {
+            // MEMORY-PRODUCERS: `RememberAnimated$` / `RememberTargets$` hand the cards this link animates to the
+            // later links of the resolve as `Defined$ Remembered` (Rise and Shine's counters, Flourishing Grapple's
+            // damage). The cards exist already (a battlefield permanent, or a card about to enter), so they are
+            // remembered by pointer like a RememberChanged move's.
+            if (!ctx.remembered) {
+                return QStringLiteral("the server can't keep the animated cards remembered; animate by hand");
+            }
+            for (Server_Card *card : arriving) {
+                if (card && !ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+            }
+            for (const auto &entry : chosen) {
+                if (entry.second && !ctx.remembered->cards.contains(entry.second)) {
+                    ctx.remembered->cards.append(entry.second);
+                }
+            }
+            ctx.remembered->produced = true;
+            ctx.remembered->producedExplicitly = true;
+        }
         EndOfTurnBuff buff;
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = spec.keywords;
@@ -391,9 +415,12 @@ public:
         buff.removeKeywords = spec.removeKeywords;
         buff.removeAllAbilities = spec.removeAllAbilities;
         buff.revertCost = spec.revertCost;
-        // "If it would leave the battlefield, exile it instead" (a Whip-style reanimation).
+        // "If it would leave the battlefield, exile it instead" (a Whip-style reanimation), or the dies-only form
+        // ("if it would die, exile it instead": a bounce still moves it normally).
         buff.exileIfLeaves = spec.exileIfLeaves;
+        buff.exileIfDies = spec.exileIfDies;
         buff.addTypes = spec.types + spec.subTypes;
+        buff.newName = spec.newName;
         if (spec.duration == rules::AnimateSpec::Permanent) {
             buff.duration = serverrules::Duration::permanent();
         }

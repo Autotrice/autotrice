@@ -108,8 +108,6 @@ TEST(T8_281TriggerMatchingSmallSingleEffectPiecesP1, UnreadModesStayRefused)
     const Case cases[] = {
         {"Mode$ Forage | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ X", "Forage",
          "Corpseberry Cultivator"},
-        {"Mode$ PayCumulativeUpkeep | ValidCard$ Card.Self | Paid$ True | Execute$ X", "PayCumulativeUpkeep",
-         "Balduvian Fallen, Heart of Bogardan, Hibernation's End"},
         {"Mode$ Vote | TriggerZones$ Battlefield | Execute$ X | List$ OppVotedSame,OppVotedDiff", "Vote",
          "Erestor of the Council, Grudge Keeper, Model of Unity"},
         {"Mode$ NewGame | TriggerZones$ Command | Execute$ X", "NewGame",

@@ -149,6 +149,9 @@ inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
 
 inline bool same(const CardRulesState &a, const CardRulesState &b)
 {
+    if (!same(a.chosenNames, b.chosenNames)) { // EXCLUDE-CHOSEN: the names a permanent has chosen
+        return false;
+    }
     return same(a.activeFace, b.activeFace) && same(a.summoningSick, b.summoningSick) &&
            same(a.hasteReported, b.hasteReported) && same(a.damage, b.damage) && same(a.copyOf, b.copyOf) &&
            same(a.departedCopyOf, b.departedCopyOf) && same(a.departedZoneChanges, b.departedZoneChanges) &&
@@ -168,10 +171,11 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.departedMemory, b.departedMemory) && same(a.notedCards, b.notedCards) &&
            same(a.castFromZone, b.castFromZone) && same(a.castTaxOwed, b.castTaxOwed) &&
            same(a.castInOwnMainPhase, b.castInOwnMainPhase) && same(a.madness, b.madness) &&
-           same(a.foretoldEpoch, b.foretoldEpoch) && same(a.cloaked, b.cloaked) &&
-           same(a.suspendCastBy, b.suspendCastBy) && same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) &&
-           same(a.enteredCastFrom, b.enteredCastFrom) && same(a.castModes, b.castModes) &&
-           same(a.castModesChosen, b.castModesChosen) && same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) &&
+           same(a.foretoldEpoch, b.foretoldEpoch) && same(a.foretoldGrantedCost, b.foretoldGrantedCost) &&
+           same(a.cloaked, b.cloaked) && same(a.suspendCastBy, b.suspendCastBy) &&
+           same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) && same(a.enteredCastFrom, b.enteredCastFrom) &&
+           same(a.castModes, b.castModes) && same(a.castModesChosen, b.castModesChosen) &&
+           same(a.extraCostChoice, b.extraCostChoice) && same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) &&
            same(a.manaSpent, b.manaSpent) && same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) &&
            same(a.timesKicked, b.timesKicked) && same(a.optionalCostPaid, b.optionalCostPaid) &&
            same(a.bargained, b.bargained) && same(a.giftPromisedTo, b.giftPromisedTo) &&
@@ -179,7 +183,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.vanishedTargets, b.vanishedTargets) && same(a.buybackPaid, b.buybackPaid) &&
            same(a.evoked, b.evoked) && same(a.overloaded, b.overloaded) && same(a.paidSacrificed, b.paidSacrificed) &&
            same(a.paidDiscarded, b.paidDiscarded) && same(a.paidExiled, b.paidExiled) &&
-           same(a.paidSacrificedObjects, b.paidSacrificedObjects) &&
+           same(a.paidReturned, b.paidReturned) && same(a.paidSacrificedObjects, b.paidSacrificedObjects) &&
            same(a.paidDiscardedObjects, b.paidDiscardedObjects) && same(a.paidExiledObjects, b.paidExiledObjects) &&
            same(a.loyaltyPaidEpoch, b.loyaltyPaidEpoch) && same(a.loyaltyPaidCount, b.loyaltyPaidCount) &&
            same(a.activationEpoch, b.activationEpoch) && same(a.activationCounts, b.activationCounts) &&
@@ -207,20 +211,12 @@ inline bool same(const OfferedMember &a, const OfferedMember &b)
 
 inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMods &b)
 {
-    return same(a.addTypes, b.addTypes) &&
-           same(a.addKeywords, b.addKeywords) &&
-           same(a.setsColor, b.setsColor) &&
-           same(a.colors, b.colors) &&
-           same(a.removeCardTypes, b.removeCardTypes) &&
-           same(a.removeSubTypes, b.removeSubTypes) &&
-           same(a.setsCreatureTypes, b.setsCreatureTypes) &&
-           same(a.creatureTypes, b.creatureTypes) &&
-           same(a.setsPower, b.setsPower) &&
-           same(a.setsToughness, b.setsToughness) &&
-           same(a.newName, b.newName) &&
-           same(a.nonLegendary, b.nonLegendary) &&
-           same(a.power, b.power) &&
-           same(a.toughness, b.toughness) &&
+    return same(a.addTypes, b.addTypes) && same(a.addKeywords, b.addKeywords) && same(a.setsColor, b.setsColor) &&
+           same(a.colors, b.colors) && same(a.addColors, b.addColors) && same(a.removeCardTypes, b.removeCardTypes) &&
+           same(a.removeSubTypes, b.removeSubTypes) && same(a.setsCreatureTypes, b.setsCreatureTypes) &&
+           same(a.creatureTypes, b.creatureTypes) && same(a.setsPower, b.setsPower) &&
+           same(a.setsToughness, b.setsToughness) && same(a.newName, b.newName) &&
+           same(a.nonLegendary, b.nonLegendary) && same(a.power, b.power) && same(a.toughness, b.toughness) &&
            same(a.grantedAbility, b.grantedAbility);
 }
 

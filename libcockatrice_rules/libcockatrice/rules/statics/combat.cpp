@@ -15,8 +15,10 @@ namespace statics
 /// TAP-POWER-VALUE: `Mode$ TapPowerValue | ValidSA$ Activated.Crew+Vehicle[,Activated.Saddle+Mount] | ValidCard$
 /// Card.Self | Value$ <integer>|Toughness`. A creature pays Crew and/or Saddle as though its power were Value greater,
 /// or as though its toughness were its power. The one reader both the support check (here) and the server's crew
-/// payment use (server_abilities.cpp declares it); @p kinds gets bit 1 for Crew and bit 2 for Saddle. Returns false,
-/// with @p reasons filled, for any form that is not read (Station, `Value$ X`, another ValidCard, ...).
+/// payment use (server_abilities.cpp declares it); @p kinds gets bit 1 for Crew, bit 2 for Saddle, bit 4 for Station
+/// and bit 8 for Station when the stationed permanent is a Spacecraft (`Activated.Station+Spacecraft`; the caller
+/// knows that type). Returns false, with @p reasons filled, for any form that is not read (`Value$ X`, another
+/// ValidCard, ...).
 bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness, int &bonus, QStringList &reasons)
 {
     kinds = 0;
@@ -42,6 +44,10 @@ bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness
             kinds |= 1;
         } else if (sa == QLatin1String("Activated.Saddle+Mount")) {
             kinds |= 2;
+        } else if (sa == QLatin1String("Activated.Station")) {
+            kinds |= 4;
+        } else if (sa == QLatin1String("Activated.Station+Spacecraft")) {
+            kinds |= 8;
         } else {
             reasons.append(QStringLiteral("static:TapPowerValue:ValidSA$ ") + sa);
         }
@@ -91,14 +97,22 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
     }
     if (ability.api == QLatin1String("IgnoreLandWalk")) {
         // IGNORE-LANDWALK: "creatures with <landwalk> can be blocked as though they didn't have it": the server stops
-        // reporting that landwalk as an evasion (and as unblockable for must-block). Only `ValidKeyword$ Landwalk:X`.
+        // reporting that landwalk as an evasion (and as unblockable for must-block). `ValidKeyword$ Landwalk:X` names
+        // one landwalk, `Landwalk` every landwalk, and no ValidKeyword at all every landwalk too (Staff of the Ages).
+        // `ValidBlocker$` narrows which blocking creature benefits (Street Savvy); the server judges it per block.
         for (const auto &[key, value] : ability.params) {
             if (key == QLatin1String("Mode") || key == QLatin1String("Secondary") || isIgnoredParam(key)) {
                 continue;
             }
             if (key == QLatin1String("ValidKeyword")) {
-                if (!value.trimmed().startsWith(QLatin1String("Landwalk:"))) {
+                const QString text = value.trimmed();
+                if (text != QLatin1String("Landwalk") && !text.startsWith(QLatin1String("Landwalk:"))) {
                     reasons.append(QStringLiteral("static:IgnoreLandWalk:ValidKeyword$ ") + value);
+                }
+            } else if (key == QLatin1String("ValidBlocker")) {
+                // Only a selector the server can judge keeps the reason it had before.
+                if (!ValidSelector::parse(value.trimmed()).isSupported()) {
+                    reasons.append(QStringLiteral("static:IgnoreLandWalk:param:ValidBlocker"));
                 }
             } else if (key == QLatin1String("EffectZone")) {
                 if (value.trimmed() != QLatin1String("Battlefield")) {
@@ -107,9 +121,6 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
             } else {
                 reasons.append(QStringLiteral("static:IgnoreLandWalk:param:") + key);
             }
-        }
-        if (!ability.has(QStringLiteral("ValidKeyword"))) {
-            reasons.append(QStringLiteral("static:IgnoreLandWalk:ValidKeyword"));
         }
         return true;
     }

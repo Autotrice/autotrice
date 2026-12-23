@@ -465,7 +465,7 @@ TEST_F(DelayedTriggerTest, SupportCheck)
     const DelayedTriggerSpec triggered = parse("Triggered");
     EXPECT_TRUE(triggered.supported()) << triggered.reasons.join(",").toStdString();
     EXPECT_EQ(triggered.triggeredObject, DelayedTriggerSpec::TriggeredObject::Card);
-    EXPECT_FALSE(parse("Clean").supported());
+    EXPECT_TRUE(parse("Clean").supported()) << "t8-500: the cleanup step runs its triggers";
     EXPECT_TRUE(parse("Param").reasons.contains("param:DelayedTrigger.Bogus"));
     const DelayedTriggerSpec defined = parse("Defined");
     EXPECT_TRUE(defined.supported()) << defined.reasons.join(",").toStdString();

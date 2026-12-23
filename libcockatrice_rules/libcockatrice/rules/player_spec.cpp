@@ -61,13 +61,25 @@ bool parseSpawnerForm(const QString &form, PlayerSpec &spec)
     }
 }
 
-/// `Player.Opponent+withMoreLandsThanYou` / `Opponent.withMoreLandsThanYou`: a player base followed by the
-/// more-lands property. The base is read by the ordinary parser, so every spelling of it works (`Player` is every
-/// player, `Opponent` / `Player.Opponent` / `Player.Other` are the caster's opponents).
+/// `Player.Opponent+withMoreLandsThanYou` / `Opponent.withMoreLandsThanYou`, `Player.hasMoreLife` /
+/// `Opponent.hasMoreLife`: a player base followed by a property that compares with the source's controller. The
+/// base is read by the ordinary parser, so every spelling of it works (`Player` is every player, `Opponent` /
+/// `Player.Opponent` / `Player.Other` are the caster's opponents).
 bool parseMoreLandsForm(const QString &form, PlayerSpec &spec)
 {
-    static const QString prop = QStringLiteral("withMoreLandsThanYou");
-    if (!form.endsWith(prop)) {
+    static const QHash<QString, PlayerSpec::Kind> props = {
+        {QStringLiteral("withMoreLandsThanYou"), PlayerSpec::Kind::MoreLandsThanYou},
+        {QStringLiteral("hasMoreLife"), PlayerSpec::Kind::MoreLifeThanYou},
+        {QStringLiteral("hasMoreLifeThanYou"), PlayerSpec::Kind::MoreLifeThanYou},
+    };
+    QString prop;
+    for (auto it = props.cbegin(); it != props.cend(); ++it) {
+        if (form.endsWith(it.key())) {
+            prop = it.key();
+            break;
+        }
+    }
+    if (prop.isEmpty()) {
         return false;
     }
     int sep = -1;
@@ -84,7 +96,7 @@ bool parseMoreLandsForm(const QString &form, PlayerSpec &spec)
     if (base.kind != PlayerSpec::Kind::Opponents && base.kind != PlayerSpec::Kind::Each) {
         return false;
     }
-    spec.kind = PlayerSpec::Kind::MoreLandsThanYou;
+    spec.kind = props.value(prop);
     spec.opponentsOnly = base.kind == PlayerSpec::Kind::Opponents;
     return true;
 }
@@ -146,11 +158,15 @@ PlayerSpec::Kind baseKind(const QString &word)
     return K::Unsupported;
 }
 
-/// `..._GE1` / `_EQ0` / `_LE2`: a trailing comparison on how many the property names. Splits it off the property
-/// text; a suffix that is not one keeps the whole property.
+/// `..._GE1` / `_EQ0` / `_LE2` (or Forge's spaced `... GE1`): a trailing comparison on how many the property names.
+/// Splits it off the property text; a suffix that is not one keeps the whole property.
 bool splitCountSuffix(const QString &property, QString &base, PlayerSpec::CountCompare &compare, int &amount)
 {
-    const int underscore = property.lastIndexOf(QLatin1Char('_'));
+    int underscore = property.lastIndexOf(QLatin1Char('_'));
+    if (underscore <= 0) {
+        // Davros, Dalek Creator writes `Opponent.LostLifeThisTurn GE3`: the comparison follows a space.
+        underscore = property.lastIndexOf(QLatin1Char(' '));
+    }
     if (underscore <= 0) {
         return false;
     }
@@ -186,6 +202,14 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         QString base;
         if (splitCountSuffix(prop, base, countCompare, countAmount)) {
             prop = base;
+        } else if (prop == QLatin1String("controlsCreature_EQX")) {
+            // `Player.controlsCreature_EQX`: the players who control the fewest creatures (Gor Muldrak's token
+            // owner). X is the minimum, which only the SVar `PlayerCountPlayers$LowestValid ...` names; the Token
+            // check in script_support accepts the form only with that X.
+            spec.kind = K::MostOfType;
+            spec.fewest = true;
+            spec.selector = ValidSelector::parse(QStringLiteral("Creature"));
+            return true;
         } else if (prop.endsWith(QLatin1String("_EQX")) || prop.endsWith(QLatin1String("_GEX")) ||
                    prop.endsWith(QLatin1String("_LEX"))) {
             return false; // an X count needs the SVar's value, which the parser cannot see
@@ -193,12 +217,18 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
     }
     if (prop == QLatin1String("Chosen")) {
         spec.kind = K::ChosenPlayer;
+    } else if (prop == QLatin1String("NonTargeted")) {
+        // `Player.NonTargeted` (Death by Dragons): every player but the one this link targets.
+        spec.kind = K::NotTargetedPlayer;
     } else if (prop == QLatin1String("withMostLife")) {
         spec.kind = K::HighestLife; // the players tied for the most life, as Player.lifeEQX
     } else if (prop == QLatin1String("ActivePlayer") || prop == QLatin1String("Active")) {
         // `Player.Active` is Forge's short spelling of `Player.ActivePlayer` (Glyph of Reincarnation's `OwnedBy`).
         spec.kind = K::ActivePlayer;
     } else if (prop == QLatin1String("SourceController")) {
+        spec.kind = K::SourceController;
+    } else if (prop == QLatin1String("CardController")) {
+        // The controller of the card the effect is on (a spell: its caster), the same player as SourceController.
         spec.kind = K::SourceController;
     } else if (prop == QLatin1String("CardOwner")) {
         spec.kind = K::CardOwner;
@@ -224,6 +254,8 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.negated = true;
     } else if (prop == QLatin1String("EnchantedController")) {
         spec.kind = K::EnchantedController;
+    } else if (prop == QLatin1String("OriginalHostController")) {
+        spec.kind = K::OriginalHostController;
     } else if (prop == QLatin1String("IsRemembered")) {
         spec.kind = K::IsRemembered;
     } else if (prop == QLatin1String("!IsRemembered")) {
@@ -231,6 +263,8 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.negated = true;
     } else if (prop == QLatin1String("LostLifeThisTurn")) {
         spec.kind = K::LostLifeThisTurn;
+    } else if (prop == QLatin1String("TappedLandForManaThisTurn")) {
+        spec.kind = K::TappedLandForManaThisTurn;
     } else if (prop == QLatin1String("attackedBySourceThisTurn")) {
         // Angel of Destiny: `LosesGame | Defined$ Player.attackedBySourceThisTurn` names the players the source
         // (the attacking permanent) attacked this turn; the turn history keeps that record.
@@ -289,9 +323,18 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         }
     } else if (prop.startsWith(QLatin1String("controls")) && prop.size() > 8) {
         // `controls<Type>`: any other permanent word (`controlsElf`, `controlsLegendary.Creature`, a bare
-        // `controlsCreature` left by a count suffix) is the controls scan over that selector.
+        // `controlsCreature` left by a count suffix) is the controls scan over that selector. Comma
+        // alternatives are an OR of the properties (`controlsEnchantment,controlsArtifact`): each part starts
+        // from the shared `controls` head, so the selectors are joined with a comma.
+        QStringList words = prop.mid(8).split(QLatin1Char(','));
+        for (QString &word : words) {
+            word = word.trimmed();
+            if (word.startsWith(QLatin1String("controls")) && word.size() > 8) {
+                word = word.mid(8);
+            }
+        }
         spec.kind = K::ControlsPermanent;
-        spec.selector = ValidSelector::parse(prop.mid(8));
+        spec.selector = ValidSelector::parse(words.join(QLatin1Char(',')));
     } else if (prop.startsWith(QLatin1String("HasCardsInHand"))) {
         // `HasCardsInHand_Card` / `HasCardsInHand.Creature`: the player's hand counted over that selector.
         QString handSelector = prop.mid(15);
@@ -311,8 +354,8 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         return false;
     }
     // The count suffix belongs to the kinds that count: anywhere else it would be silently dropped.
-    const bool countable =
-        spec.kind == K::ControlsCreature || spec.kind == K::ControlsPermanent || spec.kind == K::HandCount;
+    const bool countable = spec.kind == K::ControlsCreature || spec.kind == K::ControlsPermanent ||
+                           spec.kind == K::HandCount || spec.kind == K::LostLifeThisTurn;
     if (countCompare != PlayerSpec::CountCompare::None && !countable) {
         spec.kind = K::Unsupported;
         return false;
@@ -351,6 +394,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
         spec.base = parsed.base;
         spec.negated = parsed.negated;
         spec.uniqueOnly = parsed.uniqueOnly;
+        spec.fewest = parsed.fewest;
         spec.amount = parsed.amount;
         spec.countCompare = parsed.countCompare;
         spec.countAmount = parsed.countAmount;
@@ -365,6 +409,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
             spec.base = parsed.base;
             spec.negated = parsed.negated;
             spec.uniqueOnly = parsed.uniqueOnly;
+            spec.fewest = parsed.fewest;
             spec.amount = parsed.amount;
             spec.countCompare = parsed.countCompare;
             spec.countAmount = parsed.countAmount;
@@ -409,7 +454,8 @@ PlayerSpec PlayerSpec::parse(const QString &value)
     } else if (f == QLatin1String("TargetedOwner")) {
         spec.kind = K::TargetedOwner;
     } else if (f == QLatin1String("Targeted") || f == QLatin1String("TargetedPlayer") ||
-               f == QLatin1String("ThisTargetedPlayer")) {
+               f == QLatin1String("ThisTargetedPlayer") || f == QLatin1String("Player.targetedBy")) {
+        // Player.targetedBy is Forge's property spelling of the link's targeted player.
         spec.kind = K::TargetedPlayer;
     } else if (f == QLatin1String("TargetedAndYou")) {
         spec.kind = K::TargetedAndYou;
@@ -417,6 +463,18 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::ChosenAndYou;
     } else if (f == QLatin1String("TargetedOrController")) {
         spec.kind = K::TargetedOrController;
+    } else if (f == QLatin1String("ParentTargetedController")) {
+        // The controller of the parent link's target. The chain checks keep it to a link behind a lone parent
+        // target (parentTargetPlayerSupported), as they do ParentTarget.
+        spec.kind = K::ParentTargetedController;
+    } else if (f == QLatin1String("ImprintedController")) {
+        spec.kind = K::ImprintedController;
+    } else if (f == QLatin1String("ImprintedOwner")) {
+        spec.kind = K::ImprintedOwner;
+    } else if (f == QLatin1String("ChosenCardController")) {
+        spec.kind = K::ChosenCardController;
+    } else if (f == QLatin1String("OriginalHostController")) {
+        spec.kind = K::OriginalHostController;
     } else if (f == QLatin1String("RememberedOwner")) {
         spec.kind = K::RememberedOwner;
     } else if (f == QLatin1String("RememberedController")) {
@@ -437,7 +495,8 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::TriggeredPlayer;
     } else if (f == QLatin1String("TriggeredActivator")) {
         spec.kind = K::TriggeredActivator;
-    } else if (f == QLatin1String("TriggeredCardController")) {
+    } else if (f == QLatin1String("TriggeredCardController") || f == QLatin1String("TriggeredCardLKIController")) {
+        // TriggeredCardLKIController is Forge's last-known-information spelling of the same recorded controller.
         spec.kind = K::TriggeredCardController;
     } else if (f == QLatin1String("TriggeredCardOwner")) {
         spec.kind = K::TriggeredCardOwner;
@@ -468,10 +527,12 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         // The plural spelling: every damaged player of a batch trigger, not the one.
         spec.kind = K::TriggeredTargets;
     } else if (f == QLatin1String("TriggeredSourceController") || f == QLatin1String("TriggeredSourcesController") ||
-               f == QLatin1String("TriggeredSourceSAController")) {
+               f == QLatin1String("TriggeredSourceSAController") ||
+               f == QLatin1String("TriggeredSpellAbilityController")) {
         // TriggeredSourcesController is the controller of the sources a batch trigger saw; the record keeps one
         // source controller, which is every one of them when they agree. TriggeredSourceSAController is the
         // controller of the triggering spell or ability, the same recorded field for BecomesTarget.
+        // TriggeredSpellAbilityController is Forge's spelling of that spell ability's controller.
         spec.kind = K::TriggeredSourceController;
     } else if (f == QLatin1String("TriggeredCauseController")) {
         // The controller of the spell or ability that caused the event (a discard), as recorded when it happened.
@@ -550,6 +611,23 @@ bool PlayerSpec::usesTriggered() const
            kind == Kind::TriggeredBlockerController || kind == Kind::TriggeredTarget ||
            kind == Kind::TriggeredTargets || kind == Kind::TriggeredSourceController ||
            kind == Kind::TriggeredCauseController;
+}
+
+bool PlayerSpec::namesOnePlayer() const
+{
+    if (form.isEmpty() || hasPlayerCompare()) {
+        return false;
+    }
+    // The kinds that always name several players (or none): the same ones the server's shared chooser refuses.
+    switch (kind) {
+        case Kind::Unsupported:
+        case Kind::Each:
+        case Kind::Opponents:
+        case Kind::OppNonTriggeredTarget:
+            return false;
+        default:
+            return true;
+    }
 }
 
 bool PlayerSpec::namesOwner() const

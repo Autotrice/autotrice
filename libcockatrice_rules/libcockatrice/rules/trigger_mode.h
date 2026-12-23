@@ -30,6 +30,9 @@ struct TriggerContext
     bool turnPlayerIsEnchanted = false;       ///< Phase events: the watcher enchants the turn player
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
     bool turnPlayerIsRemembered = false;      ///< Phase events: the turn player is a player the effect remembered
+    /// Phase events: the turn player owns the card the trigger is about (`Player.CardOwner`): the source itself or
+    /// a card a delayed trigger carries.
+    bool turnPlayerIsCardOwner = false;
     /// Phase events: the turn player controls a card the effect remembered (`Player.controlsCard.IsRemembered`),
     /// read only for an Effect's own trigger, which alone knows its remembered set.
     bool turnPlayerControlsRemembered = false;
@@ -61,7 +64,7 @@ struct TriggerContext
     /// AbilityActivated events: the activator controlled the card the ability is on (`ValidSAonCard$ YouCtrl`).
     bool activatorIsSourceController = false;
     bool subjectIsController =
-        false;           ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
+        false; ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
     /// Drawn events: the player it happened to is the one the watcher (an Aura) enchants (`Card.OwnedBy
     /// Player.EnchantedBy`).
     bool subjectIsEnchantedPlayer = false;
@@ -82,6 +85,12 @@ struct TriggerContext
     int priorLifeGained = -1; ///< LifeGained events: life the player gained earlier this turn (FirstTime$); -1 unknown
     bool sourceKnown = false; ///< BecomesTarget events: the targeting spell or ability's controller is known
     bool sourceIsController = false; ///< BecomesTarget events: the watcher's controller controls that source
+    /// Taps / TapsForMana events: the player who tapped is known to be the turn player (`Player.Active`) or not
+    /// (`Player.!Active`), when the offer could settle it.
+    bool sourceTurnKnown = false;
+    bool sourceIsTurnPlayer = false;
+    /// Taps events: the tap came from declaring the permanent an attacker (`Attacker$ True` / `False`).
+    bool tappedAsAttacker = false;
     bool sourceIsSpell = false;      ///< BecomesTarget events: that source is a spell on the stack, not an ability
     bool targetIsPlayer = false;     ///< BecomesTarget events: the thing targeted is a player, not a permanent
     bool targetPlayerIsYou = false;  ///< BecomesTarget events: that targeted player is the watcher's controller
@@ -115,6 +124,11 @@ struct TriggerContext
     /// What each of `declared` attacks, as the watcher sees it (same order). AttackedTarget$ keeps only the attackers
     /// whose target it accepts (#1995).
     QList<AttackTargets::Facts> declaredAttacked;
+    /// AttackersDeclared / AttackersDeclaredOneTarget: the distinct players `declared` attacks (OneTarget: the one
+    /// target). `PlayerCountDefinedTriggeredAttackedTargetAndYou$` names them, plus you. attackedPlayersKnown says
+    /// the list is the declaration's (empty or not), not merely unread.
+    QList<int> attackedPlayerIds;
+    bool attackedPlayersKnown = false;
     // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
     CardFacts blocker; ///< the blocker, with youControl / isSource set for the watcher
     /// AttackerBlocked events: every blocker of the attacker, with youControl / isSource set for the watcher
@@ -142,16 +156,20 @@ struct TriggerContext
     /// DamageDone events: the damaged player attacked the watcher's controller during their own last turn
     /// (`Player.attackedYouTheirLastTurn`).
     bool damageTargetAttackedYouLastTurn = false;
-    CardFacts damageTarget;       ///< damaged card, youControl / isSource set for the watcher
-    bool damageCombat = false;    ///< combat damage
-    int damageAmount = 0;         ///< how much was dealt (DamageAmount$)
-    bool destroyed = false;       ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
-    int counterTotal = 0;         ///< CounterAdded events: counters of that kind on the permanent with this one on
+    CardFacts damageTarget;    ///< damaged card, youControl / isSource set for the watcher
+    bool damageCombat = false; ///< combat damage
+    int damageAmount = 0;      ///< how much was dealt (DamageAmount$)
+    bool destroyed = false;    ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
+    int counterTotal = 0;      ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
     QStringList activationKinds;  ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
     int rolledResult = -1;        ///< RolledDie events: the number rolled; FlippedCoin: 1 won, 2 lost, 0 uncalled
     int rolledSides = 0;          ///< RolledDie events: sides of the die rolled
+    int rollNumber = -1;          ///< RolledDie events: this is the Nth die the player rolled this turn; -1 unknown
+    int lifeLostAmount = 0;       ///< LifeLost events: the life the player lost (LifeAmount$)
     bool clashWon = false;        ///< Clashed events: whether the player this event is about won the clash
+    /// PayCumulativeUpkeep events: whether the expanded cumulative upkeep cost was paid (Paid$ True/False).
+    bool upkeepPaid = false;
     bool firstTokenBatch = false; ///< TokenCreatedOnce: true for the creating player's first token batch this turn
     int expendBefore = 0;         ///< ManaExpend: mana spent casting spells this turn before paying this cost
     int expendAfter = 0;          ///< ManaExpend: mana spent casting spells this turn after paying this cost

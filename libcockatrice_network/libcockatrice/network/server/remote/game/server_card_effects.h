@@ -59,6 +59,10 @@ struct ResolveSnapshotCard
     QString offeredTriggerSvar;
     /// The offer's whole TriggerEventRecord (every Triggered* field, S2 included), put back by undo.
     TriggerEventRecord offeredEvent;
+    /// SPAWNER-REF: the spawning trigger's record (Server_Card::getSpawnerEvent) and whether it was set, put back by
+    /// undo with the rest of the offer.
+    TriggerEventRecord spawnerEvent;
+    bool spawnerEventSet = false;
     int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
@@ -145,6 +149,9 @@ struct EndOfTurnBuff
     int mustBlockAttackerZoneChanges = -1;
     int recordedAttackerPlayerId = -1;
     int recordedAttackerCardId = -1;
+    /// COMBAT-REQS: a Pump's `CanBlockAny$ True`: the permanent may block any number of creatures this turn
+    /// (blockCapacity reads it like a `CanBlockAny$` static).
+    bool canBlockAny = false;
     /// API-SMALL-1: Fog. All combat damage this turn is prevented. A game-wide buff (card id -1, keyed to the player
     /// whose effect made it), ended with the other buffs at the turn's end.
     bool combatFog = false;
@@ -160,6 +167,9 @@ struct EndOfTurnBuff
     int preventSourceZoneChanges = -1;
     /// CHOOSESOURCE-PREVENT: the shield ends after it prevented one damage event, whatever its amount.
     bool preventOnce = false;
+    /// CHOOSESOURCE-PREVENT: the shield stops the chosen source's damage to any victim, not only to the permanent or
+    /// player it was keyed to (a line with no `ValidTarget$`). The key fields still say who made it, for undo/display.
+    bool preventAnyVictim = false;
     /// RX2: "you gain life equal to the damage prevented this way": the player who gains it (-1: nobody).
     int preventGainLifePlayerId = -1;
     /// S5a: a `PreventionSubAbility$` the shield runs once it actually prevented damage, with `PreventedDamage` as
@@ -180,6 +190,13 @@ struct EndOfTurnBuff
     /// (effectsupport::exiledIfLeaves). Set by a ChangeZone StaticEffect$'s granted replacement.
     bool exileIfLeaves = false;
     bool regenShield = false; ///< a regeneration shield: the next destruction this turn is replaced (MASS-S5)
+    /// t8-488: a shield from `Regenerate | RegenerationAbility$ <SVar>`: the follow-up's SVar name, the face it is
+    /// read from, the player it works for and the card that holds the script (the source permanent, or the spell's
+    /// card). Empty svar: a plain shield. The follow-up runs when the shield is used, after the destroy finishes.
+    QString regenFollowUpSvar;
+    QString regenFollowUpFace;
+    int regenFollowUpCasterId = -1;
+    QPointer<QObject> regenFollowUpSource;
     /// ANIM-S1b: Animate. The permanent becomes a creature (or has these types added) with this base power and
     /// toughness (layer 7b, before statics and counters). Later buffs win over earlier ones.
     bool setsPT = false;
@@ -215,6 +232,10 @@ struct EndOfTurnBuff
     bool changesColors = false;
     bool overwriteColors = false;
     QStringList colors;
+    /// NAME-IN-EFFECT: an Animate's `Name$`: the permanent has this name while the buff stands. When several buffs set
+    /// one, the latest (by timestamp) wins; serverrules::nameInEffect reads it for name checks and the legend rule,
+    /// never for a script lookup (that keeps the card's own getName()).
+    QString newName;
     /// DURATION-RECORD: how long the buff lasts: until the turn ends (default), Permanent (`Duration$ Permanent`: kept
     /// past the turn's end until the permanent leaves the battlefield), until a player's next turn begins
     /// (`UntilYourNextTurn`, goad, detain), until the combat phase ends (`UntilEndOfCombat`), Perpetual (follows a
@@ -264,11 +285,14 @@ struct EndOfTurnBuff
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
                removeAllAbilities == o.removeAllAbilities && goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
-               sameAttackerAs(o) && combatFog == o.combatFog && sourceName == o.sourceName &&
-               regenShield == o.regenShield && exileIfDies == o.exileIfDies && exileIfLeaves == o.exileIfLeaves &&
-               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
-               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
-               preventOnce == o.preventOnce && preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               sameAttackerAs(o) && canBlockAny == o.canBlockAny && combatFog == o.combatFog &&
+               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
+               regenFollowUpSvar == o.regenFollowUpSvar && regenFollowUpFace == o.regenFollowUpFace &&
+               regenFollowUpCasterId == o.regenFollowUpCasterId && regenFollowUpSource == o.regenFollowUpSource &&
+               exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount &&
+               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
+               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
+               preventAnyVictim == o.preventAnyVictim && preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
@@ -282,7 +306,7 @@ struct EndOfTurnBuff
                removeTypes == o.removeTypes && allCreatureTypes == o.allCreatureTypes &&
                removedAbilityIndex == o.removedAbilityIndex && revertCost == o.revertCost &&
                enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
-               overwriteColors == o.overwriteColors && colors == o.colors;
+               overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName;
     }
 };
 
@@ -394,6 +418,21 @@ struct ResolvedLimitUse
     int epoch = -1;
 };
 
+/// t8-488: a `RegenerationAbility$` follow-up of a regeneration shield that was used. It runs after the destroy (or
+/// the damage deal) that spent the shield has finished, never inside its loop, with the regenerated permanent bound
+/// as the script's `ReplacedCard` (read as `Remembered`) and its controller as `ReplacedPlayer`.
+struct RegenFollowUp
+{
+    int playerId = -1; ///< the battlefield the regenerated permanent is on
+    int cardId = -1;   ///< the regenerated permanent
+    int casterId = -1; ///< the player the shield's follow-up works for
+    /// The card holding the follow-up script (a permanent, or the spell's card wherever it went), if the same object.
+    QPointer<QObject> sourceCard;
+    QString sourceName; ///< its name, for the library lookup when the object is gone
+    QString face;       ///< the face the SVar is read from (empty: the front face)
+    QString svar;       ///< the SVar holding the follow-up script
+};
+
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
 /// A CombatDamage record is the same kind of unit for one combat damage deal: casterPlayerId is the active
 /// player (who may undo it), spellName is "Combat damage", and the steps are Life, Counter, Damage and (for the
@@ -463,6 +502,9 @@ struct ResolveRecord
     int spellVanishedTargets = 0; ///< targets that left while the spell waited (FIZZLE-SINGLE-TARGET), put back by undo
     QList<ResolveArrowSnapshot> spellArrows; ///< the targeting arrows the spell had on the stack, drawn again by undo
     QList<ResolveUndoStep> steps;
+    /// t8-488: the shield follow-ups queued while the steps ran, drained once they finish (not kept for undo: their
+    /// own undo steps are in `steps`).
+    QList<RegenFollowUp> regenFollowUps;
     QList<ResolvedLimitUse> resolvedLimitUses; ///< ResolvedLimit$ counts this resolve added, taken back by undo
     /// DamageDone trigger offers (player id, card id of the stack token) this deal or resolve made; undo removes
     /// the ones still on a stack.

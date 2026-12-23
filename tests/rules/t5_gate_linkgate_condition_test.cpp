@@ -96,8 +96,11 @@ TEST(LinkGateConditionTest, PlayerConditionReadsBothSides)
     EXPECT_EQ(g.playerDefined, QStringLiteral("TargetedController"));
     EXPECT_EQ(g.playerContains, QStringLiteral("Player.Chosen"));
     EXPECT_TRUE(g.isSupported());
-    // A remembered player is not kept across links.
-    EXPECT_FALSE(gate("DB$ Tap | Defined$ Self | ConditionPlayerDefined$ Remembered | ConditionPlayerContains$ You")
+    // The players this resolve remembered are read from its remembered set (#2684).
+    EXPECT_TRUE(gate("DB$ Tap | Defined$ Self | ConditionPlayerDefined$ Remembered | ConditionPlayerContains$ You")
+                    .isSupported());
+    // A player form nothing resolves stays manual.
+    EXPECT_FALSE(gate("DB$ Tap | Defined$ Self | ConditionPlayerDefined$ NoSuchPlayer | ConditionPlayerContains$ You")
                      .isSupported());
 }
 

@@ -12,10 +12,12 @@
 #include <QStringList>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <memory>
 
 class Server_Card;
 class Server_Game;
 class Server_Player;
+struct TriggerEventRecord;
 
 namespace rules
 {
@@ -88,6 +90,10 @@ struct EffectStatic
     /// `SetChosenNumber$`: the number the resolve stamped on the effect, read by its cost statics as
     /// `Count$ChosenNumber`.
     std::optional<int> chosenNumber;
+    /// The name or colour the spell that made this effect chose (`ChooseColor` / `NameCard` of the same resolve):
+    /// the choice outlives the spell, so an Effect-hosted line reads it as `ChosenColor` / `NamedCard`.
+    QString chosenName;
+    QString chosenColor;
     /// The player an earlier `ChoosePlayer` link of the resolve picked, read by a combat static as `ChosenPlayer`.
     std::optional<int> chosenPlayerId;
     /// FX-S4-PLAYER: `RememberObjects$ TriggeredPlayer`: the effect remembers a player (the triggering event's
@@ -98,6 +104,9 @@ struct EffectStatic
     // that offer to leave the stack. It outlives its source card moving (found by object, never dereferenced unless
     // found).
     bool delayed = false;
+    /// SPAWNER-REF: the event record of the trigger that made this delayed trigger, read by `Spawner>` subjects of
+    /// its chain when the offer resolves. Null for an effect no trigger spawned.
+    std::shared_ptr<const TriggerEventRecord> spawnerEvent;
     bool armed =
         true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
     bool fired = false;  ///< its offer was made; it offers nothing more
@@ -170,6 +179,8 @@ struct EffectStaticSource
     QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
     quint64 timestamp = 0;             ///< TIMESTAMPS (CR 613.7): from EffectStatic::timestamp
     std::optional<int> chosenNumber;   ///< `SetChosenNumber$`: read by a cost static as `Count$ChosenNumber`
+    QString chosenColor;               ///< the spell's chosen colour, read by a line as `ChosenColor`
+    QString chosenName;                ///< the spell's chosen name, read by a line as `NamedCard`
     std::optional<int> chosenPlayerId; ///< the player a `ChoosePlayer` link picked, read as `ChosenPlayer`
     /// CS6: a `ForgetOnCast$` effect bound to a spell: its statics apply to that card only (null for any other effect).
     const Server_Card *scopedTo = nullptr;
@@ -279,6 +290,8 @@ struct EffectReplacementSource
     QList<bool> needsRememberedCard;
     QList<int> rememberedPlayers; ///< F3-12: the remembered players still in the game, as EffectStaticSource has them
     std::optional<int> chosenNumber; ///< `SetChosenNumber$`: read by a line as `Count$ChosenNumber`
+    QString chosenColor;             ///< the spell's chosen colour, read by a line as `ChosenColor`
+    QString chosenName;              ///< the spell's chosen name, read by a line as `NamedCard`
     int effectId = -1;               ///< RX1: the EffectStatic this came from (what a once-only line retires)
     /// RX1: parallel to @ref lines: a once-only prevention line (`ReplaceWith` ending in the self-exile tail): the
     /// effect is used up when the line prevents damage.

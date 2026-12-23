@@ -39,6 +39,7 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
                                              "PresentZone",
                                              "Condition",
                                              "CheckDefinedPlayer",
+                                             "TriggerController",
                                              "WerewolfTransformCondition",
                                              "WerewolfUntransformCondition",
                                              "Revolt",
@@ -52,12 +53,20 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
             continue;
         }
-        // "You may": declining the offered token is the choice, as for ChangesZone. Other deciders need a prompt.
-        if (!knownPhase.contains(key) ||
-            (key == QLatin1String("OptionalDecider") && param.second.trimmed() != QLatin1String("You"))) {
+        if (!knownPhase.contains(key)) {
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.") + key);
             ready = false;
         }
+    }
+    // OptionalDecider$ / TriggerController$: the shared readers take the words a phase's event names (the turn
+    // player is the decider or the trigger's controller), any other word keeps its reason.
+    if (!eventparams::readOptionalDecider(trigger, spec)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Phase.OptionalDecider"));
+        ready = false;
+    }
+    if (!eventparams::readTriggerController(trigger, spec, {TriggerSpec::TriggerPlayer::TriggeredPlayer})) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Phase.TriggerController"));
+        ready = false;
     }
     // LifeTotal$ You with a literal LifeAmount$ is read by the shared gate (parseGate); any other form stays manual.
     if ((trigger.has(QStringLiteral("LifeTotal")) || trigger.has(QStringLiteral("LifeAmount"))) &&
@@ -75,12 +84,12 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     if (step.isEmpty() && (firstUpkeep || firstUpkeepThisGame)) {
         step = QStringLiteral("Upkeep");
     }
-    // M1-3: no player gets priority in Untap (0) and Cleanup (11), so only a `Static$ True` line (one the server
-    // runs, or an Effect's that ends itself, which effectEndsTriggerLine rewrites to Execute$ EndsEffectNoop) has a
-    // number there. An ordinary line stays manual.
+    // M1-3: no player gets priority in Untap (0), so only a `Static$ True` line has a number there. Cleanup (11)
+    // is read for an ordinary line too: the server waits there for the step's triggers before the turn ends
+    // (CLEANUP-WAIT in nextTurn).
     const bool staticStep = trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True") ||
                             trigger.param(QStringLiteral("Execute")).trimmed() == QLatin1String(kEndsEffectNoopSvar);
-    if (!eventparams::parsePhaseSteps(step, !staticStep, spec.eventPhases)) {
+    if (!eventparams::parsePhaseSteps(step, !staticStep, spec.eventPhases, /*cleanupRuns=*/true)) {
         spec.eventPhases.clear();
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.Phase"));
         ready = false;
@@ -162,7 +171,8 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     // Player.Active: a phase belongs to the active player, so every phase's player already is the active one.
     if (who == QLatin1String("Player.Active")) {
         spec.player = TriggerSpec::PlayerFilter::Any;
-    } else if (!eventparams::playerFilter(who, spec.player)) {
+    } else if (!eventparams::playerFilter(who, spec.player, nullptr, nullptr, eventparams::PlayerWords::Phase,
+                                          &spec.playerNotRemembered)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.ValidPlayer"));
         ready = false;
     }
@@ -212,7 +222,13 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.revolt = trigger.param(QStringLiteral("Revolt")).trimmed() == QLatin1String("True");
     if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
         // A designation is read beside the gate by serverrules::phaseGateHolds; anything else stays manual.
-        if (!eventparams::designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), spec.designation)) {
+        TriggerSpec::DesignationCondition designation = TriggerSpec::DesignationCondition::None;
+        QString type;
+        if (eventparams::designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), designation,
+                                              &type)) {
+            spec.designation = designation;
+            spec.designationType = type;
+        } else {
             spec.designation = TriggerSpec::DesignationCondition::None;
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.CheckDefinedPlayer"));
             ready = false;
@@ -251,7 +267,8 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
     facts.controlsEnchanted = context.turnPlayerControlsEnchanted;
     facts.isRemembered = context.turnPlayerIsRemembered;
     facts.controlsRememberedCard = context.turnPlayerControlsRemembered;
-    return eventparams::playerAccepts(spec.player, spec.playerActive, facts);
+    facts.isCardOwner = context.turnPlayerIsCardOwner;
+    return eventparams::playerAccepts(spec.player, spec.playerActive, facts, spec.playerNotRemembered);
 }
 
 } // namespace

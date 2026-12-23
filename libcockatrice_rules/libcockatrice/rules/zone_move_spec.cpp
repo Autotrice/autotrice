@@ -39,6 +39,54 @@ bool ZoneMoveSpec::zoneFromName(const QString &name, Zone &out)
     return false;
 }
 
+QString ZoneMoveSpec::serverZoneName(const QString &forgeZone)
+{
+    Zone zone;
+    if (!zoneFromName(forgeZone.trimmed(), zone)) {
+        return {};
+    }
+    // The zone names of the protocol (ZoneNames): the rules library has no dependency on the utility library, so
+    // they are spelled here once instead of in each effect's if-chain.
+    switch (zone) {
+        case Zone::Battlefield:
+            return QStringLiteral("table");
+        case Zone::Hand:
+            return QStringLiteral("hand");
+        case Zone::Graveyard:
+            return QStringLiteral("grave");
+        case Zone::Library:
+            return QStringLiteral("deck");
+        case Zone::Exile:
+            return QStringLiteral("rfg");
+        case Zone::Stack:
+            return QStringLiteral("stack");
+        case Zone::Command:
+            return QStringLiteral("command");
+        case Zone::Sideboard:
+            return QStringLiteral("sb");
+        case Zone::Ante:
+        case Zone::Any: // `Any` / `All`: no single server zone
+            return {};
+    }
+    return {};
+}
+
+bool ZoneMoveSpec::serverZoneNames(const QString &forgeZones, QStringList &out)
+{
+    QStringList names;
+    for (const QString &part : forgeZones.split(QLatin1Char(','))) {
+        const QString name = serverZoneName(part);
+        if (name.isEmpty()) {
+            return false;
+        }
+        if (!names.contains(name)) {
+            names.append(name);
+        }
+    }
+    out = names;
+    return !out.isEmpty();
+}
+
 /// True when the SVar @p name is exactly "if this would leave the battlefield, exile it instead".
 static bool isExileInsteadOfLeaving(const QString &name, const QMap<QString, QString> &svars)
 {
@@ -276,6 +324,13 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("AttachedTo") && !spec.all && !value.isEmpty()) {
             spec.attachedTo = value;
+        } else if (key == QLatin1String("AttachAfter") && !spec.all) {
+            // The host is chosen after the found card is picked (library_search_handler); an empty value names nothing.
+            if (value.isEmpty()) {
+                refuse(QStringLiteral("param:ChangeZone.AttachAfter"));
+            } else {
+                spec.attachAfter = value;
+            }
         } else if (key == QLatin1String("AttachedToPlayer") && !spec.all && !value.isEmpty()) {
             spec.attachedToPlayer = value;
         } else if (key == QLatin1String("Transformed") && !spec.all) {
@@ -311,8 +366,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             // ZONE-MOVE-OPTIONS: the cards go to exile face down, for every variant that can exile (ChangeZone,
             // ChangeZoneAll, Dig). Only a move into exile reads it (checked below).
             isTrue(key, value, spec.exileFaceDown);
-        } else if (key == QLatin1String("StaticEffect") && !spec.all) {
-            spec.staticEffect = value; // CHANGEZONE-STATIC
+        } else if (key == QLatin1String("StaticEffect")) {
+            spec.staticEffect = value; // CHANGEZONE-STATIC (ChangeZone and ChangeZoneAll)
         } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
             spec.staticEffectCheck = value;
         } else if (key == QLatin1String("StaticEffectSVarCompare") && !spec.all) {
@@ -322,6 +377,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("Imprint")) {
             isTrue(key, value, spec.imprint); // CHOSEN-STATE: the moved cards are imprinted on the source
+        } else if (key == QLatin1String("ImprintLast") && !spec.all) {
+            isTrue(key, value, spec.imprintLast); // ChangeZone: only the last moved card is imprinted (needs Imprint$)
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay")) {
             spec.untilHostLeaves =
                 true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
@@ -404,8 +461,10 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             if (!ok || spec.libraryPositionAlternative < -1) {
                 refuse(QStringLiteral("expr:ChangeZone.LibraryPositionAlternative"));
             }
-        } else if (key == QLatin1String("ThisDefinedAndTgts") && value == QLatin1String("Self") && !spec.all) {
-            spec.sourceMovesToo = true; // the shape is checked below, once everything is read
+        } else if (key == QLatin1String("ThisDefinedAndTgts") && !spec.all &&
+                   (value == QLatin1String("Self") || value == QLatin1String("ParentTarget"))) {
+            spec.sourceMovesToo = true;      // the shape is checked below, once everything is read
+            spec.sourceMovesTooForm = value; // Self: the ability's source; ParentTarget: the parent link's target
         } else if (key == QLatin1String("AtRandom") && !spec.all) {
             isTrue(key, value, spec.atRandom);
         } else if (key == QLatin1String("Hidden")) {
@@ -448,28 +507,27 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     if (!spec.hasDestination) {
         refuse(QStringLiteral("zone-zone:"));
     }
-    // Only a library search reads these two; any other origin leaves them as an unsupported parameter.
+    // Only a library search reads NoShuffle; any other origin leaves it as an unsupported parameter. DifferentNames
+    // is read by a library search and by the untargeted graveyard pick (planChosen), so it is kept for both.
     const bool fromLibrary = spec.origins.size() == 1 && spec.origins.first() == Zone::Library;
-    if (spec.differentNames && !fromLibrary) {
-        refuse(QStringLiteral("zone-param:DifferentNames"));
-    }
     if (spec.noShuffle && !fromLibrary) {
         refuse(QStringLiteral("zone-param:NoShuffle"));
     }
     if (spec.sourceMovesToo) {
-        // Read only for a plain targeted move of an ability's source. With no target the resolver stops before the
-        // move, so at least one target must be required (`TargetMin$ 0` stays manual). Two cards put into a library
-        // without a shuffle would need an order.
+        // Read only for a plain targeted move of an ability's source. `TargetMin$ 0` is allowed: the resolver runs
+        // the link for the source alone when no target was chosen (namesItselfBesideTargets in
+        // server_card_effects.cpp). Two cards put into a library without a shuffle would need an order.
         static const QSet<QString> plain = {
-            QStringLiteral("Origin"),  QStringLiteral("Destination"),        QStringLiteral("LibraryPosition"),
-            QStringLiteral("Shuffle"), QStringLiteral("ThisDefinedAndTgts"), QStringLiteral("Tapped")};
-        auto atLeastOne = [&](const QString &key) {
+            QStringLiteral("Origin"),         QStringLiteral("Destination"),        QStringLiteral("LibraryPosition"),
+            QStringLiteral("Shuffle"),        QStringLiteral("ThisDefinedAndTgts"), QStringLiteral("Tapped"),
+            QStringLiteral("RememberChanged")};
+        auto atLeast = [&](const QString &key, int least) {
             bool ok = false;
             const int n = ability.param(key).trimmed().toInt(&ok);
-            return !ability.has(key) || (ok && n >= 1);
+            return !ability.has(key) || (ok && n >= least);
         };
         bool supported = ability.kind != QLatin1String("SP") && ability.has(QStringLiteral("ValidTgts")) &&
-                         atLeastOne(QStringLiteral("TargetMin")) && atLeastOne(QStringLiteral("TargetMax")) &&
+                         atLeast(QStringLiteral("TargetMin"), 0) && atLeast(QStringLiteral("TargetMax"), 1) &&
                          spec.origins.size() == 1 &&
                          (spec.origins.first() == Zone::Battlefield || spec.origins.first() == Zone::Graveyard) &&
                          (spec.destination != Zone::Library || spec.shuffle);

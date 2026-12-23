@@ -64,6 +64,10 @@ struct RememberedCards
     /// An earlier link of this resolve remembered (possibly nothing). A `Defined$ Remembered` link with no earlier
     /// producer reads a remembering from another resolve, which the server doesn't keep, so it is refused.
     bool produced = false;
+    /// A link explicitly produced a remembered set even when it held nothing (Bookkeeping's RememberAll$): a pass
+    /// frame keeps `produced` when one ran inside it, so a later `IsRemembered` reads a known-empty set, not an
+    /// unknown one.
+    bool producedExplicitly = false;
     /// The most cards one player discarded in this resolve's RememberDiscarded Discard (Windfall); -1 when none ran.
     int highestDiscarded = -1;
     bool cleared = false; // F3-4: a `ClearRemembered$ True` Cleanup ran earlier in this chain
@@ -72,6 +76,14 @@ struct RememberedCards
     /// Planning-time only, like the cards: not kept across a pause (a later segment refuses instead).
     QList<Server_Player *> players;
     bool playersProduced = false;
+    /// The hands an earlier RevealHand of this resolve showed to the caster (every card they held then), by player.
+    /// A count of the targeted player's hand reads one only when it still holds exactly these cards, so a count
+    /// never looks into an unrevealed hand.
+    QHash<const Server_Player *, QList<Server_Card *>> revealedHands;
+    /// The UnlessCost$ of a `RememberDamaged$ True` link was paid, so that link damaged (and remembered) nobody. A
+    /// `ConditionPlayerDefined$ Remembered` gate then reads "no player" instead of an unknown memory. Planning-time
+    /// only, like the players.
+    bool damageSkipped = false;
     /// RAMP-SEARCH: cards an earlier link of this plan already takes out of the library. The library still holds them
     /// while the later links are planned, so each library pick leaves these out.
     QSet<const Server_Card *> movedFromLibrary;
@@ -110,6 +122,9 @@ struct RememberedCards
     /// Planning-time only: cards an earlier link of this resolve plans to put onto a player's battlefield (e.g., Dig
     /// DestinationZone$ Battlefield) so later links (Pump Defined$ Remembered) find them on the battlefield.
     QHash<const Server_Card *, Server_Player *> enteringBattlefield;
+    /// #2555: every card an earlier ChangeZone link of this resolve returns from a graveyard to a player's battlefield,
+    /// remembered or not, so an AlterAttribute that names the same card (Presumed Dead's "and suspect it") finds it.
+    QHash<const Server_Card *, Server_Player *> returningToBattlefield;
     /// M5c: what an earlier Animate link of this resolve makes a card become: its types after the type change and the
     /// Enchant restrictions it gains. A later Attach link judges the animated Aura by them, since the buff that will
     /// carry them only exists once the plan runs.
@@ -228,8 +243,14 @@ struct EffectPlanContext
     /// CR 702.131c: an instant/sorcery with Ascend whose caster controls 10+ permanents projects city's blessing
     /// during planning before the resolve grants it.
     bool plannedAscend = false;
+    /// An earlier link of this plan moves remembered cards to where the planning board doesn't show them, so an amount
+    /// that counts remembered cards in a zone can't be read yet: it is refused, never counted as zero.
+    bool rememberedMoved = false;
     /// Set to true when an amount counts cards inside a library (PromptCursor::readLibraryCards); may be null.
     bool *readLibraryCards = nullptr;
+    /// Fill each battlefield card's owner (`Permanent.TargetedPlayerOwn` and the like) from the owner the server
+    /// records on the card. Off by default: most reads don't ask who owns a permanent.
+    bool resolveCardOwners = false;
     /// C1-10: another link of this resolve (before this one) already draws from or changes a library, or one after
     /// it reads or changes one. A handler that plans a replaced draw passes these on, so a Dig body that reads the real
     /// top of the library is refused when another link would make those cards stale.
@@ -379,6 +400,14 @@ QString planLibraryRemembered(const rules::ScriptAbility &link,
                               const rules::ZoneMoveSpec &spec,
                               const EffectPlanContext &ctx,
                               EffectPlan &out);
+/// CHANGEZONE-STATIC: appends to @p out the permanent animation a `StaticEffect$` SVar names, for @p cards once they
+/// are on the battlefield (ChangeZone and ChangeZoneAll share it). @p moved, when set, are the cards a move of this
+/// plan really moved, so only those get it. Returns the refusal reason, or an empty string.
+QString planStaticEffectBuff(const rules::ZoneMoveSpec &spec,
+                             const EffectPlanContext &ctx,
+                             const QList<Server_Card *> &cards,
+                             EffectPlan &out,
+                             std::shared_ptr<QSet<const Server_Card *>> moved = nullptr);
 /// `DB$ Shuffle` (library_search_handler.cpp): the caster shuffles their library.
 std::shared_ptr<const EffectHandler> makeShuffleHandler();
 /// Why a card can't be put onto the battlefield automatically (an Aura, counters, a veto), or an empty string
@@ -388,13 +417,24 @@ std::shared_ptr<const EffectHandler> makeShuffleHandler();
 QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card, bool attaching = false);
 /// CHANGEZONE-ATTACHED: why @p card can't enter the battlefield attached to @p host (on @p hostController's
 /// battlefield), or an empty string (effects/zone_handler.cpp). @p enterFace, when set, is the face the card enters
-/// with (a transformed return), whose types and `Enchant` restriction are the ones that matter.
+/// with (a transformed return), whose types and `Enchant` restriction are the ones that matter. @p unsure, when set,
+/// tells a host the server can't judge (true) from one the rules forbid (false).
 QString attachedToRefusal(const EffectPlanContext &ctx,
                           Server_Card *card,
                           Server_Player *owner,
                           Server_Card *host,
                           Server_Player *hostController,
-                          const rules::CardFace *enterFace = nullptr);
+                          const rules::CardFace *enterFace = nullptr,
+                          bool *unsure = nullptr);
+/// CANTATTACH: why a `Mode$ CantAttach` static ("can't be equipped", "can be attached only to a legendary creature")
+/// stops @p card, about to enter under @p enterer's control with @p enterFace, from entering attached to @p host, or an
+/// empty string (effects/attach_handler.cpp). @p unsure is set when the server can't tell.
+QString enteringCantAttachRefusal(const EffectPlanContext &ctx,
+                                  const Server_Card *card,
+                                  const rules::CardFace *enterFace,
+                                  Server_Player *enterer,
+                                  const Server_Card *host,
+                                  bool *unsure = nullptr);
 /// Attaches @p card, just entered on @p enterer's battlefield, to @p host and logs it for @p logPlayer. Does nothing
 /// when either card is no longer where it was planned.
 void attachEnteredCard(GameEventStorage &ges,

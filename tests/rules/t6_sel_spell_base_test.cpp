@@ -99,16 +99,18 @@ TEST(T6SelSpellBase, TargetSpecBlamesTheValidTgtsParameter)
     // A card-selector part the reader refuses is named with the parameter that sent it, never bare.
     EXPECT_EQ(TargetSpec::parse(QStringLiteral("Creature.Unreadable")).unsupported,
               QStringList{QStringLiteral("ValidTgts.Unreadable")});
-    const TargetSpec ability = TargetSpec::parse(QStringLiteral("Creature.!hasManaAbility"));
+    const TargetSpec ability = TargetSpec::parse(QStringLiteral("Creature.!Frobnicated"));
     EXPECT_FALSE(ability.isSupported());
-    EXPECT_EQ(ability.unsupported, QStringList{QStringLiteral("ValidTgts.!hasManaAbility")});
+    EXPECT_EQ(ability.unsupported, QStringList{QStringLiteral("ValidTgts.!Frobnicated")});
     // The player forms keep their own single reason (the whole form, not just its property).
     // `Player.!CardOwner` is enforced now (Crown of Doom); a property the target reader can't judge is still named.
     const TargetSpec notOwner = TargetSpec::parse(QStringLiteral("Player.!CardOwner"));
     EXPECT_TRUE(notOwner.isSupported());
     EXPECT_TRUE(notOwner.notCardOwner);
-    EXPECT_EQ(TargetSpec::parse(QStringLiteral("Player.LostLifeThisTurn")).unsupported,
-              QStringList{QStringLiteral("ValidTgts.Player.LostLifeThisTurn")});
+    // `Player.LostLifeThisTurn` is read from the turn history now; the opponent form isn't.
+    EXPECT_TRUE(TargetSpec::parse(QStringLiteral("Player.LostLifeThisTurn")).isSupported());
+    EXPECT_EQ(TargetSpec::parse(QStringLiteral("Opponent.LostLifeThisTurn")).unsupported,
+              QStringList{QStringLiteral("ValidTgts.Opponent.LostLifeThisTurn")});
     EXPECT_EQ(TargetSpec::parse(QStringLiteral("Player.Bogus")).unsupported,
               QStringList{QStringLiteral("ValidTgts.Player.Bogus")});
 }

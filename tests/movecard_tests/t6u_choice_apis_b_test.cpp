@@ -133,6 +133,18 @@ const char *kScripts[][2] = {
      "VoteSubAbility$ DBAfter\nSVar:VGain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ Gain\n"
      "SVar:VLose:DB$ GainLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\nSVar:DBAfter:DB$ GainLife | "
      "Defined$ You | LifeAmount$ 5\n"},
+    // AssignGroup: the caster sorts every player into a friend or foe group, then each choice runs once per player
+    // of its group with that player remembered.
+    {"assign_group",
+     "Name:Test Assign Group\nManaCost:B\nTypes:Sorcery\nA:SP$ AssignGroup | Defined$ Player | Choices$ AGFriend,AGFoe "
+     "| AILogic$ FriendOrFoe\nSVar:AGFriend:DB$ GainLife | Defined$ Remembered | LifeAmount$ 1 | SpellDescription$ "
+     "Friend\nSVar:AGFoe:DB$ GainLife | Defined$ Remembered | LifeAmount$ 2 | SpellDescription$ Foe\n"},
+    // A choice that is itself a RepeatEach over the group: the server unwraps it and runs the inner chain per player.
+    {"assign_group_nested",
+     "Name:Test Assign Group Nested\nManaCost:B\nTypes:Sorcery\nA:SP$ AssignGroup | Defined$ Player | Choices$ "
+     "ANFriend,ANFoe\nSVar:ANFriend:DB$ RepeatEach | RepeatPlayers$ Remembered | RepeatSubAbility$ ANSub\n"
+     "SVar:ANFoe:DB$ GainLife | Defined$ Remembered | LifeAmount$ 5\nSVar:ANSub:DB$ GainLife | Defined$ Remembered | "
+     "LifeAmount$ 1\n"},
 };
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
@@ -151,7 +163,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Pile Default", "Test Pile Zone", "Test Vote Message", "Test Vote Each",
-                             "Test Vote Each Bad", "Test Vote Sub", "Test Sorcery Alpha", "Test Vote Council"}) {
+                             "Test Vote Each Bad", "Test Vote Sub", "Test Sorcery Alpha", "Test Vote Council",
+                             "Test Assign Group", "Test Assign Group Nested"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -395,17 +408,23 @@ TEST_F(ChoiceApisBTest, EachVoteRunsEveryVotedChoice)
     EXPECT_EQ(players[0]->getLifeTotal(), 44) << "Gain ran twice (1 + 1) and Lose once (2)";
 }
 
-// Expropriate stays manual (#2255): its money vote takes "a permanent owned by the voter", and the server doesn't track
-// who owns a permanent, so nothing is asked and nothing happens.
-TEST_F(ChoiceApisBTest, ExpropriateStaysManual)
+// Expropriate's money vote (#2255) takes "a permanent owned by the voter". The owner is recorded on the
+// battlefield now, so the vote is asked and the chosen permanent changes controller.
+TEST_F(ChoiceApisBTest, ExpropriateMoneyVoteTakesAnOwnedPermanent)
 {
     startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(bear, nullptr);
     CAST(spell, "Test Sorcery Alpha", players[0]);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_FALSE(requestOf(ges).has_prompt()) << "no vote is asked for a card that can't finish";
-    EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // A: Time
+    ASSERT_EQ(answerPending({1}), Response::RespOk); // B: Money
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "a prompt is left after B's money vote";
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // C: Time
+    EXPECT_EQ(bear->getZone()->getPlayer(), players[0]) << "the money vote gave B's permanent to the caster";
+    EXPECT_EQ(bear->getOwnerPlayerId(), players[1]->getPlayerId()) << "a control change leaves the owner";
 }
 
 // EachVote$ with a creature each voter controls: every take vote has its own voter choose one of their creatures, and
@@ -478,6 +497,47 @@ TEST_F(ChoiceApisBTest, VoteSubAbilityRunsAfterTheVote)
     ASSERT_EQ(answerPending({0}), Response::RespOk);
     ASSERT_EQ(answerPending({0}), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 46) << "Gain (1) then the sub-ability (5)";
+}
+
+// AssignGroup: only the caster is asked, once per player; each choice then runs once per player of its group, with
+// that player remembered (Defined$ Remembered), and one undo takes the whole assignment back.
+TEST_F(ChoiceApisBTest, AssignGroupRunsEachChoiceForThePlayersOfItsGroup)
+{
+    startGame();
+    CAST(spell, "Test Assign Group", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_TRUE(request.has_prompt());
+    EXPECT_EQ(request.prompt().text(), "A: friend or foe");
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // A: friend
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // B: friend
+    ASSERT_EQ(answerPending({1}), Response::RespOk); // C: foe
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 41) << "A is a friend: 1 life";
+    EXPECT_EQ(players[1]->getLifeTotal(), 41) << "B is a friend: 1 life";
+    EXPECT_EQ(players[2]->getLifeTotal(), 42) << "C is a foe: 2 life";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    for (Server_Player *p : players) {
+        EXPECT_EQ(p->getLifeTotal(), 40) << "one undo takes back every group's choice";
+    }
+}
+
+// A choice that is a RepeatEach over the group runs its inner chain for every player of that group.
+TEST_F(ChoiceApisBTest, AssignGroupUnwrapsARepeatedChoice)
+{
+    startGame();
+    CAST(spell, "Test Assign Group Nested", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // A: friend
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // B: friend
+    ASSERT_EQ(answerPending({1}), Response::RespOk); // C: foe
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 41);
+    EXPECT_EQ(players[1]->getLifeTotal(), 41);
+    EXPECT_EQ(players[2]->getLifeTotal(), 45) << "the foe choice is not a loop: 5 life";
 }
 
 } // namespace

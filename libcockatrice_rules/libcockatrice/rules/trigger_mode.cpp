@@ -156,8 +156,8 @@ void parseMutates(const ScriptAbility &trigger, TriggerSpec &spec)
                              {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
-                                               QStringLiteral("ValidCard"));
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
     spec.execute = trigger.param(QStringLiteral("Execute")).trimmed();
 }
@@ -198,22 +198,78 @@ void registerDungeonCompletedTrigger(TriggerModeRegistry &registry)
     mode.events.append(rule);
     registry.add(mode);
 }
+/// Mode$ PayCumulativeUpkeep: the expanded `K:Cumulative upkeep` link answered (paid or declined), noted by the
+/// unless payment in server_card_effects.cpp. ValidCard$ judges the permanent (Card.Self for every card that watches
+/// its own upkeep) and Paid$ True/False narrows to one answer; absent matches either. The event carries the
+/// permanent's last-known facts, so a declined upkeep (the permanent was sacrificed) still reads its age counters.
+void parsePayCumulativeUpkeep(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::PayCumulativeUpkeep;
+    eventparams::checkParams(trigger, spec, QStringLiteral("PayCumulativeUpkeep"),
+                             {"ValidCard", "Paid", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    const QString paid = trigger.param(QStringLiteral("Paid")).trimmed();
+    if (paid.isEmpty()) {
+        spec.paid = TriggerSpec::PaidFilter::Any;
+    } else if (paid == QLatin1String("True")) {
+        spec.paid = TriggerSpec::PaidFilter::Paid;
+    } else if (paid == QLatin1String("False")) {
+        spec.paid = TriggerSpec::PaidFilter::NotPaid;
+    } else {
+        spec.unsupported.append(QStringLiteral("trigger-param:PayCumulativeUpkeep.Paid"));
+    }
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+    spec.execute = trigger.param(QStringLiteral("Execute")).trimmed();
+}
+
+bool payCumulativeUpkeepMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes &&
+           (spec.paid == TriggerSpec::PaidFilter::Any ||
+            (spec.paid == TriggerSpec::PaidFilter::Paid) == context.upkeepPaid);
+}
+
+void registerPayCumulativeUpkeepTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("PayCumulativeUpkeep");
+    mode.apis = {QStringLiteral("PayCumulativeUpkeep")};
+    mode.parse = parsePayCumulativeUpkeep;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::PayCumulativeUpkeep;
+    rule.matches = payCumulativeUpkeepMatches;
+    // A declined upkeep sacrifices the source first, so its own watcher is a leaver by the time it is offered.
+    rule.watchesLeavers = true;
+    rule.defaultText = QStringLiteral("Whenever a cumulative upkeep is paid or not paid.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
 /// `Phase$` as Cockatrice phase numbers, for the modes that narrow by phase (Crewed, ...). The same names
 /// changes_zone.cpp reads: a comma list of steps, each a name or an `A->B` range in turn order. False when a name is
 /// unknown or a range runs backwards.
 bool parseEventPhases(const QString &text, QList<int> &out)
 {
+    // The same names eventparams::parsePhaseSteps reads, including Forge's spaced step names.
     static const QHash<QString, int> numbers = {{"Untap", 0},
                                                 {"Upkeep", 1},
                                                 {"Draw", 2},
                                                 {"Main1", 3},
+                                                {"Precombat Main", 3},
+                                                {"Begin Combat", 4},
                                                 {"BeginCombat", 4},
                                                 {"Declare Attackers", 5},
                                                 {"Declare Blockers", 6},
                                                 {"First Strike Damage", 7},
                                                 {"Combat Damage", 7},
+                                                {"End Combat", 8},
                                                 {"EndCombat", 8},
                                                 {"Main2", 9},
+                                                {"Postcombat Main", 9},
                                                 {"End of Turn", 10},
                                                 {"End Of Turn", 10}};
     out.clear();
@@ -470,7 +526,8 @@ void parseProliferate(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(
         trigger, spec, QStringLiteral("Proliferate"),
         {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn", "OpponentTurn"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr, nullptr,
+                                   eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Proliferate.ValidPlayer"));
     }
     eventparams::parseTurnFilter(trigger, spec, QStringLiteral("Proliferate"));
@@ -545,7 +602,8 @@ void parseBecomeMonarch(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::BecomeMonarch;
     eventparams::checkParams(trigger, spec, QStringLiteral("BecomeMonarch"),
                              {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "BeginTurn"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr, nullptr,
+                                   eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.ValidPlayer"));
     }
     if (trigger.has(QStringLiteral("BeginTurn"))) {
@@ -626,7 +684,8 @@ void parseGiveGift(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::GiveGift;
     eventparams::checkParams(trigger, spec, QStringLiteral("GiveGift"),
                              {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr, nullptr,
+                                   eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:GiveGift.ValidPlayer"));
     }
 }
@@ -791,7 +850,7 @@ void parsePlayerSubject(const ScriptAbility &trigger,
     }
     eventparams::checkParams(trigger, spec, mode, known);
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr,
-                                   &spec.playerControls)) {
+                                   &spec.playerControls, eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
     }
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
@@ -835,6 +894,14 @@ void parseForetell(const ScriptAbility &trigger, TriggerSpec &spec)
     parsePlayerSubject(trigger, spec, QStringLiteral("Foretell"));
 }
 
+/// Mode$ CollectEvidence: a player collected evidence, exiling cards from their graveyard whose mana values total the
+/// amount as a cost (CR 701.59). ValidPlayer$ names who.
+void parseCollectEvidence(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::CollectEvidence;
+    parsePlayerSubject(trigger, spec, QStringLiteral("CollectEvidence"));
+}
+
 /// Mode$ Shuffled: a player shuffled their library. ValidPlayer$ names who.
 void parseShuffled(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -861,10 +928,15 @@ void parseChangesController(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.ValidOriginalController"));
     }
     const QString controller = trigger.param(QStringLiteral("TriggerController")).trimmed();
-    if (!controller.isEmpty() && controller != QLatin1String("TriggeredCardController")) {
+    if (!controller.isEmpty() &&
+        !eventparams::readTriggerController(trigger, spec,
+                                            {TriggerSpec::TriggerPlayer::TriggeredCardController,
+                                             TriggerSpec::TriggerPlayer::TriggeredOriginalController})) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.TriggerController"));
     }
-    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+    if (!eventparams::readOptionalDecider(trigger, spec)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.OptionalDecider"));
+    }
 }
 
 bool changesControllerMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -988,6 +1060,22 @@ void registerForetellTrigger(TriggerModeRegistry &registry)
     rule.matches = playerSubjectMatches;
     rule.subjectIsPlayer = true; // the player who foretold is the subject
     rule.defaultText = QStringLiteral("Whenever a player foretells a card.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerCollectEvidenceTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("CollectEvidence");
+    mode.apis = {QStringLiteral("CollectEvidence")};
+    mode.parse = parseCollectEvidence;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::CollectEvidence;
+    rule.matches = playerSubjectMatches;
+    rule.subjectIsPlayer = true; // the player who collected is the subject
+    rule.defaultText = QStringLiteral("Whenever a player collects evidence.");
     mode.events.append(rule);
     registry.add(mode);
 }
@@ -1459,6 +1547,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerTransformedTrigger(*this);
     registerCounterAddedTrigger(*this);
     registerClashedTrigger(*this);
+    registerPayCumulativeUpkeepTrigger(*this);
     registerRolledDieTrigger(*this);
     registerFlippedCoinTrigger(*this);
     registerExploitedTrigger(*this);
@@ -1480,6 +1569,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerTurnBeginTrigger(*this);
     registerPayLifeTrigger(*this);
     registerForetellTrigger(*this);
+    registerCollectEvidenceTrigger(*this);
     registerShuffledTrigger(*this);
     registerChangesControllerTrigger(*this);
     registerDayTimeChangesTrigger(*this);

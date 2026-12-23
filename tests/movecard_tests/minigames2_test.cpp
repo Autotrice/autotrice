@@ -101,8 +101,9 @@ const char *kScripts[][2] = {
      "Name:Test Clash\nManaCost:B\nTypes:Sorcery\nA:SP$ Clash | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
      "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ "
      "2\n"},
-    {"clashmany",
-     "Name:Test Clash Many\nManaCost:B\nTypes:Sorcery\nA:SP$ Clash | RememberClasher$ True | WinSubAbility$ DBWin\n"
+    // Defined$ names the opponent; a form that names nobody is refused before the clash prompts.
+    {"clashnobody",
+     "Name:Test Clash Nobody\nManaCost:B\nTypes:Sorcery\nA:SP$ Clash | Defined$ Nobody | WinSubAbility$ DBWin\n"
      "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"},
     {"fof",
      "Name:Test Fof\nManaCost:B\nTypes:Instant\nA:SP$ PeekAndReveal | PeekAmount$ 3 | RememberRevealed$ True | NoPeek$ "
@@ -115,7 +116,7 @@ const char *kScripts[][2] = {
     {"fofface",
      "Name:Test Fof Face\nManaCost:B\nTypes:Instant\nA:SP$ PeekAndReveal | PeekAmount$ 3 | RememberRevealed$ True | "
      "NoPeek$ True | SubAbility$ DBTwoPiles\nSVar:DBTwoPiles:DB$ TwoPiles | Defined$ You | DefinedCards$ Remembered | "
-     "Separator$ Opponent | FaceDown$ One | ChosenPile$ DBHand\nSVar:DBHand:DB$ ChangeZone | Defined$ Remembered | "
+     "Separator$ Opponent | FaceDown$ Bogus | ChosenPile$ DBHand\nSVar:DBHand:DB$ ChangeZone | Defined$ Remembered | "
      "Origin$ Library | Destination$ Hand\n"},
     // trigger:Clashed: Won$ True/False narrows a Mode$ Clashed watcher to the winner or the loser of the clash.
     {"clashwatcher",
@@ -141,7 +142,7 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Clash", "Test Clash Many", "Test Fof", "Test Fof Face", "Test Clash Watcher"}) {
+    for (const char *name : {"Test Clash", "Test Clash Nobody", "Test Fof", "Test Fof Face", "Test Clash Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -379,7 +380,7 @@ TEST_F(MiniTest, ClashTieOrLossRunsOtherwiseSubAbility)
 TEST_F(MiniTest, UnsupportedClashAndTwoPilesShapesStayManual)
 {
     startGame();
-    for (const char *name : {"Test Clash Many", "Test Fof Face"}) {
+    for (const char *name : {"Test Clash Nobody", "Test Fof Face"}) {
         CAST(spell, name, players[0]);
         GameEventStorage ges;
         resolve(players[0], spell, ges);

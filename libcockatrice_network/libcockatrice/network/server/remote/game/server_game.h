@@ -318,8 +318,9 @@ private:
     /// M1-3: the cleanup step has no Cockatrice phase; Phase$ Cleanup lines use this number.
     static constexpr int CLEANUP_PHASE = 11;
     static constexpr int MAXIMUM_HAND_SIZE = 7;
-    /// Cleanup step: the Phase$ Cleanup hooks, then the hand-size check. True when the active player's hand is over
-    /// their limit (HAND_SIZE_EXCEEDED sent): the caller holds the turn.
+    /// Cleanup step: the Phase$ Cleanup hooks, then the hand-size check (Commander rules). True when the active
+    /// player's hand is over their limit (HAND_SIZE_EXCEEDED sent): the caller holds the turn. An offered cleanup
+    /// trigger is held through cleanupTriggerHold instead.
     bool runCleanupHooks(GameEventStorage &ges);
     /// The maximum hand size of @p player now (statics included); -1 when unlimited.
     int handSizeLimit(Server_Player *player);
@@ -657,6 +658,9 @@ public:
     /// attack against @p playerId (`Target$ Player.attackedBySourceThisTurn`), and tracks per-player distinct
     /// opponents attacked this turn when @p attackerPlayerId >= 0.
     void noteAttackedPlayer(QPair<quintptr, int> source, int playerId, bool attacked, int attackerPlayerId = -1);
+    /// REGEN-THIS-TURN: tallies a use of a regeneration shield on @p source (identity and zone-change count) for the
+    /// `Count$RegeneratedThisTurn` amount.
+    void noteRegenerated(QPair<quintptr, int> source);
     /// BLOCKED-THIS-TURN: records the current combat's blockers in the turn history when @p locked, or drops them when
     /// the blocks are unconfirmed. The record outlives the combat so `blockedThisTurn` stays readable in later phases.
     void noteBlocksLocked(bool locked);
@@ -801,10 +805,22 @@ public:
     /// @p firstCardInDrawStep: Drawn events, 1 for the first card the player drew in the draw step, 0 for another,
     /// -1 when not a draw in the draw step.
     void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1, int firstCardInDrawStep = -1);
+    /// Notes counters of @p counterType (the server's name, "energy") put on player @p playerId: CounterAddedOnce
+    /// for a player. Nothing when automation is off or @p amount is not positive.
+    void notePlayerCounterEvent(int playerId, const QString &counterType, int amount);
+    /// Notes @p change counters of @p kind removed from (positive) or put back on (negative) player @p playerId this
+    /// turn, for `Count$CountersRemovedThisTurn`. Nothing when automation is off.
+    void notePlayerCountersRemoved(int playerId, const QString &kind, int change);
     /// Notes a permanent changing controller (Mode$ ChangesController); @p originalControllerId controlled it before.
     void noteControllerChanged(QObject *card, int originalControllerId);
     /// Notes day becoming night or night becoming day (Mode$ DayTimeChanges).
     void noteDayTimeChanged(DayTime before, DayTime after, int controllerId);
+    /// CR 730: sets day or night when @p after differs from it, notes the change, and shows every Daybound or
+    /// Nightbound permanent the face its keyword asks for. The attribute events go to @p ges.
+    void setDayTimeAndTransform(DayTime after, int controllerId, GameEventStorage &ges);
+    /// CR 702.145: shows every Daybound/Nightbound permanent on a battlefield the face for the current day/night
+    /// state, recording each change in @p ges. @p noteEvents fires Transformed for each change (false on undo).
+    void showDayNightBoundFaces(GameEventStorage &ges, bool noteEvents = true);
     /// CR 700.14: records @p amount mana spent by @p playerId to cast a spell this turn and notes ManaExpend.
     void noteManaSpentToCastSpell(int playerId, int amount);
     void clearEntered()
@@ -1122,16 +1138,22 @@ public:
     /// Returns true when it halted.
     bool passTurn(bool force = false);
     /// Ends the turn. Commander rules: cleanup runs once and holds the turn while the active player's hand is over
-    /// their limit (see handSizeHeldPlayer()), unless @p force (a judge's pass) says to go on anyway.
+    /// their limit (see handSizeHeldPlayer()), unless @p force (a judge's pass) says to go on anyway. Any ruleset:
+    /// a trigger offered in the cleanup step also holds the turn until it is dealt with (CR 514.3a).
     void nextTurn(bool force = false);
     /// The player whose cleanup is held for discarding down to their maximum hand size; -1 when none.
     int handSizeHeldPlayer() const;
+    /// The player whose cleanup is held for an offered trigger still on the stack; -1 when none.
+    int cleanupTriggerHeldPlayer() const;
     /// A player's choice to keep an oversized hand: lifts the hold and finishes the turn. False when @p playerId is
     /// not the held player.
     bool keepHandSize(int playerId, GameEventStorage &ges);
     /// After a command: releases the hold once the held player's hand is within their (re-evaluated) limit.
     /// True when the turn went on.
     bool releaseHandSizeHoldIfMet(GameEventStorage &ges);
+    /// After a command: releases a cleanup-trigger hold once nothing is offered on the stack any more, running
+    /// cleanup again. True when the turn went on.
+    bool releaseCleanupTriggerHoldIfMet(GameEventStorage &ges);
     /// EndTurn (CR 723): ends the turn at once and goes to the cleanup step, so neither the end step's triggers nor
     /// its stops come up. Anything still unfinished of the turn is skipped; cleanup and the next turn run as
     /// nextTurn().

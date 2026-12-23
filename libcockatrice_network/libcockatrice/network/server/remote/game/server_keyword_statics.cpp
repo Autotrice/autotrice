@@ -9,6 +9,7 @@
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_lost_abilities.h"
+#include "server_play_permissions.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 #include "server_top_card_statics.h"
@@ -473,8 +474,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     }
     const bool onTable = cardZone && cardZone->getName() == ZoneNames::TABLE;
     // A card in another zone is judged on every call: the cached grant entries are battlefield lines only.
-    const bool canCache =
-        onTable && !keywordWalkActive() && !abilityLossWalkActive() && !serverrules::isGrantingTypes();
+    const bool canCache = onTable && !serverrules::readingHalfway() && !keywordWalkActive() &&
+                          !abilityLossWalkActive() && !serverrules::isGrantingTypes();
     serverrules::BoardEvalCache *cache = canCache ? serverrules::activeEvalCache(game, library) : nullptr;
     if (cache) {
         if (const auto it = cache->grantedKeywords.constFind(card); it != cache->grantedKeywords.cend()) {
@@ -942,12 +943,14 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     return finish();
 }
 
-GrantedKeywords
-grantedHandKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
+                                      const rules::CardScriptLibrary &library,
+                                      const Server_Card *card,
+                                      const Server_CardZone *asHand)
 {
     GrantedKeywords result;
-    const Server_CardZone *zone = card ? card->getZone() : nullptr;
-    if (!game || !zone || zone->getName() != ZoneNames::HAND || card->getFaceDown()) {
+    const Server_CardZone *zone = asHand ? asHand : (card ? card->getZone() : nullptr);
+    if (!game || !card || !zone || zone->getName() != ZoneNames::HAND || (!asHand && card->getFaceDown())) {
         return result;
     }
     ContinuousWalk walk(game, library, card);
@@ -997,6 +1000,22 @@ grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &li
     }
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     const QString ownCost = face ? face->manaCost.trimmed() : QString();
+    // `CardManaCost` in a granted keyword is the graveyard card's own mana cost (CR 118.6 without one). A bare
+    // Harmonize is the same: the keyword as granted has no cost of its own.
+    const auto addKeyword = [&result, &ownCost](QString keyword) {
+        if (keyword == QLatin1String("Harmonize")) {
+            keyword = QStringLiteral("Harmonize:CardManaCost");
+        }
+        if (keyword.contains(QStringLiteral("CardManaCost"))) {
+            if (!rules::hasPayableManaCost(ownCost)) {
+                return;
+            }
+            keyword.replace(QStringLiteral("CardManaCost"), ownCost);
+        }
+        if (!result.keywords.contains(keyword)) {
+            result.keywords.append(keyword);
+        }
+    };
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability);
@@ -1017,19 +1036,26 @@ grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &li
         if (match == rules::Match::Unknown) {
             result.unknown = true;
         } else if (match == rules::Match::Yes) {
-            for (QString keyword : grant.keywords) {
-                if (keyword.contains(QStringLiteral("CardManaCost"))) {
-                    if (!rules::hasPayableManaCost(ownCost)) {
-                        continue; // a card without a mana cost can't pay "its mana cost" (CR 118.6)
-                    }
-                    keyword.replace(QStringLiteral("CardManaCost"), ownCost);
-                }
-                if (!result.keywords.contains(keyword)) {
-                    result.keywords.append(keyword);
-                }
+            for (const QString &keyword : grant.keywords) {
+                addKeyword(keyword);
             }
         }
     });
+    // GRAVEYARD-KEYWORDS: a resolved Pump that gave a graveyard card Escape or Unearth keeps the keyword in the play
+    // book's cast keywords (FlashbackGrantHandler), which outlive the card leaving the graveyard. They read like a
+    // static's grant while the card is the one they were put on (or the spell cast from it), and end with the turn.
+    for (const serverrules::CastKeyword &cast : game->getPlayBook().allCastKeywords()) {
+        if (cast.keyword.isEmpty() || cast.zone != QLatin1String(ZoneNames::GRAVE) ||
+            cast.epoch != game->getTurnHistoryEpoch() || qobject_cast<const Server_Card *>(cast.card.data()) != card) {
+            continue;
+        }
+        // In the graveyard it is the card as granted; on the stack, the spell is exactly one change later.
+        const int expected = inGrave ? cast.zoneChanges : cast.zoneChanges + 1;
+        if (cast.zoneChanges < 0 || card->getZoneChanges() != expected) {
+            continue; // it left and came back: a new object (CR 400.7)
+        }
+        addKeyword(cast.keyword);
+    }
     return result;
 }
 

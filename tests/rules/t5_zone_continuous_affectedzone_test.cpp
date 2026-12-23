@@ -58,9 +58,9 @@ TEST(T5ZoneContinuousAffectedZoneTest, AnUnreadStackKeywordKeepsOnlyItsKeywordRe
 
 TEST(T5ZoneContinuousAffectedZoneTest, AnUnreadHandKeywordKeepsOnlyItsKeywordReason)
 {
-    const QString line = handLine(QStringLiteral("AddKeyword$ Foretell"));
+    const QString line = handLine(QStringLiteral("AddKeyword$ Madness:ManaCost"));
     const QStringList veto = vetoOf(line);
-    EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:Foretell"))) << veto.join(',').toStdString();
+    EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:Madness"))) << veto.join(',').toStdString();
     EXPECT_FALSE(veto.contains(zoneReason("Hand"))) << veto.join(',').toStdString();
 }
 
@@ -112,15 +112,19 @@ TEST(T5ZoneContinuousAffectedZoneTest, AllWithPtOutsideTheBattlefieldStaysManual
     EXPECT_TRUE(vetoOf(line).contains(zoneReason("All"))) << vetoOf(line).join(',').toStdString();
 }
 
-TEST(T5ZoneContinuousAffectedZoneTest, EffectZoneAllIsAWalkedHostZone)
+TEST(T5ZoneContinuousAffectedZoneTest, EffectZoneAllColourStaticStaysManual)
 {
-    // The host-zone walk reads Battlefield, Graveyard, Exile, Command, Stack and All; a colour static hosted in any
-    // zone works from there.
+    // #2302: the server's colour walk (applyColorStatics) reads non-defining colour statics from the battlefield
+    // only, so one hosted in every zone would do nothing from a graveyard or exile: it names its host zone.
     const QString line = QStringLiteral(
         "Mode$ Continuous | Affected$ Card.Self | CharacteristicDefining$ False | EffectZone$ All | SetColor$ All");
     const QStringList veto = vetoOf(line);
-    EXPECT_FALSE(veto.contains(QStringLiteral("zone:Continuous.EffectZone.All"))) << veto.join(',').toStdString();
-    EXPECT_FALSE(veto.contains(QStringLiteral("static-param:Continuous.EffectZone"))) << veto.join(',').toStdString();
+    EXPECT_TRUE(veto.contains(QStringLiteral("zone:Continuous.EffectZone.All"))) << veto.join(',').toStdString();
+    // A printed command-zone line (Onakke Catacomb) isn't walked either.
+    const QStringList command =
+        vetoOf(QStringLiteral("Mode$ Continuous | EffectZone$ Command | Affected$ Creature | SetColor$ Black"));
+    EXPECT_TRUE(command.contains(QStringLiteral("zone:Continuous.EffectZone.Command")))
+        << command.join(',').toStdString();
 }
 
 TEST(T5ZoneContinuousAffectedZoneTest, AllColourLinesAreReadInEveryZone)

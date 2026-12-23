@@ -32,6 +32,9 @@ class Server_Card;
 struct PendingResolve;
 struct ResolveRecord;
 
+/// A RemoveKeyword$ walk is judging its lines: a card read now still shows the keywords it may be about to lose.
+bool keywordRemovalWalkActive();
+
 /// The keywords (K: lines) of the card's own face, plus those granted until end of turn (Pump/PumpAll) and those
 /// granted by continuous statics on the battlefield (computed from the board on each call, only in an automated
 /// game). Script-less tokens are unseen; face-down cards have none. When @p unknown is given it is set if a

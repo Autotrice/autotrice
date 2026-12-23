@@ -246,6 +246,15 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         }
         return QString();
     };
+    // SPAWNER-REF: a `Spawner>` subject reads the record of the trigger that spawned this link; the offer keeps it
+    // beside its own event. Without one (a link no trigger spawned) there is nothing to read.
+    const TriggerEventRecord *ownEvent =
+        ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
+    const TriggerEventRecord *event =
+        spec.spawner ? (ctx.spell && ctx.spell->hasSpawnerEvent() ? &ctx.spell->getSpawnerEvent() : nullptr) : ownEvent;
+    if (spec.spawner && !event) {
+        return QStringLiteral("the trigger that spawned this effect is no longer known; resolve it by hand");
+    }
     switch (spec.kind) {
         case Kind::Self: {
             Server_Card *self = ctx.sourcePermanent;
@@ -434,12 +443,12 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         case Kind::Triggered: {
             // DR2a: a discard or sacrifice names the card where it went (the graveyard), the object it became; nothing
             // when it has moved again (CR 400.7), which newCardPtr() reports as null.
-            Server_Card *named = ctx.triggeredCard;
-            if (!named && ctx.spell && ctx.spell->isOfferedTrigger()) {
-                const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
-                if (Server_Card *leaver = event.newCardPtr()) {
+            // SPAWNER-REF: a Spawner> form reads the spawning trigger's record, not this link's event card.
+            Server_Card *named = spec.spawner ? nullptr : ctx.triggeredCard;
+            if (!named && event) {
+                if (Server_Card *leaver = event->newCardPtr()) {
                     named = leaver;
-                } else if (Server_Card *cast = event.spellPtr();
+                } else if (Server_Card *cast = event->spellPtr();
                            cast && cast->getZone() && cast->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
                     // LKI-TRIGGERED: a spell-cast trigger's card is the spell on the stack (an exile-from-stack
                     // ChangeZone reads it; effects that need a permanent refuse it themselves).
@@ -464,14 +473,14 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         case Kind::TriggeredBlocker: {
             // LKI-TRIGGERED: read from the offer token's record. Rule 400.7: a card that moved again since is a new
             // object, and a token that left the battlefield is gone, so both are refused.
-            const TriggerEventRecord *event =
-                ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
+            const TriggerEventRecord *record = event;
             if (spec.plural) {
                 // The plural spelling names every such object of the event, which the record keeps in a list.
-                const QList<Server_Card *> named =
-                    spec.kind == Kind::TriggeredAttacker ? (event ? event->eventAttackerPtrs() : QList<Server_Card *>())
-                    : spec.kind == Kind::TriggeredBlocker ? (event ? event->eventBlockerPtrs() : QList<Server_Card *>())
-                                                          : QList<Server_Card *>();
+                const QList<Server_Card *> named = spec.kind == Kind::TriggeredAttacker
+                                                       ? (record ? record->eventAttackerPtrs() : QList<Server_Card *>())
+                                                   : spec.kind == Kind::TriggeredBlocker
+                                                       ? (record ? record->eventBlockerPtrs() : QList<Server_Card *>())
+                                                       : QList<Server_Card *>();
                 if (named.isEmpty()) {
                     return QStringLiteral("the cards that set the trigger off have moved since (or do not exist); "
                                           "resolve it by hand");
@@ -491,10 +500,10 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return {};
             }
             // This offer's own record: one trigger per blocker, never the last one declared.
-            Server_Card *named = !event                                ? nullptr
-                                 : spec.kind == Kind::TriggeredNew     ? event->newCardPtr()
-                                 : spec.kind == Kind::TriggeredBlocker ? event->blockerPtr()
-                                                                       : event->attackerPtr();
+            Server_Card *named = !record                               ? nullptr
+                                 : spec.kind == Kind::TriggeredNew     ? record->newCardPtr()
+                                 : spec.kind == Kind::TriggeredBlocker ? record->blockerPtr()
+                                                                       : record->attackerPtr();
             if (!named) {
                 return QStringLiteral("the card that set the trigger off has moved since (or no longer exists); "
                                       "resolve it by hand");
@@ -510,8 +519,6 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         }
         case Kind::TriggeredSource: {
             // The damage source from the offer token's record; one that moved since is a new object (rule 400.7).
-            const TriggerEventRecord *event =
-                ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
             if (spec.plural) {
                 const QList<Server_Card *> named = event ? event->eventSourcePtrs() : QList<Server_Card *>();
                 if (named.isEmpty()) {
@@ -549,8 +556,6 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         case Kind::TriggeredTarget: {
             // TRIGGERED-TARGET-2: the damaged permanent, from the offer token's record. A permanent that moved since is
             // a new object (rule 400.7), and damage to a player names no card; both go to the player by hand.
-            const TriggerEventRecord *event =
-                ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
             if (spec.plural) {
                 const QList<Server_Card *> named = event ? event->eventTargetPtrs() : QList<Server_Card *>();
                 if (named.isEmpty()) {
@@ -589,8 +594,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         case Kind::TriggeredSpellAbilityTargets: {
             // TRIGGERED-SA-TARGETS: the triggering spell's targets, read from the arrows it has while it is still on
             // the stack (the trigger resolves above it).
-            Server_Card *spell =
-                ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().spellPtr() : nullptr;
+            Server_Card *spell = event ? event->spellPtr() : nullptr;
             Server_CardZone *stackZone = spell ? spell->getZone() : nullptr;
             auto *caster = stackZone ? qobject_cast<Server_Player *>(stackZone->getPlayer()) : nullptr;
             if (!spell || !caster) {
@@ -625,8 +629,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         case Kind::TriggeredCards: {
             // COPY-BATCH: a ChangesZoneAll trigger's own matching cards, each still the object it was when the event
             // fired (batchPtrs() drops the ones that moved since).
-            const QList<Server_Card *> cards =
-                ctx.spell ? ctx.spell->getOfferedEvent().batchPtrs() : QList<Server_Card *>();
+            const QList<Server_Card *> cards = event ? event->batchPtrs() : QList<Server_Card *>();
             if (cards.isEmpty()) {
                 return QStringLiteral(
                     "this effect needs the cards of a batch trigger, and there are none; resolve it by hand");
@@ -907,6 +910,15 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, card, player == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card, ctx.sourcePermanent);
+                // CHOOSE-TYPE-SPELLS: an earlier ChooseType/ChooseColor/NameCard link of this resolve chose a type,
+                // colour or name; a selector over these cards reads it (`Bookkeeping | RememberAll$
+                // Creature.ChosenType`), the same way counts over the board read it (effectsupport::buildBoardShared).
+                effectsupport::applySpellChosenType(facts, ctx.remembered);
+                // PLAYER-RELATIVE: `TargetedPlayerCtrl` / `OwnedBy TargetedPlayer` read this link's target player, as
+                // the board builder fills them (a CopyPermanent of `Valid Creature.TargetedPlayerCtrl`).
+                facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+                facts.controlledByTarget = ctx.targetPlayer == player;
+                facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
                 if (battlefield) {
                     // COMBAT-SELECTOR-PROPS: `blockedBySource` and kin read the current combat and the
                     // remembered cards.
@@ -920,7 +932,6 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                     // OWNED-BY: the ids an `OwnedBy <spec>` word can name in this resolve; an id it does not
                     // have stays -1, which answers Unknown rather than No.
                     facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
-                    facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
                     facts.ownedBy.parentTarget =
                         ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
                     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
@@ -997,6 +1008,31 @@ QString resolveCards(const rules::DefinedSpec &spec,
     return resolveCardsIn(spec, ctx, zoneName, false, out);
 }
 
+std::optional<QList<int>> rememberedPlayerIds(const EffectPlanContext &ctx)
+{
+    return rememberedPlayerIdsOf(ctx);
+}
+
+QString resolvePartsBesideTargets(const rules::ScriptAbility &link,
+                                  const EffectPlanContext &ctx,
+                                  const QString &zoneName,
+                                  QList<EffectTarget> &out)
+{
+    const rules::DefinedSpec spec = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed());
+    if (spec.kind != rules::DefinedSpec::Combined) {
+        return {};
+    }
+    for (const rules::DefinedSpec &part : spec.parts) {
+        if (part.kind == rules::DefinedSpec::Targeted) {
+            continue;
+        }
+        if (const QString reason = resolveCards(part, ctx, zoneName, out); !reason.isEmpty()) {
+            return reason;
+        }
+    }
+    return {};
+}
+
 QString resolveCardsAnywhere(const rules::DefinedSpec &spec, const EffectPlanContext &ctx, QList<EffectTarget> &out)
 {
     return resolveCardsIn(spec, ctx, QString(), true, out);
@@ -1047,12 +1083,27 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 }
                 return {};
             }
+            // F3-6: a leaves-the-battlefield trigger reads what the permanent remembered as it left.
+            if (const auto departed = departedMemoryOf(ctx); departed && departed->known) {
+                for (int id : departed->players) {
+                    byId(id);
+                }
+                return {};
+            }
             return QStringLiteral("Defined$ Remembered needs the players an earlier discard remembered, and this "
                                   "resolve has none; resolve it by hand");
         case Kind::TargetedAndYou:
             one(ctx.targetPlayer);
             if (ctx.caster != ctx.targetPlayer) {
                 one(ctx.caster);
+            }
+            return {};
+        case Kind::NotTargetedPlayer:
+            // `NonTargeted`: every player still in the game except the one this link targeted (Death by Dragons).
+            for (Server_Player *p : ctx.players) {
+                if (p != ctx.targetPlayer) {
+                    one(p);
+                }
             }
             return {};
         case Kind::ChosenAndYou:
@@ -1085,6 +1136,27 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             // of the targeted card.
             one(ctx.targetPlayer ? ctx.targetPlayer : ctx.targetedController);
             return {};
+        case Kind::ParentTargetedController: {
+            // The controller of the parent link's single target: a card's controller, or the targeted player
+            // itself. The support check keeps the form to a lone parent target.
+            QSet<Server_Player *> named;
+            for (const EffectTarget &each : ctx.parentTargets) {
+                Server_Player *who = each.card ? each.controller : each.player;
+                if (who && !who->getConceded()) {
+                    named.insert(who);
+                }
+            }
+            if (named.isEmpty() && ctx.parentTargetController && !ctx.parentTargetController->getConceded()) {
+                named.insert(ctx.parentTargetController);
+            }
+            if (named.size() != 1) {
+                return QStringLiteral("Defined$ %1 needs one target of the link before it, and there is none (or "
+                                      "several); resolve it by hand")
+                    .arg(spec.form);
+            }
+            out.append(*named.begin());
+            return {};
+        }
         // PLAYER-SUBJECTS S2: each name reads its own record field. A mode that doesn't fill it leaves -1, and the
         // support check (TriggerScope) keeps such a script manual, so an unfilled field names nobody here.
         case Kind::TriggeredPlayer:
@@ -1290,6 +1362,22 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::EquippedController:
             one(controllerOf(host()));
             return {};
+        case Kind::OriginalHostController: {
+            // R6a: the controller of the card the ability was printed on (a granted ability token keeps its
+            // grantor), else of the ability's own source.
+            Server_Card *original = ctx.spell ? ctx.spell->getOriginalHost() : nullptr;
+            if (!original) {
+                original = ctx.sourcePermanent;
+            }
+            Server_Player *controller = controllerOf(original);
+            if (!controller) {
+                return QStringLiteral("Defined$ %1 needs the card the ability came from, and it has no controller "
+                                      "now; resolve it by hand")
+                    .arg(spec.form);
+            }
+            one(controller);
+            return {};
+        }
         case Kind::EnchantedOwner:
         case Kind::EquippedOwner: {
             Server_Card *hostCard = host();
@@ -1339,6 +1427,70 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 }
                 out.append(p);
             }
+            return {};
+        }
+        case Kind::ImprintedController:
+        case Kind::ImprintedOwner: {
+            // The controller (or owner) of the cards the source imprinted: what an earlier link of this resolve
+            // imprinted, what the permanent kept, or what it had imprinted as it left.
+            const bool owner = spec.kind == Kind::ImprintedOwner;
+            QList<Server_Card *> cards;
+            if (ctx.sourcePermanent) {
+                cards = ctx.sourcePermanent->getImprintedCards();
+            }
+            if (ctx.remembered) {
+                for (Server_Card *card : ctx.remembered->imprinted) {
+                    if (!cards.contains(card)) {
+                        cards.append(card);
+                    }
+                }
+            }
+            if (cards.isEmpty()) {
+                if (const auto departed = departedMemoryOf(ctx); departed && !departed->imprinted.isEmpty()) {
+                    cards = departed->imprinted;
+                }
+            }
+            if (cards.isEmpty()) {
+                return QStringLiteral("Defined$ %1 needs the cards the source imprinted, and it has none; resolve "
+                                      "it by hand")
+                    .arg(spec.form);
+            }
+            QSet<Server_Player *> named;
+            for (Server_Card *card : cards) {
+                Server_CardZone *zone = card ? card->getZone() : nullptr;
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (!holder) {
+                    continue;
+                }
+                named.insert(owner ? effectsupport::cardOwner(ctx.game, card, holder) : holder);
+            }
+            if (named.size() != 1) {
+                return QStringLiteral("the cards the source imprinted have more than one %1; resolve it by hand")
+                    .arg(owner ? QStringLiteral("owner") : QStringLiteral("controller"));
+            }
+            one(*named.begin());
+            return {};
+        }
+        case Kind::ChosenCardController: {
+            // The controller of the card an earlier ChooseCard link chose, else of the cards kept on the source.
+            QList<Server_Card *> cards;
+            if (ctx.remembered && ctx.remembered->chosenProduced) {
+                cards = ctx.remembered->chosen;
+            } else if (ctx.sourcePermanent) {
+                cards = ctx.sourcePermanent->getChosenCards();
+            }
+            QSet<Server_Player *> named;
+            for (Server_Card *card : cards) {
+                if (Server_Player *who = controllerOf(card)) {
+                    named.insert(who);
+                }
+            }
+            if (named.size() != 1) {
+                return QStringLiteral("Defined$ %1 needs one card chosen earlier, and there is none (or several); "
+                                      "resolve it by hand")
+                    .arg(spec.form);
+            }
+            one(*named.begin());
             return {};
         }
         case Kind::IsRemembered: {
@@ -1402,7 +1554,48 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
             }
             for (Server_Player *p : ctx.players) {
-                if (history->lifeLost.value(p->getPlayerId()) > 0) {
+                const bool you = p == ctx.caster;
+                if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                    continue;
+                }
+                const int lost = history->lifeLost.value(p->getPlayerId());
+                // A trailing comparison (`Opponent.LostLifeThisTurn GE3`) measures the life lost; without one
+                // the property alone keeps the players who lost any.
+                bool matches = lost > 0;
+                switch (spec.countCompare) {
+                    case rules::PlayerSpec::CountCompare::AtLeast:
+                        matches = lost >= spec.countAmount;
+                        break;
+                    case rules::PlayerSpec::CountCompare::AtMost:
+                        matches = lost <= spec.countAmount;
+                        break;
+                    case rules::PlayerSpec::CountCompare::Exactly:
+                        matches = lost == spec.countAmount;
+                        break;
+                    case rules::PlayerSpec::CountCompare::None:
+                        break;
+                }
+                if (matches) {
+                    out.append(p);
+                }
+            }
+            return {};
+        }
+        case Kind::TappedLandForManaThisTurn: {
+            // Players who tapped a land for mana this turn, from the turn history (kept only while the game automates).
+            if (!ctx.game || !ctx.game->getAutomateCardEffects() || !ctx.game->getTurnHistory()) {
+                return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
+            }
+            const auto history = ctx.game->getTurnHistory();
+            for (Server_Player *p : ctx.players) {
+                if (!p || p->getConceded()) {
+                    continue;
+                }
+                const bool you = p == ctx.caster;
+                if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                    continue;
+                }
+                if (history->tappedLandForMana.contains(p->getPlayerId())) {
                     out.append(p);
                 }
             }
@@ -1569,7 +1762,8 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 return QStringLiteral("Defined$ %1 needs the board; resolve it by hand").arg(spec.form);
             }
             QList<std::pair<Server_Player *, int>> counts;
-            int most = -1;
+            int extreme = -1;
+            bool any = false;
             for (Server_Player *p : ctx.players) {
                 if (!p || p->getConceded()) {
                     continue;
@@ -1600,11 +1794,15 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                     }
                 }
                 counts.append({p, count});
-                most = qMax(most, count);
+                // `Player.controlsCreature_EQX` names the fewest (every tied player), the other forms the most.
+                if (!any || (spec.fewest ? count < extreme : count > extreme)) {
+                    extreme = count;
+                    any = true;
+                }
             }
             QList<Server_Player *> named;
             for (const auto &[p, count] : counts) {
-                if (count == most) {
+                if (count == extreme) {
                     named.append(p);
                 }
             }

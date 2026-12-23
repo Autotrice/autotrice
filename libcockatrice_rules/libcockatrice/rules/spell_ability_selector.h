@@ -39,15 +39,23 @@ struct SpellAbilityFacts
     /// `Spell.XCost<op><n>`: the X the spell is being cast with. xKnown is false before X is announced (Unknown).
     bool xKnown = false;
     int x = 0;
-    /// `Spell.<cast mode>` (`Flashback`, `Bargain`, `Blitz`, `Buyback`, `Dash`): how the spell is being cast. A mode
+    /// `Spell.<cast mode>` (`Flashback`, `Bargain`, `Buyback`, `MayPlaySource`): how the spell is being cast. A mode
     /// in castModes is running; one in castModesUnclear may or may not be (Unknown); with castModesKnown false
     /// every mode is Unknown. Never a guessed No for a mode the server did not read.
     bool castModesKnown = false;
     QSet<QString> castModes;
     QSet<QString> castModesUnclear;
-    /// `Static.<word>`: a special action (CR 116) rather than a spell or an ability. Only turning a face-down
-    /// permanent face up is read so far (turnUpKeyword is "Morph", "Disguise", ... exactly as the payment says).
+    /// `Static.<word>`: a special action (CR 116) rather than a spell or an ability. Which one is being judged:
+    /// turning a permanent face up (turnUpKeyword is "Morph", "Disguise", ... exactly as the payment says) or
+    /// foretelling a card from hand (CR 702.143a).
+    enum class SpecialAction
+    {
+        None,
+        TurnFaceUp,
+        Foretell,
+    };
     bool isSpecialAction = false;
+    SpecialAction specialAction = SpecialAction::None;
     bool isTurnFaceUp = false;
     QString turnUpKeyword;
 };
@@ -59,8 +67,9 @@ struct SpellAbilityFacts
  *
  * Part 1 of this mechanism reads the plain bases, `Spell.IsTargeting <selector>`, `Spell.XCost<op><n>` and the
  * activated-ability kinds `ManaAbility`, `!ManaAbility`, `Loyalty`, `hasTapCost`, `Equip`, `Cycling`. Part 2 adds
- * the cast modes a cost can run (`Spell.Flashback`, `Spell.Bargain`, `Spell.Blitz`, `Spell.Buyback`, `Spell.Dash`)
- * and the special action `Static.MorphUp`. Any other word is reported in @ref unsupported, so a caller keeps its
+ * the cast modes a cost can run (`Spell.Flashback`, `Spell.Bargain`, `Spell.Buyback`) and the special action
+ * `Static.MorphUp`. Part 3 adds the foretell special action (`Static.Foretelling`). A mode the server never offers
+ * (`Spell.Dash`, `Spell.Blitz`, ...) and any other word are reported in @ref unsupported, so a caller keeps its
  * reason and the card stays manual; later parts add forms here.
  */
 class SpellAbilitySelector
@@ -77,6 +86,10 @@ public:
     [[nodiscard]] bool namesActivated() const;
     /// Whether a term names a special action (`Static.<word>`).
     [[nodiscard]] bool namesSpecialAction() const;
+    /// The activated-ability kinds a term names, without a leading `!` (`ManaAbility`, `Loyalty`, `hasTapCost`,
+    /// `Equip`, `Cycling`). A caller that can read only some of them keeps its reason for the rest instead of
+    /// accepting a filter it could not judge.
+    [[nodiscard]] QSet<QString> namedActivatedKinds() const;
 
     [[nodiscard]] Match matches(const SpellAbilityFacts &facts) const;
 
@@ -109,12 +122,15 @@ private:
         bool isTargeting = false;
         XTest xTest = XTest::None;
         int xValue = 0;
+        QSet<QString> activatedKinds; ///< the `Activated.<kind>` words read, without `!`
         Tri manaAbility = Tri::Unset;
         Tri loyalty = Tri::Unset;
         Tri tapCost = Tri::Unset;
         Tri equip = Tri::Unset;
         Tri cycling = Tri::Unset;
-        bool morphUp = false; ///< `Static.MorphUp`
+        bool morphUp = false;    ///< `Static.MorphUp`
+        bool foretell = false;   ///< `Static.Foretelling`
+        bool turnFaceUp = false; ///< `Static.isTurnFaceUp`
     };
     QList<Term> terms;
 };

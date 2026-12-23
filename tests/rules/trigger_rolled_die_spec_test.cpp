@@ -64,9 +64,14 @@ TEST(RolledDieSpec, UntrackedFormsStayManual)
 {
     // automated by #2228: ValidResult$ Highest is the die's top face, judged from the event's result and sides.
     EXPECT_TRUE(specOf(QStringLiteral("Mode$ RolledDie | ValidResult$ Highest | Execute$ X")).supported());
-    EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | Number$ 3 | Execute$ X")).supported());
+    // Number$ N is automated: the server counts the dice each player rolled this turn (the Nth die).
+    EXPECT_TRUE(specOf(QStringLiteral("Mode$ RolledDie | Number$ 3 | Execute$ X")).supported());
+    // A number the server can't count stays manual.
+    EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | Number$ X | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | ValidSides$ X | Execute$ X")).supported());
-    EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | TriggerZones$ Hand | Execute$ X")).supported());
+    // #2721 watches the hand; the ante zone has no watcher.
+    EXPECT_TRUE(specOf(QStringLiteral("Mode$ RolledDie | TriggerZones$ Hand | Execute$ X")).supported());
+    EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | TriggerZones$ Ante | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDieOnce | ValidPlayer$ Elf | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDieOnce | ValidResult$ 6 | Execute$ X")).supported());
     // FlippedCoinOnce is automated by #1948 (batched per watcher like RolledDieOnce); an untracked result stays manual.

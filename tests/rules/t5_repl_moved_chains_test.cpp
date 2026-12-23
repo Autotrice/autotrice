@@ -97,10 +97,10 @@ TEST(T5ReplMovedChains, SearchOnlyLineStaysManual)
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
 }
 
-TEST(T5ReplMovedChains, ExileThenDelayedTriggerStaysManual)
+TEST(T5ReplMovedChains, ExileThenDelayedTriggerRunsTheFollowUp)
 {
-    // Cosmic Intervention: exile the permanent, return it at the beginning of the next end step. The returning
-    // ChangeZone names no origin (the card is in exile), which the zone reader refuses for a non-self card.
+    // Cosmic Intervention: exile the permanent, return it at the beginning of the next end step. #2547: the returning
+    // ChangeZone moves a plain remembered card out of its listed origin (Exile), which the zone reader now reads.
     const ReplacementSpec s = parseLine(
         "Event$ Moved | ValidCard$ Permanent.YouCtrl | Origin$ Battlefield | Destination$ Graveyard | ReplaceWith$ "
         "Exile",
@@ -110,7 +110,9 @@ TEST(T5ReplMovedChains, ExileThenDelayedTriggerStaysManual)
           "| TriggerDescription$ Return it to the battlefield."},
          {"TrigReturn",
           "DB$ ChangeZone | Defined$ DelayTriggerRemembered | Origin$ Exile | Destination$ Battlefield"}});
-    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
+    EXPECT_TRUE(s.moveBody.supported()) << why(s).toStdString();
+    EXPECT_EQ(s.moveBody.followUpSvar, "DBDelayTrigger");
 }
 
 TEST(T5ReplMovedChains, ExileThenSelfExileStaysManual)

@@ -169,10 +169,15 @@ TEST(DefinedSpecTest, DiscardedTriggerNamesTheCardInTheGraveyard)
     EXPECT_TRUE(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
                                "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Graveyard | Destination$ Hand")
                     .isEmpty());
-    // A destination zone that is not a graveyard is not where the discarded card is.
-    EXPECT_FALSE(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
-                                "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Hand | Destination$ Exile")
-                     .isEmpty());
+    // Origin$ Hand is not where the discarded card is: since #2547 a named card's origin list is read, and the move
+    // finds nothing in the hand and does nothing (as in Forge), so the line runs.
+    EXPECT_EQ(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
+                             "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Hand | Destination$ Exile"),
+              QStringList{});
+    // An origin the named-card reader does not list (the library) still stays manual.
+    EXPECT_TRUE(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
+                               "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Library | Destination$ Exile")
+                    .contains(QStringLiteral("zone:ChangeZone.Origin.Library")));
 }
 
 TEST(DefinedSpecTest, SacrificedTriggerNamesTheCardInTheGraveyard)
@@ -669,7 +674,11 @@ TEST(DefinedSpecTest, CopyPermanentValidSelectorSupportCheck)
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl+token+ThisTurnEntered"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Artifact.YouCtrl | TokenTapped$ True"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.Bogus$Prop"));
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True"));
+    // #2637: the selector's copies can enter attacking, but only for the caster.
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True"));
+    EXPECT_TRUE(
+        reasonsOf("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True | Controller$ Opponent")
+            .contains("param:CopyPermanent.TokenAttacking"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent"));
     // #2508: the CopyPermanent handler copies the zone-scoped subjects too. Clone's Valid subject is read since #2222.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));

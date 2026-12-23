@@ -17,9 +17,24 @@ OptionalAttackCost OptionalAttackCost::parse(const ScriptAbility &ability)
     static const QSet<QString> allowed = {"ValidCard", "Trigger", "Cost", "Description"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
+        if (StaticCondition::isGateKey(key)) {
+            continue; // the gate is read below (the server judges it before offering)
+        }
         const QString reason = QStringLiteral("param:OptionalAttackCost.") + key;
         if (!allowed.contains(key) && !result.reasons.contains(reason)) {
             result.reasons.append(reason);
+        }
+    }
+    // OPT-ATTACK-COST: an `IsPresent$` / `Condition$` / `CheckSVar$` gate is kept only when the shared condition
+    // parser can read it; an unread one keeps the stable per-key reason.
+    result.condition = StaticCondition::parseParams(ability);
+    if (result.condition.conditional && !result.condition.isSupported()) {
+        for (const auto &[key, value] : ability.params) {
+            Q_UNUSED(value);
+            const QString reason = QStringLiteral("param:OptionalAttackCost.") + key;
+            if (StaticCondition::isGateKey(key) && !result.reasons.contains(reason)) {
+                result.reasons.append(reason);
+            }
         }
     }
     if (ability.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {

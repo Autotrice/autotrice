@@ -302,9 +302,12 @@ TEST(StaticTriggerSupport, OtherModesKeepTheirReason)
 {
     // A mode the runner does not cover keeps the static reason; a Phase line runs in every step since M1-3, and a
     // Drawn line is noted while the drawing command runs so its chain decides (T5B-TRIG-STATIC-CHAIN).
+    EXPECT_TRUE(reasonsFor("Mode$ BecomesTarget | ValidSource$ Card.Self | Static$ True | Execute$ DBRun",
+                           {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
+                    .contains(kStaticReason.arg("BecomesTarget")));
     EXPECT_TRUE(reasonsFor("Mode$ Attacks | ValidCard$ Card.Self | Static$ True | Execute$ DBRun",
                            {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
-                    .contains(kStaticReason.arg("Attacks")));
+                    .isEmpty());
     EXPECT_TRUE(reasonsFor("Mode$ Drawn | ValidCard$ Card.YouCtrl | Static$ True | Execute$ DBRun",
                            {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
                     .isEmpty());

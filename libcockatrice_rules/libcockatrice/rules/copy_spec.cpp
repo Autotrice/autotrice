@@ -92,6 +92,10 @@ struct Parser
     CopySpec &spec;
     const QMap<QString, QString> &svars;
     const QString api;
+    /// `ValidTgts$` as a card selector text (CopySpellAbility's Emblem dropped), judged after every parameter so the
+    /// player-target gate can read a `Defined$` written later in the line.
+    QString pendingValidTgts;
+    bool hasPendingValidTgts = false;
 
     void refuse(const QString &reason)
     {
@@ -103,19 +107,43 @@ struct Parser
     bool allowed(const QString &key) const
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
-        static const QSet<QString> permanent = {
-            "NumCopies",        "TokenTapped",     "TokenAttacking",   "PumpKeywords",       "AddTypes",
-            "SetPower",         "SetToughness",    "PumpDuration",     "Populate",           "AddKeywords",
-            "NonLegendary",     "AtEOT",           "Controller",       "DefinedName",        "SetColor",
-            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",   "RememberTokens",     "TgtZone",
-            "NewName",          "Choices",         "WithCountersType", "WithCountersAmount", "AtEOTTrig"};
-        static const QSet<QString> clone = {
-            "Choices",        "CloneTarget",  "Duration", "AddTypes",         "SetPower",        "SetToughness",
-            "AddKeywords",    "NonLegendary", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
-            "IntoPlayTapped", "ChoiceZone",   "NewName",  "TargetUnique",     "TgtZone"};
+        static const QSet<QString> permanent = {"NumCopies",
+                                                "TokenTapped",
+                                                "TokenAttacking",
+                                                "PumpKeywords",
+                                                "AddTypes",
+                                                "SetPower",
+                                                "SetToughness",
+                                                "PumpDuration",
+                                                "Populate",
+                                                "AddKeywords",
+                                                "RemoveKeywords",
+                                                "NonLegendary",
+                                                "AtEOT",
+                                                "Controller",
+                                                "DefinedName",
+                                                "SetColor",
+                                                "AddColors",
+                                                "SetCreatureTypes",
+                                                "RemoveCardTypes",
+                                                "RemoveSubTypes",
+                                                "RememberTokens",
+                                                "TgtZone",
+                                                "NewName",
+                                                "Choices",
+                                                "WithCountersType",
+                                                "WithCountersAmount",
+                                                "AtEOTTrig"};
+        static const QSet<QString> clone = {"Choices",          "CloneTarget",     "Duration",
+                                            "AddTypes",         "SetPower",        "SetToughness",
+                                            "AddKeywords",      "NonLegendary",    "SetColor",
+                                            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
+                                            "IntoPlayTapped",   "ChoiceZone",      "NewName",
+                                            "TargetUnique",     "TgtZone",         "ImprintRememberedNoCleanup"};
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
-        static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType", "NonLegendary"};
+        static const QSet<QString> spell = {"Amount",          "MayChooseTarget", "TargetType",          "NonLegendary",
+                                            "RememberNewCard", "RememberCopies",  "TargetValidTargeting"};
         if (common.contains(key)) {
             return true;
         }
@@ -168,8 +196,13 @@ struct Parser
         const bool validStackForm =
             spec.api == CopySpec::Api::CopySpellAbility && subject.kind == DefinedSpec::StackObject &&
             subject.stackRef == DefinedSpec::StackRef::ValidStack && subject.selectorErrors.isEmpty();
+        // SPAWNER-REF: `Spawner>TriggeredSpellAbility` names the spell that spawned a reflex trigger, read from
+        // the spawning trigger's record the offer carries.
+        const bool spawnerSpell = spec.api == CopySpec::Api::CopySpellAbility && subject.spawner &&
+                                  subject.kind == DefinedSpec::StackObject &&
+                                  subject.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
         const bool ok = spec.api == CopySpec::Api::CopySpellAbility
-                            ? (spell.contains(value) || stack.contains(value) || validStackForm)
+                            ? (spell.contains(value) || stack.contains(value) || validStackForm || spawnerSpell)
                         : spec.api == CopySpec::Api::Clone ? (clone.contains(value) || shared)
                                                            : (permanent.contains(value) || shared);
         if (!ok) {
@@ -229,6 +262,11 @@ struct Parser
             // A Clone reverts at its controller's next turn; a CopyPermanent's token stays and only a haste
             // `PumpDuration$` ends then (effects/copy_permanent.cpp refuses any other pump keyword).
             spec.duration = CopySpec::Duration::UntilYourNextTurn;
+        } else if (value.compare(QLatin1String("UntilFacedown"), Qt::CaseInsensitive) == 0 &&
+                   spec.api == CopySpec::Api::Clone) {
+            // T8-511: the copy ends when the permanent is turned face down (the turn-up path reads it; the ordinary
+            // Clone handler still refuses it, as it has no face-down hook).
+            spec.duration = CopySpec::Duration::UntilFaceDown;
         } else {
             spec.duration = CopySpec::Duration::Other;
             refuse(QStringLiteral("duration:") + value);
@@ -243,9 +281,15 @@ struct Parser
         }
     }
 
-    void validOf(const QString &text, ValidSelector &out)
+    void validOf(const QString &text, ValidSelector &out, bool allowX = false, bool allowCombatRefs = false)
     {
-        out = ValidSelector::parse(text);
+        // SELX: a targeted copy reads the SVar its selector names (`Creature.cmcLEX`), which the server works out
+        // from the ability's SVar when it reads the legal targets. Other selector slots (Choices$, CloneTarget$)
+        // have no X binding, so they keep the plain parse.
+        // COMBAT-REFS: a CopyPermanent targets a battlefield permanent, whose combat entry the target picker fills
+        // (`Creature.attacking TriggeredAttackedTarget`), so its target may read them.
+        out = allowX ? ValidSelector::parseWithSVars(text, &svars, allowCombatRefs)
+                     : ValidSelector::parse(text, false, false, allowCombatRefs);
         for (const QString &part : out.unsupported) {
             refuse(QStringLiteral("valid:") + part);
         }
@@ -304,8 +348,10 @@ struct Parser
         }
         const bool activated = spec.kind == QLatin1String("AB") && selfSvar.isEmpty();
         const bool triggered = !selfSvar.isEmpty();
+        // A non-permanent Clone duration is fine: the copy (with its granted ability) is undone at cleanup or at the
+        // controller's next turn start, the same temp-copy record that restores the copy's other mods.
         if (spec.api != CopySpec::Api::Clone || value != kTrue || (!activated && !triggered) ||
-            (activated && (hasSvars || spec.duration != CopySpec::Duration::Permanent))) {
+            (activated && hasSvars)) {
             refuse(QStringLiteral("param:%1.GainThisAbility").arg(api));
             return;
         }
@@ -567,6 +613,21 @@ struct Parser
         }
     }
 
+    /// Judges `ValidTgts$` once `Defined$` and `Controller$` are known.
+    void validTgts()
+    {
+        if (!hasPendingValidTgts) {
+            return;
+        }
+        hasPendingValidTgts = false;
+        // A player target is not a card selector: `Controller$ TargetedPlayer`, or a copy of the targeted player's
+        // cards (it would report `valid:Player`).
+        if (!spec.targetsController() && !spec.targetsPlayerOfDefined()) {
+            validOf(pendingValidTgts, spec.tgts, /*allowX=*/true,
+                    /*allowCombatRefs=*/spec.api == CopySpec::Api::CopyPermanent);
+        }
+    }
+
     void one(const QString &key, const QString &value)
     {
         if (key == QLatin1String("Defined")) {
@@ -582,10 +643,10 @@ struct Parser
                 parts.removeIf([](const QString &part) { return part.trimmed() == QLatin1String("Emblem"); });
                 cards = parts.join(QLatin1Char(','));
             }
-            // A player target (`Controller$ TargetedPlayer`) is not a card selector.
-            if (!spec.targetsController()) {
-                validOf(cards, spec.tgts);
-            }
+            // A player target is not a card selector, but `Defined$` may be written after this parameter: both are
+            // judged once every parameter is read (validTgts below).
+            pendingValidTgts = cards;
+            hasPendingValidTgts = true;
         } else if (key == QLatin1String("Controller")) {
             // already read: ValidTgts$ depends on it
         } else if (key == QLatin1String("DefinedName")) {
@@ -597,6 +658,9 @@ struct Parser
             } else {
                 (key == QLatin1String("TargetMin") ? spec.targetMin : spec.targetMax) = n;
             }
+        } else if (key == QLatin1String("TargetValidTargeting")) {
+            // Read as written: the shared filter reader judges the value in effects/copy_spell.cpp.
+            spec.targetValidTargeting = value;
         } else if (key == QLatin1String("Optional")) {
             boolFlag(key, value, spec.optional);
         } else if (key == QLatin1String("NumCopies") || key == QLatin1String("Amount")) {
@@ -623,6 +687,10 @@ struct Parser
             boolFlag(key, value, spec.nonLegendary);
         } else if (key == QLatin1String("RememberTokens")) {
             boolFlag(key, value, spec.rememberTokens);
+        } else if (key == QLatin1String("RememberNewCard")) {
+            boolFlag(key, value, spec.rememberNewCard);
+        } else if (key == QLatin1String("RememberCopies")) {
+            boolFlag(key, value, spec.rememberCopies);
         } else if (key == QLatin1String("WithCountersType")) {
             // Forge's counter names as written (`P1P1`, `M1M1`, `LOYALTY`), like Dig's WithCounters$.
             spec.withCountersType = value.toUpper();
@@ -655,7 +723,13 @@ struct Parser
         } else if (key == QLatin1String("TokenTapped")) {
             boolFlag(key, value, spec.tapped);
         } else if (key == QLatin1String("TokenAttacking")) {
-            boolFlag(key, value, spec.attacking);
+            if (value == QLatin1String("TriggeredAttackedTarget")) {
+                // The defender is the player the trigger saw attacked: the handler reads it from the event record.
+                spec.attacking = true;
+                spec.attackingTriggeredTarget = true;
+            } else {
+                boolFlag(key, value, spec.attacking);
+            }
         } else if (key == QLatin1String("PumpKeywords")) {
             QStringList bad;
             spec.pumpKeywords = pumpKeywords(value, &bad);
@@ -682,6 +756,16 @@ struct Parser
                     break;
                 }
             }
+        } else if (key == QLatin1String("RemoveKeywords")) {
+            // The same keyword forms AddKeywords$ reads, taken away from the copy instead.
+            static const QRegularExpression word(QStringLiteral("^[A-Za-z]+( [A-Za-z]+)?$"));
+            spec.removeKeywords = splitAmp(value);
+            for (const QString &k : spec.removeKeywords) {
+                if (!word.match(k).hasMatch() && !isGrantableParamKeyword(k)) {
+                    refuse(QStringLiteral("value:%1.RemoveKeywords").arg(api));
+                    break;
+                }
+            }
         } else if (key == QLatin1String("SetColor")) {
             // Literal colour names only; a chosen or computed colour (`ChosenColor`, `Count$...`) is left manual.
             static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
@@ -697,6 +781,21 @@ struct Parser
             }
             if (splitList(value).isEmpty()) {
                 refuse(QStringLiteral("value:%1.SetColor").arg(api));
+            }
+        } else if (key == QLatin1String("AddColors")) {
+            // "in addition to its other colors": literal colour names only, like SetColor$.
+            static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green"};
+            for (const QString &name : splitList(value)) { // `Black & Red` and `Black,Red`
+                if (!names.contains(name)) {
+                    refuse(QStringLiteral("value:%1.AddColors").arg(api));
+                    break;
+                }
+                if (!spec.addColors.contains(name)) {
+                    spec.addColors.append(name);
+                }
+            }
+            if (splitList(value).isEmpty()) {
+                refuse(QStringLiteral("value:%1.AddColors").arg(api));
             }
         } else if (key == QLatin1String("SetCreatureTypes")) {
             // Literal creature type words only (`Zombie`, `Zombie & Horror`); a chosen or computed type stays manual.
@@ -735,6 +834,10 @@ struct Parser
             cloneTarget(value);
         } else if (key == QLatin1String("TargetUnique")) {
             boolFlag(key, value, spec.targetUnique);
+        } else if (key == QLatin1String("ImprintRememberedNoCleanup")) {
+            // The copied card stays imprinted on the source after the resolve (the server never clears imprints
+            // by itself), so the flag is read and kept for the handler's decision, not acted on separately.
+            boolFlag(key, value, spec.imprintRememberedNoCleanup);
         }
     }
 };
@@ -744,6 +847,20 @@ bool CopySpec::isCopyApi(const QString &api)
 {
     return api == QLatin1String("CopyPermanent") || api == QLatin1String("Clone") ||
            api == QLatin1String("CopySpellAbility");
+}
+
+/// COPY-PLAYER-TARGET: `ValidTgts$ Player | Defined$ Valid Creature.TargetedPlayerCtrl` targets a player and copies
+/// that player's cards. The arrow is a player, not a card, so the card selector never reads it; the copy handler
+/// matches the cards with the targeted player set.
+bool CopySpec::targetsPlayerOfDefined() const
+{
+    if (api != Api::CopyPermanent || !defined.startsWith(QLatin1String("Valid "))) {
+        return false;
+    }
+    const TargetSpec tgt = TargetSpec::parse(validTgts);
+    return tgt.players != TargetSpec::None && !tgt.hasCards && tgt.isSupported() &&
+           (defined.contains(QLatin1String("TargetedPlayerCtrl")) ||
+            defined.contains(QLatin1String("ControlledBy Targeted")));
 }
 
 bool CopySpec::isSubjectForm(const QString &value)
@@ -874,6 +991,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     p.atEotTrig();
     p.targets();
     p.controller();
+    p.validTgts();
     if (!out.withCountersType.isEmpty() && out.withCountersAmount == 0) {
         out.withCountersAmount = 1; // `WithCountersType$` alone: one counter
     }

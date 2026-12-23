@@ -90,6 +90,7 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"travel", "Name:Test Travel\nManaCost:1 U\nTypes:Sorcery\nA:SP$ TimeTravel\n"},
+    {"travel3", "Name:Test Travel Three\nManaCost:1 U\nTypes:Sorcery\nA:SP$ TimeTravel | Amount$ 3\n"},
     {"suspender", "Name:Test Suspender\nManaCost:U\nTypes:Sorcery\nK:Suspend:3:1 U\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
@@ -97,6 +98,7 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Travel", "main");
+    deck.addCard("Test Travel Three", "main");
     deck.addCard("Test Suspender", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
@@ -262,7 +264,7 @@ TEST_F(TimetravelTest, AddsToAPermanentAndRemovesFromASuspendedCardThenUndoes)
     startGame();
     Server_Card *permanent = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *suspended = put(players[0], "Test Suspender", ZoneNames::EXILE);
-    Server_Card *plain = put(players[0], "Test Bear", ZoneNames::TABLE); // no time counter: not asked about
+    Server_Card *plain = put(players[0], "Test Bear", ZoneNames::TABLE);        // no time counter: not asked about
     Server_Card *notSuspended = put(players[0], "Test Bear", ZoneNames::EXILE); // a time counter is not enough
     ASSERT_TRUE(permanent && suspended && plain && notSuspended);
     ASSERT_TRUE(permanent->setCounterByType("time", 2));
@@ -299,6 +301,33 @@ TEST_F(TimetravelTest, AddsToAPermanentAndRemovesFromASuspendedCardThenUndoes)
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(timeOf(permanent), 2);
     EXPECT_EQ(timeOf(suspended), 3);
+}
+
+TEST_F(TimetravelTest, AnAmountRepeatsThePassAndUndoesAsOneUnit)
+{
+    startGame();
+    Server_Card *permanent = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(permanent, nullptr);
+    ASSERT_TRUE(permanent->setCounterByType("time", 1));
+
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Travel Three", ZoneNames::STACK), first), Response::RespOk);
+    // Three passes, each asking about the same permanent again: 1 -> 2 -> 3 -> 4.
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], requestOf(first).prompt().prompt_id(), 0, second), Response::RespOk);
+    const Event_PromptRequest q2 = requestOf(second);
+    ASSERT_EQ(q2.prompt().options(0).card_id(), permanent->getId());
+    GameEventStorage third;
+    ASSERT_EQ(answer(players[0], q2.prompt().prompt_id(), 0, third), Response::RespOk);
+    const Event_PromptRequest q3 = requestOf(third);
+    ASSERT_EQ(q3.prompt().options(0).card_id(), permanent->getId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], q3.prompt().prompt_id(), 0, done), Response::RespOk);
+    EXPECT_EQ(timeOf(permanent), 4);
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(timeOf(permanent), 1) << "the passes are one undo step";
 }
 
 TEST_F(TimetravelTest, LeavingItAsItIsChangesNothing)

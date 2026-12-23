@@ -96,11 +96,16 @@ TEST(TriggerDamageDone, NonCombatAndOptionalAndZones)
                "CombatDamage$ False | OptionalDecider$ You | TriggerZones$ Battlefield | Execute$ X");
     EXPECT_TRUE(spec.unsupported.isEmpty());
     EXPECT_EQ(spec.damageDone.combat, DamageDoneSpec::Combat::NonCombat);
-    EXPECT_TRUE(spec.damageDone.optional);
+    // #2541: OptionalDecider$ is read by the shared trigger-level reader into the TriggerSpec (the decider is the
+    // watcher's controller), no longer into DamageDoneSpec.
     EXPECT_TRUE(spec.optional);
+    EXPECT_EQ(spec.optionalDecider, TriggerSpec::TriggerPlayer::Watcher);
 
-    EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Hand | Execute$ X").unsupported,
-              (QStringList{"trigger-zone:TriggerZones.Hand"}));
+    // #2721 watches the hand; the ante zone has no watcher.
+    EXPECT_TRUE(
+        specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Hand | Execute$ X").unsupported.isEmpty());
+    EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Ante | Execute$ X").unsupported,
+              (QStringList{"trigger-zone:TriggerZones.Ante"}));
 }
 
 TEST(TriggerDamageDone, OnceVariantIsMarkedAndKeepsItsOwnGate)

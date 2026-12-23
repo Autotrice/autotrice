@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_restriction.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/turn_history.h>
@@ -30,6 +31,16 @@ namespace serverrules
 
 namespace
 {
+
+/// CR 601.2: a trigger set off by casting @p spell goes on the stack only after casting completes, so it never
+/// blocks that spell's own payment. True for @p ref when it is such an offered trigger.
+bool isOwnCastTrigger(const Server_Game *game, const StackRef &ref, const Server_Card *spell)
+{
+    const Server_AbstractPlayer *owner = game->getPlayer(ref.playerId);
+    Server_CardZone *stack = owner ? owner->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+    const Server_Card *item = stack ? stack->getCard(ref.cardId) : nullptr;
+    return item && item->isOfferedTrigger() && item->getOfferedEventSpell() == spell;
+}
 
 struct Provider
 {
@@ -225,6 +236,16 @@ bool cardMatches(const rules::CardScriptLibrary &library,
                                      p.card->getParentCard() == card, p.card);
     if (p.effect) {
         markRemembered(facts, *p.effect, card); // `Card.IsRemembered`: the set the hosting Effect holds
+        // 504: `Card.NamedCard` / `Card.ChosenColor` read the choice the Effect's spell made; the source card that
+        // hosts the line never had it.
+        if (!p.effect->chosenName.isEmpty()) {
+            facts.sourceChosenKnown = true;
+            facts.sourceChosenName = p.effect->chosenName;
+        }
+        if (!p.effect->chosenColor.isEmpty()) {
+            facts.sourceChosenKnown = true;
+            facts.sourceChosenColor = p.effect->chosenColor;
+        }
     }
     return p.spec.card.matches(facts) == rules::Match::Yes;
 }
@@ -354,6 +375,18 @@ QString activationRefusal(Server_Game *game,
             (p.spec.sa == Sa::ActivatedTapCost && !hasTapCost)) {
             return false;
         }
+        if (!p.spec.saSelector.source.isEmpty()) {
+            // A compound `Activated.` filter (`Activated.!ManaAbility+!Loyalty`): the parser accepts only kinds read
+            // here, so every fact it names is known.
+            rules::SpellAbilityFacts facts;
+            facts.isActivatedAbility = true;
+            facts.isManaAbility = isMana;
+            facts.isLoyaltyAbility = isLoyalty;
+            facts.isTapCost = hasTapCost;
+            if (p.spec.saSelector.matches(facts) == rules::Match::No) {
+                return false;
+            }
+        }
         if (p.spec.combatOnly && (game->getActivePhase() < 4 || game->getActivePhase() > 8)) {
             return false; // W23-1: `Phases$ BeginCombat->EndCombat`
         }
@@ -371,14 +404,17 @@ QString activationRefusal(Server_Game *game,
 bool activationHasFlash(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         int activatorId,
-                        const Server_Card *source)
+                        const Server_Card *source,
+                        bool equipAbility)
 {
     if (!game->getAutomateCardEffects() || !source->getZone()) {
         return false;
     }
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     return eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, source, [&](const Provider &p) {
-        return p.spec.sa == rules::CastRestrictionStatic::SaKind::Loyalty &&
+        const bool kindMatches = p.spec.sa == rules::CastRestrictionStatic::SaKind::Loyalty ||
+                                 (equipAbility && p.spec.sa == rules::CastRestrictionStatic::SaKind::Equip);
+        return kindMatches &&
                p.spec.affectsCaster(activatorId == p.controller->getPlayerId(),
                                     activatorId == game->getActivePlayer()) &&
                cardMatches(library, p, source, sourceControllerId) && conditionHolds(game, library, p);
@@ -441,6 +477,18 @@ QString castRestriction(Server_Game *game,
             !casterHasMore(game, library, p, casterId)) {
             return false;
         }
+        if (p.spec.casterMostPermanents) {
+            // `Caster$ Player.withMostPermanentInPlay`: only the unique leader in permanents is restricted.
+            Server_Player *caster = nullptr;
+            for (Server_Player *player : serverrules::livePlayers(game)) {
+                if (player->getPlayerId() == casterId) {
+                    caster = player;
+                }
+            }
+            if (!caster || serverrules::controlsMostPermanents(caster) != true) {
+                return false;
+            }
+        }
         if (p.spec.casterAttackedThisTurn) {
             // I1: only a caster who declared an attack with a creature this turn (a record is kept per attacking
             // player).
@@ -459,7 +507,8 @@ QString castRestriction(Server_Game *game,
             bool otherOnStack = false;
             for (const StackRef &ref : game->getStackOrder()) {
                 otherOnStack |=
-                    !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() && ref.cardId == spell->getId());
+                    !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() && ref.cardId == spell->getId()) &&
+                    !isOwnCastTrigger(game, ref, spell);
             }
             const int phase = game->getActivePhase();
             if (game->getActivePlayer() == casterId && (phase == 3 || phase == 9) && !otherOnStack) {
@@ -498,6 +547,108 @@ QString castRestriction(Server_Game *game,
         return true;
     });
     return reason;
+}
+
+bool castNeedsFlash(Server_Game *game, int casterId, const Server_Card *spell)
+{
+    constexpr int mainPhase1 = 3;
+    constexpr int mainPhase2 = 9;
+    const int phase = game->getActivePhase();
+    const Server_CardZone *zone = spell ? spell->getZone() : nullptr;
+    const Server_Player *owner = zone ? qobject_cast<const Server_Player *>(zone->getPlayer()) : nullptr;
+    bool otherOnStack = false;
+    for (const StackRef &ref : game->getStackOrder()) {
+        otherOnStack |= !(owner && ref.playerId == owner->getPlayerId() && ref.cardId == spell->getId()) &&
+                        !isOwnCastTrigger(game, ref, spell);
+    }
+    return !(game->getActivePlayer() == casterId && (phase == mainPhase1 || phase == mainPhase2) && !otherOnStack);
+}
+
+namespace
+{
+/// Whether @p spell cast by @p casterId has instant-speed permission from anything but the MayFlash* keywords: a
+/// printed Flash, a granted one (an unreadable grant counts as granted, so nothing is refused on it), a
+/// CastWithFlash static, or a play permission. @p xValue as in castTimingRefusal.
+bool flashPermission(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     int casterId,
+                     const Server_Card *spell,
+                     const rules::CardFace &face,
+                     int xValue)
+{
+    if (face.keywords.contains(QLatin1String("Flash"))) {
+        return true;
+    }
+    const GrantedKeywords granted = grantedKeywordsOf(game, library, spell);
+    if (granted.unknown || granted.keywords.contains(QLatin1String("Flash"))) {
+        return true;
+    }
+    // The shared `Spell.<prop>` facts: X announced by the cast (-1: unknown; a cost without X is X=0), and the
+    // targets the arrows from this spell name.
+    int x = xValue;
+    if (x < 0) {
+        const rules::ManaCost printed = rules::ManaCost::parse(face.manaCost);
+        if (printed.valid && printed.xCount() == 0) {
+            x = 0;
+        }
+    }
+    const Server_Player *caster = nullptr;
+    for (Server_Player *player : livePlayers(game)) {
+        if (player->getPlayerId() == casterId) {
+            caster = player;
+        }
+    }
+    const rules::SpellAbilityFacts spellFacts = spellSelectorFacts(library, caster, spell, x);
+    const bool flash =
+        eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, spell, [&](const Provider &p) {
+            return (p.spec.sa == rules::CastRestrictionStatic::SaKind::Spell ||
+                    p.spec.sa == rules::CastRestrictionStatic::SaKind::Any) &&
+                   p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) &&
+                   cardMatches(library, p, spell, casterId) && conditionHolds(game, library, p) &&
+                   // Spell.<prop>: a No never grants flash; Unknown fails open (a cast is not refused on a fact the
+                   // server could not read), like an unreadable Flash grant above.
+                   p.spec.saSelector.matches(spellFacts) != rules::Match::No;
+        });
+    return flash || castFlashThroughPermission(game, casterId, spell);
+}
+} // namespace
+
+bool mayFlashKeywordIsUsed(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           int casterId,
+                           const Server_Card *spell,
+                           int xValue,
+                           bool payingAltCost)
+{
+    const rules::CardFace *face = serverrules::printedFaceOf(library, spell);
+    if (!face) {
+        return false;
+    }
+    bool hasMayFlash = false;
+    for (const QString &keyword : face->keywords) {
+        bool isMayFlash = false;
+        rules::CostModifier::fromMayFlashKeyword(keyword, true, &isMayFlash);
+        hasMayFlash |= isMayFlash;
+    }
+    if (!hasMayFlash) {
+        return false;
+    }
+    // An instant needs no flash, and neither does a Sneak cast in the declare blockers window (KW-SNEAK).
+    const QStringList types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (types.contains(QLatin1String("Instant"))) {
+        return false;
+    }
+    if (payingAltCost && game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+        for (const QString &keyword : face->keywords) {
+            if (rules::AltCastSpec::parse(keyword).kind == rules::AltCastSpec::Sneak) {
+                return false;
+            }
+        }
+    }
+    if (!castNeedsFlash(game, casterId, spell)) {
+        return false;
+    }
+    return !flashPermission(game, library, casterId, spell, *face, xValue);
 }
 
 QString castTimingRefusal(Server_Game *game,
@@ -583,53 +734,23 @@ QString castTimingRefusal(Server_Game *game,
             }
         }
     }
-    constexpr int mainPhase1 = 3;
-    constexpr int mainPhase2 = 9;
-    const int phase = game->getActivePhase();
-    bool otherOnStack = false;
-    for (const StackRef &ref : game->getStackOrder()) {
-        otherOnStack |= !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() && ref.cardId == spell->getId());
-    }
-    if (game->getActivePlayer() == casterId && (phase == mainPhase1 || phase == mainPhase2) && !otherOnStack) {
+    if (!castNeedsFlash(game, casterId, spell)) {
         return {};
     }
     // Instant speed is needed from here on: a printed Flash, a granted one (undecidable grants count as granted, so
-    // an unreadable board never refuses), or a CastWithFlash static.
-    if (face->keywords.contains(QLatin1String("Flash"))) {
+    // an unreadable board never refuses), a CastWithFlash static, or a play permission.
+    if (flashPermission(game, library, casterId, spell, *face, xValue)) {
         return {};
     }
-    const GrantedKeywords granted = grantedKeywordsOf(game, library, spell);
-    if (granted.unknown || granted.keywords.contains(QLatin1String("Flash"))) {
-        return {};
-    }
-    // The shared `Spell.<prop>` facts: X announced by the cast (-1: unknown; a cost without X is X=0), and the
-    // targets the arrows from this spell name.
-    int x = xValue;
-    if (x < 0) {
-        const rules::ManaCost printed = rules::ManaCost::parse(face->manaCost);
-        if (printed.valid && printed.xCount() == 0) {
-            x = 0;
+    // FLASH-FOR-A-PRICE: MayFlashCost:<n> lets the spell be cast as though it had flash, charging {n} more (the cost
+    // payer adds it, see costChanges); a MayFlashCost the server can't read grants nothing. MayFlashSac is still
+    // manual: its sacrifice at the cleanup step has no duty moment the server can run yet.
+    for (const QString &keyword : face->keywords) {
+        bool isMayFlash = false;
+        const rules::CostModifier mayFlash = rules::CostModifier::fromMayFlashKeyword(keyword, true, &isMayFlash);
+        if (isMayFlash && mayFlash.isSupported()) {
+            return {};
         }
-    }
-    const Server_Player *caster = nullptr;
-    for (Server_Player *player : livePlayers(game)) {
-        if (player->getPlayerId() == casterId) {
-            caster = player;
-        }
-    }
-    const rules::SpellAbilityFacts spellFacts = spellSelectorFacts(library, caster, spell, x);
-    const bool flash =
-        eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, spell, [&](const Provider &p) {
-            return (p.spec.sa == rules::CastRestrictionStatic::SaKind::Spell ||
-                    p.spec.sa == rules::CastRestrictionStatic::SaKind::Any) &&
-                   p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) &&
-                   cardMatches(library, p, spell, casterId) && conditionHolds(game, library, p) &&
-                   // Spell.<prop>: a No never grants flash; Unknown fails open (a cast is not refused on a fact the
-                   // server could not read), like an unreadable Flash grant above.
-                   p.spec.saSelector.matches(spellFacts) != rules::Match::No;
-        });
-    if (flash || castFlashThroughPermission(game, casterId, spell)) {
-        return {};
     }
     return QStringLiteral("%1 can only be cast in its owner's main phase with an empty stack (sorcery speed)")
         .arg(spell->getName());

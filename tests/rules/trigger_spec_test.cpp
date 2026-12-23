@@ -89,9 +89,9 @@ TEST(TriggerSpec, WatcherShapesTheServerCannotJudgeNameTheirReason)
                        "TriggerZones$ Exile | Execute$ X")
                     .unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "
-                     "TriggerZones$ Hand | Execute$ X")
+                     "TriggerZones$ Ante | Execute$ X")
                   .unsupported,
-              QStringList{"trigger-zone:TriggerZones.Hand"});
+              QStringList{"trigger-zone:TriggerZones.Ante"});
     // A graveyard or command-zone watcher is judged (TRIGGER-PARAMS-REST); the zone list says where it may sit.
     const TriggerSpec grave = specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "
                                      "TriggerZones$ Graveyard | NoResolvingCheck$ True | Execute$ X");
@@ -142,7 +142,6 @@ TEST(TriggerSpecPhase, UnsupportedShapesKeepAReason)
 {
     const QList<QPair<QString, QString>> cases = {
         {"Phase$ Untap", "trigger-param:Phase.Phase"},
-        {"Phase$ Cleanup", "trigger-param:Phase.Phase"},
         {"Phase$ Upkeep | IsPresent$ Creature | PresentZone$ Hand", "trigger-param:Phase.PresentZone"},
         {"Phase$ Upkeep | IsPresent$ Creature | PresentCompare$ XX1", "trigger-param:Phase.PresentCompare"},
         {"Phase$ Upkeep | OptionalDecider$ Opponent", "trigger-param:Phase.OptionalDecider"},
@@ -198,14 +197,17 @@ TEST(TriggerSpecPhase, PhaseNamesMapToNumbers)
     }
 }
 
-TEST(TriggerSpecPhase, UntapAndCleanupAreNotReady)
+TEST(TriggerSpecPhase, UntapIsNotReadyButCleanupIs)
 {
-    for (const QString &name : QStringList{"Untap", "Cleanup"}) {
-        const TriggerSpec s = phaseSpec("Phase$ " + name);
-        EXPECT_EQ(s.phase, -1);
-        EXPECT_FALSE(s.phaseReady);
-        EXPECT_TRUE(s.unsupported.contains("trigger-param:Phase.Phase"));
-    }
+    const TriggerSpec untap = phaseSpec("Phase$ Untap");
+    EXPECT_EQ(untap.phase, -1);
+    EXPECT_FALSE(untap.phaseReady);
+    EXPECT_TRUE(untap.unsupported.contains("trigger-param:Phase.Phase"));
+    // t8-500: the server waits in cleanup for its triggers, so an ordinary line there is read.
+    const TriggerSpec cleanup = phaseSpec("Phase$ Cleanup");
+    EXPECT_EQ(cleanup.phase, 11);
+    EXPECT_TRUE(cleanup.phaseReady);
+    EXPECT_TRUE(cleanup.unsupported.isEmpty()) << cleanup.unsupported.join(",").toStdString();
 }
 
 TEST(TriggerSpecPhase, OtherParametersAreNotReady)
@@ -331,8 +333,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             }
         }
     }
-    // #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and SearchedLibrary, and the
-    // AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of existing modes.
+    // #2793 added PayCumulativeUpkeep. #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and
+    // SearchedLibrary, and the AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of
+    // existing modes.
     EXPECT_EQ(lines(names), lines(QSet<QString>{"AbilityCast",
                                                 "Adapt",
                                                 "Always",
@@ -354,6 +357,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "ChangesZone",
                                                 "ChangesZoneAll",
                                                 "Clashed",
+                                                "CollectEvidence",
                                                 "CommitCrime",
                                                 "Connives",
                                                 "CounterAdded",
@@ -394,6 +398,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "ManaExpend",
                                                 "ManifestDread",
                                                 "Mutates",
+                                                "PayCumulativeUpkeep",
                                                 "PayLife",
                                                 "Phase",
                                                 "PhaseIn",
@@ -450,6 +455,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "ChangesZone",
                                                "ChangesZoneAll",
                                                "Clashed",
+                                               "CollectEvidence",
                                                "CommitCrime",
                                                "Connives",
                                                "CounterAdded",
@@ -499,6 +505,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "MilledAll",
                                                "MilledOnce",
                                                "Mutates",
+                                               "PayCumulativeUpkeep",
                                                "PayLife",
                                                "Phase",
                                                "PhaseIn",
@@ -576,7 +583,9 @@ TEST(TriggerModeTable, CycledReadsItsParametersAndKeepsLimitsManual)
     EXPECT_TRUE(first.unsupported.isEmpty());
     EXPECT_EQ(first.activationLimit, 1);
     EXPECT_TRUE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported.isEmpty());
-    EXPECT_FALSE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").unsupported.isEmpty());
+    // A hand watcher is a watcher too (t8-147): a card can carry a static trigger while it waits in hand.
+    EXPECT_TRUE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Ante | Execute$ X").unsupported.isEmpty());
 }
 
 TEST(AltCastSpecTypeCycling, SearchLinkIsSupported)
@@ -728,7 +737,9 @@ TEST(TriggerModeTable, DiscardedReadsCardAndPlayerAndKeepsCauseManual)
     EXPECT_EQ(other.player, TriggerSpec::PlayerFilter::Opponent);
     EXPECT_TRUE(other.supported()) << other.unsupported.join(",").toStdString();
     EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").supported());
-    EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").supported());
+    // A hand watcher is a watcher too (t8-147); Ante is a Forge zone the server has no place for.
+    EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").supported());
+    EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Ante | Execute$ X").supported());
 }
 
 TEST(TriggerSpecGate, EveryModeReadsTheSharedInterveningIf)
@@ -805,8 +816,9 @@ TEST(TriggerModeTable, BecomesTargetValiantTrueIsOncePerTurnOtherValuesStayManua
     EXPECT_FALSE(first.unsupported.contains("trigger-param:BecomesTarget.FirstTime")); // supported since H9b
 }
 
-// M1-3: Phase$ Untap and Phase$ Cleanup are read only on `Static$ True` lines (and an Effect's own ending line).
-TEST(TriggerSpec, UntapAndCleanupNeedStaticTrue)
+// M1-3 / t8-500: Phase$ Untap is read only on `Static$ True` lines (and an Effect's own ending line); Phase$
+// Cleanup is read for ordinary lines too, since the server waits there for the step's triggers.
+TEST(TriggerSpec, UntapNeedsStaticTrue)
 {
     const TriggerSpec untap = specOf("Mode$ Phase | Phase$ Untap | ValidPlayer$ You | Static$ True | Execute$ X");
     EXPECT_EQ(untap.phase, 0);
@@ -816,12 +828,14 @@ TEST(TriggerSpec, UntapAndCleanupNeedStaticTrue)
     const TriggerSpec cleanup = specOf("Mode$ Phase | Phase$ Cleanup | Static$ True | Execute$ X");
     EXPECT_EQ(cleanup.phase, 11);
     EXPECT_TRUE(cleanup.staticRuns);
-    for (const char *step : {"Untap", "Cleanup"}) {
-        const TriggerSpec plain = specOf(QStringLiteral("Mode$ Phase | Phase$ %1 | Execute$ X").arg(step));
-        EXPECT_FALSE(plain.phaseReady) << step;
-        EXPECT_TRUE(plain.unsupported.contains("trigger-param:Phase.Phase")) << step;
-        EXPECT_FALSE(plain.staticRuns) << step;
-    }
+    const TriggerSpec plain = specOf("Mode$ Phase | Phase$ Untap | Execute$ X");
+    EXPECT_FALSE(plain.phaseReady);
+    EXPECT_TRUE(plain.unsupported.contains("trigger-param:Phase.Phase"));
+    EXPECT_FALSE(plain.staticRuns);
+    const TriggerSpec plainCleanup = specOf("Mode$ Phase | Phase$ Cleanup | Execute$ X");
+    EXPECT_TRUE(plainCleanup.phaseReady);
+    EXPECT_EQ(plainCleanup.phase, 11);
+    EXPECT_FALSE(plainCleanup.staticRuns);
 }
 
 TEST(TriggerSpec, EndsEffectLineReadsUntapWithoutStatic)

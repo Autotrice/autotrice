@@ -333,11 +333,11 @@ inline bool rsame(const PendingResolve &a, const PendingResolve &b)
            a.faceName == b.faceName && a.responderId == b.responderId && a.answers == b.answers &&
            rsame(a.spec, b.spec) && a.deadline == b.deadline && a.revealsDraw == b.revealsDraw &&
            a.paused.get() == b.paused.get() && a.enterCopy == b.enterCopy && a.enterChoice == b.enterChoice &&
-           a.enterDevour == b.enterDevour && a.enterBackup == b.enterBackup && a.enterAttachHost == b.enterAttachHost &&
-           a.enterTapUnlessLife == b.enterTapUnlessLife && a.enterTapUnlessReveal == b.enterTapUnlessReveal &&
-           a.altCostRequest.get() == b.altCostRequest.get() && a.madness == b.madness && a.miracle == b.miracle &&
-           a.miracleKeyword == b.miracleKeyword && a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId &&
-           a.castChoice == b.castChoice;
+           a.turnUpChoice == b.turnUpChoice && a.enterDevour == b.enterDevour && a.enterBackup == b.enterBackup &&
+           a.enterAttachHost == b.enterAttachHost && a.enterTapUnlessLife == b.enterTapUnlessLife &&
+           a.enterTapUnlessReveal == b.enterTapUnlessReveal && a.altCostRequest.get() == b.altCostRequest.get() &&
+           a.madness == b.madness && a.miracle == b.miracle && a.miracleKeyword == b.miracleKeyword &&
+           a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId && a.castChoice == b.castChoice;
 }
 
 /// EffectStatic: every field (43).
@@ -366,7 +366,7 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.timestamp, b.timestamp);
 }
 
-/// EndOfTurnBuff: every field (63).
+/// EndOfTurnBuff: every field (64).
 inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
 {
     return rsame(a.targetPlayerId, b.targetPlayerId) && rsame(a.targetCardId, b.targetCardId) &&
@@ -382,9 +382,9 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.mustBlockAttackerCard, b.mustBlockAttackerCard) &&
            rsame(a.mustBlockAttackerZoneChanges, b.mustBlockAttackerZoneChanges) &&
            rsame(a.recordedAttackerPlayerId, b.recordedAttackerPlayerId) &&
-           rsame(a.recordedAttackerCardId, b.recordedAttackerCardId) && rsame(a.combatFog, b.combatFog) &&
-           rsame(a.sourceName, b.sourceName) && rsame(a.preventAmount, b.preventAmount) &&
-           rsame(a.preventSourcePlayerId, b.preventSourcePlayerId) &&
+           rsame(a.recordedAttackerCardId, b.recordedAttackerCardId) && rsame(a.canBlockAny, b.canBlockAny) &&
+           rsame(a.combatFog, b.combatFog) && rsame(a.sourceName, b.sourceName) &&
+           rsame(a.preventAmount, b.preventAmount) && rsame(a.preventSourcePlayerId, b.preventSourcePlayerId) &&
            rsame(a.preventSourceCardId, b.preventSourceCardId) &&
            rsame(a.preventSourceZoneChanges, b.preventSourceZoneChanges) && rsame(a.preventOnce, b.preventOnce) &&
            rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&
@@ -392,7 +392,10 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.preventFollowUpGainLife, b.preventFollowUpGainLife) &&
            rsame(a.preventFollowUpCounterType, b.preventFollowUpCounterType) && rsame(a.exileIfDies, b.exileIfDies) &&
            rsame(a.exileIfLeaves, b.exileIfLeaves) && rsame(a.regenShield, b.regenShield) &&
-           rsame(a.setsPT, b.setsPT) && rsame(a.setsPower, b.setsPower) && rsame(a.setsToughness, b.setsToughness) &&
+           rsame(a.regenFollowUpSvar, b.regenFollowUpSvar) && rsame(a.regenFollowUpFace, b.regenFollowUpFace) &&
+           rsame(a.regenFollowUpCasterId, b.regenFollowUpCasterId) &&
+           rsame(a.regenFollowUpSource, b.regenFollowUpSource) && rsame(a.setsPT, b.setsPT) &&
+           rsame(a.setsPower, b.setsPower) && rsame(a.setsToughness, b.setsToughness) &&
            rsame(a.setPower, b.setPower) && rsame(a.setToughness, b.setToughness) && rsame(a.livePower, b.livePower) &&
            rsame(a.liveToughness, b.liveToughness) && rsame(a.liveCda, b.liveCda) &&
            rsame(a.livePowerExpr, b.livePowerExpr) && rsame(a.liveToughnessExpr, b.liveToughnessExpr) &&
@@ -401,9 +404,10 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.removeTypes, b.removeTypes) && rsame(a.removeLandTypes, b.removeLandTypes) &&
            rsame(a.allCreatureTypes, b.allCreatureTypes) && rsame(a.chosenType, b.chosenType) &&
            rsame(a.changesColors, b.changesColors) && rsame(a.overwriteColors, b.overwriteColors) &&
-           rsame(a.colors, b.colors) && rsame(a.duration, b.duration) && rsame(a.addTriggers, b.addTriggers) &&
-           rsame(a.addAbilities, b.addAbilities) && rsame(a.addStatics, b.addStatics) &&
-           rsame(a.grantProviderId, b.grantProviderId) && rsame(a.timestamp, b.timestamp);
+           rsame(a.colors, b.colors) && rsame(a.newName, b.newName) && rsame(a.duration, b.duration) &&
+           rsame(a.addTriggers, b.addTriggers) && rsame(a.addAbilities, b.addAbilities) &&
+           rsame(a.addStatics, b.addStatics) && rsame(a.grantProviderId, b.grantProviderId) &&
+           rsame(a.timestamp, b.timestamp);
 }
 
 /// ControlEffect: every field (13).
@@ -533,11 +537,11 @@ struct RuleFields
     static auto turn(auto &r)
     {
         return std::tie(r.turnChange, r.pendingSkippedSeats, r.endStepHandled, r.handSizeHold, r.handSizeHoldLimit,
-                        r.offeredPhasesThisTurn, r.phaseStops, r.stopsNotifiedThisTurn, r.heldHopPhase, r.heldHopEpoch,
-                        r.autoDrawTurn, r.beginChainHeld, r.turnStartPending, r.untapHolds, r.extraTurnQueue,
-                        r.turnsToSkip, r.lastRegularTurnPlayer, r.startingExtraTurn, r.startingExtraTurnSkipUntap,
-                        r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty, r.startingExtraPhase, r.phaseSkips,
-                        r.nextPhaseSkipId);
+                        r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.phaseStops, r.stopsNotifiedThisTurn,
+                        r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld, r.turnStartPending,
+                        r.untapHolds, r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer, r.startingExtraTurn,
+                        r.startingExtraTurnSkipUntap, r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty,
+                        r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId);
     }
     static auto effects(auto &r)
     {

@@ -50,6 +50,8 @@ struct Step
         Handler,
         Regenerate, ///< a regeneration shield replaces the destruction of `card` on `controller`'s battlefield
         Prevent,    ///< prevention shields on `card` (on `controller`'s battlefield) stop `amount` damage (REPL-S4)
+        Umbra,      ///< an Aura with Umbra armor replaces the destruction of `card` (its damage is removed and
+                    ///< `umbraAura` is destroyed); not regeneration, so nothing taps (CR 702.88a)
     } kind;
     QList<Server_Player *> players = {};
     int amount = 0;
@@ -59,6 +61,8 @@ struct Step
     int counterId = 0;
     /// Prevent: the card dealing the damage, for a shield tied to one chosen source (null: unknown)
     const Server_Card *source = nullptr;
+    /// Umbra: the Aura with Umbra armor attached to `card`, which is destroyed instead of it.
+    Server_Card *umbraAura = nullptr;
     /// Discard: the chosen cards in players.first()'s hand
     QList<Server_Card *> discarded = {};
     /// Discard: who controls the spell or ability that made them discard (ValidCause$); -1 unknown.
@@ -92,6 +96,10 @@ struct Step
     int endStepAction = 0;
     /// CreateTokens: EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` worked out at plan time ("3/3"); empty keeps the script's P/T.
     QString tokenPt;
+    /// CreateTokens: TOKEN-COUNTERS: the counters each new token enters with (`WithCountersType$`/`Amount$`); empty
+    /// means none. They are put on within this step, so undo removes them with the tokens.
+    QString tokenCounterType;
+    int tokenCounterAmount = 0;
     /// CreateTokens / NamedCounter / Pump: TOKEN-ATEOT & PumpAll: a CreateTokens step files the tokens it made under
     /// `tokenGroup`; a NamedCounter or Pump step with the same id (no card) puts its counters or template buff on each
     /// matching token (if `tokenScripts` is non-empty, only tokens whose script is in `tokenScripts`).
@@ -180,8 +188,12 @@ void noteExploited(Server_Game *game,
 /// damage is planned and plans the "exile instead of dying this turn" marks. Returns the refusal, or empty.
 QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link);
 /// DR2g (effects/deal_damage_arm.cpp): `RememberDamaged$ True` on a DealDamage / DamageAll link appends the permanents
-/// the link damaged (@p damaged, in damage order) to the chain's Remembered list. Players are not listed.
-void rememberDamaged(PlanArmContext &arm, const rules::ScriptAbility &link, const QList<Server_Card *> &damaged);
+/// the link damaged (@p damaged, in damage order) and the players it damaged (@p damagedPlayers) to the chain's
+/// Remembered list.
+void rememberDamaged(PlanArmContext &arm,
+                     const rules::ScriptAbility &link,
+                     const QList<Server_Card *> &damaged,
+                     const QList<Server_Player *> &damagedPlayers);
 /// DealDamage `Defined$ TriggeredTarget` (effects/deal_damage_arm.cpp): true when the damage that set the trigger off
 /// hit a permanent. @p out then holds it, or no card when it has since left the battlefield (nothing is dealt).
 bool triggeredTargetPermanent(const PlanArmContext &arm, const QString &defined, Target &out);

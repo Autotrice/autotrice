@@ -58,6 +58,9 @@ struct ZoneMoveSpec
     /// `AttachedTo$ <host>` (ChangeZone only): the Aura or Equipment enters the battlefield attached to this permanent;
     /// unparsed (`ParentTarget`, `TriggeredCardLKICopy`...). Empty when not given.
     QString attachedTo;
+    /// `AttachAfter$ <selector>` (ChangeZone from a library onto the battlefield only): the found card enters, then
+    /// the searcher chooses a host matching the selector and it is attached there. Empty when not given.
+    QString attachAfter;
     /// B5 `AttachedToPlayer$ <player>` (ChangeZone only): the Curse enters attached to this player; unparsed. Empty
     /// when not given.
     QString attachedToPlayer;
@@ -101,6 +104,9 @@ struct ZoneMoveSpec
     bool rememberLki = false;
     bool imprint =
         false; ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
+    /// `ImprintLast$ True` (ChangeZone, with Imprint$): only the last moved card is imprinted (Duplicant imprints
+    /// the creature it exiled and reads it back as the "last creature card exiled with CARDNAME").
+    bool imprintLast = false;
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone, ChangeZoneAll): exiled until the
                                   ///< source leaves the battlefield.
     /// `LeaveBattlefield$ Exile` (ChangeZone): "if it would leave the battlefield, exile it instead" on the cards
@@ -168,8 +174,10 @@ struct ZoneMoveSpec
     /// ("search your library and/or graveyard").
     QStringList originAlternatives;
     /// `ThisDefinedAndTgts$ Self` (a targeted ChangeZone only): the source of the ability moves together with the
-    /// targets. Any other value, or a move parse() can't extend to the source, is refused.
+    /// targets. Any other value, or a move parse() can't extend to the source, is refused. sourceMovesTooForm says
+    /// which form was read: `Self` (the default) or `ParentTarget` (the parent link's target moves instead).
     bool sourceMovesToo = false;
+    QString sourceMovesTooForm = QStringLiteral("Self");
     QStringList unsupported;
 
     /// CHANGEZONE-STATIC: reads the SVar a `StaticEffect$` names (`Mode$ Continuous | Affected$ Card.IsRemembered |
@@ -186,6 +194,15 @@ struct ZoneMoveSpec
 
     /// Zone name as written in Forge scripts (`Battlefield`, ...). Returns false for unknown names.
     static bool zoneFromName(const QString &name, Zone &out);
+
+    /// The server's zone name (ZoneNames in libcockatrice/utility/zone_names.h) for one Forge zone word, or empty
+    /// when the word names no zone the server has (`Ante`, `Any`/`All`, an unknown word). One shared reader for every
+    /// variant that carries a `Zone$` option.
+    static QString serverZoneName(const QString &forgeZone);
+
+    /// A comma list of Forge zone words as server zone names, in order and without duplicates. False when one word
+    /// has no server zone (@p out is left empty), so the caller can report the whole list as unread.
+    static bool serverZoneNames(const QString &forgeZones, QStringList &out);
 };
 
 /// ZONE-MOVE-OPTIONS `GainControl$`: the player forms a shape's server path reads.

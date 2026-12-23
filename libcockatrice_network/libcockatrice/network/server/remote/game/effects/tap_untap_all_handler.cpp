@@ -173,6 +173,8 @@ public:
                 rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                effectsupport::applyRememberedPlayers(facts, ctx.remembered, p);
+                effectsupport::applySpellChosenType(facts, ctx.remembered); // the type this spell chose
                 if (ctx.remembered && ctx.remembered->produced) {
                     // EFFECT-REMEMBERED: `IsRemembered` is judged against the resolve's remembered cards.
                     facts.rememberedKnown = true;
@@ -183,8 +185,7 @@ public:
                 if (selector.readsDamagedBy()) {
                     // DAMAGED-BY: this turn's damage history, with the resolving source (a trigger's permanent, or
                     // the spell itself) as `Self` and the resolve's remembered cards read by `Remembered`.
-                    const Server_Card *source =
-                        ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+                    const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
                     QList<const Server_Card *> remembered;
                     if (ctx.remembered) {
                         for (const Server_Card *held : ctx.remembered->cards) {

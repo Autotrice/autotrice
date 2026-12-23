@@ -29,7 +29,8 @@ struct PlayerStats
     QMap<QString, int> counters; ///< player counters by lower-case kind (poison, energy, experience, ticket)
     int id = -1; ///< the server's player id, so a `PlayerCount<set>$` set names the same player (last, so the existing
                  ///< positional initializations keep their meaning)
-    bool monarch = false; ///< this player is the monarch (`PlayerCountPlayers$HasPropertyisMonarch`)
+    bool monarch = false;    ///< this player is the monarch (`PlayerCountPlayers$HasPropertyisMonarch`)
+    bool initiative = false; ///< this player has the initiative (`PlayerCountPlayers$HasPropertyhasInitiative`)
 };
 
 /**
@@ -47,6 +48,10 @@ struct BoardView
     BoardSummary boardSummary;
     QList<CardFacts> yourGraveyard;
     QList<CardFacts> oppGraveyards; ///< every opponent's graveyard together
+    /// Every card in every player's command zone (`Count$ValidCommand`), a public zone; only meaningful when
+    /// commandKnown, which the server sets once it lists them.
+    QList<CardFacts> commandZone;
+    bool commandKnown = false;
     /// Cards on the stack, every player's stack objects together (`Count$ValidStack <selector>`); the resolving
     /// spell itself is one of them.
     QList<CardFacts> stackCards;
@@ -98,6 +103,9 @@ struct BoardView
     /// KW-BARGAIN: whether the bargain additional cost was paid for the spell being resolved
     /// (`Count$Bargained.A.B`, `Condition$ Bargain`); unset when the server has no answer, so it stays manual.
     std::optional<bool> bargained;
+    /// KW-FORETELL: whether the spell being resolved was cast from exile after being foretold
+    /// (`Condition$ Foretold`, CR 702.143); unset when the server has no record, so it stays manual.
+    std::optional<bool> foretold;
     /// CS3: whether the spell being resolved was cast for an alternative cost (`Count$AltCost.A.B`: A if so, else B);
     /// unset when the server did not charge the cost (a manual cast), so the amount stays manual.
     std::optional<bool> altCostPaid;
@@ -118,6 +126,9 @@ struct BoardView
     /// unset when the server cannot read it (a manual cast, or the spell has left the stack), so the amount stays
     /// manual.
     std::optional<int> triggeredSpellManaSpent;
+    /// The number of colours of mana spent on the spell that set a SpellCast trigger off
+    /// (`TriggeredCard$Converge`, as Converge counts them); unset when the server cannot read the cast.
+    std::optional<int> triggeredSpellManaColors;
     /// Whether the spell or permanent being resolved was cast from its owner's hand
     /// (`Count$wasCastFromYourHandByYou.A.B`: A if so, else B); unset when the server doesn't know (a stack object it
     /// has no cast record for).
@@ -169,6 +180,9 @@ struct BoardView
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
     /// `CardToughness`, `CardManaCost`); unset when the trigger has none or it has since left.
     std::optional<CardFacts> triggeredCard;
+    /// The identity of that card (only compared), for the damage record counts that read it after it left
+    /// (`TriggeredCard$TotalDamageThisTurn`); unset when the event carried no card.
+    std::optional<quintptr> triggeredCardIdentity;
     /// TRIG-CTX-c: the attacking creature of an attack or block trigger, read live while it is still on a
     /// battlefield (`TriggeredAttacker$CardPower`, `CardToughness`, `CardManaCost`; TriggerEventRecord::attackerPtr());
     /// unset when the trigger has none or it has since left.
@@ -177,12 +191,19 @@ struct BoardView
     /// `CardManaCost`, the same for `Equipped$`; EffectPlanContext::sourcePermanent's getParentCard()); unset when
     /// the source isn't attached to anything.
     std::optional<CardFacts> attachedHostCard;
+    /// R6a: the card a granted ability was printed on (`OriginalHost$CardPower`, `$CardCounters.ALL`), read from
+    /// the resolving ability token's grantor; unset when the ability was printed or the grantor is gone.
+    std::optional<CardFacts> originalHostCard;
     /// The cards an earlier link of this resolve remembered (`Remembered$Amount`, `Remembered$CardPower`,
     /// `Count$RememberedSize`); unset when no earlier link produced a remembering, so the amount stays manual.
     std::optional<QList<CardFacts>> remembered;
     /// Explicit remembered count (e.g. `MoveCounter | RememberPut$ True` remembering how many counters moved);
     /// overrides `remembered->size()` for `Remembered$Amount` when set.
     std::optional<int> rememberedAmount;
+    /// The remembered players that belong to @ref remembered: Forge keeps cards and players in one remembered
+    /// set, and `Count$RememberedSize` counts both (Mind Bomb subtracts the iteration player it knows is in the
+    /// set). `Remembered$Amount` stays cards-only. Set with @ref remembered; unset when the list is.
+    std::optional<int> rememberedPlayerCount;
     /// The cards imprinted on the source permanent (`Count$ImprintedSize`, `Imprinted$CardManaCost`), as facts; unset
     /// when the server didn't say, so the amount stays manual. An empty list means nothing is imprinted.
     std::optional<QList<CardFacts>> imprinted;
@@ -239,7 +260,7 @@ struct BoardView
     QList<PlayerStats> playerStats;
     /// The player sets a `PlayerCount<set>$` operand names, as the server knows them: unset when it cannot say (the
     /// amount stays manual), empty when the set really is empty.
-    std::optional<QList<int>> rememberedPlayerIds;   ///< `Remembered`: the players an earlier link remembered
+    std::optional<QList<int>> rememberedPlayerIds; ///< `Remembered`: the players an earlier link remembered
     /// The player an earlier `ChoosePlayer` link picked (`ChosenCtrl` hand counts); unset when none did, so the
     /// amount stays manual.
     std::optional<int> chosenPlayerId;
@@ -247,10 +268,13 @@ struct BoardView
     std::optional<QList<int>> lostPlayerIds;         ///< `HasLost`: the players who lost the game
     std::optional<QList<int>> nonTriggeredTargetIds; ///< `DefinedNonTriggeredTarget`: every player but the trigger's
                                                      ///< target
-    std::optional<int> triggeredAttackedTargetId;    ///< `DefinedTriggeredAttackedTarget`: the attacked player
-    std::optional<int> triggeredCardOwnerId;         ///< `DefinedTriggeredCardOwner`: the triggering card's owner
-    std::optional<int> triggeredSourceControllerId;  ///< `DefinedTriggeredSourceController`: the damage source's
-                                                     ///< controller
+    /// `DefinedTriggeredAttackedTargetAndYou`: every player the attack declaration attacked; the set evaluator adds
+    /// you. Unset when the board cannot say who they were (the amount stays manual).
+    std::optional<QList<int>> attackedPlayerIds;
+    std::optional<int> triggeredAttackedTargetId;   ///< `DefinedTriggeredAttackedTarget`: the attacked player
+    std::optional<int> triggeredCardOwnerId;        ///< `DefinedTriggeredCardOwner`: the triggering card's owner
+    std::optional<int> triggeredSourceControllerId; ///< `DefinedTriggeredSourceController`: the damage source's
+                                                    ///< controller
     /// The player a per-player condition is about (in `PlayerCountOpponents$ConditionLTZ LifeTotal`, Z reads it as
     /// `DefinedPlayer.PlayerUID_RelativePlayerUID`); -1 outside such a condition.
     int relativePlayerId = -1;
@@ -305,6 +329,9 @@ struct BoardView
     std::optional<CardFacts> triggeredBlocker;             ///< TriggeredBlocker$...
     std::optional<CardFacts> triggeredSource;              ///< TriggeredSource$...
     std::optional<QList<CardFacts>> triggeredObjectsCards; ///< TriggerObjectsCards$...
+    /// The triggering spell ability's targets (`TriggerObjectsSpellAbilityTargets$Valid <selector>`), read from its
+    /// arrows on the stack; unset when the server could not read them, so the amount stays manual.
+    std::optional<QList<CardFacts>> triggeredSpellAbilityTargets;
     /// One player the trigger names and their public numbers, for `Triggered<Object>$<prop>`; unset when the
     /// trigger has no such player.
     struct TriggeredPlayerView
@@ -356,6 +383,9 @@ struct BoardView
     /// The caster's own hand cards (never an opponent's), for `Count$ValidHand <selector>`; unset when the server did
     /// not list them, so such an amount stays manual.
     std::optional<QList<CardFacts>> yourHand;
+    /// The targeted player's hand cards, for `Count$ValidHand <sel>.TargetedPlayer...`; listed only when an earlier
+    /// link of the same resolve revealed that hand, so an unrevealed hand leaves it unset and the amount manual.
+    std::optional<QList<CardFacts>> targetHand;
     /// The caster's own library cards, for `Count$ValidLibrary <selector>`; unset unless the server listed them (it
     /// does so only for an expression that needs them), so such an amount stays manual. Only the count ever leaves.
     std::optional<QList<CardFacts>> yourLibrary;
@@ -384,9 +414,10 @@ struct BoardView
  * `Count$TotalDamage{DoneBy,Received}ThisTurn`, `Count$CountersAddedThisTurn <kind> {You,Player} <sel>`,
  * `TargetedPlayer${LifeTotal,LifeLostThisTurn,CardsDrawn,CreaturesInPlay,DomainPlayer,Valid <sel>,ValidGraveyard
  * <sel>}`, `PlayerCountPropertyYou${Valid <sel>,CardsInLibrary,DomainPlayer,HasPropertyActive,
- * OpponentsAttackedThisCombat}`, `TargetedController${CardsInHand,CardsInLibrary,CardsInGraveyard,Counters.<kind>,
- * Speed,LandsInGraveyard}`, the card lists a Defined form names (`Remembered$<prop>`, `Targeted$<prop>`,
- * `Sacrificed$<prop>`, `Discarded$<prop>`, `ChosenCard$<prop>`, `Revealed$<prop>`, `Imprinted$<prop>`, ... with
+ * OpponentsAttackedThisCombat,BeenDealtCombatDamageSinceLastTurn}`,
+ * `TargetedController${CardsInHand,CardsInLibrary,CardsInGraveyard,Counters.<kind>, Speed,LandsInGraveyard}`, the card
+ * lists a Defined form names (`Remembered$<prop>`, `Targeted$<prop>`, `Sacrificed$<prop>`, `Discarded$<prop>`,
+ * `ChosenCard$<prop>`, `Revealed$<prop>`, `Imprinted$<prop>`, ... with
  * `<prop>` one of the card properties such as CardPower or DifferentCardNames), each followed by any
  * of the suffixes `/Plus.N`, `/Minus.N`, `/Times.N`, `/NMinus.N`, `/LimitMax.N`,
  * `/LimitMin.N`, `/Twice`,
@@ -461,6 +492,8 @@ public:
     /// The expression reads the player a DamageDone trigger hit (`TriggeredTarget$LifeTotal`); also reported by
     /// usesTriggeredPlayer().
     [[nodiscard]] bool usesTriggeredTargetPlayer() const;
+    /// The expression reads the triggering spell ability's targets (`TriggerObjectsSpellAbilityTargets$...`).
+    [[nodiscard]] bool usesTriggeredSpellAbilityTargets() const;
     /// The trigger values a `PlayerCount<set>$` set reads (`DefinedTriggeredAttackedTarget` needs the attacked player,
     /// ...), as the TriggerScope names them, for the support check.
     [[nodiscard]] QStringList usesTriggeredPlayerCounts() const;
@@ -472,6 +505,12 @@ public:
     /// The expression looks inside the caster's library (`Count$ValidLibrary <selector>`, `Count$TopOfLibraryCMC`), so
     /// the board needs it listed.
     [[nodiscard]] bool usesLibraryCards() const;
+    /// The expression counts the remembered cards found in some zone (`Count$ValidGraveyard Land.IsRemembered`), so its
+    /// answer changes when a remembered card moves. `Remembered$Amount` reads the list itself and is not one of these.
+    [[nodiscard]] bool countsRememberedInZone() const;
+    /// The expression looks inside the targeted player's hand, which only an earlier link that revealed it makes
+    /// readable (`Count$ValidHand Mountain.TargetedPlayerCtrl`).
+    [[nodiscard]] bool usesRevealedHand() const;
     /// The expression reads the cards exiled with the source (`ExiledWith$...`), so the server has to gather them.
     [[nodiscard]] bool usesExiledWith() const;
 

@@ -3,6 +3,7 @@
 #include "defined_resolver.h"
 #include "effects/link_condition_gate.h"
 #include "effects/replacement_order.h"
+#include "server_arrow.h"
 #include "server_cant_actions.h"
 #include "server_cant_target.h"
 #include "server_card.h"
@@ -77,6 +78,20 @@ void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remember
     }
 }
 
+void applyRememberedPlayers(rules::CardFacts &facts, const RememberedCards *remembered, const Server_Player *controller)
+{
+    if (!remembered || !remembered->playersProduced) {
+        return;
+    }
+    facts.rememberedPlayerKnown = true;
+    for (const Server_Player *player : remembered->players) {
+        if (player) {
+            facts.controlledByRememberedPlayer = facts.controlledByRememberedPlayer || player == controller;
+            facts.rememberedPlayerIds.append(player->getPlayerId());
+        }
+    }
+}
+
 namespace
 {
 
@@ -94,18 +109,15 @@ void applyRememberedFacts(rules::CardFacts &facts,
     if (remembered->produced) {
         facts.rememberedKnown = true;
         facts.isRemembered = remembered->cards.contains(const_cast<Server_Card *>(card));
-    }
-    if (remembered->playersProduced) {
-        facts.rememberedPlayerKnown = true;
-        for (const Server_Player *player : remembered->players) {
-            if (player == controller) {
-                facts.controlledByRememberedPlayer = true;
-            }
-            if (player) {
-                facts.rememberedPlayerIds.append(player->getPlayerId());
-            }
+        // #2548: `Aura.AttachedTo Creature.IsRemembered` (Baki's Curse) asks it of the card's host.
+        if (facts.attachedToFacts && card && card->getParentCard()) {
+            auto host = std::make_shared<rules::CardFacts>(*facts.attachedToFacts);
+            host->rememberedKnown = true;
+            host->isRemembered = remembered->cards.contains(card->getParentCard());
+            facts.attachedToFacts = host;
         }
     }
+    applyRememberedPlayers(facts, remembered, controller);
 }
 
 } // namespace
@@ -181,7 +193,8 @@ rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
 QString planTokens(const rules::CardScriptLibrary &library,
                    const rules::ScriptAbility &link,
                    TokenPlan &plan,
-                   const EffectPlanContext *ctx)
+                   const EffectPlanContext *ctx,
+                   bool countersHandled)
 {
     rules::TokenEffect effect = rules::TokenEffect::parse(link, ctx ? svarsOf(*ctx) : nullptr);
     if (!effect.unsupported.isEmpty()) {
@@ -197,6 +210,22 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.rememberTokens = effect.rememberTokens;
     plan.pumpKeywords = effect.pumpKeywords;
     plan.pumpUntilEndOfTurn = effect.pumpUntilEndOfTurn;
+    // TOKEN-COUNTERS: only the resolver's own Token step puts counters on the tokens it makes; every other maker
+    // refuses rather than dropping them.
+    if (!effect.counterType.isEmpty()) {
+        if (!countersHandled) {
+            return QStringLiteral("Token with counters is not resolved by this action yet");
+        }
+        if (!effect.counterAmountExpr.isEmpty()) {
+            int computed = 0;
+            if (!ctx || !amountOf(link, QStringLiteral("WithCountersAmount"), *ctx, &computed)) {
+                return QStringLiteral("Token with a computed counter amount is not resolved by the server yet");
+            }
+            effect.counterAmount = qMax(0, computed);
+        }
+        plan.counterType = effect.counterType;
+        plan.counterAmount = effect.counterAmount;
+    }
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;
         if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {
@@ -453,6 +482,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.battlefield.append(facts);
         }
     }
+    // E1 (#1694): `ControlledBy TargetedController` with one targeted player counts that player's permanents. Only
+    // this selector reads the player; Defined$ TargetedController names a targeted card's controller alone (#2449).
+    const Server_Player *controlledByTargeted = ctx.targetedController;
+    if (!controlledByTargeted && ctx.targetPlayer && !ctx.targetCard && ctx.targets.size() == 1) {
+        controlledByTargeted = ctx.targetPlayer;
+    }
     for (const Server_Player *player : ctx.players) {
         const bool mine = player == ctx.caster;
         if (!mine) {
@@ -464,6 +499,14 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             rules::CardFacts facts =
                 serverrules::factsOf(library, card, mine, card == source, source && source->getParentCard() == card);
+            if (ctx.resolveCardOwners && ctx.caster) {
+                // The owner is recorded on the card (a control change moves it, the owner stays).
+                if (const int ownerId = card->getOwnerPlayerId(); ownerId >= 0) {
+                    facts.ownerKnown = true;
+                    facts.ownerId = ownerId;
+                    facts.youOwn = ownerId == ctx.caster->getPlayerId();
+                }
+            }
             if (card->getFaceDown()) {
                 facts.typesKnown = false;
                 facts.types.clear();
@@ -478,8 +521,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
             facts.controlledByTarget = ctx.targetPlayer == player;
-            facts.targetedControllerKnown = ctx.targetedController != nullptr;
-            facts.controlledByTargetedController = ctx.targetedController == player;
+            // #2452: the targeted player's id, for the relations that name a player (`attacking TargetedPlayer`, the
+            // rewrite of a RepeatEach count's `attacking RememberedPlayer`), as the zone and play handlers fill it.
+            facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+            facts.targetedControllerKnown = controlledByTargeted != nullptr;
+            facts.controlledByTargetedController = controlledByTargeted == player;
             facts.chosenPlayerKnown = ctx.chosenPlayer != nullptr;
             facts.controlledByChosenPlayer = ctx.chosenPlayer == player;
             facts.parentTargetKnown = ctx.parentTargetController != nullptr;
@@ -536,6 +582,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             board.exileKnown = true;
         }
+        // `Count$ValidCommand`: the command zone is public, so every player's commanders are listed as facts.
+        for (const Server_Card *card : cardsIn(player, ZoneNames::COMMAND)) {
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            placeFacts(facts, card, player, ZoneNames::COMMAND);
+            facts.ownerKnown = true;
+            facts.youOwn = mine;
+            board.commandZone.append(facts);
+        }
+        board.commandKnown = true; // every command zone was listed above, so an empty count is a real 0
         // `Count$ValidStack`: every stack object, the resolving spell included. Cast-from facts come from the card's
         // cast record, so a selector that needs them stays Unknown when the server never saw it cast.
         if (const Server_CardZone *stackZone = player->getZones().value(ZoneNames::STACK)) {
@@ -549,16 +604,28 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
         // Only the size of a hand is public, never its cards.
-        const int handSize = sizeIn(player, ZoneNames::HAND);
+        const QList<const Server_Card *> handCards = cardsIn(player, ZoneNames::HAND);
+        const int handSize = handCards.size();
         if (mine) {
             board.yourHandSize = handSize;
             QList<rules::CardFacts>
                 handFacts; // CHANGEZONE-NUM: the caster sees their own hand, so amounts may look inside it
-            for (const Server_Card *card : cardsIn(player, ZoneNames::HAND)) {
+            // `IsRemembered` over your own hand is exact only when the whole remembered set is here: otherwise a
+            // remembered card elsewhere could make a No a guess.
+            bool rememberedHere = true;
+            if (ctx.remembered) {
+                for (const Server_Card *card : ctx.remembered->cards) {
+                    rememberedHere = rememberedHere && handCards.contains(card);
+                }
+            }
+            for (const Server_Card *card : handCards) {
                 rules::CardFacts facts = serverrules::factsOf(library, card, true);
                 placeFacts(facts, card, player, ZoneNames::HAND);
                 facts.ownerKnown = true;
                 facts.youOwn = true;
+                if (rememberedHere) {
+                    applyRememberedFacts(facts, ctx.remembered, card, player);
+                }
                 handFacts.append(facts);
             }
             board.yourHand = handFacts;
@@ -576,6 +643,40 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         } else {
             board.oppHandSizes.append(handSize);
+        }
+        // A hand an earlier link of this resolve revealed may be counted card by card, but only for the player a
+        // `TargetedPlayer` selector names and only while it still holds exactly the cards that were shown.
+        if (ctx.remembered) {
+            const auto revealed = ctx.remembered->revealedHands.constFind(player);
+            const Server_Player *countedTarget = ctx.targetPlayer;
+            for (const EffectTarget &target : ctx.parentTargets) {
+                if (!countedTarget && target.player) {
+                    countedTarget = target.player;
+                }
+            }
+            if (revealed != ctx.remembered->revealedHands.cend() && countedTarget == player) {
+                bool same = revealed->size() == handCards.size();
+                for (const Server_Card *card : handCards) {
+                    same = same && revealed->contains(card);
+                }
+                if (same) {
+                    QList<rules::CardFacts> targetFacts;
+                    for (const Server_Card *card : handCards) {
+                        rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+                        placeFacts(facts, card, player, ZoneNames::HAND);
+                        facts.ownerKnown = true;
+                        facts.ownerId = player->getPlayerId();
+                        facts.youOwn = mine;
+                        facts.ownedBy.targeted = player->getPlayerId();
+                        facts.targetPlayerKnown = true;
+                        facts.controlledByTarget = true;
+                        facts.targetedControllerKnown = true;
+                        facts.controlledByTargetedController = true;
+                        targetFacts.append(facts);
+                    }
+                    board.targetHand = targetFacts;
+                }
+            }
         }
     }
     serverrules::fillPlayerNumbers(board, ctx.players, ctx.caster);
@@ -648,6 +749,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.spell && ctx.spell->getBargained() >= 0) {
         board.bargained = ctx.spell->getBargained() > 0; // the caster's answer as it resolves
+    }
+    if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+        !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
+        // KW-FORETELL: kept on the spell while it is cast, so on the stack it says whether it was cast after being
+        // foretold (CR 702.143a); a card that was never foretold has -1.
+        board.foretold = ctx.spell->getForetoldEpoch() >= 0;
     }
     if (ctx.spell && ctx.spell->getZone()) {
         // KW-ETBCOUNTER: where the spell was cast from (on the stack) or the permanent it became was (on the
@@ -775,6 +882,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     // TRIG-CTX-b: the permanent that set an Entered trigger off, read live while it is still face-up on a battlefield.
     if (ctx.spell) {
         const Server_Card *entered = ctx.spell->getOfferedEvent().cardPtr();
+        if (entered) {
+            board.triggeredCardIdentity = reinterpret_cast<quintptr>(entered);
+        }
         if (entered && !entered->getFaceDown() && entered->getZone() &&
             entered->getZone()->getName() == ZoneNames::TABLE) {
             const bool mine = entered->getZone()->getPlayer() == ctx.caster;
@@ -796,10 +906,17 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         const Server_Card *cast = ctx.spell->getOfferedEventSpell();
         if (cast && !cast->getManaSpent().isEmpty()) {
             int total = 0;
-            for (const int spent : cast->getManaSpent()) {
-                total += spent;
+            int colors = 0;
+            const QList<int> spent = cast->getManaSpent();
+            for (int i = 0; i < spent.size(); ++i) {
+                total += spent.at(i);
+                // Converge counts the colours (W U B R G, the first five), as ManaSpentColors does.
+                if (i < 5 && spent.at(i) > 0) {
+                    ++colors;
+                }
             }
             board.triggeredSpellManaSpent = total;
+            board.triggeredSpellManaColors = colors;
         }
     }
     // TRIG-CTX-c: the attacking creature, and the permanent an Aura or Equipment source is attached to, read live.
@@ -814,6 +931,18 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (source) {
         board.attachedHostCard = liveFacts(source->getParentCard());
+    }
+    // R6a: `Count$OriginalHost$...` reads the card that granted the resolving ability; a printed ability's host is
+    // its own source (or the spell itself), as definedresolver reads `Defined$ OriginalHost`.
+    if (ctx.spell) {
+        Server_Card *host = ctx.spell->getOriginalHost();
+        if (!host) {
+            host = ctx.sourcePermanent;
+        }
+        if (!host && !ctx.spell->isOfferedTrigger()) {
+            host = ctx.spell;
+        }
+        board.originalHostCard = liveFacts(host);
     }
     // TriggeredPlayer$: the player the trigger's event is about; script support gates the modes that name one.
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
@@ -957,6 +1086,24 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             board.triggeredObjectsCards = cards;
         }
+        // TriggerObjectsSpellAbilityTargets$Valid: the triggering spell's targets, read from the arrows it still has
+        // on the stack (the trigger resolves above it). A spell that has left the stack leaves the count unset.
+        Server_Card *spellCard = event.spellPtr();
+        Server_CardZone *stackZone = spellCard ? spellCard->getZone() : nullptr;
+        auto *spellCaster = stackZone ? qobject_cast<Server_Player *>(stackZone->getPlayer()) : nullptr;
+        if (spellCard && spellCaster && stackZone->getName() == ZoneNames::STACK) {
+            QList<rules::CardFacts> targets;
+            for (const Server_Arrow *arrow : spellCaster->getArrows()) {
+                if (arrow->getStartCard() != spellCard) {
+                    continue;
+                }
+                if (auto *card = qobject_cast<Server_Card *>(arrow->getTargetItem())) {
+                    targets.append(serverrules::factsOf(
+                        library, card, ctx.caster && card->getZone() && card->getZone()->getPlayer() == ctx.caster));
+                }
+            }
+            board.triggeredSpellAbilityTargets = targets;
+        }
         const auto fillPlayer = [&](std::optional<rules::BoardView::TriggeredPlayerView> &view, int id) {
             if (id < 0) {
                 return;
@@ -1010,7 +1157,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
         board.highestDiscarded = ctx.remembered->highestDiscarded;
     }
-    if (ctx.remembered && ctx.remembered->produced) {
+    if (ctx.remembered && (ctx.remembered->produced || ctx.remembered->cleared)) {
+        // An explicit ClearRemembered leaves the set known-empty: amounts over it read 0 (not "unknown"), and the
+        // source permanent's stored cards do not stand in for it.
         QList<rules::CardFacts> list;
         for (const Server_Card *card : ctx.remembered->cards) {
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
@@ -1027,6 +1176,29 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
         board.remembered = list;
         board.rememberedAmount = ctx.remembered->amount;
+        // Forge's remembered set holds the iteration player too (RepeatEach over players, a Discard's
+        // RememberDiscardingPlayers): `Count$RememberedSize` counts it. A cleared set has neither.
+        board.rememberedPlayerCount =
+            ctx.remembered->playersProduced ? static_cast<int>(ctx.remembered->players.size()) : 0;
+    } else if (ctx.sourcePermanent && source == ctx.sourcePermanent && source->isRememberedKnown() &&
+               source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        // F3-5: no earlier link of this resolve remembered: the source permanent's stored cards stand for them,
+        // the same fallback the ConditionPresent gate reads (link_condition_gate.cpp, Kind::Remembered). Without
+        // known stored memory the list stays unset, so a count over it is manual, never zero.
+        QList<rules::CardFacts> list;
+        for (const Server_Card *card : source->getRememberedCards()) {
+            const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            if (card->getFaceDown()) {
+                facts.typesKnown = false;
+                facts.powerKnown = false;
+                facts.cmcKnown = false;
+            }
+            list.append(facts);
+        }
+        board.remembered = list;
+        // The stored memory keeps its players with its cards; they are part of the set's size too.
+        board.rememberedPlayerCount = static_cast<int>(source->getRememberedPlayers().size());
     }
     // Imprinted$...: the cards an earlier link of this resolve imprinted (a spell has no permanent to keep them on).
     if (ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
@@ -1172,6 +1344,12 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out)
         }
         return false;
     }
+    if (ctx.rememberedMoved && expr.countsRememberedInZone()) {
+        if (!gaplog::QuietProbe::active()) {
+            rules::reportGap(QStringLiteral("amount:uncomputable"), text);
+        }
+        return false;
+    }
     const bool listLibrary = expr.usesLibraryCards();
     if (listLibrary && ctx.readLibraryCards) {
         *ctx.readLibraryCards = true;
@@ -1222,7 +1400,8 @@ std::function<std::optional<int>(const QString &)> chosenColorAmount(const QStri
         return {};
     }
     const rules::CountExpr expr = rules::CountExpr::parseAmount(text.trimmed(), *svars);
-    if (!expr.isSupported() || !expr.usesChosenColor() || expr.usesLibraryCards()) {
+    if (!expr.isSupported() || !expr.usesChosenColor() || expr.usesLibraryCards() ||
+        (ctx.rememberedMoved && expr.countsRememberedInZone())) {
         return {};
     }
     int unsure = 0;
@@ -1329,6 +1508,8 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
         snap.offeredTrigger = card->getOfferedTrigger();
         snap.offeredTriggerSvar = card->getOfferedTriggerSvar();
         snap.offeredEvent = card->getOfferedEvent();
+        snap.spawnerEvent = card->getSpawnerEvent();
+        snap.spawnerEventSet = card->hasSpawnerEvent();
         snap.offeredAbility = card->getOfferedAbility();
         if (const Server_Card *source = card->getOfferedTriggerSource()) {
             snap.offeredTriggerSourceId = source->getId();
@@ -1501,10 +1682,15 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
                 Server_Card *source = markSource;
                 if (snap.offeredAbility >= 0) {
                     c->setOfferedAbility(snap.offeredAbility, source);
+                    // A granted ability keeps the line it runs (grantedAbilityLineOf) in the svar slot.
+                    c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
                 } else {
                     c->setOfferedTrigger(snap.offeredTrigger, source);
                     c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
                     c->setOfferedEvent(snap.offeredEvent);
+                    if (snap.spawnerEventSet) {
+                        c->setSpawnerEvent(snap.spawnerEvent);
+                    }
                 }
             }
             return c;
@@ -1670,7 +1856,8 @@ bool preventsIntoCounters(const rules::ReplacementSpec &spec, const rules::Scrip
 {
     return spec.kind == rules::ReplacementSpec::DamageAmountLine &&
            spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
-           line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True");
+           (line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True") ||
+            line.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True"));
 }
 
 /// UNPREVENTABLE-EFFECTS: a "prevent that damage and put that many counters" line (`AlwaysReplace$ True`) puts them
@@ -2516,10 +2703,15 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                     return false; // "another creature": never the line's own permanent
                 }
             }
-            // A global line: the card is judged as the line's controller sees it.
-            rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false);
+            // A global line: the card is judged as the line's controller sees it, with the line's holder as the
+            // source its source-relative words name (`OwnedBy Player.EnchantedBy`: the player the holder enchants).
+            rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false, false,
+                                                          fromEffect ? nullptr : holder);
             facts.ownerKnown = affectedOwner != nullptr;
             facts.youOwn = affectedOwner == p;
+            if (affectedOwner) {
+                facts.ownerId = affectedOwner->getPlayerId();
+            }
             if (validCard.readsDamagedBy()) {
                 // DAMAGED-BY: this turn's damage history, with the line's holder as `Self` and the remembered
                 // cards (an Effect-held line) read by `Remembered`.
@@ -2735,7 +2927,9 @@ int usePreventShields(Server_Game *game,
         if (remaining <= 0) {
             break;
         }
-        if (buff.preventAmount <= 0 || buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
+        // CHOOSESOURCE-PREVENT: a shield with no victim filter is on any victim; the others sit on their subject.
+        if (buff.preventAmount <= 0 ||
+            (!buff.preventAnyVictim && (buff.targetPlayerId != playerId || buff.targetCardId != cardId))) {
             continue;
         }
         // CHOOSESOURCE-PREVENT: a shield tied to a chosen source stops only that source's damage.
@@ -2915,7 +3109,9 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
                     bool combat,
                     int amount,
                     int activePlayerId,
-                    const CombatState &combatState)
+                    const CombatState &combatState,
+                    const QString &holderChosenColor = {},
+                    const QString &holderChosenName = {})
 {
     if (combat ? p.nonCombatOnly : p.combatOnly) {
         return false;
@@ -2954,6 +3150,17 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
         rules::CardFacts facts =
             serverrules::factsOf(library, source, sourceControllerId == holderId, holder && source == holder,
                                  holder && holder->getParentCard() == source, holder);
+        if (!holderChosenColor.isEmpty() || !holderChosenName.isEmpty()) {
+            // 504: an Effect's line reads the choice its spell made (`ChosenColor` / `NamedCard`); the source card
+            // that holds the line never had it.
+            facts.sourceChosenKnown = true;
+            if (!holderChosenColor.isEmpty()) {
+                facts.sourceChosenColor = holderChosenColor;
+            }
+            if (!holderChosenName.isEmpty()) {
+                facts.sourceChosenName = holderChosenName;
+            }
+        }
         if (combat) {
             facts.attacking = source->getAttacking();
         }
@@ -3082,7 +3289,16 @@ bool effectPreventsDamage(Server_Game *game,
                     granted = true;
                 }
             }
-            return granted;
+            if (granted) {
+                return true;
+            }
+            // PRINTED-PREVENT: the same sentences printed on the card (K:) or granted by a continuous static are read
+            // from the board like any other combat keyword. An unevaluated static (unknown) leaves the list
+            // incomplete: only a keyword that is certainly there counts, a missing one is not taken as "prevented"
+            // (the caller's refusal paths flag it).
+            bool unknown = false;
+            const QStringList keywords = combatKeywordsOf(library, card, &unknown);
+            return keywords.contains(any) || (combat && keywords.contains(combatOnly));
         };
         if (holds(victimCard, "to CARDNAME.") || holds(victimCard, "to and dealt by CARDNAME.") ||
             holds(source, "by CARDNAME.") || holds(source, "to and dealt by CARDNAME.")) {
@@ -3116,9 +3332,10 @@ bool effectPreventsDamage(Server_Game *game,
                               source ? source->getName() : QString());
         }
     }
-    const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId) {
+    const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId,
+                              const QString &holderColor = {}, const QString &holderName = {}) {
         return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat,
-                              amount, game->getActivePlayer(), game->getCombat());
+                              amount, game->getActivePlayer(), game->getCombat(), holderColor, holderName);
     };
     // RX1: a once-only line is only the answer when nothing else prevents the damage; it is used up by the caller.
     int retiringId = -1;
@@ -3131,13 +3348,19 @@ bool effectPreventsDamage(Server_Game *game,
             if (!heldSetsHold(entry, i, source, victimCard, victim) || !spec.prevention.supported() ||
                 !spec.prevention.redirectTo.isEmpty() || // RX3: sends the damage on (damageRedirect), prevents none
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
-                !lineHits(spec.prevention, entry.card, entry.controller->getPlayerId())) {
+                !lineHits(spec.prevention, entry.card, entry.controller->getPlayerId(), entry.chosenColor,
+                          entry.chosenName)) {
                 continue;
             }
             const bool retires = i < entry.retiresEffect.size() && entry.retiresEffect[i];
             if (!retires || !by) {
                 if (effectName) {
                     *effectName = entry.card->getName();
+                }
+                // t8-487: a turn-long shield that gains life (Chant of Vitu-Ghazi) reports its controller for every
+                // prevented amount; the caller adds the life.
+                if (!retires && by && i < entry.gainsLife.size() && entry.gainsLife[i]) {
+                    by->gainLifePlayerId = entry.controller->getPlayerId();
                 }
                 return true;
             }
@@ -3245,13 +3468,14 @@ DamageTokenPrevention tokenPreventionLine(Server_Game *game,
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
-                                game->getCombat())) {
+                                game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
             if (line) {
                 *line = entry.card;
             }
-            return {entry.controller, spec.prevention.tokenScript, entry.card->getName()};
+            return {entry.controller, spec.prevention.tokenScript, entry.card->getName(),
+                    spec.prevention.retiresEffect ? entry.effectId : -1};
         }
     }
     return {};
@@ -3376,6 +3600,8 @@ int replacedDamageAmount(Server_Game *game,
     int preventN = 0;
     QString by;
     QString toCounters;
+    int countersFixed = 0; // a `CounterNum$ <n>` line (Ironscale Hydra); 0 is "that many"
+    int counterLines = 0;
     QString countersBy;
     bool countersKeepDamage = false; // the line prevents nothing here, but its counters still come (CR 615.12)
     // One DamageAmount line's steps, read against its holder's side of the table. An undecidable gate or count leaves
@@ -3434,8 +3660,10 @@ int replacedDamageAmount(Server_Game *game,
                 by = holder->getName();
                 break;
             case rules::ReplacementSpec::DamageAmount::ToCounters:
+                ++counterLines;
                 if (toCounters.isEmpty()) {
                     toCounters = spec.damageAmount.counterType;
+                    countersFixed = spec.damageAmount.counterAmount;
                     countersBy = holder->getName();
                     countersKeepDamage = unpreventable && preventsIntoCounters(spec, line);
                 }
@@ -3481,8 +3709,11 @@ int replacedDamageAmount(Server_Game *game,
                     const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                     if (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
                         spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
-                        (!counters || holder != victimCard)) {
-                        continue; // only the victim's own line, and only for a caller that puts the counters
+                        (!counters || !victimCard || (spec.damageAmount.countersOnHolder && holder != victimCard) ||
+                         (spec.damageAmount.filter.anyTarget && holder != victimCard))) {
+                        // The counters go on the damaged card (or on the holder when it is the damaged one); only a
+                        // caller that puts them takes these lines.
+                        continue;
                     }
                     if (unpreventable &&
                         ((preventsIntoCounters(spec, line) && !countersEvenIfUnpreventable(line)) ||
@@ -3510,7 +3741,9 @@ int replacedDamageAmount(Server_Game *game,
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
-                spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters ||
+                (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
+                 (!counters || !victimCard || (spec.damageAmount.countersOnHolder && entry.card != victimCard) ||
+                  (spec.damageAmount.filter.anyTarget && entry.card != victimCard))) ||
                 (unpreventable && (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN ||
                                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
                                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfDown ||
@@ -3518,11 +3751,22 @@ int replacedDamageAmount(Server_Game *game,
                 !heldSetsHold(entry, i, source, victimCard, victim) ||
                 !damageLineHits(library, spec.damageAmount.filter, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
-                                game->getCombat())) {
+                                game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
             applyLine(*entry.face, entry.card, entry.controller, entry.lines[i], spec);
         }
+    }
+    if (!toCounters.isEmpty() && (counterLines > 1 || !chain.isEmpty() || preventN > 0)) {
+        // Two lines turn this damage into counters, or one does while another changes its amount: the damaged
+        // player picks the order (CR 616.1), so the automation refuses and the damage is dealt as usual.
+        gaplog::recordGap(game, QStringLiteral("refused:damage-counters"),
+                          victimCard ? victimCard->getName() : QString(), {}, QStringLiteral("DamageDone"),
+                          QStringLiteral("several replacement effects change this damage into counters or its "
+                                         "amount; the damaged player picks the order"),
+                          QStringLiteral("resolve"));
+        toCounters.clear();
+        countersKeepDamage = false;
     }
     // The affected player orders the replacements (CR 616.1), so the server takes the order that deals the least
     // (then the one that uses the least shield). Minus, halving, multiplying and raising do not commute, so every
@@ -3609,13 +3853,13 @@ int replacedDamageAmount(Server_Game *game,
     if (!toCounters.isEmpty() && result > 0 && countersKeepDamage) {
         // UNPREVENTABLE-EFFECTS: nothing is prevented, the damage is dealt in full and the same number of counters
         // are put on as well; one event, so once however many lines apply.
-        *counters = result;
+        *counters = countersFixed > 0 ? countersFixed : result;
         if (counterType) {
             *counterType = toCounters;
         }
     } else if (!toCounters.isEmpty() && result > 0) {
         // The victim takes none of it: what would have been dealt (after the other lines) becomes counters.
-        *counters = result;
+        *counters = countersFixed > 0 ? countersFixed : result;
         if (counterType) {
             *counterType = toCounters;
         }
@@ -3674,7 +3918,7 @@ DamageRedirect damageRedirect(Server_Game *game,
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
-                                game->getCombat())) {
+                                game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
             ++hits;
@@ -3859,13 +4103,17 @@ DamageBodyHit damageBody(Server_Game *game,
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             const auto &[bySource, byTarget] = entry.needsRemembered[i];
             const bool inSlice =
-                spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
-                (bySource || byTarget || spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered);
+                (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
+                 (bySource || byTarget ||
+                  spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered)) ||
+                // t8-483: an Effect-held run chain the damage chain planner can run (Soul Echo's "remove an echo
+                // counter instead") is planned like a permanent's, with the Effect's card as its source.
+                (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Chain && spec.bodySupported(*entry.face));
             if (spec.kind != rules::ReplacementSpec::DamageBodyLine || !inSlice ||
                 !heldSetsHold(entry, i, source, victimCard, victim) ||
                 !damageLineHits(library, spec.damageBody.filter, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
-                                game->getCombat())) {
+                                game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
             ++hits;
@@ -3890,11 +4138,13 @@ DamageBodyHit damageBody(Server_Game *game,
                             .arg(holder->getName()));
         return out;
     }
-    if (victimCard) {
-        refuse(holder, QStringLiteral("%1 replaces damage to a permanent; deal it by hand").arg(holder->getName()));
-        return out;
-    }
     if (out.body.prevention && damageCantBePrevented(game, library, source, sourceControllerId, combat)) {
+        if (victimCard) {
+            // CR 615.12: damage that can't be prevented ignores a preventing line: it is dealt and the body does
+            // nothing (a card victim has no "instead" body to run).
+            out = {};
+            return out;
+        }
         refuse(holder, QStringLiteral("%1 replaces this damage but it can't be prevented; deal it by hand")
                            .arg(holder->getName()));
         return out;
@@ -3903,9 +4153,9 @@ DamageBodyHit damageBody(Server_Game *game,
     // would change gets the body, and then the body takes all of it.
     int stopped = 0;
     int shieldUsed = 0;
-    const int shield = game->preventShieldOf(victim->getPlayerId(), -1, source);
-    if (effectPreventsDamage(game, library, source, sourceControllerId, victim, nullptr, amount, combat, nullptr) ||
-        replacedDamageAmount(game, library, source, sourceControllerId, victim, nullptr, amount, combat, &stopped,
+    const int shield = game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
+    if (effectPreventsDamage(game, library, source, sourceControllerId, victim, victimCard, amount, combat, nullptr) ||
+        replacedDamageAmount(game, library, source, sourceControllerId, victim, victimCard, amount, combat, &stopped,
                              nullptr, nullptr, nullptr, shield, &shieldUsed) != amount ||
         stopped > 0 || shieldUsed > 0) {
         refuse(holder, QStringLiteral("%1 replaces this damage and another effect also changes it; "
@@ -4007,6 +4257,91 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
     return out;
 }
 
+QString turnFaceUpRefusal(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *card,
+                          Server_Player *controller)
+{
+    if (turnFaceUpBlocked(game, library, card, controller)) {
+        return QStringLiteral("a replacement effect keeps this permanent from being turned face up");
+    }
+    if (!turnFaceUpCounters(game, library, const_cast<Server_Card *>(card), controller)) {
+        return QStringLiteral("the counters it gets as it turns face up can't be read");
+    }
+    return {};
+}
+
+std::optional<QList<std::pair<QString, int>>> turnFaceUpCounters(Server_Game *game,
+                                                                 const rules::CardScriptLibrary &library,
+                                                                 Server_Card *card,
+                                                                 Server_Player *controller)
+{
+    QList<std::pair<QString, int>> out;
+    if (!game || !card || !controller) {
+        return out;
+    }
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face) {
+        return out;
+    }
+    const QList<Server_Player *> live = serverrules::livePlayers(game);
+    for (const rules::ScriptAbility &line : face->replacements) {
+        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+        if (spec.kind != rules::ReplacementSpec::TurnFaceUpCounterLine) {
+            continue;
+        }
+        int base = spec.turnFaceUpCounters.counterNum;
+        if (!spec.turnFaceUpCounters.counterExpr.isEmpty()) {
+            // The permanent is face up by now, so its own board entry and SVars answer the amount (X and the like).
+            EffectPlanContext ctx;
+            ctx.game = game;
+            ctx.caster = controller;
+            ctx.library = &library;
+            ctx.spell = card;
+            ctx.sourcePermanent = card;
+            ctx.svars = &face->svars;
+            ctx.players = live;
+            if (!evalAmount(spec.turnFaceUpCounters.counterExpr, ctx, &base)) {
+                return std::nullopt; // unreadable: the turn-up is refused, never run with the counters dropped
+            }
+            if (base <= 0) {
+                continue; // a readable zero puts no counters; the permanent still turns face up
+            }
+        }
+        for (const QString &type : spec.turnFaceUpCounters.counterTypes) {
+            const int amount = replacedCounterCount(library, live, card, controller, type, base, controller);
+            if (amount > 0) {
+                out.append({type, amount});
+            }
+        }
+    }
+    return out;
+}
+
+void applyTurnFaceUpCounters(GameEventStorage &ges,
+                             int playerId,
+                             Server_CardZone *table,
+                             Server_Card *card,
+                             const QList<std::pair<QString, int>> &counters)
+{
+    for (const auto &[type, amount] : counters) {
+        mutators::setCardCounterByType(ges, playerId, table, card, type,
+                                       card->getCounter(card->counterIdForType(type)) + amount);
+    }
+}
+
+void undoTurnFaceUpCounters(GameEventStorage &ges,
+                            int playerId,
+                            Server_CardZone *table,
+                            Server_Card *card,
+                            const QList<std::pair<QString, int>> &counters)
+{
+    for (const auto &[type, amount] : counters) {
+        const int left = card->getCounter(card->counterIdForType(type)) - amount;
+        mutators::setCardCounterByType(ges, playerId, table, card, type, qMax(0, left));
+    }
+}
+
 TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
                          Server_Card *source,
                          int sourceController,
@@ -4076,6 +4411,8 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
     if (offer && offer->isOfferedTrigger() && offer->getOfferedEvent().defendingPlayer >= 0) {
         facts.triggeredDefenderKnown = true;
         facts.controlledByTriggeredDefender = offer->getOfferedEvent().defendingPlayer == controllerId;
+        // COMBAT-REFS: `TriggeredAttackedTarget` names the attacked player, which `attacking <spec>` reads.
+        facts.ownedBy.triggeredDefender = offer->getOfferedEvent().defendingPlayer;
     }
     if (offer && offer->isOfferedTrigger() && offer->getOfferedEvent().player >= 0) {
         facts.triggeredPlayerKnown = true;
@@ -4379,7 +4716,7 @@ struct DrawLine
     int rankClass = 0;
     QString kind;
     const Server_Card *holder = nullptr;
-    bool prevent = false; ///< t5b: `Prevent$ True`: the draw is skipped
+    bool prevent = false;  ///< t5b: `Prevent$ True`: the draw is skipped
     bool optional = false; ///< t8-339: `Prevent$ True | Optional$ True`: the controller is asked first
     const Server_Player *controller = nullptr; ///< who answers an optional line
 };

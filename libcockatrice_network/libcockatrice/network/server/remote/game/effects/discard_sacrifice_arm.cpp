@@ -21,6 +21,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -148,6 +149,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     const bool rememberSacrificed =
         !discard && link.param(QStringLiteral("RememberSacrificed")).trimmed() == QLatin1String("True");
     const bool exploit = !discard && link.param(QStringLiteral("Exploit")).trimmed() == QLatin1String("True");
+    // DESTROY-SAC: `Destroy$ True` (Imperial Edict) destroys the picked permanents instead of sacrificing them: the
+    // leave step notes them as destroyed (Mode$ Destroyed triggers), and an indestructible pick survives.
+    const bool destroy = !discard && link.param(QStringLiteral("Destroy")).trimmed() == QLatin1String("True");
     // RevealDiscardAll: the hand is shown to all and every card matching DiscardValid$ goes, nothing to choose.
     const bool wholeHand =
         discard && (link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand") || revealDiscardAll);
@@ -161,13 +165,19 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                           why, QStringLiteral("resolve"));
         return why;
     }
-    rules::ValidSelector selector = rules::ValidSelector::parse(
-        valid.isEmpty() || rememberedOnly ? QStringLiteral("Card") : valid, true, true, false, true);
-    // VALID-X: a `cmcEQX` style filter reads X from the ability's SVars; bind it now or every card answers Unknown.
-    if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
-        gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"), nameOf(handlerContext.spell), {}, api,
-                          why, QStringLiteral("resolve"));
-        return why;
+    // SAC-EACH-VALID: with SacEachValid$ the sacrificed set is several `&` parts (an artifact AND a land) and the
+    // player sacrifices one card of each. Each part is its own pick, in order, and a card picked for one part is
+    // not offered for another.
+    QStringList validParts;
+    if (!discard && link.param(QStringLiteral("SacEachValid")).trimmed() == QLatin1String("True")) {
+        for (const QString &part : valid.split(QLatin1Char('&'))) {
+            if (!part.trimmed().isEmpty()) {
+                validParts.append(part.trimmed());
+            }
+        }
+    }
+    if (validParts.isEmpty()) {
+        validParts.append(valid);
     }
     // AnyNumber$ True (Mode$ TgtChoose): the player picks none up to all of the matching cards; NumCards$ is not read.
     const bool anyNumber = discard && link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
@@ -283,7 +293,6 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     for (Server_Player *p : affected) {
         const bool yours = payerIsYou || p == caster; // whom "you" in the filter names
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
-        QList<Server_Card *> candidates;
         QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
         if (!namedCards.isEmpty()) {
             pool.removeIf([&namedCards](const Server_Card *c) { return !namedCards.contains(c); });
@@ -291,238 +300,277 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         if (discard) {
             pool.append(plannedDrawn.value(p)); // PROMPT-AFTER: cards an earlier Draw link will have put here
         }
-        QList<int> shownIds; // empty: the whole hand
-        if (definedMode) {
-            // DISCARD-DEFINED: the named set goes exactly, nobody is asked.
-            if (definedHand) {
-                const rules::ValidSelector filter =
-                    rules::ValidSelector::parse(definedCards.mid(QStringLiteral("ValidHand ").size()).trimmed());
-                for (Server_Card *c : pool) {
-                    rules::CardFacts facts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
-                    facts.offBattlefield = true;
-                    facts.ownerKnown = true;
-                    facts.ownerId = p->getPlayerId();
-                    facts.youOwn = yours;
-                    // OWNED-BY: the ids an `OwnedBy <spec>` word can name in this resolve; an id it does not have
-                    // stays -1, which answers Unknown rather than No.
-                    facts.ownedBy.chosen =
-                        handlerContext.chosenPlayer ? handlerContext.chosenPlayer->getPlayerId() : -1;
-                    facts.ownedBy.targeted = target.player ? target.player->getPlayerId() : -1;
-                    facts.ownedBy.parentTarget = handlerContext.parentTargetController
-                                                     ? handlerContext.parentTargetController->getPlayerId()
-                                                     : -1;
-                    if (handlerContext.spell && handlerContext.spell->isOfferedTrigger()) {
-                        const TriggerEventRecord &event = handlerContext.spell->getOfferedEvent();
-                        facts.ownedBy.triggered = event.player;
-                        facts.ownedBy.triggeredTarget = event.damagedPlayer;
-                        facts.ownedBy.triggeredDefender = event.defendingPlayer;
+        QList<int> shownIds;         // empty: the whole hand
+        QList<Server_Card *> chosen; // every part's pick; a sacrifice leaves in one step
+        bool asked = false;
+        bool nothingToShow = false;
+        for (const QString &part : validParts) {
+            rules::ValidSelector selector = rules::ValidSelector::parse(
+                part.isEmpty() || rememberedOnly ? QStringLiteral("Card") : part, true, true, false, true);
+            // VALID-X: a `cmcEQX` style filter reads X from the ability's SVars; bind it now or every card answers
+            // Unknown.
+            if (const QString why = effectsupport::bindSelectorX(selector, part, handlerContext); !why.isEmpty()) {
+                gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"), nameOf(handlerContext.spell),
+                                  {}, api, why, QStringLiteral("resolve"));
+                return why;
+            }
+            QList<Server_Card *> candidates;
+            if (definedMode) {
+                // DISCARD-DEFINED: the named set goes exactly, nobody is asked.
+                if (definedHand) {
+                    const rules::ValidSelector filter =
+                        rules::ValidSelector::parse(definedCards.mid(QStringLiteral("ValidHand ").size()).trimmed());
+                    for (Server_Card *c : pool) {
+                        rules::CardFacts facts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
+                        facts.offBattlefield = true;
+                        facts.ownerKnown = true;
+                        facts.ownerId = p->getPlayerId();
+                        facts.youOwn = yours;
+                        // OWNED-BY: the ids an `OwnedBy <spec>` word can name in this resolve; an id it does not have
+                        // stays -1, which answers Unknown rather than No.
+                        facts.ownedBy.chosen =
+                            handlerContext.chosenPlayer ? handlerContext.chosenPlayer->getPlayerId() : -1;
+                        facts.ownedBy.targeted = target.player ? target.player->getPlayerId() : -1;
+                        facts.ownedBy.parentTarget = handlerContext.parentTargetController
+                                                         ? handlerContext.parentTargetController->getPlayerId()
+                                                         : -1;
+                        if (handlerContext.spell && handlerContext.spell->isOfferedTrigger()) {
+                            const TriggerEventRecord &event = handlerContext.spell->getOfferedEvent();
+                            facts.ownedBy.triggered = event.player;
+                            facts.ownedBy.triggeredTarget = event.damagedPlayer;
+                            facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                        }
+                        facts.targetPlayerKnown = target.player != nullptr;
+                        facts.controlledByTarget = target.player != nullptr && p == target.player;
+                        facts.rememberedKnown = remembered.produced;
+                        facts.isRemembered = remembered.produced && remembered.cards.contains(c);
+                        if (remembered.chosenProduced) {
+                            facts.chosenCardKnown = true;
+                            facts.isChosenCard = remembered.chosen.contains(c);
+                        }
+                        if (remembered.playersProduced) {
+                            facts.rememberedPlayerKnown = true;
+                            for (const Server_Player *rememberedPlayer : remembered.players) {
+                                if (rememberedPlayer) {
+                                    facts.rememberedPlayerIds.append(rememberedPlayer->getPlayerId());
+                                }
+                            }
+                            facts.controlledByRememberedPlayer = remembered.players.contains(p);
+                        }
+                        effectsupport::applySpellChosenType(facts, &remembered);
+                        const rules::Match m = filter.matches(facts);
+                        if (m == rules::Match::Unknown) {
+                            const QString why =
+                                QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
+                                    .arg(p->getPlayerName(),
+                                         definedCards.mid(QStringLiteral("ValidHand ").size()).trimmed());
+                            gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"),
+                                              nameOf(handlerContext.spell), {}, api, why, QStringLiteral("resolve"));
+                            return why;
+                        }
+                        if (m == rules::Match::Yes) {
+                            candidates.append(c);
+                        }
                     }
-                    facts.targetPlayerKnown = target.player != nullptr;
-                    facts.controlledByTarget = target.player != nullptr && p == target.player;
-                    facts.rememberedKnown = remembered.produced;
-                    facts.isRemembered = remembered.produced && remembered.cards.contains(c);
-                    if (remembered.chosenProduced) {
-                        facts.chosenCardKnown = true;
-                        facts.isChosenCard = remembered.chosen.contains(c);
+                } else {
+                    candidates = definedPool.value(p);
+                }
+            } else {
+                if (rememberedOnly) {
+                    // S4c2: "discard one of them": only the cards an earlier link remembered (the drawn cards) are on
+                    // offer.
+                    QList<Server_Card *> kept;
+                    for (Server_Card *c : pool) {
+                        if (remembered.cards.contains(c)) {
+                            kept.append(c);
+                        }
                     }
-                    if (remembered.playersProduced) {
-                        facts.rememberedPlayerKnown = true;
-                        for (const Server_Player *rememberedPlayer : remembered.players) {
-                            if (rememberedPlayer) {
-                                facts.rememberedPlayerIds.append(rememberedPlayer->getPlayerId());
+                    pool = kept;
+                }
+                if (revealNumber >= 0 && pool.size() > revealNumber) {
+                    QList<Server_Card *> revealed;
+                    if (revealNumber > 0) {
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::PickCards;
+                        spec.responderId = p->getPlayerId();
+                        spec.min = spec.max = revealNumber;
+                        spec.text = QStringLiteral("Reveal %1 card(s) from your hand").arg(revealNumber);
+                        for (const Server_Card *c : pool) {
+                            spec.options.append(handOption(p, c));
+                        }
+                        QStringList keys;
+                        if (!ask(spec, keys)) {
+                            return prompts.refusal;
+                        }
+                        for (Server_Card *c : pool) {
+                            if (keys.contains(QStringLiteral("c%1").arg(c->getId()))) {
+                                revealed.append(c);
+                                shownIds.append(c->getId());
                             }
                         }
-                        facts.controlledByRememberedPlayer = remembered.players.contains(p);
                     }
-                    effectsupport::applySpellChosenType(facts, &remembered);
-                    const rules::Match m = filter.matches(facts);
+                    pool = revealed;
+                }
+                // t8-194: a Sacrifice's pool is on the battlefield, so its cards get the combat relations there. The
+                // attacker of an offered attack/block trigger is the one `blockingTriggeredAttacker` names.
+                const Server_Card *triggerAttacker = nullptr;
+                if (!discard && handlerContext.spell && handlerContext.spell->isOfferedTrigger()) {
+                    triggerAttacker = handlerContext.spell->getOfferedEvent().attackerPtr();
+                }
+                for (Server_Card *c : pool) {
+                    // A card an earlier part already took is not offered again: an artifact land fills one part only.
+                    if (chosen.contains(c)) {
+                        continue;
+                    }
+                    rules::CardFacts pickFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
+                    if (!discard) {
+                        serverrules::fillCombatRelations(pickFacts, c, sourcePermanent, triggerAttacker,
+                                                         handlerContext.game->getCombat(), yours ? p : caster);
+                    }
+                    // `SacValid$ ...ControlledByTargeted`: the affected player is the link's player target.
+                    pickFacts.targetPlayerKnown = targeted && target.player != nullptr;
+                    pickFacts.controlledByTarget = target.player != nullptr && p == target.player;
+                    effectsupport::applySpellChosenType(pickFacts,
+                                                        &remembered); // Q3a: a spell's chosen type/colour/name
+                    const rules::Match m = valid.isEmpty() ? rules::Match::Yes : selector.matches(pickFacts);
                     if (m == rules::Match::Unknown) {
-                        const QString why =
-                            QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
-                                .arg(p->getPlayerName(),
-                                     definedCards.mid(QStringLiteral("ValidHand ").size()).trimmed());
-                        gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"),
-                                          nameOf(handlerContext.spell), {}, api, why, QStringLiteral("resolve"));
-                        return why;
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                            .arg(discard ? QStringLiteral("a card in %1's hand").arg(p->getPlayerName()) : nameOf(c),
+                                 valid);
                     }
                     if (m == rules::Match::Yes) {
+                        // CANT-ACTION: a `Mode$ CantSacrifice` static covers it, so the effect can't sacrifice it. A
+                        // Destroy$ sacrifice destroys the card instead, which that static does not stop.
+                        if (!discard && !destroy && !serverrules::canSacrifice(c, /*forCost=*/false, caster)) {
+                            continue;
+                        }
                         candidates.append(c);
                     }
                 }
-            } else {
-                candidates = definedPool.value(p);
             }
-        } else {
-            if (rememberedOnly) {
-                // S4c2: "discard one of them": only the cards an earlier link remembered (the drawn cards) are on
-                // offer.
-                QList<Server_Card *> kept;
-                for (Server_Card *c : pool) {
-                    if (remembered.cards.contains(c)) {
-                        kept.append(c);
+            nothingToShow = nothingToShow || pool.isEmpty();
+            QList<Server_Card *> picked = candidates;
+            // UnlessType$: one card of that type may be discarded instead of the full amount. Asked first, as "pick up
+            // to one"; picking none leaves the ordinary discard. With one card or an amount of one there is nothing to
+            // save.
+            bool unlessTaken = false;
+            const QString unlessType = discard ? link.param(QStringLiteral("UnlessType")).trimmed() : QString();
+            if (!unlessType.isEmpty() && amount > 1 && candidates.size() > 1) {
+                const rules::ValidSelector unlessSelector = rules::ValidSelector::parse(unlessType);
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickCards;
+                spec.responderId = p->getPlayerId();
+                spec.min = 0;
+                spec.max = 1;
+                spec.text = QStringLiteral("Discard one %1 card instead of %2 cards? Pick none to discard %2")
+                                .arg(unlessType)
+                                .arg(amount);
+                bool revealsDrawn = false;
+                for (Server_Card *c : candidates) {
+                    rules::CardFacts unlessFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
+                    effectsupport::applySpellChosenType(unlessFacts, &remembered);
+                    const rules::Match m = unlessSelector.matches(unlessFacts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
+                            .arg(p->getPlayerName(), unlessType);
                     }
-                }
-                pool = kept;
-            }
-            if (revealNumber >= 0 && pool.size() > revealNumber) {
-                QList<Server_Card *> revealed;
-                if (revealNumber > 0) {
-                    PromptSpec spec;
-                    spec.kind = PromptSpec::PickCards;
-                    spec.responderId = p->getPlayerId();
-                    spec.min = spec.max = revealNumber;
-                    spec.text = QStringLiteral("Reveal %1 card(s) from your hand").arg(revealNumber);
-                    for (const Server_Card *c : pool) {
+                    if (m == rules::Match::Yes) {
                         spec.options.append(handOption(p, c));
+                    }
+                    revealsDrawn = revealsDrawn || plannedDrawn.value(p).contains(c);
+                }
+                if (!spec.options.isEmpty()) {
+                    if (revealsDrawn && prompts.truncateAtReveal && prompts.wouldAsk()) {
+                        prompts.truncated = true;
+                        break;
                     }
                     QStringList keys;
                     if (!ask(spec, keys)) {
+                        prompts.revealsDraw = revealsDrawn && prompts.needed.valid;
                         return prompts.refusal;
                     }
-                    for (Server_Card *c : pool) {
+                    for (Server_Card *c : candidates) {
                         if (keys.contains(QStringLiteral("c%1").arg(c->getId()))) {
-                            revealed.append(c);
-                            shownIds.append(c->getId());
+                            picked = {c};
+                            unlessTaken = true;
                         }
                     }
                 }
-                pool = revealed;
             }
-            for (Server_Card *c : pool) {
-                rules::CardFacts pickFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
-                // `SacValid$ ...ControlledByTargeted`: the affected player is the link's player target.
-                pickFacts.targetPlayerKnown = targeted && target.player != nullptr;
-                pickFacts.controlledByTarget = target.player != nullptr && p == target.player;
-                effectsupport::applySpellChosenType(pickFacts, &remembered); // Q3a: a spell's chosen type/colour/name
-                const rules::Match m = valid.isEmpty() ? rules::Match::Yes : selector.matches(pickFacts);
-                if (m == rules::Match::Unknown) {
-                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                        .arg(discard ? QStringLiteral("a card in %1's hand").arg(p->getPlayerName()) : nameOf(c),
-                             valid);
+            if (definedMode) {
+                // every named card is discarded: no amount, no pick
+            } else if (wholeHand || unlessTaken) {
+                // nothing more to pick
+            } else if (amount == 0 && !anyNumber) {
+                picked.clear();
+            } else if (anyNumber && candidates.isEmpty()) {
+                picked.clear();
+            } else if (candidates.size() > amount && randomPick) {
+                // Partial Fisher-Yates on the server's RNG: the first `amount` of the shuffled candidates.
+                picked = candidates;
+                for (int i = 0; i < amount; ++i) {
+                    picked.swapItemsAt(i, int(rng->rand(i, picked.size() - 1)));
                 }
-                if (m == rules::Match::Yes) {
-                    // CANT-ACTION: a `Mode$ CantSacrifice` static covers it, so the effect can't sacrifice it.
-                    if (!discard && !serverrules::canSacrifice(c, /*forCost=*/false, caster)) {
-                        continue;
-                    }
-                    candidates.append(c);
+                picked = picked.mid(0, amount);
+            } else if (anyNumber || candidates.size() > amount || (optionalPick && !candidates.isEmpty())) {
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickCards;
+                spec.responderId = targetChooses   ? (target.player ? target.player->getPlayerId() : p->getPlayerId())
+                                   : casterChooses ? caster->getPlayerId()
+                                                   : p->getPlayerId();
+                // Forge: an Optional$ Sacrifice is "up to Amount" (min 0), not a yes/no before an exact pick.
+                spec.min = (optionalPick || anyNumber) ? 0 : amount;
+                spec.max = anyNumber ? int(candidates.size()) : qMin(amount, int(candidates.size()));
+                spec.text = anyNumber ? QStringLiteral("Discard any number of cards")
+                            : discard ? QStringLiteral("Discard %1 card(s)").arg(amount)
+                            : exploit ? QStringLiteral("Exploit: you may sacrifice a creature")
+                                      : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
+                for (Server_Card *c : candidates) {
+                    PromptOption o;
+                    o.key = QStringLiteral("c%1").arg(c->getId());
+                    o.label = c->getName();
+                    o.playerId = p->getPlayerId();
+                    o.zoneName = discard ? ZoneNames::HAND : ZoneNames::TABLE;
+                    o.cardId = c->getId();
+                    spec.options.append(o);
                 }
-            }
-        }
-        const bool nothingToShow = pool.isEmpty();
-        bool asked = false;
-        QList<Server_Card *> chosen = candidates;
-        // UnlessType$: one card of that type may be discarded instead of the full amount. Asked first, as "pick up to
-        // one"; picking none leaves the ordinary discard. With one card or an amount of one there is nothing to save.
-        bool unlessTaken = false;
-        const QString unlessType = discard ? link.param(QStringLiteral("UnlessType")).trimmed() : QString();
-        if (!unlessType.isEmpty() && amount > 1 && candidates.size() > 1) {
-            const rules::ValidSelector unlessSelector = rules::ValidSelector::parse(unlessType);
-            PromptSpec spec;
-            spec.kind = PromptSpec::PickCards;
-            spec.responderId = p->getPlayerId();
-            spec.min = 0;
-            spec.max = 1;
-            spec.text = QStringLiteral("Discard one %1 card instead of %2 cards? Pick none to discard %2")
-                            .arg(unlessType)
-                            .arg(amount);
-            bool revealsDrawn = false;
-            for (Server_Card *c : candidates) {
-                rules::CardFacts unlessFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
-                effectsupport::applySpellChosenType(unlessFacts, &remembered);
-                const rules::Match m = unlessSelector.matches(unlessFacts);
-                if (m == rules::Match::Unknown) {
-                    return QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
-                        .arg(p->getPlayerName(), unlessType);
+                if (showsHand) {
+                    spec.shownHandOf = p->getPlayerId();
+                    spec.shownCardIds = shownIds;
+                    spec.shownToAll = revealsHand;
                 }
-                if (m == rules::Match::Yes) {
-                    spec.options.append(handOption(p, c));
+                asked = true;
+                bool revealsDrawn = false;
+                for (const Server_Card *c : candidates) {
+                    revealsDrawn = revealsDrawn || plannedDrawn.value(p).contains(const_cast<Server_Card *>(c));
                 }
-                revealsDrawn = revealsDrawn || plannedDrawn.value(p).contains(c);
-            }
-            if (!spec.options.isEmpty()) {
                 if (revealsDrawn && prompts.truncateAtReveal && prompts.wouldAsk()) {
+                    // The caster never answered: keep the draw, leave this pick and the rest for the players.
                     prompts.truncated = true;
                     break;
                 }
                 QStringList keys;
                 if (!ask(spec, keys)) {
                     prompts.revealsDraw = revealsDrawn && prompts.needed.valid;
-                    return prompts.refusal;
+                    return prompts.refusal; // empty when cursor->needed holds the question to ask
                 }
-                for (Server_Card *c : candidates) {
-                    if (keys.contains(QStringLiteral("c%1").arg(c->getId()))) {
-                        chosen = {c};
-                        unlessTaken = true;
+                picked.clear();
+                for (const QString &key : keys) {
+                    for (Server_Card *c : candidates) {
+                        if (c->getId() == key.mid(1).toInt()) {
+                            picked.append(c);
+                        }
                     }
                 }
             }
-        }
-        if (definedMode) {
-            // every named card is discarded: no amount, no pick
-        } else if (wholeHand || unlessTaken) {
-            // nothing more to pick
-        } else if (amount == 0 && !anyNumber) {
-            chosen.clear();
-        } else if (anyNumber && candidates.isEmpty()) {
-            chosen.clear();
-        } else if (candidates.size() > amount && randomPick) {
-            // Partial Fisher-Yates on the server's RNG: the first `amount` of the shuffled candidates.
-            chosen = candidates;
-            for (int i = 0; i < amount; ++i) {
-                chosen.swapItemsAt(i, int(rng->rand(i, chosen.size() - 1)));
-            }
-            chosen = chosen.mid(0, amount);
-        } else if (anyNumber || candidates.size() > amount || (optionalPick && !candidates.isEmpty())) {
-            PromptSpec spec;
-            spec.kind = PromptSpec::PickCards;
-            spec.responderId = targetChooses   ? (target.player ? target.player->getPlayerId() : p->getPlayerId())
-                               : casterChooses ? caster->getPlayerId()
-                                               : p->getPlayerId();
-            // Forge: an Optional$ Sacrifice is "up to Amount" (min 0), not a yes/no before an exact pick.
-            spec.min = (optionalPick || anyNumber) ? 0 : amount;
-            spec.max = anyNumber ? int(candidates.size()) : qMin(amount, int(candidates.size()));
-            spec.text = anyNumber ? QStringLiteral("Discard any number of cards")
-                        : discard ? QStringLiteral("Discard %1 card(s)").arg(amount)
-                        : exploit ? QStringLiteral("Exploit: you may sacrifice a creature")
-                                  : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
-            for (Server_Card *c : candidates) {
-                PromptOption o;
-                o.key = QStringLiteral("c%1").arg(c->getId());
-                o.label = c->getName();
-                o.playerId = p->getPlayerId();
-                o.zoneName = discard ? ZoneNames::HAND : ZoneNames::TABLE;
-                o.cardId = c->getId();
-                spec.options.append(o);
-            }
-            if (showsHand) {
-                spec.shownHandOf = p->getPlayerId();
-                spec.shownCardIds = shownIds;
-                spec.shownToAll = revealsHand;
-            }
-            asked = true;
-            bool revealsDrawn = false;
-            for (const Server_Card *c : candidates) {
-                revealsDrawn = revealsDrawn || plannedDrawn.value(p).contains(const_cast<Server_Card *>(c));
-            }
-            if (revealsDrawn && prompts.truncateAtReveal && prompts.wouldAsk()) {
-                // The caster never answered: keep the draw, leave this pick and the rest for the players.
-                prompts.truncated = true;
-                break;
-            }
-            QStringList keys;
-            if (!ask(spec, keys)) {
-                prompts.revealsDraw = revealsDrawn && prompts.needed.valid;
-                return prompts.refusal; // empty when cursor->needed holds the question to ask
-            }
-            chosen.clear();
-            for (const QString &key : keys) {
-                for (Server_Card *c : candidates) {
-                    if (c->getId() == key.mid(1).toInt()) {
-                        chosen.append(c);
-                    }
+            for (Server_Card *c : picked) {
+                if (!chosen.contains(c)) {
+                    chosen.append(c);
                 }
             }
+        } // each part of the sacrificed set
+        if (prompts.truncated) {
+            break; // the rest of the picks is left for the players (a discard that depends on a draw)
         }
         if (showsHand && !asked && !nothingToShow && (revealsHand || p != caster)) {
             Step show{Step::Handler};
@@ -605,7 +653,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             }
         } else {
             Step step{Step::LeaveBattlefield, {}, 0};
-            step.sacrificed = true;
+            step.sacrificed = !destroy;
+            step.destroyed = destroy;
             // CR 702.110b: an exploiter that has already left the battlefield exploits nothing.
             if (exploit && sourcePermanent && sourcePermanent->getZone() &&
                 sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
@@ -615,6 +664,30 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 remembered.produced = true; // even a pick of nothing: Remembered$Amount is then 0
             }
             for (Server_Card *c : chosen) {
+                if (destroy) {
+                    // DESTROY-SAC: an indestructible permanent survives (the link still resolves), and a
+                    // regeneration shield or the card's own self-regeneration replacement would replace the
+                    // destruction; whether a CantRegenerate static covers that shield is only worked out by the
+                    // Destroy arm, so it stays manual.
+                    const rules::CardFacts destroyFacts =
+                        factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
+                    if (!destroyFacts.keywordsKnown || destroyFacts.keywordsIncomplete) {
+                        return QStringLiteral("can't tell whether %1 is indestructible; resolve it by hand")
+                            .arg(nameOf(c));
+                    }
+                    if (destroyFacts.keywords.contains(QStringLiteral("Indestructible"))) {
+                        continue;
+                    }
+                    const rules::CardFace *destroyFace = c->getFaceDown() ? nullptr : serverrules::faceOf(library, c);
+                    if (handlerContext.game->regenShieldsOf(p->getPlayerId(), c->getId()) > 0 ||
+                        (destroyFace && rules::ReplacementSpec::hasSelfRegeneration(*destroyFace))) {
+                        const QString why =
+                            QStringLiteral("%1 would regenerate; resolve its destroy by hand").arg(nameOf(c));
+                        gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"),
+                                          nameOf(handlerContext.spell), {}, api, why, QStringLiteral("resolve"));
+                        return why;
+                    }
+                }
                 const QString reason = leave(c, p, step);
                 if (!reason.isEmpty()) {
                     return reason;

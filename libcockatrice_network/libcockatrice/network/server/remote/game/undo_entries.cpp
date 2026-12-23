@@ -177,6 +177,13 @@ void releaseChain(Server_Game *game, State &state)
     state.lastId = -1;
 }
 
+/// The command made a resolve record of its own, or added its work to an earlier one: that record is what undo takes
+/// back, so the chain pushes no Snapshot entry beside it.
+bool madeOwnRecord(Server_Game *game, const State &state)
+{
+    return game->getResolvesRecorded() != state.chainResolves || state.joinedRecord;
+}
+
 /// Ends the chain's current segment as an entry when it moved or changed something (or @p force: the command's own
 /// first segment, which is an entry even when only the phase moved). Otherwise it stays open, for the step boundary.
 void closeChainSegment(Server_Game *game,
@@ -211,7 +218,9 @@ void closeChainSegment(Server_Game *game,
 /// The command's own work, before the server's steps start, is an entry of the command's label.
 void flushCommandWork(Server_Game *game, State &state)
 {
-    if (game->getResolvesRecorded() != state.chainResolves) {
+    // While a prompt is open the command's finish() pushes no entry either (see processGameCommand): the record the
+    // answer makes is what undo takes back. (A land played by hand has no such record, #2569.)
+    if (madeOwnRecord(game, state) || game->getPendingResolve() != nullptr) {
         return;
     }
     const bool force = !state.commandFlushed && state.outerKind == ScopeKind::Command;
@@ -250,6 +259,7 @@ Scope::Scope(Server_Game *_game,
     state.chainResolves = resolvesBefore;
     state.commandFlushed = false;
     state.stepEntry = false;
+    state.joinedRecord = false;
     state.outerActor = actorId;
     state.outerLabel = label;
     state.outerHidden = labelHidden;
@@ -270,13 +280,13 @@ void Scope::finish(bool keep)
     open = false;
     State &state = game->undoState();
     if (child) {
-        if (keep && game->getResolvesRecorded() == state.chainResolves) {
+        if (keep && !madeOwnRecord(game, state)) {
             closeChainSegment(game, state, label, actorId, false);
         }
         return;
     }
     state.scopeDepth = 0;
-    if (keep && game->getResolvesRecorded() == resolvesBefore) {
+    if (keep && !madeOwnRecord(game, state)) {
         closeChainSegment(game, state, label, actorId, !state.commandFlushed && kind == ScopeKind::Command, labelHidden,
                           card);
     }
@@ -295,7 +305,7 @@ void closeSegment(Server_Game *game)
 void closeStep(Server_Game *game, const QString &label)
 {
     State &state = game->undoState();
-    if (state.scopeDepth == 0 || !state.cursor || game->getResolvesRecorded() != state.chainResolves) {
+    if (state.scopeDepth == 0 || !state.cursor || madeOwnRecord(game, state)) {
         return;
     }
     flushCommandWork(game, state);
@@ -336,6 +346,14 @@ bool needsApprovalFrom(const ResolveRecord &entry, int playerId)
 int newGroupId(Server_Game *game)
 {
     return game->undoState().nextGroupId++;
+}
+
+void noteJoinedRecord(Server_Game *game)
+{
+    State &state = game->undoState();
+    if (state.scopeDepth > 0) {
+        state.joinedRecord = true;
+    }
 }
 
 // ---- keyframes ---------------------------------------------------------------------------------------------------

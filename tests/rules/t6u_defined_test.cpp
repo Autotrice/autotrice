@@ -58,7 +58,7 @@ TEST(DefinedSpecT6u, FormsNeedingUnkeptServerStateStayManual)
     // The controller of an imprinted card is not a form the shared Defined reader resolves.
     EXPECT_EQ(DefinedSpec::parse(QStringLiteral("ImprintedController")).kind, DefinedSpec::Unsupported);
     EXPECT_EQ(DefinedSpec::parse(QStringLiteral("SourceFirstSpell")).kind, DefinedSpec::Unsupported);
-    // Spawner> is a player form; a card set after it is not read.
+    // Spawner> reads the event of the trigger that made this one; the cards its cost sacrificed are not kept.
     EXPECT_EQ(DefinedSpec::parse(QStringLiteral("Spawner>Sacrificed")).kind, DefinedSpec::Unsupported);
     // The reason names the form, so the ability stays manual.
     EXPECT_EQ(joined(DefinedSpec::parse(QStringLiteral("ImprintedController"))

@@ -322,6 +322,10 @@ struct CardFacts
     bool surged = false;
     bool solvedKnown = false; ///< `IsSolved`: a Case's solved designation
     bool solved = false;
+    /// `exertedThisTurn` / `notExertedThisTurn`: the permanent was exerted this turn (the server's exert mark,
+    /// spent at its controller's next untap step). exertedKnown is false where the card state is not read.
+    bool exertedKnown = false;
+    bool exerted = false;
     /// KW-EVOKE: `evoked`: the spell was cast for its evoke cost (CR 702.74). evokedKnown is false where the server's
     /// card state is not read; on the server a card it never saw evoked is not evoked.
     bool evokedKnown = false;
@@ -426,6 +430,14 @@ struct CardFacts
     /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
     bool dealtDamageByKnown = false;
     bool dealtDamageByThisTurn = false;
+    /// COMPAT-DAMAGE: the combat part of the same record (`dealtCombatDamageThisTurn`, `dealtCombatDamagetoAny`).
+    /// dealtCombatDamageByKnown is false where the history is not kept or was truncated.
+    bool dealtCombatDamageByKnown = false;
+    bool dealtCombatDamageByThisTurn = false;
+    /// The same record narrowed to combat damage dealt to a creature (`dealtCombatDamageThisTurn Creature`);
+    /// dealtCombatDamageToCreatureKnown is false while a recipient's type could not be read.
+    bool dealtCombatDamageToCreatureKnown = false;
+    bool dealtCombatDamageToCreatureThisTurn = false;
     /// DAMAGED-BY: the cards that damaged this card this turn (`DamagedBy <selector>`), as facts of those cards so
     /// the nested selector is judged like any other card (a bare `DamagedBy` is `DamagedBy Self`). damagedByKnown is
     /// false where the turn history is not read (automation off, or truncated), which makes the property
@@ -510,6 +522,17 @@ struct CardFacts
     /// TurnHistory::attackersLastTurnByController). attackedLastTurnKnown is false where the history is not read.
     bool attackedLastTurnKnown = false;
     bool attackedLastTurn = false;
+    /// THIS-TURN-COUNTERS: `countersReceivedThisTurn_<cmp><n>_<kind>_You`: the counters put on this card this turn,
+    /// from TurnHistory::countersAdded: who put them, the Forge counter name and the amount. Known only where the
+    /// server read the history and it was not truncated; the selector sums them by putter and kind.
+    struct CountersReceived
+    {
+        int putterId = -1;
+        QString kind;
+        int amount = 0;
+    };
+    bool countersReceivedThisTurnKnown = false;
+    QList<CountersReceived> countersReceivedThisTurn;
     /// FACEDOWN-SELECTOR: `faceDown`: the card is face down (Server_Card::getFaceDown). faceDownKnown is false where
     /// the server doesn't read it.
     bool faceDownKnown = false;
@@ -548,6 +571,25 @@ struct CardFacts
     /// (keywordsIncomplete), which may have added one.
     bool noAbilitiesKnown = false;
     bool noAbilities = false;
+    /// MANA-ABILITY-PROPS: the card's mana abilities as far as the caller read them, and what they can produce
+    /// (letters in WUBRGC order; `C` is colourless). A fact is one-sided: hasManaAbility and a listed type are
+    /// certain, while `!hasManaAbility` and an unlisted type need manaFactsKnown / producedManaKnown (a granted,
+    /// gained or lost ability could change them).
+    bool hasManaAbility = false;
+    bool manaFactsKnown = false;
+    QStringList producedMana;
+    bool producedManaKnown = false;
+    /// `canProduceSameManaTypeWith`: the source card's produced mana, read the same way.
+    QStringList sourceProducedMana;
+    bool sourceProducedManaKnown = false;
+    /// ACTIVATED-ABILITY-PROPS: `hasAbility Activated[.hasTapCost]`: an activated ability, and one whose cost taps
+    /// the permanent. What is found is certain; a No needs activatedAbilitiesKnown (no grant or loss could add one).
+    bool hasActivatedAbility = false;
+    /// `Activated.otherAbility`: an activated ability besides the one whose gate asks.
+    bool hasOtherActivatedAbility = false;
+    bool hasTapAbility = false;
+    bool hasNonTapActivatedAbility = false;
+    bool activatedAbilitiesKnown = false;
     /// `IsRenowned`: the creature is renowned (CR 702.111, a designation the server keeps on the card).
     bool renownedKnown = false;
     bool renowned = false;
@@ -572,6 +614,9 @@ struct CardFacts
     /// `FullyUnlocked`: a Room whose doors are all unlocked (CR 709.5), from the permanent's unlocked doors.
     bool fullyUnlockedKnown = false;
     bool fullyUnlocked = false;
+    /// `UnlockedDoors`: how many doors of a Room permanent are unlocked (CR 709.5), from the same record.
+    bool unlockedDoorsKnown = false;
+    int unlockedDoors = 0;
     /// `IsSuspected`: the permanent is suspected (CR 701.58, a designation the server keeps on the card).
     bool suspectedKnown = false;
     bool isSuspected = false;
@@ -642,6 +687,9 @@ struct CardFacts
     NameRef roomYouCtrlNames;            ///< `Room.YouCtrl` (unlocked door names of Rooms you control)
     NameRef chosenCardNames;             ///< `ChosenCard` (names of the cards a ChooseCard link kept on the source)
     NameRef imprintedNames;              ///< `Imprinted` (names of the cards imprinted on the source)
+    /// `ThisTurnCast`: the names of the spells cast this turn, for a Play pool that casts a card sharing one's name
+    /// (Twinning Glass). The play handler supplies it; unknown where it did not.
+    NameRef thisTurnCastNames;
     CreatureTypeRef sourceTypeRef;       ///< bare / `Self`
     CreatureTypeRef attachedHostTypeRef; ///< `Enchanted` / `Equipped`
     /// `ChosenCard` / `Imprinted` for `sharesCreatureTypeWith`: the union over every such card (any shared subtype
@@ -661,13 +709,20 @@ struct CardFacts
     {
         NameRef names;
         CreatureTypeRef types;
+        /// `SharesColorWith Valid <selector>`: the colours of the cards the nested selector matched.
+        ColorRef colors;
     };
-    CardSetRef rememberedRef;        ///< `Remembered` (cards an earlier link of this resolve remembered)
-    CardSetRef sacrificedRef;        ///< `Sacrificed` (cards the ability's own cost sacrificed)
-    CardSetRef exiledRef;            ///< `Exiled` (cards an earlier link of this resolve exiled)
-    CardSetRef discardedRef;         ///< `Discarded` (cards the ability's own cost discarded)
-    CardSetRef triggeredCardsRef;    ///< `TriggeredCards` (every object of the offered trigger)
-    CardSetRef triggeredAttackerRef; ///< `TriggeredAttacker` / `TriggeredAttackerLKICopy`
+    CardSetRef rememberedRef;                    ///< `Remembered` (cards an earlier link of this resolve remembered)
+    CardSetRef sacrificedRef;                    ///< `Sacrificed` (cards the ability's own cost sacrificed)
+    CreatureTypeRef attachedBySacrificedTypeRef; ///< `AttachedBy Sacrificed` (the host a sacrificed Aura was on)
+    CardSetRef exiledRef;                        ///< `Exiled` (cards an earlier link of this resolve exiled)
+    CardSetRef discardedRef;                     ///< `Discarded` (cards the ability's own cost discarded)
+    CardSetRef triggeredCardsRef;                ///< `TriggeredCards` (every object of the offered trigger)
+    CardSetRef triggeredAttackerRef;             ///< `TriggeredAttacker` / `TriggeredAttackerLKICopy`
+    /// SHARES-VALID-REF: `shares<Attr>With Valid <selector>` (also `ValidExile <selector>`): the cards matching
+    /// the nested selector, keyed by the reference as written ("Valid Creature.YouCtrl"). The server fills a key
+    /// from the live board; a missing key leaves the reference unanswerable (Unknown), never "every card".
+    QHash<QString, CardSetRef> selectorRefs;
     /// `SharesColorWith` references: bare / `Self`, `Enchanted` / `Equipped`, `ChosenCard`, `Imprinted`, `Targeted`
     /// and `TriggeredCard` / `TriggeredCardLKICopy`.
     ColorRef sourceColorRef;
@@ -676,6 +731,7 @@ struct CardFacts
     ColorRef imprintedColorRef;
     ColorRef targetedColorRef;
     ColorRef triggeredCardColorRef;
+    ColorRef lastCastColorRef; ///< `LastCastThisTurn` (the colours of the spell cast most recently this turn)
     /// `TriggeredCards`: the card is one of the batch cards of the ChangesZoneAll trigger being resolved. `known` is
     /// true only while such a trigger resolves; outside one the property is unanswerable, never "every card".
     bool triggeredCardsKnown = false;
@@ -744,26 +800,35 @@ public:
     /// instant or sorcery card, the meaning Forge gives it there (`ChangeValid$ Land,Spell.!Aura`).
     /// @p allowStackAbilityBase accepts the `Ability`, `Activated` and `Triggered` bases (an ability token on a
     /// stack): only a caller that scans stack objects may pass it.
+    /// @p allowAttackingRefs accepts only the attacking forms (`attackingYouOrYourPW`, `attacking <player spec>`)
+    /// when @p allowCombatRefs is false: they read the attacker's recorded defender and the player it is judged
+    /// for, which needs no combat entry of the source itself (a cost that sacrificed the source). The
+    /// source-relative forms (`blockingSource`, `blockedBySource`, ...) still need @p allowCombatRefs.
     static ValidSelector parse(const QString &text,
                                bool allowX = false,
                                bool allowY = false,
                                bool allowCombatRefs = false,
                                bool allowNamedVar = false,
                                bool allowSpellBase = false,
-                               bool allowStackAbilityBase = false);
+                               bool allowStackAbilityBase = false,
+                               bool allowAttackingRefs = false);
 
     /// parse() with X, Y and named SVar tests enabled, for a caller that evaluates xVar as an SVar of @p svars (X or
     /// any named SVar the count parser reads). A stat test against an SVar that is missing or unreadable lands in
     /// unsupported, so the caller gets a selector it may keep (to bind xVar later) only when the value is readable.
-    /// @p allowCombatRefs as in parse().
-    static ValidSelector
-    parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs = false);
+    /// @p allowCombatRefs and @p allowAttackingRefs as in parse().
+    static ValidSelector parseWithSVars(const QString &text,
+                                        const QMap<QString, QString> *svars,
+                                        bool allowCombatRefs = false,
+                                        bool allowAttackingRefs = false);
 
     /// Unsupported parts of @p text for a caller that evaluates xVar as an SVar of @p svars (X or any named SVar the
     /// count parser reads). A stat test against an SVar that is missing or unreadable is reported as unsupported.
-    /// @p allowCombatRefs as in parse().
-    static QStringList
-    unsupportedWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs = false);
+    /// @p allowCombatRefs and @p allowAttackingRefs as in parse().
+    static QStringList unsupportedWithSVars(const QString &text,
+                                            const QMap<QString, QString> *svars,
+                                            bool allowCombatRefs = false,
+                                            bool allowAttackingRefs = false);
 
     /// A selector that names players rather than cards: a bare `You`, `Player` or `Opponent` (Forge's Affected$ of a
     /// static that changes what a player may do). Anything with properties, or any other word, is None.
@@ -791,6 +856,9 @@ public:
         Base base = Base::None;
         /// `withMoreLandsThanYou`: the player controls more lands than the source's controller.
         bool moreLandsThanYou = false;
+        /// `withMostPermanentInPlay`: the player controls more permanents than each other player (a tie names
+        /// nobody, like Forge's "more permanents than each other player").
+        bool mostPermanents = false;
 
         [[nodiscard]] bool isSupported() const
         {
@@ -801,6 +869,9 @@ public:
         /// The more-lands property against @p hasMoreLands (unset: the board can't be read). Yes without the property;
         /// Unknown never satisfies a restriction (a "can't" needs to be certain).
         [[nodiscard]] Match moreLands(std::optional<bool> hasMoreLands) const;
+        /// The most-permanents property against @p hasMost (unset: the board can't be read). Yes without the
+        /// property; Unknown never satisfies a restriction.
+        [[nodiscard]] Match mostPermanentsMatch(std::optional<bool> hasMost) const;
     };
     static PlayerTerm parsePlayerTerm(const QString &text);
 
@@ -808,11 +879,19 @@ public:
     {
         return unsupported.isEmpty();
     }
+    /// CONSERVATIVE REQUIREMENTS: the words every alternative requires (a positive base or property, never a
+    /// negated or `non` one), so a card the selector matches has all of them. Empty when an alternative requires
+    /// nothing this can name, or when the alternatives require different words. A caller asking "can this only
+    /// match X?" compares these lists; a missing word answers no, never a wrong yes.
+    [[nodiscard]] QStringList requiredWords() const;
     /// True when the selector uses an `X` numeric comparison (`cmcLEX`, `powerGEX`, ...).
     [[nodiscard]] bool usesX() const
     {
         return hasX;
     }
+    /// Whether the `X` test reads the number an Effect stamped with `SetChosenNumber$` (`cmcEQChosen`, or `powerLEX`
+    /// with `X:Count$ChosenNumber`): the caller binds it with bindX(). @p svars is the face holding the line.
+    [[nodiscard]] bool readsChosenNumber(const QMap<QString, QString> &svars) const;
     /// CANT-BLOCK-BY: the SVar a dynamic numeric test names ("X", "Y" or, with allowNamedVar, any SVar; empty without
     /// one).
     QString xVar;
@@ -831,6 +910,9 @@ public:
     {
         return source.contains(QLatin1String("DamagedBy"));
     }
+    /// SHARES-VALID-REF: the nested `Valid <selector>` references the shares-with tests name (e.g.
+    /// "Valid Creature.YouCtrl"), so a caller can fill CardFacts::selectorRefs for each of them.
+    [[nodiscard]] QStringList shareValidRefs() const;
 
     [[nodiscard]] Match matches(const CardFacts &card) const;
 
