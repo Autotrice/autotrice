@@ -7,6 +7,7 @@
 #include "valid_selector.h"
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -120,7 +121,10 @@ struct ControlSpec
 
     /// One ability or static line. api is None when the line is not one of the control APIs.
     /// @p allowX accepts `cmcLEX` style tests in ValidTgts$ (the target legality check reads SVar X).
-    static ControlSpec parse(const ScriptAbility &line, bool allowX = false);
+    /// @p svars is the face's SVar map: when given, ValidTgts$ is read with the same X, Y and named-value
+    /// binding the target picker does (`Creature.powerLTZ` with `Z:Count$CardPower`).
+    static ControlSpec
+    parse(const ScriptAbility &line, bool allowX = false, const QMap<QString, QString> *svars = nullptr);
 
     /// Every control line of a face: `A:` abilities, `S:` statics and ability SVars (sub-abilities).
     static QList<ControlSpec> parseFace(const CardFace &face);
