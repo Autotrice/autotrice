@@ -2250,8 +2250,7 @@ public:
             (spec.hasAlternative
                  ? spec.libraryPosition != 1
                  : (origin != QLatin1String(ZoneNames::TABLE) || destination != QLatin1String(ZoneNames::DECK) ||
-                    (stackLink && !(ctx.targeted &&
-                                    spec.origins.contains(rules::ZoneMoveSpec::Zone::Battlefield))) ||
+                    (stackLink && !(ctx.targeted && spec.origins.contains(rules::ZoneMoveSpec::Zone::Battlefield))) ||
                     !spec.changeType.isEmpty() || spec.shuffle || spec.reorder ||
                     (!ctx.targeted && spec.defined != QLatin1String("Self"))))) {
             return QStringLiteral("a library position other than the top or bottom is not resolved by the server for "
@@ -3844,13 +3843,12 @@ private:
         // A card of a graveyard or library may go to the hand even when the pick's first zone is the hand.
         const bool spansNonHand = spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) ||
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Library);
-        const bool destinationOk = oppExilePick || graveExilePick ||
-                                   (fromHand && destination == QLatin1String(ZoneNames::GRAVE) &&
-                                    spec.origins.size() == 1) ||
-                                   destination == QLatin1String(ZoneNames::TABLE) ||
-                                   destination == QLatin1String(ZoneNames::DECK) ||
-                                   destination == QLatin1String(ZoneNames::EXILE) ||
-                                   (destination == QLatin1String(ZoneNames::HAND) && (!fromHand || spansNonHand));
+        const bool destinationOk =
+            oppExilePick || graveExilePick ||
+            (fromHand && destination == QLatin1String(ZoneNames::GRAVE) && spec.origins.size() == 1) ||
+            destination == QLatin1String(ZoneNames::TABLE) || destination == QLatin1String(ZoneNames::DECK) ||
+            destination == QLatin1String(ZoneNames::EXILE) ||
+            (destination == QLatin1String(ZoneNames::HAND) && (!fromHand || spansNonHand));
         if (!destinationOk) {
             return manual;
         }

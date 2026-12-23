@@ -8,13 +8,13 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_move_card_struct.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
-#include "game/server_gap_recorder.h"
 
 #include <QList>
 #include <QString>
@@ -26,9 +26,9 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
-#include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -384,8 +384,7 @@ TEST_F(T8_305ZoneWordsP1ServerTest, TargetedSpellGoesIntoLibrarySecondFromTopAnd
     ASSERT_EQ(resolve(players[0], commit, ges), Response::RespOk) << notices(ges).toStdString() << "\n"
                                                                   << gaps(game).toStdString();
     ASSERT_EQ(count(players[1], ZoneNames::DECK), deckBefore + 1);
-    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().at(1)->getName(), "Test Bear")
-        << "second from the top";
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().at(1)->getName(), "Test Bear") << "second from the top";
     EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Bear"), 0);
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);

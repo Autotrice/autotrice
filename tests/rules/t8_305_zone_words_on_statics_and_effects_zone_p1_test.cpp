@@ -124,8 +124,7 @@ TEST(T8_305ZoneWordsP1, BottomOfLibraryCardStaysManual)
 {
     // Grenzo, Dungeon Warden: the bottom card of the library is put into the graveyard. Missing: reading the
     // bottom of the library as the named card's zone.
-    const QStringList reasons =
-        reasonsOf("AB$ ChangeZone | Cost$ 2 | Defined$ BottomOfLibrary | Origin$ Library | "
-                  "Destination$ Graveyard | RememberChanged$ True");
+    const QStringList reasons = reasonsOf("AB$ ChangeZone | Cost$ 2 | Defined$ BottomOfLibrary | Origin$ Library | "
+                                          "Destination$ Graveyard | RememberChanged$ True");
     EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Library")) << joined(reasons);
 }
