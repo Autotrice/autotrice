@@ -5975,12 +5975,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 if (paid && unless.hasPart) {
                     // UNLESS-COSTS: each part is paid through its own effect link, first; G9c: all of them, so the
-                    // whole cost is undone as one unit with the effect. L1a: a Defined payer names the one who paid, so
-                    // they pick and pay only their own cards.
-                    const int named = unless.payer == rules::UnlessSpec::Payer::Defined ||
-                                              unless.payer == rules::UnlessSpec::Payer::Any
-                                          ? paidBy
-                                          : -1;
+                    // whole cost is undone as one unit with the effect. L1a: a payer other than the caster is named by
+                    // id, the one form every payment link reads, so they pick and pay only their own cards (#2783).
+                    const int named = unless.payer == rules::UnlessSpec::Payer::You ? -1 : paidBy;
                     for (const rules::ScriptAbility &payment : unless.paymentLinks(named)) {
                         chain.append(payment);
                     }
