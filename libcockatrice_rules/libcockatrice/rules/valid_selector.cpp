@@ -2495,6 +2495,63 @@ bool parseEdgeTypeProp(const QString &prop, QString &zone, QString &type)
     return false;
 }
 
+/// THIS-TURN-COUNTERS: `countersReceivedThisTurn_<cmp><n>_<kind>_<who>`, Forge's "you've put <n> or more
+/// counters of <kind> on it this turn" (`Any` matches every kind). Only the `You` putter is read: the player the
+/// facts speak for.
+bool parseCountersReceivedProp(const QString &prop, QString &op, int &number, QString &kind)
+{
+    static const QString prefix = QStringLiteral("countersReceivedThisTurn_");
+    if (!prop.startsWith(prefix)) {
+        return false;
+    }
+    const QString rest = prop.mid(prefix.size());
+    const int first = rest.indexOf(QLatin1Char('_'));
+    const int last = rest.lastIndexOf(QLatin1Char('_'));
+    if (first <= 0 || last <= first || rest.mid(last + 1) != QLatin1String("You")) {
+        return false;
+    }
+    static const QRegularExpression amount(QStringLiteral("^(GE|GT|EQ|NE|LE|LT)(\\d+)$"));
+    const QRegularExpressionMatch m = amount.match(rest.left(first));
+    kind = rest.mid(first + 1, last - first - 1);
+    if (!m.hasMatch() || kind.isEmpty()) {
+        return false;
+    }
+    op = m.captured(1);
+    number = m.captured(2).toInt();
+    return true;
+}
+
+/// THIS-TURN-COUNTERS: compares the counters @p card received this turn from the player the facts speak for with
+/// @p number. Unknown where the history was not read (or was truncated), never a wrong No.
+Match matchCountersReceived(const CardFacts &card, const QString &op, int number, const QString &kind)
+{
+    if (!card.countersReceivedThisTurnKnown) {
+        return Match::Unknown;
+    }
+    // The player the facts speak for: the source's controller, or the controller of a card judged YouCtrl.
+    const int youId = card.sourceControllerId >= 0
+                          ? card.sourceControllerId
+                          : (card.youControl && card.controllerId >= 0 ? card.controllerId : -1);
+    if (youId < 0) {
+        return Match::Unknown;
+    }
+    int total = 0;
+    for (const CardFacts::CountersReceived &entry : card.countersReceivedThisTurn) {
+        if (entry.putterId != youId ||
+            (kind != QLatin1String("Any") && entry.kind.compare(kind, Qt::CaseInsensitive) != 0)) {
+            continue;
+        }
+        total += entry.amount;
+    }
+    const bool holds = op == QLatin1String("GE")   ? total >= number
+                       : op == QLatin1String("GT") ? total > number
+                       : op == QLatin1String("EQ") ? total == number
+                       : op == QLatin1String("NE") ? total != number
+                       : op == QLatin1String("LE") ? total <= number
+                                                  : total < number;
+    return holds ? Match::Yes : Match::No;
+}
+
 // Defined below with the other set-relative readers; parse() checks it while validating properties.
 bool parseMostProminentColorProp(const QString &prop, QString &color);
 bool parseMostProminentCreatureTypeProp(const QString &prop, QString &type);
@@ -2642,6 +2699,15 @@ ValidSelector ValidSelector::parse(const QString &text,
                 } else if (prop == QLatin1String("SharesColorWith")) {
                     props.append(QStringLiteral("sharesColorWith ") + ref);
                     rewritten = true;
+                } else if (term.base == QLatin1String("Triggered") &&
+                           prop == QLatin1String("sharesPermanentTypeWith")) {
+                    // Between two permanents a shared card type is always a shared permanent type.
+                    props.append(QStringLiteral("sharesCardTypeWith ") + ref);
+                    rewritten = true;
+                } else if (term.base == QLatin1String("Triggered") && prop == QLatin1String("Other")) {
+                    // Under a Triggered base Forge's `Other` means "not the trigger's card".
+                    props.append(QStringLiteral("NotDefinedTriggeredCard"));
+                    rewritten = true;
                 } else {
                     props.append(prop);
                 }
@@ -2722,7 +2788,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                    parseControlledByProp(p, controlledWho, controlledNegated) ||
                    parseEnteredUnderProp(p, enteredUnderWho, enteredUnderNegated) || isColorProp(p) ||
                    typeProps().contains(p) || subtypeProps().contains(p) || p == QLatin1String("equalPT") ||
-                   parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) ||
+                   parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) || parseCountersReceivedProp(p, o, n, k) ||
                    (allowCombatRefs && parseAttackedThisCombatCount(p, o, n)) || parseManaSpentProp(p, o, n) ||
                    isManaCostShapeProp(p) || parseManaCostProp(p, n) || parsePowerVsToughness(p, o) ||
                    parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
@@ -3613,6 +3679,14 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.attackedLastTurnKnown                                              ? Match::Unknown
                 : (card.attackedLastTurn == (prop == QLatin1String("attackedLastTurn"))) ? Match::Yes
                                                                                          : Match::No;
+        } else if (prop.startsWith(QLatin1String("countersReceivedThisTurn_"))) {
+            // THIS-TURN-COUNTERS: the counters put on it this turn by the player the facts speak for.
+            QString counterOp;
+            QString counterKind;
+            int counterNumber = 0;
+            m = parseCountersReceivedProp(prop, counterOp, counterNumber, counterKind)
+                    ? matchCountersReceived(card, counterOp, counterNumber, counterKind)
+                    : Match::Unknown;
         } else if (prop == QLatin1String("faceDown") || prop == QLatin1String("!faceDown")) {
             // FACEDOWN-SELECTOR: the permanent (or last-known card) is face down; unknown where the server didn't read
             // it.

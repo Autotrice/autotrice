@@ -2252,6 +2252,17 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                                  .contains(qMakePair(quintptr(card), card->getZoneChanges()));
                 }
             }
+            // THIS-TURN-COUNTERS: the counters put on it this turn, with who put them and how many, for
+            // `countersReceivedThisTurn_...`. A truncated history may have lost entries, so it answers nothing then.
+            if (history && !history->countersTruncated) {
+                const auto counterKey = qMakePair(quintptr(card), card->getZoneChanges());
+                facts.countersReceivedThisTurnKnown = true;
+                for (const rules::TurnCounters &entry : history->countersAdded) {
+                    if (entry.card == counterKey) {
+                        facts.countersReceivedThisTurn.append({entry.putterId, entry.kind, entry.amount});
+                    }
+                }
+            }
             // `dealtDamageThisTurn` (damage the card dealt): the history's per-object damage record, keyed like the
             // attack record. A truncated history may have lost entries, so it answers nothing then.
             if (history && !history->damageTruncated) {

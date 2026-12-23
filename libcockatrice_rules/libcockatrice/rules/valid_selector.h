@@ -522,6 +522,17 @@ struct CardFacts
     /// TurnHistory::attackersLastTurnByController). attackedLastTurnKnown is false where the history is not read.
     bool attackedLastTurnKnown = false;
     bool attackedLastTurn = false;
+    /// THIS-TURN-COUNTERS: `countersReceivedThisTurn_<cmp><n>_<kind>_You`: the counters put on this card this turn,
+    /// from TurnHistory::countersAdded: who put them, the Forge counter name and the amount. Known only where the
+    /// server read the history and it was not truncated; the selector sums them by putter and kind.
+    struct CountersReceived
+    {
+        int putterId = -1;
+        QString kind;
+        int amount = 0;
+    };
+    bool countersReceivedThisTurnKnown = false;
+    QList<CountersReceived> countersReceivedThisTurn;
     /// FACEDOWN-SELECTOR: `faceDown`: the card is face down (Server_Card::getFaceDown). faceDownKnown is false where
     /// the server doesn't read it.
     bool faceDownKnown = false;
