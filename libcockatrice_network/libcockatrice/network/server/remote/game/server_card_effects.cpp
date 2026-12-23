@@ -14427,7 +14427,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 if (step.combatBefore) {
                     // A TokenBlocking step snapshotted the combat before it added the tokens as blockers. Removing
                     // a token drops its blocker entry but keeps the attacker flagged as blocked (removeCard), so
-                    // put the snapshot back: the attacker is blocked again exactly as it was.
+                    // put the snapshot back: the attacker is blocked again exactly as it was. The steps are
+                    // undone last-first, so with several passes the earliest snapshot is restored last and wins.
                     game->getCombat() = *step.combatBefore;
                     combat::sendChanged(game, ges);
                 }

@@ -396,6 +396,40 @@ TEST_F(T8_491_CombatWordsTest, MirrorMatchTokenBlocksTheAttackerWithoutABlockTri
     EXPECT_TRUE(bear->getAttacking());
 }
 
+TEST_F(T8_491_CombatWordsTest, MirrorMatchTwoAttackersUndoRestoresTheCombat)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *first = attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
+    Server_Card *second = attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
+    ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+
+    Server_Card *mirror = place(players[1], QStringLiteral("Test Mirror"), ZoneNames::TABLE);
+    ASSERT_TRUE(activateAndResolveAs(players[1], mirror, 0));
+    ASSERT_EQ(tokensOf(players[1]), 2) << "one pass per attacker";
+    QList<CombatAttack> attacks = game->getCombat().getAttacks();
+    ASSERT_EQ(attacks.size(), 2);
+    for (const CombatAttack &attack : attacks) {
+        EXPECT_EQ(attack.blockers.size(), 1);
+        EXPECT_TRUE(attack.blocked);
+    }
+
+    // Each pass snapshotted the combat; undoing them last-first must end on the earliest snapshot, so no
+    // attacker is left flagged as blocked with a token that no longer exists.
+    Command_UndoResolve undo;
+    GameEventStorage undone;
+    ASSERT_EQ(players[1]->cmdUndoResolve(undo, rc, undone), Response::RespOk);
+    undone.sendToGame(game);
+    EXPECT_EQ(tokensOf(players[1]), 0);
+    for (const CombatAttack &attack : game->getCombat().getAttacks()) {
+        EXPECT_TRUE(attack.blockers.isEmpty());
+        EXPECT_FALSE(attack.blocked) << "the earliest snapshot is restored last";
+    }
+    EXPECT_TRUE(first->getAttacking());
+    EXPECT_TRUE(second->getAttacking());
+}
+
 TEST_F(T8_491_CombatWordsTest, MirrorMatchTokenIsNotOfferedABlockTriggerOnConfirmation)
 {
     startGame();
