@@ -4082,11 +4082,12 @@ void checkChain(const CardFace &face,
             const bool pausesSvarHere = flow.plain && !ability.has(QStringLiteral("Optional")) && !anyRememberedText &&
                                         (pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                          ability.api == QLatin1String("Surveil"));
-            // A non-literal amount is read when the step runs when the handler computes it there (amountIsComputable),
-            // so an earlier link that changes what it counts is no refusal for it.
+            // The handlers work a non-literal amount out when the link is planned, before the earlier links have run,
+            // so it stands only when none of them can change what it counts.
             const bool amountReadable =
                 amount.isEmpty() || isInteger(amount) ||
-                amountIsComputable(ability, amountKey, amount, &chainSvars, triggerScope, targeted > 0);
+                (stable(textOf(amount)) &&
+                 amountIsComputable(ability, amountKey, amount, &chainSvars, triggerScope, targeted > 0));
             if (!pausesSvarHere && ((!reread && !allStable) || !amountReadable)) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }
