@@ -820,6 +820,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_183_copypermanent_subjects_enchanted_exiled_imprin_test
   t8_184_copypermanent_subjects_sacrificed_remembered_z_test
   train_t8_080_static_abilities_small_single_effect_pieces_4_test
+  t8_162_zone_move_options_changetype_test
   train_t8_207_spawner_subjects_test
   t8_174_key_votecard_param_across_1_effects_test
   t8_181_hidden_rules_behind_started_slices_test
@@ -848,6 +849,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_407_damage_prevention_filters_test
   t8_417_zone_moves_that_leave_a_static_effect_test
   t8_412_turn_face_up_replacements_test
+  train_t8_421_counts_over_this_turn_history_test
   train_t8_409_destroy_and_counter_replacements_test
   train_t8_425_new_controllers_and_token_owners_test
   train_t8_431_mana_ability_costs_with_x_test
@@ -855,6 +857,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_432_mana_ability_costs_with_fixed_parts_test
   train_t8_441_last_known_copies_test
   train_t8_444_guards_after_damage_destroy_or_counter_test
+  t8_424_control_durations_test
   t8_434_effect_remembers_what_it_moved_test
   train_t8_415_face_down_options_on_dig_setstate_and_test
   t8_416_random_picks_and_shuffle_options_on_zone_test
