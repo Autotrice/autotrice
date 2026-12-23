@@ -162,7 +162,8 @@ TEST(RepeatEachPlayerCounts, TheCountsOwnLinkMayNotChangeALaterPassesCount)
     // Over cards, several iteration cards may have the same controller.
     const auto cards = planFor("DB$ Sacrifice | Defined$ RememberedController | SacValid$ Creature | Amount$ X",
                                creatures, {}, "DB$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBA");
-    EXPECT_FALSE(cards.isSupported());
+    EXPECT_TRUE(cards.reasons.contains(QStringLiteral("repeat:Sacrifice.Amount.after-iteration")))
+        << cards.reasons.join(",").toStdString();
 }
 
 TEST(RepeatEachPlayerCounts, AChosenNumbersBoundIsNotChangedByTheChoice)

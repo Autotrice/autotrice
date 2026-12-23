@@ -1557,7 +1557,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             const ScriptAbility &sub = plan.chain.at(i);
             // #2916: every pass is counted before the first one runs, so the amount's own link can make the next
             // pass's count stale and is checked like the others. A ChooseNumber bound is the exception: picking a
-            // number changes no card.
+            // number changes no card. (A count left to the resolver may read the chosen number, so it stays checked.)
             if (i == amount.link && !deferredRead && sub.api == QLatin1String("ChooseNumber")) {
                 continue;
             }

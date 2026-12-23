@@ -515,10 +515,13 @@ TEST_F(RepeatEachPlayerCountsTest, ASacrificeByTheCasterForEachPlayersCreaturesS
     for (int i = 0; i < 3; ++i) {
         put(players[i], "Test Bear");
     }
+    // More than enough for the first pass, so it would have to ask which one.
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
     EXPECT_NE(cast("Test Tithe"), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     for (int i = 0; i < 3; ++i) {
-        EXPECT_EQ(count(players[i], ZoneNames::TABLE), 1) << "nothing ran, player " << i;
+        EXPECT_EQ(count(players[i], ZoneNames::TABLE), i == 0 ? 3 : 1) << "nothing ran, player " << i;
     }
 }
 
