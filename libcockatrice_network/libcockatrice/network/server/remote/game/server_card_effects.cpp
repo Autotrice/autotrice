@@ -1462,6 +1462,10 @@ Legality afterStackTargetLegality(const rules::CardScriptLibrary &library,
     ctx.library = &library;
     ctx.spell = const_cast<Server_Card *>(spell);
     ctx.svars = svars;
+    // boardFor() fills your hand and graveyard by walking the players: without them a `Count$ValidHand` /
+    // `Count$ValidGraveyard` amount counts an empty board (Keeper of the Mind's Y could not be worked out).
+    ctx.players = ctx.game ? livePlayers(ctx.game) : QList<Server_Player *>();
+
     int amount = 0;
     if (!effectsupport::evalAmount(after.amount, ctx, &amount)) {
         reasonOut = QStringLiteral("can't work out %1; resolve it by hand").arg(after.amount);
