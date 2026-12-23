@@ -15434,13 +15434,13 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         for (Damaged &m : merged) {
             if (m.card == d.card) {
                 m.dealt += d.dealt;
-                m.deathtouch |= d.deathtouch && d.dealt > 0;
+                // t8-542: deathtouch damage dealt as -1/-1 counters marks no damage but is still lethal.
+                m.deathtouch |= d.deathtouch;
                 found = true;
             }
         }
         if (!found) {
             merged.append(d);
-            merged.last().deathtouch = d.deathtouch && d.dealt > 0;
         }
     }
 
