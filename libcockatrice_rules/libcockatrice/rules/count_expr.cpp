@@ -1885,10 +1885,7 @@ Match eitherMatch(Match a, Match b)
     if (a == Match::Yes || b == Match::Yes) {
         return Match::Yes;
     }
-    if (a == Match::Unknown || b == Match::Unknown) {
-        return Match::Unknown;
-    }
-    return Match::No;
+    return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::No;
 }
 
 /// The damaged side of an entry against the node's recipient selector: the player words first (a card is never a
