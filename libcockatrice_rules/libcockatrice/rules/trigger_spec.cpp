@@ -532,9 +532,6 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
                 case TriggerSpec::Event::ExhaustActivated:
                 case TriggerSpec::Event::BecomeMonarch:
                 case TriggerSpec::Event::Attacks:
-                // Mode$ Always is a state trigger: the gate is looked at again after the run, and the state
-                // latch keeps a line whose condition stays true from running twice for one resolve.
-                case TriggerSpec::Event::State:
                     spec.staticRuns = true;
                     break;
                 default:

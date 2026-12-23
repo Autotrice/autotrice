@@ -1,7 +1,8 @@
 // T8-273 (part 3 of 3): Trigger parameters: Static. A `Static$ True` trigger resolves inside its event, without the
-// stack, when its chain asks nothing. Part 3 covers the AbilityCast, Always, Attached, Attacks and BecomeMonarch
-// events (Vodalian War Machine, Temporal Aperture, Miss Highwater, Metamorphic Alteration, Territorial Hellkite,
-// Palace Jailer). Made-up cards unless a real card's line is quoted.
+// stack, when its chain asks nothing. Part 3 covers the AbilityCast, Attached, Attacks and BecomeMonarch events
+// (Vodalian War Machine, Metamorphic Alteration, Territorial Hellkite, Palace Jailer). Always stays manual: it is a
+// state trigger whose condition is checked again after a run, so a chain that leaves it true would run per command
+// (Temporal Aperture, Miss Highwater). Made-up cards unless a real card's line is quoted.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -111,27 +112,32 @@ TEST(T8_273TriggerParametersStaticP3, AbilityCastTappedSpellAbilityStaysManual)
     EXPECT_TRUE(reasons.contains(staticReason(QStringLiteral("AbilityCast")))) << reasons.join(",").toStdString();
 }
 
-TEST(T8_273TriggerParametersStaticP3, AlwaysStateTriggerRuns)
+TEST(T8_273TriggerParametersStaticP3, AlwaysStateTriggerStaysManual)
 {
+    // A state trigger's condition is checked again after the run, so a static run that leaves it true would run once
+    // per command: it stays manual.
     const QString line = QStringLiteral("Mode$ Always | IsPresent$ Creature.YouCtrl | Static$ True | Execute$ DBDraw");
-    EXPECT_TRUE(runsStatic(line));
+    EXPECT_FALSE(runsStatic(line));
     const QStringList reasons = reasonsFor(line, {QStringLiteral("DBDraw:DB$ Draw")});
-    EXPECT_EQ(reasons, QStringList{}) << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.contains(staticReason(QStringLiteral("Always")))) << reasons.join(",").toStdString();
 }
 
 TEST(T8_273TriggerParametersStaticP3, AlwaysLibraryGateStaysManual)
 {
-    // Temporal Aperture: the gate counts your library, which the board never lists.
-    EXPECT_TRUE(runsStatic(kAlwaysPresent));
+    // Temporal Aperture: a state trigger, and the gate counts your library, which the board never lists.
+    EXPECT_FALSE(runsStatic(kAlwaysPresent));
     const QStringList reasons = effectReasonsFor(kAlwaysPresent, kApertureChain, true);
+    EXPECT_TRUE(reasons.contains(staticReason(QStringLiteral("Always")))) << reasons.join(",").toStdString();
     EXPECT_TRUE(reasons.contains(QStringLiteral("zone:Library"))) << reasons.join(",").toStdString();
 }
 
 TEST(T8_273TriggerParametersStaticP3, AlwaysDefinedPlayerStaysManual)
 {
-    // Miss Highwater: CheckDefinedPlayer$ names a counter count, not a designation the server tracks.
-    EXPECT_TRUE(runsStatic(kAlwaysDefined));
+    // Miss Highwater: a state trigger, and CheckDefinedPlayer$ names a counter count, not a designation the server
+    // tracks.
+    EXPECT_FALSE(runsStatic(kAlwaysDefined));
     const QStringList reasons = effectReasonsFor(kAlwaysDefined, kHighwaterChain, false);
+    EXPECT_TRUE(reasons.contains(staticReason(QStringLiteral("Always")))) << reasons.join(",").toStdString();
     EXPECT_TRUE(reasons.contains(QStringLiteral("trigger-param:Always.CheckDefinedPlayer")))
         << reasons.join(",").toStdString();
 }
