@@ -50,9 +50,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
  * move out, after the card has already left the hand and been turned face down).
  */
 GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
-                                        const rules::CardScriptLibrary &library,
-                                        const Server_Card *card,
-                                        const Server_CardZone *asHand = nullptr);
+                                      const rules::CardScriptLibrary &library,
+                                      const Server_Card *card,
+                                      const Server_CardZone *asHand = nullptr);
 
 /**
  * GRAVEYARD-KEYWORDS: the keywords the battlefield's `AffectedZone$ Graveyard` statics (`Unearth:<cost>`,
