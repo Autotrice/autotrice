@@ -89,6 +89,9 @@ struct PlayerSpec
         EnchantedPlayer,
         EnchantedController, ///< the controller of the permanent the source (an Aura) is attached to
         EnchantedOwner,      ///< the owner of the permanent the source (an Aura) is attached to
+        /// `OriginalHostController`: the controller of the card the ability was originally printed on (R6a's
+        /// OriginalHost, read from the granted ability token's grantor).
+        OriginalHostController,
         EquippedController,  ///< the controller of the permanent the source (an Equipment) is attached to
         EquippedOwner,       ///< the owner of the permanent the source (an Equipment) is attached to
         /// D4: `Player.lifeEQX` read with SVar X = `PlayerCountPlayers$HighestLifeTotal`: every player tied for the

@@ -463,6 +463,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::EnchantedOwner:
         case PlayerSpec::Kind::EquippedController:
         case PlayerSpec::Kind::EquippedOwner:
+        // The grantor of a granted ability is on the token, so its controller is known like the source's.
+        case PlayerSpec::Kind::OriginalHostController:
         // `NonTargeted` reads this link's own target, which the resolver has when the link runs.
         case PlayerSpec::Kind::NotTargetedPlayer:
         // The remembered set (PLAYER-SUBJECTS): players or the owner/controller of cards an earlier link
