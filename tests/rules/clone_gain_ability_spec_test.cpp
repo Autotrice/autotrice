@@ -60,11 +60,11 @@ TEST(CloneGainAbilitySpecTest, OtherFormsStayManual)
     EXPECT_EQ(parseLine("AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ False | Duration$ UntilEndOfTurn")
                   .unsupported,
               reason);
-    CopySpec withSvar; // the SVar exists, so only the activated line's AddSVars$ is refused
+    CopySpec withSvar; // the SVar exists, so the refusal is for AddSVars$ on an activated line
     ASSERT_TRUE(CopySpec::parse(ScriptAbility::parse("AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ True | "
                                                      "AddSVars$ X | Duration$ UntilEndOfTurn"),
                                 {{"X", "Count$CardCounters.P1P1"}}, withSvar));
-    EXPECT_EQ(withSvar.unsupported, reason);
+    EXPECT_EQ(withSvar.unsupported, (QStringList{"param:Clone.GainThisAbility", "param:Clone.AddSVars"}));
     // Without the parameter the activated Clone is unchanged.
     EXPECT_TRUE(landSupported("AB$ Clone | Cost$ T | ValidTgts$ Land"));
     EXPECT_FALSE(landSupported("DB$ Clone | ValidTgts$ Land | GainThisAbility$ True"));
