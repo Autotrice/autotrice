@@ -13037,6 +13037,8 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
     if (!spell) {
         return;
     }
+    // #2790: a link that was to move the spell did nothing (its condition failed when it ran), so it is moved here.
+    pending.paused->record.spellPlaced = false;
     const rules::CardScriptLibrary *libraryPtr = game && game->getRoom() && game->getRoom()->getServer()
                                                      ? game->getRoom()->getServer()->getCardScriptLibrary()
                                                      : nullptr;
