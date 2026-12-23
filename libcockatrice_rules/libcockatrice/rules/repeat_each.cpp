@@ -1487,7 +1487,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         r << QStringLiteral("param:RepeatEach.DefinedCards:targeted-card-stat"); // reads the card itself: separate
     }
     // REPEAT-COUNTS: every iteration's count is read before the first iteration runs, so none may write what it reads.
-    // (A Sacrifice writes the board, so its own Amount$ is always refused here: the resolver plans no second one.)
+    // (A Sacrifice writes the board, so its own Amount$ is refused here unless it counts the iteration player's cards
+    // and acts on that player: the resolver scopes changes per player.)
     const bool damageTogether = link.param(QStringLiteral("DamageMap")).trimmed() == QLatin1String("True");
     // T8-439: a count left to the resolver is read when its pass is planned, before any pass runs. The planner places
     // the cards earlier links move (#1909) but not their counters, taps, pumps or control, and plans no Sacrifice
@@ -1522,10 +1523,14 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 if (scopedWrites) {
                     linkfacts::Writes one;
                     one.add(sub);
-                    // #2451: a Sacrifice is never exempt. The resolver plans no Sacrifice after another link changed
-                    // the board (prompt:after-*), and the next pass's Sacrifice always follows this pass's links.
+                    // #2451, T8-513: a Sacrifice is never exempt... except when its amount counts the iteration
+                    // player's own cards and it acts on that player. The resolver scopes prompt changes per
+                    // player (handChangedPlayers/boardChangedPlayers), so another pass's sacrifice of another
+                    // player's cards no longer blocks this pass's count.
+                    const bool sacrificeNeverScoped =
+                        sub.api == QLatin1String("Sacrifice") && !iterationScopedCount(amount);
                     if (linkfacts::conflicts(reads, one) &&
-                        (i < amount.link || !actsOnIterationPlayer(sub) || sub.api == QLatin1String("Sacrifice"))) {
+                        (i < amount.link || !actsOnIterationPlayer(sub) || sacrificeNeverScoped)) {
                         scopedWrites = false;
                     }
                 }

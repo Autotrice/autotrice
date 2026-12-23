@@ -7113,6 +7113,33 @@ void Server_Game::noteDamagedBy(QPair<quintptr, int> victim, QPair<quintptr, int
 void Server_Game::noteDamageTally(const TriggerEvent &event)
 {
     rules::TurnHistory &history = editTurnHistory();
+    // The damage record: one entry per damage event, with both sides as they are now (a source's controller and
+    // facts at damage time survive it changing controller or leaving). The counts that look back over damage read it.
+    rules::TurnDamageEvent damage;
+    if (const QObject *source = event.subject.data()) {
+        damage.source = {quintptr(source), event.damageSourceZoneChanges};
+    }
+    damage.sourceControllerId = event.controllerId;
+    damage.sourceFacts = event.facts;
+    damage.combat = event.combatDamage;
+    damage.amount = event.eventAmount;
+    if (event.damageToPlayer) {
+        damage.recipientPlayerId = event.damagedPlayerId;
+    } else {
+        if (const QObject *victim = event.damagedCard.data()) {
+            damage.recipient = {quintptr(victim), event.damagedZoneChanges};
+        }
+        damage.recipientControllerId = event.damagedPlayerId;
+        damage.recipientFacts = event.damagedFacts;
+        // How much of this was excess (CR 120.4a): the marked damage is on the card by now, so anything over its
+        // toughness is damage beyond lethal. Only creatures have a toughness the facts read.
+        if (const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
+            victim && event.damagedFacts.powerKnown) {
+            damage.excess = qMax(0, victim->getDamage() - event.damagedFacts.toughness);
+            damage.excessKnown = true;
+        }
+    }
+    history.addDamageEvent(damage);
     if (const QObject *source = event.subject.data()) {
         const auto key = qMakePair(quintptr(source), event.damageSourceZoneChanges);
         history.damageDoneBy[key] += event.eventAmount;

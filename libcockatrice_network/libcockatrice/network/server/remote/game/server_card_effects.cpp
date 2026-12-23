@@ -1399,12 +1399,14 @@ Legality targetValidTargetingLegality(const rules::CardScriptLibrary &library,
     return Legality::Illegal;
 }
 
-/// A targeted link that also acts on its own permanent: `Defined$ Self & Targeted` (PutCounter, Phases) or a Pump with
-/// `ThisDefinedAndTgts$ Self`. "This and up to one target" acts on the permanent when no target was chosen.
+/// A targeted link that also acts on its own permanent: `Defined$ Self & Targeted` (PutCounter, Phases), a Pump or a
+/// ChangeZone with `ThisDefinedAndTgts$ Self` (or ParentTarget, which names the parent link's target instead).
+/// "This and up to one target" acts on the permanent when no target was chosen.
 bool namesItselfBesideTargets(const rules::ScriptAbility &link)
 {
-    if (link.api == QLatin1String("Pump")) {
-        return link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed() == QLatin1String("Self");
+    if (link.api == QLatin1String("Pump") || link.api == QLatin1String("ChangeZone")) {
+        const QString defined = link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed();
+        return defined == QLatin1String("Self") || defined == QLatin1String("ParentTarget");
     }
     return (link.api == QLatin1String("PutCounter") || link.api == QLatin1String("Phases")) &&
            rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed()).kind ==
@@ -4368,7 +4370,31 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     prompts.refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
                     return;
                 }
-                if (plan.countsDisturbedBy(chain)) {
+                // T8-513: an earlier link whose own condition already fails runs nothing, so it can't disturb this
+                // count (Vona's Hunger: the one-creature sacrifice is gated EQ0 and the share loop EQ1 on the same
+                // X). Measure each gated link as the resolve reads it and leave out the ones that don't run.
+                QList<rules::ScriptAbility> disturbing;
+                for (const rules::ScriptAbility &each : std::as_const(chain)) {
+                    if (each.has(QStringLiteral("ConditionCheckSVar"))) {
+                        EffectPlanContext gateContext;
+                        gateContext.game = game;
+                        gateContext.caster = caster;
+                        gateContext.library = &library;
+                        gateContext.spell = card;
+                        gateContext.svars = &expandedSvars;
+                        gateContext.sourcePermanent = sourcePermanent;
+                        gateContext.players = players;
+                        int left = 0;
+                        if (effectsupport::amountOf(each, QStringLiteral("ConditionCheckSVar"), gateContext, &left)) {
+                            const std::optional<bool> holds = guardedeffect::svarGateResult(each, left, gateContext);
+                            if (holds && !*holds) {
+                                continue; // its condition fails: the link does nothing
+                            }
+                        }
+                    }
+                    disturbing.append(each);
+                }
+                if (plan.countsDisturbedBy(disturbing)) {
                     halted = true;
                     prompts.refusal = QStringLiteral(
                         "this counts cards an earlier part of the effect may change; resolve it by hand");
@@ -8092,6 +8118,39 @@ QString runResolveSegment(SegmentContext &seg,
     bool spellSelfExile = seg.spellSelfExile;              // an `Origin$ Stack | Destination$ Exile` link
     rules::ZoneMoveSpec exileCounters = seg.exileCounters; // CHANGEZONE-V3: its WithCounters* (Arc Blade)
     bool handChangedByOther = false;
+    // T8-513: beside each changed flag, whose hand/board the earlier links changed. A RepeatEach pass acts on one
+    // player, so a change to another player's cards must not block this pass's Discard or Sacrifice. An empty set
+    // with everyone false is unknown, which covers everyone (the behavior before the sets existed).
+    struct ChangedPlayers
+    {
+        QSet<int> players;
+        bool everyone = false;
+        void add(const QList<int> &ids)
+        {
+            if (everyone) {
+                return;
+            }
+            if (ids.isEmpty()) {
+                everyone = true;
+                players.clear();
+                return;
+            }
+            for (const int id : ids) {
+                players.insert(id);
+            }
+        }
+        void addEveryone()
+        {
+            everyone = true;
+            players.clear();
+        }
+        bool covers(int id) const
+        {
+            return everyone || players.isEmpty() || players.contains(id);
+        }
+    };
+    ChangedPlayers handChangedPlayers;
+    ChangedPlayers boardChangedPlayers;
     bool nonDrawStepPlanned = false;
     bool nonLifeStepPlanned = false;
     for (const auto &payment : unlessPayments) {
@@ -8689,6 +8748,22 @@ QString runResolveSegment(SegmentContext &seg,
         }
         const bool isNoOpLink = api == QLatin1String("Nothing") || api == QLatin1String("DamageResolve") ||
                                 api == QLatin1String("Cleanup") || link.isSpellSelfExile();
+        // A count of remembered cards in a zone is wrong while an earlier link's move of them is only planned. The
+        // planning board follows permanents that leave, nothing else.
+        handlerContext.rememberedMoved = false;
+        if (!steps.isEmpty()) {
+            bool moves = false;
+            for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
+                moves = moves || rules::linkfacts::movesCardsOffBoard(supportedLinks.at(earlier));
+            }
+            for (const Server_Card *each : std::as_const(remembered.cards)) {
+                handlerContext.rememberedMoved =
+                    handlerContext.rememberedMoved ||
+                    (moves && each &&
+                     (!each->getZone() || each->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+                      leaving.contains(each)));
+            }
+        }
         if (!steps.isEmpty() && allowPause && !isNoOpLink) {
             const QString definedParam = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
             const bool targetedLink = link.has(QStringLiteral("ValidTgts"));
@@ -8750,6 +8825,11 @@ QString runResolveSegment(SegmentContext &seg,
                 readsPendingTokenMemory(linkGates.at(linkIndex), tokenImprintPending)) {
                 // The tokens an earlier Token link of this chain makes exist only once its steps run, so this link
                 // is planned in the resumed segment, on the real board (the remembered list then holds them).
+                shouldPause = true;
+            }
+            if (!shouldPause && handlerContext.rememberedMoved && !seg.repeatPass.contains(linkIndex) &&
+                rules::linkfacts::countsRememberedInZone(link, *handlerContext.svars)) {
+                // Planned in the resumed segment, once the remembered cards are where the earlier link puts them.
                 shouldPause = true;
             }
             if (!shouldPause && !seg.repeatPass.contains(linkIndex) && libraryShuffled && linkTouchesLibrary(link)) {
@@ -9197,8 +9277,17 @@ QString runResolveSegment(SegmentContext &seg,
                                          api, QStringLiteral("resolve"));
             return gate.allowed() ? QString() : gate.reason;
         };
-        if ((api == QLatin1String("Discard") && handChangedByOther) ||
-            (api == QLatin1String("Sacrifice") && !boardChangedBy.isEmpty())) {
+        // T8-513: inside a RepeatEach pass only a change to the pass player's own cards blocks the pick: the earlier
+        // passes act on other players, so their changes don't make this pass's pick stale.
+        const auto passHere = repeatPass.constFind(linkIndex);
+        Server_Player *passPlayer = passHere == repeatPass.constEnd()
+                                        ? nullptr
+                                        : seg.repeatPassPlayers.value(passHere->first).value(passHere->second, nullptr);
+        const bool handBlocked = api == QLatin1String("Discard") && handChangedByOther &&
+                                 (!passPlayer || handChangedPlayers.covers(passPlayer->getPlayerId()));
+        const bool boardBlocked = api == QLatin1String("Sacrifice") && !boardChangedBy.isEmpty() &&
+                                  (!passPlayer || boardChangedPlayers.covers(passPlayer->getPlayerId()));
+        if (handBlocked || boardBlocked) {
             const QString dependsOn =
                 QStringLiteral("%1 depends on what %2 did first (prompt:after-%2); resolve it by hand")
                     .arg(api, api == QLatin1String("Discard") ? handChangedBy : boardChangedBy);
@@ -9291,6 +9380,7 @@ QString runResolveSegment(SegmentContext &seg,
             steps.append(late);
             if (discardLink) {
                 handChangedByOther = true;
+                handChangedPlayers.add(pickPlayers);
                 if (handChangedBy.isEmpty() || handChangedBy == QLatin1String("draw")) {
                     handChangedBy = QStringLiteral("discard");
                 }
@@ -9301,9 +9391,21 @@ QString runResolveSegment(SegmentContext &seg,
         const bool prevHandChangedByOther = handChangedByOther;
         const QString prevHandChangedBy = handChangedBy;
         const QString prevBoardChangedBy = boardChangedBy;
+        const ChangedPlayers prevHandChangedPlayers = handChangedPlayers;
+        const ChangedPlayers prevBoardChangedPlayers = boardChangedPlayers;
         if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
              (registeredCheck && registeredCheck->changesHand))) {
             handChangedByOther = true;
+            if (api == QLatin1String("Discard")) {
+                // Whose hand: the players this Discard reads, exactly as its arm resolves them.
+                QList<int> ids;
+                for (const Server_Player *p : definedPlayers(defined)) {
+                    ids.append(p->getPlayerId());
+                }
+                handChangedPlayers.add(ids);
+            } else {
+                handChangedPlayers.addEveryone(); // a zone move can change several players' hands
+            }
             if (handChangedBy.isEmpty() || handChangedBy == QLatin1String("draw")) {
                 handChangedBy = api.toLower();
             }
@@ -9313,18 +9415,32 @@ QString runResolveSegment(SegmentContext &seg,
             handChangedBy.isEmpty()) {
             handChangedBy = api.toLower();
         }
-        if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
-             api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
-             api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
-             api == QLatin1String("Sacrifice") || (registeredCheck && registeredCheck->changesBoard)) &&
-            boardChangedBy.isEmpty()) {
-            boardChangedBy = api.toLower();
+        if (api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
+            api == QLatin1String("DestroyAll") || api == QLatin1String("Token") || api == QLatin1String("DealDamage") ||
+            api == QLatin1String("DamageAll") || api == QLatin1String("Sacrifice") ||
+            (registeredCheck && registeredCheck->changesBoard)) {
+            if (api == QLatin1String("Sacrifice")) {
+                // Whose board: the players this Sacrifice reads. A permanent controlled by one player and owned
+                // by another changes its controller's board.
+                QList<int> ids;
+                for (const Server_Player *p : definedPlayers(defined)) {
+                    ids.append(p->getPlayerId());
+                }
+                boardChangedPlayers.add(ids);
+            } else {
+                boardChangedPlayers.addEveryone();
+            }
+            if (boardChangedBy.isEmpty()) {
+                boardChangedBy = api.toLower();
+            }
         }
         const auto restoreChangedIfNoStep = [&]() {
             if (int(steps.size()) == stepsBeforeLink) {
                 handChangedByOther = prevHandChangedByOther;
                 handChangedBy = prevHandChangedBy;
                 boardChangedBy = prevBoardChangedBy;
+                handChangedPlayers = prevHandChangedPlayers;
+                boardChangedPlayers = prevBoardChangedPlayers;
             }
         };
         // Registered families (effect_handler.h) first; the built-in effects below are the fallback.
@@ -9822,6 +9938,7 @@ QString runResolveSegment(SegmentContext &seg,
                     if (verdict.zone == QLatin1String(ZoneNames::HAND)) {
                         // The planned hand doesn't hold this card yet, so later hand picks can't be asked.
                         handChangedByOther = true;
+                        handChangedPlayers.add({p->getPlayerId()});
                         handChangedBy = QStringLiteral("mill");
                     }
                     // CR 701.17c: a milled card is still found in a public zone, not in a hand or library.
