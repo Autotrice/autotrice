@@ -74,6 +74,7 @@
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -552,6 +553,7 @@ private:
     bool failed = false;
     Response::ResponseCode lastCode = Response::RespOk;
     ResponseContainer *lastRc = nullptr;
+    QString lastRefusalReason; ///< reason of the RESOLVE_REFUSED notice the last command raised (empty when none)
 
     // ----- failure plumbing ----------------------------------------------------------------------------------------
 
@@ -1099,6 +1101,16 @@ private:
         lastRc = new ResponseContainer(0);
         GameEventStorage ges;
         lastCode = players[seat]->processGameCommand(command, *lastRc, ges);
+        lastRefusalReason.clear();
+        for (const GameEventStorageItem *item : ges.getGameEventList()) {
+            const GameEvent &ev = item->getGameEvent();
+            if (ev.HasExtension(Event_GameLogNotice::ext)) {
+                const Event_GameLogNotice &n = ev.GetExtension(Event_GameLogNotice::ext);
+                if (n.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED && lastRefusalReason.isEmpty()) {
+                    lastRefusalReason = QString::fromStdString(n.reason());
+                }
+            }
+        }
         ges.sendToGame(game);
         commandLog << QString("[t%1 %2 %3] %4 %5 -> code %6")
                           .arg(turnsDone)
@@ -2837,7 +2849,10 @@ private:
                 pre = dumpState();
             }
             if (send(topSeat, resolve, "resolve " + name) != Response::RespOk) {
-                notes << QString("RESOLVE_REFUSED: %1 code %2").arg(name).arg(int(lastCode));
+                notes << QString("RESOLVE_REFUSED: %1 code %2%3")
+                                .arg(name)
+                                .arg(int(lastCode))
+                                .arg(lastRefusalReason.isEmpty() ? QString(": no reason sent") : ": " + lastRefusalReason);
                 return;
             }
             if (probe) {
@@ -2992,6 +3007,60 @@ private:
         return true;
     }
 
+    /// Which cards differ from the seat's deck: "missing X (now B.table), extra Y in A.grave". Names first, so the
+    /// ledger's 200-char signature carries them.
+    QString conservationDiff(int seat) const
+    {
+        QMap<QString, int> have;
+        QStringList extras;
+        for (Server_CardZone *z : players[seat]->getZones()) {
+            for (Server_Card *card : z->getCards()) {
+                if (gameinv::ephemeral(card)) {
+                    continue;
+                }
+                ++have[card->getName()];
+            }
+        }
+        QMap<QString, int> want = decks[seat].counts;
+        QStringList missing;
+        for (auto it = want.begin(); it != want.end(); ++it) {
+            for (int k = have.value(it.key()); k < it.value(); ++k) {
+                QString where;
+                for (int o = 0; o < SEATS && where.isEmpty(); ++o) {
+                    for (Server_CardZone *z : players[o]->getZones()) {
+                        for (Server_Card *card : z->getCards()) {
+                            if (card->getName() == it.key() && o != seat) {
+                                where = QString(" (now %1.%2)").arg(QChar('A' + o)).arg(z->getName());
+                            }
+                        }
+                    }
+                }
+                missing << it.key() + where;
+            }
+        }
+        for (auto it = have.begin(); it != have.end(); ++it) {
+            for (int k = want.value(it.key()); k < it.value(); ++k) {
+                QString zoneName;
+                for (Server_CardZone *z : players[seat]->getZones()) {
+                    for (Server_Card *card : z->getCards()) {
+                        if (card->getName() == it.key() && !gameinv::ephemeral(card)) {
+                            zoneName = z->getName();
+                        }
+                    }
+                }
+                extras << QString("%1 in %2.%3").arg(it.key(), QChar('A' + seat)).arg(zoneName);
+            }
+        }
+        QStringList parts;
+        if (!missing.isEmpty()) {
+            parts << "missing " + missing.join(", ");
+        }
+        if (!extras.isEmpty()) {
+            parts << "extra " + extras.join(", ");
+        }
+        return parts.isEmpty() ? QString("same names, different count") : parts.join("; ");
+    }
+
     /// Invariant 2: every non-token card of an owner is in exactly one of that owner's zones, and the pointers agree.
     void checkConservation()
     {
@@ -3004,7 +3073,11 @@ private:
             }
             const int count = gameinv::cardCount(players[i]);
             if (count != initialCards[i]) {
-                fail("2 card conservation", QString("seat %1 has %2 non-token cards, started with %3\n%4").arg(seatName(i)).arg(count).arg(initialCards[i]).arg(board()));
+                fail("2 card conservation", QString("seat %1: %2 (%3 non-token cards, started with %4)\n%5")
+                                                .arg(seatName(i), conservationDiff(i))
+                                                .arg(count)
+                                                .arg(initialCards[i])
+                                                .arg(board()));
                 return;
             }
         }

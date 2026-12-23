@@ -1,0 +1,173 @@
+{
+    "cards": [
+        "Plains",
+        "Swamp",
+        "Island",
+        "Mountain",
+        "Lightning Bolt",
+        "Scent of Brine",
+        "Forest"
+    ],
+    "name": "scent-of-brine-support-mismatch-1db68cdb",
+    "origin": "found by sim_runner --probe-card \"Scent of Brine\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Scent of Brine code 11: draw an arrow from this spell on the stack to its target, then resolve)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Lightning Bolt",
+                "Scent of Brine"
+            ],
+            "library_top": [
+                "Island",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Mountain",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Scent of Brine",
+                "Swamp"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Swamp",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Plains",
+                "Swamp",
+                "Island",
+                "Island",
+                "Island"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 8,
+        "setup": 55,
+        "steps": 15
+    },
+    "steps": [
+        {
+            "card": "Lightning Bolt",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "player": "B"
+            }
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1
+            }
+        },
+        {
+            "card": "Scent of Brine",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Scent of Brine",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Scent of Brine",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "1db68cdb"
+}

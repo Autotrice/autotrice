@@ -1,0 +1,179 @@
+{
+    "cards": [
+        "Mountain",
+        "Plains",
+        "Defabricate",
+        "Island",
+        "Forest",
+        "Swamp",
+        "Lightning Bolt"
+    ],
+    "name": "defabricate-support-mismatch-76851ed6",
+    "origin": "found by sim_runner --probe-card \"Defabricate\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Defabricate code 11: draw an arrow from this spell on the stack to its target, then resolve)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Lightning Bolt",
+                "Defabricate"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Island",
+                "Mountain",
+                "Swamp",
+                "Defabricate",
+                "Mountain",
+                "Plains",
+                "Swamp"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Swamp",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Plains",
+                "Swamp",
+                "Island",
+                "Island",
+                "Island"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 8,
+        "setup": 55,
+        "steps": 16
+    },
+    "steps": [
+        {
+            "card": "Lightning Bolt",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "player": "B"
+            }
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1
+            }
+        },
+        {
+            "card": "Defabricate",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Defabricate",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Defabricate",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "76851ed6"
+}

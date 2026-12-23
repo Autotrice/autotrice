@@ -1,0 +1,254 @@
+{
+    "cards": [
+        "Forest",
+        "Grizzly Bears",
+        "Mountain",
+        "Swamp",
+        "Oko, Thief of Crowns",
+        "Island",
+        "Plains"
+    ],
+    "name": "oko-thief-of-crowns-invariant-2-28221b7f",
+    "origin": "found by sim_runner --probe-card \"Oko, Thief of Crowns\" --policy first --seed 1: invariant:2 (2 card conservation: seat A: extra Grizzly Bears in A.table (44 non-token cards, started with 43)\n  A.table: Plains#32(T), Plains#28, Plains#34, Plains#30, Isla)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Oko, Thief of Crowns",
+                    "ready": true
+                }
+            ],
+            "hand": [
+                "Oko, Thief of Crowns"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 40
+    },
+    "steps": [
+        {
+            "card": "Oko, Thief of Crowns",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Oko, Thief of Crowns",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "u": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Oko, Thief of Crowns",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Oko, Thief of Crowns",
+            "do": "resolve"
+        },
+        {
+            "card": "Oko, Thief of Crowns",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Oko, Thief of Crowns"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Oko, Thief of Crowns"
+        },
+        {
+            "card": "Oko, Thief of Crowns",
+            "do": "move",
+            "from": "battlefield",
+            "to": "hand"
+        },
+        {
+            "card": "Oko, Thief of Crowns",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "card": "Oko, Thief of Crowns#2",
+            "do": "activate",
+            "index": 1,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Oko, Thief of Crowns"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                2
+            ]
+        },
+        {
+            "card": "Oko, Thief of Crowns#2",
+            "do": "move",
+            "from": "battlefield",
+            "to": "hand"
+        },
+        {
+            "card": "Oko, Thief of Crowns",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "card": "Oko, Thief of Crowns#2",
+            "counter": "loyalty",
+            "do": "set_counter",
+            "value": 5
+        },
+        {
+            "card": "Oko, Thief of Crowns#2",
+            "do": "activate",
+            "index": 2,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Oko, Thief of Crowns"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "do": "answer_prompt",
+            "expect": {
+                "invariants": true
+            },
+            "options": [
+                1
+            ]
+        }
+    ],
+    "tokens": [
+        "c_a_food_sac"
+    ],
+    "xfail": "28221b7f"
+}

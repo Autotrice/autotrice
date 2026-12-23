@@ -1,0 +1,105 @@
+{
+    "cards": [
+        "Plains",
+        "Adriana's Valor",
+        "Forest",
+        "Swamp",
+        "Mountain",
+        "Island"
+    ],
+    "name": "adriana-s-valor-support-mismatch-a5034e2e",
+    "origin": "found by sim_runner --probe-card \"Adriana's Valor\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Adriana's Valor code 11: not a spell with an effect to resolve)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Adriana's Valor"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 3
+    },
+    "steps": [
+        {
+            "card": "Adriana's Valor",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Adriana's Valor",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+            }
+        },
+        {
+            "card": "Adriana's Valor",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "a5034e2e"
+}

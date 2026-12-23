@@ -1,0 +1,182 @@
+{
+    "cards": [
+        "Island",
+        "Swamp",
+        "Plains",
+        "Mountain",
+        "Forest",
+        "Grizzly Bears",
+        "Merieke Ri Berit"
+    ],
+    "name": "merieke-ri-berit-invariant-2-90b295a2",
+    "origin": "found by sim_runner --probe-card \"Merieke Ri Berit\" --policy alt --seed 1: invariant:2 (2 card conservation: seat A: extra Grizzly Bears in A.table (44 non-token cards, started with 43)\n  A.table: Plains#32(T), Plains#28, Plains#34, Plains#30, Isla)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears",
+                {
+                    "name": "Merieke Ri Berit",
+                    "ready": true
+                }
+            ],
+            "hand": [
+                "Merieke Ri Berit"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 18
+    },
+    "steps": [
+        {
+            "card": "Merieke Ri Berit",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Merieke Ri Berit",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "u": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Merieke Ri Berit",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Merieke Ri Berit",
+            "do": "resolve"
+        },
+        {
+            "card": "Merieke Ri Berit",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Merieke Ri Berit"
+        },
+        {
+            "do": "answer_prompt",
+            "expect": {
+                "invariants": true
+            },
+            "options": [
+                4
+            ]
+        }
+    ],
+    "xfail": "90b295a2"
+}
