@@ -84,6 +84,7 @@ struct ManaAbility
     /// picked. The amount must then be that same X (`Amount$ X` with `SVar:X:Count$xPaid`).
     bool tapAmountIsX = false;
     QString tapDescription; ///< the cost's own words (`untapped legendary creature`), empty when it has none
+    QString tapRaw;         ///< the whole cost part as written, for naming it in a reason
     /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` cost part. The
     /// player picks N matching cards from the hand (or the graveyard for ExileFromGrave), sent like the tap picks
     /// above; a cost has at most one of these today.

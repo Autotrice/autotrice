@@ -136,12 +136,15 @@ TEST(RemoveTypesStatic, UnsupportedCombinationsKeepACoverageReason)
 {
     const QString base = "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
                          "RemoveCreatureTypes$ True";
-    for (const char *rest : {" | SetName$ Humble Merchant", " | Goad$ True", " | RemoveSubTypes$ True"}) {
+    for (const char *rest : {" | SetName$ Humble Merchant", " | RemoveSubTypes$ True"}) {
         const auto result = supportOf(base + rest);
         EXPECT_TRUE(result.vetoed) << rest;
         EXPECT_TRUE(result.vetoReasons.contains("static-param:Continuous.RemoveCreatureTypes"))
             << rest << ": " << why(result);
     }
+    // Goad$ beside the type change is read by its own reader (#2669).
+    const auto goaded = supportOf(base + " | Goad$ True");
+    EXPECT_FALSE(goaded.vetoed) << why(goaded);
     EXPECT_TRUE(
         supportOf("S:Mode$ Continuous | Affected$ Creature | RemoveType$ Goblin").vetoReasons.contains("type:Goblin"));
     EXPECT_TRUE(supportOf("S:Mode$ Continuous | Affected$ Creature | AddAllCreatureTypes$ Maybe")
