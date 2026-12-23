@@ -1283,8 +1283,6 @@ static QString conditionTextOf(const ScriptAbility &ability)
     return parts.join(QLatin1Char('|'));
 }
 
-static bool unpromptedPick(const ScriptAbility &ability);
-
 /// F1-5: the plain built-in forms the resolver wraps in a guard (Level 2 of design-f1-step-conditions.md: a fixed or
 /// existing subject, nothing asked now or when the step runs, no earlier answer read). Mirrors
 /// guardedeffect::canGuardBuiltIn on the server; keep them in step.
@@ -3722,6 +3720,12 @@ struct ChainFlow
 {
     QString hand;
     QString board;
+    /// #2451: the first earlier link that changes hands or the board for all players as the resolver counts it: not a
+    /// Discard or Sacrifice, whose players it knows, and not a link with a condition, which may do nothing. A later
+    /// player loop never pauses, so its own pick can't be asked after one. Kept within one chain: what a branch (a
+    /// vote, a mode) changes is not carried to the links after it, and no card needs that.
+    QString loopHand;
+    QString loopBoard;
     /// The latest targeted link may target a player, so ParentTarget may name no card.
     bool parentMayTargetPlayer = false;
     bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
@@ -3906,71 +3910,6 @@ static bool costRecordsReturn(const ScriptAbility &ability)
 static bool costRecordsDiscard(const ScriptAbility &ability)
 {
     return costRecordsPick(ability, QStringLiteral("Discard"));
-}
-
-/// F1-4: a pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step
-/// runs): "sacrifice this", "discard your hand" and "discard N at random" with a literal N, for a fixed player group.
-/// Any other parameter keeps the pick manual (the server reads the same list; keep the two in step).
-static bool unpromptedPick(const ScriptAbility &ability)
-{
-    static const QSet<QString> common = {"SubAbility", "StackDescription", "SpellDescription", "AILogic"};
-    for (const auto &pair : ability.params) {
-        if (common.contains(pair.first)) {
-            continue;
-        }
-        const QString value = pair.second.trimmed();
-        if (ability.api == QLatin1String("Sacrifice")) {
-            // T6: a gate is read by the resolver when the step runs (LinkGate), and wording or display
-            // parameters ask nothing: only the sacrificed cards matter here.
-            if (pair.first.startsWith(QLatin1String("Condition")) ||
-                pair.first.endsWith(QLatin1String("Description")) ||
-                (pair.first == QLatin1String("ShowSacrificedCards") && value == QLatin1String("True"))) {
-                continue;
-            }
-            if (pair.first == QLatin1String("SacValid") &&
-                (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) {
-                continue;
-            }
-            if (pair.first == QLatin1String("Defined") &&
-                (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) {
-                continue; // the source itself, which a missing Defined$ also names
-            }
-            if (pair.first == QLatin1String("Amount") && value == QLatin1String("1")) {
-                continue;
-            }
-            if (pair.first == QLatin1String("RememberSacrificed") && value == QLatin1String("True")) {
-                continue; // bookkeeping only: remembering what the pick took asks nothing
-            }
-            return false;
-        }
-        const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
-        if (pair.first == QLatin1String("Mode") &&
-            (value == QLatin1String("Hand") || value == QLatin1String("Random"))) {
-            continue;
-        }
-        if (pair.first == QLatin1String("Defined") &&
-            (value == QLatin1String("You") || value == QLatin1String("Player") ||
-             value == QLatin1String("Player.Opponent") || isRememberedPlayer(value))) {
-            // Q8a: a RepeatEach iteration's player is fixed, like the plain player groups.
-            continue;
-        }
-        bool literal = false;
-        if (pair.first == QLatin1String("NumCards") && mode == QLatin1String("Random") && value.toInt(&literal) >= 0 &&
-            literal) {
-            continue;
-        }
-        if ((pair.first == QLatin1String("RememberDiscarded") || pair.first == QLatin1String("RememberSacrificed")) &&
-            value == QLatin1String("True")) {
-            continue; // bookkeeping only: remembering what the pick took asks nothing
-        }
-        return false;
-    }
-    if (ability.api == QLatin1String("Sacrifice")) {
-        return true;
-    }
-    // A missing Defined$ is the effect's controller (Forge's default), as in the resolver.
-    const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
-    return mode == QLatin1String("Hand") || mode == QLatin1String("Random");
 }
 
 /// Whether @p body reads the cards a RememberDrawn draw planned: the count reader takes these forms from the
@@ -4497,6 +4436,28 @@ void checkChain(const CardFace &face,
         if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty() &&
             !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.board);
+        }
+        const bool gated = ability.has(QStringLiteral("ConditionCheckSVar")) || LinkGate::parse(ability).present;
+        if (api == QLatin1String("RepeatEach") && !gated && !(flow.loopHand.isEmpty() && flow.loopBoard.isEmpty())) {
+            const RepeatEachPlan loop = RepeatEachPlan::parse(ability, face.svars);
+            if (!flow.loopHand.isEmpty() && loop.asksForPick(QStringLiteral("Discard"))) {
+                reasons.append(QStringLiteral("prompt:after-") + flow.loopHand);
+            }
+            if (!flow.loopBoard.isEmpty() && loop.asksForPick(QStringLiteral("Sacrifice"))) {
+                reasons.append(QStringLiteral("prompt:after-") + flow.loopBoard);
+            }
+        }
+        if (!gated && api != QLatin1String("Discard") && api != QLatin1String("Sacrifice")) {
+            if (flow.loopHand.isEmpty() &&
+                (api == QLatin1String("ChangeZone") || (registered && registered->changesHand))) {
+                flow.loopHand = name;
+            }
+            if (flow.loopBoard.isEmpty() && (api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
+                                             api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
+                                             api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
+                                             (registered && registered->changesBoard))) {
+                flow.loopBoard = name;
+            }
         }
         if (api == QLatin1String("Scry") || api == QLatin1String("Surveil") || pausedPick(pickAbility, &face.svars)) {
             flow.paused = true;
