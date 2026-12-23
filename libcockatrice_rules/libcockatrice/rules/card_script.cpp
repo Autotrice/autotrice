@@ -145,8 +145,8 @@ void addImplicitSelf(ScriptAbility &ability)
         }
         return;
     }
-    static const QStringList other = {"ValidTgts",   "Defined",     "Choices", "Bolster", "Adapt", "Monstrosity",
-                                      "Proliferate", "Tgt",         "Placer",  "AllDefined", "Chooser"};
+    static const QStringList other = {"ValidTgts",   "Defined", "Choices", "Bolster",    "Adapt",  "Monstrosity",
+                                      "Proliferate", "Tgt",     "Placer",  "AllDefined", "Chooser"};
     for (const auto &pair : ability.params) {
         if (other.contains(pair.first)) {
             return;

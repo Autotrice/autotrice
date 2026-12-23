@@ -6644,7 +6644,8 @@ bool chooserNamesOnePlayer(const QString &who)
         return true;
     }
     // The server reads Forge's spelling of the attacked player as the trigger's defending player.
-    const QString specForm = form == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : form;
+    const QString specForm =
+        form == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : form;
     return PlayerSpec::parse(specForm).namesOnePlayer();
 }
 

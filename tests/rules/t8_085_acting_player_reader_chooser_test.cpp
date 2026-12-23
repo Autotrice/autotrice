@@ -59,8 +59,8 @@ TEST(T8085ActingPlayerReaderChooser, OnePlayerFormsAreReadAndSetsAreNot)
 // through the shared reader; a set of players can't answer as one.
 TEST(T8085ActingPlayerReaderChooser, AttachReadsOneChooser)
 {
-    const QStringList reasons = faceReasons(
-        QStringLiteral("A:SP$ Attach | Object$ Self | Choices$ Creature | Chooser$ Opponent\n"));
+    const QStringList reasons =
+        faceReasons(QStringLiteral("A:SP$ Attach | Object$ Self | Choices$ Creature | Chooser$ Opponent\n"));
     EXPECT_FALSE(reasons.contains(QStringLiteral("attach:chooser"))) << joined(reasons).toStdString();
     EXPECT_EQ(PlayerSpec::parse(QStringLiteral("Opponent")).kind, PlayerSpec::Kind::Opponents);
 }
@@ -68,9 +68,9 @@ TEST(T8085ActingPlayerReaderChooser, AttachReadsOneChooser)
 // ChangeZone from exile: Invasion of Alara's "put one of them into your hand": the caster chooses which exiled card.
 TEST(T8085ActingPlayerReaderChooser, ChangeZoneExilePickWithTheCasterAsChooser)
 {
-    const QStringList reasons = faceReasons(
-        QStringLiteral("A:SP$ ChangeZone | ChangeType$ Card.IsImprinted | Mandatory$ True | Hidden$ True | "
-                       "Chooser$ You | ChangeNum$ 1 | Origin$ Exile | Destination$ Hand\n"));
+    const QStringList reasons =
+        faceReasons(QStringLiteral("A:SP$ ChangeZone | ChangeType$ Card.IsImprinted | Mandatory$ True | Hidden$ True | "
+                                   "Chooser$ You | ChangeNum$ 1 | Origin$ Exile | Destination$ Hand\n"));
     EXPECT_FALSE(reasons.contains(QStringLiteral("param:ChangeZone.Chooser"))) << joined(reasons).toStdString();
 }
 
@@ -78,11 +78,11 @@ TEST(T8085ActingPlayerReaderChooser, ChangeZoneExilePickWithTheCasterAsChooser)
 // the targeted permanent's controller owns the library and the caster picks from it.
 TEST(T8085ActingPlayerReaderChooser, ChangeZoneSearchesAnotherPlayersLibrary)
 {
-    const QStringList reasons = faceReasons(
-        QStringLiteral("A:SP$ TargetOnly | ValidTgts$ Permanent.OppCtrl | SubAbility$ DBChangeZone\n"
-                       "SVar:DBChangeZone:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | "
-                       "DefinedPlayer$ TargetedController | Chooser$ You | ChangeType$ Targeted.sameName | "
-                       "ChangeNum$ 1 | GainControl$ True | Shuffle$ True\n"));
+    const QStringList reasons =
+        faceReasons(QStringLiteral("A:SP$ TargetOnly | ValidTgts$ Permanent.OppCtrl | SubAbility$ DBChangeZone\n"
+                                   "SVar:DBChangeZone:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | "
+                                   "DefinedPlayer$ TargetedController | Chooser$ You | ChangeType$ Targeted.sameName | "
+                                   "ChangeNum$ 1 | GainControl$ True | Shuffle$ True\n"));
     EXPECT_FALSE(reasons.contains(QStringLiteral("param:ChangeZone.Chooser"))) << joined(reasons).toStdString();
 }
 
@@ -109,14 +109,14 @@ TEST(T8085ActingPlayerReaderChooser, PutCounterChoosesTheSubjectFromChoices)
 // creature they control": the chooser is the triggered player and the choices are their creatures.
 TEST(T8085ActingPlayerReaderChooser, PutCounterChooserWithAnUnlessCost)
 {
-    const QStringList reasons = faceReasons(
-        QStringLiteral("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | TriggerZones$ Battlefield | "
-                       "Execute$ TrigRope\n"
-                       "SVar:TrigRope:DB$ PutCounter | UnlessCost$ 2 | UnlessPayer$ TriggeredPlayer | "
-                       "UnlessSwitched$ True | Chooser$ TriggeredPlayer | Choices$ Creature.ControlledBy "
-                       "TriggeredPlayer | CounterType$ ROPE | UnlessResolveSubs$ WhenNotPaid | "
-                       "SubAbility$ CostNotPaid\n"
-                       "SVar:CostNotPaid:DB$ Cleanup | ClearRemembered$ True\n"));
+    const QStringList reasons =
+        faceReasons(QStringLiteral("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | TriggerZones$ Battlefield | "
+                                   "Execute$ TrigRope\n"
+                                   "SVar:TrigRope:DB$ PutCounter | UnlessCost$ 2 | UnlessPayer$ TriggeredPlayer | "
+                                   "UnlessSwitched$ True | Chooser$ TriggeredPlayer | Choices$ Creature.ControlledBy "
+                                   "TriggeredPlayer | CounterType$ ROPE | UnlessResolveSubs$ WhenNotPaid | "
+                                   "SubAbility$ CostNotPaid\n"
+                                   "SVar:CostNotPaid:DB$ Cleanup | ClearRemembered$ True\n"));
     EXPECT_FALSE(reasons.contains(QStringLiteral("param:PutCounter.Chooser"))) << joined(reasons).toStdString();
     EXPECT_FALSE(reasons.contains(QStringLiteral("param:PutCounter.Choices"))) << joined(reasons).toStdString();
 }

@@ -56,10 +56,10 @@ bool targetsPlayerForCounters(const ScriptAbility &ability)
 QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {
-        "CounterType",   "CounterNum",     "Defined",         "ValidTgts",          "Subtract",
-        "TargetMin",     "TargetMax",      "Adapt",           "Monstrosity",        "Choices",
-        "Bolster",       "CounterTypes",   "EachFromSource",  "ChoiceTitle",        "RememberCards",
-        "RememberPut",   "ChoiceAmount",   "MinChoiceAmount", "DividedAsYouChoose", "UpTo",
+        "CounterType",   "CounterNum",     "Defined",         "ValidTgts",           "Subtract",
+        "TargetMin",     "TargetMax",      "Adapt",           "Monstrosity",         "Choices",
+        "Bolster",       "CounterTypes",   "EachFromSource",  "ChoiceTitle",         "RememberCards",
+        "RememberPut",   "ChoiceAmount",   "MinChoiceAmount", "DividedAsYouChoose",  "UpTo",
         "MaxFromEffect", "ChoiceOptional", "RememberAmount",  "EachExistingCounter", "Chooser"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
