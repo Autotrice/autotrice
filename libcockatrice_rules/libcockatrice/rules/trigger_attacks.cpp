@@ -22,7 +22,7 @@ bool countHolds(const QString &op, int count, int n)
            : op == QLatin1String("GE") ? count >= n
            : op == QLatin1String("GT") ? count > n
            : op == QLatin1String("LE") ? count <= n
-                                      : count < n;
+                                       : count < n;
 }
 
 } // namespace
@@ -48,15 +48,14 @@ bool AttackTargets::accepts(const Facts &facts) const
                                       : prop == QLatin1String("hasMoreLifeThanYou") ? facts.hasMoreLifeThanYou
                                       : prop == QLatin1String("EnchantedBy")        ? facts.enchantedByYou
                                       : prop == QLatin1String("IsPoisoned")         ? facts.isPoisoned
-                                      : prop == QLatin1String("lifeGTX")
-                                          ? facts.hasMoreLifeThanAnotherOpponent
+                                      : prop == QLatin1String("lifeGTX")       ? facts.hasMoreLifeThanAnotherOpponent
                                       : prop == QLatin1String("hasInitiative") ? facts.hasInitiative
-                                                                              : false);
+                                                                               : false);
         }
         if (propsHold && alt.hasLandCount) {
             // An unreadable board leaves the count unknown (-1): a restriction never matches then.
-            propsHold = facts.landsControlled >= 0 &&
-                        countHolds(alt.landCountOp, facts.landsControlled, alt.landCountN);
+            propsHold =
+                facts.landsControlled >= 0 && countHolds(alt.landCountOp, facts.landsControlled, alt.landCountN);
         }
         if (propsHold) {
             return true;
@@ -105,9 +104,8 @@ bool parseAlternative(const QString &term, AttackTargets::Alternative &out)
 {
     using Kind = AttackTargets::Kind;
     using Who = AttackTargets::Alternative::Who;
-    static const QSet<QString> knownProps = {"isMonarch",   "withMostLife", "hasMoreLifeThanYou",
-                                             "EnchantedBy", "IsPoisoned",   "hasInitiative",
-                                             "lifeGTX"};
+    static const QSet<QString> knownProps = {
+        "isMonarch", "withMostLife", "hasMoreLifeThanYou", "EnchantedBy", "IsPoisoned", "hasInitiative", "lifeGTX"};
     QStringList words = term.split(QLatin1Char('+'));
     const QString base = words.takeFirst().trimmed();
     for (const QString &raw : words) {

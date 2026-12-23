@@ -47,10 +47,10 @@ CardFace faceOf(const QString &triggerLine, const QMap<QString, QString> &svars)
 // the named condition the shared gate already judges (`Condition$ NotPlayerTurn`).
 TEST(T8250TriggerParameters, PhaseNotPlayerTurnIsTheNamedGate)
 {
-    const CardFace face = faceOf(
-        QStringLiteral("Mode$ Phase | Phase$ End of Turn | NotPlayerTurn$ True | Execute$ TrigExtraTurn | "
-                       "TriggerZones$ Battlefield | Secondary$ True"),
-        {{QStringLiteral("TrigExtraTurn"), QStringLiteral("DB$ AddTurn | NumTurns$ 1")}});
+    const CardFace face =
+        faceOf(QStringLiteral("Mode$ Phase | Phase$ End of Turn | NotPlayerTurn$ True | Execute$ TrigExtraTurn | "
+                              "TriggerZones$ Battlefield | Secondary$ True"),
+               {{QStringLiteral("TrigExtraTurn"), QStringLiteral("DB$ AddTurn | NumTurns$ 1")}});
     ASSERT_EQ(face.triggers.size(), 1);
     const TriggerSpec spec = TriggerSpec::parse(face.triggers.first());
     EXPECT_EQ(spec.gate.named, QStringLiteral("NotPlayerTurn"));
@@ -61,8 +61,8 @@ TEST(T8250TriggerParameters, PhaseNotPlayerTurnIsTheNamedGate)
 // A value the named condition doesn't read keeps its reason: only `NotPlayerTurn$ True` is the condition.
 TEST(T8250TriggerParameters, PhaseNotPlayerTurnReadsOnlyTrue)
 {
-    const TriggerSpec spec =
-        parseTrigger("Mode$ Phase | Phase$ End of Turn | NotPlayerTurn$ Maybe | Execute$ X | TriggerZones$ Battlefield");
+    const TriggerSpec spec = parseTrigger(
+        "Mode$ Phase | Phase$ End of Turn | NotPlayerTurn$ Maybe | Execute$ X | TriggerZones$ Battlefield");
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("NotPlayerTurn"))) << joined(spec.unsupported).toStdString();
 }
 
@@ -99,7 +99,8 @@ TEST(T8250TriggerParameters, AttackedLandCountOperatorsAndOtherTypes)
     EXPECT_TRUE(accepts("controlsLand_EQ0", 0));
     EXPECT_TRUE(accepts("controlsLand_LT2", 1));
 
-    const TriggerSpec artifact = parseTrigger("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.controlsArtifact_GE1 | Execute$ X");
+    const TriggerSpec artifact =
+        parseTrigger("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.controlsArtifact_GE1 | Execute$ X");
     EXPECT_EQ(artifact.attacks.unsupported, QStringList{"trigger-param:Attacks.Attacked"});
 }
 
@@ -133,8 +134,9 @@ TEST(T8250TriggerParameters, AlwaysRememberedPlayerGateStaysManual)
 TEST(T8250TriggerParameters, AttackersDeclaredCheckSVarOverARuntimeSVarStaysManual)
 {
     const CardFace face = faceOf(
-        QStringLiteral("Mode$ AttackersDeclared | ValidAttackers$ Creature.YouCtrl | Execute$ TrigUntap | "
-                       "TriggerZones$ Battlefield | CheckSVar$ PackTactics | SVarCompare$ GE12 | NoResolvingCheck$ True"),
+        QStringLiteral(
+            "Mode$ AttackersDeclared | ValidAttackers$ Creature.YouCtrl | Execute$ TrigUntap | "
+            "TriggerZones$ Battlefield | CheckSVar$ PackTactics | SVarCompare$ GE12 | NoResolvingCheck$ True"),
         {{QStringLiteral("TrigUntap"), QStringLiteral("DB$ UntapAll | ValidCards$ Creature.YouCtrl+attacking")},
          {QStringLiteral("PackTactics"), QStringLiteral("Count$Valid Creature.attacking$CardPower/Times.TrigSwitch")}});
     ASSERT_EQ(face.triggers.size(), 1);

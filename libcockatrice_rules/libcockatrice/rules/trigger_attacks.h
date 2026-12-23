@@ -38,7 +38,7 @@ struct AttackTargets
         bool isEffectSource = false;     ///< the attacked permanent is the trigger's own source
         bool isPoisoned = false;         ///< the attacked player has poison counters (`Player.IsPoisoned`)
         bool hasInitiative = false;      ///< the attacked player holds the initiative (`Player.hasInitiative`)
-        int landsControlled = -1;       ///< lands the attacked player controls (`controlsLand_<op><n>`); -1 unknown
+        int landsControlled = -1;        ///< lands the attacked player controls (`controlsLand_<op><n>`); -1 unknown
         /// `lifeGTX`: the attacked player has more life than another opponent of the watcher's controller (Forge's
         /// X is an opponent's life total, e.g. `PlayerCountOpponents$LowestLifeTotal`).
         bool hasMoreLifeThanAnotherOpponent = false;
