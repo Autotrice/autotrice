@@ -740,6 +740,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_498_choices_inside_mana_ability_costs_test
   t8_525_provoke_test
   train_t8_501_mana_abilities_that_target_test
+  t8_545_living_metal_creature_during_your_turn_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
