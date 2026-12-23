@@ -4520,9 +4520,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
             const qsizetype passStart = chain.size();
             bool lazy = false;
+            EffectPlanContext repeatContext{game, caster, &library, card, &expandedSvars, sourcePermanent};
+            // T8-514: an optional Repeat asks between passes; the answer re-plans the loop from the start.
+            repeatContext.ask = ask;
             effectsupport::repeatPasses(
-                link, {game, caster, &library, card, &expandedSvars, sourcePermanent}, players, &halted,
-                &prompts.refusal, [&](const rules::ScriptAbility &pass) { self(self, pass, depth + 1); }, &lazy);
+                link, repeatContext, players, &halted, &prompts.refusal,
+                [&](const rules::ScriptAbility &pass) { self(self, pass, depth + 1); }, &lazy);
             if (lazy && !halted && chain.size() > passStart) {
                 // RP1: later passes are spliced raw from the SVars, so the first must have expanded as written (no
                 // pick, confirm, branch or gate rewrote it).

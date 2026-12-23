@@ -7,8 +7,9 @@
 // in a row, N worked out once when the spell resolves (a literal, X paid, or a Count$ the server computes). The
 // stop forms (RepeatCheckSVar$, RepeatPresent$, RepeatDefined$) are measured at plan time (RP1): the resolver plans
 // one pass, measures the stop condition against the planned state, and plans another pass or stops. They are
-// supported when the condition can be read there. RepeatOptional$ stays manual. A Repeat link's own ValidTgts$ is
-// picked once, before the first pass, as a TargetOnly link; the passes read it as Targeted.
+// supported when the condition can be read there. RepeatOptional$ (a pass, then "again?") is supported without a
+// stop condition: the resolver asks between passes. A Repeat link's own ValidTgts$ is picked once, before the first
+// pass, as a TargetOnly link; the passes read it as Targeted.
 
 #include "../card_script.h"
 #include "../count_expr.h"
@@ -400,6 +401,8 @@ QStringList checkRepeat(const ScriptAbility &ability,
     static const QSet<QString> allowed = {"RepeatSubAbility", "MaxRepeat", "Mandatory", "ValidTgts", "TargetMin",
                                           "TargetMax", "TgtPrompt", "RepeatCheckSVar", "RepeatSVarCompare",
                                           "RepeatDefined", "RepeatPresent", "RepeatCompare",
+                                          // T8-514: a pass, then "repeat?" between passes
+                                          "RepeatOptional",
                                           // the plan loop's marker carries its pass count (RP1)
                                           "__RepeatPass", "__RepeatLinks"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
@@ -417,8 +420,22 @@ QStringList checkRepeat(const ScriptAbility &ability,
     const QString max = ability.param(QStringLiteral("MaxRepeat")).trimmed();
     const bool stopParam = ability.has(QStringLiteral("RepeatCheckSVar")) ||
                            ability.has(QStringLiteral("RepeatDefined")) || ability.has(QStringLiteral("RepeatPresent"));
+    // T8-514: RepeatOptional$ is a pass, then a yes/no question between passes. The stop forms are measured at a
+    // marker instead, so the two ways of ending the loop stay apart.
+    const QString optional = ability.param(QStringLiteral("RepeatOptional")).trimmed();
+    const bool repeatOptional = optional == QLatin1String("True");
+    if (ability.has(QStringLiteral("RepeatOptional")) && !repeatOptional) {
+        reasons << QStringLiteral("param:Repeat.RepeatOptional:%1").arg(optional);
+    }
+    if (repeatOptional && stopParam) {
+        reasons << QStringLiteral("repeat:optional.with-stop");
+    }
+    if (repeatOptional && ability.has(QStringLiteral("RepeatOptionalDecider"))) {
+        // who answers the between-passes question is not read yet
+        reasons << QStringLiteral("param:Repeat.RepeatOptionalDecider");
+    }
     if (max.isEmpty()) {
-        if (!stopParam) {
+        if (!stopParam && !repeatOptional) {
             reasons << QStringLiteral("param:Repeat.MaxRepeat:missing");
         }
     } else if (bool literal = false; max.toInt(&literal) < 0 || !literal) { // parseAmount leaves integers to callers

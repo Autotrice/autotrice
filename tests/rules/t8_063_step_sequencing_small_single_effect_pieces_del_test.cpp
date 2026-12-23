@@ -132,13 +132,13 @@ TEST(T8StepSequencingPieces, EnergyCountersRemovedCountIsRead)
     EXPECT_EQ(linkReasons("AB$ Draw | Cost$ T | CheckSVar$ X | SVarCompare$ GE4", &svars), QString());
 }
 
-// REPEAT: a Repeat with no fixed count is an optional loop, which the resolver cannot ask yet.
+// REPEAT: a Repeat with no fixed count is an optional loop; the resolver asks between passes.
 
-TEST(T8StepSequencingPieces, RepeatWithNoFixedCountStaysManual)
+TEST(T8StepSequencingPieces, RepeatWithNoFixedCountIsAnOptionalLoop)
 {
     const QString reasons = faceReasons("A:SP$ Repeat | RepeatSubAbility$ DBDig | RepeatOptional$ True\n"
                                         "SVar:DBDig:DB$ Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Hand\n");
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Repeat.RepeatOptional"))) << reasons.toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.toStdString();
 }
 
 // REPEAT-EACH: RepeatEach over spells and abilities has no iteration yet.

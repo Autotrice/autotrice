@@ -740,6 +740,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_513_loops_that_change_a_different_player_each_test
   train_t8_498_choices_inside_mana_ability_costs_test
   t8_519_four_one_card_loop_and_choice_pieces_test
+  t8_514_loops_that_stop_to_ask_between_passes_test
   train_t8_546_umbra_armor_destroy_replacement_test
   train_t8_505_attach_to_where_a_sacrificed_aura_was_test
   t8_525_provoke_test

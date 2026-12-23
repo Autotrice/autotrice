@@ -248,13 +248,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
 /// Parameters any ability may carry: chaining and costs. Costs are not paid or checked yet.
 const QSet<QString> &commonParams()
 {
-    static const QSet<QString> params = {"Cost",
-                                         "SubAbility",
-                                         "Optional",
-                                         "OptionalDecider",
-                                         "ConditionCheckSVar",
-                                         "ConditionSVarCompare",
-                                         "OrOtherConditionSVarCompare",
+    static const QSet<QString> params = {"Cost", "SubAbility", "Optional", "OptionalDecider", "ConditionCheckSVar",
+                                         // T8-514: the comparator of a ConditionCheckSVar$ guard (Forge pairs the
+                                         // two; a ConditionCompare$ with no presence count is the gate's own).
+                                         "ConditionCompare", "ConditionSVarCompare", "OrOtherConditionSVarCompare",
                                          "ActivationZone"};
     return params;
 }
