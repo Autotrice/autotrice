@@ -1,16 +1,19 @@
-  ${RULES_GROUPED_TESTS}
-  4
-  BUCKETS
-  LIBS
+include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
+
+cockatrice_add_grouped_tests(
   PREFIX
-  TESTS
-  libcockatrice_rules
   rules_suite
+  BUCKETS
+  4
+  TESTS
+  ${RULES_GROUPED_TESTS}
+  LIBS
+  libcockatrice_rules
+)
+
 # New tests appended below continue to work standalone with zero merge conflicts.
 # Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 # Standalone rules tests (custom main, heavy/sweep targets, mismatched filenames, or shared suite names).
-)
-cockatrice_add_grouped_tests(
 cockatrice_add_test(NAME ability_facts_test SOURCES ability_facts_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME activation_first_combat_spec_test SOURCES activation_first_combat_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cant_be_cast_forms_spec_test SOURCES cant_be_cast_forms_spec_test.cpp LIBS libcockatrice_rules)
