@@ -939,9 +939,11 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     // The chooser may be a targeted opponent ("target opponent chooses one of those cards"), who is asked about
     // the caster's library.
     spec.library = (casterChooses || spec.targetedChooser) && spec.zones.contains(QLatin1String("Library"));
-    // A hand is hidden from everyone but its owner: the pool may only be the chooser's own hand (a
-    // `ChoiceController$` naming that same iteration player is their own hand, as Stronghold Gambit writes it).
-    const bool handOfChooser = spec.chooserId >= 0 && rememberedPlayerId(of) == spec.chooserId;
+    // A hand is hidden from everyone but its owner: the pool may only be the chooser's own hand. A
+    // `ChoiceController$` naming the same iteration player is their own hand, as Stronghold Gambit writes it (before
+    // a pass writes the player id in, both are the bare form).
+    const bool handOfChooser =
+        isRememberedPlayer(of) && isRememberedPlayer(defined) && rememberedPlayerId(of) == rememberedPlayerId(defined);
     if (spec.hand && !of.isEmpty() && !handOfChooser) {
         spec.reasons.append(QStringLiteral("choosecard:zone.Hand"));
     }

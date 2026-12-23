@@ -97,6 +97,10 @@ TEST(T8_368ChooseCardFormsP2, AHandReadByItsOwnChooserIsRead)
     EXPECT_TRUE(spec.hand);
     EXPECT_EQ(spec.chooserId, 2);
     EXPECT_TRUE(spec.ofRememberedPlayer);
+    // the support check sees the link before a pass writes the id in
+    EXPECT_FALSE(has("DB$ ChooseCard | Defined$ RepeatEachPlayer | Choices$ Card.RememberedPlayerCtrl | "
+                     "ChoiceZone$ Hand | ChoiceController$ RepeatEachPlayer",
+                     "choosecard:zone.Hand"));
 }
 
 TEST(T8_368ChooseCardFormsP2, AnotherPlayersHandStaysHidden)

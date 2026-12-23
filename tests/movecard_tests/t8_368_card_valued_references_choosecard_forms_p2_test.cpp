@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -245,6 +246,13 @@ protected:
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
     }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
 };
 
 /// The prompt request the responder gets (with options), or the stripped copy the others get.
@@ -325,6 +333,13 @@ TEST_F(T8_368ChooseCardFormsP2Test, EachChooserSeesOnlyTheirOwnHand)
         << "error: " << refusalOf(done).toStdString();
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 2) << "the spell and A's pick";
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1) << "B's pick";
+    // the whole resolve undoes as one unit
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handA);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handB);
 }
 
 // A random creature from an opponent's library: the server reads every library the selector accepts.
@@ -337,8 +352,16 @@ TEST_F(T8_368ChooseCardFormsP2Test, ARandomPickReadsAnOpponentsLibrary)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0) << "not from the caster's library";
     ASSERT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 1);
-    const QString picked = zone(players[1], ZoneNames::EXILE)->getCards().first()->getName();
-    EXPECT_TRUE(picked == QStringLiteral("Test Bear") || picked == QStringLiteral("Test Ogre")) << picked.toStdString();
+    Server_Card *picked = zone(players[1], ZoneNames::EXILE)->getCards().first();
+    EXPECT_TRUE(picked->getName() == QStringLiteral("Test Bear") || picked->getName() == QStringLiteral("Test Ogre"))
+        << picked->getName().toStdString();
+    // the pick and the move undo as one unit
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    ASSERT_NE(picked->getZone(), nullptr);
+    EXPECT_EQ(picked->getZone()->getName(), ZoneNames::DECK) << "back in the opponent's library";
+    EXPECT_EQ(picked->getZone()->getPlayer(), players[1]);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
 }
 
 } // namespace
