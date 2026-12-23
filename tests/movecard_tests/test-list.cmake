@@ -727,6 +727,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_490_combat_facts_of_a_creature_sacrificed_as_test
   t8_499_cumulative_upkeep_paid_or_not_paid_test
   t8_475_targeted_player_words_and_count_over_all_test
+  t8_522_attack_triggers_battle_cry_annihilator_afflict_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test

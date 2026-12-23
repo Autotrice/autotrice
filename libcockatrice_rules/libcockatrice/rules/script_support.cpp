@@ -7191,16 +7191,15 @@ QString attributedParamReason(const QString &api, const QString &reason)
 }
 
 /// KW-COMBAT-TEXT: the `K:` families whose line is combat text rather than a parameter the server resolves: the
-/// numbered families (`K:Bushido:<N|X>`, `K:Bloodthirst:<N>`, `K:Annihilator:<N|X>`, `K:Firebending:<N>`,
-/// `K:Soulshift:<N>`, `K:Toxic:<N>`), the `MustBeBlockedBy <ValidCard>` restriction and the sentence forms
-/// (`Living Weapon`, `Umbra armor`, `Prevent all ... damage ... CARDNAME.`). True when the line belongs to one of
-/// them; @p reason names a shape the parser cannot read. `X` is an amount only when the script defines it.
+/// numbered families (`K:Bushido:<N|X>`, `K:Bloodthirst:<N>`, `K:Firebending:<N>`, `K:Soulshift:<N>`,
+/// `K:Toxic:<N>`), the `MustBeBlockedBy <ValidCard>` restriction and the sentence forms (`Living Weapon`,
+/// `Umbra armor`, `Prevent all ... damage ... CARDNAME.`). True when the line belongs to one of them; @p reason names a
+/// shape the parser cannot read. `X` is an amount only when the script defines it.
 static bool combatTextKeyword(const CardFace &face, const QString &line, QString &reason)
 {
     const QString text = line.trimmed();
     const QString family = text.section(QLatin1Char(':'), 0, 0).trimmed();
-    static const QSet<QString> numbered = {"Annihilator", "Bloodthirst", "Bushido",
-                                           "Firebending", "Soulshift",   "Toxic"};
+    static const QSet<QString> numbered = {"Bloodthirst", "Bushido", "Firebending", "Soulshift", "Toxic"};
     if (numbered.contains(family)) {
         const QStringList parts = text.split(QLatin1Char(':'));
         const QString amount = parts.size() == 2 ? parts[1].trimmed() : QString();
@@ -7640,6 +7639,23 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             const QString selector = landwalkSelectorText(line);
             if (selector.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
                 entry.reasons.append(QStringLiteral("keyword:Landwalk.selector"));
+            }
+        } else if (entry.family == QLatin1String("Annihilator") || entry.family == QLatin1String("Afflict") ||
+                   entry.family == QLatin1String("Battle cry") || entry.family == QLatin1String("Dethrone") ||
+                   entry.family == QLatin1String("Mentor") || entry.family == QLatin1String("Training")) {
+            // KW-ATTACK-TRIGGERS: CardScript::parse expands the keyword into an Attacks / AttackerBlocked trigger and
+            // its SVars, judged by the `T:` and effect checks. Only the exact keyword or a plain positive integer
+            // amount is expanded; anything else stays a bare keyword (manual).
+            entry.recognised = true;
+            const QStringList parts = line.split(QLatin1Char(':'));
+            bool isInt = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&isInt) : 0;
+            const bool numbered =
+                entry.family == QLatin1String("Annihilator") || entry.family == QLatin1String("Afflict");
+            if (numbered ? (!isInt || amount < 1) : line.trimmed() != entry.family) {
+                entry.reasons.append(
+                    QStringLiteral("keyword:%1.%2")
+                        .arg(entry.family, numbered ? QStringLiteral("amount") : QStringLiteral("shape")));
             }
         } else if (combatTextKeyword(face, line, reason)) {
             // KW-COMBAT-TEXT: the numbered combat families, `MustBeBlockedBy` and the sentence keywords. The line is
