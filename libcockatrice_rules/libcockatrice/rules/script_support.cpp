@@ -80,7 +80,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
     static const QHash<QString, QSet<QString>> apis = {
         {"Draw", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberDrawn", "Upto", "Reveal"}},
         {"GainLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
-        {"LoseLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
+        // RememberTargets: the targeted players stay on the source (a leaves trigger reads them back);
+        // ForgetOtherTargets drops what an earlier link remembered, beside RememberTargets$ (as Destroy reads it).
+        {"LoseLife",
+         {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberTargets", "ForgetOtherTargets"}},
         // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
         // RememberAllObjects: every object the sweep destroys is kept for the later links (Angrath's total power).
         {"DestroyAll", {"ValidCards", "ValidTgts", "NoRegen", "RememberDestroyed", "RememberAllObjects", "Zone"}},
@@ -3571,6 +3574,16 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             reasons.append(QStringLiteral("param:Destroy.ForgetOtherTargets"));
         }
     }
+    if (api == QLatin1String("LoseLife")) {
+        // RememberTargets$ keeps the targeted players on the source permanent (a leaves trigger reads them back as
+        // `Defined$ Remembered`); ForgetOtherTargets$ drops what an earlier link remembered, so it is read only
+        // beside it, like Destroy's pair.
+        if (ability.has(QStringLiteral("ForgetOtherTargets")) &&
+            (ability.param(QStringLiteral("ForgetOtherTargets")).trimmed() != QLatin1String("True") ||
+             ability.param(QStringLiteral("RememberTargets")).trimmed() != QLatin1String("True"))) {
+            reasons.append(QStringLiteral("param:LoseLife.ForgetOtherTargets"));
+        }
+    }
     if (api == QLatin1String("DestroyAll") && ability.has(QStringLiteral("RememberAllObjects")) &&
         ability.param(QStringLiteral("RememberAllObjects")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:DestroyAll.RememberAllObjects"));
@@ -3609,7 +3622,7 @@ struct ChainFlow
     bool choseColor = false; ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
     bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
-    bool returnRecorded = false;        ///< ... and the card it returns to hand (Returned)
+    bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
     bool discardRecorded = false;      ///< an activated ability whose cost records the card it discards (Discarded)
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
@@ -3851,11 +3864,11 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
         "DealDamage", "Pump",    "Draw",       "Discard",       "ImmediateTrigger", "RepeatEach"};
     // The draw targets a player (Laquatus's Creativity): the discarder `Defined$ Targeted` is that same player,
     // and the server reads the target when the step runs.
-    const TargetSpec drawTarget =
-        draw.has(QStringLiteral("ValidTgts")) ? TargetSpec::parse(draw.param(QStringLiteral("ValidTgts"))) : TargetSpec();
-    const bool drawsToTarget =
-        draw.has(QStringLiteral("ValidTgts")) && drawTarget.isSupported() &&
-        drawTarget.players != TargetSpec::None && !drawTarget.hasCards;
+    const TargetSpec drawTarget = draw.has(QStringLiteral("ValidTgts"))
+                                      ? TargetSpec::parse(draw.param(QStringLiteral("ValidTgts")))
+                                      : TargetSpec();
+    const bool drawsToTarget = draw.has(QStringLiteral("ValidTgts")) && drawTarget.isSupported() &&
+                               drawTarget.players != TargetSpec::None && !drawTarget.hasCards;
     QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
         const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
@@ -5672,8 +5685,15 @@ void checkTrigger(const CardFace &face,
         chainFace.svars = withoutEffectExileLinks(face.svars, execute);
     }
     // G9a: the root link's own Cost$ is charged through the Unless payment (see UnlessSpec::fromTriggerCost).
-    checkChain(chainFace, UnlessSpec::fromTriggerCost(ScriptAbility::parse(chainFace.svars.value(execute))), reasons,
-               targeted, playerChosen, flow, 0, triggerScopeForSpec(spec));
+    const ScriptAbility triggerRoot = ScriptAbility::parse(chainFace.svars.value(execute));
+    // COST-PAID-LKI: the root link may pay a cost the server records (a sacrifice, discard or return), which a
+    // reflexive chain then reads as `Remembered` (Surtland Flinger). Judged on the link as written, before
+    // fromTriggerCost() moves the cost into the unless payment.
+    flow.sacRecorded = costRecordsSacrifice(triggerRoot);
+    flow.returnRecorded = costRecordsReturn(triggerRoot);
+    flow.discardRecorded = costRecordsDiscard(triggerRoot);
+    checkChain(chainFace, UnlessSpec::fromTriggerCost(triggerRoot), reasons, targeted, playerChosen, flow, 0,
+               triggerScopeForSpec(spec));
 }
 
 } // namespace
