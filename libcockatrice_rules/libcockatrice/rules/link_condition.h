@@ -731,6 +731,20 @@ struct LinkGate
         return out;
     }
 
+    /// `Count$CardPower` / `Count$CardToughness` read the source's own P/T: a plain card move (the source is not the
+    /// card that moved) leaves them alone, while an earlier link that pumps, puts counters on, damages or sacrifices
+    /// it does not. Read conservatively: power, toughness and counters together.
+    static bool sourceStatStable(const QString &svar, const linkfacts::Writes &writes)
+    {
+        const QString expr = svar.trimmed();
+        if (expr != QLatin1String("Count$CardPower") && expr != QLatin1String("Count$CardToughness")) {
+            return false;
+        }
+        linkfacts::Reads reads;
+        reads.facts.bits = linkfacts::Power | linkfacts::Counters;
+        return !linkfacts::conflicts(reads, writes);
+    }
+
     /// Whether the `X` of the selector (the SVar's text @p svar) still reads the same after the earlier links of the
     /// resolve: a count fixed when the spell was cast never changes, the controller's player counters survive plain
     /// card moves, and a count over the board stands when no earlier link writes what it reads.
@@ -739,7 +753,7 @@ struct LinkGate
         const QString expr = svar.trimmed();
         return linkfacts::castFixedCount(expr) ||  // P6a: counts fixed at cast read no board fact
                linkfacts::eventFixedCount(expr) || // the trigger event's record is not changed by a link
-               linkfacts::svarStableAfter(expr, writes) ||
+               linkfacts::svarStableAfter(expr, writes) || sourceStatStable(expr, writes) ||
                (onlyMovesEarlier && expr.startsWith(QLatin1String("Count$YourCounters")));
     }
 

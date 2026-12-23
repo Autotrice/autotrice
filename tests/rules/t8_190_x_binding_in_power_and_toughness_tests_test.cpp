@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 
@@ -157,6 +158,39 @@ TEST(T8_190XBindingPowerToughness, TwoVariablesInOneSelectorStayManual)
     EXPECT_FALSE(selector.isSupported());
     EXPECT_TRUE(selector.unsupported.contains(QStringLiteral("toughnessGTZ")))
         << selector.unsupported.join(QLatin1Char(',')).toStdString();
+}
+
+// Grenzo, Dungeon Warden: `ConditionPresent$ Card.Creature+powerLEY` with `Y: Count$CardPower`. The link gate
+// reads Y and the count is the source's own power, which stays the same after the earlier library move, so the
+// stat test is no longer the blocker (Grenzo stays manual for its ChangeZone from the library, outside this
+// slice).
+TEST(T8_190XBindingPowerToughness, GrenzoConditionPresentReadsY)
+{
+    const QStringList reasons =
+        reasonsFor(QStringLiteral("Name:Test Grenzo\nManaCost:X B R\nTypes:Legendary Creature Goblin Rogue\nPT:2/2\n"
+                                  "A:AB$ ChangeZone | Cost$ 2 | Defined$ BottomOfLibrary | Origin$ Library | "
+                                  "Destination$ Graveyard | RememberChanged$ True | SubAbility$ DBChangeZone\n"
+                                  "SVar:DBChangeZone:DB$ ChangeZone | Defined$ Remembered | Origin$ All | "
+                                  "Destination$ Battlefield | Hidden$ True | ConditionDefined$ Remembered | "
+                                  "ConditionPresent$ Card.Creature+powerLEY | ConditionCompare$ GE1\n"
+                                  "SVar:Y:Count$CardPower\n"));
+    EXPECT_FALSE(reasons.contains(QStringLiteral("valid:powerLEY"))) << reasons.join(QLatin1Char(',')).toStdString();
+}
+
+// The source's own power is a stable count across a plain card move, and unstable after a pump or a counter.
+TEST(T8_190XBindingPowerToughness, SourcePowerIsStableOnlyAcrossMoves)
+{
+    linkfacts::Writes move;
+    move.add(ScriptAbility::parse(
+        QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Graveyard")));
+    EXPECT_TRUE(LinkGate::xStableAfter(QStringLiteral("Count$CardPower"), true, move));
+    linkfacts::Writes pump;
+    pump.add(ScriptAbility::parse(QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ +1")));
+    EXPECT_FALSE(LinkGate::xStableAfter(QStringLiteral("Count$CardPower"), true, pump));
+    linkfacts::Writes counter;
+    counter.add(
+        ScriptAbility::parse(QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1")));
+    EXPECT_FALSE(LinkGate::xStableAfter(QStringLiteral("Count$CardPower"), true, counter));
 }
 
 // Custodi Peacekeeper reads a draft note the server has no record of, so its ValidTgts$ stays manual.
