@@ -675,18 +675,24 @@ QString eachColorLetters(const rules::ManaAbility &ability,
 }
 
 /// What a counted ability adds right now (nullopt: the count can't be known). Plain abilities add their own amount.
+/// @p tapPicks: for a `tapXType<X/Valid>` cost (MANA-X-TAP), the permanents the player picked, which are the X the
+/// amount counts; -1 when the caller has none.
 std::optional<int> amountOf(const rules::ManaAbility &ability,
                             const Server_Card *card,
                             Server_Player *player,
                             Server_Game *game,
-                            const rules::CardScriptLibrary &library)
+                            const rules::CardScriptLibrary &library,
+                            int tapPicks = -1)
 {
     if (!ability.counted) {
         return ability.amount;
     }
     const QList<Server_Player *> players = serverrules::livePlayers(game);
-    const rules::BoardView board =
+    rules::BoardView board =
         serverrules::buildBoard(players, library, player, card, serverrules::anyTypeChangingStatic(players, library));
+    if (ability.tapAmountIsX && tapPicks >= 0) {
+        board.xPaid = tapPicks;
+    }
     return ability.count.evaluate(board);
 }
 
@@ -1767,7 +1773,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     QList<Server_Card *> tapChosen;
     if (!ability.tapValid.isEmpty()) {
         tapPicks = tapCandidates(ability, card);
-        const int need = qMax(1, ability.tapAmount);
+        // MANA-X-TAP: with `X` the picks themselves are X, so any number from one up is asked for and paid.
+        const int need = qMax(1, ability.tapAmountIsX ? static_cast<int>(pickIds.size()) : ability.tapAmount);
         if (tapPicks.size() < need) {
             return refused(QStringLiteral("you control %1 it can tap, not %2 (%3)")
                                .arg(tapPicks.size())
@@ -2008,7 +2015,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (ability.chosenColor && options.isEmpty()) {
         return refused(QStringLiteral("no colour has been chosen for this permanent; tap it by hand"), true);
     }
-    const std::optional<int> counted = amountOf(ability, card, player, game, library);
+    const std::optional<int> counted =
+        amountOf(ability, card, player, game, library, qMax(1, static_cast<int>(pickIds.size())));
     if (!counted) {
         return refused(QStringLiteral("how much mana it adds can't be counted; tap it by hand"), true);
     }
@@ -2304,7 +2312,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     // MANA-SAC, MANA-TAPX, MANA-COST-PICK: no pick yet: send the candidates (and the option, so a multi-ability
     // prompt can offer it).
     if ((!ability.sacValid.isEmpty() && !victim) ||
-        (!ability.tapValid.isEmpty() && tapChosen.size() < qMax(1, ability.tapAmount)) ||
+        (!ability.tapValid.isEmpty() &&
+         tapChosen.size() < qMax(1, ability.tapAmountIsX ? static_cast<int>(pickIds.size()) : ability.tapAmount)) ||
         (!ability.cardPick.kind.isEmpty() && !ability.cardPick.wholeHand &&
          (ability.cardPick.totalManaValue ? cardPickChosenValue < ability.cardPick.amount
                                           : cardPickChosen.size() < qMax(1, ability.cardPick.amount)))) {
