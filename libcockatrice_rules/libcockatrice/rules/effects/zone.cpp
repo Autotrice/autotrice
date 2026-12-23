@@ -886,12 +886,19 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "WithCountersAmount",
                                           "AtRandom",
                                           "ChooseFromDefined",
+                                          "DifferentNames",
                                           "ForgetChanged"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set (read by planChosen).
     if (ability.has(QStringLiteral("ForgetChanged")) &&
         ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.ForgetChanged"));
+    }
+    // ZONE-NAMES: `DifferentNames$ True` on the pick: no two picked cards share a name (planChosen refuses a
+    // repeated name, like a library search). Any other value stays manual.
+    if (ability.has(QStringLiteral("DifferentNames")) &&
+        ability.param(QStringLiteral("DifferentNames")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.DifferentNames"));
     }
     // REANIMATE-LKI: the moved cards are remembered (the server keeps them like RememberChanged).
     if (ability.has(QStringLiteral("RememberLKI")) &&
@@ -1845,7 +1852,10 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     if (origin == QLatin1String("Graveyard")) {
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
-    } else if (originFromDefined) {
+    } else if (originFromDefined ||
+               // A listed origin (Graveyard,Exile) holding the card a trigger named reads the same taker forms:
+               // the server finds the card in whichever of the zones holds it (Athreos, Shroud-Veiled).
+               (originFromList && (kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew))) {
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::Triggered));
     } else if (origin == QLatin1String("Library") || origin == QLatin1String("Hand")) {
