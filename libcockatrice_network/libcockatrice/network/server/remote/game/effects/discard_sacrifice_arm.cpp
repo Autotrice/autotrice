@@ -21,6 +21,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -622,8 +623,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             for (Server_Card *c : chosen) {
                 if (destroy) {
                     // DESTROY-SAC: an indestructible permanent survives (the link still resolves), and a
-                    // regeneration shield would replace the destruction; whether a CantRegenerate static covers
-                    // that shield is only worked out by the Destroy arm, so it stays manual.
+                    // regeneration shield or the card's own self-regeneration replacement would replace the
+                    // destruction; whether a CantRegenerate static covers that shield is only worked out by the
+                    // Destroy arm, so it stays manual.
                     const rules::CardFacts destroyFacts =
                         factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
                     if (!destroyFacts.keywordsKnown || destroyFacts.keywordsIncomplete) {
@@ -633,7 +635,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     if (destroyFacts.keywords.contains(QStringLiteral("Indestructible"))) {
                         continue;
                     }
-                    if (handlerContext.game->regenShieldsOf(p->getPlayerId(), c->getId()) > 0) {
+                    const rules::CardFace *destroyFace = c->getFaceDown() ? nullptr : serverrules::faceOf(library, c);
+                    if (handlerContext.game->regenShieldsOf(p->getPlayerId(), c->getId()) > 0 ||
+                        (destroyFace && rules::ReplacementSpec::hasSelfRegeneration(*destroyFace))) {
                         const QString why =
                             QStringLiteral("%1 would regenerate; resolve its destroy by hand").arg(nameOf(c));
                         gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"),

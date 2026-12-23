@@ -1107,6 +1107,9 @@ struct ReplacementSpec
     [[nodiscard]] QString firstUnsupportedBodyApi(const CardFace &face) const;
 
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
+    /// True when @p face carries the applied self-regeneration replacement (see @ref SelfRegeneration): the server
+    /// regenerates the permanent instead of destroying it, without spending a shield.
+    static bool hasSelfRegeneration(const CardFace &face);
     /// F2-6: true for any `Event$ Moved` line into the battlefield whose body is `DB$ Untap`, whether or not `parse`
     /// supports it (an `IsPresent$` or `ValidCause$` form is not). The server leaves taps manual while one exists.
     static bool isEntersUntappedShape(const CardFace &face, const ScriptAbility &line);

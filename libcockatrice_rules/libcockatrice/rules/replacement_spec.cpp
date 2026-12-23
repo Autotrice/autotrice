@@ -3742,6 +3742,16 @@ bool parseSelfRegeneration(const CardFace &face, const ScriptAbility &r)
 
 } // namespace
 
+bool ReplacementSpec::hasSelfRegeneration(const CardFace &face)
+{
+    for (const ScriptAbility &r : face.replacements) {
+        if (parseSelfRegeneration(face, r)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 Match ReplacementSpec::matchEnterCause(const QStringList &causes,
                                        const QString &fromZone,
                                        bool cardIsLand,

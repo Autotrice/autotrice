@@ -538,15 +538,7 @@ bool hasRegenerate(const rules::CardScriptLibrary &library, const Server_Card *c
 bool hasSelfRegeneration(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
-    if (!face) {
-        return false;
-    }
-    for (const rules::ScriptAbility &r : face->replacements) {
-        if (rules::cachedReplacementSpec(*face, r).kind == rules::ReplacementSpec::SelfRegeneration) {
-            return true;
-        }
-    }
-    return false;
+    return face && rules::ReplacementSpec::hasSelfRegeneration(*face);
 }
 
 /// `NoRegen$ True` on a Destroy or DestroyAll link: the permanent is destroyed even through a shield.
@@ -14602,6 +14594,13 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             // Rule 702.12: an indestructible permanent is not destroyed.
             const rules::CardFacts facts = serverrules::factsOf(*library, token, true, false);
             if (facts.keywordsKnown && facts.keywords.contains(QStringLiteral("Indestructible"))) {
+                continue;
+            }
+            // Its own "if it would be destroyed, regenerate it" replacement applies here too: this move bypasses
+            // the Destroy handler, so never destroy it silently (the duty is spent, the regeneration is manual).
+            const rules::CardFace *face = token->getFaceDown() ? nullptr : serverrules::faceOf(*library, token);
+            if (face && rules::ReplacementSpec::hasSelfRegeneration(*face)) {
+                skipped(duty, token, QStringLiteral("it would regenerate"));
                 continue;
             }
         }

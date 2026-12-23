@@ -97,6 +97,10 @@ const char *kScripts[][2] = {
     {"Test Blast",
      "Name:Test Blast\nManaCost:5 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 6\n"},
     {"Test Shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\nA:SP$ Regenerate | ValidTgts$ Creature\n"},
+    {"Test Edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\n"
+                   "A:SP$ Sacrifice | ValidTgts$ Opponent | SacValid$ Creature | Destroy$ True\n"},
+    {"Test Doomed Surge", "Name:Test Doomed Surge\nManaCost:1 R\nTypes:Instant\n"
+                          "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | AtEOT$ Destroy\n"},
 };
 
 std::string makeDeck()
@@ -330,6 +334,39 @@ TEST_F(DestroyAndCounterReplacementsTest, AnIntrinsicRegenerationKeepsAShield)
     ASSERT_EQ(resolve(players[0], doom, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Troll"), 1);
     EXPECT_EQ(game->regenShieldsOf(1, troll->getId()), 1);
+}
+
+TEST_F(DestroyAndCounterReplacementsTest, SacrificeDestroyRefusesASelfRegeneratingPermanent)
+{
+    // Imperial Edict shape (`Sacrifice | Destroy$ True`): the destruction would be replaced by the
+    // permanent's own regeneration, which this arm does not run, so it must refuse instead of moving it.
+    startGame();
+    Server_Card *troll = put(players[1], "Test Troll", ZoneNames::TABLE);
+    ASSERT_NE(troll, nullptr);
+    Server_Card *edict = put(players[0], "Test Edict", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], edict, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], edict, ges); // refused: the destruction would be replaced by a regeneration
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("would regenerate"))) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Troll"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Troll"), 0);
+}
+
+TEST_F(DestroyAndCounterReplacementsTest, AtEotDestroyDutyIsSkippedForASelfRegeneratingPermanent)
+{
+    // The end-step Destroy duty moves the permanent directly, so the self-regeneration replacement is not run
+    // there either: it must be skipped (by hand), never silently destroyed.
+    startGame();
+    Server_Card *troll = put(players[0], "Test Troll", ZoneNames::TABLE);
+    ASSERT_NE(troll, nullptr);
+    Server_Card *pump = put(players[0], "Test Doomed Surge", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], pump, troll), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], pump, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    game->setActivePhase(10);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Troll"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Troll"), 0);
 }
 
 } // namespace
