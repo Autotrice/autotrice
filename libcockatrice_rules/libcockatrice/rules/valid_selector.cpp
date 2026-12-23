@@ -4349,6 +4349,17 @@ Match ValidSelector::matches(const CardFacts &card) const
     return result;
 }
 
+bool ValidSelector::readsChosenNumber(const QMap<QString, QString> &svars) const
+{
+    if (!usesX()) {
+        return false;
+    }
+    if (xVar == QLatin1String("ChosenNumber")) {
+        return true; // `cmcEQChosen`: the Chosen suffix is the built-in ChosenNumber count
+    }
+    return svars.value(xVar).trimmed() == QLatin1String("Count$ChosenNumber");
+}
+
 bool isCreatureTypeWord(const QString &word)
 {
     return creatureTypeWords().contains(word);

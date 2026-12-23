@@ -840,6 +840,9 @@ public:
     {
         return hasX;
     }
+    /// Whether the `X` test reads the number an Effect stamped with `SetChosenNumber$` (`cmcEQChosen`, or `powerLEX`
+    /// with `X:Count$ChosenNumber`): the caller binds it with bindX(). @p svars is the face holding the line.
+    [[nodiscard]] bool readsChosenNumber(const QMap<QString, QString> &svars) const;
     /// CANT-BLOCK-BY: the SVar a dynamic numeric test names ("X", "Y" or, with allowNamedVar, any SVar; empty without
     /// one).
     QString xVar;

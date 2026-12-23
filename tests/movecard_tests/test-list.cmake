@@ -690,6 +690,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_380_trigger_parameters_game_long_counter_p2_test
   t8_405_damage_turned_into_tokens_exile_or_sacrifice_test
   t8_436_host_tied_durations_test
+  t8_449_durations_and_effect_bookkeeping_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test

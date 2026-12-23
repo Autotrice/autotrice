@@ -1218,6 +1218,13 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         ctx.xValue = rules::CountExpr::parseAmount(xName, xFace->svars)
                                          .evaluate(serverrules::buildBoard(livePlayers, library, controller, source,
                                                                            *typesMutable));
+                    } else if (xName == QLatin1String("ChosenNumber") ||
+                               xFace->svars.value(xName).trimmed() == QLatin1String("Count$ChosenNumber")) {
+                        // `X:Count$ChosenNumber` / `cmcEQChosen`: the number the Effect stamped with
+                        // `SetChosenNumber$`.
+                        if (holder.fromEffect && holder.effect && holder.effect->chosenNumber) {
+                            ctx.xValue = *holder.effect->chosenNumber;
+                        }
                     } else if (const rules::CardFacts own =
                                    serverrules::factsOf(library, source, true, true, false, source);
                                own.powerKnown) {

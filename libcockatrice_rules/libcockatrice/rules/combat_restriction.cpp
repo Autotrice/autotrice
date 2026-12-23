@@ -194,7 +194,12 @@ QStringList CombatRestriction::unreadableX(const QMap<QString, QString> &svars) 
         const bool handSize = (kind == CantAttack || kind == CantBlock) && definition == QLatin1String(HandSizeX);
         const bool boardCount = kind == CantBeBlocked && definition.startsWith(QLatin1String("Count$Valid ")) &&
                                 CountExpr::parseAmount(selector->xVar, svars).isSupported();
-        if (selector->usesX() && !handSize && !boardCount && definition != QLatin1String("Count$CardPower")) {
+        // `X:Count$ChosenNumber`: the number an Effect stamped with `SetChosenNumber$`, bound by the combat reader.
+        // `ChosenNumber` is the built-in count a `cmcEQChosen` test names directly.
+        const bool chosenNumber =
+            definition == QLatin1String("Count$ChosenNumber") || selector->xVar == QLatin1String("ChosenNumber");
+        if (selector->usesX() && !handSize && !boardCount && !chosenNumber &&
+            definition != QLatin1String("Count$CardPower")) {
             out.append(QStringLiteral("x:") + selector->xVar);
         }
     }

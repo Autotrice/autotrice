@@ -3696,7 +3696,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::YouActive;
         return node;
     }
-    if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisCombat")) {
+    if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisCombat") ||
+        head == QLatin1String("TriggeredPlayersAttackedTarget$Amount")) {
+        // The distinct players the triggering declaration attacked: Forge's PlayerCount form, and the
+        // `TriggeredPlayersAttackedTarget$Amount` count Commander Liara Portyr reads.
         node->kind = Node::TriggerOpponentsAttackedCount;
         return node;
     }
@@ -5359,6 +5362,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("TargetedPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredDefendingPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredPlayer$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredPlayersAttackedTarget$")) ||
         trimmed.startsWith(QLatin1String("TriggeredTarget$")) ||
         trimmed.startsWith(QLatin1String("TriggeredAttacker$")) ||
         trimmed.startsWith(QLatin1String("TriggeredBlocker$")) ||
