@@ -571,6 +571,10 @@ void readPicks(AlternativeCostStatic &out)
             pick.kind = AltCostPick::ExileFromGrave;
         } else if (part.kind == QLatin1String("tapXType")) {
             pick.kind = AltCostPick::Tap;
+        } else if (part.kind == QLatin1String("Reveal") && part.selector.trimmed() == QLatin1String("Hand")) {
+            // `Reveal<1/Hand>`: the whole hand is shown and nothing moves, so there is nothing to pick or pay
+            // (Land Grant). A typed Reveal still needs a choice and stays manual below.
+            continue;
         } else {
             rest.append(part);
             continue;

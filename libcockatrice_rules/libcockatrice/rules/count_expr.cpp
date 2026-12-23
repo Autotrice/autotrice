@@ -117,6 +117,7 @@ struct CountExpr::Node
         HistoryAttackerList, ///< Count$CreaturesAttackedThisTurn <selector>: attacking creatures matching it
         HistorySurveilled,   ///< Count$YouSurveilThisTurn
         HistoryScried,       ///< Count$YouScryThisTurn
+        HistorySearchedLibrary, ///< Count$SearchedLibrary[.Opponent]: libraries searched this turn
         PlayersAttackedYouLastTurn, ///< PlayerCount*$HasPropertyattackedYouTheirLastTurn
         SourceAttacksThisTurn,      ///< Count$CardNumAttacksThisTurn: attacks by the source card
         SourceRegeneratedThisTurn,  ///< Count$RegeneratedThisTurn: regenerations of the source card this turn
@@ -2654,6 +2655,23 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->scried.value(board.viewerId, 0);
             }
             break;
+        case Node::HistorySearchedLibrary:
+            if (board.turnHistory) {
+                int total = 0;
+                if (node.listName == QLatin1String("Opponent")) {
+                    for (int id : board.opponentIds) {
+                        total += board.turnHistory->searchedLibrary.value(id, 0);
+                    }
+                } else if (node.listName.isEmpty() || node.listName == QLatin1String("Player")) {
+                    for (int n : board.turnHistory->searchedLibrary) {
+                        total += n;
+                    }
+                } else {
+                    total = board.turnHistory->searchedLibrary.value(board.viewerId, 0);
+                }
+                value = total;
+            }
+            break;
         case Node::PlayersAttackedYouLastTurn:
             if (board.turnHistory) {
                 QList<int> ids = board.opponentIds;
@@ -5135,6 +5153,15 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("YouScryThisTurn") && arg.isEmpty()) {
         node->kind = Node::HistoryScried;
+        return node;
+    }
+    if ((keyword == QLatin1String("SearchedLibrary") || keyword == QLatin1String("SearchedLibrary.Opponent") ||
+         keyword == QLatin1String("SearchedLibrary.You") || keyword == QLatin1String("SearchedLibrary.Player")) &&
+        arg.isEmpty()) {
+        // `Count$SearchedLibrary[.Opponent]`: libraries searched this turn. Bare counts every player, `.You` the
+        // viewer, `.Opponent` the other players, `.Player` everyone.
+        node->kind = Node::HistorySearchedLibrary;
+        node->listName = keyword.section(QLatin1Char('.'), 1);
         return node;
     }
     if (keyword == QLatin1String("AttackersDeclared") && arg.isEmpty()) {
