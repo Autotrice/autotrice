@@ -714,6 +714,7 @@ set(MOVECARD_STANDARD_TESTS
   tap_untap_all_test
   t8_464_which_step_remembered_the_card_or_player_test
   t8_471_destroy_all_and_tap_all_relative_to_test
+  t8_418_zone_moves_that_enter_attacking_or_under_test
   t8_476_piles_with_a_hidden_pile_test
   t8_473_mass_effects_read_the_chosen_type_or_test
   t8_478_one_when_you_do_trigger_per_remembered_test
