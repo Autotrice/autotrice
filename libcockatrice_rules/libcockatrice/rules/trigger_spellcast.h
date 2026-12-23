@@ -8,6 +8,7 @@
 #include "valid_selector.h"
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -52,7 +53,9 @@ struct SpellFacts
 class SpellFilter
 {
 public:
-    static SpellFilter parse(const QString &text);
+    /// @p allowX accepts stat tests against an SVar (`Card.cmcEQX`, `Card.cmcEQY`); only a caller that binds the
+    /// named value when the spell is judged may pass it (ValidCard$, not ValidSA$).
+    static SpellFilter parse(const QString &text, bool allowX = false);
 
     /// Parts neither ValidSelector nor the colour props understand, e.g. `wasCastFromExile`.
     QStringList unsupported;
@@ -65,6 +68,14 @@ public:
     [[nodiscard]] QList<Match> matchesEach(const SpellFacts &spell) const;
     /// Some alternative asks for a spell cast through the watcher's own permission (`MayPlaySource`).
     [[nodiscard]] bool usesSource() const;
+    /// Some alternative tests a stat against an SVar (`Card.cmcEQX`): the caller must bind the value before
+    /// matching, or the test answers Unknown.
+    [[nodiscard]] bool usesX() const;
+    /// The one SVar every X test names ("X", "Y", ...); empty when none does or alternatives name different ones
+    /// (only one value can be bound).
+    [[nodiscard]] QString xVar() const;
+    /// SVar tests the watcher's @p svars cannot count (`x:X`): the coverage reason for keeping the trigger manual.
+    [[nodiscard]] QStringList unreadableX(const QMap<QString, QString> &svars) const;
 
 private:
     struct Alternative

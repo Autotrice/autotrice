@@ -41,6 +41,11 @@ struct ChooseSpec
     QString validCards;       ///< N1: the `ValidCards$` filter the typed name's card must pass (checkNameFilter)
     QString promptText;       ///< N1: `SelectPrompt$`; empty for the default text
     QString validDescription; ///< N1: `ValidDescription$`, shown after the default text
+    /// CHOOSE-DEFINED: a `ChooseType` whose `Defined$` is the player a RepeatEach pass is on
+    /// (`Player.IsRemembered`, written `RepeatEachPlayer[:<id>]` in the chain) is answered by that player.
+    /// @ref chooserId is -1 for the caster, or for the bare form before a pass writes the id in.
+    int chooserId = -1;
+    bool chooserRemembered = false; ///< the script named the chooser as a remembered player
 
     /// @p creatureTypes is the library's CardScriptLibrary::creatureTypes(), read from the Forge cardsfolder; a
     /// `Type$ Creature` choice with an empty list can't be offered and reports `choose:creature-types-unavailable`.
@@ -172,8 +177,9 @@ struct ChooseDirectionSpec
  * The number lasts for the rest of the resolve, where a later link reads it as `Count$ChosenNumber` (the SVar `X`).
  * Both bounds are integers or (J3) expressions read when the choice is made, and the range is short enough to list in a
  * prompt; a lone `Min$` is asked as one free number from it up. `ChooseAnyNumber$`, `ExcludeNumbers$`, another player
- * choosing and a number that no later link reads leave @ref reasons filled. `Random$ True` (RANDOM-PICKS) is read: the
- * server draws the number itself instead of asking.
+ * choosing and a number that no later link reads leave @ref reasons filled, except the player of a RepeatEach pass
+ * (`Defined$ Player.IsRemembered`), who answers the prompt. `Random$ True` (RANDOM-PICKS) is read: the server draws the
+ * number itself instead of asking.
  */
 struct ChooseNumberSpec
 {
@@ -188,6 +194,10 @@ struct ChooseNumberSpec
     bool unbounded = false;
     /// RANDOM-PICKS: `Random$ True`; the server picks the number with its RNG, nobody is asked.
     bool random = false;
+    /// CHOOSE-DEFINED: a RepeatEach pass player chooses the number (`Defined$ Player.IsRemembered`);
+    /// @ref chooserId is that player's id, or -1 before a pass writes it in (and for the caster).
+    int chooserId = -1;
+    bool chooserRemembered = false;          ///< the script named the chooser as a remembered player
     static constexpr int kMaxFree = 1000000; ///< highest number a free-number prompt accepts
     QStringList
         reasons; ///< why the choice can't be automated (`choosenumber:<why>` or `param:<key>`); empty when it can
