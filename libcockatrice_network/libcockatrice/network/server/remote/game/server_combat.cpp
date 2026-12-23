@@ -2792,6 +2792,33 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
     }
 
+    // #2837: "put counters instead" lines whose result depends on the order a player picks: refused before anything
+    // changes. Read on the card that takes the damage, as the deal below does.
+    for (int i = 0; i < plan.assignment_size(); ++i) {
+        const CombatAssignment &a = plan.assignment(i);
+        const auto redirect = redirects.constFind(i);
+        const bool redirected = redirect != redirects.cend();
+        Server_Player *victim = redirected ? redirect->holderController : findLivePlayer(game, a.target_player_id());
+        Server_Card *victimCard = redirected                 ? redirect->holder
+                                  : a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id())
+                                                             : nullptr;
+        Server_Player *controller = findLivePlayer(game, a.source_player_id());
+        const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
+        if (a.amount() <= 0 || !victim || !victimCard || !controller || !source ||
+            removals.contains({victim->getPlayerId(), victimCard->getId()}) ||
+            stoppedOutright(game, library, source, controller->getPlayerId(), victim, victimCard, a.amount())) {
+            continue;
+        }
+        int counters = 0;
+        QString reason;
+        effectsupport::replacedDamageAmount(game, library, source, controller->getPlayerId(), victim, victimCard,
+                                            a.amount(), true, nullptr, nullptr, &counters, nullptr, 0, nullptr, false,
+                                            &reason);
+        if (!reason.isEmpty()) {
+            return reason;
+        }
+    }
+
     // RX1: a once-only Effect line is used up by the damage it prevents. All the damage of the step is one event, so a
     // line that two assignments would both hit, or one that competes with another prevention, is the player's to
     // order: refused before anything changes.

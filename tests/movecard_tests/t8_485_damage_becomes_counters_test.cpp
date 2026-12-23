@@ -154,6 +154,15 @@ const char *kScripts[][2] = {
                  "PreventionEffect$ True | Description$ x\n"
                  "SVar:CountersB:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
                  "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"phytohydra", "Name:Test Phytohydra\nManaCost:2 G W W\nTypes:Creature Plant Hydra\nPT:1/1\n"
+                   "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
+                   "Description$ x\n"
+                   "SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
+                   "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"furnace", "Name:Test Furnace\nManaCost:1 R R R\nTypes:Enchantment\n"
+                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent,Player | ReplaceWith$ Dbl | "
+                "Description$ x\n"
+                "SVar:Dbl:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ ReplaceCount$DamageAmount/Twice\n"},
     {"doubling", "Name:Test Doubling\nManaCost:1 G\nTypes:Creature Beast\nPT:4/4\n"
                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
                  "PreventionEffect$ True | Description$ x\n"
@@ -180,6 +189,8 @@ std::string makeDeck()
         deck.addCard("Test Torment", "main");
         deck.addCard("Test Two Lines", "main");
         deck.addCard("Test Doubling", "main");
+        deck.addCard("Test Phytohydra", "main");
+        deck.addCard("Test Furnace", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -318,6 +329,44 @@ protected:
             }
         }
         return {};
+    }
+
+    static QString combatRefusalOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::COMBAT_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
+    }
+
+    /// @p attacker (player 0's, made 2/2) attacks player 1 and @p blocker blocks it; then the combat damage.
+    Response::ResponseCode fight(Server_Card *attacker, Server_Card *blocker, GameEventStorage &dealt)
+    {
+        attacker->setPT("2/2");
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        game->setActivePhase(5);
+        Command_DeclareAttacker attack;
+        attack.set_card_id(attacker->getId());
+        attack.set_defender_player_id(1);
+        attack.set_defender_card_id(-1);
+        EXPECT_EQ(players[0]->cmdDeclareAttacker(attack, rc, ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        EXPECT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+        game->setActivePhase(6);
+        Command_DeclareBlocker block;
+        block.set_card_id(blocker->getId());
+        block.set_attacker_player_id(0);
+        block.set_attacker_card_id(attacker->getId());
+        EXPECT_EQ(players[1]->cmdDeclareBlocker(block, rc, ges), Response::RespOk);
+        confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+        EXPECT_EQ(players[1]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+        return players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, dealt);
     }
 
     static int counters(const Server_Card *card, const QString &type)
@@ -532,22 +581,119 @@ TEST_F(DamageBecomesCountersTest, HeldEffectLineWithPreventKeyStaysManual)
     EXPECT_EQ(counters(bear, "+1/+1"), 0);
 }
 
-TEST_F(DamageBecomesCountersTest, TwoCounterLinesRefuseAndDamageIsDealt)
+TEST_F(DamageBecomesCountersTest, TwoLinesWithTheSameCountersPutThemOnce)
 {
     startGame();
     Server_Card *beast = put(players[0], "Test Two Lines");
     bolt(players[1], beast);
-    EXPECT_EQ(beast->getDamage(), 1);
-    EXPECT_EQ(counters(beast, "+1/+1"), 0);
+    EXPECT_EQ(beast->getDamage(), 0);
+    EXPECT_EQ(counters(beast, "+1/+1"), 1);
 }
 
-TEST_F(DamageBecomesCountersTest, CountersAndDoublingLinesRefuseAndOnlyTheDoublingApplies)
+TEST_F(DamageBecomesCountersTest, ACardsOwnLineTakesTheDoubledDamage)
 {
     startGame();
     Server_Card *beast = put(players[0], "Test Doubling");
     bolt(players[1], beast);
-    EXPECT_EQ(beast->getDamage(), 2);
-    EXPECT_EQ(counters(beast, "+1/+1"), 0);
+    EXPECT_EQ(beast->getDamage(), 0);
+    EXPECT_EQ(counters(beast, "+1/+1"), 2);
+}
+
+// #2837: Phytohydra with Furnace of Rath.
+TEST_F(DamageBecomesCountersTest, PhytohydraWithADoublerGetsCountersAndNoDamage)
+{
+    startGame();
+    put(players[2], "Test Furnace");
+    Server_Card *hydra = put(players[0], "Test Phytohydra");
+    bolt(players[1], hydra);
+    EXPECT_EQ(hydra->getDamage(), 0);
+    EXPECT_EQ(counters(hydra, "+1/+1"), 2);
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(hydra->getDamage(), 0);
+    EXPECT_EQ(counters(hydra, "+1/+1"), 0);
+}
+
+// #2837: either Vigor prevents the damage, and the other then has nothing left to replace.
+TEST_F(DamageBecomesCountersTest, TwoVigorsPutTheCountersOnce)
+{
+    startGame();
+    put(players[0], "Test Vigor");
+    put(players[0], "Test Vigor");
+    Server_Card *bear = put(players[0], "Test Bear");
+    bolt(players[1], bear);
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(counters(bear, "+1/+1"), 1);
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(counters(bear, "+1/+1"), 0);
+}
+
+TEST_F(DamageBecomesCountersTest, TwoVigorsPutTheCountersOnceForCombatDamage)
+{
+    startGame();
+    put(players[1], "Test Vigor");
+    put(players[1], "Test Vigor");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    GameEventStorage ges;
+    ASSERT_EQ(fight(attacker, blocker, ges), Response::RespOk) << combatRefusalOf(ges).toStdString();
+    EXPECT_EQ(blocker->getDamage(), 0);
+    EXPECT_EQ(counters(blocker, "+1/+1"), 2);
+}
+
+// Vigor first gives one counter, the doubling first gives two: the creature's controller picks, so nothing is dealt.
+TEST_F(DamageBecomesCountersTest, VigorWithADoublerIsRefusedWithANotice)
+{
+    startGame();
+    put(players[2], "Test Furnace");
+    put(players[0], "Test Vigor");
+    Server_Card *bear = put(players[0], "Test Bear");
+    const QString reason = castAtRefused(players[1], "Test Any Bolt", bear);
+    EXPECT_TRUE(reason.contains("Test Vigor") && reason.contains("by hand")) << reason.toStdString();
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(counters(bear, "+1/+1"), 0);
+}
+
+TEST_F(DamageBecomesCountersTest, VigorWithADoublerRefusesCombatDamageWithANotice)
+{
+    startGame();
+    put(players[2], "Test Furnace");
+    put(players[1], "Test Vigor");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    GameEventStorage ges;
+    EXPECT_NE(fight(attacker, blocker, ges), Response::RespOk);
+    const QString reason = combatRefusalOf(ges);
+    EXPECT_TRUE(reason.contains("Test Vigor") && reason.contains("by hand")) << reason.toStdString();
+    EXPECT_EQ(attacker->getDamage(), 0);
+    EXPECT_EQ(blocker->getDamage(), 0);
+    EXPECT_EQ(counters(blocker, "+1/+1"), 0);
+}
+
+// Vigor's +1/+1 counters or Soul-Scar Mage's -1/-1 counters: the creature's controller picks.
+TEST_F(DamageBecomesCountersTest, TwoLinesWithDifferentCountersAreRefusedWithANotice)
+{
+    startGame();
+    put(players[0], "Test Soul-Scar");
+    put(players[1], "Test Vigor");
+    Server_Card *bear = put(players[1], "Test Bear");
+    const QString reason = castAtRefused(players[0], "Test Any Bolt", bear);
+    EXPECT_TRUE(reason.contains("Test Vigor") && reason.contains("Test Soul-Scar")) << reason.toStdString();
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(counters(bear, "+1/+1"), 0);
+    EXPECT_EQ(counters(bear, "-1/-1"), 0);
+}
+
+// One counter whatever the amount is, so the doubling changes nothing.
+TEST_F(DamageBecomesCountersTest, IronscaleHydraWithADoublerStillGetsOneCounter)
+{
+    startGame();
+    put(players[2], "Test Furnace");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    Server_Card *hydra = put(players[1], "Test Ironscale");
+    GameEventStorage ges;
+    ASSERT_EQ(fight(attacker, hydra, ges), Response::RespOk) << combatRefusalOf(ges).toStdString();
+    EXPECT_EQ(hydra->getDamage(), 0);
+    EXPECT_EQ(counters(hydra, "+1/+1"), 1);
 }
 
 } // namespace

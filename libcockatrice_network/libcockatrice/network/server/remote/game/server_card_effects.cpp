@@ -7867,6 +7867,9 @@ QString runResolveSegment(SegmentContext &seg,
     // none (the Step carries the final amount). F2-2: the shield is ordered with the other lines (it comes off before
     // any doubling), so the Prevent step for what it stops is planned here, not by the caller.
     // F2-7: @p keepShield leaves the shield out of it (the victim's controller chose to lose counters instead).
+    // #2837: set when the order of the lines on this damage is a player's choice; the callers that damage a card
+    // refuse.
+    QString replacedRefusal;
     auto replacedByPermanents = [&](Server_Player *victim, Server_Card *victimCard, int amount,
                                     bool keepShield = false) {
         int stopped = 0;
@@ -7881,7 +7884,10 @@ QString runResolveSegment(SegmentContext &seg,
                              (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
         const int result = effectsupport::replacedDamageAmount(
             game, library, effectDamageSource, effectDamageSourceController, victim, victimCard, amount, false,
-            &stopped, &by, &counters, &counterType, shield, &shieldUsed, damageUnpreventable);
+            &stopped, &by, &counters, &counterType, shield, &shieldUsed, damageUnpreventable, &replacedRefusal);
+        if (!replacedRefusal.isEmpty()) {
+            return result;
+        }
         if (shieldUsed > 0) {
             (victimCard ? plannedPrevented[victimCard] : plannedPlayerPrevented[victim]) += shieldUsed;
             Step prevent{Step::Prevent, {}, shieldUsed};
@@ -7983,6 +7989,9 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
         amount = replacedByPermanents(battlefield, permanent, amount, removal.applies && !removal.useShield);
+        if (!replacedRefusal.isEmpty()) {
+            return replacedRefusal;
+        }
         if (removal.applies) {
             if (amount > 0 && !damageUnpreventable &&
                 !effectsupport::damageCantBePrevented(game, library, effectDamageSource, effectDamageSourceController,

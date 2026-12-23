@@ -2647,6 +2647,12 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         if (defined == QLatin1String("ReplacedTarget") && !out.filter.hasTargetCard) {
             return false;
         }
+        // Counters on the holder for damage to something else ("if damage would be dealt to you, put that many
+        // counters on CARDNAME instead") are a body the damage body path runs, not an amount.
+        if (defined == QLatin1String("Self") && target != QLatin1String("Card.Self") &&
+            (!target.startsWith(QLatin1String("Card.Self+")) || target.contains(QLatin1Char(',')))) {
+            return false;
+        }
         if (!onlyKeys(replace, keys) ||
             (defined != QLatin1String("Self") && defined != QLatin1String("ReplacedTarget") &&
              !(defined == QLatin1String("Equipped") && target.contains(QLatin1String("EquippedBy")))) ||
