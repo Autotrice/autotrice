@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -96,6 +97,11 @@ const char *kScripts[][2] = {
                "A:AB$ GainControl | Cost$ 0 | AllValid$ Creature.OppCtrl | LoseControl$ LoseControl,LeavesPlay\n"},
     {"untapkeep", "Name:Test Untap Keep\nManaCost:1 U\nTypes:Creature Horror\nPT:1/1\n"
                   "A:AB$ GainControl | Cost$ 0 | AllValid$ Creature.OppCtrl | LoseControl$ Untap,LeavesPlay\n"},
+    {"phasewretch", "Name:Test Phase Wretch\nManaCost:1 U\nTypes:Creature Horror\nPT:1/1\n"
+                    "T:Mode$ Phase | Phase$ EndCombat | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                    "Execute$ DBWretch\n"
+                    "SVar:DBWretch:DB$ GainControl | AllValid$ Card.blockingSource | "
+                    "LoseControl$ LoseControl,LeavesPlay\n"},
     {"steal", "Name:Test Steal\nManaCost:1 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -104,7 +110,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 8; ++i) {
-        for (const char *name : {"Test Wretch", "Test Untap Keep", "Test Steal", "Test Bear"}) {
+        for (const char *name : {"Test Wretch", "Test Untap Keep", "Test Phase Wretch", "Test Steal", "Test Bear"}) {
             deck.addCard(name, "main");
         }
     }
@@ -309,6 +315,30 @@ protected:
         GameEventStorage ges;
         EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
     }
+
+    /// The offered trigger on @p player's stack, or null.
+    static Server_Card *offerOn(Server_Player *player)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Puts @p attacker in combat, blocked by @p blocker with the blocks settled.
+    static void setCombat(Server_Game *game, Server_Card *attacker, Server_Card *blocker)
+    {
+        CombatAttack attack;
+        attack.attackerPlayerId = attacker->getZone()->getPlayer()->getPlayerId();
+        attack.attackerCardId = attacker->getId();
+        attack.defenderPlayerId = blocker->getZone()->getPlayer()->getPlayerId();
+        attack.blockers.append({blocker->getZone()->getPlayer()->getPlayerId(), blocker->getId()});
+        attack.blocked = true;
+        game->getCombat().setAttacks({attack});
+        game->getCombat().setBlockersConfirmed(true);
+    }
 };
 
 } // namespace
@@ -443,4 +473,51 @@ TEST_F(T8424ControlDurationsTest, MassTakeWhileSourceUntapConditionAlreadyUnmetD
     ASSERT_EQ(activateAndResolve(players[0], keeper), Response::RespOk);
     EXPECT_TRUE(controls(players[1], taken));
     EXPECT_TRUE(game->getControlEffects().isEmpty());
+}
+
+// The real card's shape: the end-of-combat trigger takes the creature that blocks the source. The combat state is
+// still live when the EndOfCombat duties run, so Card.blockingSource answers there; the take ends with the source.
+TEST_F(T8424ControlDurationsTest, EndOfCombatTriggerTakesTheBlockerWhileTheSourceStays)
+{
+    startGame();
+    Server_Card *wretch = put(players[0], "Test Phase Wretch", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(wretch, nullptr);
+    ASSERT_NE(bear, nullptr);
+    game->setActivePlayer(0);
+    setCombat(game, wretch, bear);
+    game->setActivePhase(combat::LAST_PHASE);
+    Server_Card *trigger = offerOn(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(controls(players[0], bear)) << refusalOf(ges).toStdString();
+    // The while-source take ends when its source leaves the battlefield.
+    moveByCommand(players[0], wretch, ZoneNames::GRAVE);
+    EXPECT_TRUE(controls(players[1], bear));
+}
+
+// The same take refuses, changing nothing, while the blocks are not settled: the selector answers Unknown.
+TEST_F(T8424ControlDurationsTest, EndOfCombatTakeWithoutSettledBlocksChangesNothing)
+{
+    startGame();
+    Server_Card *wretch = put(players[0], "Test Phase Wretch", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(wretch, nullptr);
+    ASSERT_NE(bear, nullptr);
+    CombatAttack attack;
+    attack.attackerPlayerId = players[0]->getPlayerId();
+    attack.attackerCardId = wretch->getId();
+    attack.defenderPlayerId = players[1]->getPlayerId();
+    attack.blockers.append({players[1]->getPlayerId(), bear->getId()});
+    attack.blocked = true;
+    game->setActivePlayer(0);
+    game->getCombat().setAttacks({attack}); // blocks are still being chosen
+    game->setActivePhase(combat::LAST_PHASE);
+    Server_Card *trigger = offerOn(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    GameEventStorage ges;
+    // The selector answers Unknown with the blocks unsettled, so the take refuses and changes nothing.
+    EXPECT_EQ(resolve(players[0], trigger, ges), Response::RespContextError);
+    EXPECT_TRUE(controls(players[1], bear));
 }

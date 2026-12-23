@@ -567,6 +567,10 @@ public:
                     facts.ownedBy.triggeredTarget = event.damagedPlayer;
                     facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
+                // COMBAT-REFS: the mass scan judges every battlefield permanent, so its combat relations are filled
+                // like the other group scans do (Card.blockingSource for The Wretched's end-of-combat take).
+                serverrules::fillCombatRelations(facts, card, source, nullptr, ctx.game->getCombat(), ctx.caster,
+                                                 ctx.remembered ? &ctx.remembered->cards : nullptr);
                 const rules::Match match = spec.allSelector.matches(facts);
                 if (match == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; change control by hand")
