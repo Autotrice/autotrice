@@ -281,9 +281,9 @@ struct CountExpr::Node
     SpellFilter spellFilter;               ///< HistoryCast
     bool castByTriggeredPlayer = false;    ///< HistoryCast: only the triggered player's spells
     bool castByTriggeredActivator = false; ///< HistoryCast: only the triggered activator's spells
-    bool sinceLastTurn = false;            ///< HistoryCast: Count$CastSinceBeginningOfYourLastTurn_ (the viewer's window)
-    bool selectorGiven = false;            ///< the count's selector was written (an empty one matches everything)
-    bool needsSource = false;              ///< HistoryCounters: the selector says Self or Other
+    bool sinceLastTurn = false; ///< HistoryCast: Count$CastSinceBeginningOfYourLastTurn_ (the viewer's window)
+    bool selectorGiven = false; ///< the count's selector was written (an empty one matches everything)
+    bool needsSource = false;   ///< HistoryCounters: the selector says Self or Other
     /// Cards: `greatestPower` / `greatestCMC_<Type>`: only cards whose `CardPower` / `CardManaCost` is the largest
     /// among the permanents matching `extremePool`.
     QString extremeProp;
