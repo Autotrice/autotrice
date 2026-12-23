@@ -99,8 +99,7 @@ TEST(T8_241AmountAndCountReaderSmallerKeysPartP1, OpponentsAttackedCountOnSingle
     face.svars.insert(QStringLiteral("X"), QStringLiteral("PlayerCountPropertyYou$OpponentsAttackedThisCombat"));
     const rules::ScriptAbility draw = rules::ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ X"));
     EXPECT_TRUE(rules::checkAbilityChain(face, draw, attacks).isEmpty());
-    EXPECT_FALSE(
-        rules::checkAbilityChain(face, draw, rules::triggerScopeFor(TriggerSpec::Event::Entered)).isEmpty());
+    EXPECT_FALSE(rules::checkAbilityChain(face, draw, rules::triggerScopeFor(TriggerSpec::Event::Entered)).isEmpty());
 }
 
 // Curator of Sun's Creation: "whenever you discover, discover again for the same value" --

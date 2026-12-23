@@ -110,8 +110,8 @@ struct TriggerScope
     bool hasScryNum = false;       ///< TriggerCount$ScryNum: the trigger is a Scry one
     bool hasStormCount = false;    ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
     bool hasAttackerCount = false; ///< TriggerObjectsAttackers$Amount: the trigger is an AttackersDeclared one
-    bool hasOpponentsAttackedCount =
-        false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an AttackersDeclared or Attacks one
+    bool hasOpponentsAttackedCount = false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an
+                                            ///< AttackersDeclared or Attacks one
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$

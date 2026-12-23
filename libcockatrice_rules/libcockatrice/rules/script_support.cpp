@@ -1187,8 +1187,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
     scope.hasScryNum = event == TriggerSpec::Event::Scry;
     // One attacker's Attacks event names the player (or planeswalker) it attacks, so the distinct-opponents count
     // is its defender; a declaration counts them for the whole declaration.
-    scope.hasOpponentsAttackedCount =
-        scope.hasOpponentsAttackedCount || event == TriggerSpec::Event::Attacks;
+    scope.hasOpponentsAttackedCount = scope.hasOpponentsAttackedCount || event == TriggerSpec::Event::Attacks;
     scope.hasTriggerAmount =
         event == TriggerSpec::Event::CounterAddedOnce || event == TriggerSpec::Event::CounterRemovedOnce ||
         event == TriggerSpec::Event::BecomeMonstrous || event == TriggerSpec::Event::Adapt ||
