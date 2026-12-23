@@ -638,6 +638,7 @@ set(MOVECARD_STANDARD_TESTS
   static_gate_server_test
   static_trigger_noop_test
   storage_mana_test
+  stolen_card_owner_zone_test
   storm_test
   suspend_prereq_test
   suspend_test
