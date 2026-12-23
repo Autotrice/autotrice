@@ -30,6 +30,8 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
+#include <QHash>
 #include <QFile>
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -202,8 +204,86 @@ QString readFile(const QString &path)
     return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
 
-/// Forge's script path for a card name: "Llanowar Elves" -> "l/llanowar_elves.txt".
+QString g_probeFile; ///< --probe-file: script path (relative to the cards folder) for the --probe-card card
+QString g_probeName; ///< the --probe-card name
+QString scriptFileDerived(const QString &name);
+
+/// A name for comparing: lower case, diacritics dropped.
+QString foldName(const QString &s)
+{
+    QString out;
+    for (const QChar c : s.normalized(QString::NormalizationForm_D)) {
+        if (c.category() != QChar::Mark_NonSpacing) {
+            out += c.toLower();
+        }
+    }
+    return out.trimmed();
+}
+
+/// Every "Name:" line of a script, folded.
+QStringList scriptNames(const QString &path)
+{
+    QStringList names;
+    for (const QString &line : readFile(path).split('\n')) {
+        if (line.startsWith("Name:")) {
+            names << foldName(line.mid(5));
+        }
+    }
+    return names;
+}
+
+/// Script whose Name: line matches @p name: the card's letter folder first, then the whole cardsfolder (indexed once).
+QString findScriptByName(const QString &name)
+{
+    static QHash<QString, QString> index;
+    static bool indexed = false;
+    const QString want = foldName(name);
+    const QString root = g_cards;
+    if (!g_probeFile.isEmpty() && name == g_probeName && QFileInfo::exists(root + "/" + g_probeFile)) {
+        return g_probeFile;
+    }
+    const QString letter = scriptFileDerived(name).left(1);
+    QDir dir(root + "/" + letter);
+    for (const QString &f : dir.entryList({"*.txt"}, QDir::Files)) {
+        if (scriptNames(dir.filePath(f)).contains(want)) {
+            return letter + "/" + f;
+        }
+    }
+    if (!indexed) {
+        indexed = true;
+        QDirIterator it(root, {"*.txt"}, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString p = it.next();
+            const QString rel = QDir(root).relativeFilePath(p);
+            for (const QString &n : scriptNames(p)) {
+                if (!index.contains(n)) {
+                    index.insert(n, rel);
+                }
+            }
+        }
+    }
+    return index.value(want);
+}
+
+/// Forge's script path for a card name: "Llanowar Elves" -> "l/llanowar_elves.txt". When that file does not exist
+/// (double-faced, split, meld and adventure cards are named after every face; some names carry diacritics) the script
+/// is found by its Name: line.
 QString scriptFile(const QString &name)
+{
+    const QString derived = scriptFileDerived(name);
+    if (g_cards.isEmpty() || (!(name == g_probeName && !g_probeFile.isEmpty()) && QFileInfo::exists(g_cards + "/" + derived))) {
+        return derived;
+    }
+    static QHash<QString, QString> cache;
+    auto it = cache.find(name);
+    if (it == cache.end()) {
+        const QString found = findScriptByName(name);
+        it = cache.insert(name, found.isEmpty() ? derived : found);
+    }
+    return it.value();
+}
+
+QString scriptFileDerived(const QString &name)
 {
     QString out;
     for (const QChar c : name.toLower()) {
@@ -1350,25 +1430,26 @@ private:
             }
         }
         const bool automated = status == Response_CardSupport::AUTOMATED || status == Response_CardSupport::PARTIAL;
-        // The card: one copy in hand; a second on the battlefield (not summoning sick) unless it is a Saga.
-        Server_Card *inHand = bring(0, card, ZoneNames::HAND);
-        if (!inHand) {
-            fail("setup", "card not found in the deck");
-            return;
-        }
-        const int handId = inHand->getId();
+        // The card: a second copy on the battlefield (not summoning sick) unless it is a Saga, then one copy in hand. The
+        // second goes first: its enters-the-battlefield trigger may discard ("each player discards a card"), and it must
+        // not take the copy the probe is about to cast.
         const bool saga = readFile(opt.cards + "/" + scriptFile(card)).contains("Saga");
         Server_Card *second = nullptr;
         // A card with X in its cost has no second copy: put onto the battlefield uncast, its enters-trigger has no X the server can work out.
         if (!saga && !cf.isLand && !cf.isInstant && cf.xCount == 0) {
-            QSet<int> ex{handId};
-            second = bring(0, card, ZoneNames::TABLE, ex);
+            second = bring(0, card, ZoneNames::TABLE);
             if (second) {
                 second->setSummoningSick(false);
             }
         }
         resolveStack(); // enters-the-battlefield offers of the second copy
         answerPrompts();
+        Server_Card *inHand = bring(0, card, ZoneNames::HAND);
+        if (!inHand) {
+            fail("setup", "card not found in the deck");
+            return;
+        }
+        const int handId = inHand->getId();
         newPhase(MAIN1);
         resolveStack(); // what the step change offered (an upkeep trigger of the second copy): the probe's own cast needs an empty stack
         answerPrompts();
@@ -3610,8 +3691,10 @@ int main(int argc, char **argv)
             cli.invariants = arg.startsWith("--invariants=") ? arg.mid(13) : next();
             g_invariants = cli.invariants;
         } else if (arg == "--probe-card") {
-            cli.probeCard = next();
+            cli.probeCard = g_probeName = next();
             single = true;
+        } else if (arg == "--probe-file") {
+            g_probeFile = next();
         } else if (arg == "--probe-lore") {
             cli.probeLore = next().toInt();
         } else if (arg == "--ledger") {

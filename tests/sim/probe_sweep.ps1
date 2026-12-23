@@ -54,13 +54,24 @@ foreach ($e in $before) { $beforeIds[$e.id] = $true }
 $foundBefore = @{}
 if (Test-Path $found) { Get-ChildItem $found -Filter *.json | ForEach-Object { $foundBefore[$_.Name] = $true } }
 
+# The picks' file column names each card's script (double-faced, split and adventure cards live in a file named after every face).
+$pickFile = @{}
+$hdr = (Get-Content $Picks -Encoding UTF8 -TotalCount 1) -split "`t"
+$fileCol = [array]::IndexOf($hdr, 'file')
+if ($fileCol -ge 0) {
+    foreach ($row in (Get-Content $Picks -Encoding UTF8 | Select-Object -Skip 1)) {
+        $f = $row -split "`t"
+        if ($f.Count -gt $fileCol -and $f[$fileCol]) { $pickFile[$f[1]] = $f[$fileCol].Substring(0, 1) + "/" + $f[$fileCol] }
+    }
+}
+
 # Work list: known cases first, then the first N unseen picks (rank order).
 $work = New-Object System.Collections.ArrayList
 $names = @{}
 foreach ($k in $Known) {
     $p = $k -split '\|'
     $lore = 0; if ($p.Count -gt 1) { $lore = [int]$p[1] }
-    [void]$work.Add([pscustomobject]@{ Card = $p[0]; Lore = $lore; Why = 'known' }); $names[$p[0]] = $true
+    [void]$work.Add([pscustomobject]@{ Card = $p[0]; Lore = $lore; Why = 'known'; File = $pickFile[$p[0]] }); $names[$p[0]] = $true
 }
 $taken = 0
 foreach ($row in (Get-Content $Picks -Encoding UTF8 | Select-Object -Skip 1)) {
@@ -68,13 +79,14 @@ foreach ($row in (Get-Content $Picks -Encoding UTF8 | Select-Object -Skip 1)) {
     $f = $row -split "`t"
     $card = $f[1]
     if ($names.ContainsKey($card) -or $seen.ContainsKey($card)) { continue }
-    [void]$work.Add([pscustomobject]@{ Card = $card; Lore = 0; Why = 'pick ' + $f[0] })
+    [void]$work.Add([pscustomobject]@{ Card = $card; Lore = 0; Why = 'pick ' + $f[0]; File = $pickFile[$card] })
     $names[$card] = $true; $taken++
 }
 
-function Invoke-Probe($card, $policy, $lore) {
+function Invoke-Probe($card, $policy, $lore, $file) {
     $argList = @('--probe-card', "`"$card`"", '--policy', $policy, '--seed', '1', '--cards', "`"$Cards`"",
         '--ledger', "`"$ledger`"", '--shapes', "`"$Shapes`"", '--emit-scenario', "`"$found`"")
+    if ($file) { $argList += @('--probe-file', "`"$file`"") }
     if ($lore -gt 0) { $argList += @('--probe-lore', $lore) }
     $out = [IO.Path]::GetTempFileName()
     $proc = Start-Process -FilePath $sim -ArgumentList $argList -NoNewWindow -PassThru -RedirectStandardOutput $out `
@@ -97,7 +109,7 @@ function Invoke-Probe($card, $policy, $lore) {
 $results = @()
 foreach ($w in $work) {
     foreach ($policy in 'first', 'alt') {
-        $r = Invoke-Probe $w.Card $policy $w.Lore
+        $r = Invoke-Probe $w.Card $policy $w.Lore $w.File
         $results += [pscustomobject]@{ Card = $w.Card; Policy = $policy; Why = $w.Why; Outcome = $r.outcome; Detail = [string]$r.detail }
         Write-Host ("{0,-40} {1,-5} {2}" -f $w.Card, $policy, $r.outcome)
     }
@@ -146,6 +158,13 @@ foreach ($g in ($results | Group-Object Outcome | Sort-Object Count -Descending)
 [void]$sb.AppendLine("## Crash / hang / stall")
 foreach ($r in ($results | Where-Object { $_.Outcome -in 'crash', 'hang', 'stall' })) {
     [void]$sb.AppendLine("- $($r.Card) [$($r.Policy)] $($r.Outcome): $($r.Detail)")
+}
+# Manual: the engine leaves these to the player by design. Not bugs, and not in the ledger: a to-do list, grouped by reason.
+$manual = @($results | Where-Object { $_.Outcome -eq 'manual' })
+[void]$sb.AppendLine("## Manual, left to the player ($($manual.Count) probes)")
+foreach ($g in ($manual | Group-Object Detail | Sort-Object Count -Descending)) {
+    $names = @($g.Group | ForEach-Object Card | Select-Object -Unique)
+    [void]$sb.AppendLine("- $($names.Count) cards: $($g.Name) (e.g. $(($names | Select-Object -First 3) -join ', '))")
 }
 [void]$sb.AppendLine("## New ledger signatures ($($new.Count))")
 foreach ($e in $new) { [void]$sb.AppendLine("- $($e.id) $($e.class) $($e.api): $($e.detail) (e.g. $($e.cards[0]))") }
