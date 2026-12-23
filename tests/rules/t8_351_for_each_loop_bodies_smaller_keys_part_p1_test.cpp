@@ -71,8 +71,8 @@ TEST(T8_351ForEachLoopBodiesSmallerKeys, ChangeTypeReadsTheImprintedCardInAnImpr
                                       body);
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
-    // The card's own loop is over the remembered cards in exile, which the resolver can't pick out before they get
-    // there (#2586): that alone keeps it manual.
+    // The same body over the remembered cards in exile, as on the card, stays manual for the loop alone: the resolver
+    // can't pick those cards out before they get there (#2586).
     const FaceSupport onMemory = check(kRepeatImprinted, body);
     ASSERT_EQ(onMemory.abilities.size(), 1);
     EXPECT_FALSE(onMemory.abilities[0].supported);
