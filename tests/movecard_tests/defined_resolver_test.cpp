@@ -2143,6 +2143,11 @@ TEST_F(DefinedResolverTest, TriggeredCardsReadsTheBatchOfTheOffer)
     ctx.players = {players[0], players[1], players[2]};
     ctx.spell = offer;
     QList<EffectTarget> out;
+    // A spell on the stack has no event to read.
+    EXPECT_FALSE(definedresolver::resolveCards(rules::DefinedSpec::parse("TriggeredCards"), ctx, ZoneNames::TABLE, out)
+                     .isEmpty());
+    EXPECT_TRUE(out.isEmpty());
+    offer->setOfferedTrigger(0, first);
     ASSERT_TRUE(definedresolver::resolveCards(rules::DefinedSpec::parse("TriggeredCards"), ctx, ZoneNames::TABLE, out)
                     .isEmpty());
     ASSERT_EQ(out.size(), 2);
