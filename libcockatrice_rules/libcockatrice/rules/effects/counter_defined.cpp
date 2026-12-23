@@ -153,7 +153,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         }
         if (ability.param(key).trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:PutCounter.%1").arg(key));
-        } else if (key != QLatin1String("RememberAmount") && (onPlayers || adapt || monstrosity)) {
+        } else if (key != QLatin1String("RememberAmount") && (adapt || monstrosity)) {
             // The remembered list holds permanents; Adapt/Monstrosity may skip a permanent when they resolve.
             // RememberAmount is a number, which the handler records after the counters land.
             reasons.append(QStringLiteral("param:PutCounter.%1-with-form").arg(key));

@@ -136,6 +136,7 @@ struct TokenPlan
     bool attackPlaneswalkers = false;
     rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
     bool rememberTokens = false;                                           ///< RememberTokens$ True
+    bool rememberSource = false; ///< RememberSource$: each token remembers the resolving source permanent
     QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
     /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: counters each new token enters with.
     QString counterType;

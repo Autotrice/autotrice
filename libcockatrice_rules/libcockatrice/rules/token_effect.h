@@ -55,6 +55,10 @@ struct TokenEffect
     /// `ImprintTokens$ True`: the new tokens are imprinted on the source permanent, where later links read them as
     /// `Defined$ Imprinted` (the resolve pauses and plans those on the real board).
     bool imprintTokens = false;
+    /// `RememberSource$ True`: each new token remembers the permanent that made it, so the token's own static can
+    /// read that card (`Remembered$CardCounters.<KIND>`). The memory is written on the token when it enters, not
+    /// merged into the resolve's remembered set; the server supports a source permanent on the battlefield.
+    bool rememberSource = false;
     /// TOKEN-TAIL: a later link attaches the remembered token (Equipment/Aura to it, or it to this permanent).
     bool attachesRemembered = false;
     /// `TokenAttacking$`: the tokens enter attacking (rule 508.4) when made during combat.

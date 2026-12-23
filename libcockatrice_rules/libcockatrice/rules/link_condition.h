@@ -32,6 +32,9 @@ struct LinkCondition
 {
     bool present = false;      ///< the link carries a ConditionPresent$
     bool onRemembered = false; ///< ConditionDefined$ Remembered: count the remembered cards, not the battlefield
+    /// `ConditionPresent$ Player|Opponent|You` with `ConditionDefined$ Remembered`: count the remembered players
+    /// (the form as written) instead of cards. Empty when the present word is a card selector.
+    QString rememberedPlayerForm;
     /// `ConditionZone$` other than Battlefield (Graveyard, Hand, Exile, Library, Stack): count the cards of every
     /// player in that zone instead of the battlefield. Empty = the battlefield.
     QString zone;
@@ -76,8 +79,18 @@ struct LinkCondition
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
-        out.selector = ValidSelector::parse(link.param(QStringLiteral("ConditionPresent")).trimmed());
-        if (!out.selector.isSupported()) {
+        const QString presentText = link.param(QStringLiteral("ConditionPresent")).trimmed();
+        out.selector = ValidSelector::parse(presentText);
+        if (out.onRemembered && !out.selector.isSupported()) {
+            // A player word counts the remembered players: a PutCounter's RememberPut or a Discard's
+            // RememberDiscardingPlayers fills them. Only the base words the resolver can match.
+            const PlayerSpec who = PlayerSpec::parse(presentText);
+            if (who.kind == PlayerSpec::Kind::Each || who.kind == PlayerSpec::Kind::Opponents ||
+                who.kind == PlayerSpec::Kind::You) {
+                out.rememberedPlayerForm = presentText;
+            }
+        }
+        if (!out.selector.isSupported() && out.rememberedPlayerForm.isEmpty()) {
             if (out.selector.unsupported.isEmpty()) {
                 out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
             } else {
@@ -150,6 +163,9 @@ struct LinkGate
     QList<int> phases;         ///< `ConditionPhases$`: the phase numbers the gate holds in (a range is expanded)
     bool hasPresence = false;  ///< ConditionPresent$/ConditionDefined$/ConditionCompare$/ConditionZone$
     bool onBattlefield = true; ///< no ConditionDefined$: count the battlefield
+    /// `ConditionPresent$ Player|Opponent|You` with `ConditionDefined$ Remembered`: count the remembered players
+    /// (the form as written) instead of cards. Empty when the present word is a card selector.
+    QString rememberedPlayerForm;
     DefinedSpec defined;       ///< ConditionDefined$, when onBattlefield is false
     bool parentTarget = false; ///< ConditionDefined$ ParentTarget: the parent link's one card target
     /// ConditionDefined$ RememberedLKI: the remembered cards as they were when they left. Read like Remembered, but
@@ -695,10 +711,27 @@ struct LinkGate
         out.selector = ValidSelector::parse(present, /*allowX=*/true, /*allowY=*/true, /*allowCombatRefs=*/false,
                                             /*allowNamedVar=*/false,
                                             /*allowSpellBase=*/true); // J5e: `Spell.Blue` on a targeted spell
-        for (const QString &part : out.selector.unsupported) {
-            out.reasons.append(QStringLiteral("valid:") + part);
+        const QString definedConditionForm = link.has(QStringLiteral("ConditionDefined"))
+                                                 ? link.param(QStringLiteral("ConditionDefined")).trimmed()
+                                                 : QString();
+        if ((definedConditionForm == QLatin1String("Remembered") ||
+             definedConditionForm == QLatin1String("RememberedLKI")) &&
+            !out.selector.isSupported()) {
+            // A player word counts the remembered players an earlier link produced (a PutCounter's RememberPut):
+            // only the base words the resolver can match.
+            const PlayerSpec who = PlayerSpec::parse(present);
+            if (who.kind == PlayerSpec::Kind::Each || who.kind == PlayerSpec::Kind::Opponents ||
+                who.kind == PlayerSpec::Kind::You) {
+                out.rememberedPlayerForm = present;
+            }
         }
-        if (!out.selector.isSupported() && out.selector.unsupported.isEmpty()) {
+        if (out.rememberedPlayerForm.isEmpty()) {
+            for (const QString &part : out.selector.unsupported) {
+                out.reasons.append(QStringLiteral("valid:") + part);
+            }
+        }
+        if (!out.selector.isSupported() && out.selector.unsupported.isEmpty() &&
+            out.rememberedPlayerForm.isEmpty()) {
             out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
         }
         out.stateDependent = changing.match(present).hasMatch();

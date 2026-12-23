@@ -445,6 +445,16 @@ public:
                                        : count);
         }
         rememberTotal(amounts);
+        if (link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True") && ctx.remembered) {
+            // RememberPut$ on a player counter remembers the players the counters landed on: a later link reads
+            // them as `Remembered` players, and the source keeps them after the resolve.
+            ctx.remembered->playersProduced = true;
+            for (int i = 0; i < who.size() && i < amounts.size(); ++i) {
+                if (amounts.at(i) > 0 && !ctx.remembered->players.contains(who.at(i))) {
+                    ctx.remembered->players.append(who.at(i));
+                }
+            }
+        }
         out.effects.append(std::make_shared<PlayerCounterEffect>(who, kind, amounts));
         return {};
     }
