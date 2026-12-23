@@ -4387,8 +4387,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         // ALT-S3: `Condition$ Kicked` runs the link only when the server recorded a kick; an unknown count is manual.
         const bool kickedGate = rules::hasKickedCondition(rawLink);
-        const rules::ScriptAbility link =
-            kickedGate || rules::hasEvokedCondition(rawLink) ? rules::withoutKickedCondition(rawLink) : rawLink;
+        const rules::ScriptAbility link = kickedGate || rules::hasEvokedCondition(rawLink) ||
+                                                  rules::hasSurgedCondition(rawLink) ||
+                                                  rules::hasBlitzedCondition(rawLink)
+                                              ? rules::withoutKickedCondition(rawLink)
+                                              : rawLink;
         if (kickedGate) {
             if (card->getTimesKicked() < 0) {
                 halted = true;
@@ -4407,6 +4410,24 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const Server_Card *evokeSource =
                 card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
             if (!evokeSource->isEvoked()) {
+                followSubAbility(rawLink);
+                return;
+            }
+        }
+        // KW-SURGE: `Condition$ Surge` runs the link only when the spell was cast for its surge cost.
+        if (rules::hasSurgedCondition(rawLink)) {
+            const Server_Card *surgeSource =
+                card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
+            if (!surgeSource->isSurged()) {
+                followSubAbility(rawLink);
+                return;
+            }
+        }
+        // KW-BLITZ: `Condition$ Blitzed` runs the link only when the card was cast for its blitz cost.
+        if (rules::hasBlitzedCondition(rawLink)) {
+            const Server_Card *blitzSource =
+                card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
+            if (!blitzSource->isBlitzed()) {
                 followSubAbility(rawLink);
                 return;
             }
@@ -15056,7 +15077,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 if (!snap.wasToken) {
                     if (snap.destinationZone == QLatin1String(ZoneNames::DECK)) {
                         const QList<Server_Card *> &deckCards = destZone->getCards();
-                        const int idx = snap.destinationX == -1 ? deckCards.size() - 1 : 0;
+                        const int idx = effectsupport::libraryIndexOf(snap.destinationX, int(deckCards.size()));
                         const Server_Card *moved = deckCards.value(idx, nullptr);
                         // #2790: a shuffle after the move is undone first and puts the card back where the move left
                         // it, so look for the card that was there when the shuffle started, wherever it is now.
@@ -15068,7 +15089,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                                 order.isEmpty()) {
                                 continue;
                             }
-                            const int movedId = (snap.destinationX == -1 ? order.last() : order.first()).toInt();
+                            const int movedId =
+                                order.value(effectsupport::libraryIndexOf(snap.destinationX, int(order.size())))
+                                    .toInt();
                             const auto at = std::find_if(deckCards.cbegin(), deckCards.cend(),
                                                          [&](const Server_Card *c) { return c->getId() == movedId; });
                             moved = at == deckCards.cend() ? nullptr : *at;
@@ -15233,7 +15256,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     }
                     CardToMove ret;
                     if (snap.destinationZone == QLatin1String(ZoneNames::DECK)) {
-                        ret.set_card_id(snap.destinationX == -1 ? destZone->getCards().size() - 1 : 0);
+                        ret.set_card_id(
+                            effectsupport::libraryIndexOf(snap.destinationX, int(destZone->getCards().size())));
                     } else {
                         ret.set_card_id(snap.movedCardId);
                     }

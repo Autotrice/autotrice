@@ -13,6 +13,10 @@
 namespace rules
 {
 
+/// Whether the server offers @p mode as a cast mode (`Spell.<mode>`): its alternative cost is priced and the cast
+/// records the mode on the spell. A mode it does not run keeps a reason and the card stays manual.
+[[nodiscard]] bool castModeIsRun(const QString &mode);
+
 /**
  * What one `Spell.<prop>` / `Activated.<prop>` term is judged against: the spell or ability being cast or
  * activated, and the facts the server has read about it.
