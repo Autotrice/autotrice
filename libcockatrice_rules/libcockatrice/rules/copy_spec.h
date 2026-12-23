@@ -104,6 +104,7 @@ struct CopySpec
     QStringList setCreatureTypes;   ///< the new creature types, in order; replace the copied creature subtypes
     bool setsColor = false; ///< CopyPermanent `SetColor$ Red[ & Blue]` or `Black,Green`: "except it's red" (CR 707.9b)
     QStringList setColors;  ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
+    QStringList addColors;  ///< CopyPermanent `AddColors$ Black & Red`: "in addition to its other colors"
     bool setsPower = false;
     bool setsToughness = false;
     int setPower = 0;     ///< `SetPower$`, valid when setsPower
