@@ -1281,9 +1281,13 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
             return parts.join(QStringLiteral(" | "));
         }());
         // A defined targeted player is carried by the entry like a remembered player, so the Phase filter reads it.
+        // DELAYED-CHAIN-REMEMBERED: with no RememberObjects$ the chain may still read what the setting-up resolve
+        // remembered (the handler carries it onto the entry), so the trigger's chain check is told there is a set.
+        const bool chainCarriesRemembered =
+            !link.has(QStringLiteral("RememberObjects")) && chainMentionsRemembered(trigger, svars);
         r.append(checkEffectTriggerLine(scratch, trigger,
                                         link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber ||
-                                            spec.definedPlayer == QLatin1String("Targeted"),
+                                            spec.definedPlayer == QLatin1String("Targeted") || chainCarriesRemembered,
                                         true));
         // F3-10: a delayed trigger's `ValidPlayer$ Remembered` filter reads the players it carries: a player part of
         // `RememberObjects$` (ChosenPlayer, TargetedOwner, ...), a `Targeted` part (the target may be a player, as the
@@ -2058,8 +2062,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const bool onceOnlyDrawBody = read.retiresEffect && parsed.runChain &&
                                           (parsed.events & ReplacementSpec::DrawEvent) && parsed.bodySupported(scratch);
             // t8-483: an Effect-held DamageDone chain body the damage chain planner can run (Soul Echo's
-            // "remove an echo counter instead").
-            const bool heldDamageBody = parsed.kind == ReplacementSpec::DamageBodyLine && parsed.bodySupported(scratch);
+            // "remove an echo counter instead"). bodySupported() is true for every redirect, so only a chain counts
+            // here; the redirects the server applies are the two forms checked below.
+            const bool heldDamageBody = parsed.kind == ReplacementSpec::DamageBodyLine &&
+                                        parsed.damageBody.api == ReplacementSpec::DamageBody::Chain &&
+                                        parsed.bodySupported(scratch);
             if (onceOnlyDrawBody || heldDamageBody) {
                 // kept below
             } else if (parsed.prevention.present) {
@@ -2455,6 +2462,35 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 }
                 anyReason = true;
             }
+        }
+        // ATTACK-VIGILANCE: `Mode$ AttackVigilance` hosted by an effect ("attacking doesn't cause creatures you
+        // control to tap this combat if EFFECTSOURCE is untapped"), read at the attack tap beside the printed
+        // statics. The gate is judged there with the effect's source in hand, so `Card.EffectSource+untapped` is
+        // readable; the selector picks the creatures.
+        if (ability.api == QLatin1String("AttackVigilance")) {
+            const ValidSelector affected = ValidSelector::parse(ability.param(QStringLiteral("ValidCard")));
+            const StaticCondition condition = StaticCondition::parseParams(ability);
+            const QStringList gateCauses = condition.isSupported() ? condition.unmeasurable(svars) : condition.reasons;
+            bool shaped = affected.isSupported() && gateCauses.isEmpty();
+            for (const auto &[key, value] : ability.params) {
+                Q_UNUSED(value);
+                shaped = shaped && (key == QLatin1String("Mode") || key == QLatin1String("ValidCard") ||
+                                    key == QLatin1String("Secondary") || StaticCondition::isGateKey(key) ||
+                                    key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")));
+            }
+            if (shaped) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:mode.AttackVigilance"));
+                for (const QString &why : affected.unsupported) {
+                    spec.reasons.append(QStringLiteral("static:AttackVigilance:valid:") + why);
+                }
+                for (const QString &why : gateCauses) {
+                    spec.reasons.append(QStringLiteral("static:AttackVigilance:") + why);
+                }
+                anyReason = true;
+            }
+            continue;
         }
         const PtStatic pt = PtStatic::parse(ability, svars);
         // Additive and Set P/T are both applied by server_pt_statics to an Effect's statics (Set is layer 7b).

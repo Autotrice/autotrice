@@ -488,10 +488,13 @@ TEST_F(T8056ZoneMovesSmallSingleEffectPiecesOptionTest, TransformedGraveyardRetu
 // The pieces this slice leaves manual stay refused.
 TEST_F(T8056ZoneMovesSmallSingleEffectPiecesOptionTest, UnhandledMoveOptionsStayManual)
 {
-    // AttachAfter$: nothing attaches the found card after it enters.
-    EXPECT_FALSE(supportedLine(
+    // AttachAfter$: one found card is attached after it enters (T8-505); the host of each of several isn't asked for.
+    EXPECT_TRUE(supportedLine(
         QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Equipment | "
                        "ChangeNum$ 1 | AttachAfter$ Creature.YouCtrl")));
+    EXPECT_FALSE(supportedLine(
+        QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Equipment | "
+                       "ChangeNum$ 2 | AttachAfter$ Creature.YouCtrl")));
     // SacEachValid$: one sacrificed card of each `&` part is picked; a single part asks like the normal pick.
     EXPECT_TRUE(
         supportedLine(QStringLiteral("SP$ Sacrifice | Defined$ Opponent | SacValid$ Creature | SacEachValid$ True")));

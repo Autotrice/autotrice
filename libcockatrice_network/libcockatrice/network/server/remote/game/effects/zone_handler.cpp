@@ -422,6 +422,9 @@ bool readsExiledWith(const rules::CardFace *face)
     const auto reads = [](const rules::ScriptAbility &line) {
         return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
                line.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("ExiledWith") ||
+               // A granted-ability static hands the exiled cards' abilities to its source (Dark Impostor).
+               line.param(QStringLiteral("GainsAbilitiesOf")).contains(QLatin1String("ExiledWithSource")) ||
+               line.param(QStringLiteral("GainsTriggerAbsOf")).contains(QLatin1String("ExiledWithSource")) ||
                (line.api == QLatin1String("Play") &&
                 line.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource"))) ||
                // A copy of the cards a selector names in exile (`ValidExile Card.ExiledWithSource`).
@@ -431,6 +434,7 @@ bool readsExiledWith(const rules::CardFace *face)
                 line.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
     };
     return std::any_of(face->abilities.cbegin(), face->abilities.cend(), reads) ||
+           std::any_of(face->statics.cbegin(), face->statics.cend(), reads) ||
            std::any_of(face->svars.cbegin(), face->svars.cend(),
                        [&](const QString &line) { return reads(rules::ScriptAbility::parse(line)); });
 }
@@ -3865,6 +3869,13 @@ private:
             selectors.append(selector);
             selectorXs.append(selectorX);
         }
+        // SHARES-VALID-REF: the nested `Valid <selector>` references a ChangeType$ shares test names, read from the
+        // board once rather than once per candidate card.
+        rules::CardFacts selectorRefs;
+        for (const rules::ValidSelector &selector : std::as_const(selectors)) {
+            serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
+                                              ctx.caster ? ctx.caster->getPlayerId() : -1);
+        }
         // W15-GAINCONTROL: "put a creature card from a graveyard onto the battlefield under your control": every
         // graveyard, unless the script names a player (DefinedPlayer$, a player target) or says the cards are yours.
         const QStringList alternatives = each.isEmpty() ? valid.split(QLatin1Char(',')) : each;
@@ -4044,6 +4055,7 @@ private:
             // RememberedPlayerCtrl reads the cards that player holds.
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holderOf(card));
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
+            facts.selectorRefs = selectorRefs.selectorRefs;
             for (int i = 0; i < selectors.size(); ++i) {
                 facts.xValue = selectorXs[i];
                 const rules::Match m = selectors[i].matches(facts);
@@ -4571,6 +4583,10 @@ private:
             selectorX = xv;
         }
         QList<Server_Card *> candidates;
+        // SHARES-VALID-REF: the nested `Valid <selector>` references a ChangeType$ shares test names.
+        rules::CardFacts selectorRefs;
+        serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
+                                          ctx.caster ? ctx.caster->getPlayerId() : -1);
         for (Server_Player *p : ctx.players) {
             if (who && p != who) {
                 continue;
@@ -4585,6 +4601,7 @@ private:
                 // TriggeredTarget / TriggeredCardController) can be read from the permanents.
                 effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, p->getPlayerId());
                 facts.xValue = selectorX;
+                facts.selectorRefs = selectorRefs.selectorRefs;
                 effectsupport::applySpellChosenType(facts, ctx.remembered);
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
@@ -5228,44 +5245,37 @@ QString effecthandlers::attachedToRefusal(const EffectPlanContext &ctx,
                                           Server_Player *owner,
                                           Server_Card *host,
                                           Server_Player *hostController,
-                                          const rules::CardFace *enterFace)
+                                          const rules::CardFace *enterFace,
+                                          bool *unsure)
 {
+    if (unsure) {
+        *unsure = false;
+    }
     Server_CardZone *hostTable = hostController ? hostController->getZones().value(ZoneNames::TABLE) : nullptr;
     if (!hostTable || hostTable->getCard(host->getId()) != host || host == card) {
         return QStringLiteral("%1 is not on the battlefield to attach %2 to; resolve it by hand")
             .arg(nameOf(host), nameOf(card));
     }
-    // cmdAttachCard refuses a host that is itself attached to a permanent
+    // cmdAttachCard refuses a host that is itself attached to a permanent. Not "unsure": it is an Aura or Equipment
+    // that isn't a creature while attached (bestow, reconfigure).
     if (host->getParentCard()) {
         return QStringLiteral("%1 is attached to another permanent, so %2 can't be attached to it; attach it by hand")
             .arg(nameOf(host), nameOf(card));
     }
+    // The first check the server can't answer. A later check that surely forbids the host wins over it.
+    QString uncertain;
     const rules::CardFace *face = enterFace ? enterFace : serverrules::faceOf(*ctx.library, card);
     const QString types = face ? face->types : QString();
     const rules::CardFacts facts = serverrules::factsOf(*ctx.library, host, hostController == owner);
     rules::Match match = rules::Match::Unknown;
-    if (types.contains(QLatin1String("Equipment")) && !types.contains(QLatin1String("Creature"))) {
-        // An Equipment's own Equip restriction (K:Equip:<cost>:<valid>) narrows the creatures it can go on; the
-        // lines are ORed. Without one, any creature (the behaviour before the restriction was read).
-        match = rules::Match::No;
-        bool restricted = false;
-        for (const QString &keyword : face ? face->keywords : QStringList()) {
-            rules::AttachSpec::Equip equip;
-            if (!rules::AttachSpec::parseEquip(keyword, equip) || equip.valid.isEmpty()) {
-                continue;
-            }
-            restricted = true;
-            const rules::Match m = equip.selector.isSupported() ? equip.selector.matches(facts) : rules::Match::Unknown;
-            if (m == rules::Match::Yes) {
-                match = rules::Match::Yes;
-                break;
-            }
-            if (m == rules::Match::Unknown) {
-                match = rules::Match::Unknown;
-            }
-        }
-        if (!restricted) {
+    if (types.contains(QLatin1String("Equipment"))) {
+        // Any creature: `K:Equip:<cost>:<valid>` only limits what that equip ability can target (CR 702.6), not what
+        // another effect attaches the Equipment to. An Equipment that is a creature can't equip (CR 301.5c), except
+        // with reconfigure, which is left to the player.
+        if (!types.contains(QLatin1String("Creature"))) {
             match = rules::ValidSelector::parse(QStringLiteral("Creature")).matches(facts);
+        } else if (face->keywords.filter(QStringLiteral("Reconfigure")).isEmpty()) {
+            match = rules::Match::No;
         }
     } else if (types.contains(QLatin1String("Aura")) && face) {
         const rules::AttachSpec attach = rules::AttachSpec::parse(*face);
@@ -5274,14 +5284,38 @@ QString effecthandlers::attachedToRefusal(const EffectPlanContext &ctx,
             match = attach.enchants.first().selector.matches(facts);
         }
     }
-    if (match != rules::Match::Yes) {
-        return QStringLiteral("the server can't tell that %1 can be attached to %2; attach it by hand")
-            .arg(nameOf(card), nameOf(host));
+    if (match == rules::Match::No) {
+        return QStringLiteral("%1 can't be attached to %2; attach it by hand").arg(nameOf(card), nameOf(host));
     }
-    if (protectedFrom(*ctx.library, host, card) != rules::Match::No) {
-        return QStringLiteral("%1 may have protection from %2; attach it by hand").arg(nameOf(host), nameOf(card));
+    if (match == rules::Match::Unknown) {
+        uncertain = QStringLiteral("the server can't tell that %1 can be attached to %2; attach it by hand")
+                        .arg(nameOf(card), nameOf(host));
     }
-    return {};
+    const rules::Match protection = protectedFrom(*ctx.library, host, card);
+    if (protection != rules::Match::No) {
+        const QString reason =
+            QStringLiteral("%1 may have protection from %2; attach it by hand").arg(nameOf(host), nameOf(card));
+        if (protection == rules::Match::Yes) {
+            return reason;
+        }
+        if (uncertain.isEmpty()) {
+            uncertain = reason;
+        }
+    }
+    bool staticUnsure = false;
+    if (const QString reason = enteringCantAttachRefusal(ctx, card, face, owner, host, &staticUnsure);
+        !reason.isEmpty()) {
+        if (!staticUnsure) {
+            return reason;
+        }
+        if (uncertain.isEmpty()) {
+            uncertain = reason;
+        }
+    }
+    if (unsure) {
+        *unsure = !uncertain.isEmpty();
+    }
+    return uncertain;
 }
 
 QString effecthandlers::entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card, bool attaching)
@@ -5420,6 +5454,10 @@ QString effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet
     const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
     if (offered && !host && ctx.spell->isOfferedTrigger()) {
         host = ctx.spell->getOfferedEvent().newCardPtr(); // a "when this leaves" offer names no permanent
+    }
+    if (!host) {
+        // An activated ability's token may not carry its source; the permanent it came from is the host then.
+        host = ctx.sourcePermanent;
     }
     if (host && exilesUnrecorded(serverrules::printedFaceOf(*ctx.library, host))) {
         return QStringLiteral("the server may not know every card exiled with this; resolve it by hand");

@@ -1506,20 +1506,14 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
     return Legality::Legal;
 }
 
-/// The arrows drawn from @p spell, by any player: a spell that changed controller keeps the arrows its old
-/// controller drew (they are the spell's targets, not the drawer's).
+/// The arrows the caster drew from @p spell. Another player's arrow from it is only a pointer, never a target; a spell
+/// that changes controller hands its arrows to the new one (ControlSpellEffect).
 QList<Server_Arrow *> arrowsFrom(Server_Player *caster, const Server_Card *spell)
 {
     QList<Server_Arrow *> arrows;
-    Server_Game *game = caster ? caster->getGame() : nullptr;
-    if (!game) {
-        return arrows;
-    }
-    for (Server_AbstractPlayer *owner : game->getPlayers()) {
-        for (Server_Arrow *arrow : owner->getArrows()) {
-            if (arrow->getStartCard() == spell) {
-                arrows.append(arrow);
-            }
+    for (Server_Arrow *arrow : caster->getArrows()) {
+        if (arrow->getStartCard() == spell) {
+            arrows.append(arrow);
         }
     }
     return arrows;
@@ -15216,7 +15210,10 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     if (spellBack && spellBack->getZone() == casterStack) {
         spellBack->setVanishedTargets(record.spellVanishedTargets);
         for (const ResolveArrowSnapshot &arrowSnap : record.spellArrows) {
-            redrawArrow(spellBack, caster, arrowSnap);
+            // Back to whoever drew it: another player's pointer must not come back as one of the caster's targets.
+            Server_Player *drawer =
+                arrowSnap.startPlayerId >= 0 ? findLivePlayer(game, arrowSnap.startPlayerId) : caster;
+            redrawArrow(spellBack, drawer, arrowSnap);
         }
     }
     for (const RestoredArrow &each : restoredArrows) {
@@ -15434,13 +15431,13 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         for (Damaged &m : merged) {
             if (m.card == d.card) {
                 m.dealt += d.dealt;
-                m.deathtouch |= d.deathtouch && d.dealt > 0;
+                // t8-542: deathtouch damage dealt as -1/-1 counters marks no damage but is still lethal.
+                m.deathtouch |= d.deathtouch;
                 found = true;
             }
         }
         if (!found) {
             merged.append(d);
-            merged.last().deathtouch = d.deathtouch && d.dealt > 0;
         }
     }
 
