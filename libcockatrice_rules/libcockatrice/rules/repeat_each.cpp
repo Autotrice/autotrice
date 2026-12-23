@@ -944,6 +944,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     if (!plan.useImprinted) {
                         framedCardReads << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                     }
+                } else if (plan.useImprinted && readsIterationCard(key) &&
+                           trimmed.contains(QLatin1String("IsImprinted"))) {
+                    // The handlers match IsImprinted against the cards stored on the source, not the pass's own card.
+                    r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 } else if (readsIterationCard(key) &&
                            (isRememberedCardForm(trimmed) ||
                             (plan.useImprinted &&
