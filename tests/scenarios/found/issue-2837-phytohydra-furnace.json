@@ -80,6 +80,5 @@
         ]
       }
     }
-  ],
-  "xfail": "#2837 (fix: PR #2899): on develop the doubled damage is dealt to Phytohydra instead of becoming counters, so it dies (no 7/7)"
+  ]
 }

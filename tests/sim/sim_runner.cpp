@@ -1693,24 +1693,33 @@ private:
         probeCommandsFrom = int(commandLog.size());
         result.probeStart = snapshotStart(card);
         recordSteps = true;
-        if (bolt) {
-            holdOnStack = true;
-            const bool boltCast = cast(0, bolt);
-            holdOnStack = false;
-            if (!boltCast || failed) {
-                if (!failed) {
-                    fail("setup", "the precast Lightning Bolt for " + card + " was not cast: " + castWhy);
+        // A permanent with a counter ABILITY (no spell ability of its own) is cast first: the bolt waits on the stack for its
+        // activation, because a sorcery-speed permanent cannot be cast over a spell.
+        const bool deferBolt = bolt && !probeScript.contains("A:SP$");
+        auto castBolt = [&]() {
+        {
+                holdOnStack = true;
+                const bool boltCast = cast(0, bolt);
+                holdOnStack = false;
+                if (!boltCast || failed) {
+                    if (!failed) {
+                        fail("setup", "the precast Lightning Bolt for " + card + " was not cast: " + castWhy);
+                    }
+                    return false;
                 }
-                return;
+                bool onStack = false;
+                for (const Server_Card *sc : zone(0, ZoneNames::STACK)->getCards()) {
+                    onStack = onStack || sc->getName() == precastName;
+                }
+                if (!onStack) {
+                    fail("setup", "the precast Lightning Bolt for " + card + " is not on the stack");
+                    return false;
+                }
             }
-            bool onStack = false;
-            for (const Server_Card *sc : zone(0, ZoneNames::STACK)->getCards()) {
-                onStack = onStack || sc->getName() == precastName;
-            }
-            if (!onStack) {
-                fail("setup", "the precast Lightning Bolt for " + card + " is not on the stack");
-                return;
-            }
+        return true;
+        };
+        if (bolt && !deferBolt && !castBolt()) {
+            return;
         }
         const int notesBefore = int(notes.size());
         resolveProbeBudget = 2;
@@ -1734,6 +1743,8 @@ private:
             if (!played && !failed) {
                 if (castWhy == "no_script") {
                     probeFinding("manual", "no script");
+                } else if (castWhy.startsWith("targets_unsupported")) {
+                    probeFinding("manual", "valid targets: " + castWhy.mid(21)); // the server answered "can't tell", with its reason
                 } else if (castWhy == "cast_refused" || castWhy == "unpaid") {
                     probeFinding(automated ? "support_mismatch" : "manual",
                                  castWhy + ": " + (result.refusals.isEmpty() ? QString("code %1").arg(int(lastCode)) : result.refusals.last()));
@@ -1764,6 +1775,9 @@ private:
             send(0, lore, "set lore " + QString::number(opt.probeLore));
             resolveStack();
             answerPrompts();
+        }
+        if (deferBolt && !failed && !castBolt()) {
+            return;
         }
         // Activate each activated ability once: on the second copy when there is one, else on the cast permanent.
         Server_Card *host = second ? second : cast;
@@ -3068,6 +3082,8 @@ private:
             struct Cand { int player; int card; QString zone; };
             struct Slot { QList<int> players; QList<Cand> cards; bool unique; int minT; int maxT; bool dup; };
             QList<Slot> tgtSlots;
+            const bool targetsUnsupported = re && re->status() == Response_ValidTargets::UNSUPPORTED; // the server says it cannot tell (several modes: cleave)
+            const QString unsupportedWhy = targetsUnsupported ? QString::fromStdString(re->reason()) : QString(); // before the next send replaces the response
             if (re && re->status() == Response_ValidTargets::OK) {
                 auto addSlot = [&](const auto &pids, const auto &cardRefs, int minT, int maxT, bool unique, bool dup) {
                     Slot sl{{}, {}, unique, minT, maxT, dup};
@@ -3228,7 +3244,7 @@ private:
             }
             if (tgtSlots.isEmpty() && !f.subTargets) { // a sub or mode may have no target to ask for
                 send(me, moveCmd(me, ZoneNames::STACK, ZoneNames::HAND, cardId), "no legal target, take back " + name);
-                castWhy = "no_target";
+                castWhy = targetsUnsupported ? "targets_unsupported: " + unsupportedWhy : "no_target";
                 return false;
             }
         }

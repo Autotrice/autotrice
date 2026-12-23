@@ -87,6 +87,5 @@
         ]
       }
     }
-  ],
-  "xfail": "#2837 (fix: PR #2899): on develop two Vigors let the full 3 damage through. This branch predates #2823, so combat refuses instead (\"Vigor has a damage replacement effect; send the damage by hand\") and the counters are never put"
+  ]
 }

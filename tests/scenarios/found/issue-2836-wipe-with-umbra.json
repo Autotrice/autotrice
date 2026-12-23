@@ -75,6 +75,5 @@
         }
       }
     }
-  ],
-  "xfail": "#2836 (fix: PR #2850): on develop the Umbra is moved twice and the wipe skips everything else. This branch predates #2817, so Umbra armor does not exist yet and the creature dies as well; the scenario fails for that reason here"
+  ]
 }
