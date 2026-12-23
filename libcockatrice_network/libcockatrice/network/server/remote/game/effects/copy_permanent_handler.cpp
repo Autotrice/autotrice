@@ -1134,14 +1134,24 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         return {}; // nothing matched / remembered: no copies
     }
     // The copies' creator (`Controller$`): the caster unless the link names one player (the target's controller,
-    // a remembered card's controller, ...). Several creators are not planned here: one token set per card and
-    // player would need each player's own replacements.
+    // a remembered card's controller, ...).
     QList<Server_Player *> controllers;
     if (const QString reason = resolveCopyControllers(spec, ctx, controllers); !reason.isEmpty()) {
         return reason;
     }
     if (controllers.size() != 1) {
-        return QStringLiteral("the copies go to more than one player; copy them by hand");
+        // Several creators ("each player other than its controller creates a token that's a copy of it", Fractured
+        // Identity): plan each player's own token set, so each reads their own replacements and owns their tokens.
+        for (Server_Player *controller : std::as_const(controllers)) {
+            rules::CopySpec one = spec;
+            one.controller = QStringLiteral("You");
+            EffectPlanContext playerCtx = ctx;
+            playerCtx.caster = controller;
+            if (const QString reason = planCopiesOfCards(one, playerCtx, out, cards, remembered); !reason.isEmpty()) {
+                return reason;
+            }
+        }
+        return {};
     }
     Server_Player *const controller = controllers.first();
     // `TokenAttacking$ True`: every token enters attacking the same defender, chosen once.

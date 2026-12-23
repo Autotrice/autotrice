@@ -208,6 +208,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.owner = effect.owner;
     plan.atEot = effect.atEot;
     plan.rememberTokens = effect.rememberTokens;
+    plan.rememberSource = effect.rememberSource;
     plan.pumpKeywords = effect.pumpKeywords;
     plan.pumpUntilEndOfTurn = effect.pumpUntilEndOfTurn;
     // TOKEN-COUNTERS: only the resolver's own Token step puts counters on the tokens it makes; every other maker

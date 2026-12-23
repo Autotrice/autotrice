@@ -607,6 +607,12 @@ struct Parser
             static const QSet<QString> named = {"TargetedController", "RememberedController", "RememberedOwner",
                                                 "ChosenPlayer", "ParentTarget"};
             ok = named.contains(who) || (iterationPlayer && spec.defined == QLatin1String("Remembered"));
+            if (!ok && who == QLatin1String("NonTargetedController")) {
+                // Every player but the target's controller (Fractured Identity): the target is this link's own or
+                // one an earlier link took (Defined$ Targeted).
+                ok = spec.api == CopySpec::Api::CopyPermanent &&
+                     (!spec.validTgts.isEmpty() || spec.defined == QLatin1String("Targeted"));
+            }
         }
         if (!ok || spec.populate) {
             refuse(QStringLiteral("param:%1.Controller").arg(api));
@@ -960,9 +966,9 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
               : line.api == QLatin1String("CopySpellAbility") ? Api::CopySpellAbility
                                                               : Api::CopyPermanent;
     Parser p{out, svars, apiName(out.api)};
-    if (out.api == Api::CopyPermanent) {
-        out.controller = line.param(QStringLiteral("Controller")).trimmed();
-    }
+    // Controller$ is judged by Parser::controller below (which player makes the copy / token). The copy spell reads
+    // it at resolve, so it is kept for every copy API.
+    out.controller = line.param(QStringLiteral("Controller")).trimmed();
     for (const auto &[key, rawValue] : line.params) {
         const QString value = rawValue.trimmed();
         if (isIgnoredParam(key) || isAbilityLevel(key)) {
