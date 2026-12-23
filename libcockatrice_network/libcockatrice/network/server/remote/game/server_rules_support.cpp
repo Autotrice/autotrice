@@ -2325,6 +2325,13 @@ thread_local bool unscopedAbilityRead = false;
 /// Set while livePartnerOf reads both cards of a pair, which count as paired until it knows better.
 thread_local bool checkingPair = false;
 
+/// Facts read halfway through a keyword removal or a pair check: the card still has a keyword or a partner that it may
+/// be about to lose, and a selector can ask for either, so they (and what is judged from them) aren't kept.
+bool readingHalfway()
+{
+    return keywordRemovalWalkActive() || checkingPair;
+}
+
 /// A walk that decides what the board grants or takes is running: judging the same lines again could loop.
 bool insideAbilityWalk()
 {
@@ -2367,9 +2374,7 @@ void applyGrantsAndLosses(Server_Game *game,
         }
     }
     const rules::AbilityFacts current = currentAbilityFacts(game, library, card, facts);
-    // Read halfway through a keyword removal or a pair check, the card still has a keyword or a partner that it may be
-    // about to lose, and a grant's selector can ask for either: such an answer isn't kept.
-    if (cache && !keywordRemovalWalkActive() && !checkingPair) {
+    if (cache && !readingHalfway()) {
         cache->abilityFacts.insert(card, current);
     }
     setAbilityFacts(facts, current);
@@ -3246,7 +3251,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.nonTokenNames.known = nonTokenKnown;
             }
         }
-        if (baseMap && !baseHit) {
+        if (baseMap && !baseHit && !readingHalfway()) {
             rules::CardFacts cachedBase = facts;
             cachedBase.youControl = false;
             cachedBase.isSource = false;
@@ -3642,7 +3647,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     // read after the base-facts caches: a face-down card of another player is hidden, so its answer is Unknown, not No.
     facts.suspectedKnown = !card->getFaceDown() || youControl;
     facts.isSuspected = card->isSuspected();
-    if (noHostCache) {
+    if (noHostCache && !readingHalfway()) {
         noHostCache->sourceFactsNoHost.insert(card, facts);
     }
     overlayTriggeredObjects(facts, card);
@@ -4512,7 +4517,8 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     const bool canCache = cache && players.size() == livePlayers(game).size() && !TriggeredObjectsScope::current();
     if (canCache) {
         const int walkFlags = (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) |
-                              (grantingTypes ? 4 : 0) | (includeKeywords ? 0 : 8) | (judgingAbilityChanges ? 16 : 0);
+                              (grantingTypes ? 4 : 0) | (includeKeywords ? 0 : 8) | (judgingAbilityChanges ? 16 : 0) |
+                              (readingHalfway() ? 32 : 0);
         cacheKey = {controller, source, typesMutable, walkFlags};
         if (const auto it = cache->boardViews.constFind(cacheKey); it != cache->boardViews.cend()) {
             return *it;

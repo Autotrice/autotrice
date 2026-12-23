@@ -104,7 +104,8 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     }
     const Server_CardZone *zone = card->getZone();
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
-    const bool canCache = !keywordWalkActive() && !abilityLossWalkActive() && !serverrules::isGrantingTypes();
+    const bool canCache =
+        !keywordRemovalWalk && !keywordWalkActive() && !abilityLossWalkActive() && !serverrules::isGrantingTypes();
     serverrules::BoardEvalCache *cache = (canCache && game) ? serverrules::activeEvalCache(game, library) : nullptr;
     if (cache) {
         if (const auto it = cache->combatKeywords.constFind(card); it != cache->combatKeywords.cend()) {

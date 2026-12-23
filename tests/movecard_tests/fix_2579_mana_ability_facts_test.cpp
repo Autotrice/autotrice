@@ -9,6 +9,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_eval_cache.h"
 #include "game/server_game.h"
@@ -40,6 +41,7 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <utility>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -130,6 +132,10 @@ const char *kScripts[][2] = {
               "A:AB$ Mana | Cost$ T | Produced$ G | IsPresent$ Card.Self+hasAbility Activated.otherAbility\n"},
     {"able", "Name:Test Able Asker\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nK:Outlast:2 G\n"
              "A:AB$ Mana | Cost$ T | Produced$ G | IsPresent$ Card.Self+hasAbility Activated.otherAbility\n"},
+    // A soulbond creature that makes mana while it is paired
+    {"mate", "Name:Test Mate\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\n"
+             "S:Mode$ Continuous | Affected$ Creature.Self+Paired | AddAbility$ AnyMana\n"
+             "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"},
     // Mana for flyers only, and a static that takes flying away
     {"nest", "Name:Test Nest\nManaCost:1 G\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Creature.YouCtrl+withFlying | AddAbility$ AnyMana\n"
@@ -830,7 +836,6 @@ TEST_F(ManaAbilityFactsTest, PlayerKeywordLeavesCardsKnown)
     EXPECT_EQ(is("Artifact.hasManaAbility", put(players[1], "Test Wall")), rules::Match::No);
 }
 
-// The answer doesn't depend on the cache, nor on a keyword walk reading the same card first.
 // The removal's selector reads the flyer while it still has flying: an answer about the grant from that moment must not
 // be the one the read ends with.
 TEST_F(ManaAbilityFactsTest, AGrantForFlyersEndsWithTheirFlying)
@@ -842,10 +847,33 @@ TEST_F(ManaAbilityFactsTest, AGrantForFlyersEndsWithTheirFlying)
     ASSERT_NE(put(players[1], "Test Net"), nullptr);
     EXPECT_EQ(is("Creature.withFlying", flyer), rules::Match::No);
     EXPECT_EQ(is("Creature.hasManaAbility", flyer), rules::Match::No);
+    {
+        const serverrules::BoardEvalScope scope(game, server.library);
+        EXPECT_EQ(is("Creature.hasManaAbility", flyer), rules::Match::No);
+    }
     const serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_FALSE(combatKeywordsOf(server.library, flyer).contains(QStringLiteral("Flying"))); // the walk comes first
     EXPECT_EQ(is("Creature.hasManaAbility", flyer), rules::Match::No);
 }
 
+// The pair check reads both cards as if they were still paired: that answer isn't kept when the pair has ended.
+TEST_F(ManaAbilityFactsTest, AGrantForAPairIsNotCertainOnceThePartnerIsNoCreature)
+{
+    startGame();
+    for (const auto &[partnerName, answer] :
+         {std::pair{"Test Bear", rules::Match::Yes}, std::pair{"Test Wall", rules::Match::Unknown}}) {
+        Server_Card *mate = put(players[0], "Test Mate");
+        Server_Card *partner = put(players[0], partnerName);
+        ASSERT_TRUE(mate && partner);
+        mate->setPairedWith(partner);
+        partner->setPairedWith(mate);
+        EXPECT_EQ(is("Creature.hasManaAbility", mate), answer) << partnerName;
+        const serverrules::BoardEvalScope scope(game, server.library);
+        EXPECT_EQ(is("Creature.hasManaAbility", mate), answer) << partnerName;
+    }
+}
+
+// The answer doesn't depend on the cache, nor on a keyword walk reading the same card first.
 TEST_F(ManaAbilityFactsTest, CachedAndUncachedAgree)
 {
     startGame();
