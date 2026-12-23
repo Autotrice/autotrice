@@ -675,10 +675,11 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     } else {
         spec.unsupported.append(QStringLiteral("unless:payer:") + payer);
     }
-    // tapXType and AddCounter on another permanent ask the payer to pick cards; their payment links name the caster
-    // (Tap asks the caster, ChooseCard is written as You), so only ask when the payer is the caster. t8-317: the same
-    // for the parts whose payment starts with a ChooseCard / ChoosePlayer prompt (RemoveAnyCounter from a permanent,
-    // GainLife for an opponent, PutCardToLibFromSameGrave's graveyard).
+    // AddCounter on another permanent asks the payer to pick cards; its ChooseCard link is written as You, so only
+    // ask when the payer is the caster. t8-317: the same for the parts whose payment starts with a ChooseCard /
+    // ChoosePlayer prompt (RemoveAnyCounter from a permanent, GainLife for an opponent,
+    // PutCardToLibFromSameGrave's graveyard). tapXType is paid by the payer too: its Tap link names the payer
+    // (Defined$), and the handler asks that player.
     if (spec.hasPart && spec.payer != Payer::You) {
         for (const CostPart &each : everyPart) {
             const QString where = each.description.section(QLatin1Char('/'), 0, 0);
@@ -688,11 +689,9 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
                 (each.kind == QLatin1String("RemoveAnyCounter") && !where.isEmpty() && !isSourceSelector(where)) ||
                 each.kind == QLatin1String("GainLife") || each.kind == QLatin1String("PutCardToLibFromSameGrave");
             // t8-318: an AddCounter on another permanent is paid by the trigger's player too, since its ChooseCard
-            // link names that payer (`Defined$ TriggeredCardController`), unlike the Tap link that always asks the
-            // caster.
+            // link names that payer (`Defined$ TriggeredCardController`).
             const bool addCounterByTriggerPlayer = otherPermanent && spec.payer == Payer::Triggering;
-            if (each.kind == QLatin1String("tapXType") || (otherPermanent && !addCounterByTriggerPlayer) ||
-                picksAtPayment) {
+            if ((otherPermanent && !addCounterByTriggerPlayer) || picksAtPayment) {
                 spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
                 break;
             }
@@ -830,15 +829,15 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         text = QStringLiteral("DB$ Reveal | Defined$ %1 | RevealValid$ %2 | NumCards$ %3 | PayerIsYou$ True")
                    .arg(who, valid, amount);
     } else if (part.kind == QLatin1String("tapXType")) {
-        // N untapped permanents of the type, picked by the caster (the payer when it is You). Each alternative is
-        // narrowed to the payer's own permanents.
+        // N untapped permanents of the type, picked by the link's Defined player (the payer; the caster when
+        // there is none). Each alternative is narrowed to that player's own permanents.
         QStringList alternatives;
         for (const QString &each : part.selector.split(QLatin1Char(';'))) {
             alternatives.append(each.contains(QLatin1String("YouCtrl")) ? each : each + QStringLiteral(".YouCtrl"));
         }
-        text = QStringLiteral("DB$ Tap | CardChoices$ %1 | AnyNumber$ True | ChoiceAmount$ %2 | ChoiceExactly$ True | "
-                              "ChoicePrompt$ Tap %2 permanent(s)")
-                   .arg(alternatives.join(QLatin1Char(',')), amount);
+        text = QStringLiteral("DB$ Tap | Defined$ %1 | CardChoices$ %2 | AnyNumber$ True | ChoiceAmount$ %3 | "
+                              "ChoiceExactly$ True | ChoicePrompt$ Tap %3 permanent(s)")
+                   .arg(who, alternatives.join(QLatin1Char(',')), amount);
     } else if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
         text = QStringLiteral("DB$ Sacrifice | Defined$ Self");
     } else if (part.kind == QLatin1String("Sac") && isTriggeredSourceSelector(part.selector)) {

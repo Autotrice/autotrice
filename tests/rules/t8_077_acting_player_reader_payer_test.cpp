@@ -90,6 +90,29 @@ TEST(T8077ActingPlayerReaderPayer, PlayerTargetedByIsTheLinksTargetedPlayer)
                           "UnlessPayer$ Player.targetedBy"));
 }
 
+TEST(T8077ActingPlayerReaderPayer, TapTypeCostIsPaidByTheDefinedPayer)
+{
+    // Charismatic Conqueror: the opponent who controls the triggering permanent may tap it. The Tap link names
+    // that payer, and the handler asks them (not the caster) to pick.
+    const UnlessSpec spec = parse("DB$ Token | UnlessCost$ tapXType<1/Card.TriggeredCard/that card> | "
+                                  "UnlessPayer$ TriggeredCardLKIController");
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_EQ(spec.payer, UnlessSpec::Payer::Defined);
+    const ScriptAbility pay = spec.paymentLink();
+    EXPECT_EQ(pay.api, QStringLiteral("Tap"));
+    EXPECT_EQ(pay.param(QStringLiteral("Defined")), QStringLiteral("TriggeredCardLKIController"));
+    EXPECT_EQ(pay.param(QStringLiteral("CardChoices")), QStringLiteral("Card.TriggeredCard.YouCtrl"));
+    // At payment time the payer is the one the unless question named.
+    EXPECT_EQ(spec.paymentLinks(5).first().param(QStringLiteral("Defined")),
+              QStringLiteral("RepeatEachPlayer:5"));
+    EXPECT_TRUE(supported("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                          "ValidCard$ Creature.OppCtrl+untapped | Execute$ TrigToken | TriggerZones$ Battlefield\n"
+                          "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_vampire | "
+                          "UnlessCost$ tapXType<1/Card.TriggeredCard/that card> | "
+                          "UnlessPayer$ TriggeredCardLKIController",
+                          "Creature"));
+}
+
 TEST(T8077ActingPlayerReaderPayer, PerCounterRepeatsEveryPartWhosePaymentReadsItsAmount)
 {
     // A cumulative upkeep cost is owed once per age counter. The server multiplies the part's amount and the mana,
