@@ -1,5 +1,5 @@
 /** @file clone_target_test.cpp
- *  @brief Clone CloneTarget$ Targeted and its Duration forms
+ *  @brief Clone CloneTarget$ Targeted, CloneTarget$ Valid <selector> and their Duration forms
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -394,6 +394,77 @@ TEST_F(CloneTargetTest, TargetedRefusesWhenEitherPermanentIsLeaving)
         EffectPlan plan;
         EXPECT_FALSE(handler->plan(rules::ScriptAbility::parse(line), ctx, plan).isEmpty());
         EXPECT_TRUE(plan.effects.isEmpty());
+    }
+}
+
+// VALID-CLONE-TARGET: `Defined$ Targeted` with no target of its own copies the earlier link's target, and the
+// Valid selector names the permanents that become copies (the copied card itself is left out).
+TEST_F(CloneTargetTest, InheritedTargetWithValidSelectorBecomesACopyOfTheParentTarget)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *giant = put(players[1], "Test Giant");
+    EffectPlan plan;
+    ASSERT_EQ(planLine(*this, "DB$ Clone | Defined$ Targeted | CloneTarget$ Valid Creature | Duration$ UntilEndOfTurn",
+                       nullptr, nullptr, {bear}, plan)
+                  .toStdString(),
+              std::string());
+    ASSERT_EQ(plan.effects.size(), 1);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> steps;
+    plan.effects.first()->execute(ges, steps);
+    EXPECT_EQ(giant->getCopyOf(), QString("Test Bear"));
+    EXPECT_TRUE(giant->isTempCopy());
+    EXPECT_TRUE(bear->getCopyOf().isEmpty());
+}
+
+// The Animus: the link's own target becomes a copy of the card an earlier link targeted (`Defined$ ParentTarget`),
+// read as the copied card while `CloneTarget$ ThisTargetedCard` names the permanent that becomes the copy.
+TEST_F(CloneTargetTest, ThisTargetedCardBecomesACopyOfADefinedParentTarget)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *giant = put(players[1], "Test Giant");
+    EffectPlan plan;
+    ASSERT_EQ(planLine(*this,
+                       "DB$ Clone | Defined$ ParentTarget | ValidTgts$ Creature.YouCtrl | "
+                       "CloneTarget$ ThisTargetedCard | Duration$ UntilYourNextTurn",
+                       nullptr, bear, {giant}, plan)
+                  .toStdString(),
+              std::string());
+    ASSERT_EQ(plan.effects.size(), 1);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> steps;
+    plan.effects.first()->execute(ges, steps);
+    EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
+    EXPECT_TRUE(giant->getCopyOf().isEmpty());
+}
+
+// The optional form asks once for the whole set of permanents: no plans nothing, yes plans the copies.
+TEST_F(CloneTargetTest, OptionalValidAsksBeforeBecomingACopy)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Giant");
+    const QString line = "DB$ Clone | Defined$ Targeted | CloneTarget$ Valid Creature | Optional$ True";
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
+    for (const bool accept : {false, true}) {
+        EffectPlanContext ctx;
+        ctx.game = game;
+        ctx.caster = players[0];
+        ctx.library = &server.library;
+        ctx.players = {players[0], players[1], players[2]};
+        ctx.parentTargets.append({nullptr, bear, players[0]});
+        QString asked;
+        ctx.ask = [&asked, accept](const PromptSpec &spec, QStringList &keys) {
+            asked = spec.text;
+            keys = {accept ? QStringLiteral("yes") : QStringLiteral("no")};
+            return true;
+        };
+        EffectPlan plan;
+        EXPECT_TRUE(handler->plan(rules::ScriptAbility::parse(line), ctx, plan).isEmpty());
+        EXPECT_EQ(plan.effects.size(), accept ? 1 : 0) << asked.toStdString();
+        EXPECT_FALSE(asked.isEmpty());
     }
 }
 

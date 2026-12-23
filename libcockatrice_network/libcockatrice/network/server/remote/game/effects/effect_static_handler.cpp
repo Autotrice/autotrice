@@ -728,11 +728,14 @@ public:
         entry.abilities = spec.effectAbilities;
         entry.boon = spec.boon;
         entry.boonRemaining = spec.boon ? spec.boonCount : 0;
-        // `ExileOnMoved$` with nothing remembered watches the card its lines read as `EffectSource`: the effect ends
-        // when that card leaves the named zone. A source that isn't in that zone has nothing to watch, and the
-        // effect keeps its ordinary duration.
+        // `ExileOnMoved$` / `ForgetOnMoved$` with nothing remembered watches the card its lines read as
+        // `EffectSource`: the effect ends when that card leaves the named zone. A source that isn't in that zone has
+        // nothing to watch, and the effect keeps its ordinary duration.
         if (spec.watchesEffectSource) {
-            const QStringList watched = zoneNamesOf(link.param(QStringLiteral("ExileOnMoved")));
+            const QString watches = !link.param(QStringLiteral("ExileOnMoved")).trimmed().isEmpty()
+                                        ? link.param(QStringLiteral("ExileOnMoved"))
+                                        : link.param(QStringLiteral("ForgetOnMoved"));
+            const QStringList watched = zoneNamesOf(watches);
             const Server_CardZone *sourceZone = source->getZone();
             if (!watched.isEmpty() && sourceZone && watched.contains(sourceZone->getName())) {
                 entry.exileOnMovedSource = true;
@@ -1042,7 +1045,7 @@ public:
                              ((!spec.exileOnMoved.isEmpty() && !spec.watchesLeaving) || spec.endsWhenRememberedLeave);
         // CE6: an end trigger on `IsImprinted` cards leaving the battlefield: the imprinted set is watched too.
         entry.exileOnImprintedMoved = spec.endsWhenImprintedLeave;
-        entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty() && !spec.watchesLeaving;
+        entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty() && !spec.watchesLeaving && !spec.watchesEffectSource;
         QString moved = !spec.exileOnMoved.isEmpty() ? spec.exileOnMoved : spec.forgetOnMoved;
         if (moved.isEmpty() && (spec.endsWhenRememberedLeave || spec.endsWhenImprintedLeave)) {
             moved = QStringLiteral("Battlefield");
