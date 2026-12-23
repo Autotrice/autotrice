@@ -685,7 +685,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     static const QSet<QString> allowed = {
         "RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap", "ChangeZoneTable", "Cost", "RepeatCards",
         "RepeatTypesFrom", "DefinedCards", "Zone", "ChooseOrder", "Planeswalker", "Ultimate", "StartingWith",
-        "UseImprinted",
+        "UseImprinted", "ClearRemembered",
         // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
         "IsCurse", "PrecostDesc"};
     for (const auto &[key, value] : link.params) {
@@ -761,6 +761,27 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     } else {
         r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1")
                  .arg(players.isEmpty() ? QStringLiteral("missing") : players);
+    }
+    if (link.has(QStringLiteral("ClearRemembered"))) {
+        const QString clear = link.param(QStringLiteral("ClearRemembered")).trimmed();
+        const bool overMemory = (plan.over == Over::Cards && cards.contains(QLatin1String("IsRemembered"))) ||
+                                (plan.over == Over::DefinedCards && defined == QLatin1String("Remembered"));
+        if (clear == QLatin1String("False")) {
+            // Forge's default: the remembered set stays.
+        } else if (clear != QLatin1String("True")) {
+            r << QStringLiteral("param:RepeatEach.ClearRemembered:%1").arg(clear);
+        } else if (!overMemory) {
+            // A loop that is not over the remembered set: Forge clears the set once before the passes, so the
+            // chain's own Remember writes accumulate across them (Starlight Spectacular). Only a plain card loop:
+            // a deferred one takes its subject list from memory the clear would wipe.
+            if (plan.over == Over::Cards && !plan.deferred) {
+                plan.clearRememberedBeforePasses = true;
+            } else {
+                r << QStringLiteral("param:RepeatEach.ClearRemembered");
+            }
+        } else {
+            plan.clearRemembered = true;
+        }
     }
     if (link.has(QStringLiteral("UseImprinted"))) {
         const QString use = link.param(QStringLiteral("UseImprinted")).trimmed();

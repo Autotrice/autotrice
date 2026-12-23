@@ -1165,8 +1165,11 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
 {
     // MEMORY-REFS: `Imprinted.ExiledWithSource` names the imprinted cards still in exile, the record `Imprinted`
     // keeps (an imprint forget trigger drops a card that leaves exile). Read the suffix as the plain reference.
-    const QString prop =
-        QString(rawProp).replace(QLatin1String(" Imprinted.ExiledWithSource"), QLatin1String(" Imprinted"));
+    QString prop = QString(rawProp).replace(QLatin1String(" Imprinted.ExiledWithSource"), QLatin1String(" Imprinted"));
+    // `ExiledWithSource` is the same reference as `Exiled`: the cards the source exiled that are still in exile.
+    if (prop.endsWith(QLatin1String(" ExiledWithSource"))) {
+        prop.chop(10); // "WithSource": "... ExiledWithSource" -> "... Exiled"
+    }
     kind = SharesKind::None;
     ref.clear();
     // SHARES-REFS: one shared reference set for every shares-with test; the name test also reads the zone sets.
@@ -1244,6 +1247,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
                                                 QStringLiteral("Targeted"),
                                                 QStringLiteral("TriggeredCard"),
                                                 QStringLiteral("TriggeredCardLKICopy"),
+                                                QStringLiteral("LastCastThisTurn"),
                                                 QStringLiteral("MostProminentColor")};
         if (!colorRefs.contains(ref)) {
             return false;
@@ -1611,6 +1615,9 @@ const CardFacts::ColorRef *colorRefFor(const CardFacts &card, const QString &ref
     }
     if (ref == QLatin1String("TriggeredCard") || ref == QLatin1String("TriggeredCardLKICopy")) {
         return &card.triggeredCardColorRef;
+    }
+    if (ref == QLatin1String("LastCastThisTurn")) {
+        return &card.lastCastColorRef;
     }
     return nullptr;
 }
@@ -2433,15 +2440,17 @@ Match ValidSelector::PlayerTerm::moreLands(std::optional<bool> hasMoreLands) con
     return *hasMoreLands ? Match::Yes : Match::No;
 }
 
-ValidSelector
-ValidSelector::parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
+ValidSelector ValidSelector::parseWithSVars(const QString &text,
+                                            const QMap<QString, QString> *svars,
+                                            bool allowCombatRefs,
+                                            bool allowAttackingRefs)
 {
-    ValidSelector selector = parse(text, true, true, allowCombatRefs, true);
+    ValidSelector selector = parse(text, true, true, allowCombatRefs, true, false, false, allowAttackingRefs);
     // A built-in `Count$` value (`Count$ChosenNumber`) is read from the board or the event, not from a card SVar.
     if (selector.unsupported.isEmpty() && selector.usesX() && !builtinCountVar(selector.xVar) &&
         (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
         // Name the stat tests themselves (`cmcLEX`), as without X; a selector with no named reason keeps its text.
-        selector = parse(text, false, false, allowCombatRefs);
+        selector = parse(text, false, false, allowCombatRefs, false, false, false, allowAttackingRefs);
         if (selector.unsupported.isEmpty()) {
             selector.unsupported.append(text);
         }
@@ -2449,10 +2458,12 @@ ValidSelector::parseWithSVars(const QString &text, const QMap<QString, QString> 
     return selector;
 }
 
-QStringList
-ValidSelector::unsupportedWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
+QStringList ValidSelector::unsupportedWithSVars(const QString &text,
+                                                const QMap<QString, QString> *svars,
+                                                bool allowCombatRefs,
+                                                bool allowAttackingRefs)
 {
-    return parseWithSVars(text, svars, allowCombatRefs).unsupported;
+    return parseWithSVars(text, svars, allowCombatRefs, allowAttackingRefs).unsupported;
 }
 
 /// MEMORY-REFS: Forge fuses a card type onto a zone-edge word (`Card.BottomLibrary_Creature`, the bottom card of a
@@ -2481,7 +2492,8 @@ ValidSelector ValidSelector::parse(const QString &text,
                                    bool allowCombatRefs,
                                    bool allowNamedVar,
                                    bool allowSpellBase,
-                                   bool allowStackAbilityBase)
+                                   bool allowStackAbilityBase,
+                                   bool allowAttackingRefs)
 {
     static const QSet<QString> props = {
         "YouCtrl", "YourTeamCtrl", "OppCtrl", "YouDontCtrl", "OwnerDoesntControl", "greatestPower",
@@ -2561,8 +2573,8 @@ ValidSelector ValidSelector::parse(const QString &text,
         // (`attacking Player.EnchantedBy`), so it is taken whole before the base split like the properties above.
         QString attackingWho;
         bool attackingNegated = false;
-        const bool bareCombatRefProp = allowCombatRefs && !bareAttachment && !barePlayerRef && !bareNamedProp &&
-                                       parseAttackingPlayerProp(part, attackingWho, attackingNegated);
+        const bool bareCombatRefProp = (allowCombatRefs || allowAttackingRefs) && !bareAttachment && !barePlayerRef &&
+                                       !bareNamedProp && parseAttackingPlayerProp(part, attackingWho, attackingNegated);
         QString bareKeyword;
         bool bareKeywordNegated = false;
         // A property with no base is a property of the card itself: `Valid$ withoutSuspend` is
@@ -2808,7 +2820,8 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString attackingWho;
             bool attackingNegated = false;
             QString combatValid;
-            if (allowCombatRefs && parseAttackingPlayerProp(prop, attackingWho, attackingNegated)) {
+            if ((allowCombatRefs || allowAttackingRefs) &&
+                parseAttackingPlayerProp(prop, attackingWho, attackingNegated)) {
                 // COMBAT-REFS: the attacker's defender is read from the combat state; a player form the facts
                 // cannot name stays manual rather than answering Unknown forever.
                 if (!answersAttacking(PlayerSpec::parse(attackingWho))) {
@@ -2824,7 +2837,10 @@ ValidSelector ValidSelector::parse(const QString &text,
                 continue;
             }
             if (combatRefProps.contains(prop)) {
-                if (!allowCombatRefs) {
+                // TGT-SAC-SOURCE: attackingYouOrYourPW reads the attack's player, not the source's entry.
+                const bool attackingOnly =
+                    allowAttackingRefs && !allowCombatRefs && prop == QLatin1String("attackingYouOrYourPW");
+                if (!allowCombatRefs && !attackingOnly) {
                     selector.unsupported.append(prop);
                 }
                 continue;
@@ -3234,14 +3250,25 @@ Match attackingPlayerMatch(const QString &who, const CardFacts &card)
         }
         return card.combat.attackingDefenderId == id ? Match::Yes : Match::No;
     };
-    switch (spec.kind) {
-        case PlayerSpec::Kind::You:
-            return !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::Yes : Match::No;
-        case PlayerSpec::Kind::Opponents:
+    // COMBAT-REFS: without the resolving player (a static's keyword walk) the attack's recorded defender
+    // answers You / Opponents against the source's controller. A player the facts don't name stays Unknown.
+    auto youOrOpponent = [&card](bool opponent) -> Match {
+        if (!card.attackingYouKnown) {
             if (!card.attacking) {
                 return Match::No;
             }
-            return !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::No : Match::Yes;
+            if (!card.combat.attackingDefenderKnown || card.sourceControllerId < 0) {
+                return Match::Unknown;
+            }
+            return (card.combat.attackingDefenderId == card.sourceControllerId) != opponent ? Match::Yes : Match::No;
+        }
+        return card.attackingYou != opponent ? Match::Yes : Match::No;
+    };
+    switch (spec.kind) {
+        case PlayerSpec::Kind::You:
+            return youOrOpponent(false);
+        case PlayerSpec::Kind::Opponents:
+            return youOrOpponent(true);
         case PlayerSpec::Kind::Each:
             return card.attacking ? Match::Yes : Match::No;
         case PlayerSpec::Kind::ChosenPlayer:

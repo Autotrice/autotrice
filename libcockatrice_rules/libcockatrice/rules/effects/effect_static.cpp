@@ -941,10 +941,14 @@ QStringList unsafeRememberedReaders(const ScriptAbility &link, const QMap<QStrin
     // read that set through the shared Defined reader, or only test it: Destroy, ChangeZone, GainControl, Phases,
     // DealDamage and Cleanup; Pump, PutCounter and SacrificeAll (Defined$ via definedresolver), CopyPermanent (one copy
     // of each, last-known values for a card that moved), Token (a ConditionDefined$ test), and a nested DelayedTrigger
-    // (its RememberObjects$ is read by this same spec).
-    static const QSet<QString> checked = {"Destroy",      "ChangeZone",    "GainControl", "Phases",
-                                          "DealDamage",   "Cleanup",       "Pump",        "PutCounter",
-                                          "SacrificeAll", "CopyPermanent", "Token",       "DelayedTrigger"};
+    // (its RememberObjects$ is read by this same spec). Bookkeeping is a memory link (its RememberObjects$ goes
+    // through the same definedresolver). DestroyAll matches battlefield permanents, so a carried card that moved is
+    // simply not one of them. ImmediateTrigger copies the carried objects into its reflexive offer, which re-checks
+    // each card by zone-change count when the reflexive chain reads it.
+    static const QSet<QString> checked = {
+        "Destroy", "ChangeZone",     "GainControl", "Phases",       "DealDamage",
+        "Cleanup", "Pump",           "PutCounter",  "SacrificeAll", "CopyPermanent",
+        "Token",   "DelayedTrigger", "Bookkeeping", "DestroyAll",   "ImmediateTrigger"};
     QStringList reasons;
     QSet<QString> seen;
     QString name = link.param(QStringLiteral("Execute")).trimmed();
@@ -1555,7 +1559,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             (!literal && !CountExpr::parseAmount(spec.chosenNumber, svars).isSupported())) {
             spec.reasons.append(QStringLiteral("param:Effect.SetChosenNumber.amount"));
         }
-        bool readerOk = !link.has(QStringLiteral("Triggers"));
+        bool readerOk = true;
         bool read = false;
         for (const QString &name : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
             const QString line = svars.value(name.trimmed());
@@ -1567,6 +1571,18 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 readerOk = false;
             }
             read = read || mentions;
+        }
+        // A trigger the Effect hosts reads the number in its Execute chain (`NumAtt$ +Count$ChosenNumber`,
+        // `NumDmg$ X` with `X:Count$ChosenNumber`); the server carries the stamped number into that trigger's own
+        // resolve, so such a trigger is a reader too. A trigger that never reads it is not.
+        if (link.has(QStringLiteral("Triggers"))) {
+            bool triggerReads = false;
+            for (const QString &name : link.param(QStringLiteral("Triggers")).split(QLatin1Char(','))) {
+                triggerReads =
+                    triggerReads || readsChosenNumber(ScriptAbility::parse(svars.value(name.trimmed())), svars);
+            }
+            readerOk = readerOk && triggerReads;
+            read = read || triggerReads;
         }
         if (link.has(QStringLiteral("ReplacementEffects"))) {
             // The replacement lines and the bodies they name (ReplaceWith / SubAbility) are where a counter amount

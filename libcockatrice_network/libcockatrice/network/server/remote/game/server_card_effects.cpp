@@ -8,6 +8,7 @@
 #include "effects/damage_counter_removal.h"
 #include "effects/earlier_targets.h"
 #include "effects/entering_amount.h"
+#include "effects/exiled_with.h"
 #include "effects/guarded_effect.h"
 #include "effects/link_condition_gate.h"
 #include "effects/minigame_expand.h"
@@ -983,8 +984,10 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
     }
     facts.xValue = xValue;
     effectsupport::applyTriggeredTargetFacts(facts, targeting, controller->getPlayerId());
-    if (onBattlefield && source && caster && caster->getGame()) {
+    if (onBattlefield && caster && caster->getGame()) {
         // J5c: `blockingSource` / `blockedBySource` read the source's combat entry; unknown until blocks are settled.
+        // TGT-SAC-SOURCE: the attacking forms read the caster, so they stay answerable after a cost sacrificed the
+        // source (fillCombatRelations leaves the source-relative facts unknown without it).
         serverrules::fillCombatRelations(facts, card, source, nullptr, caster->getGame()->getCombat(), caster);
     }
     const rules::Match m = spec.cards.matches(facts);
@@ -2846,6 +2849,9 @@ struct SegmentContext
     QHash<int, QList<Server_Card *>> repeatPassCards;
     /// RepeatEach groups whose subject goes into the imprinted set (`UseImprinted$ True`), not the remembered one.
     QSet<int> repeatPassImprinted;
+    /// RepeatEach groups with `ClearRemembered$ True`: the parent's remembered set is gone around each pass, so a
+    /// pass sees only its own subject and the links after the loop see empty memory.
+    QSet<int> repeatPassClear;
     /// RepeatEach group -> the players its passes are on, in pass order. While a pass is planned, its player is the
     /// remembered one, so a selector's `RememberedPlayerCtrl` / `IsRemembered` reads it.
     QHash<int, QList<Server_Player *>> repeatPassPlayers;
@@ -3167,6 +3173,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QList<int> delayedPlayers;          // DR2j: the players a reflexive trigger carries
     QList<Server_Card *> delayedChosen; // DR2j: the `RememberObjects$ ChosenCard` cards a reflexive trigger carries
     std::optional<int> delayedAmount;   // RememberNumber$: the number a delayed trigger carries
+    // The number a resolved Effect stamped with `SetChosenNumber$`: an Effect's own trigger reads it back as
+    // `Count$ChosenNumber`.
+    std::optional<int> delayedChosenNumber;
     bool typeCyclingOffer = false;
     bool conditionLapsed = false; // TRIG-RECHECK: the trigger's intervening-if is false now; it does nothing
     bool wardOffer = false;
@@ -3365,6 +3374,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return QStringLiteral("the effect this trigger came from has ended; move it away");
             }
             const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar), true);
+            // The number the Effect stamped with `SetChosenNumber$` is read by its trigger's chain.
+            delayedChosenNumber = entry->chosenNumber;
             // DELAY-S1: a delayed trigger carries the cards it remembered; the chain reads them as Remembered.
             if (entry->delayed && entry->rememberedNumber) {
                 delayedRemembers = true; // RememberNumber$: the number the setting-up resolve recorded
@@ -3622,6 +3633,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QHash<int, std::pair<int, int>> repeatPass; // chain index -> its RepeatEach and the pass: all passes are one part
     QHash<int, QList<Server_Card *>> repeatPassCards;     // RepeatEach group -> its pass subjects, in pass order
     QSet<int> repeatPassImprinted;                        // RepeatEach groups whose subject is the imprinted one
+    QSet<int> repeatPassClear;                            // RepeatEach groups that clear the remembered set
     QHash<int, QList<Server_Player *>> repeatPassPlayers; // RepeatEach group -> its pass players, in pass order
     int repeatGroups = 0;
     const auto tagPass = [&](int from, int to, int group, int pass) {
@@ -3676,6 +3688,35 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                                                          : ZoneNames::GRAVE;
         const Server_CardZone *zone = p->getZones().value(zoneName);
         return zone ? int(zone->getCards().size()) : 0;
+    };
+    // CARD-VOTE: the cards one voter may vote for: on the battlefield (the only zone a card vote reads), the cards
+    // `VoteCard$` accepts, judged as that voter sees them ("you" is the voter, CR 701.38). A card the selector can't
+    // judge refuses the vote rather than leaving it out.
+    const auto votePool = [&](Server_Player *voter, const rules::ScriptAbility &link, QList<Server_Card *> &pool,
+                              QString &why) {
+        const rules::ValidSelector selector =
+            rules::ValidSelector::parseWithSVars(link.param(QStringLiteral("VoteCard")), &expandedSvars);
+        if (!selector.isSupported()) {
+            why = QStringLiteral("this vote's cards can't be read; resolve it by hand");
+            return false;
+        }
+        for (Server_Player *player : std::as_const(players)) {
+            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *each : table ? table->getCards() : QList<Server_Card *>()) {
+                const rules::CardFacts facts = serverrules::factsOf(library, each, player == voter,
+                                                                    each == sourcePermanent, false, sourcePermanent);
+                const rules::Match match = selector.matches(facts);
+                if (match == rules::Match::Unknown) {
+                    why =
+                        QStringLiteral("can't tell whether %1 may be voted for; resolve it by hand").arg(nameOf(each));
+                    return false;
+                }
+                if (match == rules::Match::Yes) {
+                    pool.append(each);
+                }
+            }
+        }
+        return true;
     };
     auto expand = [&](auto &&self, const rules::ScriptAbility &rawLink, int depth) -> void {
         if (halted) {
@@ -3961,6 +4002,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     eachCard = ordered;
                 }
                 const int repeatGroup = repeatGroups++;
+                if (plan.clearRememberedBeforePasses) {
+                    // ClearRemembered$ on a loop that is not over the remembered set: the set is cleared once before
+                    // the first pass (the subjects are already taken above), so the chain's own Remember writes
+                    // accumulate across the passes.
+                    chain.append(rules::ScriptAbility::parse(QStringLiteral("DB$ Cleanup | ClearRemembered$ True")));
+                }
                 int pass = 0;
                 for (const auto &entry : eachCard) {
                     const int passFrom = int(chain.size());
@@ -3999,6 +4046,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     repeatPassCards[repeatGroup].append(entry.first);
                     if (plan.useImprinted) {
                         repeatPassImprinted.insert(repeatGroup);
+                    }
+                    if (plan.clearRemembered) {
+                        repeatPassClear.insert(repeatGroup);
                     }
                 }
             } else {
@@ -4496,12 +4546,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 expandedHasTarget = true;
             }
             // DR2h: TempRemember$ Chooser: the picked branch (and the fallback) read the chooser as `Remembered`. The
-            // binding is written into the spliced link, so it lives and is undone with the chain.
+            // binding is written into the spliced link, so it lives and is undone with the chain. `Player.IsRemembered`
+            // in a branch always names the chooser (it runs for them); a bare `Remembered` only with TempRemember$.
             const bool tempRemember = link.has(QStringLiteral("TempRemember"));
             const QString fallbackName = link.param(QStringLiteral("FallbackAbility")).trimmed();
             const auto boundBranch = [&](const QString &svarName, const Server_Player *chooser) {
                 const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(svarName));
-                return tempRemember ? rules::bindTempRememberedChooser(parsed, chooser->getPlayerId()) : parsed;
+                return rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
             };
             if (!fallbackName.isEmpty() && !face.svars.contains(fallbackName)) {
                 halted = true;
@@ -4793,6 +4844,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 for (const int one : std::as_const(kept)) {
                     result += one;
                 }
+                if (dice.useHighestRoll && !kept.isEmpty()) {
+                    // "roll a d20 for each player being attacked and ignore all but the highest": the highest kept
+                    // die picks the branch instead of the sum (Modifier$ still shifts the result it picks by).
+                    result = *std::max_element(kept.cbegin(), kept.cend());
+                }
                 result += modifier;
                 QStringList stores; // `name=value` pairs the handler stores for the links planned after the roll
                 if (!dice.chosenSVar.isEmpty()) {
@@ -4873,8 +4929,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (link.has(QStringLiteral("ValidTgts"))) {
                     expandedHasTarget = true; // L6a: the branch reads the flip's target (Defined$ Targeted)
                 }
-                const QString branch = dice.branchFor(result);
-                if (!branch.isEmpty()) {
+                const auto runBranch = [&](int branchResult) {
+                    const QString branch = dice.branchFor(branchResult);
+                    if (branch.isEmpty()) {
+                        return;
+                    }
                     const rules::ScriptAbility branchLink = rules::ScriptAbility::parse(face.svars.value(branch));
                     if (!branchLink.isValid()) {
                         halted = true;
@@ -4890,6 +4949,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         expandedHasTarget = true;
                     }
                     self(self, branchLink, depth + 1);
+                };
+                if (dice.subsForEach) {
+                    // "for each result": every kept die runs its own branch, in roll order (the same branch may run
+                    // twice, like a coin flipped twice).
+                    for (const int one : std::as_const(kept)) {
+                        runBranch(one);
+                        if (halted) {
+                            return;
+                        }
+                    }
+                } else {
+                    runBranch(result);
                     if (halted) {
                         return;
                     }
@@ -4908,6 +4979,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                    minigames::expand(
                        link, face, library, caster, players, chain, ask,
                        [&](const auto &b) { self(self, b, depth + 1); }, definedPlayers, halted, prompts.refusal)) {
+        } else if (linkCheck.isEmpty() &&
+                   voteexpand::cardVote(
+                       link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); }, votePool,
+                       [&](const QList<Server_Card *> &winners) {
+                           // CARD-VOTE: the cards with the most votes become this resolve's Remembered set, so
+                           // VoteSubAbility$ reads them as `Defined$ Remembered`.
+                           for (Server_Card *winner : winners) {
+                               if (!delayedCards.contains(winner)) {
+                                   delayedCards.append(winner);
+                               }
+                           }
+                           delayedRemembers = true;
+                       },
+                       halted, prompts.refusal)) {
         } else if (
             voteexpand::splice(
                 link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); },
@@ -6754,6 +6839,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                        std::move(repeatPass),
                        std::move(repeatPassCards),
                        std::move(repeatPassImprinted),
+                       std::move(repeatPassClear),
                        std::move(repeatPassPlayers),
                        std::move(branchGates),
                        std::move(unlessPayments),
@@ -6767,6 +6853,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.remembered.cards = delayedCards;
     seg.remembered.produced = delayedRemembers;
     seg.remembered.amount = delayedAmount;
+    seg.remembered.chosenNumber = delayedChosenNumber;
     // A Remember producer behind an Optional$ "may" leaves its memory known when declined: the cards stay as they
     // were (empty when none), and a number keeps its earlier value or is 0.
     if (optionalRememberCards) {
@@ -7734,6 +7821,9 @@ QString runResolveSegment(SegmentContext &seg,
         bool subjectImprinted = false;
         QList<Server_Card *> savedCards;
         bool savedProduced = false;
+        /// The loop had `ClearRemembered$ True`: the subject list was taken, so the pass starts from an empty memory
+        /// and puts an empty one back afterwards.
+        bool clearSaved = false;
         bool imprintedAdded = false;
         Server_Player *playerSubject = nullptr;
         QList<Server_Player *> savedPlayers;
@@ -7802,8 +7892,11 @@ QString runResolveSegment(SegmentContext &seg,
                     remembered.imprinted.append(card);
                 }
             } else {
-                savedCards = remembered.cards;
-                savedProduced = remembered.produced;
+                savedCards = clearSaved ? QList<Server_Card *>() : remembered.cards;
+                savedProduced = clearSaved ? false : remembered.produced;
+                if (clearSaved) {
+                    remembered.amount.reset(); // the loop cleared the remembered set, amount included
+                }
                 remembered.cards = {card};
                 remembered.produced = true;
             }
@@ -7814,8 +7907,11 @@ QString runResolveSegment(SegmentContext &seg,
                 return;
             }
             playerSubject = player;
-            savedCards = remembered.cards;
-            savedProduced = remembered.produced;
+            savedCards = clearSaved ? QList<Server_Card *>() : remembered.cards;
+            savedProduced = clearSaved ? false : remembered.produced;
+            if (clearSaved) {
+                remembered.amount.reset();
+            }
             savedPlayers = remembered.players;
             savedPlayersProduced = remembered.playersProduced;
             playerAdded = !remembered.players.contains(player);
@@ -7839,6 +7935,7 @@ QString runResolveSegment(SegmentContext &seg,
                 framedGroup = groupNow;
                 framedPass = passNowIndex;
                 if (groupNow >= 0) {
+                    passFrame.clearSaved = seg.repeatPassClear.contains(groupNow);
                     passFrame.bind(seg.repeatPassCards.value(groupNow).value(passNowIndex, nullptr),
                                    seg.repeatPassImprinted.contains(groupNow));
                     passFrame.bindPlayer(seg.repeatPassPlayers.value(groupNow).value(passNowIndex, nullptr));
@@ -7948,6 +8045,9 @@ QString runResolveSegment(SegmentContext &seg,
             seg.repeatPassCards[group] = passCards; // each pass's own subject, as the pass order
             if (plan.useImprinted) {
                 seg.repeatPassImprinted.insert(group);
+            }
+            if (plan.clearRemembered) {
+                seg.repeatPassClear.insert(group);
             }
             spliceAt(linkIndex, spliced, &passOf, group);
             --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed an empty marker)
@@ -8229,6 +8329,9 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.produced = false;
                 remembered.pendingTokenGroups.clear();
                 remembered.highestDiscarded = -1;
+                // EFFECT-REMEMBERS-WHAT-IT-MOVED: a clash's remembered clasher is forgotten too.
+                remembered.players.clear();
+                remembered.playersProduced = false;
             }
             if (link.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True")) {
                 remembered.imprinted.clear(); // RP1: a Repeat pass that starts clean
@@ -8375,8 +8478,13 @@ QString runResolveSegment(SegmentContext &seg,
             for (Server_Player *each : forgottenPlayers) {
                 remembered.players.removeAll(each);
             }
-            const bool holdsSource = sourcePermanent && sourcePermanent->getZone() &&
-                                     sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+            const bool holdsSource =
+                sourcePermanent && sourcePermanent->getZone() &&
+                (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ||
+                 // A conspiracy or commander in the command zone keeps memory too (Hold the
+                 // Perimeter remembers each player's first upkeep). Only players: a card
+                 // remembered there has no battlefield lifetime to be dropped by.
+                 (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::COMMAND) && !players.isEmpty()));
             const bool writesMemory = !remember.isEmpty() || !rememberAll.isEmpty() || !players.isEmpty();
             if (holdsSource && !sourcePermanent->isRememberedMissed() && writesMemory) {
                 // A known set is added to; an unknown one (nothing automated wrote it) is the visible set, so it
@@ -9508,6 +9616,51 @@ QString runResolveSegment(SegmentContext &seg,
                             rememberedForSelector = sourcePermanent->getRememberedCards();
                         }
                     }
+                    // MEMORY-REFS `shares...With ExiledWithSource`: the reference set is the cards the source
+                    // exiled that are still in exile, read once for the whole scan. When the record can't be
+                    // trusted the whole effect is refused rather than judged against a guessed set.
+                    rules::CardFacts::CardSetRef exiledWithRef;
+                    bool readsExiledWithSource = false;
+                    if (definedSpec.form.contains(QLatin1String("ExiledWithSource"))) {
+                        QSet<const Server_Card *> exiledWithSource;
+                        const QString reason = effecthandlers::exiledWithSourceCards(handlerContext, exiledWithSource);
+                        if (!reason.isEmpty()) {
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, reason,
+                                              QStringLiteral("resolve"));
+                            return reason;
+                        }
+                        bool namesKnown = true;
+                        bool typesKnown = true;
+                        for (const Server_Card *exiledCard : exiledWithSource) {
+                            const rules::CardFacts cf = serverrules::factsOf(
+                                library, const_cast<Server_Card *>(exiledCard), false, false, false);
+                            if (cf.nameKnown) {
+                                if (!exiledWithRef.names.names.contains(cf.name)) {
+                                    exiledWithRef.names.names.append(cf.name);
+                                }
+                            } else if (!cf.nameless) {
+                                namesKnown = false;
+                            }
+                            if (cf.cmcKnown) {
+                                if (!exiledWithRef.names.manaValues.values.contains(cf.cmc)) {
+                                    exiledWithRef.names.manaValues.values.append(cf.cmc);
+                                }
+                            } else {
+                                exiledWithRef.names.manaValues.known = false;
+                            }
+                            typesKnown = typesKnown && cf.typesKnown;
+                            exiledWithRef.types.typesMutable = exiledWithRef.types.typesMutable || cf.typesMutable;
+                            exiledWithRef.types.changeling = exiledWithRef.types.changeling || cf.changeling;
+                            for (const QString &t : cf.types) {
+                                if (!exiledWithRef.types.types.contains(t)) {
+                                    exiledWithRef.types.types.append(t);
+                                }
+                            }
+                        }
+                        exiledWithRef.names.known = namesKnown;
+                        exiledWithRef.types.known = typesKnown;
+                        readsExiledWithSource = true;
+                    }
                     for (Server_Player *stackOwner : players) {
                         Server_CardZone *stackZone = stackOwner->getZones().value(ZoneNames::STACK);
                         for (Server_Card *object : stackZone ? stackZone->getCards() : QList<Server_Card *>()) {
@@ -9519,6 +9672,9 @@ QString runResolveSegment(SegmentContext &seg,
                             if (definedSpec.form.contains(QLatin1String("IsRemembered"))) {
                                 facts.rememberedKnown = rememberedForSelector.has_value();
                                 facts.isRemembered = rememberedForSelector && rememberedForSelector->contains(object);
+                            }
+                            if (readsExiledWithSource) {
+                                facts.exiledRef = exiledWithRef;
                             }
                             const rules::Match m = definedSpec.selector.matches(facts);
                             if (m == rules::Match::Unknown) {
@@ -11986,6 +12142,7 @@ QString resumeSegment(Server_Game *game,
                        QHash<int, BranchTag>{},
                        QHash<int, std::pair<int, int>>{},
                        QHash<int, QList<Server_Card *>>{},
+                       QSet<int>{},
                        QSet<int>{},
                        QHash<int, QList<Server_Player *>>{},
                        QList<std::shared_ptr<guardedeffect::BranchGate>>{},

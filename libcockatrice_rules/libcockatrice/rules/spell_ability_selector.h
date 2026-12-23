@@ -45,9 +45,17 @@ struct SpellAbilityFacts
     bool castModesKnown = false;
     QSet<QString> castModes;
     QSet<QString> castModesUnclear;
-    /// `Static.<word>`: a special action (CR 116) rather than a spell or an ability. Only turning a face-down
-    /// permanent face up is read so far (turnUpKeyword is "Morph", "Disguise", ... exactly as the payment says).
+    /// `Static.<word>`: a special action (CR 116) rather than a spell or an ability. Which one is being judged:
+    /// turning a permanent face up (turnUpKeyword is "Morph", "Disguise", ... exactly as the payment says) or
+    /// foretelling a card from hand (CR 702.143a).
+    enum class SpecialAction
+    {
+        None,
+        TurnFaceUp,
+        Foretell,
+    };
     bool isSpecialAction = false;
+    SpecialAction specialAction = SpecialAction::None;
     bool isTurnFaceUp = false;
     QString turnUpKeyword;
 };
@@ -60,9 +68,9 @@ struct SpellAbilityFacts
  * Part 1 of this mechanism reads the plain bases, `Spell.IsTargeting <selector>`, `Spell.XCost<op><n>` and the
  * activated-ability kinds `ManaAbility`, `!ManaAbility`, `Loyalty`, `hasTapCost`, `Equip`, `Cycling`. Part 2 adds
  * the cast modes a cost can run (`Spell.Flashback`, `Spell.Bargain`, `Spell.Buyback`) and the special action
- * `Static.MorphUp`. A mode the server never offers (`Spell.Dash`, `Spell.Blitz`, ...) and any other word are
- * reported in @ref unsupported, so a caller keeps its reason and the card stays manual; later parts add
- * forms here.
+ * `Static.MorphUp`. Part 3 adds the foretell special action (`Static.Foretelling`). A mode the server never offers
+ * (`Spell.Dash`, `Spell.Blitz`, ...) and any other word are reported in @ref unsupported, so a caller keeps its
+ * reason and the card stays manual; later parts add forms here.
  */
 class SpellAbilitySelector
 {
@@ -115,7 +123,8 @@ private:
         Tri tapCost = Tri::Unset;
         Tri equip = Tri::Unset;
         Tri cycling = Tri::Unset;
-        bool morphUp = false; ///< `Static.MorphUp`
+        bool morphUp = false;  ///< `Static.MorphUp`
+        bool foretell = false; ///< `Static.Foretelling`
     };
     QList<Term> terms;
 };

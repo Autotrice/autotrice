@@ -74,12 +74,10 @@ TEST(TrigPhasePlayerParams, CheckDefinedPlayerReadsTheTrackedDesignations)
 
 TEST(TrigPhasePlayerParams, CheckDefinedPlayerKeepsWordsTheServerCannotJudge)
 {
-    // Not a designation: a remembered player's counters or a type count stay manual (the most life is read since
-    // #2487, the crime history since #2541: the turn history's crime count, judged by phaseGateHolds).
+    // Not a designation: a remembered player's counters stay manual (the most life is read since #2487, the crime
+    // history since #2541, the most-of-type gate since the player-filter slice: each is judged by phaseGateHolds).
     const QStringList unsupported = {
         "Mode$ Always | CheckDefinedPlayer$ Player.IsRemembered+counters_EQ0_Contract | IsPresent$ Card.Self | "
-        "Execute$ X",
-        "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckDefinedPlayer$ Player.withMostTypeWizardOnly | "
         "Execute$ X"};
     for (const QString &params : unsupported) {
         const TriggerSpec spec = specOf(params);
@@ -88,6 +86,11 @@ TEST(TrigPhasePlayerParams, CheckDefinedPlayerKeepsWordsTheServerCannotJudge)
                                               QStringLiteral(".CheckDefinedPlayer")))
             << params.toStdString();
     }
+    const TriggerSpec mostType = specOf("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckDefinedPlayer$ "
+                                        "Player.withMostTypeWizardOnly | Execute$ X");
+    EXPECT_EQ(mostType.designation, TriggerSpec::DesignationCondition::PlayerWithMostType);
+    EXPECT_EQ(mostType.designationType, QStringLiteral("Wizard"));
+    EXPECT_FALSE(mostType.unsupported.contains(QStringLiteral("trigger-param:Phase.CheckDefinedPlayer")));
     const TriggerSpec crime = specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | "
                                      "CheckDefinedPlayer$ You.committedCrimeThisTurn | Execute$ X");
     EXPECT_EQ(crime.designation, TriggerSpec::DesignationCondition::YouCommittedCrimeThisTurn);
