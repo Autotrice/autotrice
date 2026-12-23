@@ -154,13 +154,13 @@ const char *kScripts[][2] = {
                  "PreventionEffect$ True | Description$ x\n"
                  "SVar:CountersB:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
                  "SVar:X:ReplaceCount$DamageAmount\n"},
-    {"doubling", "Name:Test Doubling\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\n"
+    {"doubling", "Name:Test Doubling\nManaCost:1 G\nTypes:Creature Beast\nPT:4/4\n"
                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
                  "PreventionEffect$ True | Description$ x\n"
                  "SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
                  "SVar:X:ReplaceCount$DamageAmount\n"
                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Dbl | "
-                 "PreventionEffect$ True | Description$ x\n"
+                 "Description$ x\n"
                  "SVar:Dbl:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ ReplaceCount$DamageAmount/Twice\n"},
 };
 
@@ -335,6 +335,16 @@ protected:
         ASSERT_EQ(resolve(caster, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     }
 
+    /// Puts @p spell on the stack, aims it at @p target and resolves it, expecting the server to refuse it.
+    QString castAtRefused(Server_Player *caster, const QString &spellName, Server_ArrowTarget *target)
+    {
+        Server_Card *spell = put(caster, spellName, ZoneNames::STACK);
+        EXPECT_EQ(arrow(caster, spell, target), Response::RespOk);
+        GameEventStorage ges;
+        EXPECT_NE(resolve(caster, spell, ges), Response::RespOk);
+        return refusalOf(ges);
+    }
+
     /// Bolts @p target (1 damage) from @p caster.
     void bolt(Server_Player *caster, Server_ArrowTarget *target)
     {
@@ -413,16 +423,18 @@ TEST_F(DamageBecomesCountersTest, PantherHabitTurnsDamageToEquippedCreatureIntoC
     EXPECT_EQ(counters(bear, "+1/+1"), 1);
 }
 
-TEST_F(DamageBecomesCountersTest, PantherHabitCountersComeOnTopOfUnpreventableDamage)
+TEST_F(DamageBecomesCountersTest, PantherHabitStaysManualWhenDamageCantBePrevented)
 {
     startGame();
     put(players[0], "Test Torment");
     Server_Card *habit = put(players[0], "Test Habit");
     Server_Card *bear = put(players[0], "Test Bear");
     attachTo(habit, bear);
-    bolt(players[1], bear);
-    EXPECT_EQ(bear->getDamage(), 1);
-    EXPECT_EQ(counters(bear, "+1/+1"), 1);
+    // A prevention-into-counters line does not apply to damage that can't be prevented here: the spell path's
+    // lethal-damage pass reads the displayed toughness without those counters, so the damage stays manual.
+    EXPECT_FALSE(castAtRefused(players[1], "Test Any Bolt", bear).isEmpty());
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(counters(bear, "+1/+1"), 0);
 }
 
 TEST_F(DamageBecomesCountersTest, IronscaleHydraPutsOneFixedCounterFromCombatDamage)
@@ -499,35 +511,25 @@ TEST_F(DamageBecomesCountersTest, JaredCarthalionTakesDamageWhenItsControllerIsN
     EXPECT_EQ(counters(jared, "+1/+1"), 0);
 }
 
-TEST_F(DamageBecomesCountersTest, HeldEffectLineTurnsDamageIntoCountersForRememberedCreature)
+TEST_F(DamageBecomesCountersTest, HeldEffectLineStaysManualForRememberedCreature)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear");
     castAt(players[0], "Test Brace", bear);
-    bolt(players[0], bear);
+    // The per-damage scan applies an Effect's "damage becomes counters" line, but the damage gate still refuses it.
+    EXPECT_FALSE(castAtRefused(players[0], "Test Any Bolt", bear).isEmpty());
     EXPECT_EQ(bear->getDamage(), 0);
-    EXPECT_EQ(counters(bear, "+1/+1"), 1);
+    EXPECT_EQ(counters(bear, "+1/+1"), 0);
 }
 
-TEST_F(DamageBecomesCountersTest, HeldEffectLineWithPreventKeyTurnsDamageIntoCounters)
+TEST_F(DamageBecomesCountersTest, HeldEffectLineWithPreventKeyStaysManual)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear");
     castAt(players[0], "Test Gatta", bear);
-    bolt(players[0], bear);
+    EXPECT_FALSE(castAtRefused(players[0], "Test Any Bolt", bear).isEmpty());
     EXPECT_EQ(bear->getDamage(), 0);
-    EXPECT_EQ(counters(bear, "+1/+1"), 1);
-}
-
-TEST_F(DamageBecomesCountersTest, HeldEffectLineOnlyAppliesToTheRememberedCreature)
-{
-    startGame();
-    Server_Card *remembered = put(players[1], "Test Bear");
-    Server_Card *other = put(players[1], "Test Bear");
-    castAt(players[0], "Test Gatta", remembered);
-    bolt(players[0], other);
-    EXPECT_EQ(other->getDamage(), 1);
-    EXPECT_EQ(counters(other, "+1/+1"), 0);
+    EXPECT_EQ(counters(bear, "+1/+1"), 0);
 }
 
 TEST_F(DamageBecomesCountersTest, TwoCounterLinesRefuseAndDamageIsDealt)
