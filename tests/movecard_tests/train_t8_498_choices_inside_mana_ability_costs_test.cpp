@@ -101,12 +101,17 @@ const char *kScripts[][2] = {
     {"squandered", "Name:Test Squandered\nManaCost:1 B\nTypes:Enchantment\n"
                    "A:AB$ ManaReflected | Cost$ Sac<1/Land> | Valid$ Defined.Sacrificed | ReflectProperty$ Produce | "
                    "ColorOrType$ Color | SpellDescription$ Add one mana of any color that land could produce.\n"},
+    // Benthic Explorers' shape: tap this, untap a tapped land an opponent controls, add a colour that land could make.
+    {"benthic", "Name:Test Benthic\nManaCost:3 U\nTypes:Creature Merfolk\nPT:2/4\n"
+                "A:AB$ ManaReflected | Cost$ T untapYType<1/Land.OppCtrl> | Valid$ Defined.Untapped | "
+                "ReflectProperty$ Produce | ColorOrType$ Color | SpellDescription$ Add one mana of any color that "
+                "land could produce.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Squandered", "Test Bear"}) {
+    for (const char *name : {"Test Squandered", "Test Benthic", "Test Bear"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -403,4 +408,66 @@ TEST_F(ReflectPickTest, EachActivationPicksItsOwnLand)
     EXPECT_EQ(pool(players[0], QStringLiteral("r")), 1);
     EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, QStringLiteral("Forest")));
     EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, QStringLiteral("Mountain")));
+}
+
+// The parser accepts a reflection over the permanent the cost untaps, and only for `untapYType`.
+TEST(ReflectPickParse, DefinedUntappedNeedsTheUntapCost)
+{
+    const auto reasons = [](const QString &cost) {
+        const rules::CardScript script = rules::CardScript::parse(
+            QStringLiteral("Name:R\nTypes:Creature Merfolk\nA:AB$ ManaReflected | Cost$ %1 | Valid$ Defined.Untapped | "
+                           "ReflectProperty$ Produce | ColorOrType$ Color\n")
+                .arg(cost));
+        return rules::manaAbilityReasons(script.faces[0], 0);
+    };
+    EXPECT_TRUE(reasons(QStringLiteral("T untapYType<1/Land.OppCtrl>")).isEmpty());
+    EXPECT_EQ(reasons(QStringLiteral("T tapXType<1/Land>")),
+              QStringList{QStringLiteral("reflect-valid:Defined.Untapped")});
+}
+
+// The untap pick may take an opponent's tapped land; its colours are what is added, and undo taps it again.
+TEST_F(ReflectPickTest, UntappingAnOpponentsLandAddsItsColour)
+{
+    startGame();
+    Server_Card *benthic = put(players[0], QStringLiteral("Test Benthic"));
+    benthic->setSummoningSick(false);
+    Server_Card *forest = put(players[1], QStringLiteral("Forest"));
+    Server_Card *swamp = put(players[1], QStringLiteral("Swamp"));
+    ASSERT_NE(benthic, nullptr);
+    ASSERT_NE(forest, nullptr);
+    ASSERT_NE(swamp, nullptr);
+    forest->setTapped(true);
+    swamp->setTapped(true);
+
+    // First pass: both tapped lands are candidates, so G and B are provisionally offered.
+    GameEventStorage ask;
+    const Tapped asked = tap(players[0], benthic, ask);
+    ASSERT_EQ(asked.code, Response::RespOk) << reasonOf(ask, Event_GameLogNotice::MANA_REFUSED).toStdString();
+    ASSERT_TRUE(asked.response.needs_choice());
+    QStringList colours;
+    for (const auto &option : asked.response.detailed_options()) {
+        colours << QString::fromStdString(option.mana());
+    }
+    EXPECT_EQ(colours, (QStringList{QStringLiteral("B"), QStringLiteral("G")}));
+
+    // B chosen: the untap pick lists the two tapped lands.
+    GameEventStorage pick;
+    const Tapped which = tap(players[0], benthic, pick, 0, {QStringLiteral("B")});
+    ASSERT_TRUE(which.response.needs_choice());
+    EXPECT_EQ(candidatesOf(which), (QList<int>{forest->getId(), swamp->getId()}));
+
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], benthic, ges, 0, {QStringLiteral("B"), QString::number(swamp->getId())}).code,
+              Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).toStdString();
+    EXPECT_EQ(pool(players[0], QStringLiteral("b")), 1);
+    EXPECT_TRUE(benthic->getTapped());
+    EXPECT_FALSE(swamp->getTapped()) << "the picked land was untapped";
+    EXPECT_TRUE(forest->getTapped()) << "only the pick changed";
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(benthic->getTapped());
+    EXPECT_TRUE(swamp->getTapped()) << "undo taps the untapped pick again";
+    EXPECT_EQ(totalPool(players[0]), 0);
 }
