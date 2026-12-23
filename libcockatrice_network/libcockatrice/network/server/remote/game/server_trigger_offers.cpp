@@ -1305,10 +1305,20 @@ void offerTriggers(Server_Game *game,
                 context.sourceKnown = actor >= 0;
                 context.sourceIsController = actor == watcher.controller->getPlayerId();
             }
-            if (event.kind == rules::TriggerSpec::Event::Taps || event.kind == rules::TriggerSpec::Event::Untaps) {
-                // ValidPlayer$: who tapped or untapped it, carried as the event's source controller.
-                context.sourceKnown = event.sourceControllerId >= 0;
-                context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
+            if (event.kind == rules::TriggerSpec::Event::Taps || event.kind == rules::TriggerSpec::Event::Untaps ||
+                event.kind == rules::TriggerSpec::Event::TapsForMana) {
+                // ValidPlayer$ / Activator$: who tapped (or untapped) it. A TapsForMana event names the tapper as
+                // its controller; a Taps / Untaps event carries it as the source controller.
+                const int tapper = event.kind == rules::TriggerSpec::Event::TapsForMana ? event.controllerId
+                                                                                        : event.sourceControllerId;
+                const int turnPlayer = event.turnPlayerId >= 0 ? event.turnPlayerId : game->getActivePlayer();
+                context.sourceKnown = tapper >= 0;
+                context.sourceIsController = tapper == watcher.controller->getPlayerId();
+                // `Player.Active` / `Player.!Active`: the tapper has, or does not have, the turn.
+                context.sourceTurnKnown = tapper >= 0 && turnPlayer >= 0;
+                context.sourceIsTurnPlayer = tapper == turnPlayer;
+                // Attacker$: this tap was the declaration of an attacker (marked by the combat code).
+                context.tappedAsAttacker = event.tappedAsAttacker;
             }
             if (rule->subjectIsSpell) {
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
@@ -1747,6 +1757,8 @@ void offerTriggers(Server_Game *game,
                     // watcher sees them.
                     context.declared.clear();
                     context.declaredAttacked.clear();
+                    context.attackedPlayerIds.clear();
+                    context.attackedPlayersKnown = true;
                     declaredEntries.clear();
                     for (const auto &other : event.declared) {
                         if (other.controllerId != event.controllerId ||
@@ -1765,6 +1777,12 @@ void offerTriggers(Server_Game *game,
                         fillAttacked(target, other.defenderPlayerId, other.defenderCardId, other.defenderIsPlaneswalker,
                                      other.defenderIsBattle);
                         context.declaredAttacked.append(rules::attackedFactsOf(target));
+                        // PlayerCountDefinedTriggeredAttackedTargetAndYou: the attacked players, once each (a
+                        // declaration can put several attackers on one player).
+                        if (other.defenderPlayerId >= 0 &&
+                            !context.attackedPlayerIds.contains(other.defenderPlayerId)) {
+                            context.attackedPlayerIds.append(other.defenderPlayerId);
+                        }
                         declaredEntries.append(&other);
                     }
                     if (event.kind == rules::TriggerSpec::Event::Attacks) {

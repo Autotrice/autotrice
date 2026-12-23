@@ -413,7 +413,9 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         const bool readable = spec.kind == DefinedSpec::Self || spec.kind == DefinedSpec::Enchanted ||
                               spec.kind == DefinedSpec::Equipped || spec.kind == DefinedSpec::Remembered ||
                               spec.kind == DefinedSpec::Targeted || spec.kind == DefinedSpec::ChosenCard ||
-                              spec.kind == DefinedSpec::AttachedBy;
+                              // R6a: a granted ability's OriginalHost is the card that granted it (Hold for
+                              // Ransom's Aura), which the server's Defined reader resolves.
+                              spec.kind == DefinedSpec::OriginalHost || spec.kind == DefinedSpec::AttachedBy;
         if (!readable) {
             // checkLinkParams may already have named it as defined:SacrificeAll.<form>.
             const QString reason = QStringLiteral("defined:SacrificeAll.") + spec.form;
@@ -422,9 +424,17 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
             }
         }
     }
-    if (ability.has(QStringLiteral("Controller")) &&
-        ability.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")) {
-        reasons.append(QStringLiteral("param:SacrificeAll.Controller"));
+    if (ability.has(QStringLiteral("Controller"))) {
+        const QString controller = ability.param(QStringLiteral("Controller")).trimmed();
+        // OriginalHostController is the controller of the card Defined$ OriginalHost names: the same player the
+        // sacrifice below takes the card from (its own controller), so it asks for nothing more. Any other
+        // Controller$ form is not read.
+        const bool hostController =
+            controller == QLatin1String("OriginalHostController") && hasDefined && !hasValid &&
+            DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::OriginalHost;
+        if (controller != QLatin1String("You") && !hostController) {
+            reasons.append(QStringLiteral("param:SacrificeAll.Controller"));
+        }
     }
     // Defined$ Targeted reads the target of an EARLIER link (checkLinkParams keeps a link with its own ValidTgts$
     // manual, as "defined:SacrificeAll.with-ValidTgts"). With a card ValidTgts$ the two name the same subject: the

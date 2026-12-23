@@ -205,7 +205,13 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
         // F3-11: RememberedLKI reads the same cards, when the selector reads nothing a departed card loses.
         const bool lki = defined == QLatin1String("RememberedLKI") &&
                          LinkGate::lkiSelectorReadable(ability.param(QStringLiteral("ConditionPresent")).trimmed());
-        if (defined != QLatin1String("Remembered") && !lki) {
+        // No ConditionDefined$: the count is over the battlefield (Forge's default), which the handler reads.
+        // Every form the shared link gate can name as cards is read the same way here (Self, ParentTarget,
+        // TriggeredCard, ChosenCard, Sacrificed, Discarded ...); an LKI form also needs a selector that survives
+        // the move.
+        const bool lkiForm =
+            defined == QLatin1String("RememberedLKI") || defined == QLatin1String("DelayTriggerRememberedLKI");
+        if (hasCondDef && (!LinkGate::definedForm(defined) || (lkiForm && !lki))) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionDefined"));
         }
         const QString present = ability.param(QStringLiteral("ConditionPresent")).trimmed();
