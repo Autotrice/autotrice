@@ -307,6 +307,8 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("Play") ||
            // t5b-api-combat-small: each arrow is one attacker that becomes blocked, or one of the two blockers.
            api == QLatin1String("BecomesBlocked") || api == QLatin1String("SwitchBlock") ||
+           // t8-518: ChangeCombatants reselects each arrowed attacker's defender, one question per target.
+           api == QLatin1String("ChangeCombatants") ||
            // t8-474: SetState turns each arrowed permanent over ("turn any number of target creatures face down"),
            // and PeekAndReveal reveals the top card of each arrowed player's library.
            api == QLatin1String("SetState") || api == QLatin1String("PeekAndReveal");
@@ -3030,9 +3032,12 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("ThisDefinedAndTgts") && allowed.contains(key)) {
-            // THIS-DEFINED: the effect acts on its source as well as on its targets. Only `Self` is read, and only
-            // beside a ValidTgts$ the source can join (the handler appends the source permanent).
-            if (value.trimmed() != QLatin1String("Self") || !ability.has(QStringLiteral("ValidTgts"))) {
+            // THIS-DEFINED: the effect acts on its source as well as on its targets. `Self` is read beside a
+            // ValidTgts$ the source can join (the handler appends the source permanent); ChangeZone also reads
+            // `ParentTarget`, which moves the parent link's target instead (Don & Leo).
+            const QString form = value.trimmed();
+            const bool parentForm = ability.api == QLatin1String("ChangeZone") && form == QLatin1String("ParentTarget");
+            if ((form != QLatin1String("Self") && !parentForm) || !ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;

@@ -2758,11 +2758,15 @@ public:
                     "resolve it by hand");
             }
         }
+        // `ThisDefinedAndTgts$ Self` may run with no target at all (TargetMin$ 0): the source joins below, so the
+        // single-target fallback must not invent a targetless entry that would be refused as a player arrow.
         QList<EffectTarget> targets =
             useDefined ? named
                        : (!ctx.targets.isEmpty()
                               ? ctx.targets
-                              : QList<EffectTarget>{{ctx.targetPlayer, ctx.targetCard, ctx.targetController}});
+                              : (spec.sourceMovesToo
+                                     ? QList<EffectTarget>()
+                                     : QList<EffectTarget>{{ctx.targetPlayer, ctx.targetCard, ctx.targetController}}));
         if (!spec.targetsController.isEmpty()) {
             // CHANGEZONE-V6: "target card in that player's graveyard": every target is in a named player's zone.
             if (!ctx.targeted || useDefined) {
@@ -2912,20 +2916,39 @@ public:
         if (spec.sourceMovesToo) {
             // `ThisDefinedAndTgts$ Self`: the source is no target, so no target check applies to it. When it has left
             // the zone the link works on (or is phased out), only the targets move; when it is a target, it moves once.
+            // `ParentTarget`: the card the parent link targeted moves instead of the source (Don & Leo).
             if (!ctx.targeted || useDefined || playerPick || !ctx.spell || !ctx.spell->isOfferedTrigger()) {
                 return QStringLiteral("this ChangeZone is not resolved by the server yet");
             }
-            Server_Card *source = ctx.sourcePermanent;
-            if (!source) {
-                // A token that is gone, or an ability put back by an undo of this move: the two can't be told apart.
-                return QStringLiteral("the server lost track of the card this ability came from; resolve it by hand");
-            }
-            Server_CardZone *zone = source->getZone();
-            auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-            const bool alreadyTargeted = std::any_of(targets.cbegin(), targets.cend(),
-                                                     [&](const EffectTarget &each) { return each.card == source; });
-            if (holder && zone->getName() == origin && !source->getPhasedOut() && !alreadyTargeted) {
-                targets.append({nullptr, source, holder});
+            const auto alreadyTargeted = [&](const Server_Card *card) {
+                return std::any_of(targets.cbegin(), targets.cend(),
+                                   [&](const EffectTarget &each) { return each.card == card; });
+            };
+            if (spec.sourceMovesTooForm == QLatin1String("ParentTarget")) {
+                for (const EffectTarget &each : ctx.parentTargets) {
+                    if (!each.card) {
+                        continue;
+                    }
+                    Server_CardZone *zone = each.card->getZone();
+                    auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                    if (holder && zone->getName() == origin && !each.card->getPhasedOut() &&
+                        !alreadyTargeted(each.card)) {
+                        targets.append({each.player, each.card, holder});
+                    }
+                }
+            } else {
+                Server_Card *source = ctx.sourcePermanent;
+                if (!source) {
+                    // A token that is gone, or an ability put back by an undo of this move: the two can't be told
+                    // apart.
+                    return QStringLiteral(
+                        "the server lost track of the card this ability came from; resolve it by hand");
+                }
+                Server_CardZone *zone = source->getZone();
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (holder && zone->getName() == origin && !source->getPhasedOut() && !alreadyTargeted(source)) {
+                    targets.append({nullptr, source, holder});
+                }
             }
         }
         // CHANGEZONE-ATTACHED: the permanent `AttachedTo$` names, found while the card is still in the graveyard.
