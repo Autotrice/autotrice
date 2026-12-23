@@ -147,10 +147,10 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }
         // Choices$: the caster picks one matching battlefield permanent to copy. The selector must be read, and the
-        // form has no target, no Defined$ and no other controller (the tokens go to the caster).
-        if (!spec.choices.isEmpty() &&
-            (!spec.choicesSelector.isSupported() || targeted || !spec.defined.isEmpty() || spec.attacking ||
-             (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
+        // form has no target, no Defined$ and no other controller (the tokens go to the caster). `TokenAttacking$`
+        // joins the combat in the handler's copy step, the same one the single-source copy uses.
+        if (!spec.choices.isEmpty() && (!spec.choicesSelector.isSupported() || targeted || !spec.defined.isEmpty() ||
+                                        (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("valid:CopyPermanent.Choices"));
         }
         if (!targeted && DefinedSpec::parse(spec.defined).kind == DefinedSpec::ValidCards) {
