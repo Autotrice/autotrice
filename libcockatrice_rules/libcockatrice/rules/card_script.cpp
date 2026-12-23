@@ -701,8 +701,7 @@ CardScript CardScript::parse(const QString &text)
             face.triggers.append(ScriptAbility::parse(
                 QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
                                "ValidCard$ Card.Self+blitzed | Execute$ BlitzEnter | TriggerDescription$ Blitz (If "
-                               "this creature was cast for its "
-                               "blitz cost, it gains haste and \"When this creature dies, draw a card.\" Sacrifice it "
+                               "this creature was cast for its blitz cost, it gains haste and \"When this creature dies, draw a card.\" Sacrifice it "
                                "at the beginning of the next end step.)")));
             face.svars.insert(QStringLiteral("BlitzEnter"),
                               QStringLiteral("DB$ Pump | KW$ Haste | Defined$ Self | Duration$ Permanent | "
@@ -711,7 +710,10 @@ CardScript CardScript::parse(const QString &text)
                               QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | "
                                              "RememberObjects$ Self | Execute$ BlitzSac | TriggerDescription$ "
                                              "Sacrifice this creature at the beginning of the next end step."));
-            face.svars.insert(QStringLiteral("BlitzSac"), QStringLiteral("DB$ Sacrifice | Condition$ Blitzed"));
+            // The delayed trigger has no source permanent: it finds the creature by what it remembered (the same object
+            // only), and its controller can sacrifice it only while they control it.
+            face.svars.insert(QStringLiteral("BlitzSac"),
+                              QStringLiteral("DB$ SacrificeAll | Defined$ Remembered | Controller$ You"));
             face.triggers.append(ScriptAbility::parse(QStringLiteral(
                 "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ "
                 "Card.Self+blitzed | Execute$ BlitzDraw | TriggerDescription$ When this creature dies, draw a "
