@@ -2319,8 +2319,11 @@ void setAbilityFacts(rules::CardFacts &facts, const rules::AbilityFacts &abiliti
 }
 
 /// Set while a card is read outside any BoardEvalScope: the short scope opened for that one read must not make
-/// attachPowerExtremes build a whole board, which such a read never did.
+/// attachPowerExtremes build a whole board, which such a read never did. The other facts are those of a scoped read.
 thread_local bool unscopedAbilityRead = false;
+
+/// Set while livePartnerOf reads both cards of a pair, which count as paired until it knows better.
+thread_local bool checkingPair = false;
 
 /// A walk that decides what the board grants or takes is running: judging the same lines again could loop.
 bool insideAbilityWalk()
@@ -2364,7 +2367,9 @@ void applyGrantsAndLosses(Server_Game *game,
         }
     }
     const rules::AbilityFacts current = currentAbilityFacts(game, library, card, facts);
-    if (cache) {
+    // Read halfway through a keyword removal or a pair check, the card still has a keyword or a partner that it may be
+    // about to lose, and a grant's selector can ask for either: such an answer isn't kept.
+    if (cache && !keywordRemovalWalkActive() && !checkingPair) {
         cache->abilityFacts.insert(card, current);
     }
     setAbilityFacts(facts, current);
@@ -3735,11 +3740,10 @@ Server_Card *livePartnerOf(const rules::CardScriptLibrary &library, const Server
         return nullptr; // the pair is recorded on both sides, on one battlefield (a move or control change ends it)
     }
     // The partner's own facts read the pair too; the guard stops that from asking this again.
-    thread_local bool checking = false;
-    if (checking) {
+    if (checkingPair) {
         return partner;
     }
-    checking = true;
+    checkingPair = true;
     bool bothCreatures = true;
     for (const Server_Card *c : {card, static_cast<const Server_Card *>(partner)}) {
         const rules::CardFacts facts = factsOf(library, c, true, false, false, nullptr, false);
@@ -3747,7 +3751,7 @@ Server_Card *livePartnerOf(const rules::CardScriptLibrary &library, const Server
             bothCreatures = false; // stopped being a creature: the pair ends
         }
     }
-    checking = false;
+    checkingPair = false;
     return bothCreatures ? partner : nullptr;
 }
 

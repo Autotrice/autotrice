@@ -130,6 +130,12 @@ const char *kScripts[][2] = {
               "A:AB$ Mana | Cost$ T | Produced$ G | IsPresent$ Card.Self+hasAbility Activated.otherAbility\n"},
     {"able", "Name:Test Able Asker\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nK:Outlast:2 G\n"
              "A:AB$ Mana | Cost$ T | Produced$ G | IsPresent$ Card.Self+hasAbility Activated.otherAbility\n"},
+    // Mana for flyers only, and a static that takes flying away
+    {"nest", "Name:Test Nest\nManaCost:1 G\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Creature.YouCtrl+withFlying | AddAbility$ AnyMana\n"
+             "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"},
+    {"net", "Name:Test Net\nManaCost:1 G\nTypes:Enchantment\n"
+            "S:Mode$ Continuous | Affected$ Creature | RemoveKeyword$ Flying\n"},
     // Galazeth Prismari
     {"galazeth", "Name:Test Galazeth\nManaCost:2 U R\nTypes:Creature Dragon\nPT:3/4\n"
                  "S:Mode$ Continuous | Affected$ Artifact.YouCtrl | AddAbility$ AnyMana\n"
@@ -825,6 +831,21 @@ TEST_F(ManaAbilityFactsTest, PlayerKeywordLeavesCardsKnown)
 }
 
 // The answer doesn't depend on the cache, nor on a keyword walk reading the same card first.
+// The removal's selector reads the flyer while it still has flying: an answer about the grant from that moment must not
+// be the one the read ends with.
+TEST_F(ManaAbilityFactsTest, AGrantForFlyersEndsWithTheirFlying)
+{
+    startGame();
+    Server_Card *flyer = put(players[0], "Test Flyer");
+    ASSERT_NE(put(players[0], "Test Nest"), nullptr);
+    EXPECT_EQ(is("Creature.hasManaAbility", flyer), rules::Match::Yes);
+    ASSERT_NE(put(players[1], "Test Net"), nullptr);
+    EXPECT_EQ(is("Creature.withFlying", flyer), rules::Match::No);
+    EXPECT_EQ(is("Creature.hasManaAbility", flyer), rules::Match::No);
+    const serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_EQ(is("Creature.hasManaAbility", flyer), rules::Match::No);
+}
+
 TEST_F(ManaAbilityFactsTest, CachedAndUncachedAgree)
 {
     startGame();

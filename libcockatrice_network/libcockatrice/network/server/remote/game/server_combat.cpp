@@ -51,6 +51,8 @@
 
 namespace
 {
+thread_local bool keywordRemovalWalk = false;
+
 /// CONT-REMOVE-KEYWORD: the keywords the battlefield's `Mode$ Continuous | RemoveKeyword$` statics take from @p card
 /// now. A line whose selector can't be decided removes nothing and sets @p unknown. The selectors never read keywords
 /// (KeywordRemoval refuses those), so this walk can't loop back into combatKeywordsOf.
@@ -59,8 +61,7 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
 {
     QStringList removed;
     // factsOf may ask for this card's keywords while a selector is judged: a nested call answers nothing removed.
-    static thread_local bool walking = false;
-    if (walking || keywordWalkActive()) {
+    if (keywordRemovalWalk || keywordWalkActive()) {
         return removed;
     }
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
@@ -69,7 +70,7 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
             return removed;
         }
     }
-    walking = true;
+    keywordRemovalWalk = true;
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         if (!line.ability->has(QStringLiteral("RemoveKeyword"))) {
@@ -86,10 +87,15 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
             removed.append(removal.keywords);
         }
     });
-    walking = false;
+    keywordRemovalWalk = false;
     return removed;
 }
 } // namespace
+
+bool keywordRemovalWalkActive()
+{
+    return keywordRemovalWalk;
+}
 
 QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool *unknown)
 {
