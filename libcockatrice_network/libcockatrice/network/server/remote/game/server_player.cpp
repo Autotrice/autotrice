@@ -3127,7 +3127,9 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
     }
 
-    noteAbilityActivated(this, *library, card, nullptr, activationKindsOfCost(check.cost)); // CS10: AbilityCast
+    QStringList cyclingKinds = activationKindsOfCost(check.cost);
+    cyclingKinds.append(QStringLiteral("Cycling"));
+    noteAbilityActivated(this, *library, card, nullptr, cyclingKinds); // CS10: AbilityCast
     // What a "when you cycle" trigger needs is read now: the card is a new object in the graveyard afterwards.
     TriggerEvent cycled;
     cycled.kind = rules::TriggerSpec::Event::Cycled;

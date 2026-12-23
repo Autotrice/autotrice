@@ -94,6 +94,9 @@ struct AnimateSpec
 
     QStringList types;    ///< card types and supertypes added, e.g. "Artifact", "Creature"
     QStringList subTypes; ///< subtypes added, e.g. "Elemental"
+    /// `Name$ X`: the permanent's name becomes X for the duration (NAME-IN-EFFECT). A plain name only: the card's
+    /// script is still found by its own name, and a dynamic name (a chosen or imprinted one) is refused.
+    QString newName;
     bool removeCardTypes = false;
     bool removeSubTypes = false;      ///< `RemoveSubTypes$ True`: every subtype goes
     bool removeCreatureTypes = false; ///< `RemoveCreatureTypes$ True`: the creature subtypes go
