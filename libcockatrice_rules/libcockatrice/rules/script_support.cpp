@@ -463,6 +463,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::EnchantedOwner:
         case PlayerSpec::Kind::EquippedController:
         case PlayerSpec::Kind::EquippedOwner:
+        // `NonTargeted` reads this link's own target, which the resolver has when the link runs.
+        case PlayerSpec::Kind::NotTargetedPlayer:
         // The remembered set (PLAYER-SUBJECTS): players or the owner/controller of cards an earlier link
         // remembered. checkChain keeps them to chains with such a producer (or stored memory).
         case PlayerSpec::Kind::RememberedPlayers:
@@ -1831,6 +1833,19 @@ void checkParams(const ScriptAbility &ability,
         } else if (token.owner.kind == PlayerSpec::Kind::ChosenPlayer) {
             if (!playerChosen) {
                 reasons.append(QStringLiteral("token-owner:ChosenPlayer"));
+            }
+        } else if (token.owner.kind == PlayerSpec::Kind::NotTargetedPlayer) {
+            // `NonTargeted`: every player but this link's target, so the link must take a player target itself.
+            const TargetSpec tgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+            if (!ability.has(QStringLiteral("ValidTgts")) || tgts.players == TargetSpec::None || tgts.hasCards) {
+                reasons.append(QStringLiteral("token-owner:") + token.owner.form);
+            }
+        } else if (token.owner.kind == PlayerSpec::Kind::MostOfType && token.owner.fewest) {
+            // `Player.controlsCreature_EQX`: the players with the fewest creatures. X is the minimum, which only
+            // `PlayerCountPlayers$LowestValid` names; any other X would make the form mean something else.
+            if (!svars || svars->value(QStringLiteral("X")).trimmed() !=
+                              QLatin1String("PlayerCountPlayers$LowestValid Creature.YouCtrl")) {
+                reasons.append(QStringLiteral("token-owner:") + token.owner.form);
             }
         } else if (token.owner.kind != PlayerSpec::Kind::Unsupported &&
                    !definedPlayerSupported(token.owner.form, triggerScope)) {
@@ -3886,10 +3901,18 @@ void checkChain(const CardFace &face,
     }
     // EFFECT-REMEMBERS-WHAT-IT-MOVED: `NewController$ Remembered` names the player an earlier link of this chain
     // remembered (a Clash's RememberClasher$); the defined resolver reads that set at resolve.
-    if ((ability.api == QLatin1String("GainControl") || ability.api == QLatin1String("GainControlVariant")) &&
-        ability.param(QStringLiteral("NewController")).trimmed() == QLatin1String("Remembered") &&
-        flow.remembersPlayers) {
-        linkReasons.removeAll(QStringLiteral("newController:Remembered"));
+    // `NewController$ RememberedController` names the controller of the cards an earlier link remembered; without
+    // such a producer (or the source permanent's stored memory) there is nobody to name, and the resolve would refuse.
+    if (ability.api == QLatin1String("GainControl") || ability.api == QLatin1String("GainControlVariant")) {
+        const QString newController = ability.param(QStringLiteral("NewController")).trimmed();
+        if (newController == QLatin1String("Remembered")) {
+            if (flow.remembersPlayers) {
+                linkReasons.removeAll(QStringLiteral("newController:Remembered"));
+            }
+        } else if (PlayerSpec::parse(newController).kind == PlayerSpec::Kind::RememberedController && !flow.remembers &&
+                   !readsStoredMemory(face)) {
+            linkReasons.append(QStringLiteral("newController:RememberedController"));
+        }
     }
     reasons.append(linkReasons);
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
