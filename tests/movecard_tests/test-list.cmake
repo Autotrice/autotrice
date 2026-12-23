@@ -710,6 +710,7 @@ set(MOVECARD_STANDARD_TESTS
   tap_power_value_test
   tap_remember_tapped_test
   tap_untap_all_test
+  t8_464_which_step_remembered_the_card_or_player_test
   t8_471_destroy_all_and_tap_all_relative_to_test
   twisted_fates_test
   tap_untap_chosen_test

@@ -7284,6 +7284,7 @@ QString runResolveSegment(SegmentContext &seg,
         playersContext.spell = card;
         playersContext.sourcePermanent = sourcePermanent;
         playersContext.players = players;
+        playersContext.library = &library; // a leaves trigger reads its departed memory through the face
         playersContext.remembered = rememberedForPlayers;
         playersContext.chosenPlayer = chosenPlayer;
         playersContext.targetedController = targetedController;
@@ -9769,6 +9770,27 @@ QString runResolveSegment(SegmentContext &seg,
                 if (const QString why = earliertargets::players(handlerContext, affected); !why.isEmpty()) {
                     return why;
                 }
+            }
+            // RememberTargets$ / ForgetOtherTargets$ (the pair Destroy reads): the targeted players stay on the
+            // source, where a later resolve (a leaves trigger) reads them as `Defined$ Remembered`.
+            const bool rememberTargets =
+                link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
+            if (link.param(QStringLiteral("ForgetOtherTargets")).trimmed() == QLatin1String("True")) {
+                remembered.cards.clear();
+                remembered.amount.reset();
+                remembered.pendingTokenGroups.clear();
+                remembered.players.clear();
+                remembered.produced = true;
+                remembered.playersProduced = true;
+            }
+            if (rememberTargets) {
+                for (Server_Player *each : affected) {
+                    if (!remembered.players.contains(each)) {
+                        remembered.players.append(each);
+                    }
+                }
+                remembered.playersProduced = true;
+                remembered.produced = remembered.produced || !affected.isEmpty();
             }
             if (const QString reason =
                     blocked(api == QLatin1String("GainLife") ? rules::ReplacementSpec::LifeGainEvent

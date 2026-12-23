@@ -1083,6 +1083,13 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 }
                 return {};
             }
+            // F3-6: a leaves-the-battlefield trigger reads what the permanent remembered as it left.
+            if (const auto departed = departedMemoryOf(ctx); departed && departed->known) {
+                for (int id : departed->players) {
+                    byId(id);
+                }
+                return {};
+            }
             return QStringLiteral("Defined$ Remembered needs the players an earlier discard remembered, and this "
                                   "resolve has none; resolve it by hand");
         case Kind::TargetedAndYou:
