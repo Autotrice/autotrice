@@ -99,13 +99,23 @@ TEST(RepeatEachOwnParams, RepeatOptionalMessageAloneIsText)
 {
     const RepeatEachPlan text = planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalMessage$ Pick?"));
     EXPECT_TRUE(text.isSupported()) << text.reasons.join(",").toStdString();
-    // With the flag the message asks every player in turn, which the resolver does not do.
+    // On a player loop, the flag asks each player in turn (#2700).
     const RepeatEachPlan optional =
         planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalForEachPlayer$ True | "
                                "RepeatOptionalMessage$ Pick?"));
-    EXPECT_FALSE(optional.isSupported());
-    EXPECT_TRUE(reasonContains(optional.reasons, QStringLiteral("param:RepeatEach.RepeatOptionalForEachPlayer")))
-        << optional.reasons.join(",").toStdString();
+    EXPECT_TRUE(optional.isSupported()) << optional.reasons.join(",").toStdString();
+    EXPECT_TRUE(optional.optionalForEachPlayer);
+    // On a card loop or with an unrecognized value, RepeatOptionalForEachPlayer stays manual.
+    const RepeatEachPlan cardLoop =
+        planFor(QStringLiteral("RepeatCards$ Creature | RepeatOptionalForEachPlayer$ True"));
+    EXPECT_FALSE(cardLoop.isSupported());
+    EXPECT_TRUE(reasonContains(cardLoop.reasons, QStringLiteral("param:RepeatEach.RepeatOptionalForEachPlayer")))
+        << cardLoop.reasons.join(",").toStdString();
+    const RepeatEachPlan bogus =
+        planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalForEachPlayer$ Bogus"));
+    EXPECT_FALSE(bogus.isSupported());
+    EXPECT_TRUE(reasonContains(bogus.reasons, QStringLiteral("param:RepeatEach.RepeatOptionalForEachPlayer:Bogus")))
+        << bogus.reasons.join(",").toStdString();
 }
 
 TEST(RepeatEachOwnParams, PrecostDescIsTheOnlyBlockerOfTheShamanScript)
