@@ -49,6 +49,10 @@ struct AnimateSpec
     /// Animate: the animated permanent. `Defined$ Self`.
     bool defineSelf = false;
     bool defineTargeted = false;   ///< `Defined$ Targeted`: the target chosen earlier in the chain
+    /// The exact target-naming form `defineTargeted` read (`Targeted`, or `ParentTarget` for the target of the
+    /// targeted link just before this one). The handler resolves this form, so a multi-target parent link names
+    /// every one of its permanents instead of the chain's whole target list.
+    QString defineTargetedForm;
     bool defineRemembered = false; ///< `Defined$ Remembered`: the cards an earlier link of the chain remembered
     bool defineTriggered = false;  ///< `Defined$ TriggeredCard[LKICopy]`: the permanent whose event set the trigger off
     /// LKI-TRIGGERED: the `Triggered<...>LKICopy` spelling `defineTriggered` read (empty: `TriggeredCard`). The

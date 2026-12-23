@@ -28,6 +28,7 @@
 #include "../keyword_grant.h"
 #include "../land_play_static.h"
 #include "../life_static.h"
+#include "../link_condition.h"
 #include "../lose_abilities.h"
 #include "../mana_ability.h"
 #include "../mana_convert_spec.h"
@@ -968,6 +969,22 @@ QStringList unsafeRememberedReaders(const ScriptAbility &link, const QMap<QStrin
     }
     return reasons;
 }
+
+/// Whether two written `Defined$` forms name the same set of cards: everything is compared except the written
+/// spelling and an LKI suffix (`TriggeredCard` / `TriggeredCardLKICopy`, `Remembered` / `RememberedLKI`), which name
+/// the same object. A different filter, plural spelling, `ParentTarget` or stack object names another set.
+bool sameDefinedCards(const QString &a, const QString &b)
+{
+    const DefinedSpec left = DefinedSpec::parse(a);
+    const DefinedSpec right = DefinedSpec::parse(b);
+    const auto suffix = [](const QString &form) {
+        const qsizetype dot = form.indexOf(QLatin1Char('.'));
+        return dot < 0 ? QString() : form.mid(dot);
+    };
+    return left.kind == right.kind && left.parent == right.parent && left.plural == right.plural &&
+           left.stackRef == right.stackRef && left.effectSource == right.effectSource && left.zone == right.zone &&
+           suffix(a).compare(suffix(b), Qt::CaseInsensitive) == 0;
+}
 } // namespace
 
 DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QMap<QString, QString> &svars)
@@ -1176,7 +1193,13 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         const bool zoneOk = zone.isEmpty() || zones.contains(zone);
         // The compared set must exist: with neither `ConditionDefined$` nor `RememberObjects$` the compare measures
         // two empty sets and the trigger silently never happens.
-        if (present.isEmpty() || !(sameSet || chainOnly || zoneOnly) || !compareOk || !zoneOk ||
+        // The same carried set also when the two spellings differ only by an LKI suffix (TriggeredCard against
+        // TriggeredCardLKICopy): the one Defined form names the same cards. A different filter, plural spelling or
+        // ParentTarget is a different set, which the handler would judge wrongly.
+        const bool sameKind = !conditionDefined.isEmpty() && !spec.rememberObjects.isEmpty() &&
+                              LinkGate::definedForm(conditionDefined) && LinkGate::definedForm(spec.rememberObjects) &&
+                              sameDefinedCards(conditionDefined, spec.rememberObjects);
+        if (present.isEmpty() || !(sameSet || sameKind || chainOnly || zoneOnly) || !compareOk || !zoneOk ||
             (present != QLatin1String("Card") && !selector.isSupported())) {
             r << QStringLiteral("delayed:Condition");
         } else if (present != QLatin1String("Card")) {

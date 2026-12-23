@@ -356,13 +356,40 @@ struct LinkGate
         return spec.kind != Kind::Unsupported;
     }
 
-    /// The `ConditionDefined$` forms the resolve can name as cards (linkgate::definedCards on the server).
-    static bool cardFormReadable(const DefinedSpec &spec)
+    /// The `ConditionDefined$` forms the resolve can name as cards: one whitelist shared by the generic gate, the
+    /// ImmediateTrigger and Effect condition readers and the Choose family, so a form is added once.
+    /// linkgate::definedCards on the server reads each of them.
+    static bool definedForm(const DefinedSpec &spec)
     {
         using Kind = DefinedSpec::Kind;
-        static const QList<Kind> readable = {Kind::Self,       Kind::Targeted,  Kind::Enchanted,  Kind::Equipped,
-                                             Kind::Remembered, Kind::Triggered, Kind::ChosenCard, Kind::Imprinted};
+        static const QList<Kind> readable = {Kind::Self,
+                                             Kind::Targeted,
+                                             Kind::Enchanted,
+                                             Kind::Equipped,
+                                             Kind::Remembered,
+                                             Kind::Triggered,
+                                             Kind::TriggeredNew,
+                                             Kind::TriggeredAttacker,
+                                             Kind::TriggeredBlocker,
+                                             Kind::TriggeredTarget,
+                                             Kind::TriggeredSource,
+                                             Kind::TriggeredSpellAbilityTargets,
+                                             Kind::ChosenCard,
+                                             Kind::Imprinted,
+                                             Kind::OriginalHost,
+                                             Kind::Sacrificed,
+                                             Kind::DiscardedCards};
+        if (spec.kind == Kind::StackObject) {
+            // STACK-OBJECTS: the spell a SpellCast trigger is about.
+            return spec.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
+        }
         return spec.isSupported() && readable.contains(spec.kind);
+    }
+
+    /// The same whitelist for a written form (`ConditionDefined$ <form>`).
+    static bool definedForm(const QString &form)
+    {
+        return definedForm(DefinedSpec::parse(form));
     }
 
     /// Effects that read these keys themselves (RAMP-SEARCH Untap/ChangeZone from the library, DelayedTrigger's
@@ -513,7 +540,7 @@ struct LinkGate
             if (link.has(QStringLiteral("ConditionNoDifferentColors"))) {
                 const QString form = link.param(QStringLiteral("ConditionNoDifferentColors")).trimmed();
                 out.noDifferentColors = DefinedSpec::parse(form);
-                if (!cardFormReadable(out.noDifferentColors)) {
+                if (!definedForm(out.noDifferentColors)) {
                     out.reasons.append(prefix + QStringLiteral("ConditionNoDifferentColors"));
                 } else {
                     // The colours of the named cards: an effect that changes them disturbs this gate.
@@ -578,23 +605,13 @@ struct LinkGate
                 if (out.lki && !lkiSelectorReadable(present)) {
                     out.reasons.append(QStringLiteral("defined:") + form);
                 }
-                using Kind = DefinedSpec::Kind;
-                static const QList<Kind> readable = {
-                    Kind::Self, Kind::Targeted, Kind::Enchanted, Kind::Equipped, Kind::Remembered, Kind::Triggered,
-                    Kind::TriggeredNew, Kind::TriggeredAttacker, Kind::TriggeredBlocker, Kind::TriggeredTarget,
-                    Kind::TriggeredSource, Kind::TriggeredSpellAbilityTargets, Kind::ChosenCard, Kind::Imprinted,
-                    // T6u: the grantor of a granted ability, named by the shared Defined reader on the token.
-                    Kind::OriginalHost};
                 // STACK-OBJECTS: `ConditionDefined$ TriggeredSpellAbility` reads the spell a SpellCast trigger is
                 // about (the link gate names it from the offer's record).
-                const bool stackSpell = out.defined.kind == Kind::StackObject &&
-                                        out.defined.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
-                if (!out.parentTarget && !stackSpell &&
-                    (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
+                if (!out.parentTarget && !definedForm(out.defined)) {
                     out.reasons.append(QStringLiteral("defined:") + form);
                 }
-                out.reads.onTargeted =
-                    !out.parentTarget && out.defined.kind == Kind::Targeted && !link.has(QStringLiteral("ValidTgts"));
+                out.reads.onTargeted = !out.parentTarget && out.defined.kind == DefinedSpec::Kind::Targeted &&
+                                       !link.has(QStringLiteral("ValidTgts"));
                 if (link.has(QStringLiteral("PresentZone")) &&
                     link.param(QStringLiteral("PresentZone")).contains(QLatin1String("Hand"))) {
                     out.reasons.append(QStringLiteral("zone:Hand"));
@@ -690,19 +707,7 @@ struct LinkGate
             if (out.lki && !lkiSelectorReadable(present)) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
-            using Kind = DefinedSpec::Kind;
-            static const QList<Kind> readable = {
-                Kind::Self, Kind::Targeted, Kind::Enchanted, Kind::Equipped, Kind::Remembered, Kind::Triggered,
-                Kind::TriggeredNew, Kind::TriggeredAttacker, Kind::TriggeredBlocker, Kind::TriggeredTarget,
-                Kind::TriggeredSource, Kind::TriggeredSpellAbilityTargets, Kind::ChosenCard, Kind::Imprinted,
-                // T6u: the grantor of a granted ability, named by the shared Defined reader on the token.
-                Kind::OriginalHost};
-            // STACK-OBJECTS: `ConditionDefined$ TriggeredSpellAbility` reads the spell a SpellCast trigger is about
-            // (the link gate names it from the offer's record).
-            const bool stackSpell = out.defined.kind == Kind::StackObject &&
-                                    out.defined.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
-            if (!out.parentTarget && !out.sacrificed && !stackSpell &&
-                (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
+            if (!out.parentTarget && !out.sacrificed && !definedForm(out.defined)) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
