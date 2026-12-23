@@ -59,14 +59,18 @@ struct LandPlayStatic
     /// controller (unset: the board can't be read). An unreadable count never restricts. @p isRememberedPlayer: for a
     /// `Player.IsRemembered` line, whether that player is one the hosting Effect remembered.
     /// @p attackedWithCreatures: for an `attackedWithCreaturesThisTurn` term, whether that player declared an attack
-    /// with a creature this turn.
+    /// with a creature this turn. @p mostPermanents: for a `withMostPermanentInPlay` Player$, whether that player
+    /// controls more permanents than each other player (unset: the board can't be read).
     [[nodiscard]] bool affects(bool isController,
                                std::optional<bool> moreLands = std::nullopt,
                                bool isRememberedPlayer = false,
-                               bool attackedWithCreatures = false) const
+                               bool attackedWithCreatures = false,
+                               std::optional<bool> mostPermanents = std::nullopt) const
     {
         return (!rememberedPlayer || isRememberedPlayer) && target.allows(isController) &&
-               target.moreLands(moreLands) == Match::Yes && (!attackedWithCreaturesThisTurn || attackedWithCreatures);
+               target.moreLands(moreLands) == Match::Yes &&
+               target.mostPermanentsMatch(mostPermanents) == Match::Yes &&
+               (!attackedWithCreaturesThisTurn || attackedWithCreatures);
     }
 
     /// Whether a forbid applies to a play from @p fromZone, a Forge zone word ("Hand", "Graveyard", ...): one without
