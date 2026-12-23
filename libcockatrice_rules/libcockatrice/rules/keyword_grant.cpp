@@ -349,7 +349,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
     static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AddKeyword", "AddPower", "AddToughness",
                                           "AffectedZone", "EffectZone", "AddType", "SetPower", "SetToughness",
                                           "Station", "CanBlockAmount", "CanBlockAny", "AddAbility", "AddTrigger",
-                                          "AddSVar", "Goad", "SetColor",
+                                          "AddSVar", "Goad", "SetColor", "AddColor",
                                           // ANIM-SPEC-KEYS: the CDA flag is the P/T reader's (layer 7a); a keyword
                                           // granted beside it still applies.
                                           "CharacteristicDefining",
