@@ -2295,11 +2295,14 @@ public:
             !spec.chooseFromDefined.isEmpty() ||
             (origin == QLatin1String(ZoneNames::EXILE) &&
              link.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
-        // `AtRandom$ True` is otherwise read only by the untargeted hand or graveyard pick (planChosen).
-        if (spec.atRandom &&
-            (ctx.targeted || !spec.defined.isEmpty() || graveOrExile || !spec.chooser.isEmpty() ||
-             (!boundedRandom && origin != QLatin1String(ZoneNames::HAND) && origin != QLatin1String(ZoneNames::GRAVE) &&
-              origin != QLatin1String(ZoneNames::SIDEBOARD)))) {
+        // `AtRandom$ True` is otherwise read by the untargeted hand, graveyard or library pick (planChosen,
+        // planLibrarySearch).
+        const bool randomOriginOk = origin == QLatin1String(ZoneNames::HAND) ||
+                                    origin == QLatin1String(ZoneNames::GRAVE) ||
+                                    origin == QLatin1String(ZoneNames::SIDEBOARD) ||
+                                    (origin == QLatin1String(ZoneNames::DECK) && !ctx.targeted);
+        if (spec.atRandom && (ctx.targeted || !spec.defined.isEmpty() || graveOrExile || !spec.chooser.isEmpty() ||
+                              (!boundedRandom && !randomOriginOk))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // W13-CHOOSER: only the picks read Chooser$; a library search only when the searcher is the chooser.
@@ -2690,7 +2693,7 @@ public:
                     return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, &moved, who);
                 });
             if (reason.isEmpty() && imprintOn) {
-                imprint(ctx, imprintOn, moved, out);
+                imprint(ctx, imprintOn, moved, out, spec.imprintLast);
             }
             return reason;
         }
@@ -2712,7 +2715,7 @@ public:
             // T6-REMEMBER: `Imprint$ True` keeps the picked cards on the source (Anzrag's Rampage animates them). A
             // spell has no permanent, so the resolve's own imprint memory is enough.
             if (reason.isEmpty() && spec.imprint && ctx.remembered) {
-                imprint(ctx, imprintOn, moved, out);
+                imprint(ctx, imprintOn, moved, out, spec.imprintLast);
             }
             return reason;
         }
@@ -3211,7 +3214,7 @@ public:
             for (const EffectTarget &each : targets) {
                 moved.append(each.card);
             }
-            imprint(ctx, imprintOn, moved, out);
+            imprint(ctx, imprintOn, moved, out, spec.imprintLast);
         }
         // `FaceDownSetType$`: types beyond the face-down "Creature" last like a StaticEffect$ does.
         const bool faceDownTypes = std::any_of(spec.faceDownSetType.cbegin(), spec.faceDownSetType.cend(),
@@ -3306,12 +3309,17 @@ public:
     }
 
     /// CHOSEN-STATE: after the moves, @p cards are imprinted on @p source (for this resolve and later ones).
-    static void
-    imprint(const EffectPlanContext &ctx, Server_Card *source, const QList<Server_Card *> &cards, EffectPlan &out)
+    /// `ImprintLast$ True` keeps only the last moved card (Duplicant reads back the last card exiled with it).
+    static void imprint(const EffectPlanContext &ctx,
+                        Server_Card *source,
+                        const QList<Server_Card *> &cards,
+                        EffectPlan &out,
+                        bool lastOnly = false)
     {
-        ctx.remembered->imprinted.append(cards);
+        const QList<Server_Card *> kept = lastOnly && cards.size() > 1 ? QList<Server_Card *>{cards.last()} : cards;
+        ctx.remembered->imprinted.append(kept);
         if (source) { // a spell has no permanent to keep the cards on: this resolve's memory is enough
-            out.effects.append(effecthandlers::makeImprintEffect(source, cards));
+            out.effects.append(effecthandlers::makeImprintEffect(source, kept));
         }
     }
 
@@ -4070,8 +4078,10 @@ private:
         QList<Server_Card *> chosen;
         // `AtRandom$ True`: the server picks `most` of the candidates itself; nobody is asked. Q6b: a pool bounded by
         // cards the effect knows (ExiledWithSource, ChooseFromDefined) may hold another player's cards.
+        // A random pick across every graveyard (Call from the Grave) enters under the caster's control like the
+        // picked one: the other graveyards' cards are the point, not a reason to refuse.
         if (spec.atRandom &&
-            (!ctx.spell || !rng || spec.reorder || graveOrExile || anyGrave || (!holders.isEmpty() && !boundedPool))) {
+            (!ctx.spell || !rng || spec.reorder || graveOrExile || (!holders.isEmpty() && !boundedPool && !anyGrave))) {
             return manual;
         }
         const bool forced = !spec.atRandom && mustChoose && candidates.size() <= wanted;
@@ -4731,7 +4741,7 @@ private:
         }
         if (spec.imprint && ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
             ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-            imprint(ctx, ctx.sourcePermanent, cards, out);
+            imprint(ctx, ctx.sourcePermanent, cards, out, spec.imprintLast);
         }
         return {};
     }

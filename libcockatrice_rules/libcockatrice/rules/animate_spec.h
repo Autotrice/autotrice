@@ -48,7 +48,7 @@ struct AnimateSpec
 
     /// Animate: the animated permanent. `Defined$ Self`.
     bool defineSelf = false;
-    bool defineTargeted = false;   ///< `Defined$ Targeted`: the target chosen earlier in the chain
+    bool defineTargeted = false; ///< `Defined$ Targeted`: the target chosen earlier in the chain
     /// The exact target-naming form `defineTargeted` read (`Targeted`, or `ParentTarget` for the target of the
     /// targeted link just before this one). The handler resolves this form, so a multi-target parent link names
     /// every one of its permanents instead of the chain's whole target list.
@@ -64,7 +64,10 @@ struct AnimateSpec
     bool defineMemory = false;
     QString defineMemoryForm;
     bool noteRemembered = false; ///< `RememberObjects$ RememberedLKI`: note those cards on the animated permanents
-    TargetSpec targets;          ///< `ValidTgts$`
+    /// `RememberAnimated$ True` / `RememberTargets$ True`: the animated cards join the resolve's remembered set, so a
+    /// later link reads them as `Defined$ Remembered` (Rise and Shine's counters, Flourishing Grapple's damage).
+    bool remembersAffected = false;
+    TargetSpec targets; ///< `ValidTgts$`
     bool hasTargets = false;
     ValidSelector validCards; ///< AnimateAll's `ValidCards$`
 
