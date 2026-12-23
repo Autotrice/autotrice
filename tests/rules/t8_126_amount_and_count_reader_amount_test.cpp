@@ -49,11 +49,12 @@ TEST(AmountReaderTest, DiceAndCoinAmountsReadComputedCounts)
     EXPECT_FALSE(reasonsOf(dice).contains(QStringLiteral("param:RollDice.Amount")))
         << joined(reasonsOf(dice)).toStdString();
 
-    const QString coin = QStringLiteral("A:SP$ ChooseNumber | Defined$ You | Min$ 1 | Max$ 5 | SubAbility$ DBFlip\n"
-                                        "SVar:DBFlip:DB$ FlipCoin | Amount$ X | WinSubAbility$ DBWin | LoseSubAbility$ DBLose\n"
-                                        "SVar:X:Count$ChosenNumber\n"
-                                        "SVar:DBWin:DB$ Draw | NumCards$ 1\n"
-                                        "SVar:DBLose:DB$ LoseLife | LifeAmount$ 1\n");
+    const QString coin =
+        QStringLiteral("A:SP$ ChooseNumber | Defined$ You | Min$ 1 | Max$ 5 | SubAbility$ DBFlip\n"
+                       "SVar:DBFlip:DB$ FlipCoin | Amount$ X | WinSubAbility$ DBWin | LoseSubAbility$ DBLose\n"
+                       "SVar:X:Count$ChosenNumber\n"
+                       "SVar:DBWin:DB$ Draw | NumCards$ 1\n"
+                       "SVar:DBLose:DB$ LoseLife | LifeAmount$ 1\n");
     EXPECT_FALSE(reasonsOf(coin).contains(QStringLiteral("param:FlipCoin.Amount")))
         << joined(reasonsOf(coin)).toStdString();
 }
@@ -61,9 +62,9 @@ TEST(AmountReaderTest, DiceAndCoinAmountsReadComputedCounts)
 // Luck Bobblehead: X is the Bobbleheads you control. Still manual: the shared subtype list has no Bobblehead word.
 TEST(AmountReaderTest, BobbleheadSubtypeCountStaysManual)
 {
-    const QString body =
-        QStringLiteral("A:AB$ RollDice | Cost$ 1 T | Amount$ X | Sides$ 6 | MaxRollsResults$ True | EvenOddResults$ True\n"
-                       "SVar:X:Count$Valid Card.Bobblehead+YouCtrl\n");
+    const QString body = QStringLiteral(
+        "A:AB$ RollDice | Cost$ 1 T | Amount$ X | Sides$ 6 | MaxRollsResults$ True | EvenOddResults$ True\n"
+        "SVar:X:Count$Valid Card.Bobblehead+YouCtrl\n");
     EXPECT_TRUE(reasonsOf(body).contains(QStringLiteral("param:RollDice.Amount")))
         << joined(reasonsOf(body)).toStdString();
 }
@@ -77,8 +78,8 @@ TEST(AmountReaderTest, TimeTravelLiteralAmountIsRead)
 
 TEST(AmountReaderTest, TimeTravelAmountMustBeAPositiveLiteral)
 {
-    EXPECT_TRUE(reasonsOf(QStringLiteral("A:SP$ TimeTravel | Amount$ 0"))
-                    .contains(QStringLiteral("param:TimeTravel.Amount")));
+    EXPECT_TRUE(
+        reasonsOf(QStringLiteral("A:SP$ TimeTravel | Amount$ 0")).contains(QStringLiteral("param:TimeTravel.Amount")));
     EXPECT_TRUE(reasonsOf(QStringLiteral("A:SP$ TimeTravel | Amount$ X\nSVar:X:Count$Valid Creature.YouCtrl"))
                     .contains(QStringLiteral("param:TimeTravel.Amount")));
 }
@@ -99,10 +100,10 @@ TEST(AmountReaderTest, ChangeZoneAmountMatchingChangeNumIsRead)
 // Candela: the ChangeZone is granted by a continuous ability (AddAbility$), read by the same check.
 TEST(AmountReaderTest, GrantedChangeZoneAmountMatchingChangeNumIsRead)
 {
-    const QString body = QStringLiteral(
-        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ ABZone\n"
-        "SVar:ABZone:AB$ ChangeZone | Cost$ 1 | Origin$ Hand | Destination$ Battlefield | Amount$ 1 | "
-        "ChangeType$ Creature | ChangeNum$ 1\n");
+    const QString body =
+        QStringLiteral("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ ABZone\n"
+                       "SVar:ABZone:AB$ ChangeZone | Cost$ 1 | Origin$ Hand | Destination$ Battlefield | Amount$ 1 | "
+                       "ChangeType$ Creature | ChangeNum$ 1\n");
     EXPECT_FALSE(reasonsOf(body).contains(QStringLiteral("granted:param:ChangeZone.Amount")))
         << joined(reasonsOf(body)).toStdString();
 }
@@ -149,10 +150,10 @@ TEST(AmountReaderTest, EffectAmountStaysManual)
 
 TEST(AmountReaderTest, SetStateAmountStaysManual)
 {
-    const QString body = QStringLiteral(
-        "A:SP$ SetState | MinAmount$ 0 | Amount$ X | Choices$ Human.Werewolf+YouCtrl+CanTransform | "
-        "ChoiceTitle$ Choose any number of Human Werewolves you control | Mode$ Transform\n"
-        "SVar:X:Count$Valid Human.Werewolf+YouCtrl+CanTransform\n");
+    const QString body =
+        QStringLiteral("A:SP$ SetState | MinAmount$ 0 | Amount$ X | Choices$ Human.Werewolf+YouCtrl+CanTransform | "
+                       "ChoiceTitle$ Choose any number of Human Werewolves you control | Mode$ Transform\n"
+                       "SVar:X:Count$Valid Human.Werewolf+YouCtrl+CanTransform\n");
     EXPECT_TRUE(reasonsOf(body).contains(QStringLiteral("param:SetState.Amount")))
         << joined(reasonsOf(body)).toStdString();
 }
