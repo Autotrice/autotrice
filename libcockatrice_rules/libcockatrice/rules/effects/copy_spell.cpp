@@ -18,6 +18,7 @@
 #include "../copy_spec.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../script_support.h"
 
 namespace rules
 {
@@ -47,6 +48,16 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool, const QMap<QStrin
         reasons.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
     }
     const bool targeted = !spec.validTgts.isEmpty();
+    if (!spec.targetValidTargeting.isEmpty()) {
+        // T5-TARGET-KEYS: the copied stack object must itself target what the filter names (Mirror Sheen: "that
+        // targets you"). The server checks it on the offered stack objects and on the drawn arrow, so only a
+        // targeted link with a filter the shared reader understands is read.
+        const QStringList filter = targetValidTargetingReasons(
+            spec.targetValidTargeting, QStringLiteral("param:CopySpellAbility.TargetValidTargeting"));
+        if (!targeted || !filter.isEmpty()) {
+            reasons.append(QStringLiteral("param:CopySpellAbility.TargetValidTargeting"));
+        }
+    }
     // STACK-OBJECTS: another stack object, a remembering, the spawning ability or what an earlier link targeted as
     // the copy's source.
     static const QSet<QString> stackForms = {"TriggeredSpellAbility", "TriggeredSourceSA", "Parent", "Remembered",

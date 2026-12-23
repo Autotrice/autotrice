@@ -47,8 +47,9 @@ public:
     DelayedTriggerEffect(Server_Game *_game,
                          const EffectStatic &_entry,
                          const QList<Server_Card *> &_cards,
-                         bool _dropMoved)
-        : game(_game), entry(_entry), cards(_cards), dropMoved(_dropMoved)
+                         bool _dropMoved,
+                         bool _stackable)
+        : game(_game), entry(_entry), cards(_cards), dropMoved(_dropMoved), stackable(_stackable)
     {
     }
 
@@ -66,12 +67,31 @@ public:
                 }
             }
         }
-        entry.id = game->addEffectStatic(entry);
+        bool deduped = false;
+        if (!stackable) {
+            // `Stackable$ False`: the same delayed trigger from a card of the same name, held by the same controller,
+            // is already active, so resolving the link again makes no second one.
+            const Server_Card *self = serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+            for (const EffectStatic &existing : game->getEffectStatics()) {
+                const Server_Card *other = serverrules::effectSourceCard(game, existing);
+                EffectStatic probe = existing;
+                probe.id = entry.id;
+                probe.sourcePlayerId = entry.sourcePlayerId;
+                probe.sourceCardId = entry.sourceCardId;
+                if (self && other && other->getName() == self->getName() && probe == entry) {
+                    deduped = true;
+                    break;
+                }
+            }
+        }
+        if (!deduped) {
+            entry.id = game->addEffectStatic(entry);
+        }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
         undoStep.playerId = entry.controllerId;
-        undoStep.data.insert(QStringLiteral("effectId"), entry.id);
+        undoStep.data.insert(QStringLiteral("effectId"), deduped ? -1 : entry.id);
         undoSteps.append(undoStep);
     }
 
@@ -80,6 +100,7 @@ private:
     EffectStatic entry;
     QList<Server_Card *> cards;
     bool dropMoved; ///< a remembered card that leaves its (non-battlefield) zone is forgotten
+    bool stackable; ///< `Stackable$ False`: a second identical delayed trigger from the same source is not made
 };
 
 /// DELAYED-REFS: the card @p which names in @p event; null when it has moved since. False when the event supplied no
@@ -458,7 +479,7 @@ public:
             }
             entry.rememberedNumber = ctx.remembered->amount;
         }
-        out.effects.append(std::make_shared<DelayedTriggerEffect>(ctx.game, entry, cards, fromEvent));
+        out.effects.append(std::make_shared<DelayedTriggerEffect>(ctx.game, entry, cards, fromEvent, spec.stackable));
         return {};
     }
 

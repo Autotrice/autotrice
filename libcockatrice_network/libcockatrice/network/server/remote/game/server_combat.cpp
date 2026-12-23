@@ -1200,6 +1200,12 @@ static void offerAttackTriggers(Server_Game *game,
 {
     CombatState &state = game->getCombat();
     QList<TriggerEvent> events = tapEvents; // attackers that tapped as they were declared (Mode$ Taps)
+    // These taps are what declaring the attackers did: `Attacker$ True` matches them, `Attacker$ False` rejects them.
+    for (TriggerEvent &tapped : events) {
+        if (tapped.kind == rules::TriggerSpec::Event::Taps) {
+            tapped.tappedAsAttacker = true;
+        }
+    }
     // Every declared attacker, for ValidAttackersAmount$ (AttackersDeclared / OneTarget).
     QList<TriggerEvent::DeclaredAttacker> declared;
     for (const CombatAttack &attack : state.getAttacks()) {

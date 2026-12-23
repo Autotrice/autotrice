@@ -910,6 +910,10 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, card, player == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card, ctx.sourcePermanent);
+                // CHOOSE-TYPE-SPELLS: an earlier ChooseType/ChooseColor/NameCard link of this resolve chose a type,
+                // colour or name; a selector over these cards reads it (`Bookkeeping | RememberAll$
+                // Creature.ChosenType`), the same way counts over the board read it (effectsupport::buildBoardShared).
+                effectsupport::applySpellChosenType(facts, ctx.remembered);
                 if (battlefield) {
                     // COMBAT-SELECTOR-PROPS: `blockedBySource` and kin read the current combat and the
                     // remembered cards.
@@ -1076,6 +1080,14 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             one(ctx.targetPlayer);
             if (ctx.caster != ctx.targetPlayer) {
                 one(ctx.caster);
+            }
+            return {};
+        case Kind::NotTargetedPlayer:
+            // `NonTargeted`: every player still in the game except the one this link targeted (Death by Dragons).
+            for (Server_Player *p : ctx.players) {
+                if (p != ctx.targetPlayer) {
+                    one(p);
+                }
             }
             return {};
         case Kind::ChosenAndYou:
@@ -1313,6 +1325,22 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::EquippedController:
             one(controllerOf(host()));
             return {};
+        case Kind::OriginalHostController: {
+            // R6a: the controller of the card the ability was printed on (a granted ability token keeps its
+            // grantor), else of the ability's own source.
+            Server_Card *original = ctx.spell ? ctx.spell->getOriginalHost() : nullptr;
+            if (!original) {
+                original = ctx.sourcePermanent;
+            }
+            Server_Player *controller = controllerOf(original);
+            if (!controller) {
+                return QStringLiteral("Defined$ %1 needs the card the ability came from, and it has no controller "
+                                      "now; resolve it by hand")
+                    .arg(spec.form);
+            }
+            one(controller);
+            return {};
+        }
         case Kind::EnchantedOwner:
         case Kind::EquippedOwner: {
             Server_Card *hostCard = host();
@@ -1592,7 +1620,8 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 return QStringLiteral("Defined$ %1 needs the board; resolve it by hand").arg(spec.form);
             }
             QList<std::pair<Server_Player *, int>> counts;
-            int most = -1;
+            int extreme = -1;
+            bool any = false;
             for (Server_Player *p : ctx.players) {
                 if (!p || p->getConceded()) {
                     continue;
@@ -1623,11 +1652,15 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                     }
                 }
                 counts.append({p, count});
-                most = qMax(most, count);
+                // `Player.controlsCreature_EQX` names the fewest (every tied player), the other forms the most.
+                if (!any || (spec.fewest ? count < extreme : count > extreme)) {
+                    extreme = count;
+                    any = true;
+                }
             }
             QList<Server_Player *> named;
             for (const auto &[p, count] : counts) {
-                if (count == most) {
+                if (count == extreme) {
                     named.append(p);
                 }
             }

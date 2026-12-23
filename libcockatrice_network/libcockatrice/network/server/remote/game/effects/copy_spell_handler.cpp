@@ -17,6 +17,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -27,6 +28,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -198,6 +200,7 @@ public:
                 ges.enqueueGameEvent(event, caster->getPlayerId());
             }
             ids.append(copy->getId());
+            copies.append(copy);
             // P5d: Mode$ SpellCopy triggers see the copied spell (a copy is made, not cast). A copied ability is
             // not a spell, so only a spell original is noted.
             if (!original->isOfferedTrigger() && !original->isOfferedAbility()) {
@@ -227,6 +230,13 @@ public:
         undoSteps.append(step);
     }
 
+    /// `RememberNewCard$` / `RememberCopies$`: the copies are filed under the link's token group, so the later links
+    /// of this resolve name them as remembered cards (the resolver pauses before the first reader).
+    [[nodiscard]] QList<Server_Card *> madeTokens() const override
+    {
+        return copies;
+    }
+
 private:
     Server_Game *game;
     Server_Player *caster;
@@ -234,6 +244,7 @@ private:
     const rules::CardScriptLibrary *library; ///< to read the original's face (a permanent spell or not)
     int amount;
     bool nonLegendary; ///< `NonLegendary$ True`: the copy of a legendary permanent spell isn't legendary
+    QList<Server_Card *> copies; ///< the copies execute() made
 };
 
 class CopySpellHandler : public EffectHandler
@@ -430,6 +441,21 @@ public:
                 out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount,
                                                                      spec.nonLegendary));
             }
+        }
+        if (spec.rememberNewCard || spec.rememberCopies) {
+            // The copies exist only once the plan runs: they join one token group, which the resolver turns into
+            // remembered cards when it resumes before the first link that reads them (TOKEN-MEMORY).
+            if (!ctx.remembered || !ctx.nextTokenGroup) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                  QStringLiteral("the copy's new card has nowhere to be remembered"),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral("this copy's new card can't be remembered here; copy by hand");
+            }
+            const int group = (*ctx.nextTokenGroup)++;
+            for (const auto &effect : out.effects) {
+                effect->tokenGroup = group;
+            }
+            ctx.remembered->pendingTokenGroups.append(group);
         }
         return {};
     }
