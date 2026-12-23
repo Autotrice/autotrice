@@ -711,6 +711,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_482_damage_to_a_creature_replaced_by_other_test
   t8_520_combat_bonuses_exalted_bushido_rampage_flankin_test
   t8_557_flash_for_a_price_mayflashcost_mayflashsac_test
+  t8_561_required_extra_cost_reveal_and_behold_options_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -750,6 +751,8 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_504_what_an_effect_remembers_test
   t8_519_four_one_card_loop_and_choice_pieces_test
   t8_511_choices_while_turning_face_up_test
+  train_t8_529_evolve_job_select_and_for_mirrodin_test
+  train_t8_542_infect_and_wither_combat_damage_to_creatures_test
   train_t8_544_printed_prevent_all_cardname_sentences_test
   train_t8_528_dies_triggers_persist_undying_soulshift_afterl_test
   t8_514_loops_that_stop_to_ask_between_passes_test

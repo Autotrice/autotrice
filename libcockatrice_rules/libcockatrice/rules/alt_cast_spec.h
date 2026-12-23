@@ -113,7 +113,7 @@ struct ExtraCostChoice
     bool has = false;    ///< the face has the keyword
     QList<Cost> options; ///< one per cost field, in script order (an unusable field is kept so indexes stay aligned)
     QStringList texts;   ///< each option as written, for the prompt
-    QStringList reasons; ///< why an option can't be used (`cost:Reveal`, `cost:two-picks`, `cost:X`); none when all can
+    QStringList reasons; ///< why an option can't be used (`cost:Blight`, `cost:two-picks`, `cost:X`); none when all can
 
     [[nodiscard]] bool isSupported() const
     {
@@ -179,11 +179,12 @@ enum class GiftGate
  * (`IsPresent$` with `PresentCompare$`, `Condition$ PlayerTurn|NotPlayerTurn`, `CheckSVar$`) that StaticCondition
  * reads. ALT-COST-PICK: one `ExileFromHand<N/valid>`, `Sac<N/valid>`, `Return<N/valid>`, `Discard<N/valid>`,
  * `tapXType<N/valid>` or `GainLife<N/Player.Opponent>` part is read into `picks` (the payer is asked which cards or
- * which opponent). Anything else (two such parts, other cost parts such as `Reveal`, `ManaRestriction$`, `Secondary$`,
+ * which opponent). Anything else (two such parts, other cost parts such as `Blight`, `ManaRestriction$`, `Secondary$`,
  * an unreadable condition) keeps the kind but is not supported: the reasons say why and the card stays manual. A
  * `GainLife<N/Player.Other>` part makes every other player gain the life instead of one chosen opponent.
  */
-/// ALT-COST-PICK: a part of an alternative cost that needs the payer's choice and moves cards or life when it is paid.
+/// ALT-COST-PICK: a part of an alternative cost that needs the payer's choice and moves cards or life when it is paid
+/// (Reveal and Behold move nothing: they only show the chosen cards).
 struct AltCostPick
 {
     enum Kind
@@ -195,8 +196,11 @@ struct AltCostPick
                            ///< `GainLife<N/Player.Other>` (eachOther): every other player gains it
         Discard,           ///< `Discard<N/valid>`: discard N matching cards from the hand
         ExileFromGrave, ///< Escape: `ExileFromGrave<N/valid>`: exile N matching other cards from the payer's graveyard
-        Tap,     ///< alternative costs only: `tapXType<N/valid>`: tap N matching untapped permanents the payer controls
-        Unattach ///< ability costs only: `Unattach<OriginalHost/...>`: the grantor comes off the permanent
+        Tap, ///< alternative costs only: `tapXType<N/valid>`: tap N matching untapped permanents the payer controls
+        Unattach, ///< ability costs only: `Unattach<OriginalHost/...>`: the grantor comes off the permanent
+        Reveal,   ///< `Reveal<N/valid>`: show N matching cards from the payer's hand; they stay there
+        Behold    ///< `Behold<N/valid>`: show N matching cards from the payer's hand or matching permanents they
+                  ///< control; they stay where they are (CR 701.4)
     } kind = ExileFromHand;
     bool self = false; ///< COST-PAID-LKI, ability costs only: `Sac<N/CARDNAME>`, the ability's own permanent
     /// R6a: ability costs only: `Sac<N/OriginalHost/...>` names the grantor, not the receiving permanent.
