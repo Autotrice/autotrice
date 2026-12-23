@@ -924,6 +924,7 @@ set(MOVECARD_STANDARD_TESTS
   unless_pays_test
   unpreventable_effects_test
   unprompted_after_test
+  untap_and_refusals_test
   valid_attacking_you_server_test
   valid_chosen_card_server_test
   valid_combat_zone_test

@@ -3850,6 +3850,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // even when the player declines.
     bool optionalRememberCards = false;
     bool optionalRememberAmount = false;
+    bool unlessRememberDamaged = false; // a paid UnlessCost$ skipped a RememberDamaged$ link: it damaged nobody
     int rollsPlanned =
         0; // DICE-AND-COINS: rolls made so far in this plan (their results are kept on the spell by number)
     int offersPlanned =
@@ -5906,6 +5907,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 run = unless.switched ? paid : !paid;
                 if (!run) {
                     choiceResolvedToNoOp = true;
+                    unlessRememberDamaged =
+                        unlessRememberDamaged ||
+                        link.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
                     stopChain = unless.stopsChain;
                 }
                 // S3a2: UnlessResolveSubs$ WhenPaid / WhenNotPaid: the SubAbility$ links follow only that answer.
@@ -7090,6 +7094,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
         if (unless.switched ? !paid : paid) {
+            unlessRememberDamaged =
+                unlessRememberDamaged ||
+                withUnless.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
             if (withUnless.has(QStringLiteral("ValidTgts"))) {
                 linkTargets[index].clear(); // the link is skipped like one whose targets all became illegal
             } else {
@@ -7187,6 +7194,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
     }
     seg.remembered.playersProduced = !delayedPlayers.isEmpty();
+    seg.remembered.damageSkipped = unlessRememberDamaged;
     seg.remembered.chosen = delayedChosen;
     seg.remembered.chosenProduced = !delayedChosen.isEmpty();
     seg.definedRefusal = definedRefusal;
@@ -8717,6 +8725,7 @@ QString runResolveSegment(SegmentContext &seg,
                 // EFFECT-REMEMBERS-WHAT-IT-MOVED: a clash's remembered clasher is forgotten too.
                 remembered.players.clear();
                 remembered.playersProduced = false;
+                remembered.damageSkipped = false;
             }
             if (link.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True")) {
                 remembered.imprinted.clear(); // RP1: a Repeat pass that starts clean
