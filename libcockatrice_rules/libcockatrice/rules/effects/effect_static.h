@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_EFFECTS_EFFECT_STATIC_H
 #define COCKATRICE_RULES_EFFECTS_EFFECT_STATIC_H
 
@@ -218,8 +220,12 @@ struct EffectStaticSpec
     QStringList
         statics; ///< the SVars `StaticAbilities$` names (one or several), empty for an effect with only triggers
     QList<ScriptAbility> abilities; ///< those SVars' static lines, parsed, in the same order
-    QStringList replacements;   ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
-    QStringList triggers;       ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
+    QStringList replacements; ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
+    QStringList triggers;     ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
+    /// EFFECT-ABILITIES: the SVars `Abilities$` names, each an `AB$` line the effect object itself carries as an
+    /// activated ability (an emblem with "{T}: ..."). The object lives in its controller's command zone, so each line
+    /// must be activatable there and its chain must run.
+    QStringList effectAbilities;
     bool permanent = false;     ///< `Duration$ Permanent`: lasts for the rest of the game
     bool untilNextTurn = false; ///< `Duration$ UntilYourNextTurn`: lapses when its controller's next turn begins
     /// `Duration$ UntilEndOfCombat`: lapses as the game leaves the combat phase (never later than the turn's end).
@@ -266,6 +272,8 @@ struct EffectStaticSpec
     QString rememberValid;
     /// True when @ref rememberObjects is `TriggeredPlayer`: the link remembers a player, not a card.
     bool remembersPlayer = false;
+    /// True when @ref rememberObjects carries cards (a card part beside a player one, e.g. `ChosenPlayer & Targeted`).
+    bool remembersCards = false;
     /// `RememberObjects$ TriggeredCard`: the link remembers the spell (or permanent) the trigger it is chained from was
     /// about. The server reads it from the offered trigger's event; the support check only lets it stand in the
     /// `Execute$` chain of a SpellCast trigger (where the event supplies that spell).
@@ -280,11 +288,15 @@ struct EffectStaticSpec
     /// its own read as Targeted): the cards the effect's statics and triggers read as `IsImprinted`. Empty when the
     /// link imprints nothing.
     QString imprintObjects;
-    /// `OneOff$ True` on the single trigger this link adds: the effect's trigger offers once, then is spent.
-    bool oneOff = false;
-    /// `Boon$ True`: the single trigger this link adds is a one-shot boon. It offers once, and the effect is removed
-    /// once that offer resolves (undo puts it back).
+    /// The `Triggers$` entries carrying `OneOff$ True`: each offers once, then is spent on its own (the Effect keeps
+    /// its other triggers and statics).
+    QStringList oneOffTriggers;
+    /// `Boon$ True`: the single trigger this link adds is a boon. It offers once (BoonAmount$ times), and the effect
+    /// is removed once the last offer resolves (undo puts it back).
     bool boon = false;
+    /// `BoonAmount$ N` on a boon's trigger: the boon offers N times before the effect is spent (1 when absent, and
+    /// for every Effect that is not a boon). Each offer spends one use.
+    int boonCount = 1;
     /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when the card its lines read as `EffectSource`
     /// leaves that zone. @ref exileOnMoved keeps the zone; this flag says the source card is watched, not a remembered
     /// set.
@@ -314,7 +326,8 @@ struct EffectStaticSpec
 
     [[nodiscard]] bool supported() const
     {
-        return reasons.isEmpty() && (!statics.isEmpty() || !triggers.isEmpty() || !replacements.isEmpty());
+        return reasons.isEmpty() &&
+               (!statics.isEmpty() || !triggers.isEmpty() || !replacements.isEmpty() || !effectAbilities.isEmpty());
     }
 
     /// FX-REPL: `ReplacementEffects$` names are supported when each line is a replacement the server applies for an

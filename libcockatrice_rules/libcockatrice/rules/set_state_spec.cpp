@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "set_state_spec.h"
 
 #include "defined_spec.h"
@@ -130,12 +132,30 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
         }
     }
 
-    static const QSet<QString> handled = {"Mode",        "Defined",   "ValidTgts",    "Cost",          "SorcerySpeed",
-                                          "ActivationLimit", "Optional", "RememberChanged", "SubAbility",
-                                          "ConditionPresent", "ConditionCompare", "ConditionZone",
-                                          "ConditionDefined", "ConditionCheckSVar", "ConditionSVarCompare",
-                                          "TargetMin", "TargetMax", "Name", "Primary", "Secondary",
-                                          "SecondaryType", "Tapped", "Attacking"};
+    static const QSet<QString> handled = {"Mode",
+                                          "Defined",
+                                          "ValidTgts",
+                                          "Cost",
+                                          "SorcerySpeed",
+                                          "Choices",
+                                          "ActivationLimit",
+                                          "Optional",
+                                          "RememberChanged",
+                                          "SubAbility",
+                                          "ConditionPresent",
+                                          "ConditionCompare",
+                                          "ConditionZone",
+                                          "ConditionDefined",
+                                          "ConditionCheckSVar",
+                                          "ConditionSVarCompare",
+                                          "TargetMin",
+                                          "TargetMax",
+                                          "Name",
+                                          "Primary",
+                                          "Secondary",
+                                          "SecondaryType",
+                                          "Tapped",
+                                          "Attacking"};
     // CheckSVar$ / SVarCompare$ on an activated ability is its activation condition, measured and enforced by the
     // server when it is activated. On any other link nothing reads it, so it stays manual.
     const bool activationGate = line.kind == QLatin1String("AB") && line.has(QStringLiteral("CheckSVar"));
@@ -174,10 +194,57 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
             if (value != QLatin1String("1") && !(key == QLatin1String("TargetMin") && value == QLatin1String("0"))) {
                 out.reasons.append(QStringLiteral("targets:many"));
             }
+        } else if (key == QLatin1String("Choices")) {
+            // SETSTATE-CHOICES: `Choices$ <selector>` picks the face-down permanent to turn face up instead of
+            // targeting it (Bustle, Ugin's Mastery). Only the turn-up mode has a pick in the server's plan; a
+            // transform/flip/turn-down with Choices stays manual. The selector's own unsupported terms stay
+            // `valid:<term>`, like a target's.
+            out.choices = value;
+            out.choicesSelector = ValidSelector::parse(value);
+            for (const QString &part : out.choicesSelector.unsupported) {
+                out.reasons.append(QStringLiteral("valid:") + part);
+            }
+            if (out.mode != TurnFaceUp || !out.validTgts.isEmpty() || !out.defined.isEmpty()) {
+                out.reasons.append(QStringLiteral("param:SetState.Choices"));
+            }
+        } else if (key == QLatin1String("FaceDownPower") || key == QLatin1String("FaceDownToughness") ||
+                   key == QLatin1String("FaceDownSetType")) {
+            // FACEDOWN: the face-down permanent's P/T and extra types (Cyber Conversion). Only turning a permanent
+            // face down reads them; the values are judged after the loop.
+            if (out.mode != TurnFaceDown) {
+                out.reasons.append(QStringLiteral("param:SetState.") + key);
+            }
         }
+        const bool faceDownKey = key == QLatin1String("FaceDownPower") || key == QLatin1String("FaceDownToughness") ||
+                                 key == QLatin1String("FaceDownSetType");
         const bool gateKey = key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare");
-        if (!handled.contains(key) && !(activationGate && gateKey) && !isIgnoredParam(key)) {
+        if (!handled.contains(key) && !faceDownKey && !(activationGate && gateKey) && !isIgnoredParam(key)) {
             out.reasons.append(QStringLiteral("param:SetState.") + key);
+        }
+    }
+    if (out.mode == TurnFaceDown) {
+        // FACEDOWN: P/T both or neither, literal integers, and only the face-down default 2/2 (the server sets no
+        // other P/T). The set types are read by the server and must include `Creature`.
+        const bool hasPower = line.has(QStringLiteral("FaceDownPower"));
+        bool powerOk = false;
+        bool toughnessOk = false;
+        const int power = line.param(QStringLiteral("FaceDownPower")).trimmed().toInt(&powerOk);
+        const int toughness = line.param(QStringLiteral("FaceDownToughness")).trimmed().toInt(&toughnessOk);
+        if (hasPower != line.has(QStringLiteral("FaceDownToughness")) ||
+            (hasPower && (!powerOk || !toughnessOk || power != 2 || toughness != 2))) {
+            out.reasons.append(QStringLiteral("param:SetState.FaceDownPower"));
+        }
+        if (line.has(QStringLiteral("FaceDownSetType"))) {
+            QStringList types = line.param(QStringLiteral("FaceDownSetType")).split(QLatin1Char('&'));
+            for (QString &type : types) {
+                type = type.trimmed();
+            }
+            types.removeAll(QString());
+            if (!types.contains(QStringLiteral("Creature"))) {
+                out.reasons.append(QStringLiteral("param:SetState.FaceDownSetType"));
+            } else {
+                out.faceDownSetType = types;
+            }
         }
     }
     if (isMeld && (out.meldName.isEmpty() || out.meldPrimary.isEmpty() || out.meldSecondary.isEmpty())) {

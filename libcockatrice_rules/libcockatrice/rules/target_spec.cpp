@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "target_spec.h"
 
 #include "count_expr.h"
@@ -15,12 +17,32 @@ namespace
 
 /// T6-PLAYER-BASE: a player term handed to the target reader is read by the shared player reader (PlayerSpec), and
 /// only the restrictions TargetSpec can enforce when the target is picked are kept: the base (any player / the
-/// caster's opponents), whose turn it is (`Player.ActivePlayer`, `Opponent.ActivePlayer`) and more lands than you.
-/// A form with another property (`Player.OpponentOf TriggeredPlayer+...`, `Player.!CardOwner`) is left to the caller,
-/// which names the parameter that sent it.
+/// caster's opponents), whose turn it is (`Player.ActivePlayer`, `Opponent.ActivePlayer`), more lands than you,
+/// and the exclusions `Player.!CardOwner` / `Player.!EnchantedBy`. A form with another property
+/// (`Player.OpponentOf TriggeredPlayer+...`) is left to the caller, which names the parameter that sent it.
 bool readPlayerTerm(const QString &part, TargetSpec &spec, bool &anyTurnPlayerTerm, bool &anyPlainPlayerTerm)
 {
     using K = PlayerSpec::Kind;
+    // `Player.!TriggeredActivator` / `Opponent.!TriggeredActivator`: every player (or every opponent of the caster),
+    // except the one who activated the trigger. The link must run in a trigger whose event names the activator
+    // (script_support), and the server drops that player when the target is picked.
+    if (part.startsWith(QLatin1String("Player.!")) || part.startsWith(QLatin1String("Opponent.!"))) {
+        const bool opponents = part.startsWith(QLatin1String("Opponent"));
+        const PlayerSpec inner = PlayerSpec::parse(part.mid(part.indexOf(QLatin1Char('!')) + 1));
+        if (inner.kind == K::TriggeredActivator) {
+            spec.notTriggeredActivator = true;
+            anyTurnPlayerTerm = anyPlainPlayerTerm = true;
+            if (opponents) {
+                if (spec.players == TargetSpec::None) {
+                    spec.players = TargetSpec::OpponentsOnly;
+                }
+            } else {
+                spec.players = TargetSpec::Any;
+            }
+            return true;
+        }
+        // Another `!` property (`Player.!CardOwner`, `Player.!EnchantedBy`) is read by the shared reader below.
+    }
     const PlayerSpec who = PlayerSpec::parse(part);
     switch (who.kind) {
         case K::Each:
@@ -55,6 +77,37 @@ bool readPlayerTerm(const QString &part, TargetSpec &spec, bool &anyTurnPlayerTe
                 spec.players = TargetSpec::Any;
             }
             return true;
+        case K::CardOwner:
+            // `Player.!CardOwner` (Crown of Doom): another player than the source card's owner. The positive form
+            // is a resolution reference, not a target restriction, so it stays unsupported here.
+            if (!who.negated) {
+                return false;
+            }
+            spec.notCardOwner = true;
+            anyTurnPlayerTerm = anyPlainPlayerTerm = true;
+            if (who.base == K::Opponents) {
+                if (spec.players == TargetSpec::None) {
+                    spec.players = TargetSpec::OpponentsOnly;
+                }
+            } else {
+                spec.players = TargetSpec::Any;
+            }
+            return true;
+        case K::EnchantedPlayer:
+            // `Player.!EnchantedBy` (Curse of Surveillance): another player than the one the source Aura enchants.
+            if (!who.negated) {
+                return false;
+            }
+            spec.notEnchantedBy = true;
+            anyTurnPlayerTerm = anyPlainPlayerTerm = true;
+            if (who.base == K::Opponents) {
+                if (spec.players == TargetSpec::None) {
+                    spec.players = TargetSpec::OpponentsOnly;
+                }
+            } else {
+                spec.players = TargetSpec::Any;
+            }
+            return true;
         default:
             return false;
     }
@@ -72,7 +125,8 @@ TargetSpec parseTargets(const QString &text,
                         bool allowCombatRefs,
                         bool allowY,
                         bool allowNamedVar,
-                        const QMap<QString, QString> *svars)
+                        const QMap<QString, QString> *svars,
+                        bool allowAttackingRefs = false)
 {
     TargetSpec spec;
     QStringList cardParts;
@@ -118,6 +172,19 @@ TargetSpec parseTargets(const QString &text,
             for (const char *type : {"Creature", "Planeswalker", "Battle"}) {
                 cardParts << QString::fromLatin1(type) + QLatin1Char('.') + part.mid(4);
             }
+        } else if (part == QLatin1String("Player.attackedWithCreaturesThisTurn") ||
+                   part == QLatin1String("Opponent.attackedWithCreaturesThisTurn")) {
+            // The targeted player must have attacked with a creature this turn. Like withMoreLandsThanYou, a plain
+            // player term in the same list lifts the restriction.
+            spec.attackedWithCreaturesThisTurn = true;
+            anyTurnPlayerTerm = true;
+            if (part.startsWith(QLatin1String("Opponent"))) {
+                if (spec.players == TargetSpec::None) {
+                    spec.players = TargetSpec::OpponentsOnly;
+                }
+            } else {
+                spec.players = TargetSpec::Any;
+            }
         } else if (part.startsWith(QLatin1String("Player")) || part.startsWith(QLatin1String("Opponent"))) {
             if (!readPlayerTerm(part, spec, anyTurnPlayerTerm, anyPlainPlayerTerm)) {
                 spec.unsupported.append(QStringLiteral("ValidTgts.") + part);
@@ -131,20 +198,21 @@ TargetSpec parseTargets(const QString &text,
     // `Player,Opponent.withMoreLandsThanYou` allows any player, lands or not.
     spec.activeOnly = spec.activeOnly && !anyTurnPlayerTerm;
     spec.moreLandsThanYou = spec.moreLandsThanYou && !anyPlainPlayerTerm;
+    spec.attackedWithCreaturesThisTurn = spec.attackedWithCreaturesThisTurn && !anyPlainPlayerTerm;
     if (!cardParts.isEmpty()) {
         spec.hasCards = true;
         // T5A-SEL-SPELL-BASE: a `ValidTgts$` names what a link may target, and a link's target may be a spell or
         // an ability on the stack (a counterspell, a copy effect, a ChangeZone from the stack): read the stack
         // bases here, where the API's own target list says the stack is what it targets.
         const QString cardText = cardParts.join(QLatin1Char(','));
-        spec.cards = svars ? ValidSelector::parseWithSVars(cardText, svars, allowCombatRefs)
-                           : ValidSelector::parse(cardText, allowX, allowY, allowCombatRefs, allowNamedVar, true, true);
+        spec.cards = svars ? ValidSelector::parseWithSVars(cardText, svars, allowCombatRefs, allowAttackingRefs)
+                           : ValidSelector::parse(cardText, allowX, allowY, allowCombatRefs, allowNamedVar, true, true,
+                                                  allowAttackingRefs);
         // T6-SEL-SPELL-BASE: name the parameter that sent the selector, like the player forms above, so a bare tag
         // (`Unreadable`, `hasManaAbility`) groups with every other `ValidTgts$` row instead of hiding in `(bare)`.
         for (const QString &reason : spec.cards.unsupported) {
-            spec.unsupported.append(reason.startsWith(QLatin1String("ValidTgts."))
-                                        ? reason
-                                        : QStringLiteral("ValidTgts.") + reason);
+            spec.unsupported.append(
+                reason.startsWith(QLatin1String("ValidTgts.")) ? reason : QStringLiteral("ValidTgts.") + reason);
         }
     }
     return spec;
@@ -157,36 +225,78 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
     return parseTargets(text, allowX, allowCombatRefs, allowY, allowNamedVar, nullptr);
 }
 
-TargetSpec TargetSpec::parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
+TargetSpec TargetSpec::parseWithSVars(const QString &text,
+                                      const QMap<QString, QString> *svars,
+                                      bool allowCombatRefs,
+                                      bool allowAttackingRefs)
 {
-    return parseTargets(text, true, allowCombatRefs, true, true, svars);
+    return parseTargets(text, true, allowCombatRefs, true, true, svars, allowAttackingRefs);
 }
 
-CounterKinds CounterKinds::parse(const QString &text)
+ControllerProperty parseControllerProperty(const QString &text)
 {
-    CounterKinds kinds;
-    for (const QString &raw : text.split(QLatin1Char(','))) {
-        const QStringList pieces = raw.trimmed().split(QLatin1Char('.'));
-        const QString word = pieces.first().trimmed();
+    // The one property whose meaning the target picker can judge: Forge's `cmcLECardsInGraveyard`.
+    if (text.trimmed() == QLatin1String("cmcLECardsInGraveyard")) {
+        return ControllerProperty::ManaValueAtMostGraveyard;
+    }
+    return ControllerProperty::None;
+}
+
+bool controllerPropertyMatches(ControllerProperty property, int manaValue, int graveyardSize)
+{
+    switch (property) {
+        case ControllerProperty::ManaValueAtMostGraveyard:
+            return manaValue >= 0 && graveyardSize >= 0 && manaValue <= graveyardSize;
+        case ControllerProperty::None:
+            break;
+    }
+    return false;
+}
+
+StackTargetKinds StackTargetKinds::parse(const QString &text, const Options &options)
+{
+    StackTargetKinds kinds;
+    for (const QString &raw : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString part = raw.trimmed();
+        if (part.isEmpty()) {
+            continue;
+        }
         Term term;
         QStringList cardWords;
+        bool ok = true;
+        // `Spell.singleTarget+IsTargeting You`: the dotted words before the first `+` shape the stack object, the
+        // `+` filters constrain what it targets.
+        const QStringList filters = part.split(QLatin1Char('+'));
+        for (int i = 1; i < filters.size() && ok; ++i) {
+            const QString filter = filters.at(i).trimmed();
+            if (options.isTargeting && filter == QLatin1String("IsTargeting Self")) {
+                term.targeting = Targeting::Self;
+            } else if (options.isTargeting && filter == QLatin1String("IsTargeting You")) {
+                term.targeting = Targeting::You;
+            } else {
+                ok = false;
+            }
+        }
+        const QStringList pieces = filters.first().trimmed().split(QLatin1Char('.'));
+        const QString word = pieces.first().trimmed();
         if (word == QLatin1String("Spell")) {
             term.kind = Kind::Spell;
         } else if (word == QLatin1String("Activated")) {
             term.kind = Kind::Activated;
         } else if (word == QLatin1String("Triggered")) {
             term.kind = Kind::Triggered;
+        } else if (options.spellAbilityBase && word == QLatin1String("SpellAbility")) {
+            term.kind = Kind::Any;
         } else if (ValidSelector::parse(word).isSupported()) {
             // T6-SEL-SPELL-BASE: a card word names a spell of that kind, the way Forge writes it:
             // `TargetType$ Instant,Sorcery,Triggered` takes an instant or sorcery spell (or a triggered ability).
             term.kind = Kind::Spell;
             cardWords.append(word);
         } else {
-            kinds.unsupported.append(raw.trimmed());
+            kinds.unsupported.append(part);
             continue;
         }
-        bool ok = true;
-        for (int i = 1; i < pieces.size(); ++i) {
+        for (int i = 1; i < pieces.size() && ok; ++i) {
             const QString limit = pieces.at(i).trimmed();
             if (limit == QLatin1String("YouCtrl")) {
                 ok = ok && term.ctrl == Ctrl::Any;
@@ -194,6 +304,9 @@ CounterKinds CounterKinds::parse(const QString &text)
             } else if (limit == QLatin1String("YouDontCtrl") || limit == QLatin1String("OppCtrl")) {
                 ok = ok && term.ctrl == Ctrl::Any;
                 term.ctrl = Ctrl::NotYou;
+            } else if (options.singleTarget &&
+                       (limit == QLatin1String("singleTarget") || limit == QLatin1String("numTargets EQ1"))) {
+                term.singleTarget = true;
             } else if (term.kind == Kind::Spell && !limit.isEmpty()) {
                 cardWords.append(limit);
             } else {
@@ -206,15 +319,62 @@ CounterKinds CounterKinds::parse(const QString &text)
             ok = ok && term.selector.isSupported();
         }
         if (!ok) {
-            kinds.unsupported.append(raw.trimmed());
+            kinds.unsupported.append(part);
             continue;
         }
-        kinds.spell = kinds.spell || term.kind == Kind::Spell;
-        kinds.activated = kinds.activated || term.kind == Kind::Activated;
-        kinds.triggered = kinds.triggered || term.kind == Kind::Triggered;
+        kinds.spell = kinds.spell || term.kind == Kind::Spell || term.kind == Kind::Any;
+        kinds.activated = kinds.activated || term.kind == Kind::Activated || term.kind == Kind::Any;
+        kinds.triggered = kinds.triggered || term.kind == Kind::Triggered || term.kind == Kind::Any;
         kinds.terms.append(term);
     }
     return kinds;
+}
+
+bool StackTargetKinds::allowsKind(const QString &kind, bool youControl) const
+{
+    // Only the base and whose it is: the caller asks before its targets exist.
+    for (const Term &term : terms) {
+        const bool kindOk = term.kind == Kind::Any || (term.kind == Kind::Spell && kind == QLatin1String("Spell")) ||
+                            (term.kind == Kind::Activated && kind == QLatin1String("Activated")) ||
+                            (term.kind == Kind::Triggered && kind == QLatin1String("Triggered"));
+        if (kindOk && !((term.ctrl == Ctrl::You && !youControl) || (term.ctrl == Ctrl::NotYou && youControl))) {
+            return true;
+        }
+    }
+    return terms.isEmpty() && kind == QLatin1String("Spell");
+}
+
+bool targetTypeMatches(const StackTargetKinds &spec, const StackTargetFacts &facts)
+{
+    if (spec.terms.isEmpty()) {
+        return facts.kind == QLatin1String("Spell");
+    }
+    for (const StackTargetKinds::Term &term : spec.terms) {
+        const bool kindOk =
+            term.kind == StackTargetKinds::Kind::Any ||
+            (term.kind == StackTargetKinds::Kind::Spell && facts.kind == QLatin1String("Spell")) ||
+            (term.kind == StackTargetKinds::Kind::Activated && facts.kind == QLatin1String("Activated")) ||
+            (term.kind == StackTargetKinds::Kind::Triggered && facts.kind == QLatin1String("Triggered"));
+        if (!kindOk) {
+            continue;
+        }
+        if ((term.ctrl == StackTargetKinds::Ctrl::You && !facts.youControl) ||
+            (term.ctrl == StackTargetKinds::Ctrl::NotYou && facts.youControl)) {
+            continue;
+        }
+        if (term.hasSelector && term.selector.matches(facts.card) != Match::Yes) {
+            continue;
+        }
+        if (term.singleTarget && facts.targetCount != 1) {
+            continue;
+        }
+        const bool targetsOk = (term.targeting != StackTargetKinds::Targeting::Self || facts.targetsSelf) &&
+                               (term.targeting != StackTargetKinds::Targeting::You || facts.targetsYou);
+        if (targetsOk) {
+            return true;
+        }
+    }
+    return false;
 }
 
 QStringList targetCountReasons(const ScriptAbility &ability, const QMap<QString, QString> &svars)
@@ -323,6 +483,11 @@ QStringList targetZoneRoute(const QString &api)
         {QStringLiteral("FlipCoin"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
         {QStringLiteral("GenericChoice"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
         {QStringLiteral("RepeatEach"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
+        // A vote names the spell it votes on, which is on the stack (Split Decision).
+        {QStringLiteral("Vote"), {QStringLiteral("Stack")}},
+        // A graveyard choice names the cards it picks there (Command the Dreadhorde); the battlefield stays for
+        // the ordinary "choose a permanent" form.
+        {QStringLiteral("ChooseCard"), {QStringLiteral("Battlefield"), QStringLiteral("Graveyard")}},
     };
     return routes.value(api);
 }

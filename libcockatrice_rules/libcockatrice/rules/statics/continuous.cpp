@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "../ability_grant.h"
 #include "../block_count_grant.h"
 #include "../cant_target.h"
@@ -93,8 +95,12 @@ AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QSt
         // The standalone AddColor reader works on the battlefield; the AffectedZone loop reports other zones.
         result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") + zones.text());
     }
-    if (!effectZonesWalked(ability)) {
-        result.unsupported.append(QStringLiteral("static-param:Continuous.EffectZone"));
+    // #2302: the server's colour walk (applyColorStatics / parseAddColorStatic) hosts AddColor$ from the battlefield
+    // only; a line hosted anywhere else would be reported automated and change nothing.
+    if (ability.has(QStringLiteral("EffectZone")) &&
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        result.unsupported.append(QStringLiteral("zone:Continuous.EffectZone.") +
+                                  ability.param(QStringLiteral("EffectZone")).trimmed());
     }
     if (ability.has(QStringLiteral("AffectedDefined"))) {
         continuousAffectedSelector(ability, result.unsupported);
@@ -127,7 +133,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const bool ptOnOthers = (pt.kind == PtStatic::Additive || pt.kind == PtStatic::Set) && !pt.defining;
     // SET-COLOR-STATIC: `SetColor$` is layer 5; the server applies it in factsOf (colorStaticsOf).
     const ColorStatic color = ColorStatic::parse(ability, face.svars);
-    const bool colorOk = color.supported();
+    const bool colorOk = color.supported() && color.hostZoneReason.isEmpty();
     const bool hasAddColor = ability.has(QStringLiteral("AddColor"));
     // PLAYER-UNTAP-ADJUST: `Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>` is read by
     // the server's untap step.
@@ -251,11 +257,12 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     }
     // A type change whose AffectedZone$ names other zones is applied there by the server's cross-zone reader.
     const bool crossZoneType = TypeGrant::isOn(ability) && TypeGrant::parse(ability, face.svars, true).supported();
-    const bool standaloneAddColor =
-        hasAddColor && !color.present && pt.kind == PtStatic::None && !grant.present && !typeGrant.present &&
-        !abilityGrant.present && !block.present && !goad.present && !gainsRun && !controlRuns &&
-        !ability.has(QStringLiteral("CharacteristicDefining")) && !ability.has(QStringLiteral("AdjustLandPlays"));
-    const AddColorSpec addColor = standaloneAddColor ? parseAddColor(ability, face.svars) : AddColorSpec{};
+    // CONT-MIXED-LAYERS: AddColor$ is read on its own terms even when the line also changes P/T, types or
+    // keywords: each layer applies independently ("gets -1/-1 and is a black Zombie"). A characteristic-defining
+    // or land-play line is not a colour change of this kind.
+    const bool addColorRead = hasAddColor && !color.present && !ability.has(QStringLiteral("CharacteristicDefining")) &&
+                              !ability.has(QStringLiteral("AdjustLandPlays"));
+    const AddColorSpec addColor = addColorRead ? parseAddColor(ability, face.svars) : AddColorSpec{};
     const bool addColorOk = addColor.supported();
     // GATE-OWNERSHIP: the gate parameters (Condition$, CheckSVar$/SVarCompare$, IsPresent$/PresentCompare$/
     // PresentZone$) belong to StaticCondition. A reader that applies the line also evaluates its gate, so when the
@@ -379,7 +386,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         } else if (gainsRun) {
             continue; // GainedAbilities has read the whole line; the reasons above are the Affected$ selector's
-        } else if (key == QLatin1String("AddColor") && standaloneAddColor) {
+        } else if (key == QLatin1String("AddColor") && addColor.present) {
             if (!addColorOk) {
                 for (const QString &why : addColor.unsupported) {
                     if (!why.startsWith(QLatin1String("zone:Continuous.AffectedZone.")) &&
@@ -394,6 +401,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("SetColor")) {
             if (!colorOk) {
                 reasons.append(color.unsupported);
+                if (!color.hostZoneReason.isEmpty()) {
+                    reasons.append(color.hostZoneReason);
+                }
             }
             continue;
         } else if (colorOk && pt.kind == PtStatic::None &&
@@ -424,7 +434,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // CONT-GRANTS-3: the server moves the enchanted permanent (Server_ControlStatics)
         } else if (zoneGrant.supported() &&
                    (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedZone") ||
-                    key == QLatin1String("EffectZone"))) {
+                    key == QLatin1String("EffectZone") ||
+                    (zoneGrant.graveyard && key == QLatin1String("AddHiddenKeyword")))) {
             continue; // ZoneKeywordGrant has checked these
         } else if (grantOk && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedDefined") ||
                                key == QLatin1String("EffectZone"))) {
@@ -585,6 +596,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("EffectZone") &&
                    reasons.contains(QStringLiteral("param:Continuous.EffectZone"))) {
             continue; // a reader already named the zone it cannot be hosted from
+        } else if (key == QLatin1String("EffectZone") && effectZonesWalked(ability) && typeGrant.supported() &&
+                   pt.kind == PtStatic::None && !pt.defining) {
+            continue; // TypeGrant is applied from the zone the walk hosts it in
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key
                                        : QStringLiteral("static-param:Continuous.") + key);

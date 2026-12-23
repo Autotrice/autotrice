@@ -1,6 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "player_spec.h"
 
 #include "repeat_each.h"
+
+#include <QHash>
 
 namespace rules
 {
@@ -85,6 +89,46 @@ bool parseMoreLandsForm(const QString &form, PlayerSpec &spec)
     return true;
 }
 
+/// `withMore<count>Than<player>` / `hasMore<count>Than<player>` / `hasFewer<count>Than<player>`: the count comparison
+/// a player form carries (`Player.OpponentOf TriggeredPlayer+withMoreCreaturesThanTriggeredPlayer`). Fills @p count,
+/// @p fewer and the reference form @p compareTo; false for any other property.
+bool parseCompareProp(const QString &prop, PlayerSpec::CompareCount &count, bool &fewer, QString &compareTo)
+{
+    using C = PlayerSpec::CompareCount;
+    QString rest;
+    if (prop.startsWith(QLatin1String("withMore"))) {
+        rest = prop.mid(8);
+        fewer = false;
+    } else if (prop.startsWith(QLatin1String("hasMore"))) {
+        rest = prop.mid(7);
+        fewer = false;
+    } else if (prop.startsWith(QLatin1String("hasFewer"))) {
+        rest = prop.mid(8);
+        fewer = true;
+    } else {
+        return false;
+    }
+    const int than = rest.indexOf(QLatin1String("Than"));
+    if (than <= 0) {
+        return false;
+    }
+    static const QHash<QString, C> counts = {
+        {QStringLiteral("Creatures"), C::Creatures},
+        {QStringLiteral("Lands"), C::Lands},
+        {QStringLiteral("Life"), C::Life},
+        {QStringLiteral("CardsInHand"), C::CardsInHand},
+        {QStringLiteral("CreaturesInYard"), C::CreatureCardsInYard},
+    };
+    const C what = counts.value(rest.left(than), C::None);
+    const QString reference = rest.mid(than + 4).trimmed();
+    if (what == C::None || reference.isEmpty()) {
+        return false;
+    }
+    count = what;
+    compareTo = reference;
+    return true;
+}
+
 /// The player base a `Player.<property>` form starts with, or Unsupported for any other word.
 PlayerSpec::Kind baseKind(const QString &word)
 {
@@ -151,12 +195,17 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::ChosenPlayer;
     } else if (prop == QLatin1String("withMostLife")) {
         spec.kind = K::HighestLife; // the players tied for the most life, as Player.lifeEQX
-    } else if (prop == QLatin1String("ActivePlayer")) {
+    } else if (prop == QLatin1String("ActivePlayer") || prop == QLatin1String("Active")) {
+        // `Player.Active` is Forge's short spelling of `Player.ActivePlayer` (Glyph of Reincarnation's `OwnedBy`).
         spec.kind = K::ActivePlayer;
     } else if (prop == QLatin1String("SourceController")) {
         spec.kind = K::SourceController;
     } else if (prop == QLatin1String("CardOwner")) {
         spec.kind = K::CardOwner;
+    } else if (prop == QLatin1String("!CardOwner")) {
+        // `Player.!CardOwner`: every player but the source card's owner (Crown of Doom's GainControl).
+        spec.kind = K::CardOwner;
+        spec.negated = true;
     } else if (prop == QLatin1String("NextPlayerToYourRight")) {
         spec.kind = K::NextPlayerToYourRight;
     } else if (prop == QLatin1String("ChoosingPlayer")) {
@@ -169,6 +218,10 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::NotAtMaxSpeed;
     } else if (prop == QLatin1String("EnchantedBy")) {
         spec.kind = K::EnchantedPlayer;
+    } else if (prop == QLatin1String("!EnchantedBy")) {
+        // `Player.!EnchantedBy`: every player (of the base) the source Aura is not attached to.
+        spec.kind = K::EnchantedPlayer;
+        spec.negated = true;
     } else if (prop == QLatin1String("EnchantedController")) {
         spec.kind = K::EnchantedController;
     } else if (prop == QLatin1String("IsRemembered")) {
@@ -178,6 +231,10 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.negated = true;
     } else if (prop == QLatin1String("LostLifeThisTurn")) {
         spec.kind = K::LostLifeThisTurn;
+    } else if (prop == QLatin1String("attackedBySourceThisTurn")) {
+        // Angel of Destiny: `LosesGame | Defined$ Player.attackedBySourceThisTurn` names the players the source
+        // (the attacking permanent) attacked this turn; the turn history keeps that record.
+        spec.kind = K::AttackedBySourceThisTurn;
     } else if (prop == QLatin1String("lifeEQX")) {
         spec.kind = K::HighestLife;
     } else if (prop.startsWith(QLatin1String("lifeEQ"))) {
@@ -434,8 +491,33 @@ PlayerSpec PlayerSpec::parse(const QString &value)
     } else if (f == QLatin1String("Player.lifeEQX")) {
         spec.kind = K::HighestLife;
     } else if (f.startsWith(QLatin1String("Player.OpponentOf ")) || f.startsWith(QLatin1String("OpponentOf "))) {
+        QString inner = f.mid(f.indexOf(QLatin1Char(' ')) + 1).trimmed();
+        PlayerSpec::CompareCount count = PlayerSpec::CompareCount::None;
+        bool fewer = false;
+        QString compareTo;
+        const int plus = inner.lastIndexOf(QLatin1Char('+'));
+        if (plus > 0 && parseCompareProp(inner.mid(plus + 1), count, fewer, compareTo)) {
+            inner = inner.left(plus);
+        }
+        if (count != PlayerSpec::CompareCount::None) {
+            // The target picker enforces the comparison against the offered trigger's player. Another reference
+            // (or a trigger the context can't name) has no reader there, so it stays unsupported rather than
+            // dropping the restriction.
+            if (compareTo != QLatin1String("TriggeredPlayer")) {
+                return spec;
+            }
+            // The players are picked at resolve: the shared player reader reads this as every player, and the
+            // picker keeps the opponents-of-the-trigger base and the count comparison (server_card_effects).
+            spec.kind = K::Each;
+            spec.opponentsOnly = true;
+            spec.compareCount = count;
+            spec.compareFewer = fewer;
+            spec.compareToForm = compareTo;
+            spec.innerForm = inner;
+            return spec;
+        }
         spec.kind = K::OpponentOf;
-        spec.innerForm = f.mid(f.indexOf(QLatin1Char(' ')) + 1).trimmed();
+        spec.innerForm = inner;
     } else if (f == QLatin1String("Player.LostLifeThisTurn") || f == QLatin1String("LostLifeThisTurn")) {
         spec.kind = K::LostLifeThisTurn;
     }
@@ -444,6 +526,11 @@ PlayerSpec PlayerSpec::parse(const QString &value)
 
 bool PlayerSpec::usesTriggered() const
 {
+    if (hasPlayerCompare()) {
+        // A compared form is read by the target picker, which enforces the comparison; the plain player resolver
+        // drops it, so it is not a form an effect may name as its subject.
+        return false;
+    }
     if (kind == Kind::OpponentOf) {
         return PlayerSpec::parse(innerForm).usesTriggered();
     }
@@ -477,6 +564,7 @@ bool PlayerSpec::namesOwner() const
         case Kind::TriggeredTarget:
         case Kind::TriggeredTargets:
         case Kind::TriggeredDefendingPlayer:
+        case Kind::ActivePlayer:
             return true;
         case Kind::Unsupported:
             // H10a: ParentTarget is read as the chain's targeted player.
@@ -512,6 +600,8 @@ Match PlayerSpec::matchesOwner(const CardFacts &facts) const
             return single(facts.ownedBy.triggeredTarget);
         case Kind::TriggeredDefendingPlayer:
             return single(facts.ownedBy.triggeredDefender);
+        case Kind::ActivePlayer:
+            return single(facts.activePlayerId);
         default:
             break;
     }

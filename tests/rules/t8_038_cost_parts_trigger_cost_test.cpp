@@ -105,9 +105,13 @@ TEST(T8CostPartsTriggerCost, AnnouncedXThroughAManaPart)
 
 TEST(T8CostPartsTriggerCost, ChoiceOfTwoPaymentsStaysManual)
 {
-    // Forage and Behold are each a choice between two payments: the reader names the missing choice.
+    // Forage is a choice between two payments: the reader names the missing choice.
     expectManual(kAttacks, "Forage");
-    expectManual(kEnters, "Behold<1/Dragon>");
+    // Beholding one card is one ChooseCard over the hand and the battlefield since #2543; beholding more stays manual.
+    const UnlessSpec behold = specOf("Behold<1/Dragon>");
+    EXPECT_TRUE(behold.isSupported()) << behold.unsupported.join(',').toStdString();
+    EXPECT_EQ(behold.paymentLinks().size(), 1);
+    expectManual(kEnters, "Behold<2/Dragon>");
 }
 
 TEST(T8CostPartsTriggerCost, GraveyardTotalAndRememberedPicksStayManual)

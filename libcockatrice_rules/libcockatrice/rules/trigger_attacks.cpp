@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "trigger_attacks.h"
 
 #include "script_support.h"
@@ -199,10 +201,11 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
         valid = aura.captured(1);
     }
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.attackers = ValidSelector::parse(valid);
-    if (valid.isEmpty() || !spec.attackers.isSupported()) {
-        eventparams::appendSelectorReasons(spec.attackers, spec.unsupported);
-    }
+    // COMBAT-REFS: declared attackers are on the battlefield, so their combat-reference forms are read like any
+    // other attacker property. appendSelectorReasons adds nothing for a readable selector, except a combat form no
+    // server fact fills yet (IsGoaded, enlisted, hadToAttackThisCombat), which keeps its reason (#2426).
+    spec.attackers = ValidSelector::parse(valid, false, false, true);
+    eventparams::appendSelectorReasons(spec.attackers, spec.unsupported);
 
     if (!parseTargets(trigger.param(targetKey), spec.attacked)) {
         spec.unsupported.append(prefix + targetKey);

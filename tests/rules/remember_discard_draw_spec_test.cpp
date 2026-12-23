@@ -115,8 +115,13 @@ TEST(RememberDiscardDrawSpecTest, IsRememberedDiscardWithoutProducerStaysManual)
 
 TEST(RememberDiscardDrawSpecTest, OtherDiscardModesAfterRememberedDrawStayManual)
 {
+    // #2470 resolves a Defined discard of exactly the remembered drawn cards (Fa'adiyah Seer); with a count it stays
+    // manual.
+    EXPECT_TRUE(supported("A:SP$ Draw | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBD\n"
+                          "SVar:DBD:DB$ Discard | Defined$ You | Mode$ Defined | DefinedCards$ Remembered\n"));
     EXPECT_FALSE(supported("A:SP$ Draw | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBD\n"
-                           "SVar:DBD:DB$ Discard | Defined$ You | Mode$ Defined | DefinedCards$ Remembered\n"));
+                           "SVar:DBD:DB$ Discard | Defined$ You | Mode$ Defined | DefinedCards$ Remembered | "
+                           "NumCards$ 1\n"));
     EXPECT_FALSE(supported("A:SP$ Draw | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBD\n"
                            "SVar:DBD:DB$ Discard | Defined$ You | Mode$ Random | NumCards$ 1\n"));
 }

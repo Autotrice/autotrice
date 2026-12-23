@@ -1,7 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_LINK_FACTS_H
 #define COCKATRICE_RULES_LINK_FACTS_H
 
 #include "card_script.h"
+#include "count_expr.h"
 #include "effect_registry.h"
 
 #include <QMap>
@@ -159,7 +162,10 @@ struct Writes
             ++targetLinks;
         }
         Facts written;
-        if (api == QLatin1String("Draw")) {
+        if (api == QLatin1String("NameCard")) {
+            // A name is chosen: it changes no permanent, only what `NamedCard` / `ChosenName` read later.
+            written.bits = Other;
+        } else if (api == QLatin1String("Draw")) {
             written.bits = Hand | Library;
         } else if (api == QLatin1String("Scry")) {
             written.bits = Library;
@@ -200,8 +206,11 @@ struct Writes
             // (hand, library, exile). The battlefield, life and counters stay.
             written.bits = Hand | Library | Other;
         } else if (api == QLatin1String("Dig") && !digsOntoBattlefield(link)) {
-            // P1a: looks at the top of the library and moves cards to hand, graveyard or the library.
-            written.bits = Hand | Library | Other;
+            // P1a: looks at the top of the library and moves cards to hand, graveyard or the library. A Dig that
+            // looks at one card and puts it back on top changes nothing.
+            if (!digsNothing(link)) {
+                written.bits = Hand | Library | Other;
+            }
         } else if (api == QLatin1String("Pump") || api == QLatin1String("PumpAll")) {
             written.bits = Power | Keywords;
         } else if (api == QLatin1String("Tap") || api == QLatin1String("Untap") || api == QLatin1String("TapAll") ||
@@ -249,6 +258,15 @@ struct Writes
             }
         }
         return false;
+    }
+
+    /// A Dig of one card that goes back on top of the library (both positions 0): the library is left as it was.
+    static bool digsNothing(const ScriptAbility &link)
+    {
+        return link.param(QStringLiteral("DigNum")).trimmed() == QLatin1String("1") &&
+               link.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Library") &&
+               link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("0") &&
+               link.param(QStringLiteral("LibraryPosition2")).trimmed() == QLatin1String("0");
     }
 
     /// A ChangeZone whose origin and destination (each a plain zone name or a comma list) are all outside the
@@ -379,12 +397,21 @@ inline bool selectorSurvivesMove(const QString &selector)
 }
 
 /// P6a: a count fixed when the spell was cast (or the ability activated): the paid X, an optional additional cost's
-/// answer, an alternative cost, and how often it was kicked or foretold. No link of the resolve can change it.
+/// answer, an alternative cost, how often it was kicked or foretold, how much mana of a colour was spent on it
+/// (Adamant), and where it was cast from. No link of the resolve can change it.
 inline bool castFixedCount(const QString &text)
 {
     static const QRegularExpression castFixed(
-        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|Foretold)(\\b|[.])"));
+        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|Foretold|"
+                       "wasCastFromExile|Adamant)(\\b|[.])"));
     return castFixed.match(text.trimmed()).hasMatch();
+}
+
+/// A count fixed by the trigger event that started the resolve (`TriggerCount$...`: the die result, the number of
+/// cards looked at ...). It is part of the offer's record, not of the board, so no link of the resolve changes it.
+inline bool eventFixedCount(const QString &text)
+{
+    return text.trimmed().startsWith(QLatin1String("TriggerCount$"));
 }
 
 /// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`,
@@ -396,6 +423,12 @@ inline bool castFixedCount(const QString &text)
 inline bool svarReads(const QString &text, Reads &out)
 {
     const QString body = text.trimmed();
+    // The number a ChooseNumber link of this resolve picked (Count$ChosenNumber) is kept in the plan for the links
+    // after it: no link changes it, and a link after the choice is planned with the value in hand.
+    if (body.startsWith(QLatin1String("Count$ChosenNumber"))) {
+        out = Reads();
+        return true;
+    }
     static const QRegularExpression chainState(
         QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
     if (body.contains(QLatin1Char('/')) || chainState.match(body).hasMatch()) {
@@ -470,6 +503,11 @@ inline bool svarReads(const QString &text, Reads &out)
         return true;
     }
     if (body == QLatin1String("Count$InYourLibrary")) {
+        out.facts.bits = Library;
+        return true;
+    }
+    // The caster's library: `Count$TopOfLibraryCMC` and the other counts that look at its cards read its contents.
+    if (const CountExpr expr = CountExpr::parseAmount(body, {}); expr.isSupported() && expr.usesLibraryCards()) {
         out.facts.bits = Library;
         return true;
     }

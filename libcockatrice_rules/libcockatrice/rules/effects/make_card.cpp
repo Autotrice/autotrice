@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // MakeCard: the support side. The resolve side is game/effects/make_card_handler.cpp in the network library.
 // The caster conjures Amount (default 1) copies of the card `Name$` names into their hand, graveyard, exile or
 // battlefield. The name is a literal (the server needs its script to know the card exists). `DefinedName$` (a chosen or
@@ -7,6 +9,7 @@
 // (`LibraryPosition$ 0`: on top). `Tapped$ True` makes those battlefield cards enter tapped.
 
 #include "../effect_registry.h"
+#include "../zone_move_spec.h"
 #include "seek_make_card.h"
 
 namespace rules
@@ -14,22 +17,12 @@ namespace rules
 
 QString makeCardZone(const QString &forgeZone)
 {
-    if (forgeZone == QLatin1String("Hand")) {
-        return QStringLiteral("hand");
-    }
-    if (forgeZone == QLatin1String("Graveyard")) {
-        return QStringLiteral("grave");
-    }
-    if (forgeZone == QLatin1String("Exile")) {
-        return QStringLiteral("rfg");
-    }
-    if (forgeZone == QLatin1String("Battlefield")) {
-        return QStringLiteral("table");
-    }
-    if (forgeZone == QLatin1String("Library")) {
-        return QStringLiteral("deck");
-    }
-    return {};
+    // The zones a conjured card can be made in, named by the shared zone-word reader (ZoneMoveSpec): the server's
+    // make_card_handler knows these five and nothing else.
+    static const QStringList conjurable = {QStringLiteral("hand"), QStringLiteral("grave"), QStringLiteral("rfg"),
+                                           QStringLiteral("table"), QStringLiteral("deck")};
+    const QString zone = ZoneMoveSpec::serverZoneName(forgeZone);
+    return conjurable.contains(zone) ? zone : QString();
 }
 
 QStringList seekTypesList(const QString &types)

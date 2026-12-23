@@ -1,5 +1,6 @@
 #include "server_abilities.h"
 
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -373,6 +374,27 @@ bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness
 } // namespace statics
 } // namespace rules
 
+int tapPowerValueBonus(const rules::CardScriptLibrary &library, const Server_Card *card, int kinds, bool &toughness)
+{
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face) {
+        return 0;
+    }
+    int bonus = 0;
+    for (const rules::ScriptAbility &ability : face->statics) {
+        int readKinds = 0;
+        int add = 0;
+        bool tough = false;
+        QStringList unread;
+        if (ability.api == QLatin1String("TapPowerValue") &&
+            rules::statics::readTapPowerValue(ability, readKinds, tough, add, unread) && (readKinds & kinds)) {
+            bonus += add;
+            toughness = toughness || tough;
+        }
+    }
+    return bonus;
+}
+
 QString crewCandidates(Server_Player *player,
                        const rules::CardScriptLibrary &library,
                        const Server_Card *vehicle,
@@ -390,6 +412,10 @@ QString crewCandidates(Server_Player *player,
         if (c == vehicle || c->getTapped() || c->getFaceDown() || !serverrules::exists(c)) {
             continue;
         }
+        // CANT-ACTION: a `CantCrew` static (e.g. "enchanted creature can't crew Vehicles") removes the candidate.
+        if (!serverrules::canCrew(c)) {
+            continue;
+        }
         const rules::CardFacts facts = serverrules::factsOf(library, c, true, false);
         // A creature that is not one yet (an unanimated Vehicle) is not a candidate; a Vehicle animated earlier this
         // turn reads as one through factsOf (EOT types), so it can crew another.
@@ -405,21 +431,8 @@ QString crewCandidates(Server_Player *player,
         }
         // TAP-POWER-VALUE: a face-up creature's own `Mode$ TapPowerValue` statics for this kind of payment.
         int power = facts.power;
-        int bonus = 0;
         bool useToughness = false;
-        if (const rules::CardFace *face = serverrules::faceOf(library, c)) {
-            for (const rules::ScriptAbility &ability : face->statics) {
-                int kinds = 0;
-                int add = 0;
-                bool toughness = false;
-                QStringList unread;
-                if (ability.api == QLatin1String("TapPowerValue") &&
-                    rules::statics::readTapPowerValue(ability, kinds, toughness, add, unread) && (kinds & kind)) {
-                    bonus += add;
-                    useToughness = useToughness || toughness;
-                }
-            }
-        }
+        const int bonus = tapPowerValueBonus(library, c, kind, useToughness);
         if (useToughness) {
             power = facts.toughness;
         }
@@ -683,6 +696,9 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                 annotationFor(ability, source->getName()), true, ges, false, QString(), QString(),
                                 AbilityTokenMark{source, abilityIndex, -1});
     token->setActiveFace(source->getActiveFace());
+    // The source's chosen values stay readable on the ability after a cost sacrifices it (Floating Shield's
+    // `Gains$ ChosenColor` reads the colour chosen for the permanent that is gone by resolve time).
+    token->setChosenColor(source->getChosenColor());
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
     if (restriction.limit > 0 || !restriction.limitText.isEmpty() || restriction.boast) {
@@ -709,8 +725,10 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         for (const StackRef &ref : game->getStackOrder()) {
             otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
         }
-        const bool instantSpeed = loyaltyAbility && serverrules::activationHasFlash(player->getGame(), library,
-                                                                                    player->getPlayerId(), source);
+        const bool equipAbility = abilityIndex >= face.abilities.size(); // an Equip keyword ability
+        const bool instantSpeed =
+            (loyaltyAbility || equipAbility) &&
+            serverrules::activationHasFlash(player->getGame(), library, player->getPlayerId(), source, equipAbility);
         if (!instantSpeed &&
             (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack)) {
             result.advisory = QStringLiteral("sorcery speed: normally only in your main phase with an empty stack");
@@ -735,6 +753,10 @@ QString grantedAbilityRefusal(Server_Game *game,
     }
     if (restriction.exhaust && source->isExhausted(granted.key)) {
         return QStringLiteral("%1 already used that exhaust ability").arg(source->getName());
+    }
+    if (restriction.oncePerGame && source->isExhausted(QStringLiteral("G:%1").arg(granted.key))) {
+        // ONCE-PER-GAME: "Activate only once" on a granted ability is once per receiving permanent, like Exhaust.
+        return QStringLiteral("%1 can only activate this ability once").arg(source->getName());
     }
     if (restriction.blessing && !game->hasCitysBlessing(activatorId)) {
         return QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName());
@@ -785,10 +807,6 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (!serverrules::exists(source)) {
         return refused(result, QStringLiteral("%1 is phased out").arg(source->getName()), false);
     }
-    if (!source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
-        return refused(result, QStringLiteral("%1 can only be activated from the battlefield").arg(source->getName()),
-                       false);
-    }
     Server_Game *game = player->getGame();
     GrantedActivatedAbility granted;
     bool found = false;
@@ -801,6 +819,20 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     }
     if (!found) {
         return refused(result, QStringLiteral("%1 does not have that ability right now").arg(source->getName()), false);
+    }
+    // ACTIVATION-ZONE: an Effect's carried ability (key `E:`) lives on its emblem card and reads the line's own
+    // ActivationZone$; every other granted ability is offered from the battlefield only, as before.
+    const QString sourceZone = source->getZone() ? source->getZone()->getName() : QString();
+    const bool effectCarried = granted.key.startsWith(QLatin1String("E:"));
+    if (sourceZone.isEmpty() || (effectCarried ? !activationZoneAllows(granted.line, sourceZone)
+                                               : sourceZone != QLatin1String(ZoneNames::TABLE))) {
+        return refused(
+            result,
+            QStringLiteral("%1 can only be activated from %2")
+                .arg(source->getName(), granted.line.param(QStringLiteral("ActivationZone")).trimmed().isEmpty()
+                                            ? QStringLiteral("the battlefield")
+                                            : granted.line.param(QStringLiteral("ActivationZone")).trimmed().toLower()),
+            false);
     }
     if (const QString refusal = grantedAbilityRefusal(game, library, player->getPlayerId(), source, granted);
         !refusal.isEmpty()) {
@@ -839,6 +871,9 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (restriction.exhaust) {
         source->exhaust(key, token);
         player->getGame()->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
+    }
+    if (restriction.oncePerGame) {
+        source->exhaust(QStringLiteral("G:%1").arg(key), token);
     }
     noteActivation(player, library, source, token, granted.line, restriction);
     if (loyaltyAbility || restriction.sorcerySpeed) {

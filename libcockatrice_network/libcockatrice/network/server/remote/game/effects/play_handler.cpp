@@ -407,7 +407,9 @@ public:
                                    namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("IsImprinted"));
         const bool zonePool = !playSelf && !imprintedPool && link.has(QStringLiteral("Valid")) &&
                               link.has(QStringLiteral("ValidZone")) &&
-                              !namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered"));
+                              (!namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered")) ||
+                               (namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("ExiledWithSource")) &&
+                                link.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String(ZoneNames::EXILE)));
         // COPY-FROM-NAME: the card to copy is the one with the name chosen earlier (NameCard); it is not remembered.
         const bool copyFromChosenName =
             link.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True");
@@ -423,12 +425,14 @@ public:
                                     defined == QLatin1String("TriggeredCard") ||
                                     defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped") ||
                                     defined == QLatin1String("Targeted");
+        // PLAY-VALIDEXILE: a pool of the cards in exile a selector accepts (Spellweaver Helix).
+        const bool validExileDefined = defined.startsWith(QLatin1String("ValidExile "));
         // NOTED-PLAY: no remembering in this resolve, so `RememberedLKI` is the card noted on the source permanent.
         if (defined == QLatin1String("RememberedLKI") && (!ctx.remembered || !ctx.remembered->produced)) {
             return planNoted(link, ctx, out);
         }
         if (!playSelf && !zonePool && !stored && !targetedPlay && !copyFromChosenName && !contextDefined &&
-            !rememberedExiledWith && (!ctx.remembered || !ctx.remembered->produced)) {
+            !validExileDefined && !rememberedExiledWith && (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
         }
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
@@ -593,6 +597,23 @@ public:
             if (allowedZones.isEmpty()) {
                 allowedZones = castableZones();
             }
+        } else if (validExileDefined) {
+            // PLAY-VALIDEXILE: the cards in exile the selector accepts. The shared Defined resolver judges them
+            // with the same facts (imprint, triggered card) as any other exile scan.
+            QList<EffectTarget> named;
+            const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
+                                                                 QString::fromLatin1(ZoneNames::EXILE), named);
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : named) {
+                if (each.card) {
+                    sources.append(each.card);
+                }
+            }
+            if (allowedZones.isEmpty()) {
+                allowedZones = {QString::fromLatin1(ZoneNames::EXILE)};
+            }
         } else if (targetedPlay) {
             allowedZones = targetZonesFor(link);
             for (const EffectTarget &each : ctx.targets) {
@@ -669,9 +690,15 @@ public:
                 facts.ownedByTarget = holder == ctx.targetPlayer;
                 facts.ownedBy.targeted = ctx.targetPlayer->getPlayerId();
             }
-            if (ctx.targetedController) {
+            // E1 (#1694): `ControlledBy TargetedController` with one targeted player counts that player's cards, as in
+            // boardFor; only Defined$ TargetedController is limited to a targeted card's controller (#2449).
+            const Server_Player *controlledByTargeted = ctx.targetedController;
+            if (!controlledByTargeted && ctx.targetPlayer && !ctx.targetCard && ctx.targets.size() == 1) {
+                controlledByTargeted = ctx.targetPlayer;
+            }
+            if (controlledByTargeted) {
                 facts.targetedControllerKnown = true;
-                facts.controlledByTargetedController = holder == ctx.targetedController;
+                facts.controlledByTargetedController = holder == controlledByTargeted;
             }
             if (ctx.chosenPlayer) {
                 facts.chosenPlayerKnown = true;
@@ -726,6 +753,11 @@ public:
             facts.youOwn = mine;
             facts.rememberedKnown = true;
             facts.isRemembered = targetedPlay ? true : (ctx.remembered && ctx.remembered->cards.contains(card));
+            if (!facts.isRemembered && exiledWithPool && ctx.sourcePermanent) {
+                // A pool over the source's exiled-with records: when this resolve wrote no memory, the source's
+                // stored set is what `IsRemembered` reads.
+                facts.isRemembered = ctx.sourcePermanent->getRememberedCards().contains(card);
+            }
             if (validSel.usesX()) {
                 int x = 0;
                 if (!effectsupport::evalAmount(validSel.xVar, ctx, &x)) {
@@ -819,8 +851,8 @@ public:
             const QString free = payCost ? QString() : QStringLiteral(" without paying");
             spec.text = anyNumber     ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
                         : amount == 1 ? QStringLiteral("Choose a card to cast%1").arg(free)
-                        : optional   ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
-                                     : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
+                        : optional    ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
+                                      : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
             // CR 608.2d style "up to": an optional Play takes any number of the cards, not exactly the amount.
             spec.min = anyNumber || optional ? 0 : amount;
             spec.max = amount;

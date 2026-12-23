@@ -85,6 +85,8 @@ QString planPumpArm(PlanArmContext &arm,
             QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand"));
     }
     proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
+    // COMBAT-REQS: `CanBlockAny$ True` lifts the one-blocker limit for the turn; blockCapacity reads the buff.
+    proto.canBlockAny = link.param(QStringLiteral("CanBlockAny")).trimmed() == QLatin1String("True");
     if (const QString choice = link.param(QStringLiteral("KWChoice")).trimmed(); !choice.isEmpty()) {
         // PUMP-PARAMS: `KWChoice$ Flying,Deathtouch`: the ability's controller picks one keyword as it resolves, and
         // every subject gains that one. The answer is part of the plan, so undo and a replayed resolve see the same
@@ -123,8 +125,8 @@ QString planPumpArm(PlanArmContext &arm,
     if (link.param(QStringLiteral("LeaveBattlefield")).trimmed() == QLatin1String("Exile")) {
         proto.exileIfLeaves = true;
     }
-    bool hasBuff =
-        proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() || proto.exileIfLeaves;
+    bool hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() ||
+                   proto.exileIfLeaves || proto.canBlockAny;
     proto.sourceName = nameOf(card);
     bool durationOver = false; // PUMP-DURATIONS: a "for as long as" condition already false: nothing is given
     {
@@ -266,17 +268,19 @@ QString planPumpArm(PlanArmContext &arm,
             if (doubleDef) {
                 proto.addToughness = qMax(0, facts.toughness);
             }
-            hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty();
+            hasBuff =
+                proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() || proto.canBlockAny;
         }
         if (hasBuff && !durationOver) {
             step.buffs.append(proto);
-            // RememberPumped$: the cards this link really changed are the chain's Remembered cards (Forge's
-            // PumpEffect adds each card it pumps).
-            if (link.param(QStringLiteral("RememberPumped")).trimmed() == QLatin1String("True") && aimedSubject) {
-                arm.remembered.produced = true;
-                if (!arm.remembered.cards.contains(aimedSubject)) {
-                    arm.remembered.cards.append(aimedSubject);
-                }
+        }
+        // RememberPumped$: the cards this link pumped join the chain's Remembered cards (Forge's PumpEffect adds
+        // every card it pumps), even when the amount was 0: a later pass counts them (Starlight Spectacular).
+        if (!durationOver && link.param(QStringLiteral("RememberPumped")).trimmed() == QLatin1String("True") &&
+            aimedSubject) {
+            arm.remembered.produced = true;
+            if (!arm.remembered.cards.contains(aimedSubject)) {
+                arm.remembered.cards.append(aimedSubject);
             }
         }
         if (noUntap) {
@@ -399,27 +403,50 @@ QString planPumpArm(PlanArmContext &arm,
             }
         }
         // A card is in one zone: the value is read in each pumped zone, and fails only if it fails in all of them.
+        // A Combined value may name cards in different zones (`Self & ValidLibrary ...`): each part is read on its
+        // own, and a zone-scoped part only where the pump reaches that zone.
         QString failure;
-        bool resolved = false;
-        for (const QString &zoneName : pumpZones) {
+        auto readIn = [&](const rules::DefinedSpec &one, const QString &zoneName) -> bool {
             QList<EffectTarget> found;
             // The resolving spell is its own card on the stack, which no named zone holds while it resolves.
             const QString reason = zoneName == QLatin1String(ZoneNames::STACK)
-                                       ? definedresolver::resolveCardsAnywhere(definedSpec, handlerContext, found)
-                                       : definedresolver::resolveCards(definedSpec, handlerContext, zoneName, found);
+                                       ? definedresolver::resolveCardsAnywhere(one, handlerContext, found)
+                                       : definedresolver::resolveCards(one, handlerContext, zoneName, found);
             if (!reason.isEmpty()) {
                 failure = reason;
-                continue;
+                return false;
             }
-            resolved = true;
             for (const EffectTarget &each : found) {
                 if (std::none_of(subjects.cbegin(), subjects.cend(),
                                  [&](const EffectTarget &have) { return have.card == each.card; })) {
                     subjects.append(each);
                 }
             }
-        }
-        if (!resolved) {
+            return true;
+        };
+        auto readPart = [&](const rules::DefinedSpec &one, const QStringList &zones) -> bool {
+            bool any = false;
+            for (const QString &zoneName : zones) {
+                any = readIn(one, zoneName) || any;
+            }
+            return any;
+        };
+        if (definedSpec.kind == rules::DefinedSpec::Combined) {
+            for (const rules::DefinedSpec &part : definedSpec.parts) {
+                QString zone;
+                if (part.kind == rules::DefinedSpec::ValidZone) {
+                    zone = part.zone == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
+                           : part.zone == QLatin1String("Hand")  ? QString::fromLatin1(ZoneNames::HAND)
+                                                                 : QString::fromLatin1(ZoneNames::EXILE);
+                    if (!pumpZones.contains(zone)) {
+                        continue; // the pump doesn't reach it; the checker refuses this pairing
+                    }
+                }
+                if (!readPart(part, zone.isEmpty() ? pumpZones : QStringList{zone})) {
+                    return failure;
+                }
+            }
+        } else if (!readPart(definedSpec, pumpZones)) {
             return failure;
         }
         for (const EffectTarget &each : subjects) {
@@ -430,15 +457,36 @@ QString planPumpArm(PlanArmContext &arm,
             addPlayerBuff(holder);
         }
     } else if (api == QLatin1String("Pump")) {
-        if (!target.card || !target.controller) {
-            return QStringLiteral("this spell targets a player, not a card");
-        }
+        // THIS-DEFINED: `ThisDefinedAndTgts$ Self` makes the source permanent one more subject of the pump beside
+        // the arrows (Ballroom Brawlers: "CARDNAME and up to one other target creature both gain ..."). With no
+        // arrow (TargetMin$ 0) only the source is pumped, so an empty target list is not a refusal then.
+        const bool thisDefined = link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed() == QLatin1String("Self");
         for (const Target &each : allTargets) {
             if (!each.card || !each.controller) {
                 return QStringLiteral("this spell targets a player, not a card");
             }
             aim(each.card, each.controller);
             addSubject();
+        }
+        if (allTargets.isEmpty() && !thisDefined) {
+            return QStringLiteral("this spell targets a player, not a card");
+        }
+        if (thisDefined) {
+            Server_CardZone *table = sourcePermanent ? sourcePermanent->getZone() : nullptr;
+            bool already = false;
+            for (const Target &each : allTargets) {
+                already = already || each.card == sourcePermanent;
+            }
+            Server_Player *holder = nullptr;
+            for (Server_Player *p : players) {
+                if (table && p && p->getPlayerId() == table->getPlayer()->getPlayerId()) {
+                    holder = p;
+                }
+            }
+            if (table && table->getName() == QLatin1String(ZoneNames::TABLE) && holder && !already) {
+                aim(sourcePermanent, holder);
+                addSubject();
+            }
         }
     } else {
         const QString valid = link.param(QStringLiteral("ValidCards"));
@@ -464,6 +512,7 @@ QString planPumpArm(PlanArmContext &arm,
                         factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent,
                                 sourcePermanent && sourcePermanent->getParentCard() == each);
                     effectsupport::applySpellChosenType(facts, &arm.remembered);
+                    effectsupport::applyRememberedPlayers(facts, &arm.remembered, p);
                     if (zoneName == QLatin1String(ZoneNames::TABLE) && caster && caster->getGame()) {
                         // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                         serverrules::fillCombatRelations(facts, each, sourcePermanent, nullptr,

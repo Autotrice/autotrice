@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // CopySpellAbility: the support side. The resolve side is game/effects/copy_spell_handler.cpp in the network library.
 // The parsing is rules::CopySpec (COPY-S1a).
 //

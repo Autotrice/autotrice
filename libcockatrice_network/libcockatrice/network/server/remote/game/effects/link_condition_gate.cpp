@@ -396,7 +396,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     }
     if (rules::linkfacts::conflicts(reads, writes) ||
         (gate.selector.usesX() && effectEarlier &&
-         !(ctx.svars && rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier)))) {
+         !(ctx.svars &&
+           rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier, writes)))) {
         return dependsOnEarlier();
     }
     // T5A: `Condition$ <named>` is the named condition a static ability reads (StaticCondition): measure it from the
@@ -409,6 +410,18 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         board.yourTurn = ctx.game && ctx.game->getActivePlayer() == controller->getPlayerId();
         if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();
+        }
+        if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
+            board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
+        }
+        if (ctx.spell && ctx.spell->getBargained() >= 0) {
+            board.bargained = ctx.spell->getBargained() > 0; // the caster's answer as it resolves
+        }
+        if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+            !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
+            // KW-FORETELL: the spell keeps its foretell epoch while it is cast, so on the stack it says whether the
+            // card was foretold (CR 702.143a), which is what `Condition$ Foretold` asks; a card never foretold has -1.
+            board.foretold = ctx.spell->getForetoldEpoch() >= 0;
         }
         const QMap<QString, QString> noSvars;
         const rules::Match holds = gate.named.evaluate(gate.named.measure(board, ctx.svars ? *ctx.svars : noSvars));
@@ -707,17 +720,21 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
         // have left the battlefield (CR 608.2h): damage, counters, a pump, a tap or a move between other zones
         // leave it where it is, and a selector that reads what a card keeps in every zone (types, colours, name,
         // mana value) gives the same answer after a move. More than one targeting link makes "the target"
-        // ambiguous.
-        const bool moveStable =
-            rules::linkfacts::selectorSurvivesMove(links.at(index).param(QStringLiteral("ConditionPresent")));
-        int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
-        rules::linkfacts::Writes writes;
-        for (int i = 0; i < index; ++i) {
-            targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
-            writes.add(links.at(i));
-        }
-        if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {
-            return manual;
+        // ambiguous. A link that takes its own target is read live instead: the target is chosen when it runs, so
+        // no earlier link can have moved it.
+        const bool ownTarget = !gate.parentTarget && links.at(index).has(QStringLiteral("ValidTgts"));
+        if (!ownTarget) {
+            const bool moveStable =
+                rules::linkfacts::selectorSurvivesMove(links.at(index).param(QStringLiteral("ConditionPresent")));
+            int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            rules::linkfacts::Writes writes;
+            for (int i = 0; i < index; ++i) {
+                targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+                writes.add(links.at(i));
+            }
+            if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {
+                return manual;
+            }
         }
     }
     // F1-5: the guard reads types at step time, which is only right when the statics that give them can be read.

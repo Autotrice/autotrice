@@ -769,6 +769,7 @@ void Server_Player::clearZones()
     counters.clear();
 
     lastDrawList.clear();
+    drawOffers.clear();
     miracleCasts.clear();
     deferredMiracles.clear();
 }
@@ -944,12 +945,18 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                     continue;
                 }
                 const bool typeForetell = st.param(QStringLiteral("Type")).trimmed() == QLatin1String("Foretell");
-                const bool spellForetelling =
-                    st.param(QStringLiteral("ValidSpell")).contains(QLatin1String("Foretelling"));
+                const rules::CostModifier mod = rules::CostModifier::parse(st, face->svars);
+                // `ValidSpell$ Static.Foretelling`: the shared spell/ability selector says whether this static prices
+                // foretelling. Only a static that names that special action does: a plain "spells cost less" (Helm of
+                // Awakening, no ValidSpell or `Spell`) is a spell cost and must not touch the foretell {2}.
+                rules::SpellAbilityFacts foretelling;
+                foretelling.isSpecialAction = true;
+                foretelling.specialAction = rules::SpellAbilityFacts::SpecialAction::Foretell;
+                const bool spellForetelling = mod.applies == rules::CostModifier::Applies::SpecialAction &&
+                                              mod.validSpellSelector.matches(foretelling) == rules::Match::Yes;
                 if (!typeForetell && !spellForetelling) {
                     continue;
                 }
-                const rules::CostModifier mod = rules::CostModifier::parse(st, face->svars);
                 const bool activatorApplies =
                     mod.activator == rules::CostModifier::Activator::Any ||
                     (mod.activator == rules::CostModifier::Activator::You && participant == player) ||
@@ -1076,6 +1083,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                                               .toStdString());
                     }
                     ges.enqueueGameEvent(notice, playerId);
+                    // Mode$ Foretell: the card really was foretold (it sits face down in exile), whether the {2}
+                    // was taken from the pool or the notice asked the player to pay it by hand.
+                    game->notePlayerEvent(rules::TriggerSpec::Event::Foretell, playerId, 1);
                 }
             }
         }
@@ -1196,6 +1206,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     if (startzone->getName() == ZoneNames::HAND && targetzone->getName() != ZoneNames::HAND && !undoingDraw) {
         int index = lastDrawList.lastIndexOf(card->getId());
         if (index != -1) {
+            for (int i = 0; i < index; ++i) {
+                drawOffers.remove(lastDrawList.at(i)); // their draws can no longer be undone
+            }
             lastDrawList.erase(lastDrawList.begin(), lastDrawList.begin() + index);
         }
     }
@@ -1651,10 +1664,10 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
         return Response::RespContextError;
     }
 
-    const QList<QPair<int, int>> offers = game->takeLastDrawOffers(playerId);
+    const int cardId = lastDrawList.takeLast();
     Response::ResponseCode retVal;
     auto *cardToMove = new CardToMove;
-    cardToMove->set_card_id(lastDrawList.takeLast());
+    cardToMove->set_card_id(cardId);
     if (const Server_Card *undrawn = zones.value(ZoneNames::HAND)->getCard(cardToMove->card_id())) {
         game->noteCardDrawn(undrawn, true);
     }
@@ -1664,7 +1677,7 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
     if (retVal == Response::RespOk) {
         game->noteCardsDrawn(playerId, 1, true);
         // The trigger the draw offered goes with the undone draw (CR 603.2).
-        effectsupport::withdrawOffers(game, offers, ges);
+        effectsupport::withdrawOffers(game, takeDrawOffers(cardId), ges);
     }
 
     return retVal;
@@ -1981,6 +1994,27 @@ bool Server_Player::hasLifeCounter() const
 void Server_Player::forgetDrawnCard(int cardId)
 {
     lastDrawList.removeAll(cardId);
+    drawOffers.remove(cardId);
+}
+
+const QList<int> &Server_Player::getLastDrawList() const
+{
+    return lastDrawList;
+}
+
+void Server_Player::rememberDrawOffers(int cardId, const QList<QPair<int, int>> &offers)
+{
+    drawOffers.insert(cardId, offers);
+}
+
+QList<QPair<int, int>> Server_Player::takeDrawOffers(int cardId)
+{
+    return drawOffers.take(cardId);
+}
+
+void Server_Player::clearDrawOffers()
+{
+    drawOffers.clear();
 }
 
 int Server_Player::getSpeed() const
@@ -3882,7 +3916,8 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             !spell->getFaceDown() && (castFrom == ZoneNames::HAND || castFrom == ZoneNames::COMMAND);
         QString why = serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
         if (why.isEmpty()) {
-            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, request.altCost); // FLASH-TIMING
+            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, request.altCost,
+                                                 request.hasX ? request.x : -1); // FLASH-TIMING
         }
         if (!why.isEmpty()) {
             Event_GameLogNotice refusal;

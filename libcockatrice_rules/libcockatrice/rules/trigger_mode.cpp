@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "trigger_mode.h"
 
 #include "triggers/event_params.h"
@@ -154,8 +156,8 @@ void parseMutates(const ScriptAbility &trigger, TriggerSpec &spec)
                              {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
-                                               QStringLiteral("ValidCard"));
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
     spec.execute = trigger.param(QStringLiteral("Execute")).trimmed();
 }
@@ -238,11 +240,19 @@ bool parseEventPhases(const QString &text, QList<int> &out)
     return !out.isEmpty();
 }
 
-/// The shared `ValidPlayer$` shape of a player-subject event: You, Opponent or any player.
+/// The shared `ValidPlayer$` shape of a player-subject event: the base words plus the player properties
+/// (monarch, enchanted, remembered) every mode shares. A `controls<Type>` qualifier is kept in the spec and judged
+/// by the mode's match against the board facts the event lists.
 bool playerSubjectMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    return spec.player == TriggerSpec::PlayerFilter::Any ||
-           (spec.player == TriggerSpec::PlayerFilter::You) == context.subjectIsController;
+    eventparams::PlayerFacts facts;
+    facts.isController = context.subjectIsController;
+    facts.isTurnPlayer = context.subjectIsTurnPlayer;
+    facts.isMonarch = context.subjectIsMonarch;
+    facts.isEnchantedPlayer = context.subjectIsEnchantedPlayer;
+    facts.isRemembered = context.subjectIsRemembered;
+    facts.controlsRememberedCard = context.subjectControlsRemembered;
+    return eventparams::playerFilterAccepts(spec, facts, context.subjectControlled);
 }
 
 /// Mode$ Crewed: a creature crewed a Vehicle. ValidCrew$ judges the crewing creature (TriggerContext::crew); the
@@ -460,7 +470,8 @@ void parseProliferate(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(
         trigger, spec, QStringLiteral("Proliferate"),
         {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn", "OpponentTurn"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr, nullptr,
+                                   eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Proliferate.ValidPlayer"));
     }
     eventparams::parseTurnFilter(trigger, spec, QStringLiteral("Proliferate"));
@@ -535,7 +546,8 @@ void parseBecomeMonarch(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::BecomeMonarch;
     eventparams::checkParams(trigger, spec, QStringLiteral("BecomeMonarch"),
                              {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "BeginTurn"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr, nullptr,
+                                   eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.ValidPlayer"));
     }
     if (trigger.has(QStringLiteral("BeginTurn"))) {
@@ -616,7 +628,8 @@ void parseGiveGift(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::GiveGift;
     eventparams::checkParams(trigger, spec, QStringLiteral("GiveGift"),
                              {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr, nullptr,
+                                   eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:GiveGift.ValidPlayer"));
     }
 }
@@ -780,7 +793,8 @@ void parsePlayerSubject(const ScriptAbility &trigger,
         known.insert(key);
     }
     eventparams::checkParams(trigger, spec, mode, known);
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr,
+                                   &spec.playerControls, eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
     }
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
@@ -806,6 +820,22 @@ void parseTurnBegin(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::TurnBegin;
     parsePlayerSubject(trigger, spec, QStringLiteral("TurnBegin"));
+}
+
+/// Mode$ PayLife: a player paid life as a cost (not damage, which is LifeLost). ValidPlayer$ names who;
+/// TriggerCount$LifeAmount is the amount paid.
+void parsePayLife(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::PayLife;
+    parsePlayerSubject(trigger, spec, QStringLiteral("PayLife"));
+}
+
+/// Mode$ Foretell: a player foretold a card, exiling it face down from hand as the foretell special action
+/// (CR 702.143a). ValidPlayer$ names who; the card is face down, so nothing names it.
+void parseForetell(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Foretell;
+    parsePlayerSubject(trigger, spec, QStringLiteral("Foretell"));
 }
 
 /// Mode$ Shuffled: a player shuffled their library. ValidPlayer$ names who.
@@ -834,10 +864,15 @@ void parseChangesController(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.ValidOriginalController"));
     }
     const QString controller = trigger.param(QStringLiteral("TriggerController")).trimmed();
-    if (!controller.isEmpty() && controller != QLatin1String("TriggeredCardController")) {
+    if (!controller.isEmpty() &&
+        !eventparams::readTriggerController(trigger, spec,
+                                            {TriggerSpec::TriggerPlayer::TriggeredCardController,
+                                             TriggerSpec::TriggerPlayer::TriggeredOriginalController})) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.TriggerController"));
     }
-    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+    if (!eventparams::readOptionalDecider(trigger, spec)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.OptionalDecider"));
+    }
 }
 
 bool changesControllerMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -929,6 +964,38 @@ void registerTurnBeginTrigger(TriggerModeRegistry &registry)
     rule.matches = playerSubjectMatches;
     rule.subjectIsPlayer = true; // the turn player is the subject, so ValidPlayer$ can name whose turn it is
     rule.defaultText = QStringLiteral("At the beginning of each turn.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerPayLifeTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("PayLife");
+    mode.apis = {QStringLiteral("PayLife")};
+    mode.parse = parsePayLife;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::PayLife;
+    rule.matches = playerSubjectMatches;
+    rule.subjectIsPlayer = true; // the payer is the subject: ValidPlayer$ judges them
+    rule.defaultText = QStringLiteral("Whenever a player pays life.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerForetellTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Foretell");
+    mode.apis = {QStringLiteral("Foretell")};
+    mode.parse = parseForetell;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Foretell;
+    rule.matches = playerSubjectMatches;
+    rule.subjectIsPlayer = true; // the player who foretold is the subject
+    rule.defaultText = QStringLiteral("Whenever a player foretells a card.");
     mode.events.append(rule);
     registry.add(mode);
 }
@@ -1419,6 +1486,8 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerLosesGameTrigger(*this);
     registerFacesDilemmaTrigger(*this);
     registerTurnBeginTrigger(*this);
+    registerPayLifeTrigger(*this);
+    registerForetellTrigger(*this);
     registerShuffledTrigger(*this);
     registerChangesControllerTrigger(*this);
     registerDayTimeChangesTrigger(*this);

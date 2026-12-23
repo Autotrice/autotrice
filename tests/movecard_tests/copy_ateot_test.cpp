@@ -264,7 +264,10 @@ TEST_F(CopyTest, SupportCheck)
         const QByteArray line = QByteArray("SP$ CopyPermanent | ValidTgts$ Creature | AtEOT$ ") + action;
         EXPECT_TRUE(reasons(line.constData()).isEmpty()) << action;
     }
-    EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | AtEOT$ ExileCombat").isEmpty());
+    // #2193 read CopyPermanent AtEOT$ through the shared end-step table, so ExileCombat now arms its duty too.
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | AtEOT$ ExileCombat").isEmpty());
+    // No end-step action shuffles the copy into its owner's library, so that one stays manual.
+    EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | AtEOT$ Library").isEmpty());
 
     const char *line = "DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ RememberedCard";
     const QString key = QStringLiteral("param:ImmediateTrigger.RememberObjects");

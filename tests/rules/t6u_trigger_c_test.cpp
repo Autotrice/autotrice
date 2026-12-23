@@ -122,11 +122,16 @@ TEST(T6uTriggerC, DamageSourceSpellBaseMatchesOnlyAStackObject)
     ctx.facts.types = {QStringLiteral("Instant")};
     ctx.facts.youControl = true;
     EXPECT_TRUE(eventMatches("DamageDone", TriggerSpec::Event::DamageDone, spec, ctx));
-    // The same card seen off the stack (in a graveyard) is not a spell.
+    // #2170: away from the stack Forge's `Spell` base is an instant or sorcery card, so the same card seen in a
+    // graveyard still matches.
     ctx.facts.onStackZone = false;
-    EXPECT_FALSE(eventMatches("DamageDone", TriggerSpec::Event::DamageDone, spec, ctx));
-    // Someone else's instant does not match `YouCtrl`.
+    EXPECT_TRUE(eventMatches("DamageDone", TriggerSpec::Event::DamageDone, spec, ctx));
+    // An ability on the stack is never a spell.
     ctx.facts.onStackZone = true;
+    ctx.facts.abilityOnStack = true;
+    EXPECT_FALSE(eventMatches("DamageDone", TriggerSpec::Event::DamageDone, spec, ctx));
+    ctx.facts.abilityOnStack = false;
+    // Someone else's instant does not match `YouCtrl`.
     ctx.facts.youControl = false;
     EXPECT_FALSE(eventMatches("DamageDone", TriggerSpec::Event::DamageDone, spec, ctx));
 }

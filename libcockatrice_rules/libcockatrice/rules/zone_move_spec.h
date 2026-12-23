@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_ZONE_MOVE_SPEC_H
 #define COCKATRICE_RULES_ZONE_MOVE_SPEC_H
 
@@ -9,6 +11,7 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -39,9 +42,12 @@ struct ZoneMoveSpec
     Zone destination = Zone::Battlefield;
     bool hasDestination = false;
     bool attacking = false; ///< KW-NINJUTSU `Attacking$ True`: enters attacking the defender the returned attacker had.
-    bool tapped = false;    ///< `Tapped$ True`: enters tapped.
-    bool reorder = false;   ///< `Reorder$ True`: the chooser orders the cards put into the library.
-    bool shuffle = false;   ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
+    /// `Blocking$ <attacker>` (ChangeZone only): the entered creature blocks this object. Only `TriggeredAttacker`
+    /// is read (the ChangeZone shape reader judges it); empty when not given.
+    QString blocking;
+    bool tapped = false;  ///< `Tapped$ True`: enters tapped.
+    bool reorder = false; ///< `Reorder$ True`: the chooser orders the cards put into the library.
+    bool shuffle = false; ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
     /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: Forge's mark that the shuffle is conditional (an optional
     /// search's "if you do, shuffle"), not a player choice: a search that was declined doesn't shuffle.
     bool shuffleNonMandatory = false;
@@ -129,10 +135,20 @@ struct ZoneMoveSpec
     /// LibraryPositionAlternative$ n`: the target's owner picks between the two library positions ("on the top or
     /// bottom of their library").
     QString alternativeDecider;
-    bool hasAlternative = false; ///< `DestinationAlternative$` read (only `Library` and `Graveyard` are accepted).
+    bool hasAlternative =
+        false; ///< `DestinationAlternative$ Library` (with `LibraryPositionAlternative$`) or `Graveyard` (Q6c).
     /// Q6c `DestinationAlternative$ Graveyard` (with `Destination$ Hand`): the card goes to the hand or the graveyard.
     bool alternativeGraveyard = false;
     int libraryPositionAlternative = 0;
+    /// T8-131 `DestinationAlternative$ <zone>`: the second destination (set for the legacy Library/Graveyard forms
+    /// too). Unset when not given or not a zone word.
+    std::optional<Zone> alternativeDestination;
+    /// T8-131 `DestAltSVar$ [MANDATORY] <count expression>`: the alternative destination is taken when the
+    /// expression passes destAltSVarCompare (default: not zero). `MANDATORY` means nobody is asked; otherwise the
+    /// player making the move chooses. Empty when not given.
+    QString destAltSVar;
+    bool destAltSVarMandatory = false;
+    ConditionCompare destAltSVarCompare;
     /// `AtRandom$ True` (ChangeZone only): the cards are picked at random from the origin zone instead of by a player.
     bool atRandom = false;
     bool hidden = false;     ///< `Hidden$ True`: moved without targeting, chosen by a player.
@@ -170,6 +186,15 @@ struct ZoneMoveSpec
 
     /// Zone name as written in Forge scripts (`Battlefield`, ...). Returns false for unknown names.
     static bool zoneFromName(const QString &name, Zone &out);
+
+    /// The server's zone name (ZoneNames in libcockatrice/utility/zone_names.h) for one Forge zone word, or empty
+    /// when the word names no zone the server has (`Ante`, `Any`/`All`, an unknown word). One shared reader for every
+    /// variant that carries a `Zone$` option.
+    static QString serverZoneName(const QString &forgeZone);
+
+    /// A comma list of Forge zone words as server zone names, in order and without duplicates. False when one word
+    /// has no server zone (@p out is left empty), so the caller can report the whole list as unread.
+    static bool serverZoneNames(const QString &forgeZones, QStringList &out);
 };
 
 /// ZONE-MOVE-OPTIONS `GainControl$`: the player forms a shape's server path reads.

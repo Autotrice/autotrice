@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_ANIMATE_SPEC_H
 #define COCKATRICE_RULES_ANIMATE_SPEC_H
 
@@ -168,11 +170,13 @@ struct AnimateSpec
 
     /// True when `Power$`/`Toughness$` reads a target (`Targeted$CardManaCost`) the line can't be sure to have: it
     /// needs its own `ValidTgts$` target or `Defined$ Targeted`. `ParentTargeted$` needs the latter, as a link with
-    /// its own targets may have no earlier one. Such a line stays manual.
-    [[nodiscard]] bool targetPtUnavailable() const
+    /// its own targets may have no earlier one. Such a line stays manual. @p targetReadable says the resolver has an
+    /// earlier link's target at hand (the chain check knows it, a bare support check of one link does not).
+    [[nodiscard]] bool targetPtUnavailable(bool targetReadable = false) const
     {
-        const auto unavailable = [this](bool isExpr, const CountExpr &expr) {
-            return isExpr && expr.usesTarget() && !defineTargeted && (!hasTargets || expr.usesParentTarget());
+        const auto unavailable = [this, targetReadable](bool isExpr, const CountExpr &expr) {
+            return isExpr && expr.usesTarget() && !defineTargeted && !targetReadable &&
+                   (!hasTargets || expr.usesParentTarget());
         };
         return unavailable(powerIsExpr, powerExpr) || unavailable(toughnessIsExpr, toughnessExpr);
     }

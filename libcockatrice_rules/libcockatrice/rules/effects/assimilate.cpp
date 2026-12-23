@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Assimilate: the support side. The resolve side is game/effects/assimilate_handler.cpp in the network library.
 //
 // "Assimilate target creature card from a graveyard" = put it onto the battlefield under the caster's control with a

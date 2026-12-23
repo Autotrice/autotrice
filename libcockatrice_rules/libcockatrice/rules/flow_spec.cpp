@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "flow_spec.h"
 
 #include <QRegularExpression>
@@ -187,8 +189,10 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
             out.repeatPlayers = p(line, "RepeatPlayers");
             out.repeatCards = p(line, "RepeatCards");
             out.repeatDefined = p(line, "DefinedCards");
+            out.repeatTypes = p(line, "RepeatTypesFrom");
             out.repeatZone = p(line, "Zone");
-            const int sources = !out.repeatPlayers.isEmpty() + !out.repeatCards.isEmpty() + !out.repeatDefined.isEmpty();
+            const int sources = !out.repeatPlayers.isEmpty() + !out.repeatCards.isEmpty() +
+                                !out.repeatDefined.isEmpty() + !out.repeatTypes.isEmpty();
             if (sources == 0) {
                 r << QStringLiteral("param:RepeatEach.what:missing");
             } else if (sources > 1) {
@@ -200,11 +204,10 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
                 out.repeatSub = resolveAbility(face, p(line, "RepeatSubAbility"), r);
             }
             rejectParams(line,
-                         {QStringLiteral("RepeatTypesFrom"), QStringLiteral("RepeatSpellAbilities"),
-                          QStringLiteral("AmountFromVotes"), QStringLiteral("NextTurnForEachPlayer"),
-                          QStringLiteral("RepeatOptionalForEachPlayer"), QStringLiteral("ChooseOrder"),
-                          QStringLiteral("RepeatTargeted"), QStringLiteral("ClearRememberedBeforeLoop"),
-                          QStringLiteral("XMax")},
+                         {QStringLiteral("RepeatSpellAbilities"), QStringLiteral("AmountFromVotes"),
+                          QStringLiteral("NextTurnForEachPlayer"), QStringLiteral("RepeatOptionalForEachPlayer"),
+                          QStringLiteral("ChooseOrder"), QStringLiteral("RepeatTargeted"),
+                          QStringLiteral("ClearRememberedBeforeLoop"), QStringLiteral("XMax")},
                          line.api, r);
             const QString first = p(line, "StartingWith");
             if (!first.isEmpty() && (out.repeatPlayers.isEmpty() ||

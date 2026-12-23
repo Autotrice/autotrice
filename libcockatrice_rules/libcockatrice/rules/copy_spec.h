@@ -1,8 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_COPY_SPEC_H
 #define COCKATRICE_RULES_COPY_SPEC_H
 
 #include "card_script.h"
 #include "count_expr.h"
+#include "target_spec.h"
 #include "token_effect.h"
 #include "valid_selector.h"
 
@@ -91,12 +94,17 @@ struct CopySpec
     int withCountersAmount = 0;
     /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
+    /// CopyPermanent `AtEOTTrig$ Sacrifice|Exile`: the token itself has "At the beginning of the end step,
+    /// sacrifice/exile this". Unlike `atEot` (a one-shot duty bound to the creator) it repeats and follows the
+    /// token's controller. The value as written; `grantedAbility` carries the trigger and the SVar it runs.
+    QString atEotTrig;
     bool removeCardTypes = false; ///< CopyPermanent `RemoveCardTypes$ True`: the copy has none of the copied card types
     bool removeSubTypes = false;  ///< CopyPermanent `RemoveSubTypes$ True`: the copy has none of the copied subtypes
     bool setsCreatureTypes = false; ///< CopyPermanent `SetCreatureTypes$ Zombie`: "except it's a Zombie" (CR 707.9b)
     QStringList setCreatureTypes;   ///< the new creature types, in order; replace the copied creature subtypes
     bool setsColor = false; ///< CopyPermanent `SetColor$ Red[ & Blue]` or `Black,Green`: "except it's red" (CR 707.9b)
     QStringList setColors;  ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
+    QStringList addColors;  ///< CopyPermanent `AddColors$ Black & Red`: "in addition to its other colors"
     bool setsPower = false;
     bool setsToughness = false;
     int setPower = 0;     ///< `SetPower$`, valid when setsPower
@@ -108,6 +116,7 @@ struct CopySpec
     // CopySpellAbility.
     bool mayChooseTarget = false; ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
     QString targetType;           ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
+    StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader
 
     // Clone.
     /// Q5a: a Clone whose `Defined$` names the card to copy (`Self`, `Remembered`, `Imprinted`, `ChosenCard`,
@@ -154,6 +163,14 @@ struct CopySpec
     {
         return api == Api::CopyPermanent && pumpKeywords == QStringList{QStringLiteral("Haste")} &&
                duration == Duration::EndOfTurn && !populate;
+    }
+
+    /// CopyPermanent `PumpKeywords$ Haste` with `PumpDuration$ UntilYourNextTurn`: the token stays permanent, only
+    /// its haste lasts longer than the turn, so it is the same keyword applied as a buff (not a copy exception).
+    [[nodiscard]] bool pumpIsHasteUntilNextTurn() const
+    {
+        return api == Api::CopyPermanent && pumpKeywords == QStringList{QStringLiteral("Haste")} &&
+               duration == Duration::UntilYourNextTurn && !populate;
     }
 
     /// Short reasons for the coverage report, deduplicated, in the order met.

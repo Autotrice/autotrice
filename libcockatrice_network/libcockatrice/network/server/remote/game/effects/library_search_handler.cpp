@@ -127,12 +127,15 @@ public:
                         Server_Player *_hostController = nullptr,
                         Server_Player *_attachPlayer = nullptr,
                         bool _faceDown = false,
-                        Server_Player *_enterer = nullptr)
+                        Server_Player *_enterer = nullptr,
+                        QString _counterType = {},
+                        int _counterAmount = 0)
         : game(_game), player(_player), cardIds(std::move(_cardIds)), destination(std::move(_destination)),
           tapped(_tapped), reveal(_reveal), source(std::move(_source)), mode(_mode), shuffle(_shuffle),
           libraryX(_libraryX), announceEmpty(_announceEmpty), alsoFrom(std::move(_alsoFrom)),
           manualTableReasons(std::move(_manualTableReasons)), attachHost(_attachHost), hostController(_hostController),
-          attachPlayer(_attachPlayer), faceDown(_faceDown), enterer(_enterer)
+          attachPlayer(_attachPlayer), faceDown(_faceDown), enterer(_enterer), counterType(std::move(_counterType)),
+          counterAmount(_counterAmount)
     {
     }
 
@@ -220,6 +223,15 @@ public:
                 const Server_Card *entered = to->getCard(pickedId);
                 if (tapped && entered && !entered->getTapped()) {
                     mutators::setCardTapped(receiver, ges, pickedId, true, false);
+                }
+                if (entered && !counterType.isEmpty() && counterAmount > 0) {
+                    // `WithCountersType$`: like Tapped$, state of this battlefield visit: undo moves the card back
+                    // and that clears the counters, so the step needs no counter undo of its own.
+                    for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                        (void)mutators::setCardCounterByType(ges, receiver->getPlayerId(), to,
+                                                             const_cast<Server_Card *>(entered), eachType.trimmed(),
+                                                             counterAmount);
+                    }
                 }
                 if (entered && attachHost) {
                     // B3 `AttachedTo$`: the pick enters the battlefield, then is attached to the host. Undo needs no
@@ -315,6 +327,8 @@ private:
     Server_Player *attachPlayer;            ///< B5 `AttachedToPlayer$`: the player the Curse is attached to, or null
     bool faceDown;                          ///< Q2c `ExileFaceDown$ True`: the picked cards are exiled face down
     Server_Player *enterer; ///< Q2d `GainControl$ True`: who receives the found cards on the battlefield
+    QString counterType;    ///< ZONE-MOVE-OPTIONS `WithCountersType$`: counters each found card enters with.
+    int counterAmount;      ///< `WithCountersAmount$` (1 when only the type is given).
 };
 
 /// ZO1: one named library card (`Defined$ TopOfLibrary`) goes to the hand, graveyard or exile (face down on request),
@@ -484,7 +498,33 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // later link does it.
     bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
     Zone destinationZone = spec.destination;
-    if (spec.hasAlternative && spec.alternativeGraveyard && spec.destination == Zone::Hand) {
+    if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
+        // T8-131: `DestAltSVar$ [MANDATORY] <expr>` picks between the two destinations when the search is planned.
+        // Without MANDATORY the searcher chooses; the answer is kept, so a re-plan asks nothing again.
+        int value = 0;
+        if (!effectsupport::evalAmount(spec.destAltSVar, ctx, &value)) {
+            return manual;
+        }
+        bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
+        if (useAlternative && !spec.destAltSVarMandatory) {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.responderId = searcher ? searcher->getPlayerId() : 0;
+            prompt.min = 1;
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Put the found card(s) into the alternative zone?");
+            prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                              {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the question is pending
+            }
+            useAlternative = keys.value(0) == QLatin1String("yes");
+        }
+        if (useAlternative) {
+            destinationZone = *spec.alternativeDestination;
+        }
+    } else if (spec.hasAlternative && spec.alternativeGraveyard && spec.destination == Zone::Hand) {
         // Q6c `DestinationAlternative$ Graveyard` ("put it into your hand or graveyard"): the searcher picks now.
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickMode;
@@ -894,10 +934,28 @@ QString planSearchBy(const rules::ScriptAbility &link,
             ctx.remembered->imprinted.removeAll(const_cast<Server_Card *>(chosen));
         }
     }
+    // ZONE-MOVE-OPTIONS: `WithCountersType$` / `WithCountersAmount$`: the found cards enter with these counters (the
+    // support check judges the names and the amount).
+    QString counterType;
+    int counterAmount = 0;
+    if (!spec.withCountersType.isEmpty()) {
+        if (destination != ZoneNames::TABLE) {
+            return manual;
+        }
+        counterType = spec.withCountersType;
+        counterAmount = spec.withCountersAmount;
+        if (!spec.withCountersAmountExpr.isEmpty() &&
+            !effectsupport::evalAmount(spec.withCountersAmountExpr, ctx, &counterAmount)) {
+            return manual;
+        }
+        if (counterAmount < 1) {
+            return manual;
+        }
+    }
     out.effects.append(std::make_shared<LibrarySearchEffect>(
         ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
         spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom, std::move(manualTableReasons), attachHost,
-        attachController, attachPlayer, spec.exileFaceDown, receiver));
+        attachController, attachPlayer, spec.exileFaceDown, receiver, counterType, counterAmount));
     return {};
 }
 

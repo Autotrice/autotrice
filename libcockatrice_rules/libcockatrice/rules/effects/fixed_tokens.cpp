@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Investigate and other fixed-token APIs: the support side. The resolve side is
 // game/effects/fixed_tokens_handler.cpp in the network library, which runs them through the Token planner.
 
@@ -71,6 +73,11 @@ void registerFixedTokensChecks(EffectRegistry &registry)
     for (const FixedTokenMaker &maker : kMakers) {
         EffectCheck check;
         check.check = checkFixedTokens;
+        // #2283: the forms fixed_tokens_handler reads; any other names no single token maker it can find.
+        check.readsDefined = [](const ScriptAbility &, const QString &form) {
+            return form == QLatin1String("You") || form == QLatin1String("Targeted") ||
+                   form == QLatin1String("ParentTarget") || form == QLatin1String("TargetedController");
+        };
         check.changesBoard = true;
         registry.add(QString::fromLatin1(maker.api), check);
     }

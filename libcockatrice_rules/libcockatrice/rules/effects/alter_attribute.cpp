@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // AlterAttribute: the support side. The resolve side is game/effects/alter_attribute_handler.cpp in the network
 // library.
 //
@@ -55,11 +57,14 @@ QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("valid:Player"));
         }
     } else if (ability.has(QStringLiteral("Defined"))) {
+        // The shared Defined reader owns which forms a link can name: whatever it resolves (a trigger's card,
+        // the card a ChooseCard link chose, a filtered target...) is read by the handler through definedresolver.
+        // A spelling it does not know keeps this API's one reason, so the card still shows as blocked here.
         const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-        if (spec.kind != DefinedSpec::Self && spec.kind != DefinedSpec::Targeted &&
-            spec.kind != DefinedSpec::Enchanted && spec.kind != DefinedSpec::Equipped &&
-            spec.kind != DefinedSpec::Remembered && !(spec.kind == DefinedSpec::ValidCards && spec.isSupported())) {
+        if (spec.kind == DefinedSpec::Unsupported) {
             reasons.append(QStringLiteral("defined:AlterAttribute"));
+        } else {
+            reasons.append(spec.reasons(ability.api, true));
         }
     }
     return reasons;

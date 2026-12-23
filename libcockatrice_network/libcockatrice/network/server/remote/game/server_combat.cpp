@@ -502,6 +502,14 @@ int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, co
     }
     const Server_CardZone *zone = card->getZone();
     Server_Player *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+    // COMBAT-REQS: `CanBlockAny$ True` from a resolved Pump is an until-end-of-turn buff on this creature, read
+    // like the static's grant above.
+    const int controllerId = controller ? controller->getPlayerId() : -1;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.canBlockAny && buff.targetPlayerId == controllerId && buff.targetCardId == card->getId()) {
+            return std::numeric_limits<int>::max();
+        }
+    }
     std::optional<bool> typesMutable;
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
@@ -575,6 +583,8 @@ static void lockBlocksIfAllConfirmed(Server_Game *game, GameEventStorage &ges)
         return;
     }
     state.setBlockersConfirmed(true);
+    // BLOCKED-THIS-TURN: the blocks are settled, so record them in the turn history (they outlive the combat).
+    game->noteBlocksLocked(true);
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     if (library) {
         offerBlockTriggers(game, *library, ges);
@@ -963,8 +973,10 @@ static QString confirmBlockers(Server_Game *game,
             return QStringLiteral("damage was already dealt; the blockers can't be unconfirmed");
         }
         if (state.getBlockersConfirmed()) {
-            // Blocks are open again, so the block triggers offered when they locked are taken back.
+            // Blocks are open again, so the block triggers offered when they locked are taken back, and so is the
+            // turn history's record of them (a re-lock records them again).
             withdrawBlockOffers(game, ges);
+            game->noteBlocksLocked(false);
             state.setBlockersConfirmed(false);
         }
         for (const int id : forPlayers) {
@@ -1003,6 +1015,8 @@ static QString confirmBlockers(Server_Game *game,
     if (state.getBlockConfirmedBy().contains(state.defendingPlayers())) {
         // The last defending player confirmed: blocks are locked for everyone.
         state.setBlockersConfirmed(true);
+        // BLOCKED-THIS-TURN: the blocks are settled, so record them in the turn history.
+        game->noteBlocksLocked(true);
         offerBlockTriggers(game, library, ges);
     }
     refreshIssues(game, library);
@@ -1464,6 +1478,8 @@ QString confirmCombat(Server_Game *game,
         }
         state.clearTappedByDeclare();
         withdrawAttackOffers(game, ges);
+        // ATTACKED-THIS-COMBAT: the offers are withdrawn, so a re-confirm counts the attackers once, not twice.
+        game->forgetDeclaredAttackers();
         state.setAttackersConfirmed(false);
         sendChanged(game, ges);
         return {};
@@ -1491,6 +1507,13 @@ QString confirmCombat(Server_Game *game,
     }
     state.setAttackersConfirmed(true);
     offerAttackTriggers(game, library, ges, game->takeTriggerEvents());
+    // ATTACKED-THIS-COMBAT: the confirmed attackers are the combat's count. Set, not added: a re-confirm after an
+    // unconfirm replaces the count instead of counting the same attackers twice.
+    int declaredAttackers = 0;
+    for (const CombatAttack &attack : state.getAttacks()) {
+        declaredAttackers += attack.enteredAttacking ? 0 : 1;
+    }
+    game->noteAttackersConfirmed(declaredAttackers);
     refreshIssues(game, library);
     sendChanged(game, ges);
     return {};
@@ -2497,7 +2520,8 @@ QList<QList<int>> legalDivisions(int power, const QList<int> &lethal, bool tramp
 }
 } // namespace
 
-QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor){
+QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor)
+{
     unblockedChosen.clear();
     if (cmd.assignments_size() > 0) {
         return {}; // the dealer sent the numbers
@@ -2557,8 +2581,8 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
         const int pid = attack.attackerPlayerId;
         Server_Card *card = tableCard(game, pid, attack.attackerCardId);
         if (!card || !attack.blocked || attack.blockers.size() < 2 ||
-            !dealsInStep(combatKeywordsOf(library, card), info.step, state.getDamageStep(),
-                         state.getDealtFirstStrike(), {pid, attack.attackerCardId})) {
+            !dealsInStep(combatKeywordsOf(library, card), info.step, state.getDamageStep(), state.getDealtFirstStrike(),
+                         {pid, attack.attackerCardId})) {
             continue;
         }
         int power = 0;

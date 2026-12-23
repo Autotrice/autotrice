@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "zone_move_spec.h"
 
 #include "player_spec.h"
@@ -35,6 +37,54 @@ bool ZoneMoveSpec::zoneFromName(const QString &name, Zone &out)
         }
     }
     return false;
+}
+
+QString ZoneMoveSpec::serverZoneName(const QString &forgeZone)
+{
+    Zone zone;
+    if (!zoneFromName(forgeZone.trimmed(), zone)) {
+        return {};
+    }
+    // The zone names of the protocol (ZoneNames): the rules library has no dependency on the utility library, so
+    // they are spelled here once instead of in each effect's if-chain.
+    switch (zone) {
+        case Zone::Battlefield:
+            return QStringLiteral("table");
+        case Zone::Hand:
+            return QStringLiteral("hand");
+        case Zone::Graveyard:
+            return QStringLiteral("grave");
+        case Zone::Library:
+            return QStringLiteral("deck");
+        case Zone::Exile:
+            return QStringLiteral("rfg");
+        case Zone::Stack:
+            return QStringLiteral("stack");
+        case Zone::Command:
+            return QStringLiteral("command");
+        case Zone::Sideboard:
+            return QStringLiteral("sb");
+        case Zone::Ante:
+        case Zone::Any: // `Any` / `All`: no single server zone
+            return {};
+    }
+    return {};
+}
+
+bool ZoneMoveSpec::serverZoneNames(const QString &forgeZones, QStringList &out)
+{
+    QStringList names;
+    for (const QString &part : forgeZones.split(QLatin1Char(','))) {
+        const QString name = serverZoneName(part);
+        if (name.isEmpty()) {
+            return false;
+        }
+        if (!names.contains(name)) {
+            names.append(name);
+        }
+    }
+    out = names;
+    return !out.isEmpty();
 }
 
 /// True when the SVar @p name is exactly "if this would leave the battlefield, exile it instead".
@@ -258,6 +308,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.noShuffle);
         } else if (key == QLatin1String("Attacking")) {
             isTrue(key, value, spec.attacking);
+        } else if (key == QLatin1String("Blocking") && !spec.all) {
+            // The attacker the entered creature blocks; the ChangeZone shape reader judges which values it reads.
+            spec.blocking = value;
         } else if (key == QLatin1String("GainControl")) {
             // ZONE-MOVE-OPTIONS: the value names who controls the moved card; it is carried here and judged by
             // gainControlReasons() in each shape's reader.
@@ -306,8 +359,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             // ZONE-MOVE-OPTIONS: the cards go to exile face down, for every variant that can exile (ChangeZone,
             // ChangeZoneAll, Dig). Only a move into exile reads it (checked below).
             isTrue(key, value, spec.exileFaceDown);
-        } else if (key == QLatin1String("StaticEffect") && !spec.all) {
-            spec.staticEffect = value; // CHANGEZONE-STATIC
+        } else if (key == QLatin1String("StaticEffect")) {
+            spec.staticEffect = value; // CHANGEZONE-STATIC (ChangeZone and ChangeZoneAll)
         } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
             spec.staticEffectCheck = value;
         } else if (key == QLatin1String("StaticEffectSVarCompare") && !spec.all) {
@@ -363,10 +416,36 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("AlternativeDecider") && !spec.all) {
             spec.alternativeDecider = value;
-        } else if (key == QLatin1String("DestinationAlternative") && !spec.all &&
-                   (value == QLatin1String("Library") || value == QLatin1String("Graveyard"))) {
-            spec.hasAlternative = true;
-            spec.alternativeGraveyard = value == QLatin1String("Graveyard");
+        } else if (key == QLatin1String("DestinationAlternative") && !spec.all) {
+            Zone zone;
+            if (!ZoneMoveSpec::zoneFromName(value, zone)) {
+                refuse(QStringLiteral("zone-param:DestinationAlternative"));
+            } else {
+                spec.alternativeDestination = zone;
+                if (value == QLatin1String("Library") || value == QLatin1String("Graveyard")) {
+                    spec.hasAlternative = true;
+                    spec.alternativeGraveyard = value == QLatin1String("Graveyard");
+                }
+            }
+        } else if (key == QLatin1String("DestAltSVar") && !spec.all) {
+            // T8-131: `[MANDATORY] <count expression>`; the expression picks the alternative destination.
+            QString text = value.trimmed();
+            if (text.startsWith(QLatin1String("MANDATORY "))) {
+                spec.destAltSVarMandatory = true;
+                text = text.mid(10).trimmed();
+            }
+            if (text.isEmpty()) {
+                refuse(QStringLiteral("param:ChangeZone.DestAltSVar"));
+            } else {
+                spec.destAltSVar = text;
+            }
+        } else if (key == QLatin1String("DestAltSVarCompare") && !spec.all) {
+            ConditionCompare compare;
+            if (!ConditionCompare::parse(value, compare) || !compare.operandSVar.isEmpty()) {
+                refuse(QStringLiteral("expr:ChangeZone.DestAltSVarCompare"));
+            } else {
+                spec.destAltSVarCompare = compare;
+            }
         } else if (key == QLatin1String("LibraryPositionAlternative") && !spec.all) {
             bool ok = false;
             spec.libraryPositionAlternative = value.toInt(&ok);
@@ -458,6 +537,22 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     // choose between.
     if (!spec.alternativeDecider.isEmpty() && !spec.hasAlternative) {
         refuse(QStringLiteral("zone-param:AlternativeDecider"));
+    }
+    // T8-131: the SVar choice needs a second destination. A second destination nobody chooses between stays
+    // manual (only the Library/Graveyard forms above are read without a DestAltSVar).
+    if (!spec.destAltSVar.isEmpty()) {
+        if (!spec.alternativeDestination || *spec.alternativeDestination == spec.destination) {
+            refuse(QStringLiteral("param:ChangeZone.DestAltSVar"));
+        }
+        if (!ability.has(QStringLiteral("DestAltSVarCompare"))) {
+            spec.destAltSVarCompare.op = ConditionCompare::NE; // Forge's default: "not zero"
+            spec.destAltSVarCompare.value = 0;
+        }
+    } else if (spec.alternativeDestination && !spec.hasAlternative) {
+        refuse(QStringLiteral("zone-param:DestinationAlternative"));
+    }
+    if (ability.has(QStringLiteral("DestAltSVarCompare")) && spec.destAltSVar.isEmpty()) {
+        refuse(QStringLiteral("param:ChangeZone.DestAltSVarCompare"));
     }
     if (spec.hasFaceDownPower != spec.hasFaceDownToughness) { // FACEDOWN: given together or not at all
         refuse(QStringLiteral("param:ChangeZone.FaceDownPower"));

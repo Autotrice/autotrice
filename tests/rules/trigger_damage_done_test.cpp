@@ -96,8 +96,10 @@ TEST(TriggerDamageDone, NonCombatAndOptionalAndZones)
                "CombatDamage$ False | OptionalDecider$ You | TriggerZones$ Battlefield | Execute$ X");
     EXPECT_TRUE(spec.unsupported.isEmpty());
     EXPECT_EQ(spec.damageDone.combat, DamageDoneSpec::Combat::NonCombat);
-    EXPECT_TRUE(spec.damageDone.optional);
+    // #2541: OptionalDecider$ is read by the shared trigger-level reader into the TriggerSpec (the decider is the
+    // watcher's controller), no longer into DamageDoneSpec.
     EXPECT_TRUE(spec.optional);
+    EXPECT_EQ(spec.optionalDecider, TriggerSpec::TriggerPlayer::Watcher);
 
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Hand | Execute$ X").unsupported,
               (QStringList{"trigger-zone:TriggerZones.Hand"}));
@@ -145,9 +147,9 @@ TEST(TriggerDamageDone, ShapesTheServerCannotJudgeNameTheirReason)
     EXPECT_TRUE(defending.damageDone.target.acceptsPlayer(false, true));
     EXPECT_FALSE(defending.damageDone.target.acceptsPlayer(false, false));
     // Another player property stays manual, and the reason names the parameter that sent it.
-    EXPECT_EQ(
-        specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player.EnchantedBy | Execute$ X").unsupported,
-        (QStringList{"trigger-valid:ValidTarget.Player.EnchantedBy"}));
+    EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player.SomeUnreadProp | Execute$ X")
+                  .unsupported,
+              (QStringList{"trigger-valid:ValidTarget.Player.SomeUnreadProp"}));
     const auto atLeast = specOf("Mode$ DamageDone | ValidSource$ Card.Self | DamageAmount$ GE3 | Execute$ X");
     EXPECT_TRUE(atLeast.unsupported.isEmpty());
     EXPECT_FALSE(atLeast.damageDone.amountMatches(2));

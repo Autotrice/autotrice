@@ -1,0 +1,104 @@
+// T8-070: the rest of the combat-reference callers. Trigger card selectors, attack declarations, damage
+// sources, the GainControl AllValid scan and the StoreSVar target reader read the combat-reference props the
+// shared matcher already answers (they opt in to allowCombatRefs like ValidTgts and the combat group handlers).
+// Scripts are made-up cards.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
+
+using namespace rules;
+
+namespace
+{
+
+TriggerSpec specOf(const QString &params)
+{
+    return TriggerSpec::parse(ScriptAbility::parse(params));
+}
+
+CardFacts creature()
+{
+    CardFacts f;
+    f.typesKnown = true;
+    f.types = {QStringLiteral("Creature")};
+    return f;
+}
+
+QStringList reasonsOf(const QString &link)
+{
+    return checkAbilityLink(ScriptAbility::parse(link), false);
+}
+
+} // namespace
+
+// ChangesZone judges the card that moved. Its ValidCard$ reads the combat-reference forms a server fact fills
+// (blocked this turn). Goaded and enlisted have no fact in a real game yet, so they keep their reason (#2426).
+TEST(T8_070CombatRefs, TriggerValidCardReadsOnlyFilledCombatProps)
+{
+    const auto reasons = [](const char *valid) {
+        return specOf(QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
+                                     "ValidCard$ %1 | Execute$ X")
+                          .arg(QLatin1String(valid)))
+            .unsupported;
+    };
+    EXPECT_TRUE(reasons("Card.Self+gotBlockedThisTurn").isEmpty());
+    EXPECT_EQ(reasons("Creature.IsGoaded"), QStringList{QStringLiteral("valid:IsGoaded")});
+    EXPECT_EQ(reasons("Creature.YouCtrl+enlistedThisCombat"), QStringList{QStringLiteral("valid:enlistedThisCombat")});
+}
+
+// Attacks and AttackersDeclared judge the declared attackers, which are on the battlefield: the same rule holds for
+// ValidCard$ and ValidAttackers$, and goaded has no fact yet, so it keeps its reason (#2426).
+TEST(T8_070CombatRefs, AttackTriggersKeepUnfilledCombatPropsManual)
+{
+    const TriggerSpec attacks = specOf("Mode$ Attacks | ValidCard$ Creature.IsGoaded | Execute$ X");
+    EXPECT_EQ(attacks.attacks.unsupported, QStringList{QStringLiteral("valid:IsGoaded")});
+    EXPECT_EQ(attacks.unsupported, QStringList{QStringLiteral("valid:IsGoaded")});
+
+    const TriggerSpec declared = specOf("Mode$ AttackersDeclared | ValidAttackers$ Creature.IsGoaded | Execute$ X");
+    EXPECT_EQ(declared.attacks.unsupported, QStringList{QStringLiteral("valid:IsGoaded")});
+    EXPECT_EQ(declared.unsupported, QStringList{QStringLiteral("valid:IsGoaded")});
+}
+
+// A damage trigger's ValidSource$ is the card that dealt the damage: goaded and had-to-attack have no fact there
+// either, so they keep their reason (#2426).
+TEST(T8_070CombatRefs, DamageTriggerSourceKeepsUnfilledCombatPropsManual)
+{
+    for (const char *prop : {"IsGoaded", "hadToAttackThisCombat"}) {
+        const TriggerSpec spec = specOf(QStringLiteral("Mode$ DamageDone | ValidSource$ Creature.%1 | "
+                                                       "ValidTarget$ Opponent | CombatDamage$ True | Execute$ X")
+                                            .arg(QLatin1String(prop)));
+        EXPECT_EQ(spec.damageDone.unsupported,
+                  QStringList{QStringLiteral("trigger-valid:ValidSource.") + QLatin1String(prop)})
+            << prop;
+    }
+}
+
+// The matcher answers each form from the facts a caller fills, and only Unknown when the fact is missing.
+TEST(T8_070CombatRefs, MatcherAnswersFromFilledFacts)
+{
+    CardFacts f = creature();
+    for (const char *prop : {"Creature.IsGoaded", "Creature.enlistedThisCombat", "Creature.hadToAttackThisCombat"}) {
+        EXPECT_EQ(ValidSelector::parse(QString::fromLatin1(prop), false, false, true).matches(f), Match::Unknown)
+            << prop;
+    }
+    f.combat.goadedKnown = true;
+    f.combat.goaded = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.IsGoaded", false, false, true).matches(f), Match::Yes);
+    f.combat.enlistedKnown = true;
+    f.combat.enlistedThisCombat = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.enlistedThisCombat", false, false, true).matches(f), Match::Yes);
+    f.combat.hadToAttackKnown = true;
+    f.combat.hadToAttackThisCombat = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.hadToAttackThisCombat", false, false, true).matches(f), Match::Yes);
+}
+
+// A caller that has not opted in still refuses them: the flag is the caller's, not the property's.
+TEST(T8_070CombatRefs, WithoutTheCallerOptInTheyStayRefused)
+{
+    EXPECT_FALSE(ValidSelector::parse("Creature.IsGoaded").isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.enlistedThisCombat").isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.hadToAttackThisCombat").isSupported());
+}

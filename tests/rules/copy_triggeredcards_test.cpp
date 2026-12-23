@@ -38,16 +38,17 @@ TEST(CopyTriggeredCards, ControllerIsRefused)
 // supplying a ChangesZoneAll batch (TriggerScope::hasTriggeredCards); any other event leaves it manual.
 TEST(CopyTriggeredCards, RequiresChangesZoneAllTrigger)
 {
-    const CardFace matching = CardScript::parse("Name:Kambal, Profiteering Mayor\n"
-                                                "ManaCost:1 W B\n"
-                                                "Types:Legendary Creature Human Advisor\n"
-                                                "PT:2/4\n"
-                                                "T:Mode$ ChangesZoneAll | ValidCards$ Card.token+OppCtrl | Origin$ Any | "
-                                                "Destination$ Battlefield | TriggerZones$ Battlefield | "
-                                                "ActivationLimit$ 1 | Execute$ TrigCopy\n"
-                                                "SVar:TrigCopy:DB$ CopyPermanent | Defined$ TriggeredCards | "
-                                                "TokenTapped$ True\n")
-                                     .faces.value(0);
+    const CardFace matching =
+        CardScript::parse("Name:Test Creature Alpha\n"
+                          "ManaCost:1 W B\n"
+                          "Types:Legendary Creature Human Advisor\n"
+                          "PT:2/4\n"
+                          "T:Mode$ ChangesZoneAll | ValidCards$ Card.token+OppCtrl | Origin$ Any | "
+                          "Destination$ Battlefield | TriggerZones$ Battlefield | "
+                          "ActivationLimit$ 1 | Execute$ TrigCopy\n"
+                          "SVar:TrigCopy:DB$ CopyPermanent | Defined$ TriggeredCards | "
+                          "TokenTapped$ True\n")
+            .faces.value(0);
     const FaceSupport matchingSupport = checkSupport(matching);
     EXPECT_FALSE(matchingSupport.vetoed) << matchingSupport.vetoReasons.join(",").toStdString();
     bool foundMatching = false;

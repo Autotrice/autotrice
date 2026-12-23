@@ -56,12 +56,12 @@ TEST(T8PlayerChoicesPieces2, ADrawThatRemembersAndRevealsIsRead)
 
 // The pieces this slice cannot run yet stay manual with their own reason, so a later slice sees them.
 
-TEST(T8PlayerChoicesPieces2, DrawRememberedWithADefinedDiscardStaysManual)
+TEST(T8PlayerChoicesPieces2, DrawRememberedWithADefinedDiscardIsRead)
 {
-    // The discard picks specific remembered cards (Mode$ Defined), which the planner cannot ask for yet.
-    EXPECT_TRUE(faceReasons("A:SP$ Draw | NumCards$ 1 | Reveal$ All | RememberDrawn$ True | SubAbility$ DBDiscard\n"
-                            "SVar:DBDiscard:DB$ Discard | Mode$ Defined | Defined$ You | DefinedCards$ Remembered\n")
-                    .contains("param:Draw.RememberDrawn"));
+    // The discard takes exactly the remembered cards (Mode$ Defined): the resolver names that set, so nobody is asked.
+    EXPECT_EQ(faceReasons("A:SP$ Draw | NumCards$ 1 | Reveal$ All | RememberDrawn$ True | SubAbility$ DBDiscard\n"
+                          "SVar:DBDiscard:DB$ Discard | Mode$ Defined | Defined$ You | DefinedCards$ Remembered\n"),
+              QString());
 }
 
 TEST(T8PlayerChoicesPieces2, RepeatOptionalStaysManual)

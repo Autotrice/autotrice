@@ -434,6 +434,11 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
         if (entry.triggers.isEmpty() || !entry.armed || entry.fired) {
             continue;
         }
+        // A boon offers one use at a time (BoonAmount$ is spent per offer), so no second offer is made while the
+        // first is still on a stack: the same pending-offer test the delayed triggers use.
+        if (entry.boon && game->delayedOfferPending(entry.id)) {
+            continue;
+        }
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
         Server_Card *card = effectSourceCard(game, entry);
         if (!controller || controller->getConceded() || !card) {
@@ -445,7 +450,8 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
             complete = complete && face->svars.contains(name);
         }
         if (complete) {
-            sources.append({entry.id, controller, card, face, entry.triggers, entry.isPermanent(), entry.delayed});
+            sources.append({entry.id, controller, card, face, entry.triggers, entry.spentTriggers, entry.isPermanent(),
+                            entry.delayed});
         }
     }
     return sources;
@@ -614,6 +620,52 @@ void endSpentForgetOnCast(Server_Game *game)
             game->addToResolve(game->getResolveDepth(), {}, {step});
         }
     }
+}
+
+QList<EffectAbilitySource>
+effectAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *emblem)
+{
+    QList<EffectAbilitySource> result;
+    const Server_CardZone *zone = emblem ? emblem->getZone() : nullptr;
+    if (!game || !zone || !zone->getPlayer()) {
+        return result;
+    }
+    const int controllerId = zone->getPlayer()->getPlayerId();
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.abilities.isEmpty() || entry.emblemCardId != emblem->getId() || entry.controllerId != controllerId) {
+            continue;
+        }
+        Server_Card *card = effectSourceCard(game, entry);
+        const rules::CardFace *face = card ? serverrules::faceOf(library, card) : nullptr;
+        if (!face) {
+            continue;
+        }
+        for (const QString &name : entry.abilities) {
+            if (!face->svars.contains(name)) {
+                continue;
+            }
+            const rules::ScriptAbility line = rules::ScriptAbility::parse(face->svars.value(name));
+            if (line.isValid()) {
+                result.append({face, name, line, entry.id});
+            }
+        }
+    }
+    return result;
+}
+
+bool isEffectEmblemCard(Server_Game *game, const Server_Card *card)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!game || !zone || !zone->getPlayer()) {
+        return false;
+    }
+    const int controllerId = zone->getPlayer()->getPlayerId();
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.emblemCardId == card->getId() && entry.controllerId == controllerId) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace serverrules

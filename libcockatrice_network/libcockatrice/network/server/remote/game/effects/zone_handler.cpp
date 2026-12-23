@@ -421,8 +421,12 @@ bool readsExiledWith(const rules::CardFace *face)
     }
     const auto reads = [](const rules::ScriptAbility &line) {
         return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
+               line.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("ExiledWith") ||
                (line.api == QLatin1String("Play") &&
                 line.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource"))) ||
+               // A copy of the cards a selector names in exile (`ValidExile Card.ExiledWithSource`).
+               (line.api == QLatin1String("CopyPermanent") &&
+                line.param(QStringLiteral("Defined")).contains(QLatin1String("ExiledWithSource"))) ||
                ((line.api == QLatin1String("ChangeZoneAll") || line.api == QLatin1String("ChangeZone")) &&
                 line.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
     };
@@ -915,6 +919,60 @@ private:
     int defenderPlayerId;
 };
 
+/// param:ChangeZone.Blocking (`Blocking$ TriggeredAttacker`): the creature that just entered the battlefield blocks
+/// the attacker of the event that triggered this ability (Aetherplasm). The combat edit is the Block effect's: one
+/// undo unit puts the combat back, and the block triggers are offered after it.
+class EnterBlockingAttackerEffect : public PlannedEffect
+{
+public:
+    EnterBlockingAttackerEffect(Server_Game *_game,
+                                Server_Card *_card,
+                                Server_Player *_owner,
+                                int _attackerPlayerId,
+                                int _attackerCardId)
+        : game(_game), card(_card), owner(_owner), attackerPlayerId(_attackerPlayerId), attackerCardId(_attackerCardId)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+            return; // the card did not stay on the battlefield
+        }
+        CombatState &state = game->getCombat();
+        const CombatAttack *attack = state.findAttack(attackerPlayerId, attackerCardId);
+        if (!attack) {
+            return; // it left combat since the plan: nothing to block
+        }
+        // "Becomes blocked" fires only for an attacker that wasn't blocked yet; a second blocker is still a block.
+        const bool becomesBlocked = !attack->blocked;
+        const auto snapshot = std::make_shared<CombatState>(state);
+        if (!state.setBlocker(attackerPlayerId, attackerCardId, owner->getPlayerId(), card->getId(), true)) {
+            return;
+        }
+        combat::sendChanged(game, ges);
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.combatBefore = snapshot;
+        undoSteps.append(undoStep);
+        const rules::CardScriptLibrary *library =
+            game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+        if (library) {
+            combat::offerBlockTriggers(
+                game, *library, ges,
+                {{attackerPlayerId, attackerCardId, owner->getPlayerId(), card->getId(), becomesBlocked}});
+        }
+    }
+
+private:
+    Server_Game *game;
+    Server_Card *card;
+    Server_Player *owner;
+    int attackerPlayerId;
+    int attackerCardId;
+};
+
 /// param:ChangeZone.Attacking (non-KW-NINJUTSU): who a card moving onto the battlefield attacks (rule 508.4), chosen
 /// now so every re-plan of the same resolve asks the same question. Requires combat to be active (the move happens
 /// during a turn's combat, as every automated Attacking$ shape does); any other time stays manual. @p defenderPlayerId
@@ -964,8 +1022,9 @@ QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner,
 }
 
 /// param:ChangeZone.Attacking: @p link is a plain targeted or Defined$ Self return from a graveyard to the
-/// battlefield, the only such moves that read `Attacking$ True`. A parameter that remembers the card or changes how or
-/// under whom it enters stays manual: the same list as returnAttackingReasons in rules/effects/zone.cpp.
+/// battlefield, the only such moves that read `Attacking$ True`. A parameter that remembers the card or changes how it
+/// enters stays manual: the same list as returnAttackingReasons in rules/effects/zone.cpp. `GainControl$` rides along:
+/// the card enters under the taker's control and that taker is the attacking player.
 bool plainReturnAttacks(const rules::ScriptAbility &link,
                         const rules::ZoneMoveSpec &spec,
                         bool targeted,
@@ -978,9 +1037,8 @@ bool plainReturnAttacks(const rules::ScriptAbility &link,
     }
     // Q6b: remembering the card (`RememberChanged$`, Olivia, Crimson Bride) and counters put on as it enters
     // (Phoenix Chick) are planned before the attack, so they ride along.
-    for (const char *key :
-         {"RememberTargets", "RememberLKI", "ForgetOtherRemembered", "Imprint", "GainControl", "DefinedPlayer",
-          "TargetsWithDefinedController", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
+    for (const char *key : {"RememberTargets", "RememberLKI", "ForgetOtherRemembered", "Imprint", "DefinedPlayer",
+                            "TargetsWithDefinedController", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
         if (link.has(QLatin1String(key))) {
             return false;
         }
@@ -1521,10 +1579,9 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
         expectedCards.append(item.card);
         controllers.append(item.controller);
     }
-    out.effects.append(std::make_shared<CommitZoneEnterEffect>(ctx.game, ctx.library, std::move(expectedCards),
-                                                               std::move(controllers), std::move(enterPlans), atEot,
-                                                               leaveExile,
-                                                               ctx.spell ? ctx.spell->getName() : QString()));
+    out.effects.append(std::make_shared<CommitZoneEnterEffect>(
+        ctx.game, ctx.library, std::move(expectedCards), std::move(controllers), std::move(enterPlans), atEot,
+        leaveExile, ctx.spell ? ctx.spell->getName() : QString()));
     return {};
 }
 
@@ -2000,10 +2057,12 @@ public:
         QStringList unsupported = spec.unsupported;
         // ATTACKING-TRIGGERED-DEFENDER: `Attacking$ TriggeredDefender` (Kaalia of the Vast) enters attacking the
         // player the trigger's event defended. ZoneMoveSpec keeps only the boolean forms of Attacking$, so the value
-        // is read from the link here.
-        const bool attackingTriggeredDefender =
-            link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("TriggeredDefender");
-        if (attackingTriggeredDefender) {
+        // is read from the link here. `Attacking$ TriggeredTarget` (Shark Shredder) attacks the player the trigger's
+        // target was, read from the offered event below.
+        const QString attackingValue = link.param(QStringLiteral("Attacking")).trimmed();
+        const bool attackingTriggeredDefender = attackingValue == QLatin1String("TriggeredDefender");
+        const bool attackingTriggeredTarget = attackingValue == QLatin1String("TriggeredTarget");
+        if (attackingTriggeredDefender || attackingTriggeredTarget) {
             unsupported.removeAll(QStringLiteral("zone-param:Attacking"));
         }
         // W15-GAINCONTROL: `GainControl$ <player>` names who gets the card; resolved below.
@@ -2129,8 +2188,15 @@ public:
         }
         // DEFINED-ANYWHERE: a move that names its card with `Defined$ TriggeredNewCardLKICopy` and gives no `Origin$`
         // ("when enchanted creature dies, return that card to the battlefield under your control") moves it from
-        // wherever the trigger left it: planCards finds each card's zone when it runs.
-        const bool definedAnywhere = spec.origins.isEmpty() && !spec.defined.isEmpty();
+        // wherever the trigger left it: planCards finds each card's zone when it runs. A listed origin of the zones
+        // such a card can be in (Ashnod's Intervention: Graveyard,Exile; Malfegor Avatar: Exile) reads the same.
+        const bool definedOriginList =
+            !spec.defined.isEmpty() &&
+            std::all_of(spec.origins.cbegin(), spec.origins.cend(), [](rules::ZoneMoveSpec::Zone zone) {
+                return zone == rules::ZoneMoveSpec::Zone::Graveyard || zone == rules::ZoneMoveSpec::Zone::Exile ||
+                       zone == rules::ZoneMoveSpec::Zone::Hand;
+            });
+        const bool definedAnywhere = !spec.defined.isEmpty() && (spec.origins.isEmpty() || definedOriginList);
         if (!unsupported.isEmpty() ||
             (spec.origins.size() != 1 && !definedAnywhere && !stackLink && !graveOrExile && !handOrGrave &&
              !threeZone && !ownTwoZone && !otherTwoZonePick) ||
@@ -2351,6 +2417,11 @@ public:
                                          destination == QLatin1String(ZoneNames::TABLE) &&
                                          definedKind == rules::DefinedSpec::ChosenCard;
         const bool hasCounters = spec.withCountersAmount > 0 || !spec.withCountersAmountExpr.isEmpty();
+        // T8-417: a library search that puts the found card onto the battlefield with counters: planLibrarySearch
+        // places them after the move (the other library paths do not read them).
+        const bool searchCounters =
+            origin == QLatin1String(ZoneNames::DECK) && destination == QLatin1String(ZoneNames::TABLE) &&
+            spec.defined != QLatin1String("Remembered") && spec.defined != QLatin1String("TopOfLibrary");
         int counterAmount = 0;
         if (hasCounters && !counterAmountOf(spec, ctx, counterAmount)) {
             return QStringLiteral("the number of counters can't be worked out; do it by hand");
@@ -2359,10 +2430,10 @@ public:
         const bool targetedExileCounters =
             ctx.targeted && destination == QLatin1String(ZoneNames::EXILE) &&
             (origin == QLatin1String(ZoneNames::TABLE) || origin == QLatin1String(ZoneNames::STACK));
-        if (hasCounters &&
-            (!(handSelf || graveCounters || definedCounters || definedGraveCounters || chosenGraveCounters ||
-               triggeredGraveCounters || selfGraveCounters || pickCounters || targetedExileCounters) ||
-             spec.withCountersType.isEmpty())) {
+        if (hasCounters && (!(handSelf || graveCounters || definedCounters || definedGraveCounters ||
+                              chosenGraveCounters || triggeredGraveCounters || selfGraveCounters || pickCounters ||
+                              targetedExileCounters || searchCounters) ||
+                            spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
@@ -2521,8 +2592,10 @@ public:
         const bool attackingSupported =
             (picking && spec.defined.isEmpty() && destination == QLatin1String(ZoneNames::TABLE) &&
              (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE))) ||
-            (!playerPick && plainReturnAttacks(link, spec, ctx.targeted, origin, destination));
-        if ((spec.attacking || attackingTriggeredDefender) && !attackingSupported) {
+            (!playerPick && plainReturnAttacks(link, spec, ctx.targeted, origin, destination)) ||
+            (attackingTriggeredTarget && ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
+             destination == QLatin1String(ZoneNames::TABLE));
+        if ((spec.attacking || attackingTriggeredDefender || attackingTriggeredTarget) && !attackingSupported) {
             return QStringLiteral("Attacking$ is only resolved for a card entering the battlefield from a hand or "
                                   "graveyard pick, a plain return from a graveyard, or a "
                                   "Remembered$/ExiledWith$ move");
@@ -2572,9 +2645,13 @@ public:
                     forgetOthers(spec, ctx);
                     return {}; // none of them is still there: nothing happens (CR 603.7c)
                 }
-            } else if (const QString reason = definedAnywhere
-                                                  ? definedresolver::resolveCardsAnywhere(defined, ctx, named)
-                                                  : definedresolver::resolveCards(defined, ctx, origin, named);
+            } else if (const QString reason =
+                           // #2547: one listed origin names the zone the card is read from, so a zone-scoped form
+                           // (ValidHand, ValidGraveyard) keeps its zone and a named card must be in it. Only no origin
+                           // or a list of several reads the card wherever it is.
+                       definedAnywhere && spec.origins.size() != 1
+                           ? definedresolver::resolveCardsAnywhere(defined, ctx, named)
+                           : definedresolver::resolveCards(defined, ctx, origin, named);
                        !reason.isEmpty()) {
                 return reason;
             }
@@ -2992,6 +3069,9 @@ public:
                     if (spec.rememberChanged && ctx.remembered) {
                         ctx.remembered->enteringBattlefield.insert(each.card, taker ? taker : each.controller);
                     }
+                    if (ctx.remembered) {
+                        ctx.remembered->returningToBattlefield.insert(each.card, taker ? taker : each.controller);
+                    }
                 }
             } else if (origin == QLatin1String(ZoneNames::EXILE)) {
                 // ZONE-EXILE-TARGET: a targeted exiled card leaves exile like a remembered one.
@@ -3032,28 +3112,50 @@ public:
             !reason.isEmpty() || enterPending) {
             return reason;
         }
-        if (spec.attacking) {
+        if (spec.attacking || attackingTriggeredTarget) {
             // param:ChangeZone.Attacking: one defender for every returned card, asked once as for a pick. Only the
-            // attacking player's cards attack; without GainControl$ a card enters under its owner's control.
+            // attacking player's cards attack; without GainControl$ a card enters under its owner's control, with it
+            // under the taker's. `Attacking$ TriggeredTarget` attacks the player the trigger's target was.
+            auto entererOfTarget = [&](const EffectTarget &each) { return spec.gainControl ? taker : each.controller; };
             Server_Player *attackingPlayer = nullptr;
             for (const EffectTarget &each : targets) {
-                if (!attackingPlayer || each.controller->getPlayerId() == ctx.game->getActivePlayer()) {
-                    attackingPlayer = each.controller;
+                Server_Player *enterer = entererOfTarget(each);
+                if (!attackingPlayer || (enterer && enterer->getPlayerId() == ctx.game->getActivePlayer())) {
+                    attackingPlayer = enterer;
                 }
             }
             int defenderPlayerId = -1;
             bool pending = false;
-            if (const QString reason = chooseAttackDefender(ctx, attackingPlayer, defenderPlayerId, pending);
-                !reason.isEmpty()) {
+            if (attackingTriggeredTarget) {
+                if (!ctx.game->getCombat().isActive()) {
+                    return QStringLiteral(
+                        "this creature doesn't enter the battlefield during combat; resolve its attack by hand");
+                }
+                if (attackingPlayer && attackingPlayer->getPlayerId() == ctx.game->getActivePlayer()) {
+                    QList<Server_Player *> named;
+                    if (const QString reason = definedresolver::resolvePlayers(
+                            rules::PlayerSpec::parse(QStringLiteral("TriggeredTarget")), ctx, named);
+                        !reason.isEmpty()) {
+                        return reason;
+                    }
+                    if (named.size() != 1) {
+                        return QStringLiteral("can't tell which player the trigger's target is; resolve the attack "
+                                              "by hand");
+                    }
+                    defenderPlayerId = named.first()->getPlayerId();
+                }
+            } else if (const QString reason = chooseAttackDefender(ctx, attackingPlayer, defenderPlayerId, pending);
+                       !reason.isEmpty()) {
                 return reason;
             }
             if (pending) {
                 return {}; // the resolver reports the question
             }
             for (const EffectTarget &each : targets) {
-                if (defenderPlayerId >= 0 && each.controller == attackingPlayer) {
-                    out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(
-                        ctx.game, each.card, each.controller, defenderPlayerId));
+                Server_Player *enterer = entererOfTarget(each);
+                if (defenderPlayerId >= 0 && enterer == attackingPlayer) {
+                    out.effects.append(
+                        std::make_shared<EnterAttackingDefenderEffect>(ctx.game, each.card, enterer, defenderPlayerId));
                 }
             }
         }
@@ -3232,8 +3334,8 @@ public:
             // T6: a single card put N down from the top is addressed by that index.
             const int libraryIndex = step.data.value(QStringLiteral("libraryIndex"), -1).toInt();
             const int idx = step.data.value(QStringLiteral("bottom")).toBool() ? int(cards.size()) - 1 - depth
-                            : libraryIndex >= 0                               ? libraryIndex
-                                                                              : depth;
+                            : libraryIndex >= 0                                ? libraryIndex
+                                                                               : depth;
             if (idx < 0 || idx >= cards.size() || cards.at(idx)->getName() != name) {
                 QStringList fields;
                 for (auto it = step.data.cbegin(); it != step.data.cend(); ++it) {
@@ -3272,7 +3374,7 @@ public:
             // The library addresses cards by position. T6: a single card put N down from the top sits at index N.
             const int libraryIndex = step.data.value(QStringLiteral("libraryIndex"), -1).toInt();
             back.set_card_id(step.data.value(QStringLiteral("bottom")).toBool() ? int(from->getCards().size()) - 1
-                              : libraryIndex >= 0                               ? libraryIndex
+                             : libraryIndex >= 0                                ? libraryIndex
                                                                                 : 0);
         } else if (holder != owner) {
             // BLINK: a card that entered under another player's control goes back to its owner's battlefield first
@@ -3665,9 +3767,8 @@ private:
         // ZONE-EXILE-PICK: any other pick out of exile into a graveyard (Binding Negotiation, Memory Theft): the card
         // leaves a public zone for another, so every player's exile is searched and each card goes to its owner's
         // graveyard, as for the opponent-owned form above.
-        const bool graveExilePick =
-            origin == QLatin1String(ZoneNames::EXILE) && destination == QLatin1String(ZoneNames::GRAVE) &&
-            !who && spec.origins.size() == 1;
+        const bool graveExilePick = origin == QLatin1String(ZoneNames::EXILE) &&
+                                    destination == QLatin1String(ZoneNames::GRAVE) && !who && spec.origins.size() == 1;
         // A card of a graveyard or library may go to the hand even when the pick's first zone is the hand.
         const bool spansNonHand = spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) ||
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Library);
@@ -3893,6 +3994,9 @@ private:
             fillOwnedByIds(facts, ctx);
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
+            // #2527: a RepeatEach pass frames its player as the remembered one, so a ChangeType$ selector's
+            // RememberedPlayerCtrl reads the cards that player holds.
+            effectsupport::applyRememberedPlayers(facts, ctx.remembered, holderOf(card));
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
             for (int i = 0; i < selectors.size(); ++i) {
                 facts.xValue = selectorXs[i];
@@ -4202,6 +4306,38 @@ private:
                 }
             }
         }
+        // param:ChangeZone.Blocking: the entered creature blocks the trigger's attacker (Aetherplasm). The record is
+        // the one `Defined$ TriggeredAttacker` reads; the combat key keeps the attacker's controller as it attacked.
+        const bool blockingTriggeredAttacker = spec.blocking == QLatin1String("TriggeredAttacker");
+        int blockAttackerPlayerId = -1;
+        int blockAttackerCardId = -1;
+        if (blockingTriggeredAttacker && destination == QLatin1String(ZoneNames::TABLE) && !chosen.isEmpty()) {
+            Server_Card *attacker =
+                ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().attackerPtr() : nullptr;
+            if (attacker) {
+                for (const CombatAttack &attack : ctx.game->getCombat().getAttacks()) {
+                    if (attack.attackerCardId == attacker->getId()) {
+                        blockAttackerPlayerId = attack.attackerPlayerId;
+                        blockAttackerCardId = attack.attackerCardId;
+                        break;
+                    }
+                }
+            }
+            if (blockAttackerPlayerId < 0) {
+                return QStringLiteral("can't tell which creature this blocks; resolve the block by hand");
+            }
+            for (Server_Card *card : chosen) {
+                if (!ctx.library) {
+                    return manual;
+                }
+                const rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, card, card->getZone() && card->getZone()->getPlayer() == caster,
+                                         false, false, nullptr, false);
+                if (!facts.typesKnown || !facts.types.contains(QStringLiteral("Creature"))) {
+                    return QStringLiteral("only a creature can enter blocking; resolve it by hand");
+                }
+            }
+        }
         // Each card put on top covers the one before it, so the first of the order moves last.
         if (spec.reorder && x == 0) {
             std::reverse(chosen.begin(), chosen.end());
@@ -4282,6 +4418,14 @@ private:
             for (Server_Card *card : chosen) {
                 out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(
                     ctx.game, card, spec.gainControl ? ctx.caster : caster, attackDefenderPlayerId));
+            }
+        }
+        if (blockAttackerPlayerId >= 0) {
+            // After the cards entered (planPreMoveBatch above), so the new creature is on the battlefield when it
+            // joins the combat as a blocker.
+            for (Server_Card *card : chosen) {
+                out.effects.append(std::make_shared<EnterBlockingAttackerEffect>(
+                    ctx.game, card, caster, blockAttackerPlayerId, blockAttackerCardId));
             }
         }
         if (spec.untilHostLeaves) {
@@ -4633,6 +4777,15 @@ private:
                 } else {
                     return QStringLiteral("can't tell where %1 will be; resolve it by hand").arg(nameOf(card));
                 }
+            } else if (spec.origins.size() > 1) {
+                // A defined card whose origin list names several zones: address the one that holds it now.
+                const QString here = card->getZone() ? card->getZone()->getName() : QString();
+                if (here == QLatin1String(ZoneNames::GRAVE) || here == QLatin1String(ZoneNames::EXILE) ||
+                    here == QLatin1String(ZoneNames::HAND)) {
+                    origin = here;
+                } else {
+                    return QStringLiteral("can't tell where %1 is; resolve it by hand").arg(nameOf(card));
+                }
             }
             if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
@@ -4941,6 +5094,15 @@ private:
 };
 
 } // namespace
+
+QString effecthandlers::planStaticEffectBuff(const rules::ZoneMoveSpec &spec,
+                                             const EffectPlanContext &ctx,
+                                             const QList<Server_Card *> &cards,
+                                             EffectPlan &out,
+                                             std::shared_ptr<QSet<const Server_Card *>> moved)
+{
+    return ZoneHandler::planStaticEffect(spec, ctx, cards, out, std::move(moved));
+}
 
 /// CHANGEZONE-ATTACHED: why @p card can't enter the battlefield attached to @p host, or empty. An Equipment goes on
 /// a creature, an Aura on what its single `Enchant` restriction allows (a Curse, or any form the server can't read,

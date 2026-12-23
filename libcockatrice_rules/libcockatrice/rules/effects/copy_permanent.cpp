@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // CopyPermanent and Clone: the support side. The resolve side is game/effects/copy_permanent_handler.cpp in the
 // network library. The parsing is rules::CopySpec (COPY-S1a).
 //
@@ -61,16 +63,23 @@ bool countIsComputable(const CopySpec &spec)
 
 /// The `Defined$` subjects the CopyPermanent handler actually plans (copy_permanent_handler.cpp's plan): the
 /// ability's own permanent (`Self`), the trigger's card or batch (`TriggeredCard*`), the cards an earlier link
-/// remembered (`Remembered`), a card an earlier link imprinted (`Imprinted`: a RepeatEach pass imprints its
-/// subject), or a battlefield `Valid <selector>`. The shared reader (CopySpec::isSubjectForm)
-/// also knows Enchanted, Equipped, ChosenCard, ExiledWith, Sacrificed and the zone-scoped Valid forms;
+/// remembered (`Remembered`, and its `RememberedLKI` / filtered spellings: the same set), the cards a cost
+/// sacrificed or an earlier link remembered as sacrificed (`Sacrificed`), a card an earlier link imprinted
+/// (`Imprinted`: a RepeatEach pass imprints its subject), the host of the source's attachment (`Enchanted`,
+/// `Equipped`), the cards a cost exiled (`Exiled` / `ExiledWith`), or the cards a selector names in their zone
+/// (`Valid <selector>`, `ValidGraveyard <selector>`, `ValidExile` / `ValidHand` / `ValidLibrary <selector>`). The
+/// shared reader (CopySpec::isSubjectForm) also knows ChosenCard and the other zone-scoped Valid forms;
 /// CopyPermanent can't copy those yet, so they stay manual with a defined:CopyPermanent.<form> reason instead of
 /// being reported as supported (#2305). Keep in step with the handler.
 bool copyPermanentHandlesSubject(const QString &value)
 {
-    return value == QLatin1String("Self") || value == QLatin1String("Remembered") ||
-           value == QLatin1String("Imprinted") || value.startsWith(QLatin1String("TriggeredCard")) ||
-           DefinedSpec::parse(value).kind == DefinedSpec::ValidCards;
+    const DefinedSpec kind = DefinedSpec::parse(value);
+    return value == QLatin1String("Self") || value.startsWith(QLatin1String("Remembered")) ||
+           value == QLatin1String("Imprinted") || value == QLatin1String("Imprinted.ExiledWithSource") ||
+           value.startsWith(QLatin1String("TriggeredCard")) || kind.kind == DefinedSpec::ValidCards ||
+           kind.kind == DefinedSpec::ValidGraveyard || kind.kind == DefinedSpec::ValidZone ||
+           kind.kind == DefinedSpec::Enchanted || kind.kind == DefinedSpec::Equipped ||
+           kind.kind == DefinedSpec::ExiledWith || kind.kind == DefinedSpec::Sacrificed;
 }
 
 /// True when every alternative of `ValidTgts$` asks for a token (`Permanent.token+YouCtrl`).
@@ -108,17 +117,20 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         }
     }
     // `PumpKeywords$` on tokens that leave at the next end step is applied as keywords on the token (a token made
-    // this turn only outlives the pump by an end step it doesn't survive); otherwise it stays manual. A populate
+    // this turn only outlives the pump by an end step it doesn't survive); a pump with no `PumpDuration$` is a
+    // permanent keyword on the token, the same exception `AddKeywords$` is. Otherwise it stays manual. A populate
     // copies with no exceptions (copy_permanent_handler.cpp modsOf), so its pump is never applied as keywords and
     // the end-of-turn haste allowance never applies to it (pumpIsHasteUntilEot is false for a populate).
     const bool pumpAsKeywords = spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
-                                (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot()) &&
+                                (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot() ||
+                                 spec.pumpIsHasteUntilNextTurn() || spec.duration == CopySpec::Duration::Permanent) &&
                                 !spec.populate;
     // A Clone that lasts until end of turn is undone at cleanup (Server_Card::setTempCopy).
     const bool tempClone = spec.api == CopySpec::Api::Clone && (spec.duration == CopySpec::Duration::EndOfTurn ||
                                                                 spec.duration == CopySpec::Duration::UntilYourNextTurn);
     if (spec.duration != CopySpec::Duration::Permanent && !tempClone &&
-        !(pumpAsKeywords && spec.duration == CopySpec::Duration::EndOfTurn)) {
+        !(pumpAsKeywords &&
+          (spec.duration == CopySpec::Duration::EndOfTurn || spec.duration == CopySpec::Duration::UntilYourNextTurn))) {
         reasons.append(QStringLiteral("duration:%1").arg(ability.api));
     }
     if (targeted && !spec.targetsController() && spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
@@ -144,13 +156,12 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (spec.numCopiesIsExpr ? !countIsComputable(spec) : spec.numCopies > 20) {
             reasons.append(QStringLiteral("expr:CopyPermanent.NumCopies"));
         }
-        // `TokenAttacking$ True` joins the combat for a single-source copy the caster makes; the batch, populate and
-        // player-targeted forms stay manual.
+        // `TokenAttacking$ True` joins the combat for a copy the caster makes from a single source, a remembered or
+        // selector-named card, a trigger's batch or a populate; the named-card, inherited-target and player-targeted
+        // forms stay manual (the handler has no defender for them).
         if (spec.attacking &&
-            (spec.populate || (spec.defined == QLatin1String("Targeted") && !targeted) || !spec.definedName.isEmpty() ||
-             spec.defined == QLatin1String("TriggeredCards") || spec.defined == QLatin1String("Remembered") ||
-             spec.defined.startsWith(QLatin1String("Valid ")) || spec.targetsController() ||
-             (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
+            ((spec.defined == QLatin1String("Targeted") && !targeted) || !spec.definedName.isEmpty() ||
+             spec.targetsController() || (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
         }
         // PumpKeywords$ without AtEOT$ is not a copy exception; a populate with exceptions (pumped keywords
@@ -162,7 +173,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         // alternative is a token the exceptions can't be applied. (The check can't see a token's own copy exceptions,
         // a face-down token or a token without a script: the handler refuses those at resolve.)
         const bool tokenTarget = targeted && !spec.targetsController() && targetsOnlyTokens(spec);
-        if ((tokenTarget && (exceptions || (!spec.pumpKeywords.isEmpty() && !spec.pumpIsHasteUntilEot()))) ||
+        if ((tokenTarget && (exceptions || (!spec.pumpKeywords.isEmpty() && !spec.pumpIsHasteUntilEot() &&
+                                            !spec.pumpIsHasteUntilNextTurn()))) ||
             (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || (spec.populate && exceptions) ||
             (!spec.definedName.isEmpty() && (exceptions || !spec.pumpKeywords.isEmpty()))) {
             reasons.append(QStringLiteral("copy:exceptions"));

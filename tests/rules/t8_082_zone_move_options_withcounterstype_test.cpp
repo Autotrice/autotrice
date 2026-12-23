@@ -94,15 +94,15 @@ TEST(T8ZoneMoveOptionsWithCountersType, ExilePickReturnWithCounterAmountIsRead)
     EXPECT_FALSE(has(reasons, "param:ChangeZone.WithCountersAmount")) << reasons.join(',').toStdString();
 }
 
-TEST(T8ZoneMoveOptionsWithCountersType, LibrarySearchOntoTheBattlefieldWithCountersStaysManual)
+TEST(T8ZoneMoveOptionsWithCountersType, LibrarySearchOntoTheBattlefieldWithCountersIsRead)
 {
     // Captain Jean-Luc Picard: a library search that puts the found card onto the battlefield with counters. The
-    // search's resolve support lives in library_search_handler.cpp, which this slice does not own, so the form stays
-    // manual rather than being accepted without the server applying the counters.
+    // search's resolve side (library_search_handler.cpp) places them after the move, so the form is read.
     const QStringList reasons =
         linkReasons("ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Spacecraft | ChangeNum$ "
                     "1 | WithCountersType$ CHARGE | WithCountersAmount$ 7");
-    EXPECT_TRUE(has(reasons, "param:ChangeZone.WithCountersType")) << reasons.join(',').toStdString();
+    EXPECT_FALSE(has(reasons, "param:ChangeZone.WithCountersType")) << reasons.join(',').toStdString();
+    EXPECT_FALSE(has(reasons, "param:ChangeZone.WithCounters")) << reasons.join(',').toStdString();
 }
 
 TEST(T8ZoneMoveOptionsWithCountersType, PlainGraveyardReturnWithACounterIsRead)

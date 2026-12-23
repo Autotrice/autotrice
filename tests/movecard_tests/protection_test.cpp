@@ -126,16 +126,24 @@ const char *kScripts[][2] = {
     {"whitebolt", "Name:Test White Bolt\nManaCost:W\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 "
                   "| TgtPrompt$ Choose a creature\n"},
     {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2\n"},
+    // Floating Shield: an activated ability of a permanent that chose a colour.
+    {"floatingshield", "Name:Test Floating Shield\nManaCost:2 W\nTypes:Enchantment Aura\nA:AB$ Protection | "
+                       "Cost$ Sac<1/CARDNAME> | ValidTgts$ Creature | Gains$ ChosenColor\n"},
+    // A spell with no colour choice of its own: the handler has no chosen colour to read.
+    {"blindward", "Name:Test Blind Ward\nManaCost:1 W\nTypes:Instant\nA:SP$ Protection | ValidTgts$ Creature | "
+                  "Gains$ ChosenColor\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pro Red", "Test Pro Artifact", "Test Pro Multi", "Test Pro Everything",
-                             "Test Pro Vampire", "Test Red Bear", "Test White Bear", "Test Golem", "Test Red Bolt",
-                             "Test Red Bolt", "Test Red Bolt", "Test Red Bolt", "Test White Bolt", "Test White Bolt",
-                             "Test White Bolt", "Test White Bolt", "Test Blade", "White Knight", "Black Knight"}) {
+    for (const char *name :
+         {"Test Pro Red",    "Test Pro Artifact", "Test Pro Multi",       "Test Pro Everything", "Test Pro Vampire",
+          "Test Red Bear",   "Test White Bear",   "Test Golem",           "Test Red Bolt",       "Test Red Bolt",
+          "Test Red Bolt",   "Test Red Bolt",     "Test White Bolt",      "Test White Bolt",     "Test White Bolt",
+          "Test White Bolt", "Test Blade",        "Test Floating Shield", "Test Blind Ward",     "White Knight",
+          "Black Knight"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -573,6 +581,43 @@ TEST_F(ProtectionTest, AutomationOffEnforcesNothing)
     resolveCard(players[0], bolt);
     EXPECT_EQ(rules::ProtectionSpec::parse("Protection from red").present, true);
     EXPECT_EQ(protectedFrom(*server.getCardScriptLibrary(), pro, bolt), rules::Match::No);
+}
+
+TEST_F(ProtectionTest, AnActivatedProtectionAbilityReadsThePermanentChosenColor)
+{
+    startGame();
+    Server_Card *shield = put(players[0], "Test Floating Shield");
+    Server_Card *bear = put(players[0], "Test White Bear");
+    ASSERT_NE(shield, nullptr);
+    ASSERT_NE(bear, nullptr);
+    shield->setChosenColor(QStringLiteral("Red"));
+    ASSERT_EQ(activate(players[0], shield, 0), Response::RespOk);
+    Server_Card *token = stackTop(players[0]);
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(arrowTo(players[0], token, bear), Response::RespOk);
+    ASSERT_EQ(resolveCard(players[0], token), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
+    EXPECT_TRUE(game->getEotBuffs().first().addKeywords.contains(QStringLiteral("Protection:Card.Red")))
+        << game->getEotBuffs().first().addKeywords.join(QLatin1Char(',')).toStdString();
+
+    // The granted protection is enforced: a red spell can no longer target the bear.
+    CAST("Test Red Bolt", bear, bolt);
+    EXPECT_NE(resolveCard(players[0], bolt), Response::RespOk);
+}
+
+TEST_F(ProtectionTest, ASpellWithNoColorChoiceIsLeftManual)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test White Bear");
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(players[0], "Test Blind Ward", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrowTo(players[0], spell, bear), Response::RespOk);
+    resolveCard(players[0], spell);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "no colour was chosen, so no protection is granted";
+    EXPECT_EQ(spell->getZone()->getName(), QString::fromLatin1(ZoneNames::STACK))
+        << "the spell stays for a manual resolve";
 }
 
 TEST_F(ProtectionTest, ParseShapes)

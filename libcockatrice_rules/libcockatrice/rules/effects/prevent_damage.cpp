@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // PreventDamage: the support side. The resolve side is game/effects/prevent_damage_handler.cpp in the network
 // library. A prevention shield ("prevent the next N damage that would be dealt to target creature this turn") on the
 // ability's own permanent, one targeted permanent or one targeted player (keyed with card id -1). The amount is an
@@ -8,7 +10,9 @@
 // ReplacementSpec::ShieldFollowUp.
 
 #include "../count_expr.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../replacement_spec.h"
 
 namespace rules
@@ -86,10 +90,33 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, 
         if (ability.has(QStringLiteral("Defined"))) {
             reasons.append(QStringLiteral("targets:PreventDamage.defined"));
         }
-    } else if (const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-               defined != QLatin1String("Self") && defined != QLatin1String("You") &&
-               defined != QLatin1String("Enchanted") && defined != QLatin1String("Equipped")) {
-        reasons.append(QStringLiteral("defined:PreventDamage"));
+    } else if (ability.has(QStringLiteral("Defined"))) {
+        // The subject forms the handler plans a shield for: the source (or the permanent it is attached to), the
+        // caster, and every card or player a Valid selector names. A Combined value may mix them
+        // (`Valid Creature & Player`); its player parts must be the words the resolver always knows.
+        const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+        const DefinedSpec spec = DefinedSpec::parse(defined);
+        auto readsPlayer = [](const QString &who) {
+            const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+            return kind == PlayerSpec::Kind::You || kind == PlayerSpec::Kind::Each ||
+                   kind == PlayerSpec::Kind::Opponents;
+        };
+        bool ok = defined == QLatin1String("Self") || defined == QLatin1String("You") ||
+                  defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped");
+        if (!ok && spec.kind == DefinedSpec::ValidCards) {
+            ok = spec.reasons(QStringLiteral("PreventDamage"), true).isEmpty();
+        } else if (!ok && spec.kind == DefinedSpec::Combined) {
+            ok = true;
+            for (const DefinedSpec &part : spec.parts) {
+                ok = ok && (part.kind == DefinedSpec::PlayerPart
+                                ? readsPlayer(part.form)
+                                : part.kind == DefinedSpec::ValidCards &&
+                                      part.reasons(QStringLiteral("PreventDamage"), true).isEmpty());
+            }
+        }
+        if (!ok) {
+            reasons.append(QStringLiteral("defined:PreventDamage"));
+        }
     }
     return reasons;
 }

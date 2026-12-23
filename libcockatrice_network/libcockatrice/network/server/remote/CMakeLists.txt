@@ -143,6 +143,7 @@ add_library(
   game/effects/regenerate_handler.cpp
   game/effects/replacement_body.cpp
   game/effects/mana_handler.cpp
+  game/effects/change_x_handler.cpp
   game/effects/gain_control_handler.cpp
   game/effects/set_state_handler.cpp
   game/effects/target_only_handler.cpp
@@ -163,6 +164,7 @@ add_library(
   game/effects/deal_damage_arm.cpp
   game/server_abilities.cpp
   game/effects/zone_handler.cpp
+  game/effects/balance_handler.cpp
   game/effects/zone_all_handler.cpp
   game/server_abstract_participant.cpp
   game/server_abstract_player.cpp

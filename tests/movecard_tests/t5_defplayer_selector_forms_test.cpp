@@ -94,10 +94,13 @@ TEST(DefplayerSelectorFormsTest, PlayerPropertyKeepsItsBase)
 
 TEST(DefplayerSelectorFormsTest, UnknownPropertiesStayUnsupported)
 {
-    for (const char *form : {"Player.attackedBySourceThisCombat", "Player.withMostTypeCreature",
-                             "Player.Opponent+wasDealtDamageThisGameBy Self", "Opponent.controlsElf_EQ0"}) {
+    // #2147 reads withMostType<Type> and a counted controls<Type>_EQ<n>; an _EQX count (an SVar) stays unsupported.
+    for (const char *form : {"Player.attackedBySourceThisCombat", "Player.Opponent+wasDealtDamageThisGameBy Self",
+                             "Opponent.controlsElf_EQX"}) {
         EXPECT_EQ(kindOf(form), PlayerSpec::Kind::Unsupported) << form;
     }
+    EXPECT_EQ(kindOf("Player.withMostTypeCreature"), PlayerSpec::Kind::MostOfType);
+    EXPECT_EQ(kindOf("Opponent.controlsElf_EQ0"), PlayerSpec::Kind::ControlsPermanent);
     EXPECT_EQ(kindOf("Player.!MaxSpeed"), PlayerSpec::Kind::NotAtMaxSpeed);
     EXPECT_EQ(kindOf("Opponent.MaxSpeed"), PlayerSpec::Kind::AtMaxSpeed);
 }

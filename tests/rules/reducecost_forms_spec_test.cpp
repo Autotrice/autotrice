@@ -65,6 +65,43 @@ TEST(ReducecostFormsSpecTest, OnlyFirstSpellIsSupportedForSpellPrices)
     EXPECT_TRUE(reasons(raise).isEmpty());
     EXPECT_TRUE(mod(raise).onlyFirstSpell);
     EXPECT_FALSE(mod("Mode$ ReduceCost | ValidCard$ Artifact | Type$ Spell | Amount$ 1").onlyFirstSpell);
+    // A ValidSpell$ beside it narrows which earlier casts use up the first spell, so the pair stays supported.
+    const char *validSpell = "Mode$ ReduceCost | OnlyFirstSpell$ True | Type$ Spell | ValidSpell$ "
+                             "Spell.Instant,Spell.Sorcery | Activator$ You | Amount$ 3";
+    EXPECT_TRUE(reasons(validSpell).isEmpty());
+    EXPECT_TRUE(mod(validSpell).onlyFirstSpell);
+}
+
+TEST(ReducecostFormsSpecTest, IsTargetingValidSpellIsReadAgainstTheSpellsTargets)
+{
+    // Head of the Class: `ValidSpell$ Spell.IsTargeting Valid Creature`. The form is supported; the server judges it
+    // against the arrows drawn for the spell when it prices the cost.
+    const char *line =
+        "Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | ValidSpell$ Spell.IsTargeting Valid Creature "
+        "| Activator$ You | OnlyFirstSpell$ True | Amount$ 1";
+    EXPECT_TRUE(reasons(line).isEmpty());
+    const CostModifier m = mod(line);
+    EXPECT_TRUE(m.isSupported());
+    EXPECT_EQ(m.applies, CostModifier::Applies::Spell);
+    EXPECT_TRUE(m.validSpellSelector.isSupported());
+    EXPECT_TRUE(m.onlyFirstSpell);
+
+    // Never a guessed No: without target facts the answer is Unknown, with them each target is judged.
+    SpellAbilityFacts facts;
+    facts.isSpell = true;
+    EXPECT_EQ(m.validSpellSelector.matches(facts), Match::Unknown);
+    facts.targetsKnown = true;
+    EXPECT_EQ(m.validSpellSelector.matches(facts), Match::No);
+    CardFacts creature;
+    creature.typesKnown = true;
+    creature.types = {"Creature"};
+    facts.targets = {creature};
+    EXPECT_EQ(m.validSpellSelector.matches(facts), Match::Yes);
+    CardFacts artifact;
+    artifact.typesKnown = true;
+    artifact.types = {"Artifact"};
+    facts.targets = {artifact};
+    EXPECT_EQ(m.validSpellSelector.matches(facts), Match::No);
 }
 
 TEST(ReducecostFormsSpecTest, OnlyFirstSpellStaysManualOffASpellPriceOrWithAnotherValue)
@@ -127,6 +164,7 @@ TEST(ReducecostFormsSpecTest, EffectHostedCostStaticsKeepTheSameReasons)
                   "Mode$ ReduceCost | ValidCard$ Artifact | Type$ Ability | Activator$ You | OnlyFirstSpell$ True | "
                   "Amount$ 1"),
               QStringList{"static:ReduceCost:cond:OnlyFirstSpell"});
+    // The server never offers a dash cast, so a price that names it would never apply: it stays a reason.
     EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Dash | Activator$ You | Amount$ 2"),
               QStringList{"static:ReduceCost:validSpell:Spell.Dash"});
     EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
@@ -153,11 +191,15 @@ TEST(ReducecostFormsSpecTest, SpellTargetsAreReadOnTheStack)
         EXPECT_TRUE(m.validTargetSpellOnly) << line;
         EXPECT_TRUE(m.validTarget.isSupported()) << line;
     }
-    // A mixed list is not half-applied: the Spell alternative stays unreadable.
-    EXPECT_FALSE(
-        reasons(
-            "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$Spell.Instant,Creature")
-            .isEmpty());
+    // A mixed list is not half-applied as spell-only. #2170 reads the Spell base in every selector, so the whole list
+    // is matched alternative by alternative; an unreadable alternative still keeps it manual.
+    const char *mixed =
+        "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$Spell.Instant,Creature";
+    EXPECT_TRUE(reasons(mixed).isEmpty());
+    EXPECT_FALSE(mod(mixed).validTargetSpellOnly);
+    EXPECT_FALSE(reasons("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | "
+                         "ValidTarget$Spell.Instant,Creature.NoSuchProperty")
+                     .isEmpty());
     // A player target is not a spell.
     EXPECT_FALSE(
         mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$Player.EnchantedBy")

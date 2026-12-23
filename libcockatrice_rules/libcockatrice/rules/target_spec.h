@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_TARGET_SPEC_H
 #define COCKATRICE_RULES_TARGET_SPEC_H
 
@@ -33,11 +35,25 @@ struct TargetSpec
     /// than the source's controller (serverrules::controlsMoreLandsThanYou). A plain player term in the same list
     /// lifts it, as it does for activeOnly.
     bool moreLandsThanYou = false;
+    /// `Player.attackedWithCreaturesThisTurn` / `Opponent.attackedWithCreaturesThisTurn`: the targeted player must
+    /// have declared an attack with a creature this turn (server_cast_restrictions reads the same record). A plain
+    /// player term in the same list lifts it.
+    bool attackedWithCreaturesThisTurn = false;
+    /// `Player.!TriggeredActivator` / `Opponent.!TriggeredActivator`: the targeted player may not be the one who
+    /// activated the trigger. Only read inside a trigger whose event names the activator (script_support gates it);
+    /// the server drops that player from the legal targets (server_card_effects playerTargetLegality).
+    bool notTriggeredActivator = false;
+    /// `Player.!CardOwner`: the targeted player may not be the source card's owner (Crown of Doom's GainControl).
+    /// The server drops that player from the legal targets (server_card_effects playerTargetLegality).
+    bool notCardOwner = false;
+    /// `Player.!EnchantedBy`: the targeted player may not be enchanted by an Aura (Curse of Surveillance's Draw).
+    /// The server drops an enchanted player from the legal targets (server_card_effects playerTargetLegality).
+    bool notEnchantedBy = false;
     bool hasCards = false;
     ValidSelector cards;
     /// The terms that allow cards, as written (`Any` included).
     QStringList cardTerms;
-    /// Parts the server can't evaluate, e.g. `Player.!CardOwner` or `cmcLE3`.
+    /// Parts the server can't evaluate, e.g. `Player.OpponentOf TriggeredPlayer+...` or `cmcLE3`.
     QStringList unsupported;
 
     /// @p allowCombatRefs: see ValidSelector::parse; a caller may pass it only when it fills the combat relations.
@@ -52,8 +68,12 @@ struct TargetSpec
     /// parse() with X, Y and named SVar tests enabled, for a caller that binds the selector's variable from
     /// @p svars at resolve. A stat test against an SVar that is missing or unreadable is reported as unsupported,
     /// so the link stays manual instead of being accepted with an unbound value.
-    static TargetSpec
-    parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs = false);
+    /// @p allowAttackingRefs: see ValidSelector::parse; it keeps the attacking forms for a caller that reads the
+    /// attacker's defender but not the source's own combat entry (a cost that sacrificed the source).
+    static TargetSpec parseWithSVars(const QString &text,
+                                     const QMap<QString, QString> *svars,
+                                     bool allowCombatRefs = false,
+                                     bool allowAttackingRefs = false);
 
     [[nodiscard]] bool isSupported() const
     {
@@ -62,19 +82,39 @@ struct TargetSpec
 };
 
 /**
- * `TargetType$` of a Counter link: which stack objects the effect may target, written as a comma list of `Spell`,
- * `Activated` and `Triggered` (CR 701.6a). Each word may carry dotted limits (A2): `YouCtrl` / `YouDontCtrl` /
- * `OppCtrl` (whose stack object it is, judged from the counterspell's controller) and, on `Spell`, card words a spell's
- * facts answer (`Spell.nonCreature`, `Spell.Legendary`, `Spell.Colorless`). Any other word is listed in `unsupported`,
- * so the link stays manual.
+ * `TargetsWithControllerProperty$`: a property the controller of a link's target must have, on top of the
+ * `ValidTgts$` selector. `cmcLEcardsInGraveyard` (Forge's `cmcLECardsInGraveyard`) means the target's mana value is
+ * at most the number of cards in its controller's graveyard (Drown in the Loch). Anything else is unsupported, so the
+ * link stays manual rather than dropping the restriction.
  */
-struct CounterKinds
+enum class ControllerProperty
+{
+    None,
+    ManaValueAtMostGraveyard, ///< `cmcLECardsInGraveyard`
+};
+
+ControllerProperty parseControllerProperty(const QString &text);
+
+/// Whether @p manaValue satisfies @p property for a controller with @p graveyardSize cards in their graveyard.
+bool controllerPropertyMatches(ControllerProperty property, int manaValue, int graveyardSize);
+
+/**
+ * `TargetType$` of a stack-object link, shared by Counter, ChangeTargets and CopySpellAbility: which stack objects
+ * the link may target, written as a comma list of alternatives (CR 701.6a). Each alternative is a base (`Spell`,
+ * `Activated`, `Triggered`, and with the option `SpellAbility` = all three), dotted limits (`YouCtrl` / `YouDontCtrl`
+ * / `OppCtrl`: whose stack object it is; `singleTarget` / `numTargets EQ1`, with the option; and, on `Spell`, card
+ * words a spell's facts answer, like `Spell.nonCreature` or `Instant`) and `+` filters (`IsTargeting Self` /
+ * `IsTargeting You`: the stack object targets the source card or the link's controller, with the option). Any other
+ * word is listed in `unsupported`, so the link stays manual.
+ */
+struct StackTargetKinds
 {
     enum class Kind
     {
         Spell,
         Activated,
-        Triggered
+        Triggered,
+        Any ///< `SpellAbility`: a spell, an activated or a triggered ability
     };
     enum class Ctrl
     {
@@ -82,13 +122,28 @@ struct CounterKinds
         You,
         NotYou
     };
-    /// One comma-separated alternative: a kind, whose it must be, and (spells only) what the spell must be.
+    enum class Targeting
+    {
+        None,
+        Self,
+        You
+    };
+    /// One comma-separated alternative: a kind, whose it must be, what a spell must be, and what it must target.
     struct Term
     {
         Kind kind = Kind::Spell;
         Ctrl ctrl = Ctrl::Any;
         bool hasSelector = false;
         ValidSelector selector;
+        bool singleTarget = false; ///< `.singleTarget` / `.numTargets EQ1`
+        Targeting targeting = Targeting::None;
+    };
+    /// What a caller can enforce: a family that cannot run a form leaves it in @ref unsupported instead.
+    struct Options
+    {
+        bool spellAbilityBase = false; ///< `SpellAbility` (a spell, an activated or a triggered ability)
+        bool singleTarget = false;     ///< `.singleTarget` / `.numTargets EQ1`
+        bool isTargeting = false;      ///< `+IsTargeting Self` / `+IsTargeting You`
     };
 
     bool spell = false;
@@ -97,13 +152,39 @@ struct CounterKinds
     QList<Term> terms;
     QStringList unsupported;
 
-    static CounterKinds parse(const QString &text);
+    static StackTargetKinds parse(const QString &text, const Options &options);
+    /// GCC can't use Options' member initializers in a default argument inside this class, so the plain form is an
+    /// overload.
+    static StackTargetKinds parse(const QString &text)
+    {
+        return parse(text, Options{});
+    }
 
     [[nodiscard]] bool isSupported() const
     {
         return unsupported.isEmpty() && (spell || activated || triggered);
     }
+    /// Whether a term admits @p kind (`Spell`, `Activated`, `Triggered`) whose controller is (@p youControl) the
+    /// link's controller. The other constraints are ignored: the caller has no targets to judge yet.
+    [[nodiscard]] bool allowsKind(const QString &kind, bool youControl) const;
 };
+
+/// The counterspell call sites keep their name for the same reader.
+using CounterKinds = StackTargetKinds;
+
+/// What the server knows about the stack object a `TargetType$` names.
+struct StackTargetFacts
+{
+    QString kind;             ///< `Spell`, `Activated` or `Triggered`
+    bool youControl = true;   ///< the link's controller controls it
+    CardFacts card;           ///< a spell's facts, for the term's card words
+    int targetCount = 0;      ///< arrows drawn from it
+    bool targetsSelf = false; ///< one arrow points at the link's source card
+    bool targetsYou = false;  ///< one arrow points at the link's controller
+};
+
+/// Whether a `TargetType$` alternative admits @p facts. An empty spec is the plain `Spell` Forge default.
+bool targetTypeMatches(const StackTargetKinds &spec, const StackTargetFacts &facts);
 
 /**
  * Why the `TargetMin$` / `TargetMax$` of a link that acts on each of its targets can't be read; empty when they can. A

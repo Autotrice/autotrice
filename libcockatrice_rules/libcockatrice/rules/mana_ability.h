@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_MANA_ABILITY_H
 #define COCKATRICE_RULES_MANA_ABILITY_H
 
@@ -103,8 +105,9 @@ struct ManaAbility
     /// MANA-ACTIVATION-LIMIT: `ActivationLimit$ N` (an integer >= 1): the permanent may activate it N times a turn. 0:
     /// no limit. The server counts on the permanent (Server_Card::addActivation) under the `A:` index of `source`.
     int activationLimit = 0;
-    /// STORAGE-MANA: `SubCounter<X/TYPE>` in the cost with `Amount$ X` (`SVar:X:Count$xPaid`): the player picks X from
-    /// 1 to the TYPE counters on the permanent, removes them and adds X mana. Empty when the cost has none.
+    /// STORAGE-MANA: `SubCounter<X/TYPE>` (or `X1+`, the same X with a minimum of one) in the cost with `Amount$ X`
+    /// (`SVar:X:Count$xPaid`): the player picks X from 1 to the TYPE counters on the permanent, removes them and adds X
+    /// mana. Empty when the cost has none.
     /// Command_TapForMana::choice: one letter takes every counter; X letters (any mix of the options) take X; a leading
     /// number (`2`, or `2` then a letter) names X.
     QString xCounter;
@@ -134,6 +137,9 @@ struct ManaAbility
     /// `Valid$ Defined.ValidGraveyard <sel>` (Corrupted Grafstone, The Grey Havens): the colours of the matching cards
     /// in the activator's graveyard. reflectValid is the selector after `ValidGraveyard`.
     bool reflectGraveyard = false;
+    /// `Valid$ Defined.ExiledWith` with `ReflectProperty$ Is` (Pit of Offerings): the colours of the cards the
+    /// source's own exiled-with records hold, read by the server at tap time. reflectValid is then unused.
+    bool reflectExiledWith = false;
     ValidSelector reflectValid;
     /// MANA-EACHCOLOR: `Produced$ Special EachColorAmong_Valid <sel>`: one mana of each colour among the permanents
     /// matching `eachColorValid`, read from the board at tap time (colourless does not count).
@@ -265,6 +271,17 @@ struct ManaBonus
     /// then empty.
     bool anyColor = false;
     int anyColorAmount = 1;
+    /// `IsPresent$` / `PresentDefined$` (and the other gate keys) on the trigger: the bonus applies only while the
+    /// condition holds, judged on the board when the permanent is tapped ("you" is the tapping player).
+    StaticCondition gate;
+    /// `CheckDefinedPlayer$` as written (`You.isMonarch`, ...): a designation the server tracks. Empty when none.
+    QString checkDefinedPlayer;
+    /// `TriggerZones$ Command`: the bonus is held by a card in the command zone (a vanguard, a plane), so the mana path
+    /// applies it from there only, and a battlefield permanent's bonus never applies from the command zone.
+    bool commandZone = false;
+    /// `Produced$ <letter> | Amount$ <count>`: `fixed` is repeated by the count, read from the board at tap time.
+    bool counted = false;
+    CountExpr count;
     QStringList unsupported; ///< why the server cannot add it
     int triggerIndex = -1;   ///< index of the T: line in CardFace::triggers
 };

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "count_expr.h"
 
 #include "animate_spec.h"
@@ -66,10 +68,12 @@ struct CountExpr::Node
         ManaSpentColors,
         ManaSpentTotal,
         ManaSpentFrom, ///< CS9: Count$CastTotalManaSpent <Snow|Treasure|...>: `number` is the ManaOrigin fact index
-        TriggeredSpellManaSpent, ///< TriggeredCard$CastTotalManaSpent: mana spent on the triggering spell
+        TriggeredSpellManaSpent,  ///< TriggeredCard$CastTotalManaSpent: mana spent on the triggering spell
+        TriggeredSpellManaColors, ///< TriggeredCard$Converge: colours of mana spent on the triggering spell
         PromisedGift,
         Kicked,
         OptionalCostPaid,
+        Bargained,       ///< Count$Bargained.A.B: A when the bargain cost was paid, else B
         AltCostPaid,     ///< Count$AltCost.A.B
         Madness,         ///< Count$Madness.A.B: A when the spell was cast for its madness cost, else B
         EachSpentToCast, ///< Count$EachSpentToCast.<colour>: `number` is the colour's index in `manaSpent`
@@ -109,6 +113,7 @@ struct CountExpr::Node
         HistoryAttackersAll, ///< PlayerCountPlayers$AttackersDeclared: creatures declared as attackers by every player
         HistoryAttackerList, ///< Count$CreaturesAttackedThisTurn <selector>: attacking creatures matching it
         HistorySurveilled,   ///< Count$YouSurveilThisTurn
+        HistoryScried,       ///< Count$YouScryThisTurn
         PlayersAttackedYouLastTurn, ///< PlayerCount*$HasPropertyattackedYouTheirLastTurn
         SourceAttacksThisTurn,      ///< Count$CardNumAttacksThisTurn: attacks by the source card
         TopOfLibraryCmc,            ///< Count$TopOfLibraryCMC: mana value of the top card of your library
@@ -201,6 +206,8 @@ struct CountExpr::Node
     QString devotionColors;      ///< Devotion: colour letters in WUBRG whose symbols count
     bool devotionChosen = false; ///< `Count$Devotion.Chosen`: the colour comes from BoardView::chosenColor
     bool cardTypes = false; ///< `$CardTypes`: the number of distinct card types among the matching cards (delirium)
+    /// `$CardTypesPermanent`: like `$CardTypes`, but only the permanent card types count (Matzalantli, Korvold).
+    bool cardTypesPermanent = false;
     bool distinctCounterKinds = false; ///< `DifferentCounterKinds_<sel>`: the distinct counter kinds among the cards
     QString counterType;   ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
     bool selfOnly = false; ///< `ValidSelf`: judge the selector against the source card only
@@ -501,6 +508,14 @@ const QStringList &cardTypeWords()
     return words;
 }
 
+/// The permanent card types (CR 205.2a): the card types a permanent can have. `$CardTypesPermanent` counts only
+/// these, so an instant or sorcery card is not one (Matzalantli, Korvold).
+const QStringList &permanentCardTypeWords()
+{
+    static const QStringList words = {"Artifact", "Battle", "Creature", "Enchantment", "Land", "Planeswalker"};
+    return words;
+}
+
 /// The planeswalker types (CR 205.3j), which tell them apart from the creature types of a planeswalker that is also a
 /// creature.
 const QSet<QString> &planeswalkerTypes()
@@ -524,6 +539,7 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     int total = 0;
     QSet<QString> colorsSeen;
     QSet<int> distinctSeen;
+    QSet<QString> colorPairsSeen;
     QSet<QString> typesSeen;
     QSet<QString> counterKindsSeen;
     const auto statKnown = [&node](const CardFacts &card) {
@@ -578,7 +594,7 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 if (!card.typesKnown || card.typesMutable) {
                     return false; // the type line can't be trusted, so the count would be a guess
                 }
-                for (const QString &word : cardTypeWords()) {
+                for (const QString &word : node.cardTypesPermanent ? permanentCardTypeWords() : cardTypeWords()) {
                     if (card.types.contains(word)) {
                         typesSeen.insert(word);
                     }
@@ -645,6 +661,19 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                         (!creature && !isCardTypeWord(word) && subtypeOwner(word) == QLatin1String("Creature"))) {
                         typesSeen.insert(word);
                     }
+                }
+                continue;
+            }
+            if (node.distinctProp == QLatin1String("ColorPair")) {
+                // `$DifferentColorPair`: the distinct colour pairs of the matching cards that are exactly two
+                // colours (Niv-Mizzet, Guildpact: "permanents you control that are exactly two colors").
+                if (!card.colorsKnown) {
+                    return false; // the colours can't be told, so the count would be a guess
+                }
+                if (card.colors.size() == 2) {
+                    QStringList pair = card.colors;
+                    std::sort(pair.begin(), pair.end());
+                    colorPairsSeen.insert(pair.join(QLatin1Char('/')));
                 }
                 continue;
             }
@@ -717,6 +746,9 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     }
     if (node.distinctProp == QLatin1String("CreatureType") || node.distinctProp == QLatin1String("PlaneswalkerType")) {
         return static_cast<int>(typesSeen.size());
+    }
+    if (node.distinctProp == QLatin1String("ColorPair")) {
+        return static_cast<int>(colorPairsSeen.size());
     }
     if (!node.distinctProp.isEmpty()) {
         return static_cast<int>(distinctSeen.size());
@@ -2328,6 +2360,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->surveilled.value(board.viewerId, 0);
             }
             break;
+        case Node::HistoryScried:
+            if (board.turnHistory) {
+                value = board.turnHistory->scried.value(board.viewerId, 0);
+            }
+            break;
         case Node::PlayersAttackedYouLastTurn:
             if (board.turnHistory) {
                 QList<int> ids = board.opponentIds;
@@ -2649,6 +2686,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = *board.triggeredSpellManaSpent;
             }
             break;
+        case Node::TriggeredSpellManaColors:
+            if (board.triggeredSpellManaColors) {
+                value = *board.triggeredSpellManaColors;
+            }
+            break;
         case Node::Kicked:
             if (board.timesKicked) {
                 value = branch(node, *board.timesKicked > 0, board);
@@ -2674,15 +2716,30 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = branch(node, *board.optionalCostPaid, board);
             }
             break;
+        case Node::Bargained:
+            if (board.bargained) {
+                value = branch(node, *board.bargained, board);
+            }
+            break;
         case Node::PromisedGift:
             if (board.giftPromised) {
                 value = branch(node, *board.giftPromised, board);
             }
             break;
         case Node::Adamant:
-            // At least `cmpN` (three, CR 207.2c, unless `Adamant_N` says otherwise) mana of the asked colour was spent.
-            if (board.manaSpent && node.number < board.manaSpent->size()) {
-                value = branch(node, board.manaSpent->at(node.number) >= node.cmpN, board);
+            // At least `cmpN` (three, CR 207.2c, unless `Adamant_N` says otherwise) mana of the asked colour was spent;
+            // `Any` asks that some one colour was. Colourless (index 5 of `WUBRGC`) is not a colour (CR 105.1), so only
+            // the first five counts are read.
+            if (board.manaSpent) {
+                if (node.number < 0) {
+                    bool any = false;
+                    for (qsizetype i = 0; i < qMin<qsizetype>(5, board.manaSpent->size()); ++i) {
+                        any = any || board.manaSpent->at(i) >= node.cmpN;
+                    }
+                    value = branch(node, any, board);
+                } else if (node.number < board.manaSpent->size()) {
+                    value = branch(node, board.manaSpent->at(node.number) >= node.cmpN, board);
+                }
             }
             break;
         case Node::TriggerRememberedCmc:
@@ -3458,6 +3515,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->triggeredSpell = true;
             return node;
         }
+        if (prop == QLatin1String("Converge")) {
+            // The colours of mana spent on that spell, counted as Converge counts them; unknown for a manual cast.
+            node->kind = Node::TriggeredSpellManaColors;
+            node->triggeredSpell = true;
+            return node;
+        }
         if (!known.contains(prop)) {
             reasons.append(QStringLiteral("count:TriggeredCard$%1").arg(prop.section(QLatin1Char('.'), 0, 0)));
             return nullptr;
@@ -4201,6 +4264,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::OptionalCostPaid;
         return node;
     }
+    if (keyword.startsWith(QLatin1String("Bargained.")) && arg.isEmpty()) {
+        // KW-BARGAIN: Count$Bargained.<if bargained>.<if not>
+        if (!parseResults(keyword.mid(10).split(QLatin1Char('.')), "Bargained", svars, depth, reasons, *node)) {
+            return nullptr;
+        }
+        node->kind = Node::Bargained;
+        return node;
+    }
     if (keyword.startsWith(QLatin1String("Kicked.")) && arg.isEmpty()) {
         // Count$Kicked.<if kicked>.<if not>
         if (!parseResults(keyword.mid(7).split(QLatin1Char('.')), "Kicked", svars, depth, reasons, *node)) {
@@ -4210,12 +4281,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return node;
     }
     if (keyword.startsWith(QLatin1String("Adamant.")) && arg.isEmpty()) {
-        // Count$Adamant.<Color>.<if adamant>.<if not>
+        // Count$Adamant.<Color|Any>.<if adamant>.<if not>
         static const QStringList colorOrder = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
         const QStringList words = keyword.mid(8).split(QLatin1Char('.'));
-        const int color = static_cast<int>(colorOrder.indexOf(words[0]));
-        if (color < 0 || !parseResults(words.mid(1), "Adamant", svars, depth, reasons, *node)) {
-            if (color < 0) {
+        const bool anyColor = words[0] == QLatin1String("Any");
+        const int color = anyColor ? -1 : static_cast<int>(colorOrder.indexOf(words[0]));
+        if ((!anyColor && color < 0) || !parseResults(words.mid(1), "Adamant", svars, depth, reasons, *node)) {
+            if (!anyColor && color < 0) {
                 reasons.append(QStringLiteral("count:Adamant"));
             }
             return nullptr;
@@ -4414,6 +4486,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("YouSurveilThisTurn") && arg.isEmpty()) {
         node->kind = Node::HistorySurveilled;
+        return node;
+    }
+    if (keyword == QLatin1String("YouScryThisTurn") && arg.isEmpty()) {
+        node->kind = Node::HistoryScried;
         return node;
     }
     if (keyword == QLatin1String("AttackersDeclared") && arg.isEmpty()) {
@@ -4788,24 +4864,23 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return nullptr;
     }
     if (keyword == QLatin1String("ValidExile") && !arg.isEmpty()) {
-        // `Count$ValidExile Card.YouOwn`: the matching cards in exile (a plain count only).
-        node->kind = Node::Cards;
-        node->exile = true;
         // P2a `Count$ValidExile Card.YouOwn$CardManaCost`: the total mana value (power, toughness) of the matching
-        // cards in exile.
-        QString exileSelector = arg;
+        // cards in exile. Every other suffix (`$CardTypes`, `$GreatestCardPower`, `$DifferentCardManaCost`, a plain
+        // count) is read by the zone handling below, which knows the exile zone too.
         for (const char *prop : {"CardPower", "CardToughness", "CardManaCost"}) {
             const QString suffix = QLatin1Char('$') + QLatin1String(prop);
-            if (arg.endsWith(suffix)) {
-                node->sumProp = QLatin1String(prop);
-                exileSelector = arg.left(arg.size() - suffix.size()).trimmed();
-                break;
+            if (!arg.endsWith(suffix)) {
+                continue;
             }
+            node->kind = Node::Cards;
+            node->exile = true;
+            node->sumProp = QLatin1String(prop);
+            const QString exileSelector = arg.left(arg.size() - suffix.size()).trimmed();
+            if (exileSelector.isEmpty() || !parseCountSelector(exileSelector, true, *node, reasons)) {
+                return nullptr;
+            }
+            return node;
         }
-        if (exileSelector.isEmpty() || !parseCountSelector(exileSelector, true, *node, reasons)) {
-            return nullptr;
-        }
-        return node;
     }
     // `Count$LastStateBattlefieldWithFallback <valid>`: the battlefield as it was when the spell resolved; the
     // BoardView is that board (the source's own departure is not modelled), i.e. the fallback to the current count.
@@ -4869,11 +4944,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->greatest = arg.mid(greatestAt + 9).trimmed();
         selectorText = arg.left(greatestAt).trimmed();
         static const QStringList stats = {"CardPower", "CardToughness", "CardManaCost"};
-        if (!stats.contains(node->greatest) || selectorText.isEmpty() || !(plain || grave)) {
+        // The greatest value is read over any zone the board lists (battlefield, graveyard, exile together);
+        // the stack, hand and library keep their own counts manual.
+        if (!stats.contains(node->greatest) || selectorText.isEmpty() || stackZone || handZone || libraryZone) {
             reasons.append(QStringLiteral("valid:") + arg.mid(greatestAt));
             return nullptr;
         }
-        if (!parseCountSelector(selectorText, grave, *node, reasons)) {
+        if (!parseCountSelector(selectorText, !battlefieldZone, *node, reasons)) {
             return nullptr;
         }
         return node;
@@ -4891,12 +4968,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return node;
     }
     // EXPR-AMOUNTS-3 `Count$ValidGraveyard Card.YouOwn$CardTypes`: how many different card types the matching cards
-    // have.
-    if (arg.endsWith(QLatin1String("$CardTypes"))) {
-        selectorText = arg.left(arg.size() - 10).trimmed();
+    // have. `$CardTypesPermanent` counts only the permanent card types (Matzalantli, Korvold).
+    static const QString permanentTypesSuffix = QStringLiteral("$CardTypesPermanent");
+    if (arg.endsWith(QLatin1String("$CardTypes")) || arg.endsWith(permanentTypesSuffix)) {
+        const bool permanentTypes = arg.endsWith(permanentTypesSuffix);
+        selectorText = arg.left(arg.size() - (permanentTypes ? permanentTypesSuffix.size() : 10)).trimmed();
         node->cardTypes = true;
+        node->cardTypesPermanent = permanentTypes;
         if (selectorText.isEmpty() ||
-            !parseCountSelector(selectorText, node->graveyard && !node->battlefield, *node, reasons)) {
+            !parseCountSelector(selectorText,
+                                !node->battlefield &&
+                                    (node->graveyard || node->stack || node->exile || node->hand || node->library),
+                                *node, reasons)) {
             if (selectorText.isEmpty()) {
                 reasons.append(QStringLiteral("valid:") + arg);
             }
@@ -4947,6 +5030,24 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             }
             return node;
         }
+    }
+    // `Count$Valid Card.YouCtrl$DifferentColorPair`: how many different two-colour pairs the matching cards that are
+    // exactly two colours have (Niv-Mizzet, Guildpact).
+    static const QString colorPairSuffix = QStringLiteral("$DifferentColorPair");
+    if (arg.endsWith(colorPairSuffix)) {
+        selectorText = arg.left(arg.size() - colorPairSuffix.size()).trimmed();
+        node->distinctProp = QStringLiteral("ColorPair");
+        if (selectorText.isEmpty() ||
+            !parseCountSelector(selectorText,
+                                !node->battlefield &&
+                                    (node->graveyard || node->stack || node->exile || node->hand || node->library),
+                                *node, reasons)) {
+            if (selectorText.isEmpty()) {
+                reasons.append(QStringLiteral("valid:") + arg);
+            }
+            return nullptr;
+        }
+        return node;
     }
     // `Count$Valid Creature.nonBorg+YouCtrl$CreatureType`: how many different creature types the matching creatures
     // have.

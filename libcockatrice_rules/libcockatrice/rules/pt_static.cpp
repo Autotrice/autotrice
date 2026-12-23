@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "pt_static.h"
 
 #include "combat_restriction.h"
@@ -200,10 +202,10 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
                                                                        : QStringLiteral("Card"));
     // CanBlock*, AddType, Add{Ability,Trigger}: other readers. Gate keys are StaticCondition's.
     static const QSet<QString> additiveKeys = {
-        "Affected",     "AffectedDefined", "AddPower",          "AddToughness", "AddKeyword",
-        "AffectedZone", "AddType",         "CanBlockAmount",    "CanBlockAny",  "Station",
-        "AddAbility",   "AddTrigger",      "AddSVar",           "EffectZone",   "SetColor",
-        "Goad",         "Secondary",       "TopCardOfLibraryIs"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
+        "Affected", "AffectedDefined", "AddPower", "AddToughness", "AddKeyword", "AffectedZone", "AddType",
+        "CanBlockAmount", "CanBlockAny", "Station", "AddAbility", "AddTrigger", "AddSVar", "EffectZone", "SetColor",
+        // AddColor$ is the colour layer's; a line that changes P/T and colour applies both.
+        "AddColor", "Goad", "Secondary", "TopCardOfLibraryIs"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected",          "SetPower",
                                                "SetToughness",           "SetColor",   "TopCardOfLibraryIs"};
     // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It
@@ -389,11 +391,17 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
         }
         result.affected = ValidSelector::parse(QStringLiteral("Card.Self"));
     } else {
-        // The host-zone walk reads Battlefield, Graveyard, Exile, Command, Stack and All; only a zone it never walks
-        // (Hand, Library) stays manual.
-        if (!effectZonesWalked(ability)) {
-            result.unsupported.append(QStringLiteral("zone:Continuous.EffectZone.") +
-                                      ability.param(QStringLiteral("EffectZone")).trimmed());
+        // #2302: the server's colour walk (applyColorStatics) hosts a non-defining colour static from the battlefield
+        // and from the effects in the command zone only. `All` still applies while its card is on the battlefield, and
+        // `Command` on an effect's line; as a printed line either would do nothing from the zones it names.
+        const QString hostZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+        if (hostZone != QLatin1String("Battlefield")) {
+            const QString reason = QStringLiteral("zone:Continuous.EffectZone.") + hostZone;
+            if (hostZone == QLatin1String("All") || hostZone == QLatin1String("Command")) {
+                result.hostZoneReason = reason;
+            } else {
+                result.unsupported.append(reason);
+            }
         }
         QStringList why;
         const bool hasDefined = ability.has(QStringLiteral("AffectedDefined"));

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Untaps: a permanent became untapped. ValidCard$ is judged against the untapped permanent.
 // Mode$ UntapAll: one or more permanents became untapped in one command; ValidCards$ is judged against each,
 // ValidPlayer$ against who controls them and Phase$ / PlayerTurn$ narrow when. Offered once

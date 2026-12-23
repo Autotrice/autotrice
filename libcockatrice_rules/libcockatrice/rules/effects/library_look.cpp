@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Scry, Surveil and Dig: the support side. The resolve side is game/effects/library_look_handler.cpp in the network
 // library. Each looks at the top N cards of a library and lets the looking player order or pick among them through the
 // prompt protocol. Only the plain shapes are automated: N is a number up to kMaxLook; Dig takes a number of cards
@@ -394,18 +396,21 @@ void registerLibraryLookChecks(EffectRegistry &registry)
         return checkScry(ability, playerChosen, nullptr);
     };
     scry.checkWithSvars = checkScry;
+    scry.definedNamesPlayers = true;
     registry.add(QStringLiteral("Scry"), scry);
     EffectCheck surveil;
     surveil.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkSurveil(ability, playerChosen, nullptr);
     };
     surveil.checkWithSvars = checkSurveil;
+    surveil.definedNamesPlayers = true;
     registry.add(QStringLiteral("Surveil"), surveil);
     EffectCheck dig;
     dig.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkDig(ability, playerChosen, nullptr);
     };
     dig.checkWithSvars = checkDig;
+    dig.definedNamesPlayers = true; // #2283: the player whose library is looked at
     dig.changesHand = true; // the picked cards go to the hand, so a later Discard pick can't be asked up front
     registry.add(QStringLiteral("Dig"), dig);
     EffectCheck digMultiple;
@@ -413,6 +418,7 @@ void registerLibraryLookChecks(EffectRegistry &registry)
         return checkDigMultiple(ability, playerChosen, nullptr);
     };
     digMultiple.checkWithSvars = checkDigMultiple;
+    digMultiple.definedNamesPlayers = true;
     digMultiple.changesHand = true;
     registry.add(QStringLiteral("DigMultiple"), digMultiple);
 }

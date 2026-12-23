@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "cant_action_static.h"
 
 #include "script_support.h"
@@ -163,10 +165,45 @@ CantSacrificeStatic CantSacrificeStatic::parse(const ScriptAbility &ability)
                 if (out.cause == Cause::Any) {
                     out.cause = Cause::ForCost;
                 }
+            } else if (cause == QLatin1String("SpellAbility.OppCtrl")) {
+                // Only a spell or ability an opponent controls: judged against the causing player, not a cost kind.
+                out.causeOpponent = true;
             } else {
                 out.reasons.append(QStringLiteral("cause:") + cause);
             }
         }
+    }
+
+    out.condition = StaticCondition::parseParams(ability);
+    out.reasons.append(out.condition.reasons);
+    out.reasons.removeDuplicates();
+    return out;
+}
+
+CantPhaseStatic CantPhaseStatic::parse(const ScriptAbility &ability)
+{
+    CantPhaseStatic out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") ||
+        (ability.api != QLatin1String("CantPhaseIn") && ability.api != QLatin1String("CantPhaseOut"))) {
+        return out;
+    }
+    out.present = true;
+    out.phaseOut = ability.api == QLatin1String("CantPhaseOut");
+    static const QSet<QString> allowed = {"ValidCard"};
+    noteUnknownParams(ability, allowed, out.reasons);
+
+    QString valid = ability.param(QStringLiteral("ValidCard"), QStringLiteral("Card")).trimmed();
+    out.hasCard = ability.has(QStringLiteral("ValidCard"));
+    // A card being phased in is already phased out, so these words say nothing extra; the remembered set is the one
+    // fact the server can check.
+    valid.replace(QLatin1String(".phasedOutIsRemembered"), QLatin1String(".IsRemembered"));
+    valid.replace(QLatin1String(".phasedOutPermanent"), QString());
+    if (valid.isEmpty()) {
+        valid = QStringLiteral("Card");
+    }
+    out.card = ValidSelector::parse(valid);
+    for (const QString &why : out.card.unsupported) {
+        out.reasons.append(QStringLiteral("selector:") + why);
     }
 
     out.condition = StaticCondition::parseParams(ability);

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_SCRIPT_SUPPORT_H
 #define COCKATRICE_RULES_SCRIPT_SUPPORT_H
 
@@ -163,6 +165,11 @@ QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString,
 /// value that mentions Remembered/Imprinted there changes no rule.
 bool isIgnoredParam(const QString &key);
 
+/// COMBINED-STATIC: `IgnoreEffectCost$ <cost>` on a static is the affected player's optional payment to ignore it
+/// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
+/// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
+bool ignoreEffectCostReadable(const QString &text);
+
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
 bool changesTypes(const ScriptAbility &ability);
@@ -184,10 +191,10 @@ QString hiddenPumpKeyword(const QString &keyword);
 /// (protection, `Hexproof:Card.Red`, unknown words) is appended to @p unsupported when given.
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);
 
-/// KW-COST-FORMS: whether a cost-bearing keyword (`Equip:0`, `Crew:2`, `Outlast:GW`, `Cumulative upkeep:PayLife<1>`,
-/// `Ward:Sac<1/Permanent>`, ...) has a shape the cost readers understand. A granted copy is shown on the card and the
-/// mechanic behind it stays with the players (KCOV), so only the shape is judged. @p svars resolves `X` and a
-/// `ReduceCost$` amount.
+/// KW-COST-FORMS: whether a cost-bearing keyword (`Equip:0`, `Crew:2`, `Outlast:GW`, `Ward:Sac<1/Permanent>`, ...)
+/// has a shape the cost readers understand. A granted copy is shown on the card and the mechanic behind it stays with
+/// the players (KCOV), so only the shape is judged. A granted Cumulative upkeep is never read: nothing runs its upkeep
+/// trigger (#2459). @p svars resolves `X` and a `ReduceCost$` amount.
 bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars = {});
 
 /// PLAYER-PROTECTION: the keyword a player-subject Pump gives the player.
@@ -217,7 +224,9 @@ QString attributedParamReason(const QString &api, const QString &reason);
 /// DR2h: a GenericChoice with `TempRemember$ Chooser` remembers the chooser for the picked branch. The branch's
 /// `Defined$` / `UnlessPayer$` `Remembered` (or `Player.IsRemembered`) become that player (the RepeatEach player word,
 /// with @p playerId when it is known; -1 for the support check). Nothing else in the branch changes.
-ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId = -1);
+/// `Player.IsRemembered` always names the chooser (the branch runs for it); a bare `Remembered` only does with
+/// @p bareRemembered (`TempRemember$ Chooser`), since otherwise it may name cards an earlier link remembered.
+ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId = -1, bool bareRemembered = true);
 
 /// ACTIVATION-LIMIT: the generic timing params of an activated ability, read the same for every API.
 /// `SorcerySpeed$ True` = own main phase with an empty stack; `ActivationLimit$ N` = at most N activations of this

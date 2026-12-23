@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_KEYWORD_GRANT_H
 #define COCKATRICE_RULES_KEYWORD_GRANT_H
 
@@ -132,6 +134,10 @@ struct ZoneKeywordGrant
     bool graveyard = false; ///< AffectedZone$ Graveyard (cards in a graveyard): the hand reader skips these
     ValidSelector affected; ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
     QStringList keywords;   ///< each keyword as written, e.g. "Cycling:2 W"
+    /// GRAVE-HIDDEN-KW: the hidden keywords a graveyard grant adds as text (`AddHiddenKeyword$ CARDNAME count as
+    /// Flame Burst.`). No keyword reader names them: the card-facts keyword list carries them so a selector's
+    /// `hasKeyword<text>` can match, and nothing else runs them.
+    QStringList hiddenKeywords;
     /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack grant; not conditional for a plain
     /// one.
     StaticCondition condition;
@@ -139,7 +145,7 @@ struct ZoneKeywordGrant
 
     [[nodiscard]] bool supported() const
     {
-        return present && unsupported.isEmpty() && !keywords.isEmpty();
+        return present && unsupported.isEmpty() && (!keywords.isEmpty() || !hiddenKeywords.isEmpty());
     }
     /// @p svars resolves a gate's `CheckSVar$ X` (the grantor's SVars); a gate on a Hand or Graveyard grant stays
     /// refused.
