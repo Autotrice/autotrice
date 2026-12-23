@@ -1083,12 +1083,12 @@ public:
             }
             QList<QList<Server_Card *>> byCategory(categories.size());
             // The player answering this pass: the caster, or the RepeatEach player written into the link.
-            Server_Player *chooserPlayer = ctx.caster;
+            Server_Player *passChooser = ctx.caster;
             if (chooserId >= 0) {
-                chooserPlayer = nullptr;
+                passChooser = nullptr;
                 for (Server_Player *player : ctx.players) {
                     if (player->getPlayerId() == chooserId) {
-                        chooserPlayer = player;
+                        passChooser = player;
                     }
                 }
             }
@@ -1165,7 +1165,7 @@ public:
                         } else if (relative) {
                             holders = {relative};
                         } else if (spec.chooserCards) {
-                            holders = {chooserPlayer};
+                            holders = {passChooser};
                         } else if (spec.ofRememberedPlayer && spec.controllerId >= 0) {
                             holders = {findLivePlayer(ctx.game, spec.controllerId)};
                         } else {
@@ -1198,8 +1198,7 @@ public:
                     }
                     if (zoneName == QLatin1String("Hand")) {
                         // the chooser's own hand (the caster, or the player who chooses this pass)
-                        Server_CardZone *zone =
-                            chooserPlayer ? chooserPlayer->getZones().value(ZoneNames::HAND) : nullptr;
+                        Server_CardZone *zone = passChooser ? passChooser->getZones().value(ZoneNames::HAND) : nullptr;
                         if (!zone) {
                             return QStringLiteral("the chooser's hand can't be found; choose by hand");
                         }
@@ -1213,7 +1212,7 @@ public:
                     if (zoneName == QLatin1String("Sideboard")) {
                         // OUTSIDE-THE-GAME: the chooser's own sideboard, shown only to the chooser.
                         Server_CardZone *zone =
-                            chooserPlayer ? chooserPlayer->getZones().value(ZoneNames::SIDEBOARD) : nullptr;
+                            passChooser ? passChooser->getZones().value(ZoneNames::SIDEBOARD) : nullptr;
                         if (!zone) {
                             return QStringLiteral("the chooser's sideboard can't be found; choose by hand");
                         }

@@ -170,3 +170,13 @@ TEST(T8_368ChooseCardFormsP2, AFaceWithoutTheNewKeysIsUnchanged)
     EXPECT_TRUE(
         has("DB$ ChooseCard | ValidTgts$ Creature | Defined$ Player | Choices$ Creature", "choosecard:validtgts"));
 }
+
+TEST(T8_368ChooseCardFormsP2, ARandomLibraryPickIsSupported)
+{
+    const QString text = QStringLiteral("Name:Test Clone\nManaCost:1 U\nTypes:Sorcery\n"
+                                        "A:SP$ ChooseCard | Choices$ Creature.OppCtrl | ChoiceZone$ Library | "
+                                        "AtRandom$ True\n");
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(',').toStdString();
+}
