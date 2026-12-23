@@ -334,13 +334,15 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
     // Q3a: the library dig, the dig-until, the discard pick and the animation build their facts through
     // applySpellChosenType too (an animation takes the planned type or colour into its buff).
     // 473: the mass damage reads the colour; the mass tap/untap and the mass control take read the type.
+    // 504: an Effect keeps the colour for the lines it hosts (`Effect | ReplacementEffects$` reading `ChosenColor`).
     static const QSet<QString> typeReaders = {
         "ChangeZone",    "ChangeZoneAll", "PumpAll",     "GainLife",      "LoseLife",   "Draw",
         "DestroyAll",    "Dig",           "DigUntil",    "Discard",       "Animate",    "AnimateAll",
         "CopyPermanent", "Clone",         "Bookkeeping", "TapOrUntapAll", "GainControl"};
     static const QSet<QString> colorReaders = {"ChangeZoneAll", "PumpAll",    "GainLife",      "LoseLife", "Draw",
                                                "ProtectionAll", "DestroyAll", "Dig",           "DigUntil", "Discard",
-                                               "Animate",       "AnimateAll", "CopyPermanent", "Clone",    "DamageAll"};
+                                               "Animate",       "AnimateAll", "CopyPermanent", "Clone",    "DamageAll",
+                                               "Effect"};
     QStringList reasons;
     const bool color = choose.api == QLatin1String("ChooseColor");
     if ((!color && choose.api != QLatin1String("ChooseType")) || !svars) {

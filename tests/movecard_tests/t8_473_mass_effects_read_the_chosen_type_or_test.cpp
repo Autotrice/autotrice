@@ -105,7 +105,7 @@ const char *kScripts[][2] = {
                  "SVar:Mine:Count$Valid Creature.ChosenType+YouCtrl\n"
                  "SVar:Y:PlayerCountOther$HighestValid Creature.ChosenType+YouCtrl\n"},
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
-    // Prismatic Strands / Comply: the choice must outlive the spell (an Effect reads it later), so it stays manual.
+    // Prismatic Strands: the choice outlives the spell; the Effect keeps it (504).
     {"strands", "Name:Test Strands\nManaCost:1 W\nTypes:Instant\n"
                 "A:SP$ ChooseColor | Defined$ You | SubAbility$ DBEffect\n"
                 "SVar:DBEffect:DB$ Effect | ReplacementEffects$ RPrevent\n"
@@ -320,9 +320,8 @@ TEST_F(MassChoiceEffectsTest, TheMassEffectsLeaveTheSpellReaderReasonBehind)
     EXPECT_TRUE(reasons("Test Demise").isEmpty()) << reasons("Test Demise").join(',').toStdString();
     EXPECT_TRUE(reasons("Test Turnabout").isEmpty()) << reasons("Test Turnabout").join(',').toStdString();
     EXPECT_TRUE(reasons("Test Pressure").isEmpty()) << reasons("Test Pressure").join(',').toStdString();
-    // The choice must outlive the spell: an Effect reads it after the resolve, so it stays manual.
-    EXPECT_TRUE(reasons("Test Strands").contains("choose:spell-reader"))
-        << reasons("Test Strands").join(',').toStdString();
+    // The choice outlives the spell: an Effect keeps it for the lines it hosts (504).
+    EXPECT_TRUE(reasons("Test Strands").isEmpty()) << reasons("Test Strands").join(',').toStdString();
 }
 
 TEST_F(MassChoiceEffectsTest, DamageAllDamagesOnlyTheChosenColourAndUndoes)

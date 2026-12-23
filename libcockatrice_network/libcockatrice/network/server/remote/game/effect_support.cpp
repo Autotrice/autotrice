@@ -3108,7 +3108,9 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
                     bool combat,
                     int amount,
                     int activePlayerId,
-                    const CombatState &combatState)
+                    const CombatState &combatState,
+                    const QString &holderChosenColor = {},
+                    const QString &holderChosenName = {})
 {
     if (combat ? p.nonCombatOnly : p.combatOnly) {
         return false;
@@ -3147,6 +3149,17 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
         rules::CardFacts facts =
             serverrules::factsOf(library, source, sourceControllerId == holderId, holder && source == holder,
                                  holder && holder->getParentCard() == source, holder);
+        if (!holderChosenColor.isEmpty() || !holderChosenName.isEmpty()) {
+            // 504: an Effect's line reads the choice its spell made (`ChosenColor` / `NamedCard`); the source card
+            // that holds the line never had it.
+            facts.sourceChosenKnown = true;
+            if (!holderChosenColor.isEmpty()) {
+                facts.sourceChosenColor = holderChosenColor;
+            }
+            if (!holderChosenName.isEmpty()) {
+                facts.sourceChosenName = holderChosenName;
+            }
+        }
         if (combat) {
             facts.attacking = source->getAttacking();
         }
@@ -3309,9 +3322,10 @@ bool effectPreventsDamage(Server_Game *game,
                               source ? source->getName() : QString());
         }
     }
-    const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId) {
+    const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId,
+                              const QString &holderColor = {}, const QString &holderName = {}) {
         return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat,
-                              amount, game->getActivePlayer(), game->getCombat());
+                              amount, game->getActivePlayer(), game->getCombat(), holderColor, holderName);
     };
     // RX1: a once-only line is only the answer when nothing else prevents the damage; it is used up by the caller.
     int retiringId = -1;
@@ -3324,7 +3338,8 @@ bool effectPreventsDamage(Server_Game *game,
             if (!heldSetsHold(entry, i, source, victimCard, victim) || !spec.prevention.supported() ||
                 !spec.prevention.redirectTo.isEmpty() || // RX3: sends the damage on (damageRedirect), prevents none
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
-                !lineHits(spec.prevention, entry.card, entry.controller->getPlayerId())) {
+                !lineHits(spec.prevention, entry.card, entry.controller->getPlayerId(), entry.chosenColor,
+                          entry.chosenName)) {
                 continue;
             }
             const bool retires = i < entry.retiresEffect.size() && entry.retiresEffect[i];
@@ -3443,7 +3458,7 @@ DamageTokenPrevention tokenPreventionLine(Server_Game *game,
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
-                                game->getCombat())) {
+                                game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
             if (line) {
@@ -3717,7 +3732,7 @@ int replacedDamageAmount(Server_Game *game,
                 !heldSetsHold(entry, i, source, victimCard, victim) ||
                 !damageLineHits(library, spec.damageAmount.filter, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
-                                game->getCombat())) {
+                                game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
             applyLine(*entry.face, entry.card, entry.controller, entry.lines[i], spec);
@@ -3873,7 +3888,7 @@ DamageRedirect damageRedirect(Server_Game *game,
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
-                                game->getCombat())) {
+                                game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
             ++hits;
@@ -4064,7 +4079,7 @@ DamageBodyHit damageBody(Server_Game *game,
                 !heldSetsHold(entry, i, source, victimCard, victim) ||
                 !damageLineHits(library, spec.damageBody.filter, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
-                                game->getCombat())) {
+                                game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
             ++hits;
