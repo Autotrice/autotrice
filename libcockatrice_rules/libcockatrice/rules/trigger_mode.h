@@ -85,6 +85,12 @@ struct TriggerContext
     int priorLifeGained = -1; ///< LifeGained events: life the player gained earlier this turn (FirstTime$); -1 unknown
     bool sourceKnown = false; ///< BecomesTarget events: the targeting spell or ability's controller is known
     bool sourceIsController = false; ///< BecomesTarget events: the watcher's controller controls that source
+    /// Taps / TapsForMana events: the player who tapped is known to be the turn player (`Player.Active`) or not
+    /// (`Player.!Active`), when the offer could settle it.
+    bool sourceTurnKnown = false;
+    bool sourceIsTurnPlayer = false;
+    /// Taps events: the tap came from declaring the permanent an attacker (`Attacker$ True` / `False`).
+    bool tappedAsAttacker = false;
     bool sourceIsSpell = false;      ///< BecomesTarget events: that source is a spell on the stack, not an ability
     bool targetIsPlayer = false;     ///< BecomesTarget events: the thing targeted is a player, not a permanent
     bool targetPlayerIsYou = false;  ///< BecomesTarget events: that targeted player is the watcher's controller
