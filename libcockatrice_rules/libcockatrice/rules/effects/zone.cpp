@@ -650,7 +650,8 @@ QStringList targetsComparedReasons(const ScriptAbility &ability, const QString &
 
 /// `AtRandom$ True` on an untargeted hand, graveyard or sideboard pick: the server picks the cards at random, so
 /// nothing a player chooses (`Chooser$`, `Reorder$`, `Optional$`, `Imprint$`, a player target) may be combined with it.
-/// `DefinedPlayer$` only names whose zone it is (definedPlayerReasons checks the player), so it may be combined with it.
+/// `DefinedPlayer$` only names whose zone it is (definedPlayerReasons checks the player), so it may be combined with
+/// it.
 QStringList atRandomReasons(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("AtRandom"))) {
