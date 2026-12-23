@@ -425,7 +425,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     } else if (mode == QLatin1String("CantAttackUnless")) {
         result.kind = AttackCost;
         attackerKey = QStringLiteral("ValidCard");
-        allowed |= {"ValidCard", "Cost", "Target"};
+        allowed |= {"ValidCard", "Cost", "Target", "RememberingAttacker"};
     } else if (mode == QLatin1String("CantBlockUnless")) {
         result.kind = BlockCost;
         attackerKey = QStringLiteral("Attacker");
@@ -639,6 +639,14 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             result.reasons.append(QStringLiteral("defender:") + result.defender);
         }
     }
+    if (result.kind == AttackCost && ability.has(QStringLiteral("RememberingAttacker"))) {
+        // `RememberingAttacker$ True`: the cost is priced from each attacker (Nils, Discipline Enforcer).
+        if (ability.param(QStringLiteral("RememberingAttacker")).trimmed() == QLatin1String("True")) {
+            result.rememberingAttacker = true;
+        } else {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:RememberingAttacker")));
+        }
+    }
     if (result.kind == AttackCost || result.kind == BlockCost) {
         result.hasCost = ability.has(QStringLiteral("Cost"));
         if (result.hasCost) {
@@ -691,12 +699,16 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const Q
         return result;
     }
     // Counts of the board, the hand size (public; what is in the hand is not) or the source's own counters; an
-    // announced or chosen X is not known here.
+    // announced or chosen X is not known here. A `RememberingAttacker$ True` line prices from the attacker instead,
+    // so its `Remembered$CardCounters.<KIND|ALL>` SVar is read there.
     const QString definition = svars.value(var).trimmed();
+    const bool attackerCounters =
+        result.rememberingAttacker && definition.startsWith(QLatin1String("Remembered$CardCounters."));
     if ((definition.startsWith(QLatin1String("Count$Valid ")) || definition == QLatin1String(HandSizeX) ||
-         definition.startsWith(QLatin1String("Count$CardCounters."))) &&
-        CountExpr::parseAmount(var, svars).isSupported()) {
+         definition.startsWith(QLatin1String("Count$CardCounters.")) || attackerCounters) &&
+        (attackerCounters || CountExpr::parseAmount(var, svars).isSupported())) {
         result.costVar = var;
+        result.costFromAttacker = attackerCounters;
         result.reasons.removeAll(QStringLiteral("cost:unknown"));
     }
     return result;
