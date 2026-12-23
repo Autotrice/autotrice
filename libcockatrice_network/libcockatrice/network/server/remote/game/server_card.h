@@ -183,6 +183,22 @@ struct TriggerEventRecord
                                                           const QList<int> &zoneChanges);
 };
 
+/// COMBAT-SAC-SOURCE: the block relations of a permanent at the moment an ability that may sacrifice it as a cost
+/// was activated. A pair names a card by (player id, card id) and keeps the card's zoneChanges, so a card that left
+/// the battlefield and came back is not mistaken for the one that blocked.
+struct CombatBlockSnapshot
+{
+    struct CardRef
+    {
+        int playerId = -1;
+        int cardId = -1;
+        int zoneChanges = -1;
+    };
+    CardRef source;
+    QList<CardRef> blockersOfSource; ///< the cards blocking the source (`blockingSource`)
+    QList<CardRef> blockedBySource;  ///< the attackers the source blocks (`blockedBySource`)
+};
+
 /// Per-card rules state: everything the rules engine tracks on a Server_Card beyond its board attributes (tapped,
 /// counters, P/T, annotation...). Server-only except what fillInfo() sends. Grouped so that clearing on a zone
 /// change, serialising for a client and capturing for undo each have one place (docs/forge-rules.md, "Card state
@@ -456,6 +472,10 @@ struct CardRulesState
     /// battlefield); R: no (server-only, nothing the client shows); U: yes (undoing the PayCost clears them).
     std::optional<QList<rules::CardFacts>> paidSacrificed;
     std::optional<QList<rules::CardFacts>> paidDiscarded;
+    /// COMBAT-SAC-SOURCE, server-only, on an ability token: the source's block relations copied before a cost
+    /// sacrificed it, so a target check after it left the battlefield reads them like a live combat entry. Z:
+    /// cleared when the token leaves the stack; R: no (server-only); U: yes (whole-struct snapshot).
+    std::optional<CombatBlockSnapshot> combatBlockSnapshot;
     /// The cards an ExileFromGrave cost exiled from a graveyard (`Exiled$CardManaCost`), as they were when paid. Z, R,
     /// U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidExiled;
@@ -1236,6 +1256,14 @@ public:
     const std::optional<QList<rules::CardFacts>> &getPaidSacrificed() const
     {
         return rules.paidSacrificed;
+    }
+    const std::optional<CombatBlockSnapshot> &getCombatBlockSnapshot() const
+    {
+        return rules.combatBlockSnapshot;
+    }
+    void setCombatBlockSnapshot(std::optional<CombatBlockSnapshot> snapshot)
+    {
+        rules.combatBlockSnapshot = std::move(snapshot);
     }
     const std::optional<QList<rules::CardFacts>> &getPaidDiscarded() const
     {

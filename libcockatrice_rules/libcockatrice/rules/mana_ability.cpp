@@ -188,6 +188,14 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
         // MANA-REFLECT-EXILED-WITH: the colours of the cards the source's own ability exiled with it (Pit of
         // Offerings), read by the server from the exiled-with records at tap time.
         out.reflectExiledWith = true;
+    } else if (valid == QLatin1String("Defined.Sacrificed")) {
+        // MANA-REFLECT-PICK: the colours of the permanent the cost sacrifices (Squandered Resources). The server reads
+        // the pick; before it is made, the colours of every candidate are offered. parseManaLine requires the cost to
+        // have that pick.
+        out.reflectSacrificed = true;
+    } else if (valid == QLatin1String("Defined.Untapped")) {
+        // MANA-REFLECT-PICK: the colours of the permanent the cost untaps (Benthic Explorers), read like the above.
+        out.reflectUntapped = true;
     } else if (valid.startsWith(QLatin1String("Defined")) || valid.isEmpty()) {
         out.unsupported << QStringLiteral("reflect-valid:%1").arg(valid);
         return;
@@ -224,6 +232,7 @@ struct CostShape
     QString tapValid;
     int tapAmount = 1;
     bool tapAmountIsX = false;
+    bool tapUntaps = false; ///< `untapYType<N/Valid>`: the picks must be tapped and become untapped (tapValid holds it)
     QString tapDescription;
     QString tapRaw;
     /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` part: cards the
@@ -352,6 +361,17 @@ CostShape costShape(const ScriptAbility &ability)
                    (isXAmount(part) || part.amount >= 1) && !part.selector.isEmpty() && !part.targetsSelf() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             shape.tapValid = costSelector(part.selector);
+            shape.tapAmountIsX = isXAmount(part);
+            shape.tapAmount = shape.tapAmountIsX ? 1 : part.amount;
+            shape.tapDescription = part.description;
+            shape.tapRaw = part.raw;
+        } else if (part.kind == QLatin1String("untapYType") && shape.tapValid.isEmpty() &&
+                   (isXAmount(part) || part.amount >= 1) && !part.selector.isEmpty() && !part.targetsSelf() &&
+                   ValidSelector::parse(costSelector(part.selector)).isSupported()) {
+            // MANA-UNTAP-PICK: `untapYType<N/Valid>` is the untap twin of `tapXType`: the picks are tapped already and
+            // become untapped (Benthic Explorers).
+            shape.tapValid = costSelector(part.selector);
+            shape.tapUntaps = true;
             shape.tapAmountIsX = isXAmount(part);
             shape.tapAmount = shape.tapAmountIsX ? 1 : part.amount;
             shape.tapDescription = part.description;
@@ -750,6 +770,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         mana.tapSelector = ValidSelector::parse(shape.tapValid);
         mana.tapAmount = shape.tapAmount;
         mana.tapAmountIsX = shape.tapAmountIsX;
+        mana.tapUntaps = shape.tapUntaps;
         mana.tapDescription = shape.tapDescription;
         mana.tapRaw = shape.tapRaw;
     }
@@ -831,6 +852,13 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     }
     if (ability.api == QLatin1String("ManaReflected")) {
         parseReflected(ability, mana);
+        // MANA-REFLECT-PICK: the reflection reads the card the cost picks, so the cost must have that pick.
+        if (mana.reflectSacrificed && shape.sacValid.isEmpty()) {
+            mana.unsupported << QStringLiteral("reflect-valid:Defined.Sacrificed");
+        }
+        if (mana.reflectUntapped && (shape.tapValid.isEmpty() || !shape.tapUntaps)) {
+            mana.unsupported << QStringLiteral("reflect-valid:Defined.Untapped");
+        }
     } else {
         parseProduced(ability, face.svars, mana);
     }

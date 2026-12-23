@@ -1141,11 +1141,15 @@ TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Defined$ Player | Origin$ Library | Destination$ Hand "
                                               "| ChangeType$ Creature | ChangeNum$ 2 | DifferentNames$ True"))
             .contains(QStringLiteral("param:ChangeZone.DifferentNames")));
-    // A search of another zone doesn't read DifferentNames or NoShuffle.
+    // #2778: a graveyard pick reads DifferentNames too; a pick from the hand doesn't.
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | DifferentNames$ True")),
+        QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(
             ScriptAbility::parse(
-                "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | DifferentNames$ True"))
+                "SP$ ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Creature | DifferentNames$ True"))
             .isEmpty());
     // T6-LIBPOS-SHUFFLE (#2159): the search handler reads `NoShuffle$ True`, so the shuffle no longer has to come
     // from a later link - neither alone nor chained with another NoShuffle$ True link.
@@ -1177,10 +1181,14 @@ TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
     EXPECT_TRUE(spec.unsupported.isEmpty());
     EXPECT_TRUE(spec.differentNames);
     EXPECT_TRUE(spec.noShuffle);
-    EXPECT_FALSE(
+    EXPECT_TRUE(
         rules::ZoneMoveSpec::parse(
             ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | DifferentNames$ True"))
             .unsupported.isEmpty());
+    // Only a library search reads NoShuffle.
+    EXPECT_TRUE(rules::ZoneMoveSpec::parse(
+                    ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | NoShuffle$ True"))
+                    .unsupported.contains(QStringLiteral("zone-param:NoShuffle")));
 }
 
 TEST_F(LibrarySearchTest, DifferentNamesRefusesTwoCardsWithTheSameName)

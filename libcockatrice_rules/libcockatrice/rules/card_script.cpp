@@ -958,6 +958,115 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-EXALTED: each plain `K:Exalted` line is "whenever a creature you control attacks alone, that
+    // creature gets +1/+1 until end of turn". Written the way Forge scripts it, so the generic Attacks trigger
+    // (Alone$) and Pump paths run it. Several instances are separate triggers, each with its own SVar.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Exalted")) {
+                continue;
+            }
+            const QString svar =
+                instance == 0 ? QStringLiteral("ExaltedTrig") : QStringLiteral("ExaltedTrig%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Attacks | ValidCard$ Creature.YouCtrl | Alone$ True | TriggerZones$ "
+                               "Battlefield | Execute$ %1 | TriggerDescription$ Exalted (Whenever a creature you "
+                               "control attacks alone, that creature gets +1/+1 until end of turn.)")
+                    .arg(svar)));
+            face.svars.insert(svar,
+                              QStringLiteral("DB$ Pump | Defined$ TriggeredAttackerLKICopy | NumAtt$ +1 | NumDef$ +1"));
+            ++instance;
+        }
+    }
+    // KW-BUSHIDO: `K:Bushido:<N>` is "whenever this creature blocks or becomes blocked, it gets +N/+N
+    // until end of turn". Both events share one Pump SVar; AttackerBlocked is offered once per attacker however
+    // many creatures block it. Only a plain positive N is expanded; an X amount stays a bare keyword (manual).
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (parts[0].trimmed() != QLatin1String("Bushido") || !ok || amount < 1) {
+                continue;
+            }
+            const QString svar =
+                instance == 0 ? QStringLiteral("BushidoTrig") : QStringLiteral("BushidoTrig%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Blocks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ %1 | "
+                               "TriggerDescription$ Bushido %2 (This creature gets +%2/+%2 for each creature that "
+                               "blocks or is blocked by it.)")
+                    .arg(svar)
+                    .arg(amount)));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AttackerBlocked | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
+                               "Execute$ %1 | TriggerDescription$ Bushido %2")
+                    .arg(svar)
+                    .arg(amount)));
+            face.svars.insert(svar, QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ +%1 | NumDef$ +%1").arg(amount));
+            ++instance;
+        }
+    }
+    // KW-RAMPAGE: `K:Rampage:<N>` is "whenever this creature becomes blocked, it gets +N/+N for each
+    // creature blocking it beyond the first". The count reads the blockers named by the offered AttackerBlocked
+    // event. Only a plain positive N is expanded.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (parts[0].trimmed() != QLatin1String("Rampage") || !ok || amount < 1) {
+                continue;
+            }
+            const QString svar =
+                instance == 0 ? QStringLiteral("RampageTrig") : QStringLiteral("RampageTrig%1").arg(instance);
+            const QString countSvar =
+                instance == 0 ? QStringLiteral("RampageX") : QStringLiteral("RampageX%1").arg(instance);
+            const QString subSvar =
+                instance == 0 ? QStringLiteral("RampageSub") : QStringLiteral("RampageSub%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AttackerBlocked | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
+                               "Execute$ %1 | TriggerDescription$ Rampage %2 (Whenever this creature becomes "
+                               "blocked, it gets +%2/+%2 until end of turn for each creature blocking it beyond the "
+                               "first.)")
+                    .arg(svar)
+                    .arg(amount)));
+            // Two pumps: one per blocking creature (the count expression reads one operation), then N taken back, so
+            // one blocker nets 0 without a +0/+0 pump (a pump with nothing to give is not a resolved action).
+            face.svars.insert(svar, QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ +%1 | NumDef$ +%1 | "
+                                                   "SubAbility$ %2")
+                                        .arg(countSvar, subSvar));
+            face.svars.insert(countSvar,
+                              QStringLiteral("Count$Valid Creature.blockingTriggeredAttacker/Times.%1").arg(amount));
+            face.svars.insert(subSvar,
+                              QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ -%1 | NumDef$ -%1").arg(amount));
+            ++instance;
+        }
+    }
+    // KW-FLANKING: each plain `K:Flanking` line is "whenever a creature without flanking blocks this
+    // creature, the blocking creature gets -1/-1 until end of turn". AttackerBlockedByCreature offers one event per
+    // blocker, so each blocking creature is pumped on its own.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Flanking")) {
+                continue;
+            }
+            const QString svar =
+                instance == 0 ? QStringLiteral("FlankingTrig") : QStringLiteral("FlankingTrig%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | ValidBlocker$ "
+                               "Creature.withoutFlanking | TriggerZones$ Battlefield | Execute$ %1 | "
+                               "TriggerDescription$ Flanking (Whenever a creature without flanking blocks this "
+                               "creature, the blocking creature gets -1/-1 until end of turn.)")
+                    .arg(svar)));
+            face.svars.insert(svar,
+                              QStringLiteral("DB$ Pump | Defined$ TriggeredBlockerLKICopy | NumAtt$ -1 | NumDef$ -1"));
+            ++instance;
+        }
+    }
     // KW-PARTNER-WITH (CR 702.124j): `K:Partner with:<name>[:<short>]` is also "when this creature enters, target
     // player may search their library for a card named <name>, reveal it, put it into their hand, then shuffle".
     // Written the way Forge scripts a targeted tutor, so the generic ChangesZone trigger and the library search paths

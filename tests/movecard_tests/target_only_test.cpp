@@ -513,7 +513,7 @@ TEST_F(TargetOnlyTest, SupportCheckForTargetedSweepsAndFlips)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidTgts$ Player | ValidCards$ Land")),
               QStringList{});
-    // A card target ("destroy all Auras attached to target creature") is not a player target: it stays manual.
+    // A card target is read on DestroyAll (#2759), but not with an X nothing defines; on DamageAll it stays manual.
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidTgts$ Creature | ValidCards$ Creature.powerGTX"))
             .isEmpty());
