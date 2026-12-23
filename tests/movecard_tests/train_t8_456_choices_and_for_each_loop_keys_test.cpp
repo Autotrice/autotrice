@@ -100,18 +100,11 @@ const char *kOrderScript =
     "Destination$ Hand | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | SubAbility$ DBEach\n"
     "SVar:DBEach:DB$ RepeatEach | DefinedCards$ Targeted | ChooseOrder$ True | RepeatSubAbility$ DBHurt\n"
     "SVar:DBHurt:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 2\n";
-// A player loop whose pass sacrifices that player's creatures, except the ones this resolve remembered.
-const char *kSacScript =
-    "Name:Test Vow\nManaCost:B\nTypes:Sorcery\nA:SP$ ChooseCard | Choices$ Creature.YouCtrl | RememberChosen$ True | "
-    "SubAbility$ DBEach\nSVar:DBEach:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBSac\n"
-    "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature.!IsRemembered+ControlledBy Player.IsRemembered\n";
-
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"tempt", kTemptScript},
     {"orderedTargets", kOrderScript},
-    {"vow", kSacScript},
 };
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
@@ -129,7 +122,7 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tempt", "Test Ordered Targets", "Test Vow"}) {
+    for (const char *name : {"Test Tempt", "Test Ordered Targets"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -343,26 +336,6 @@ TEST_F(T8ChoicesLoopTest, TargetedLoopWithChooseOrderAsksTheCasterAndRunsEveryPa
     ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {1, 0}, done), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 38) << "one pass per target, in the answered order";
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
-}
-
-TEST_F(T8ChoicesLoopTest, PassRemembersItsPlayerForControlledByIsRemembered)
-{
-    startGame();
-    put(players[0], "Test Bear");
-    put(players[0], "Test Bear");
-    put(players[1], "Test Bear");
-    put(players[1], "Test Bear");
-    Server_Card *spell = put(players[0], "Test Vow", ZoneNames::STACK);
-    ASSERT_NE(spell, nullptr);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    // The caster's ChooseCard pick is remembered; each pass sacrifices the rest of its player's creatures.
-    const Event_PromptRequest ask = requestOf(ges);
-    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
-    GameEventStorage done;
-    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {0}, done), Response::RespOk);
-    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1) << "the remembered creature is kept";
-    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 0);
 }
 
 } // namespace

@@ -2084,7 +2084,6 @@ bool namesController(const PlayerSpec &spec)
         case PlayerSpec::Kind::EnchantedPlayer:
         case PlayerSpec::Kind::EnchantedController:
         case PlayerSpec::Kind::IsCorrupted:
-        case PlayerSpec::Kind::IsRemembered:
             return true;
         default:
             return spec.form == QLatin1String("ParentTarget");
@@ -2257,12 +2256,6 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
         case PlayerSpec::Kind::RememberedPlayers:
         case PlayerSpec::Kind::RememberedPlayer:
             return known(facts.rememberedPlayerKnown, facts.controlledByRememberedPlayer);
-        case PlayerSpec::Kind::IsRemembered:
-            // The player a RepeatEach pass framed as the remembered one (`ControlledBy Player.IsRemembered`).
-            if (!facts.rememberedPlayerKnown || facts.controllerId < 0) {
-                return Match::Unknown;
-            }
-            return facts.rememberedPlayerIds.contains(facts.controllerId) ? Match::Yes : Match::No;
         case PlayerSpec::Kind::ActivePlayer:
             return known(facts.activePlayerKnown, facts.controlledByActivePlayer);
         case PlayerSpec::Kind::EnchantedPlayer:
