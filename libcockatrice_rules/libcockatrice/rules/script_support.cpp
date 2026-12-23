@@ -301,7 +301,10 @@ bool takesSeveralTargets(const QString &api)
            // t8-023: play_handler plans one play per arrowed card (TargetMax$ OneEach over several graveyards).
            api == QLatin1String("Play") ||
            // t5b-api-combat-small: each arrow is one attacker that becomes blocked, or one of the two blockers.
-           api == QLatin1String("BecomesBlocked") || api == QLatin1String("SwitchBlock");
+           api == QLatin1String("BecomesBlocked") || api == QLatin1String("SwitchBlock") ||
+           // t8-474: SetState turns each arrowed permanent over ("turn any number of target creatures face down"),
+           // and PeekAndReveal reveals the top card of each arrowed player's library.
+           api == QLatin1String("SetState") || api == QLatin1String("PeekAndReveal");
 }
 
 /// A4: the player effects that act on each of several target players, one arrow per player ("two target players each
@@ -916,6 +919,7 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggeredSpell() || abilityCost || scope.hasTriggeredSpell) &&
            (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer) &&
            (!expr.usesTriggeredPlayerNamed() || scope.hasTriggeredPlayer) &&
+           (!expr.usesTriggeredSpellAbilityTargets() || scope.hasTriggeredSpellAbilityTargets) &&
            (!expr.usesTriggeredTargetPlayer() || scope.hasTriggeredTarget);
 }
 
