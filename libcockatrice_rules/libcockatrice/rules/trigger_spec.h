@@ -106,6 +106,8 @@ struct TriggerSpec
         /// A player gave a gift promised as a spell was cast (CR 702.174; trigger_mode.cpp).
         GiveGift,
         Exerted,           ///< a permanent became exerted (attack exert or an exert cost; trigger_mode.cpp)
+        /// A cumulative upkeep was paid or not paid (the expanded `K:Cumulative upkeep` link; trigger_mode.cpp).
+        PayCumulativeUpkeep,
         Explores,          ///< a creature explored (trigger_mode.cpp; the revealed card is ValidExplored$)
         Proliferate,       ///< a player proliferated (trigger_mode.cpp)
         SpellCopy,         ///< a spell was copied (trigger_mode.cpp)
@@ -486,6 +488,14 @@ struct TriggerSpec
         Lost
     };
     WonFilter won = WonFilter::Any;
+    /// PayCumulativeUpkeep: `Paid$ True` / `False`, narrowing to a paid or a declined upkeep; `Any` matches either.
+    enum class PaidFilter
+    {
+        Any,
+        Paid,
+        NotPaid
+    };
+    PaidFilter paid = PaidFilter::Any;
     /// RolledDie: one `ValidResult$` test ("4", "GE4", "LE3", ...); the roll passes when any listed test holds.
     struct RollTest
     {

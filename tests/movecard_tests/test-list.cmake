@@ -719,6 +719,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_473_mass_effects_read_the_chosen_type_or_test
   t8_478_one_when_you_do_trigger_per_remembered_test
   t8_477_removing_counters_of_any_kind_from_chosen_test
+  t8_499_cumulative_upkeep_paid_or_not_paid_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test

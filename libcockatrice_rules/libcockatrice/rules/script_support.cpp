@@ -223,7 +223,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // public one, so the server already shows them to everyone (the resolve arm ignores it).
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
-          "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards", "Destroy", "SacEachValid"}},
+          "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards", "Destroy", "SacEachValid",
+          // KW-CUMULATIVE-UPKEEP: marks the expanded upkeep link, so the server raises PayCumulativeUpkeep for it and
+          // not for every UnlessCost$ that happens to scale with counters.
+          "CumulativeUpkeep"}},
         // LIFE-MANA-SMALL (#2059) API BidLife is not listed: no server handler resolves it yet, so its cards stay
         // manual (#2286). checkLifeManaSmallParam keeps its parameter reader for when the handler lands. ChangeX and
         // DrainMana have handlers now: ChangeX is judged at the link and by checkLifeManaSmallParam (only the spell a
@@ -1129,6 +1132,12 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Exerted:
         case TriggerSpec::Event::Adapt:
         case TriggerSpec::Event::BecomeRenowned:
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCardController = true;
+            break;
+        case TriggerSpec::Event::PayCumulativeUpkeep:
+            // The paid/declined upkeep is about the source permanent: its last-known facts carry the AGE counters
+            // even after a declined upkeep sacrificed it, and its controller paid.
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCardController = true;
             break;

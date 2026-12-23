@@ -940,6 +940,15 @@ void offerTriggers(Server_Game *game,
         if (event.kind == rules::TriggerSpec::Event::ZoneChanged && event.originZone != ZoneNames::TABLE) {
             continue; // only a card that left a battlefield can watch as a leaver
         }
+        if (event.kind == rules::TriggerSpec::Event::PayCumulativeUpkeep) {
+            // Noted before a declined upkeep sacrifices the source: a paid one is still on the battlefield and the
+            // ordinary table watcher sees the event, so only a sacrificed one needs the leaver entry.
+            const auto *subject = qobject_cast<const Server_Card *>(event.subject.data());
+            const Server_CardZone *where = subject ? subject->getZone() : nullptr;
+            if (where && where->getName() == ZoneNames::TABLE) {
+                continue;
+            }
+        }
         if (event.kind == rules::TriggerSpec::Event::Unattached) {
             // An attachment still on a battlefield is an ordinary board watcher; only one that left is a leaver.
             const auto *attachment = qobject_cast<const Server_Card *>(event.subject.data());
@@ -1560,6 +1569,8 @@ void offerTriggers(Server_Game *game,
                 context.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
+                context.upkeepPaid =
+                    event.kind == rules::TriggerSpec::Event::PayCumulativeUpkeep && event.upkeepPaid;
                 serverrules::rebaseNestedYou(context.facts, watcher.controller->getPlayerId());
                 context.facts.isSource = isSource;
                 // ChangesController: ValidOriginalController$ judges the controller the card had before the change.
@@ -3048,6 +3059,8 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::ExhaustActivated, Event::AbilityActivated,
         // CLASHED-TRIGGER: Clash resolves across one or more prompt-answer commands, not a manual move.
         Event::Clashed, Event::RolledDie, Event::RolledDieOnce, Event::FlippedCoin,
+        // KW-CUMULATIVE-UPKEEP: the expanded upkeep's unless answer, noted while the upkeep trigger resolves.
+        Event::PayCumulativeUpkeep,
         // ManaExpend: mana spent to pay a spell's cost via PAY_COST / PROMPT_RESPONSE.
         Event::ManaExpend,
         // TokenCreated / TokenCreatedOnce: automated or manual token creation (also expanded from Entered tokens).

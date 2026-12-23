@@ -168,6 +168,8 @@ struct TriggerContext
     int rollNumber = -1;          ///< RolledDie events: this is the Nth die the player rolled this turn; -1 unknown
     int lifeLostAmount = 0;       ///< LifeLost events: the life the player lost (LifeAmount$)
     bool clashWon = false;        ///< Clashed events: whether the player this event is about won the clash
+    /// PayCumulativeUpkeep events: whether the expanded cumulative upkeep cost was paid (Paid$ True/False).
+    bool upkeepPaid = false;
     bool firstTokenBatch = false; ///< TokenCreatedOnce: true for the creating player's first token batch this turn
     int expendBefore = 0;         ///< ManaExpend: mana spent casting spells this turn before paying this cost
     int expendAfter = 0;          ///< ManaExpend: mana spent casting spells this turn after paying this cost
