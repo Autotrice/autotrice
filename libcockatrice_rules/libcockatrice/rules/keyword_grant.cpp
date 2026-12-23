@@ -443,7 +443,9 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         }
     }
     if (!selector.isEmpty()) {
-        result.affected = ValidSelector::parse(selector);
+        // COMBAT-REFS: the keyword walk matches a battlefield grant against facts that carry the source's
+        // combat relations (ContinuousWalk::affects), so blockingSource / blockedBySource are readable there.
+        result.affected = ValidSelector::parse(selector, false, false, battlefieldStatic);
         for (const QString &part : result.affected.unsupported) {
             result.unsupported.append(QStringLiteral("valid:") + part);
         }
