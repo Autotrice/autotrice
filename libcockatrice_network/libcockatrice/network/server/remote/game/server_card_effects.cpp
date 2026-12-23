@@ -1486,13 +1486,20 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
     return Legality::Legal;
 }
 
-/// The arrows the caster drew from @p spell.
+/// The arrows drawn from @p spell, by any player: a spell that changed controller keeps the arrows its old
+/// controller drew (they are the spell's targets, not the drawer's).
 QList<Server_Arrow *> arrowsFrom(Server_Player *caster, const Server_Card *spell)
 {
     QList<Server_Arrow *> arrows;
-    for (Server_Arrow *arrow : caster->getArrows()) {
-        if (arrow->getStartCard() == spell) {
-            arrows.append(arrow);
+    Server_Game *game = caster ? caster->getGame() : nullptr;
+    if (!game) {
+        return arrows;
+    }
+    for (Server_AbstractPlayer *owner : game->getPlayers()) {
+        for (Server_Arrow *arrow : owner->getArrows()) {
+            if (arrow->getStartCard() == spell) {
+                arrows.append(arrow);
+            }
         }
     }
     return arrows;

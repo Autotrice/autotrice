@@ -256,8 +256,9 @@ ControlSpec parseGainControl(const ScriptAbility &line,
     // ATTACHED-TO: the cards attached to the object the nested defined names (Fumble, Murderous Spoils) are read by
     // the shared Defined reader; the handler resolves them through definedresolver.
     const bool attachedTo = named.kind == DefinedSpec::AttachedTo && named.isSupported();
-    if (!s.defined.isEmpty() && !isCardRef(s.defined) && s.defined != QLatin1String("Remembered") && !combinedOk &&
-        !triggeredSpellTargets && !attachedTo) {
+    if (!s.defined.isEmpty() && !isCardRef(s.defined) &&
+        !(named.kind == DefinedSpec::Remembered && named.isSupported()) && !combinedOk && !triggeredSpellTargets &&
+        !attachedTo) {
         addReason(s, QStringLiteral("defined:") + s.defined);
     }
     if (s.targetsPlayer) {
@@ -508,6 +509,86 @@ ControlSpec parseStatic(const ScriptAbility &line)
 }
 } // namespace
 
+bool ControlSpellSpec::parse(const ScriptAbility &line, ControlSpellSpec &out)
+{
+    if (!line.isValid() || line.api != QLatin1String("ControlSpell") ||
+        (line.kind != QLatin1String("SP") && line.kind != QLatin1String("AB") && line.kind != QLatin1String("DB"))) {
+        return false;
+    }
+    out = ControlSpellSpec();
+    out.kind = line.kind;
+    auto refuse = [&out](const QString &reason) {
+        if (!out.reasons.contains(reason)) {
+            out.reasons.append(reason);
+        }
+    };
+    for (const auto &[key, rawValue] : line.params) {
+        const QString value = rawValue.trimmed();
+        if (isIgnoredParam(key) || isBenignParam(key) || isActivationOnlyParam(line, key)) {
+            continue;
+        }
+        if (key == QLatin1String("ValidTgts")) {
+            out.validTgts = value;
+            out.tgts = TargetSpec::parse(value);
+            for (const QString &part : out.tgts.unsupported) {
+                refuse(QStringLiteral("valid:") + part);
+            }
+        } else if (key == QLatin1String("TargetType")) {
+            out.targetType = value;
+            StackTargetKinds::Options options;
+            options.singleTarget = true;
+            out.targetKinds = StackTargetKinds::parse(value, options);
+            for (const QString &part : out.targetKinds.unsupported) {
+                refuse(QStringLiteral("targettype:") + part);
+            }
+        } else if (key == QLatin1String("Defined")) {
+            out.defined = value;
+            // The spell an earlier link targeted, the spell a SpellCast trigger is about, or what the resolve
+            // remembered. Everything else stays manual.
+            if (value != QLatin1String("Targeted") && value != QLatin1String("TriggeredSpellAbility") &&
+                value != QLatin1String("Remembered")) {
+                refuse(QStringLiteral("defined:ControlSpell.%1").arg(value));
+            }
+        } else if (key == QLatin1String("Mode")) {
+            out.mode = value;
+            if (value != QLatin1String("Gain") && value != QLatin1String("Exchange")) {
+                refuse(QStringLiteral("value:ControlSpell.Mode"));
+            }
+        } else if (key == QLatin1String("NewController")) {
+            out.newController = value;
+            if (!isSinglePlayerRef(value)) {
+                refuse(QStringLiteral("newController:") + value);
+            }
+        } else if (key == QLatin1String("Remember") || key == QLatin1String("RememberTargets")) {
+            bool &flag = key == QLatin1String("Remember") ? out.remember : out.rememberTargets;
+            if (value.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+                flag = true;
+            } else if (value.compare(QLatin1String("False"), Qt::CaseInsensitive) != 0) {
+                refuse(QStringLiteral("value:ControlSpell.%1").arg(key));
+            }
+        } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
+            bool ok = false;
+            const int amount = value.toInt(&ok);
+            if (!ok || amount < 0) {
+                refuse(attributedParamReason(line.api, QStringLiteral("param:") + key));
+            } else if (key == QLatin1String("TargetMin")) {
+                out.targetMin = amount;
+            } else {
+                out.targetMax = amount;
+            }
+        } else {
+            refuse(QStringLiteral("param:ControlSpell.%1").arg(key));
+        }
+    }
+    if (out.validTgts.isEmpty() && out.defined.isEmpty()) {
+        refuse(QStringLiteral("source:ControlSpell"));
+    }
+    if (!out.validTgts.isEmpty() && !out.defined.isEmpty()) {
+        refuse(QStringLiteral("defined:ControlSpell.%1").arg(out.defined));
+    }
+    return true;
+}
+
 bool isSinglePlayerRef(const QString &value)
 {
     static const QStringList refs = {
@@ -549,9 +630,15 @@ bool isSinglePlayerRef(const QString &value)
         case PlayerSpec::Kind::LifeEquals:
         // The owner of the link's single target: definedresolver reads it from the target.
         case PlayerSpec::Kind::TargetedOwner:
+        // The player an earlier link remembered (Sudden Substitution's exchange): the handler takes it only when
+        // exactly one is named.
+        case PlayerSpec::Kind::IsRemembered:
         // The controller of the cards an earlier link of the chain remembered: script_support keeps it to a chain
         // with such a producer, and definedresolver reads the set at resolve.
         case PlayerSpec::Kind::RememberedController:
+        // The controller of a card imprinted on the source (Sudden Substitution's exchange): definedresolver names
+        // it from the imprinted set.
+        case PlayerSpec::Kind::ImprintedController:
             return true;
         default:
             return false;
