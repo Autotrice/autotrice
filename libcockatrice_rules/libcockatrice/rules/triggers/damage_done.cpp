@@ -218,9 +218,9 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     spec.all = trigger.api == QLatin1String("DamageAll");
     const QString prefix = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.');
 
-    static const QSet<QString> known = {"Execute",           "TriggerZones", "ValidSource",  "ValidTarget",
-                                        "CombatDamage",      "PlayerTurn",   "OpponentTurn", "DamageAmount",
-                                        "TriggerController", "ActiveZones"};
+    static const QSet<QString> known = {"Execute",           "TriggerZones",    "ValidSource", "ValidTarget",
+                                        "CombatDamage",      "PlayerTurn",      "OpponentTurn", "DamageAmount",
+                                        "AtLeastOneInstance", "TriggerController", "ActiveZones"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
@@ -269,6 +269,20 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
             spec.amountTargetToughness = true;
         } else {
             spec.unsupported.append(prefix + QStringLiteral("DamageAmount"));
+        }
+    }
+    if (trigger.has(QStringLiteral("AtLeastOneInstance"))) {
+        static const QRegularExpression compare(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)(\\d+)$"));
+        const QString text = trigger.param(QStringLiteral("AtLeastOneInstance")).trimmed();
+        const auto match = compare.match(text);
+        // One damage instance is one (source, thing damaged) hit. DamageDealtOnce folds several hits into one offer,
+        // and the per-event match runs before that fold: an offer exists exactly when some hit passes, which is what
+        // AtLeastOneInstance$ asks. So it shares DamageAmount$'s compare fields for that mode only.
+        if (match.hasMatch() && spec.dealtOnce && !trigger.has(QStringLiteral("DamageAmount"))) {
+            spec.amountCompare = match.captured(1);
+            spec.amountOperand = match.captured(2).toInt();
+        } else {
+            spec.unsupported.append(prefix + QStringLiteral("AtLeastOneInstance"));
         }
     }
     if (trigger.has(QStringLiteral("CombatDamage"))) {

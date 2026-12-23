@@ -127,6 +127,9 @@ struct CardFacts
     /// The card is counted from a zone that is not the battlefield (graveyard, hand): `Permanent` then means a card
     /// with a permanent type, not any card (an instant in a graveyard is not a permanent card).
     bool offBattlefield = false;
+    /// ChangesZoneAll: the card moved because a player played it as a land (`ValidCause$ LandAbility`), not because
+    /// an effect put it onto the battlefield. Read off the batch the move was part of.
+    bool landPlayCause = false;
     bool onStackZone = false; ///< I-009: the object is on a stack (`inZoneStack`); a spell or an ability token alike
     /// J5e: with onStackZone, the object is an ability token (activated or triggered), not a spell: the `Spell` base.
     bool abilityOnStack = false;
