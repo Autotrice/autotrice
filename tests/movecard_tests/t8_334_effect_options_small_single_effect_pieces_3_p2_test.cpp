@@ -260,6 +260,13 @@ TEST(TrainT8334EffectOptionsSupport, StackableIsReadOnADelayedTrigger)
     EXPECT_TRUE(parse("Odd").reasons.contains("param:DelayedTrigger.Stackable.Bogus"));
 }
 
+TEST(TrainT8334EffectOptionsSupport, DealDamageReadsXAnnounceTitle)
+{
+    const QStringList reasons = rules::checkAbilityLink(rules::ScriptAbility::parse(
+        "SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | XAnnounceTitle$ mana value of Equipment to unattach"));
+    EXPECT_FALSE(reasons.contains("param:DealDamage.XAnnounceTitle")) << reasons.join(",").toStdString();
+}
+
 TEST_F(TrainT8334EffectOptionsSmallSingleEffectPieces3P2Test, NonStackableDelayedTriggerIsMadeOnce)
 {
     startGame();
