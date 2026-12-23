@@ -3157,10 +3157,21 @@ bool parseCardProp(const QString &prop,
         return true;
     }
     if (prop.startsWith(QLatin1String("Valid "))) {
+        // `Remembered$Valid <selector>$CardPower`: the selector narrows the list and the part after it is the
+        // property summed over the matching cards (the same trailing property a Count$Valid form carries).
+        QString selector = prop.mid(6).trimmed();
+        QString trailing;
+        if (const qsizetype dollar = selector.lastIndexOf(QLatin1Char('$')); dollar >= 0) {
+            trailing = selector.mid(dollar + 1).trimmed();
+            selector = selector.left(dollar).trimmed();
+        }
         node.listProp = QStringLiteral("Valid");
         QStringList sub;
-        if (!parseCountSelector(prop.mid(6).trimmed(), false, node, sub, svars, depth)) {
+        if (!parseCountSelector(selector, false, node, sub, svars, depth)) {
             reasons.append(sub);
+            return false;
+        }
+        if (!trailing.isEmpty() && !parseCardProp(trailing, node, reasons, svars, depth)) {
             return false;
         }
         return true;
@@ -4960,8 +4971,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         // A filtered count of the targeted player's hand: the server lists that hand only when an earlier link of
         // the resolve revealed it, so an unrevealed hand stays Unknown and the effect is refused.
-        if ((arg.contains(QLatin1String("TargetedPlayerCtrl")) ||
-             arg.contains(QLatin1String("TargetedPlayerOwn"))) &&
+        if ((arg.contains(QLatin1String("TargetedPlayerCtrl")) || arg.contains(QLatin1String("TargetedPlayerOwn"))) &&
             parseCountSelector(arg, true, *node, reasons)) {
             node->kind = Node::HandCards;
             node->targetHand = true;
