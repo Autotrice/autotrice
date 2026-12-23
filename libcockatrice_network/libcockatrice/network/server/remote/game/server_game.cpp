@@ -2023,6 +2023,11 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             history.addAttacker(attacker);
             break;
         }
+        case rules::TriggerSpec::Event::RolledDie:
+            // Number$: the ordinal of this die among the player's rolls this turn (read before the increment
+            // by noteTriggerEvent).
+            ++editTurnHistory().diceRolled[event.controllerId];
+            break;
         case rules::TriggerSpec::Event::Surveil:
             // YouSurveilThisTurn: the cards looked at (the handler passes how many).
             editTurnHistory().surveilled[event.controllerId] += qMax(0, event.eventAmount);
@@ -2053,6 +2058,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             // Q1b: the cast card's identity, so `CastSaSource` can tell it from the resolving source in this turn's
             // cast history (the card keeps its identity across the stack).
             cast.card = reinterpret_cast<quintptr>(event.subject.data());
+            if (const auto *spell = qobject_cast<const Server_Card *>(event.subject.data())) {
+                cast.cardZoneChanges = spell->getZoneChanges();
+            }
             editTurnHistory().addCast(cast);
             break;
         }
@@ -2797,7 +2805,8 @@ int Server_Game::preventShieldOf(int playerId, int cardId, const Server_Card *so
 {
     qint64 total = 0;
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.preventAmount > 0 && buff.targetPlayerId == playerId && buff.targetCardId == cardId &&
+        if (buff.preventAmount > 0 &&
+            (buff.preventAnyVictim || (buff.targetPlayerId == playerId && buff.targetCardId == cardId)) &&
             (!source || preventShieldFrom(buff, source))) {
             total += buff.preventAmount;
         }
@@ -5039,7 +5048,28 @@ int Server_Game::handSizeLimit(Server_Player *player)
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
             std::optional<int> fixed;
             int delta = 0;
-            for (Server_Player *controller : serverrules::livePlayers(this)) {
+            const QList<Server_Player *> players = serverrules::livePlayers(this);
+            std::optional<bool> typesMutable;
+            // A dynamic amount (`SetMaxHandSize$ X`) is counted with the static's own card as the source: its
+            // counters and the rest of its facts. An amount that can't be known now is not applied (never guessed).
+            const auto amountOf = [&](const rules::HandSizeStatic &hs, const Server_Player *controller,
+                                      const Server_Card *card) -> std::optional<int> {
+                if (!hs.amount) {
+                    return hs.value;
+                }
+                if (!typesMutable) {
+                    typesMutable = serverrules::anyTypeChangingStatic(players, *library);
+                }
+                rules::BoardView board = serverrules::buildBoard(players, *library, controller, card, *typesMutable);
+                if (card) {
+                    const rules::CardFacts own = serverrules::factsOf(*library, card, true, true);
+                    if (own.countersKnown) {
+                        board.sourceCounters = own.counters;
+                    }
+                }
+                return hs.amount->evaluate(board);
+            };
+            for (Server_Player *controller : players) {
                 const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
                 if (!table) {
                     continue;
@@ -5054,7 +5084,7 @@ int Server_Game::handSizeLimit(Server_Player *player)
                         continue;
                     }
                     for (const rules::ScriptAbility &ability : face->statics) {
-                        const rules::HandSizeStatic hs = rules::HandSizeStatic::parse(ability);
+                        const rules::HandSizeStatic hs = rules::HandSizeStatic::parse(ability, face->svars);
                         if (!hs.isSupported()) {
                             continue;
                         }
@@ -5066,18 +5096,27 @@ int Server_Game::handSizeLimit(Server_Player *player)
                         }
                         if (hs.kind == rules::HandSizeStatic::SetUnlimited) {
                             unlimitedHandSize = true;
-                        } else if (hs.kind == rules::HandSizeStatic::SetFixed) {
-                            fixed = hs.value;
+                            continue;
+                        }
+                        const std::optional<int> value = amountOf(hs, controller, card);
+                        if (!value) {
+                            continue;
+                        }
+                        if (hs.kind == rules::HandSizeStatic::SetFixed) {
+                            fixed = *value;
                         } else if (hs.kind == rules::HandSizeStatic::Raise) {
-                            delta += hs.value;
+                            delta += *value;
                         }
                     }
                 }
             }
             // The statics of an Effect (an emblem, or one lasting a turn), read after the battlefield ones.
             for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(this, *library)) {
-                const rules::HandSizeStatic hs = rules::HandSizeStatic::parse(effect.ability);
-                if (!hs.isSupported() || !effect.controller) {
+                if (!effect.controller || !effect.face) {
+                    continue;
+                }
+                const rules::HandSizeStatic hs = rules::HandSizeStatic::parse(effect.ability, effect.face->svars);
+                if (!hs.isSupported()) {
                     continue;
                 }
                 const bool isSelf = effect.controller == player;
@@ -5089,10 +5128,16 @@ int Server_Game::handSizeLimit(Server_Player *player)
                 }
                 if (hs.kind == rules::HandSizeStatic::SetUnlimited) {
                     unlimitedHandSize = true;
-                } else if (hs.kind == rules::HandSizeStatic::SetFixed) {
-                    fixed = hs.value;
+                    continue;
+                }
+                const std::optional<int> value = amountOf(hs, effect.controller, effect.card);
+                if (!value) {
+                    continue;
+                }
+                if (hs.kind == rules::HandSizeStatic::SetFixed) {
+                    fixed = *value;
                 } else if (hs.kind == rules::HandSizeStatic::Raise) {
-                    delta += hs.value;
+                    delta += *value;
                 }
             }
             if (!unlimitedHandSize) {
@@ -7004,6 +7049,9 @@ void Server_Game::noteTriggerEvent(const TriggerEvent &event)
     }
     if (noted.kind == rules::TriggerSpec::Event::LifeGained) {
         noted.priorThisTurn = rules->turnHistory->lifeGained.value(noted.controllerId, 0);
+    }
+    if (noted.kind == rules::TriggerSpec::Event::RolledDie) {
+        noted.rollNumber = rules->turnHistory->diceRolled.value(noted.controllerId, 0) + 1;
     }
     recordTurnHistory(event);
 }

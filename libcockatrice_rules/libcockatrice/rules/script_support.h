@@ -171,6 +171,13 @@ bool isIgnoredParam(const QString &key);
 /// stay in step.
 bool definedBesidePlayerTarget(const ScriptAbility &ability);
 
+/// T5-TARGET-KEYS: `TargetValidTargeting$` narrows a link's target to a stack object whose own targets are named
+/// here: comma-separated player words (`You`, `Player`, ...) or card selectors (`Permanent`), a trailing
+/// `inRealZoneBattlefield` meaning the battlefield. @p reasonName is the key's own refusal for an empty filter; an
+/// unreadable selector reports its own `valid:` reason. Shared by every API that reads the filter (Counter,
+/// ChangeZone from the stack, CopySpellAbility).
+QStringList targetValidTargetingReasons(const QString &targeting, const QString &reasonName);
+
 /// COMBINED-STATIC: `IgnoreEffectCost$ <cost>` on a static is the affected player's optional payment to ignore it
 /// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
 /// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.

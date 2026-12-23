@@ -358,9 +358,12 @@ public:
                     return QStringLiteral("this Animate needs a permanent; animate it by hand");
                 }
             } else if (spec.defineTargeted) {
-                // The permanents an earlier link of the chain targeted (a Pump's, say).
-                if (const QString reason = definedresolver::resolveCards(
-                        rules::DefinedSpec::parse(QStringLiteral("Targeted")), ctx, ZoneNames::TABLE, subjects);
+                // The permanents an earlier link of the chain targeted (a Pump's, say); `ParentTarget` names the
+                // latest targeted link's own targets, however many it took.
+                const QString form =
+                    spec.defineTargetedForm.isEmpty() ? QStringLiteral("Targeted") : spec.defineTargetedForm;
+                if (const QString reason =
+                        definedresolver::resolveCards(rules::DefinedSpec::parse(form), ctx, ZoneNames::TABLE, subjects);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -391,8 +394,10 @@ public:
         buff.removeKeywords = spec.removeKeywords;
         buff.removeAllAbilities = spec.removeAllAbilities;
         buff.revertCost = spec.revertCost;
-        // "If it would leave the battlefield, exile it instead" (a Whip-style reanimation).
+        // "If it would leave the battlefield, exile it instead" (a Whip-style reanimation), or the dies-only form
+        // ("if it would die, exile it instead": a bounce still moves it normally).
         buff.exileIfLeaves = spec.exileIfLeaves;
+        buff.exileIfDies = spec.exileIfDies;
         buff.addTypes = spec.types + spec.subTypes;
         if (spec.duration == rules::AnimateSpec::Permanent) {
             buff.duration = serverrules::Duration::permanent();

@@ -103,14 +103,14 @@ TEST(T8_066Filters, CombatDamageSelectorsStayManual)
     EXPECT_FALSE(player.unsupported.isEmpty());
 }
 
-// Filter passed to an effect: a counter move whose source is a selector. The resolve side moves counters from
-// one target (or the source) only.
+// Filter passed to an effect: a counter move whose source is a selector. ValidSource$ moves every counter of
+// one fixed kind from each matching permanent, so a per-source amount stays manual.
 TEST(T8_066Filters, MoveCounterWithASelectorSourceStaysManual)
 {
     const QStringList reasons = linkReasons(
         QStringLiteral("DB$ MoveCounter | ValidSource$ Creature.YouCtrl | Defined$ Self | CounterType$ P1P1 | "
                        "CounterNum$ Any"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:MoveCounter.ValidSource"))) << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("targets:MoveCounter"))) << reasons.join(",").toStdString();
 }
 
 // Filter passed to an effect: Play casts a card chosen by ValidSA$, where the mana-value limit is an SVar.

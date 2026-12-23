@@ -16,6 +16,7 @@ using ArrowTargetPtr = QPointer<Server_ArrowTarget>;
 #define SERVER_CARD_STATE_FIELDS(X)                                                                                    \
     X(Server_CardZone *, zone)                                                                                         \
     X(int, lastTablePlayerId)                                                                                          \
+    X(int, ownerPlayerId)                                                                                              \
     X(bool, hostLeftBattlefield)                                                                                       \
     X(int, id)                                                                                                         \
     X(int, coord_x)                                                                                                    \

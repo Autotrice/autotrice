@@ -189,11 +189,13 @@ TEST(LoseAbilitiesTest, KeywordBesideRemovalAndSetPtIsRead)
 
 TEST(LoseAbilitiesTest, KeywordBesideRemovalStillRefusesWhatItCannotRead)
 {
-    // A colour added beside the removal is still not read.
+    // A colour added beside the removal is read (Deep Freeze); a word that is not a colour keeps the line manual.
     const QString color = QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 0 | "
-                                         "SetToughness$ 4 | AddColor$ Blue | RemoveAllAbilities$ True | "
+                                         "SetToughness$ 4 | AddColor$ %1 | RemoveAllAbilities$ True | "
                                          "AddKeyword$ Defender");
-    EXPECT_FALSE(reasonsFor(color).isEmpty());
+    const QStringList blue = reasonsFor(color.arg(QStringLiteral("Blue")));
+    EXPECT_TRUE(blue.isEmpty()) << blue.join(',').toStdString();
+    EXPECT_TRUE(reasonsFor(color.arg(QStringLiteral("Purple"))).contains(QStringLiteral("color:Purple")));
     // A keyword the grant reader refuses keeps the line manual.
     const QString odd = QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | "
                                        "AddKeyword$ Cycling:2");

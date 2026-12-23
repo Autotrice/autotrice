@@ -3,8 +3,9 @@
 // Mode$ RolledDie: a player rolled a die (a resolved RollDice link; a coin flip is not a die). ValidPlayer$ is who
 // rolled; ValidResult$ narrows the number rolled ("4", "1,2", "GE4", "LE3", "EQ6", "GT4", "LT3"); Natural$ True is
 // accepted because the server rolls no modifiers, so every result is natural. ValidSides$ N narrows to a die with N
-// sides. A graveyard or command zone watcher judges a roll like a battlefield one. "Highest", Number$, ValidSA$ and
-// RolledToVisitAttractions$ are not tracked, so a trigger that reads them stays manual.
+// sides, Number$ N to the Nth die the player rolled this turn. A graveyard or command zone watcher judges a roll like
+// a battlefield one. "Highest" is judged from the result and the sides; ValidSA$ and RolledToVisitAttractions$ are
+// not tracked, so a trigger that reads them stays manual.
 // Mode$ RolledDieOnce: a player rolled one or more dice together (one event per RollDice link, however many dice).
 // Only ValidPlayer$ narrows it.
 
@@ -44,9 +45,9 @@ bool parseResultTest(const QString &text, TriggerSpec::RollTest &out)
 void parseRolledDie(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::RolledDie;
-    eventparams::checkParams(
-        trigger, spec, QStringLiteral("RolledDie"),
-        {"ValidPlayer", "ValidResult", "ValidSides", "Natural", "Execute", "TriggerZones", "OptionalDecider"});
+    eventparams::checkParams(trigger, spec, QStringLiteral("RolledDie"),
+                             {"ValidPlayer", "ValidResult", "ValidSides", "Natural", "Number", "Execute",
+                              "TriggerZones", "OptionalDecider"});
     if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
         spec.unsupported.removeAll(QStringLiteral("trigger-param:RolledDie.TriggerZones"));
     } else {
@@ -62,6 +63,16 @@ void parseRolledDie(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.rolledSides = sides;
         } else {
             spec.unsupported.append(QStringLiteral("trigger-param:RolledDie.ValidSides"));
+        }
+    }
+    if (trigger.has(QStringLiteral("Number"))) {
+        // Number$ N: the Nth die this player rolled this turn (the server counts them). A non-literal stays manual.
+        bool ok = false;
+        const int number = trigger.param(QStringLiteral("Number")).trimmed().toInt(&ok);
+        if (ok && number > 0) {
+            spec.rolledNumber = number;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:RolledDie.Number"));
         }
     }
     const QString natural = trigger.param(QStringLiteral("Natural")).trimmed();
@@ -115,6 +126,10 @@ bool rolledDieMatches(const TriggerSpec &spec, const TriggerContext &context)
         return false;
     }
     if (spec.rolledSides > 0 && context.rolledSides != spec.rolledSides) {
+        return false;
+    }
+    // Number$ N: the Nth die this player rolled this turn. An uncounted roll (no history) never matches.
+    if (spec.rolledNumber > 0 && context.rollNumber != spec.rolledNumber) {
         return false;
     }
     if (spec.rolledHighest && (context.rolledSides <= 0 || context.rolledResult != context.rolledSides)) {
