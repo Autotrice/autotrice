@@ -895,6 +895,33 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
             return Legality::Illegal;
         }
     }
+    if (spec.lostLifeThisTurn) {
+        // The player must have lost life this turn; the history keeps it per player. Without a history the answer
+        // is Unknown, never a silent No.
+        const auto history = player->getGame() ? player->getGame()->getTurnHistory() : nullptr;
+        if (!history) {
+            reason = QStringLiteral("can't read this turn's life loss; resolve it by hand");
+            return Legality::Unknown;
+        }
+        if (history->lifeLost.value(player->getPlayerId(), 0) <= 0) {
+            reason = QStringLiteral("%1 did not lose life this turn")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Illegal;
+        }
+    }
+    if (spec.wasDealtDamageThisTurn) {
+        // The player must have been dealt damage this turn; the history keeps the total per player.
+        const auto history = player->getGame() ? player->getGame()->getTurnHistory() : nullptr;
+        if (!history) {
+            reason = QStringLiteral("can't read this turn's damage; resolve it by hand");
+            return Legality::Unknown;
+        }
+        if (history->damageTaken.value(player->getPlayerId(), 0) <= 0) {
+            reason = QStringLiteral("%1 was not dealt damage this turn")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Illegal;
+        }
+    }
     if (spec.notTriggeredActivator) {
         // `Player.!TriggeredActivator` (The Lord of Pain): another player than the one who activated the trigger.
         // The offer's record names the activator; without it the answer is Unknown, never a silent Yes.
