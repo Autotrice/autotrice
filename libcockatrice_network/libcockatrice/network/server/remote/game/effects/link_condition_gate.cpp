@@ -585,6 +585,23 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     };
     /// One count over the cards of this gate's zone set (or the defined cards), with @p selector.
     auto countWith = [&](const rules::ValidSelector &selector, const QString &raw, int &into) -> QString {
+        if (!gate.rememberedPlayerForm.isEmpty()) {
+            // `ConditionPresent$ Player|Opponent|You` over `ConditionDefined$ Remembered`: the players an earlier
+            // link remembered (a PutCounter's RememberPut). Unknown memory refuses, never counts zero.
+            const std::optional<QList<int>> ids = definedresolver::rememberedPlayerIds(ctx);
+            if (!ids) {
+                return manual;
+            }
+            const rules::PlayerSpec who = rules::PlayerSpec::parse(gate.rememberedPlayerForm);
+            for (const int id : *ids) {
+                if (who.kind == rules::PlayerSpec::Kind::Each ||
+                    (who.kind == rules::PlayerSpec::Kind::You && id == ctx.caster->getPlayerId()) ||
+                    (who.kind == rules::PlayerSpec::Kind::Opponents && id != ctx.caster->getPlayerId())) {
+                    ++into;
+                }
+            }
+            return {};
+        }
         rules::ValidSelector sel = selector;
         if (sel.usesX()) { // `Card.cmcLEX`: SVar X, counted now like the compare's operand.
             int x = 0;

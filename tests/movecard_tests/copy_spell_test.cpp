@@ -516,14 +516,25 @@ TEST_F(CopySpellTest, CopyingANonSpellOrAnUnreadableFormIsRefused)
     resolveCmd(players[0], twin);
     EXPECT_TRUE(copiesOn(players[0]).isEmpty()) << "a permanent is not a spell on the stack";
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(twin));
+}
 
+// t8-065: `Controller$` names who makes the copy through the shared player reader. The seat to your left is
+// players[1] here (seats are player id order), so the copy goes on their stack, not the caster's.
+TEST_F(CopySpellTest, ControllerNamesWhoMakesTheCopy)
+{
+    startGame();
     Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
     Server_Card *ctrl = place(players[0], "Test Twin Ctrl", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && ctrl);
     ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
     ASSERT_EQ(moveCmd(players[0], {ctrl}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(arrowTo(players[0], ctrl, players[0], bolt), Response::RespOk);
-    resolveCmd(players[0], ctrl);
-    EXPECT_TRUE(copiesOn(players[0]).isEmpty()) << "Controller$ stays manual";
+    ASSERT_EQ(resolveCmd(players[0], ctrl), Response::RespOk);
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty()) << "not the caster's copy";
+    const QList<Server_Card *> copies = copiesOn(players[1]);
+    ASSERT_EQ(copies.size(), 1) << "the player to the caster's left copies it";
+    EXPECT_EQ(copies.first()->getName(), "Test Bolt");
 }
 
 TEST_F(CopySpellTest, CastTriggerCopiesTheSpellItIsAbout)

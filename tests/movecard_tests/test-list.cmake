@@ -727,6 +727,7 @@ set(MOVECARD_STANDARD_TESTS
   tap_untap_chosen_test
   t8_516_votes_who_voted_alike_and_votes_on_test
   t8_234_selector_terms_x_binding_combat_groups_shares_p1_test
+  t8_337_effect_memory_remembered_and_imprinted_produc_p3_test
   t8_236_selector_terms_x_binding_combat_groups_shares_p3_test
   t8_386_acting_player_reader_defined_p1_test
   t8_348_condition_gates_smaller_keys_p2_test

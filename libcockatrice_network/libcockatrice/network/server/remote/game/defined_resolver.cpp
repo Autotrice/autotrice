@@ -1106,6 +1106,21 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 }
             }
             return {};
+        case Kind::NonTargetedController: {
+            // `NonTargetedController`: every player except the controller of this link's target (Fractured
+            // Identity's "each player other than its controller"). A targeted player is its own controller.
+            Server_Player *except = ctx.targetPlayer ? ctx.targetPlayer : ctx.targetedController;
+            if (!except) {
+                return QStringLiteral("Defined$ %1 needs a target whose controller is known; resolve it by hand")
+                    .arg(spec.form);
+            }
+            for (Server_Player *p : ctx.players) {
+                if (p != except) {
+                    one(p);
+                }
+            }
+            return {};
+        }
         case Kind::ChosenAndYou:
             one(ctx.chosenPlayer);
             if (ctx.caster != ctx.chosenPlayer) {
@@ -1653,6 +1668,24 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             const int at = seats.indexOf(ctx.caster);
             if (at >= 0 && seats.size() > 1) {
                 one(seats[(at + int(seats.size()) - 1) % seats.size()]);
+            }
+            return {};
+        }
+        case Kind::NextOpponentToYourLeft: {
+            // The turn order passes to the left: the seat after the caster's, in player id order like the right-hand
+            // form above. The caster is not an opponent of itself, so a table of one names nobody.
+            QList<Server_Player *> seats;
+            for (Server_Player *p : ctx.players) {
+                if (p && !p->getConceded()) {
+                    seats.append(p);
+                }
+            }
+            std::sort(seats.begin(), seats.end(), [](const Server_Player *a, const Server_Player *b) {
+                return a->getPlayerId() < b->getPlayerId();
+            });
+            const int at = seats.indexOf(ctx.caster);
+            if (at >= 0 && seats.size() > 1) {
+                one(seats[(at + 1) % seats.size()]);
             }
             return {};
         }

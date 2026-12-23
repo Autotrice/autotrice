@@ -137,6 +137,21 @@ void populateSourceBoard(rules::BoardView &board,
             }
         }
     }
+    // The cards this permanent remembers, for a count over them (`Remembered$CardCounters.<KIND>`, a token made by
+    // RememberSource$ reading its maker). Only a known memory fills the list: unknown stays unread, never zero.
+    if (card && card->isRememberedKnown()) {
+        QList<rules::CardFacts> remembered;
+        for (const Server_Card *each : card->getRememberedCards()) {
+            if (!each) {
+                continue;
+            }
+            const Server_AbstractPlayer *cardController = each->getZone() ? each->getZone()->getPlayer() : nullptr;
+            remembered.append(serverrules::factsOf(
+                library, each, cardController && cardController->getPlayerId() == player->getPlayerId(), each == card));
+        }
+        board.remembered = remembered;
+        board.rememberedPlayerCount = static_cast<int>(card->getRememberedPlayers().size());
+    }
 }
 
 } // namespace

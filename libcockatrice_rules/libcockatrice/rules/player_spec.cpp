@@ -220,6 +220,9 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
     } else if (prop == QLatin1String("NonTargeted")) {
         // `Player.NonTargeted` (Death by Dragons): every player but the one this link targets.
         spec.kind = K::NotTargetedPlayer;
+    } else if (prop == QLatin1String("NonTargetedController")) {
+        // `NonTargetedController` (Fractured Identity): every player but the target's controller.
+        spec.kind = K::NonTargetedController;
     } else if (prop == QLatin1String("withMostLife")) {
         spec.kind = K::HighestLife; // the players tied for the most life, as Player.lifeEQX
     } else if (prop == QLatin1String("ActivePlayer") || prop == QLatin1String("Active")) {
@@ -238,6 +241,8 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.negated = true;
     } else if (prop == QLatin1String("NextPlayerToYourRight")) {
         spec.kind = K::NextPlayerToYourRight;
+    } else if (prop == QLatin1String("NextOpponentToYourLeft")) {
+        spec.kind = K::NextOpponentToYourLeft;
     } else if (prop == QLatin1String("ChoosingPlayer")) {
         spec.kind = K::ChoosingPlayer;
     } else if (prop == QLatin1String("IsCorrupted")) {

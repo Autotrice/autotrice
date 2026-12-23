@@ -40,9 +40,17 @@ TEST(CopySpellController, TriggeredCardControllerNeedsATriggeredSpell)
     EXPECT_TRUE(mentions(targeted, "CopySpellAbility.Controller"));
 }
 
-TEST(CopySpellController, OtherControllersAndRememberStayManual)
+TEST(CopySpellController, SharedPlayerWordsAreReadAndUnknownFormsStayManual)
 {
-    for (const char *who : {"Opponent", "TargetedController", "NonTriggeredCardController", "NextOpponentToYourLeft"}) {
+    // The shared PlayerSpec reader names these, and the server resolves them (the target's controller, the seat to
+    // your left, each other player, the triggering spell's controller).
+    for (const char *who :
+         {"TargetedController", "NextOpponentToYourLeft", "NonTriggeredCardController", "TriggeredSpellAbilityController"}) {
+        const FaceSupport s = judge(QString("SP$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ %1").arg(who));
+        EXPECT_FALSE(mentions(s, "CopySpellAbility.Controller")) << who;
+    }
+    // A word the reader does not know, or one that names several players the copy doesn't plan for, stays manual.
+    for (const char *who : {"Opponent", "BogusPlayer"}) {
         const FaceSupport s = judge(QString("SP$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ %1").arg(who));
         EXPECT_TRUE(mentions(s, "CopySpellAbility.Controller")) << who;
     }
