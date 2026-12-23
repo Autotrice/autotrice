@@ -1233,7 +1233,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         continue;
                     }
                     costText = QStringLiteral("{%1}").arg(*holder.effect->chosenNumber);
-                } else if (!restriction.costVar.isEmpty() && costFace) {
+                } else if (!restriction.costVar.isEmpty() && costFace && !restriction.costFromAttacker) {
                     if (!typesMutable) {
                         typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
                     }
@@ -1295,10 +1295,39 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         case R::AttackCost:
                             if (attackerMatches &&
                                 defenderMatches(ctx, restriction, attack, controllerId, source, holder.effect)) {
+                                QString text = costText;
+                                if (restriction.costFromAttacker) {
+                                    // `RememberingAttacker$ True`: each attacker pays for its own counters.
+                                    const rules::CardFacts own =
+                                        serverrules::factsOf(library, attacker, true, true);
+                                    QString kind = costFace
+                                                       ? costFace->svars.value(restriction.costVar).trimmed()
+                                                       : QString();
+                                    kind = kind.mid(kind.lastIndexOf(QLatin1Char('.')) + 1).toUpper();
+                                    if (kind == QLatin1String("+1/+1")) {
+                                        kind = QStringLiteral("P1P1");
+                                    } else if (kind == QLatin1String("-1/-1")) {
+                                        kind = QStringLiteral("M1M1");
+                                    }
+                                    int amount = 0;
+                                    if (own.countersKnown) {
+                                        if (kind == QLatin1String("ALL")) {
+                                            for (int n : own.counters) {
+                                                amount += n;
+                                            }
+                                        } else {
+                                            amount = own.counters.value(kind, 0);
+                                        }
+                                    }
+                                    if (amount <= 0) {
+                                        break; // zero asks for nothing
+                                    }
+                                    text = QStringLiteral("{%1}").arg(amount);
+                                }
                                 ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                                         QStringLiteral("pay %1 to attack with %2 (%3)")
-                                            .arg(costText, nameOf(attacker), nameOf(source)));
+                                            .arg(text, nameOf(attacker), nameOf(source)));
                             }
                             break;
                         case R::BlockCost:

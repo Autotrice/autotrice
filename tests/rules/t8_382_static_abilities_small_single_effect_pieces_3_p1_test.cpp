@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/cant_prevent_static.h>
+#include <libcockatrice/rules/combat_restriction.h>
 #include <libcockatrice/rules/life_static.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -87,4 +88,27 @@ TEST(T8_382StaticAbilitiesSingleEffectPieces3P1, CantGainLifeForEnchantedPlayer)
     EXPECT_TRUE(spec.enchantedBy);
     EXPECT_TRUE(spec.supported()) << spec.reasons.join(", ").toStdString();
     EXPECT_FALSE(hasReason(s, QStringLiteral("static:CantGainLife")));
+}
+
+TEST(T8_382StaticAbilitiesSingleEffectPieces3P1, CantAttackUnlessPricesEachAttackerFromItsCounters)
+{
+    // Nils, Discipline Enforcer: `Cost$ X` is the attacker's own counters, so the restriction is priced per attacker.
+    const QString text =
+        QStringLiteral("Name:Test Enforcer\nManaCost:2 W\nTypes:Legendary Creature Human Cleric\nPT:2/2\n"
+                       "S:Mode$ CantAttackUnless | ValidCard$ Creature.HasCounters | Target$ You,Planeswalker.YouCtrl "
+                       "| Cost$ X | RememberingAttacker$ True | Description$ Each creature with counters can't attack "
+                       "you unless its controller pays {X}.\n"
+                       "SVar:X:Remembered$CardCounters.ALL\n");
+    const FaceSupport s = support(text);
+    EXPECT_FALSE(hasReason(s, QStringLiteral("cost:unknown")));
+    EXPECT_FALSE(hasReason(s, QStringLiteral("param:RememberingAttacker")));
+
+    const CardFace face = CardScript::parse(text).faces[0];
+    ASSERT_EQ(face.statics.size(), 1);
+    const CombatRestriction spec = CombatRestriction::parse(face.statics[0], face.svars);
+    EXPECT_EQ(spec.kind, CombatRestriction::AttackCost);
+    EXPECT_TRUE(spec.rememberingAttacker);
+    EXPECT_TRUE(spec.costFromAttacker);
+    EXPECT_EQ(spec.costVar, QStringLiteral("X"));
+    EXPECT_TRUE(spec.reasons.isEmpty()) << spec.reasons.join(", ").toStdString();
 }
