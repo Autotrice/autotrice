@@ -29,7 +29,8 @@ struct PlayerStats
     QMap<QString, int> counters; ///< player counters by lower-case kind (poison, energy, experience, ticket)
     int id = -1; ///< the server's player id, so a `PlayerCount<set>$` set names the same player (last, so the existing
                  ///< positional initializations keep their meaning)
-    bool monarch = false; ///< this player is the monarch (`PlayerCountPlayers$HasPropertyisMonarch`)
+    bool monarch = false;    ///< this player is the monarch (`PlayerCountPlayers$HasPropertyisMonarch`)
+    bool initiative = false; ///< this player has the initiative (`PlayerCountPlayers$HasPropertyhasInitiative`)
 };
 
 /**
@@ -257,6 +258,9 @@ struct BoardView
     std::optional<QList<int>> lostPlayerIds;         ///< `HasLost`: the players who lost the game
     std::optional<QList<int>> nonTriggeredTargetIds; ///< `DefinedNonTriggeredTarget`: every player but the trigger's
                                                      ///< target
+    /// `DefinedTriggeredAttackedTargetAndYou`: every player the attack declaration attacked; the set evaluator adds
+    /// you. Unset when the board cannot say who they were (the amount stays manual).
+    std::optional<QList<int>> attackedPlayerIds;
     std::optional<int> triggeredAttackedTargetId;    ///< `DefinedTriggeredAttackedTarget`: the attacked player
     std::optional<int> triggeredCardOwnerId;         ///< `DefinedTriggeredCardOwner`: the triggering card's owner
     std::optional<int> triggeredSourceControllerId;  ///< `DefinedTriggeredSourceController`: the damage source's
