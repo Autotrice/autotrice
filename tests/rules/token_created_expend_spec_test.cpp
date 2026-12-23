@@ -71,7 +71,9 @@ TEST(TokenCreatedExpendSpecTest, TokenCreatedOddFormsKeepReasons)
     EXPECT_FALSE(other.unsupported.contains("trigger-param:TokenCreated.ValidPlayer"));
     EXPECT_TRUE(specOf("Mode$ TokenCreated | ValidToken$ Card.bogusFilter | Execute$ X")
                     .unsupported.contains("valid:bogusFilter"));
-    EXPECT_TRUE(specOf("Mode$ TokenCreated | TriggerZones$ Hand | Execute$ X")
+    // #2721 watches the hand; the ante zone has no watcher.
+    EXPECT_TRUE(specOf("Mode$ TokenCreated | TriggerZones$ Hand | Execute$ X").supported());
+    EXPECT_TRUE(specOf("Mode$ TokenCreated | TriggerZones$ Ante | Execute$ X")
                     .unsupported.contains("trigger-param:TokenCreated.TriggerZones"));
     EXPECT_TRUE(specOf("Mode$ TokenCreated | OptionalDecider$ Opponent | Execute$ X")
                     .unsupported.contains("trigger-param:TokenCreated.OptionalDecider"));
@@ -176,7 +178,8 @@ TEST(TokenCreatedExpendSpecTest, ManaExpendParsesAndMatchesThresholdCrossings)
                     .unsupported.contains("trigger-param:ManaExpend.Amount"));
     EXPECT_TRUE(specOf("Mode$ ManaExpend | Amount$ 4 | Player$ Active | Execute$ X")
                     .unsupported.contains("trigger-param:ManaExpend.Player"));
-    EXPECT_TRUE(specOf("Mode$ ManaExpend | Amount$ 4 | TriggerZones$ Hand | Execute$ X")
+    EXPECT_TRUE(specOf("Mode$ ManaExpend | Amount$ 4 | TriggerZones$ Hand | Execute$ X").supported());
+    EXPECT_TRUE(specOf("Mode$ ManaExpend | Amount$ 4 | TriggerZones$ Ante | Execute$ X")
                     .unsupported.contains("trigger-param:ManaExpend.TriggerZones"));
 
     const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ManaExpend);

@@ -21,13 +21,17 @@ namespace rules
 inline bool plainBeforePause(const QString &api)
 {
     static const QSet<QString> apis = {
-        "ChangeZone",    "Destroy",        "DestroyAll",    "Token",   "DealDamage",
-        "DamageAll",     "Draw",           "GainLife",      "Tap",     "LoseLife",
-        "Untap",         "Pump",           "PumpAll",       "Cleanup", "PutCounter",
-        "PutCounterAll", "RemoveCounter",  "Mill",          "Discard", "Sacrifice",
-        "Scry",          "Surveil",        "DamageResolve", "Nothing", "TargetOnly",
-        "BecomeMonarch", "TakeInitiative", "MakeCard",      "Seek",    "CopySpellAbility",
-        "CopyPermanent", "ChooseCard",
+        "ChangeZone",    "Destroy",       "DestroyAll",
+        "Token",         "DealDamage",    "DamageAll",
+        "Draw",          "GainLife",      "Tap",
+        "LoseLife",      "Untap",         "Pump",
+        "PumpAll",       "Cleanup",       "PutCounter",
+        "PutCounterAll", "RemoveCounter", "Mill",
+        "Discard",       "Sacrifice",     "Scry",
+        "Surveil",       "DamageResolve", "Nothing",
+        "TargetOnly",    "BecomeMonarch", "TakeInitiative",
+        "MakeCard",      "Seek",          "CopySpellAbility",
+        "CopyPermanent", "ChooseCard",    "ImmediateTrigger",
     };
     return apis.contains(api);
 }
