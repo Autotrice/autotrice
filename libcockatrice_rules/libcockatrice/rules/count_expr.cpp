@@ -32,6 +32,8 @@ enum class OpKind
     Thrice,
     HalfUp,
     HalfDown,
+    ThirdUp,
+    ThirdDown,
     DivideDown,
     DivideUp,
     Mod,
@@ -116,6 +118,7 @@ struct CountExpr::Node
         HistoryScried,       ///< Count$YouScryThisTurn
         PlayersAttackedYouLastTurn, ///< PlayerCount*$HasPropertyattackedYouTheirLastTurn
         SourceAttacksThisTurn,      ///< Count$CardNumAttacksThisTurn: attacks by the source card
+        SourceRegeneratedThisTurn,  ///< Count$RegeneratedThisTurn: regenerations of the source card this turn
         TopOfLibraryCmc,            ///< Count$TopOfLibraryCMC: mana value of the top card of your library
         ManaPoolAmount,             ///< Count$ManaPool:All / Count$ManaPool:<color>: mana in your pool
         TeamworkPaid,               ///< Count$Teamwork.<if cast with teamwork>.<if not>
@@ -1663,6 +1666,11 @@ std::optional<int> applyOp(const Node::Op &op, int value, const BoardView &board
             return value < 0 ? std::nullopt : std::optional<int>((value + 1) / 2);
         case OpKind::HalfDown:
             return value < 0 ? std::nullopt : std::optional<int>(value / 2);
+        case OpKind::ThirdUp:
+            // Pox-style "a third, rounded up": the same non-negative limit as the halves.
+            return value < 0 ? std::nullopt : std::optional<int>((value + 2) / 3);
+        case OpKind::ThirdDown:
+            return value < 0 ? std::nullopt : std::optional<int>(value / 3);
         case OpKind::DivideDown:
             // `/DivideEvenlyDown.N`: whole division, rounding down; only non-negative values over a positive N.
             return (value < 0 || n <= 0) ? std::nullopt : std::optional<int>(value / n);
@@ -2432,6 +2440,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->attackersTruncated ? std::nullopt : std::optional<int>(total);
             }
             break;
+        case Node::SourceRegeneratedThisTurn:
+            if (board.sourceKey && board.turnHistory) {
+                value = board.turnHistory->regeneratedThisTurn.value(*board.sourceKey, 0);
+            }
+            break;
         case Node::TopOfLibraryCmc:
             if (board.yourLibrary) {
                 if (board.yourLibrary->isEmpty()) {
@@ -2911,6 +2924,8 @@ bool parseSuffix(const QString &suffix,
         {"Thrice", OpKind::Thrice, false},
         {"HalfUp", OpKind::HalfUp, false},
         {"HalfDown", OpKind::HalfDown, false},
+        {"ThirdUp", OpKind::ThirdUp, false},
+        {"ThirdDown", OpKind::ThirdDown, false},
         {"DivideEvenlyDown", OpKind::DivideDown, true},
         {"DivideEvenlyUp", OpKind::DivideUp, true},
         {"Mod", OpKind::Mod, true},
@@ -3732,7 +3747,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::YouActive;
         return node;
     }
-    if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisCombat")) {
+    if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisCombat") ||
+        head == QLatin1String("TriggeredPlayersAttackedTarget$Amount")) {
+        // The distinct players the triggering declaration attacked: Forge's PlayerCount form, and the
+        // `TriggeredPlayersAttackedTarget$Amount` count Commander Liara Portyr reads.
         node->kind = Node::TriggerOpponentsAttackedCount;
         return node;
     }
@@ -4588,6 +4606,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::SourceAttacksThisTurn;
         return node;
     }
+    if (keyword == QLatin1String("RegeneratedThisTurn") && arg.isEmpty()) {
+        // How often the source permanent has regenerated this turn (Spiny Starfish).
+        node->kind = Node::SourceRegeneratedThisTurn;
+        return node;
+    }
     if (keyword == QLatin1String("TopOfLibraryCMC") && arg.isEmpty()) {
         // The mana value of the top card of your library; the server lists the library only when an expression needs
         // it (usesLibraryCards).
@@ -5402,6 +5425,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("TargetedPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredDefendingPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredPlayer$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredPlayersAttackedTarget$")) ||
         trimmed.startsWith(QLatin1String("TriggeredTarget$")) ||
         trimmed.startsWith(QLatin1String("TriggeredAttacker$")) ||
         trimmed.startsWith(QLatin1String("TriggeredBlocker$")) ||

@@ -498,6 +498,14 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             rules::CardFacts facts =
                 serverrules::factsOf(library, card, mine, card == source, source && source->getParentCard() == card);
+            if (ctx.resolveCardOwners && ctx.caster) {
+                // The owner is recorded on the card (a control change moves it, the owner stays).
+                if (const int ownerId = card->getOwnerPlayerId(); ownerId >= 0) {
+                    facts.ownerKnown = true;
+                    facts.ownerId = ownerId;
+                    facts.youOwn = ownerId == ctx.caster->getPlayerId();
+                }
+            }
             if (card->getFaceDown()) {
                 facts.typesKnown = false;
                 facts.types.clear();
