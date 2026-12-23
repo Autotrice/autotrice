@@ -723,6 +723,55 @@ std::optional<BeholdExileCost> takeBeholdExile(QList<CostModifier> &modifiers)
     return found;
 }
 
+/// The token @p raw with its first argument replaced by @p amount (`Discard<1/Card>` -> `Discard<2/Card>`).
+QString partWithAmount(const QString &raw, int amount)
+{
+    const int open = raw.indexOf(QLatin1Char('<'));
+    if (open < 0) {
+        return raw;
+    }
+    const int close = raw.indexOf(QLatin1Char('>'), open);
+    const int slash = raw.indexOf(QLatin1Char('/'), open);
+    const int end = slash > open && (close < 0 || slash < close) ? slash : close;
+    if (end < 0) {
+        return raw;
+    }
+    QString out = raw;
+    out.replace(open + 1, end - open - 1, QString::number(amount));
+    return out;
+}
+
+Cost addExtraUseCost(const Cost &baseCost, const Cost &extra, int times)
+{
+    Cost out = baseCost.plus(extra, times);
+    if (times <= 1) {
+        return out;
+    }
+    // A part paid once per use is one pick in all: the payer chooses the whole count for a single part.
+    QList<CostPart> folded;
+    for (const CostPart &part : std::as_const(out.parts)) {
+        bool merged = false;
+        if (!part.amountIsX) {
+            for (CostPart &into : folded) {
+                if (!into.amountIsX && into.kind == part.kind && into.selector == part.selector &&
+                    into.description == part.description) {
+                    into.amount += part.amount;
+                    into.amountText = QString::number(into.amount);
+                    into.raw = partWithAmount(part.raw, into.amount);
+                    merged = true;
+                    break;
+                }
+            }
+        }
+        if (!merged) {
+            folded.append(part);
+        }
+    }
+    out.parts = folded;
+    out.empty = out.mana.isEmpty() && out.parts.isEmpty() && !out.tap && !out.untap;
+    return out;
+}
+
 ModeCostSpec ModeCostSpec::parse(const ScriptAbility &modeLink)
 {
     ModeCostSpec spec;

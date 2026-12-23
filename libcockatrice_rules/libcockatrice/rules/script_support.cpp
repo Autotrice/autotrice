@@ -1308,9 +1308,9 @@ static bool builtInGuardable(const ScriptAbility &ability,
                              bool imprintedGate = false,
                              bool memoryReadable = false)
 {
-    static const QSet<QString> apis = {"Draw",          "GainLife",  "LoseLife", "Mill",       "PutCounter",
-                                       "RemoveCounter", "Token",     "Pump",     "PumpAll",    "Destroy",
-                                       "ChangeZone",    "Sacrifice", "Counter",  "DealDamage", "DamageAll"};
+    static const QSet<QString> apis = {"Draw",      "GainLife", "LoseLife",   "Mill",     "PutCounter", "RemoveCounter",
+                                       "Token",     "Pump",     "PumpAll",    "Destroy",  "DestroyAll", "ChangeZone",
+                                       "Sacrifice", "Counter",  "DealDamage", "DamageAll"};
     static const QSet<QString> asking = {"Optional",      "OptionalDecider", "UnlessCost",      "Choices", "Remember",
                                          "RememberDrawn", "RememberTokens",  "RememberChanged", "Upto"};
     if (!apis.contains(ability.api)) {
@@ -4241,7 +4241,12 @@ void checkChain(const CardFace &face,
         // F1-3: the resolver reads it again when the step runs, except a Remembered count (the guard is handed the
         // cards as planned).
         const bool reread = guardedWhenReached(face, ability) && !count.contains(QLatin1String("Remembered"));
-        if (!reread && !linkfacts::svarStableAfter(count, flow.writes) &&
+        // F1: a remembered list's size is fixed once its producer planned it, and no later link changes a list's
+        // size (the same rule the registered gate below reads).
+        const bool rememberedSizeReadable =
+            (count == QLatin1String("Remembered$Amount") || count == QLatin1String("Count$RememberedSize")) &&
+            flow.remembers && !flow.rememberedMayMissPlayers;
+        if (!reread && !rememberedSizeReadable && !linkfacts::svarStableAfter(count, flow.writes) &&
             (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty())) {
             reasons.append(QStringLiteral("condition:after-") + flow.earlier);
         }
@@ -7761,7 +7766,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Annihilator") || entry.family == QLatin1String("Afflict") ||
                    entry.family == QLatin1String("Battle cry") || entry.family == QLatin1String("Dethrone") ||
-                   entry.family == QLatin1String("Mentor") || entry.family == QLatin1String("Training")) {
+                   entry.family == QLatin1String("Melee") || entry.family == QLatin1String("Mentor") ||
+                   entry.family == QLatin1String("Training")) {
             // KW-ATTACK-TRIGGERS: CardScript::parse expands the keyword into an Attacks / AttackerBlocked trigger and
             // its SVars, judged by the `T:` and effect checks. Only the exact keyword or a plain positive integer
             // amount is expanded; anything else stays a bare keyword (manual).

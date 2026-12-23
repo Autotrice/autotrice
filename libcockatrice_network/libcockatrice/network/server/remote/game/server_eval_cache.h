@@ -71,6 +71,9 @@ struct BoardEvalCache
         bool built = false;
         rules::CardFacts::NameRef yourGraveyardNames;
         rules::CardFacts::NameRef roomYouCtrlNames;
+        /// `SharesColorWith TopOfLibrary`: the colours of this player's library top card, read once per command.
+        bool topLibraryBuilt = false;
+        rules::CardFacts::ColorRef topLibraryColorRef;
         QStringList allBattlefieldNames;
         QHash<QString, int> nameCounts;
         int unknownNameCards = 0;

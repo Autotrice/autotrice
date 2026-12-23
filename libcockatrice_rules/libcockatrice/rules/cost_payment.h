@@ -199,6 +199,10 @@ Cost addModeCosts(const Cost &baseCost,
                   const QStringList &chosenModes,
                   QStringList *reasons = nullptr);
 
+/// 20: @p baseCost with @p extra added @p times (Entwine, Escalate, Strive). A part paid more than once is folded into
+/// one part of the whole count (`Discard<1/Card>` twice is `Discard<2/Card>`), so the payer is asked for it once.
+Cost addExtraUseCost(const Cost &baseCost, const Cost &extra, int times);
+
 } // namespace rules
 
 #endif
