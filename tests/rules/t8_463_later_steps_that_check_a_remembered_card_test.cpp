@@ -74,16 +74,16 @@ TEST(T8_463LaterStepsRemembered, SignalTheClansIsSupported)
 // may not have run, so it stays manual until the guard can read the live set.
 TEST(T8_463LaterStepsRemembered, WhirlpoolWhelmStaysManualUntilTheGuardReadsTheLiveSet)
 {
-    const QStringList reasons = reasonsOf(
-        "Name:Whirlpool Whelm\nManaCost:1 U\nTypes:Instant\n"
-        "A:SP$ Clash | ValidTgts$ Creature | WinSubAbility$ DBLibrary | SubAbility$ DBDeclined\n"
-        "SVar:DBLibrary:DB$ ChangeZone | DefinedPlayer$ TargetedController | Origin$ Battlefield | "
-        "Destination$ Library | LibraryPosition$ 0 | RememberChanged$ True | ChangeType$ Card.targetedBy | "
-        "Hidden$ True | Chooser$ You\n"
-        "SVar:DBDeclined:DB$ ChangeZone | Defined$ Targeted | Origin$ Battlefield | Destination$ Hand | "
-        "ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0 | SubAbility$ DBCleanup\n"
-        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-        "SVar:X:Remembered$Amount\n");
+    const QStringList reasons =
+        reasonsOf("Name:Whirlpool Whelm\nManaCost:1 U\nTypes:Instant\n"
+                  "A:SP$ Clash | ValidTgts$ Creature | WinSubAbility$ DBLibrary | SubAbility$ DBDeclined\n"
+                  "SVar:DBLibrary:DB$ ChangeZone | DefinedPlayer$ TargetedController | Origin$ Battlefield | "
+                  "Destination$ Library | LibraryPosition$ 0 | RememberChanged$ True | ChangeType$ Card.targetedBy | "
+                  "Hidden$ True | Chooser$ You\n"
+                  "SVar:DBDeclined:DB$ ChangeZone | Defined$ Targeted | Origin$ Battlefield | Destination$ Hand | "
+                  "ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0 | SubAbility$ DBCleanup\n"
+                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                  "SVar:X:Remembered$Amount\n");
     EXPECT_TRUE(has(reasons, "condition:Remembered")) << reasons.join(',').toStdString();
 }
 
@@ -117,6 +117,6 @@ TEST(T8_463LaterStepsRemembered, ATailShuffleIsNeutralForTheLaterLinkWalk)
     EXPECT_TRUE(linkfacts::Writes::tailNeutral(ScriptAbility::parse(QStringLiteral("DB$ Cleanup"))));
     EXPECT_FALSE(linkfacts::Writes::tailNeutral(ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ 1"))));
     // A Shuffle that names what an earlier step remembered reads it: not neutral.
-    EXPECT_FALSE(linkfacts::Writes::tailNeutral(
-        ScriptAbility::parse(QStringLiteral("DB$ Shuffle | Defined$ RememberedOwner"))));
+    EXPECT_FALSE(
+        linkfacts::Writes::tailNeutral(ScriptAbility::parse(QStringLiteral("DB$ Shuffle | Defined$ RememberedOwner"))));
 }
