@@ -193,6 +193,9 @@ struct CountExpr::Node
     int number = 0;
     int number2 = 0; ///< Kicked: the amount when not kicked
     ValidSelector selector;
+    /// The SVar a stat test in `selector` names (`powerLEY` names Y), as the count that fills it: evaluated
+    /// when this node is, and bound before the selector matches. Never bound at parse time.
+    std::shared_ptr<const Node> selectorX;
     bool battlefield = false;
     bool exile = false; ///< `Count$ValidExile <selector>`: count the cards in exile
     bool stack = false; ///< `Count$ValidStack <selector>`: count the cards on the stack
@@ -1814,6 +1817,18 @@ std::optional<int> countForTriggeredPlayer(const Node &node, const BoardView &bo
 
 std::optional<int> evaluateNode(const Node &node, const BoardView &board)
 {
+    if (node.selectorX) {
+        // The selector's stat test names an SVar: read it now, bind it on a copy (a parsed expression is
+        // reused), and evaluate the bound copy. An unknown value stays unknown, never 0.
+        const std::optional<int> x = evaluateNode(*node.selectorX, board);
+        if (!x) {
+            return std::nullopt;
+        }
+        Node bound = node;
+        bound.selectorX.reset();
+        bound.selector.bindX(*x);
+        return evaluateNode(bound, board);
+    }
     std::optional<int> value;
     switch (node.kind) {
         case Node::Number:
@@ -2908,7 +2923,12 @@ bool selectorLimitedToCaster(const QString &arg)
     return !selector.isEmpty();
 }
 
-bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QStringList &reasons)
+bool parseCountSelector(const QString &arg,
+                        bool offBattlefield,
+                        Node &node,
+                        QStringList &reasons,
+                        const QMap<QString, QString> *svars = nullptr,
+                        int depth = 0)
 {
     if (arg.contains(QLatin1Char('$'))) {
         reasons.append(QStringLiteral("valid:") + arg.mid(arg.indexOf(QLatin1Char('$'))));
@@ -2933,7 +2953,17 @@ bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QSt
         }
     }
     // Count$Valid reads a board the server fills the combat references of and refuses an Unknown answer.
-    node.selector = ValidSelector::parse(arg, false, false, true);
+    node.selector =
+        svars ? ValidSelector::parseWithSVars(arg, svars, true) : ValidSelector::parse(arg, false, false, true);
+    if (svars && node.selector.usesX() && !node.selector.xVar.isEmpty() && svars->contains(node.selector.xVar)) {
+        // The stat test names an SVar (`powerLEY` names Y): keep the count that fills it, and bind it when this
+        // node is evaluated. Binding here would freeze a value the board decides. A built-in count value
+        // (`ChosenNumber`, `CardPower`, ...) is no SVar entry: the caller binds it (CardFacts::xValue), as before.
+        node.selectorX = parseNode(svars->value(node.selector.xVar), *svars, depth + 1, reasons);
+        if (!node.selectorX) {
+            ok = false;
+        }
+    }
     for (const QString &part : node.selector.unsupported) {
         reasons.append(QStringLiteral("valid:") + part);
         ok = false;
@@ -2979,7 +3009,11 @@ QString countListName(const QString &word)
 
 /// One card property of a Defined list (`Remembered$CardPower`, `Discarded$CardMulticolor.4.2`), shared by every
 /// list head. Fills @p node, or appends the `count:<list>$<prop>` reason when it can't be read.
-bool parseCardProp(const QString &prop, Node &node, QStringList &reasons)
+bool parseCardProp(const QString &prop,
+                   Node &node,
+                   QStringList &reasons,
+                   const QMap<QString, QString> *svars = nullptr,
+                   int depth = 0)
 {
     static const QStringList known = {"Amount",
                                       "CardPower",
@@ -3053,7 +3087,7 @@ bool parseCardProp(const QString &prop, Node &node, QStringList &reasons)
     if (prop.startsWith(QLatin1String("Valid "))) {
         node.listProp = QStringLiteral("Valid");
         QStringList sub;
-        if (!parseCountSelector(prop.mid(6).trimmed(), false, node, sub)) {
+        if (!parseCountSelector(prop.mid(6).trimmed(), false, node, sub, svars, depth)) {
             reasons.append(sub);
             return false;
         }
@@ -3065,7 +3099,11 @@ bool parseCardProp(const QString &prop, Node &node, QStringList &reasons)
 
 /// `Remembered$CardPower`, `ChosenCard$Amount`: a list head (resolved through DefinedSpec, filter included) and one
 /// property of its cards. False when the property can't be read.
-bool parseListPropHead(const QString &head, Node &node, QStringList &reasons)
+bool parseListPropHead(const QString &head,
+                       Node &node,
+                       QStringList &reasons,
+                       const QMap<QString, QString> *svars = nullptr,
+                       int depth = 0)
 {
     const QString word = head.section(QLatin1Char('$'), 0, 0);
     const QString prop = head.section(QLatin1Char('$'), 1).trimmed();
@@ -3090,7 +3128,7 @@ bool parseListPropHead(const QString &head, Node &node, QStringList &reasons)
         reasons.append(QStringLiteral("count:") + node.listName);
         return false;
     }
-    return parseCardProp(prop, node, reasons);
+    return parseCardProp(prop, node, reasons, svars, depth);
 }
 
 /// One result of a two-way count: an integer, or the name of an SVar holding an expression. False (with a reason
@@ -3513,7 +3551,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->listName = QStringLiteral("TriggeredCard");
             node->listProp = QStringLiteral("Valid");
             QStringList sub;
-            if (!parseCountSelector(prop.mid(6).trimmed(), false, *node, sub)) {
+            if (!parseCountSelector(prop.mid(6).trimmed(), false, *node, sub, &svars, depth)) {
                 reasons.append(sub);
                 return nullptr;
             }
@@ -3588,7 +3626,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     // `Remembered$CardPower`, `Targeted$CardManaCost`, `ChosenCard$Amount`, `Revealed$CardPower`: the list a
     // Defined form names, read through DefinedSpec (filter included), then one property of its cards.
     if (head.contains(QLatin1Char('$')) && !countListName(head.section(QLatin1Char('$'), 0, 0)).isEmpty()) {
-        return parseListPropHead(head, *node, reasons) ? node : nullptr;
+        return parseListPropHead(head, *node, reasons, &svars, depth) ? node : nullptr;
     }
     if (head.startsWith(QLatin1String("PlayerCountOpponents$HighestValid ")) ||
         head.startsWith(QLatin1String("PlayerCountRegisteredOpponents$HighestValid "))) {
@@ -5374,7 +5412,7 @@ template <typename Test> bool anyNode(const Node &node, const Test &test)
     if (test(node)) {
         return true;
     }
-    for (const auto &child : {node.ref, node.thenRef, node.elseRef, node.cmpRef}) {
+    for (const auto &child : {node.ref, node.thenRef, node.elseRef, node.cmpRef, node.selectorX}) {
         if (child && anyNode(*child, test)) {
             return true;
         }
