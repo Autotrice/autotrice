@@ -4174,7 +4174,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         spec.responderId = p->getPlayerId();
                         QStringList keys;
                         if (!ask(spec, keys)) {
-                            return;
+                            // Unanswered: the resolve pauses at the question and is planned again with the
+                            // answer. ask() set halted; this expansion lambda returns void, so the loop stops
+                            // and the halt check after it ends the expansion.
+                            break;
                         }
                         if (keys.value(0) != QLatin1String("yes")) {
                             continue;
@@ -4190,6 +4193,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     tagPass(passFrom, int(chain.size()), repeatGroup, pass++);
                     repeatPassPlayers[repeatGroup].append(p);
+                }
+                if (halted) {
+                    return;
                 }
             }
         } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
