@@ -236,7 +236,8 @@ TEST(T6CountGameStateMisc, ReasonsThatNeedAnotherSeamStayManual)
                              "Count$xColorPaid B"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
-    // The activation history and the casts since your last turn are read since #2830, with a filter they understand.
+    // The activation history and the casts since your last turn are read since #2830. An unknown lowercase
+    // filter stays manual (a capitalised word is read as a card type, see valid_selector.cpp).
     for (const char *text : {"Count$CastSinceBeginningOfYourLastTurn_Card.nonCreature+YouCtrl",
                              "Count$ThisTurnActivated_Activated.Cycling+YouCtrl"}) {
         EXPECT_TRUE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;

@@ -360,7 +360,7 @@ protected:
 
 } // namespace
 
-TEST(PreventDamageTokenSpec, OnlyALoneTokenBodyIsSupported)
+TEST(PreventDamageTokenSpec, TokenBodiesAreReadUnlessALaterLinkIsRefused)
 {
     const QMap<QString, QString> svars{
         {"Make", "DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_blot"},
@@ -368,7 +368,11 @@ TEST(PreventDamageTokenSpec, OnlyALoneTokenBodyIsSupported)
         {"Shield", kShield},
         {"Any", QString(kShield).remove("IsCombat$ True | ")},
         {"Chain", QString(kShield).replace("Make", "More")},
-        {"More", "DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_blot | SubAbility$ Y"}};
+        {"More", "DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_blot | SubAbility$ Heal"},
+        {"Heal", "DB$ GainLife | LifeAmount$ 1"},
+        {"Refused", QString(kShield).replace("Make", "Worse")},
+        {"Worse", "DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_blot | SubAbility$ Drop"},
+        {"Drop", "DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose"}};
     const auto supported = [&](const char *name) {
         const rules::ScriptAbility link =
             rules::ScriptAbility::parse(QStringLiteral("DB$ Effect | ReplacementEffects$ ") + name);
@@ -377,7 +381,9 @@ TEST(PreventDamageTokenSpec, OnlyALoneTokenBodyIsSupported)
     EXPECT_TRUE(supported("Shield"));
     // All damage, not only combat damage, since #2844. AllDamageIsPreventedAndMakesTokens checks what it does.
     EXPECT_TRUE(supported("Any"));
-    EXPECT_FALSE(supported("Chain"));
+    // A link after the token is read when a damage body can run it.
+    EXPECT_TRUE(supported("Chain"));
+    EXPECT_FALSE(supported("Refused"));
 }
 
 TEST_F(PreventDamageTokenTest, PreventsTheDamageMakesThatManyTokensAndUndoes)

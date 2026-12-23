@@ -398,8 +398,8 @@ TEST(PhaseStepList, BothMainsAndAnOpenRange)
 TEST(PhaseStepList, OnlyUntapStillNeedsStaticTrue)
 {
     using namespace rules;
-    // No player gets priority in the untap step. A cleanup trigger is offered since #2897: the turn waits for it
-    // (CR 514.3a).
+    // No player gets priority in the untap step. A cleanup line is read since #2897, because the turn can wait for its
+    // trigger (CR 514.3a).
     const TriggerSpec untap = phaseSpec(QStringLiteral("Phase$ Untap | Execute$ X"));
     EXPECT_TRUE(untap.unsupported.contains(QStringLiteral("trigger-param:Phase.Phase")));
     const TriggerSpec cleanup = phaseSpec(QStringLiteral("Phase$ Cleanup | Execute$ X"));
