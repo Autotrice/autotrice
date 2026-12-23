@@ -86,12 +86,14 @@ public:
                            QString _annotation,
                            QList<QPointer<Server_ArrowTarget>> _carried,
                            QList<int> _carriedPlayers,
-                           QList<QPointer<Server_ArrowTarget>> _carriedChosen)
+                           QList<QPointer<Server_ArrowTarget>> _carriedChosen,
+                           TriggerEventRecord _spawnerEvent)
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)),
           activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent), executeSvar(std::move(_executeSvar)),
           eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc), eventAmount(_eventAmount),
           rememberedAmount(_rememberedAmount), annotation(std::move(_annotation)), carried(std::move(_carried)),
-          carriedPlayers(std::move(_carriedPlayers)), carriedChosen(std::move(_carriedChosen))
+          carriedPlayers(std::move(_carriedPlayers)), carriedChosen(std::move(_carriedChosen)),
+          spawnerEvent(std::move(_spawnerEvent))
     {
     }
 
@@ -117,6 +119,9 @@ public:
         // separate field, so it never answers TriggerCount$Amount.
         record.rememberedAmount = rememberedAmount;
         offer->setOfferedEvent(record);
+        // SPAWNER-REF: the reflexive trigger also keeps the record of the trigger that spawned it, for the
+        // `Spawner>` subjects of its Execute chain (the card that set it off, the spell it was about...).
+        offer->setSpawnerEvent(spawnerEvent);
         // RememberObjects$: the offer keeps the cards and players, as they are now, so its chain reads them as
         // `Remembered` after the setting-up chain has cleared its own memory.
         if (carriedKnown) {
@@ -166,6 +171,7 @@ private:
     QList<QPointer<Server_ArrowTarget>> carried;       ///< the cards the offer carries
     QList<int> carriedPlayers;                         ///< the player ids the offer carries
     QList<QPointer<Server_ArrowTarget>> carriedChosen; ///< `RememberObjects$ ChosenCard` cards
+    TriggerEventRecord spawnerEvent;                   ///< the spawning trigger's record (see Server_Card)
 public:
     bool carriedKnown = false; ///< the offer carries @ref carried and @ref carriedPlayers
 };
@@ -597,7 +603,8 @@ public:
         auto effect = std::make_shared<ImmediateTriggerEffect>(
             ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
             execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount, rememberedAmount, annotation,
-            carried, carriedPlayers, carriedChosen);
+            carried, carriedPlayers, carriedChosen,
+            ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent());
         effect->carriedKnown = carriesCards || carriesPlayers;
         out.effects.append(effect);
         return {};
