@@ -1164,7 +1164,7 @@ void offerTriggers(Server_Game *game,
         }
         const QList<Server_Player *> countPlayers = serverrules::livePlayers(game);
         rules::BoardView board = serverrules::buildBoard(countPlayers, *library, controller, source,
-                                                         serverrules::anyTypeChangingStatic(countPlayers, library));
+                                                         serverrules::anyTypeChangingStatic(countPlayers, *library));
         const rules::CardFacts own = serverrules::factsOf(*library, source, true, true);
         if (own.countersKnown) {
             board.sourceCounters = own.counters;
