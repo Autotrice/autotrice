@@ -3388,6 +3388,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                         damaged.append({target, victim, 0, true});
                         damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
                     }
+                    // Still damage dealt (CR 120.3d): Mode$ DamageDone triggers see the amount, not the counters.
+                    noteDamage(source, controller, victim, target, amount);
                 } else {
                     const int before = target->getDamage();
                     mutators::setCardDamage(victim, ges, target->getId(), before + amount);
