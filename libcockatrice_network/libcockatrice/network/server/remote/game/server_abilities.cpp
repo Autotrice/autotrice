@@ -258,6 +258,18 @@ QStringList activationKindsOfCost(const rules::Cost &cost)
     return kinds;
 }
 
+/// COMBAT-SAC-SOURCE: whether the cost may move the source off the battlefield (a Sac part), so its block relations
+/// have to be copied onto the ability before the payment.
+bool costSacrifices(const rules::Cost &cost)
+{
+    for (const rules::CostPart &part : cost.parts) {
+        if (part.kind == QLatin1String("Sac")) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void noteAbilityActivated(Server_Player *player,
                           const rules::CardScriptLibrary &library,
                           Server_Card *source,
@@ -699,6 +711,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     // The source's chosen values stay readable on the ability after a cost sacrifices it (Floating Shield's
     // `Gains$ ChosenColor` reads the colour chosen for the permanent that is gone by resolve time).
     token->setChosenColor(source->getChosenColor());
+    // COMBAT-SAC-SOURCE: a cost that may sacrifice the source still lets the target check read its block relations:
+    // copy them onto the ability now, before the payment (fillCombatRelations reads them once it is gone).
+    if (costSacrifices(rules::Cost::parse(ability.param(QStringLiteral("Cost"))))) {
+        serverrules::snapshotCombatRelations(token, source, player->getGame());
+    }
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
     if (restriction.limit > 0 || !restriction.limitText.isEmpty() || restriction.boast) {
@@ -861,6 +878,10 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1, const_cast<Server_Card *>(granted.grantor)});
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(grantToken);
+    // COMBAT-SAC-SOURCE: the same copy as a printed ability, before a cost that may sacrifice the source is paid.
+    if (costSacrifices(rules::Cost::parse(granted.line.param(QStringLiteral("Cost"))))) {
+        serverrules::snapshotCombatRelations(token, source, player->getGame());
+    }
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
     if (restriction.limit > 0) {

@@ -1484,6 +1484,54 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
 }
 } // namespace
 
+/// COMBAT-SAC-SOURCE: copies @p source's block relations onto @p token, the ability being put on the stack, before
+/// its cost is paid. The target check and the resolve read them back through fillCombatRelations when the cost has
+/// sacrificed the source. Blocks still being chosen are not copied (nothing is settled yet).
+void snapshotCombatRelations(Server_Card *token, const Server_Card *source, Server_Game *game)
+{
+    if (!token || !source || !game) {
+        return;
+    }
+    const CombatState &combat = game->getCombat();
+    if (!combat.getAttacks().isEmpty() && !combat.getBlockersConfirmed()) {
+        return;
+    }
+    // A pair names a card by (player id, card id); the card itself is looked up on its battlefield to keep its
+    // zoneChanges, so the reader can tell it from a later object with the same id.
+    auto cardAt = [game](int playerId, int cardId) -> Server_Card * {
+        const Server_AbstractPlayer *owner = game->getPlayer(playerId);
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+        return table ? table->getCard(cardId) : nullptr;
+    };
+    auto refOf = [](const Server_Card *c) {
+        CombatBlockSnapshot::CardRef ref;
+        if (c && c->getZone() && c->getZone()->getPlayer()) {
+            ref.playerId = c->getZone()->getPlayer()->getPlayerId();
+            ref.cardId = c->getId();
+            ref.zoneChanges = c->getZoneChanges();
+        }
+        return ref;
+    };
+    CombatBlockSnapshot snapshot;
+    snapshot.source = refOf(source);
+    const QPair<int, int> sourceKey = qMakePair(snapshot.source.playerId, snapshot.source.cardId);
+    for (const CombatAttack &attack : combat.getAttacks()) {
+        if (attack.attackerPlayerId == sourceKey.first && attack.attackerCardId == sourceKey.second) {
+            for (const QPair<int, int> &blocker : attack.blockers) {
+                if (const Server_Card *c = cardAt(blocker.first, blocker.second)) {
+                    snapshot.blockersOfSource.append(refOf(c));
+                }
+            }
+        }
+        if (attack.blockers.contains(sourceKey)) {
+            if (const Server_Card *c = cardAt(attack.attackerPlayerId, attack.attackerCardId)) {
+                snapshot.blockedBySource.append(refOf(c));
+            }
+        }
+    }
+    token->setCombatBlockSnapshot(snapshot);
+}
+
 /// COMBAT-SELECTOR-PROPS: fills `blockingSource`, `blockedBySource` and `blockingTriggeredAttacker` on @p facts, the
 /// facts of battlefield card @p card. Each stays unknown unless the reference it reads is a permanent on a battlefield
 /// (a source that died or left combat has no entry to read) and the blocks are settled. @p triggerAttacker is the
@@ -1494,7 +1542,8 @@ void fillCombatRelations(rules::CardFacts &facts,
                          const Server_Card *triggerAttacker,
                          const CombatState &combat,
                          const Server_Player *you,
-                         const QList<Server_Card *> *remembered)
+                         const QList<Server_Card *> *remembered,
+                         const CombatBlockSnapshot *snapshot)
 {
     auto onBattlefield = [](const Server_Card *c) {
         return c && c->getZone() && c->getZone()->getPlayer() &&
@@ -1532,6 +1581,24 @@ void fillCombatRelations(rules::CardFacts &facts,
         const CombatAttack *cardAttack = combat.findAttack(keyOf(card).first, keyOf(card).second);
         facts.blockedBySourceKnown = true;
         facts.blockedBySource = cardAttack && cardAttack->blockers.contains(keyOf(source));
+    } else if (snapshot) {
+        // COMBAT-SAC-SOURCE: a cost sacrificed the source, so it has no combat entry to read any more; the pairs
+        // copied onto the ability when it was activated answer instead. A pair names the card by player and id, so
+        // the card's zoneChanges must still be the one recorded: a card that left and came back is a new object,
+        // not the one that blocked.
+        const auto matchesRef = [](const CombatBlockSnapshot::CardRef &ref, const Server_Card *c) {
+            return c && c->getZone() && c->getZone()->getPlayer() &&
+                   ref.playerId == c->getZone()->getPlayer()->getPlayerId() && ref.cardId == c->getId() &&
+                   ref.zoneChanges == c->getZoneChanges();
+        };
+        facts.blockingSourceKnown = true;
+        for (const CombatBlockSnapshot::CardRef &ref : snapshot->blockersOfSource) {
+            facts.blockingSource = facts.blockingSource || matchesRef(ref, card);
+        }
+        facts.blockedBySourceKnown = true;
+        for (const CombatBlockSnapshot::CardRef &ref : snapshot->blockedBySource) {
+            facts.blockedBySource = facts.blockedBySource || matchesRef(ref, card);
+        }
     }
     // Q1c: `blockedThisTurn` reads the turn history's block record (buildFacts) and, while the combat is live, its
     // blockers. OR into the value: a record already made stays.
