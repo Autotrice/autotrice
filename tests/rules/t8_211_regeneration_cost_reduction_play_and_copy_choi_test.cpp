@@ -48,3 +48,19 @@ TEST(T8_211_ChoosePlayer, TargetedChoicesStayManual)
     const QStringList reasons = linkReasons("ChoosePlayer | Defined$ You | Choices$ Targeted");
     EXPECT_TRUE(has(reasons, "valid:ChoosePlayer.Choices.Targeted")) << reasons.join(',').toStdString();
 }
+
+// COPY-CHOICES: the token copy of a `Choices$` pick joins the combat through the same step as a single-source copy.
+TEST(T8_211_CopyPermanent, ChoicesCanJoinTheCombat)
+{
+    const QStringList reasons = linkReasons(
+        "CopyPermanent | Choices$ Creature.nonLegendary | TokenTapped$ True | TokenAttacking$ True | AtEOT$ Sacrifice");
+    EXPECT_FALSE(has(reasons, "valid:CopyPermanent.Choices")) << reasons.join(',').toStdString();
+    EXPECT_FALSE(has(reasons, "param:CopyPermanent.TokenAttacking")) << reasons.join(',').toStdString();
+}
+
+// Another controller still needs its own token set, which the Choices pick does not plan.
+TEST(T8_211_CopyPermanent, ChoicesForAnotherControllerStayManual)
+{
+    const QStringList reasons = linkReasons("CopyPermanent | Choices$ Creature | Controller$ Opponent");
+    EXPECT_TRUE(has(reasons, "valid:CopyPermanent.Choices")) << reasons.join(',').toStdString();
+}
