@@ -4238,7 +4238,15 @@ void Server_Game::untapForOtherPlayerStatics()
             if (!sourceTable) {
                 continue;
             }
-            const auto untapMatching = [&](const rules::UntapOtherStatic &spec, const Server_Card *holder) {
+            const auto untapMatching = [&](const rules::UntapOtherStatic &spec, const Server_Card *holder,
+                                           const Server_Player *controller, const rules::CardFace *face) {
+                // UNTAP-OTHER-GATE: an `IsPresent$` gate ("as long as CARDNAME has four quest counters") is judged on
+                // the board now; a gate that doesn't provably hold untaps nothing.
+                if (spec.condition.conditional &&
+                    (!face || serverrules::gateConditionHolds(this, *library, spec.condition, *face, controller,
+                                                              holder) != rules::Match::Yes)) {
+                    return;
+                }
                 for (Server_Player *owner : players) {
                     const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
                     if (!table) {
@@ -4269,14 +4277,14 @@ void Server_Game::untapForOtherPlayerStatics()
                     for (const rules::ScriptAbility &ability : face->statics) {
                         const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(ability);
                         if (spec.isSupported()) {
-                            untapMatching(spec, holder);
+                            untapMatching(spec, holder, source, face);
                         }
                     }
                 }
                 for (const GrantedStatic &granted : grants.of(holder)) {
                     const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(granted.ability);
                     if (spec.isSupported()) {
-                        untapMatching(spec, holder);
+                        untapMatching(spec, holder, source, granted.face);
                     }
                 }
             }
@@ -4287,6 +4295,12 @@ void Server_Game::untapForOtherPlayerStatics()
             const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(effect.ability);
             if (!effect.controller || !spec.isSupported() || effect.controller->getPlayerId() == activePlayer) {
                 continue; // "each other player's untap step": not the source controller's own
+            }
+            if (spec.condition.conditional &&
+                (!effect.face ||
+                 serverrules::gateConditionHolds(this, *library, spec.condition, *effect.face, effect.controller,
+                                                 effect.card) != rules::Match::Yes)) {
+                continue; // the gate doesn't provably hold
             }
             for (Server_Player *owner : players) {
                 const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
