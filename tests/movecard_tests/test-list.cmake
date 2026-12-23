@@ -694,6 +694,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_380_trigger_parameters_game_long_counter_p2_test
   t8_405_damage_turned_into_tokens_exile_or_sacrifice_test
   t8_436_host_tied_durations_test
+  t8_455_small_statics_and_player_selectors_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -819,6 +820,8 @@ set(MOVECARD_STANDARD_TESTS
   t8_183_copypermanent_subjects_enchanted_exiled_imprin_test
   t8_184_copypermanent_subjects_sacrificed_remembered_z_test
   train_t8_080_static_abilities_small_single_effect_pieces_4_test
+  t8_162_zone_move_options_changetype_test
+  train_t8_207_spawner_subjects_test
   t8_174_key_votecard_param_across_1_effects_test
   t8_181_hidden_rules_behind_started_slices_test
   train_t8_139_rest_of_mana_ability_predicates_on_a_test
@@ -853,6 +856,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_432_mana_ability_costs_with_fixed_parts_test
   train_t8_441_last_known_copies_test
   train_t8_444_guards_after_damage_destroy_or_counter_test
+  t8_424_control_durations_test
   t8_434_effect_remembers_what_it_moved_test
   train_t8_415_face_down_options_on_dig_setstate_and_test
   t8_416_random_picks_and_shuffle_options_on_zone_test
