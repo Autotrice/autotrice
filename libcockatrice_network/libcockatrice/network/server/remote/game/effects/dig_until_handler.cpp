@@ -25,8 +25,8 @@
 #include "defined_choosers.h"
 #include "server_response_containers.h"
 
-#include <QVariant>
 #include <QSet>
+#include <QVariant>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>

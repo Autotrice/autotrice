@@ -1122,7 +1122,8 @@ public:
                 const rules::CardFacts facts = fillCardFacts(m.holder, m.card, cardOwner);
                 const rules::Match match = filter.matches(facts);
                 if (match == rules::Match::Unknown) {
-                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(m.card), remember);
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(m.card), remember);
                 }
                 if (match == rules::Match::Yes && !ctx.remembered->cards.contains(m.card)) {
                     ctx.remembered->cards.append(m.card);

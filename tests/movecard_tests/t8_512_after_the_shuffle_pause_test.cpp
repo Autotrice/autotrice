@@ -345,7 +345,8 @@ protected:
 // the Dig is planned on the shuffled library) and the Draw after it.
 TEST_F(T8512AfterTheShufflePauseTest, ShuffleBeforeDigIsSupported)
 {
-    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kReturnsScript)).faces[0]);
+    const rules::FaceSupport s =
+        rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kReturnsScript)).faces[0]);
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_TRUE(s.abilities[0].supported);
 }
@@ -385,8 +386,7 @@ TEST_F(T8512AfterTheShufflePauseTest, DigExilesFromTheShuffledLibraryThenEachPla
         EXPECT_EQ(int(ids(players[i], ZoneNames::HAND).size()), chosen[i])
             << "player " << i << " drew exactly what they answered (their hand was shuffled in first)";
     }
-    EXPECT_EQ(int(ids(players[0], ZoneNames::DECK).size()),
-              libraryBefore + handBefore + graveBefore - 10 - chosen[0]);
+    EXPECT_EQ(int(ids(players[0], ZoneNames::DECK).size()), libraryBefore + handBefore + graveBefore - 10 - chosen[0]);
     for (int i = 1; i < 3; ++i) {
         EXPECT_EQ(int(ids(players[i], ZoneNames::DECK).size()), libraryBeforeOpp[i - 1] - chosen[i]);
     }
