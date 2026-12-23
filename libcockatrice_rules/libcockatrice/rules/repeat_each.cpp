@@ -178,6 +178,22 @@ bool namesIterationPlayer(const QString &key)
     return keys.contains(key);
 }
 
+/// A `ChoosePlayer | Choices$` player list the pass can offer: an `OpponentOf` form whose inner player is the
+/// iteration's, or an `IsRemembered` filter. Over cards the pass frames a card, which no player filter matches; over
+/// players it frames its own player, which is the remembered one Forge sets for the pass.
+bool choosesFromIteration(const QString &value)
+{
+    const PlayerSpec spec = PlayerSpec::parse(value);
+    switch (spec.kind) {
+        case PlayerSpec::Kind::OpponentOf:
+            return isRememberedPlayerForm(spec.innerForm);
+        case PlayerSpec::Kind::IsRemembered:
+            return true;
+        default:
+            return false;
+    }
+}
+
 /// Inner keys whose value is a card set the iteration supplies (the iteration card is the remembered one).
 bool namesIterationCard(const QString &key)
 {
@@ -1060,6 +1076,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                            trimmed.contains(QLatin1String("IsImprinted"))) {
                     // The handlers match IsImprinted against the cards stored on the source, not the pass's own card.
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
+                } else if (sub.api == QLatin1String("ChoosePlayer") && key == QLatin1String("Choices") &&
+                           PlayerSpec::parse(trimmed).kind == PlayerSpec::Kind::IsRemembered) {
+                    // CHOICES-PLAYER: a player filter over the chain's remembered players. The pass frames its
+                    // iteration card, which no player filter matches, so the read is the real set (the opponents
+                    // an earlier ChoosePlayer remembered stay excluded across passes).
                 } else if (readsIterationCard(key) &&
                            (isRememberedCardForm(trimmed) ||
                             (plan.useImprinted &&
@@ -1093,7 +1114,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                         (value.contains(QLatin1String("Remembered")) ||
                          svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
                         r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
-                    } else if (value.trimmed() != QLatin1String("False")) {
+                    } else if (value.trimmed() != QLatin1String("False") &&
+                               !(sub.api == QLatin1String("ChoosePlayer") && key == QLatin1String("RememberChosen"))) {
+                        // A ChoosePlayer's RememberChosen writes the chosen player, not a card: a framed card read
+                        // of a later pass misses nothing.
                         cardPassWritesSet = true; // a planned write a later pass's framed read would miss
                     }
                 } else if ((key == QLatin1String("Defined") || namesIterationPlayer(key)) &&
@@ -1130,13 +1154,23 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                         plan.amounts.append(amount);
                     }
                 }
+            } else if (sub.api == QLatin1String("ChoosePlayer") && key == QLatin1String("Choices") &&
+                       choosesFromIteration(value)) {
+                // CHOICES-PLAYER: the prompt is asked while the pass runs, so `Player.OpponentOf Remembered` is an
+                // opponent of the iteration player and `IsRemembered` reads the set the chain keeps.
             } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("ControlledByPlayer") &&
                        isRememberedForm(value)) {
                 // "choose ... that player controls": the same restriction the Choices$ words below state.
                 key = QStringLiteral("ChoiceController");
                 value = QString::fromLatin1(kRememberedPlayer);
+            } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("ControlledByPlayer") &&
+                       value.trimmed() == QLatin1String("Chooser") &&
+                       (isRememberedPlayerForm(sub.param(QStringLiteral("Defined"))) ||
+                        isRememberedPlayerForm(sub.param(QStringLiteral("Chooser"))))) {
+                // CHOOSER-CARDS: `Chooser` is the player answering the pick, and this link asks the iteration player
+                // (its Defined$ or Chooser$ is that player), so the pool is that player's cards.
             } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("ControlledByPlayer")) {
-                // Chooser, Left, Right and You name a player the iteration doesn't track: the chooser's own cards or a
+                // Left, Right and You name a player the iteration doesn't track: the chooser's own cards or a
                 // neighbour's, read by the plain (non-repeated) ChooseCard instead.
                 r << QStringLiteral("repeat:ChooseCard.ControlledByPlayer");
             } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("Choices") &&
@@ -1166,6 +1200,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 }
             } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("RememberChosen")) {
                 // the chosen cards collect across the iterations for the links after the RepeatEach
+            } else if (key == QLatin1String("ConditionDefined") &&
+                       (isRememberedCardForm(value) || readsRealRememberedSet(value))) {
+                // CONDITION-GATE: a player pass frames a player, not a card set, so `ConditionDefined$ Remembered`
+                // counts the chain's own remembered cards (Rootweaver Druid gates its pick on the search's cards).
             } else if ((key == QLatin1String("Defined") || key == QLatin1String("UnlessPayer") ||
                         (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
                         (sub.api == QLatin1String("ChangeZone") &&
