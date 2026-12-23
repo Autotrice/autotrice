@@ -168,8 +168,7 @@ bool readsIterationPlayerSelector(const QString &key)
 {
     // CardChoices / Choices: the picker effects (Tap any number, PutCounter, GainControl) read their pool from
     // these, and a player pass frames its player as the remembered one the selector names.
-    static const QSet<QString> keys = {"ValidCards", "ChangeType", "ChangeValid", "SacValid", "CardChoices",
-                                       "Choices"};
+    static const QSet<QString> keys = {"ValidCards", "ChangeType", "ChangeValid", "SacValid", "CardChoices", "Choices"};
     return keys.contains(key);
 }
 

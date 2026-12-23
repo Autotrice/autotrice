@@ -60,11 +60,12 @@ QString reasonsText(const RepeatEachPlan &plan)
 // Raiding Party: the tap-any-number pool and its size name the iteration player.
 TEST(ForEachSmallerKeysTest, TapCardChoicesAndChoiceAmountAreReadPerPass)
 {
-    const RepeatEachPlan plan = planOf(
-        QStringLiteral("SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBBody"),
-        QStringLiteral("DB$ Tap | CardChoices$ Creature.untapped+White+RememberedPlayerCtrl | Tapper$ RememberedPlayer | "
-                       "AnyNumber$ True | ChoiceAmount$ Count$Valid Creature.untapped+White+RememberedPlayerCtrl | "
-                       "RememberTapped$ True"));
+    const RepeatEachPlan plan =
+        planOf(QStringLiteral("SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBBody"),
+               QStringLiteral(
+                   "DB$ Tap | CardChoices$ Creature.untapped+White+RememberedPlayerCtrl | Tapper$ RememberedPlayer | "
+                   "AnyNumber$ True | ChoiceAmount$ Count$Valid Creature.untapped+White+RememberedPlayerCtrl | "
+                   "RememberTapped$ True"));
     EXPECT_FALSE(plan.reasons.contains(QStringLiteral("repeat:Tap.CardChoices"))) << reasonsText(plan).toStdString();
     EXPECT_FALSE(plan.reasons.contains(QStringLiteral("repeat:Tap.ChoiceAmount"))) << reasonsText(plan).toStdString();
     ASSERT_EQ(plan.amounts.size(), 1);
@@ -75,11 +76,11 @@ TEST(ForEachSmallerKeysTest, TapCardChoicesAndChoiceAmountAreReadPerPass)
 // Promise of Loyalty: the counter's pool is the iteration player's creatures.
 TEST(ForEachSmallerKeysTest, PutCounterChoicesIsReadPerPass)
 {
-    const RepeatEachPlan plan = planOf(
-        QStringLiteral("SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBBody"),
-        QStringLiteral("DB$ PutCounter | Choices$ Creature.ControlledBy Player.IsRemembered | "
-                       "ChoiceTitle$ Choose a creature you control | Chooser$ Player.IsRemembered | "
-                       "Placer$ Player.IsRemembered | CounterType$ VOW | CounterNum$ 1 | RememberCards$ True"));
+    const RepeatEachPlan plan =
+        planOf(QStringLiteral("SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBBody"),
+               QStringLiteral("DB$ PutCounter | Choices$ Creature.ControlledBy Player.IsRemembered | "
+                              "ChoiceTitle$ Choose a creature you control | Chooser$ Player.IsRemembered | "
+                              "Placer$ Player.IsRemembered | CounterType$ VOW | CounterNum$ 1 | RememberCards$ True"));
     EXPECT_FALSE(plan.reasons.contains(QStringLiteral("repeat:PutCounter.Choices"))) << reasonsText(plan).toStdString();
 }
 
@@ -107,12 +108,12 @@ TEST(ForEachSmallerKeysTest, MakeCardDefinedNameIsReadPerPass)
 // Hint of Insanity: the condition names the pass's own imprinted card (same name, not the card itself).
 TEST(ForEachSmallerKeysTest, CleanupConditionPresentReadsThePassImprint)
 {
-    const RepeatEachPlan plan = planOf(
-        QStringLiteral("SP$ RepeatEach | RepeatCards$ Card | Zone$ Hand | UseImprinted$ True | "
-                       "RepeatSubAbility$ DBBody"),
-        QStringLiteral("DB$ Cleanup | ConditionZone$ Hand | "
-                       "ConditionPresent$ Card.sharesNameWith Imprinted+!IsImprinted+RememberedPlayerCtrl | "
-                       "ConditionCompare$ EQ0"));
+    const RepeatEachPlan plan =
+        planOf(QStringLiteral("SP$ RepeatEach | RepeatCards$ Card | Zone$ Hand | UseImprinted$ True | "
+                              "RepeatSubAbility$ DBBody"),
+               QStringLiteral("DB$ Cleanup | ConditionZone$ Hand | "
+                              "ConditionPresent$ Card.sharesNameWith Imprinted+!IsImprinted+RememberedPlayerCtrl | "
+                              "ConditionCompare$ EQ0"));
     EXPECT_FALSE(plan.reasons.contains(QStringLiteral("repeat:Cleanup.ConditionPresent")))
         << reasonsText(plan).toStdString();
 }
@@ -120,11 +121,12 @@ TEST(ForEachSmallerKeysTest, CleanupConditionPresentReadsThePassImprint)
 // A positive `IsImprinted` asks about the source's own imprinted cards, not the pass's card: still manual.
 TEST(ForEachSmallerKeysTest, CleanupConditionPresentOnTheSourcesImprintStaysManual)
 {
-    const RepeatEachPlan plan = planOf(
-        QStringLiteral("SP$ RepeatEach | RepeatCards$ Card | Zone$ Hand | UseImprinted$ True | "
-                       "RepeatSubAbility$ DBBody"),
-        QStringLiteral("DB$ Cleanup | ConditionPresent$ Card.IsImprinted | ConditionCompare$ EQ0"));
-    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:Cleanup.ConditionPresent"))) << reasonsText(plan).toStdString();
+    const RepeatEachPlan plan =
+        planOf(QStringLiteral("SP$ RepeatEach | RepeatCards$ Card | Zone$ Hand | UseImprinted$ True | "
+                              "RepeatSubAbility$ DBBody"),
+               QStringLiteral("DB$ Cleanup | ConditionPresent$ Card.IsImprinted | ConditionCompare$ EQ0"));
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:Cleanup.ConditionPresent")))
+        << reasonsText(plan).toStdString();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -182,11 +184,10 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
-    {"tapany",
-     "Name:Test Tap Any\nManaCost:B\nTypes:Sorcery\n"
-     "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBTap\n"
-     "SVar:DBTap:DB$ Tap | CardChoices$ Creature.untapped+RememberedPlayerCtrl | AnyNumber$ True | "
-     "ChoiceAmount$ Count$Valid Creature.untapped+RememberedPlayerCtrl\n"},
+    {"tapany", "Name:Test Tap Any\nManaCost:B\nTypes:Sorcery\n"
+               "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBTap\n"
+               "SVar:DBTap:DB$ Tap | CardChoices$ Creature.untapped+RememberedPlayerCtrl | AnyNumber$ True | "
+               "ChoiceAmount$ Count$Valid Creature.untapped+RememberedPlayerCtrl\n"},
 };
 
 std::string makeDeck()
