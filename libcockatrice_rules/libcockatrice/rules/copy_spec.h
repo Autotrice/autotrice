@@ -178,6 +178,17 @@ struct CopySpec
                duration == Duration::UntilYourNextTurn && !populate;
     }
 
+    /// COPY-POPULATE-HASTE: `Populate$ True` whose only pump is `Haste` and which also leaves the new token at the
+    /// next end step (`AtEOT$`). The Haste is not a copy exception there: it is applied as a buff on the token
+    /// (copy_permanent_handler.cpp armHaste) instead of a copy mod, so the populate stays automated. Any other
+    /// pump keyword, or a populate with no end-step duty, is still a copy exception (the token would keep the
+    /// keyword past the turn the pump covers).
+    [[nodiscard]] bool populatePumpsHasteAtEot() const
+    {
+        return api == Api::CopyPermanent && populate && pumpKeywords == QStringList{QStringLiteral("Haste")} &&
+               atEot != TokenEffect::EndStep::None;
+    }
+
     /// Short reasons for the coverage report, deduplicated, in the order met.
     QStringList unsupported;
 
