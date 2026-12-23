@@ -1631,7 +1631,9 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
             }
         }
     }
-    static const QSet<QString> fromBattlefield = {"Graveyard", "Exile", "Hand", "Library"};
+    // Command: a delayed trigger returns a commander it put onto the battlefield (Hellkite Courser); the handler
+    // moves a defined battlefield card there.
+    static const QSet<QString> fromBattlefield = {"Graveyard", "Exile", "Hand", "Library", "Command"};
     static const QSet<QString> fromGraveyard = {"Exile", "Hand", "Library", "Battlefield"};
     static const QSet<QString> fromExile = {"Graveyard", "Hand", "Library", "Battlefield"};
     // CHOSEN-STATE: the cards imprinted on the source are usually in exile ("return the exiled card").
