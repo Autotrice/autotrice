@@ -496,10 +496,9 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         const bool imprintLink = from == QLatin1String("Card.IsImprinted+ExiledWithSource");
         // EXILED-WITH: a card in exile answers `ExiledWithSource` from the server's exile record, which is made
         // when the source's own script reads ExiledWith. Only the Exile zone holds those cards.
-        const bool exileZones =
-            ability.param(QStringLiteral("GainsAbilitiesOfZones"), QStringLiteral("Battlefield"))
-                .split(QLatin1Char(','))
-                .contains(QLatin1String("Exile"));
+        const bool exileZones = ability.param(QStringLiteral("GainsAbilitiesOfZones"), QStringLiteral("Battlefield"))
+                                    .split(QLatin1Char(','))
+                                    .contains(QLatin1String("Exile"));
         for (const char *link : {"ExiledWith", "Imprinted", "Remembered", "TopLibrary"}) {
             if (libraryTop && QLatin1String(link) == QLatin1String("TopLibrary")) {
                 continue; // the top card of a library is read from the Library zone

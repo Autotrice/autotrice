@@ -2,11 +2,11 @@
 // the glued `DamagedBy<selector>` form. Scripts are made-up cards; the CardFacts are built by hand to judge the
 // selector itself.
 
+#include <QFile>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
-#include <QFile>
 
 using namespace rules;
 
