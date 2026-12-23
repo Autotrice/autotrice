@@ -1,5 +1,5 @@
-// Bargain keyword: `K:Bargain` is a recognised bare keyword (the sacrifice cost is paid by hand). The bargained
-// state is not recorded by the server, so a script that reads it stays manual with a reason.
+// Bargain keyword: `K:Bargain` is a recognised bare keyword (the sacrifice cost is paid by hand). A script that
+// reads the bargained state is supported: the server asks the caster and records the answer.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -39,13 +39,13 @@ TEST(BargainkwSpecTest, KeywordWithFieldsStaysManual)
     EXPECT_EQ(s.keywordLines[0].reasons, QStringList{QStringLiteral("keyword:Bargain.shape")});
 }
 
-TEST(BargainkwSpecTest, ReadingTheBargainedStateStaysManual)
+TEST(BargainkwSpecTest, ReadingTheBargainedStateIsSupported)
 {
+    // KW-BARGAIN: Count$Bargained.A.B reads the caster's answer to "was the bargain cost paid?".
     const FaceSupport s =
         support("K:Bargain", "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ X\nSVar:X:Count$Bargained.3.2");
     ASSERT_EQ(s.abilities.size(), 1);
-    EXPECT_FALSE(s.abilities[0].supported);
-    EXPECT_EQ(s.abilities[0].reasons, QStringList{QStringLiteral("count:Bargained")});
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
 }
 
 TEST(BargainkwSpecTest, SpellThatIgnoresTheStateIsSupported)

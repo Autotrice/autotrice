@@ -944,10 +944,14 @@ QStringList unsafeRememberedReaders(const ScriptAbility &link, const QMap<QStrin
     // read that set through the shared Defined reader, or only test it: Destroy, ChangeZone, GainControl, Phases,
     // DealDamage and Cleanup; Pump, PutCounter and SacrificeAll (Defined$ via definedresolver), CopyPermanent (one copy
     // of each, last-known values for a card that moved), Token (a ConditionDefined$ test), and a nested DelayedTrigger
-    // (its RememberObjects$ is read by this same spec).
-    static const QSet<QString> checked = {"Destroy",      "ChangeZone",    "GainControl", "Phases",
-                                          "DealDamage",   "Cleanup",       "Pump",        "PutCounter",
-                                          "SacrificeAll", "CopyPermanent", "Token",       "DelayedTrigger"};
+    // (its RememberObjects$ is read by this same spec). Bookkeeping is a memory link (its RememberObjects$ goes
+    // through the same definedresolver). DestroyAll matches battlefield permanents, so a carried card that moved is
+    // simply not one of them. ImmediateTrigger copies the carried objects into its reflexive offer, which re-checks
+    // each card by zone-change count when the reflexive chain reads it.
+    static const QSet<QString> checked = {
+        "Destroy", "ChangeZone",     "GainControl", "Phases",       "DealDamage",
+        "Cleanup", "Pump",           "PutCounter",  "SacrificeAll", "CopyPermanent",
+        "Token",   "DelayedTrigger", "Bookkeeping", "DestroyAll",   "ImmediateTrigger"};
     QStringList reasons;
     QSet<QString> seen;
     QString name = link.param(QStringLiteral("Execute")).trimmed();
@@ -1017,12 +1021,25 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
         }
     }
-    if (link.has(QStringLiteral("ValidTgts")) && carriesTarget) {
-        for (const QString &part : TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).unsupported) {
+    // #2462: a DB$ link's trigger line (`link`) has its target keys stripped, but they are the link's own: read them
+    // from the line as written, as before #2346. An A: line's ValidTgts$ belongs to the ability and its SubAbility
+    // chain, so it stays out of this check.
+    const bool chainLink = line.kind == QLatin1String("DB");
+    const ScriptAbility &targetLine = chainLink ? line : link;
+    if (chainLink && !carriesTarget) {
+        for (const char *key : {"ValidTgts", "TgtPrompt", "TargetMin", "TargetMax"}) {
+            const QString name = QString::fromLatin1(key);
+            if (line.has(name) && !isIgnoredParam(name)) {
+                r << QStringLiteral("param:DelayedTrigger.") + name;
+            }
+        }
+    }
+    if (targetLine.has(QStringLiteral("ValidTgts")) && carriesTarget) {
+        for (const QString &part : TargetSpec::parse(targetLine.param(QStringLiteral("ValidTgts"))).unsupported) {
             r << QStringLiteral("valid:") + part;
         }
-        const QString minText = link.param(QStringLiteral("TargetMin")).trimmed();
-        const QString maxText = link.param(QStringLiteral("TargetMax")).trimmed();
+        const QString minText = targetLine.param(QStringLiteral("TargetMin")).trimmed();
+        const QString maxText = targetLine.param(QStringLiteral("TargetMax")).trimmed();
         // One arrow: the trigger's execute reads the one remembered target.
         if ((!minText.isEmpty() && minText != QLatin1String("0") && minText != QLatin1String("1")) ||
             (!maxText.isEmpty() && maxText != QLatin1String("1"))) {
@@ -1359,7 +1376,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // API resolves, stays manual with the form's own reason. `&` joins both kinds in the one remembered set.
         for (const RememberObjectPart &part : rememberObjectParts(spec.rememberObjects)) {
             if (part.player) {
-                if (!effectRememberPlayerForm(part.form)) {
+                // A `TargetedPlayer` part on a link whose own target can only be a card names no player: the
+                // resolver refuses a card target for it (DR2c), so the form stays manual.
+                const bool targetedPlayerWord =
+                    part.form == QLatin1String("TargetedPlayer") || part.form == QLatin1String("ThisTargetedPlayer");
+                const bool cardOnlyTarget =
+                    link.has(QStringLiteral("ValidTgts")) && rememberedTarget.players == TargetSpec::None;
+                if (!effectRememberPlayerForm(part.form) || (targetedPlayerWord && cardOnlyTarget)) {
                     spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
                 }
                 spec.remembersPlayer = true;
@@ -1539,7 +1562,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             (!literal && !CountExpr::parseAmount(spec.chosenNumber, svars).isSupported())) {
             spec.reasons.append(QStringLiteral("param:Effect.SetChosenNumber.amount"));
         }
-        bool readerOk = !link.has(QStringLiteral("Triggers"));
+        bool readerOk = true;
         bool read = false;
         for (const QString &name : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
             const QString line = svars.value(name.trimmed());
@@ -1551,6 +1574,18 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 readerOk = false;
             }
             read = read || mentions;
+        }
+        // A trigger the Effect hosts reads the number in its Execute chain (`NumAtt$ +Count$ChosenNumber`,
+        // `NumDmg$ X` with `X:Count$ChosenNumber`); the server carries the stamped number into that trigger's own
+        // resolve, so such a trigger is a reader too. A trigger that never reads it is not.
+        if (link.has(QStringLiteral("Triggers"))) {
+            bool triggerReads = false;
+            for (const QString &name : link.param(QStringLiteral("Triggers")).split(QLatin1Char(','))) {
+                triggerReads =
+                    triggerReads || readsChosenNumber(ScriptAbility::parse(svars.value(name.trimmed())), svars);
+            }
+            readerOk = readerOk && triggerReads;
+            read = read || triggerReads;
         }
         if (link.has(QStringLiteral("ReplacementEffects"))) {
             // The replacement lines and the bodies they name (ReplaceWith / SubAbility) are where a counter amount
@@ -1666,6 +1701,16 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 const bool endsEffect = effectTriggerEndsEffect(svars, triggerName);
                 const ScriptAbility trigger = endsEffect ? effectEndsTriggerLine(svars.value(triggerName))
                                                          : effectTriggerLine(svars.value(triggerName), true);
+                // `BoonAmount$ N` on a boon's trigger: the boon offers N times before the Effect is spent. The
+                // count is the boon's; trigger_spec.cpp reads the key centrally (no mode refuses it), and here it is
+                // only kept for the Effect.
+                if (spec.boon) {
+                    bool ok = false;
+                    const int amount = trigger.param(QStringLiteral("BoonAmount")).trimmed().toInt(&ok);
+                    if (ok && amount > 0) {
+                        spec.boonCount = amount;
+                    }
+                }
                 // STATIC-ENDS: "Play1, Play2 > ExileSelf" on the cards a MayPlay permission was given for is a play
                 // limit of one; no trigger runs.
                 if (endsEffect && linkHasMayPlay && !spec.rememberObjects.isEmpty() && !spec.remembersPlayer) {
@@ -1720,6 +1765,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 const bool linkKeeps = linkRemembers || linkImprints;
                 bool refused = false;
                 bool mentions = false;
+                bool mentionsRemembered = false;
                 bool badMention = false;
                 bool chainReadsRemembered = false;
                 bool chainReadsPlayers = false;
@@ -1752,6 +1798,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     // Every param that names the set must be one the event's subject is judged by, and say it only
                     // as `IsRemembered`. A Phase trigger reads a remembered player, any other trigger a card.
                     mentions = true;
+                    mentionsRemembered = mentionsRemembered || word == QLatin1String("Remembered");
                     badMention = badMention ||
                                  std::any_of(trigger.params.cbegin(), trigger.params.cend(), [&](const auto &pair) {
                                      return pair.first != QLatin1String("TriggerDescription") &&
@@ -1760,9 +1807,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                  });
                 }
                 if (mentions) {
-                    // A Phase trigger reads a remembered player; every other mode reads a remembered card.
+                    // A Phase trigger reads a remembered player; every other mode reads a remembered card. An
+                    // imprinted set is always cards (ImprintCards$ keeps no player), so a mode that names only
+                    // `IsImprinted` reads what the link keeps; only a `IsRemembered` read needs remembered cards.
                     const bool readsPlayer = trigger.api == QLatin1String("Phase");
-                    const bool keepsWhatItReads = readsPlayer ? spec.remembersPlayer : spec.remembersCards;
+                    const bool keepsWhatItReads =
+                        readsPlayer ? spec.remembersPlayer : (!mentionsRemembered || spec.remembersCards);
                     refused = refused || !keepsWhatItReads || !marksRememberedSubject(trigger.api) || badMention;
                     if (trigger.api == QLatin1String("ChangesZone")) {
                         // Only leaving the battlefield. A remembered source would take the effect with it, and a
@@ -2564,8 +2614,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         (spec.mayPlay.size() != spec.statics.size() || !spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {
         spec.reasons.append(QStringLiteral("duration:AsLongAsControl")); // a permission can't share its link
     }
-    if ((spec.untilUntaps || spec.asLongAsInPlay) && !spec.mayPlay.isEmpty()) {
-        spec.reasons.append(QStringLiteral("duration:") + duration); // a stored permission has no such lapse
+    // A stored permission tied to its host is supported: the grant carries the host and ends when it leaves. An
+    // untap-tied one has no lapse, and a host-tied link that also holds a non-permission static keeps the reason.
+    const bool permissionsOnly = spec.mayPlay.size() == spec.statics.size() && spec.triggers.isEmpty() &&
+                                 spec.replacements.isEmpty() && spec.effectAbilities.isEmpty();
+    if ((spec.untilUntaps || (spec.asLongAsInPlay && !permissionsOnly)) && !spec.mayPlay.isEmpty()) {
+        spec.reasons.append(QStringLiteral("duration:") + duration);
     }
     if (spec.untilEndOfCombat && !spec.mayPlay.isEmpty()) {
         spec.reasons.append(QStringLiteral("duration:UntilEndOfCombat")); // a stored permission can't end that early

@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 // SetState (Transform, Flip, TurnFaceDown and TurnFaceUp) and Meld: the support side. The resolve side is
 // game/effects/set_state_handler.cpp in the network library. The parsing is rules::SetStateSpec (XFORM-S1a); only
-// `Mode$ Transform`, `Mode$ Flip` and `Mode$ TurnFaceDown` (without FaceDownPower$ and the like) and `Mode$ TurnFaceUp`
+// `Mode$ Transform`, `Mode$ Flip` and `Mode$ TurnFaceDown` (with `FaceDownSetType$` and the face-down default
+// `FaceDownPower$ 2` / `FaceDownToughness$ 2`) and `Mode$ TurnFaceUp`
 // on the source itself or one targeted permanent are resolved, and a well-formed `Meld` link (the server exiles the
 // pair and returns the melded permanent, #2067). Unspecialize stays manual.
 

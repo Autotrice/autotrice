@@ -97,12 +97,25 @@ TEST(EffectRememberObjectsA, TriggeredPlayerKeepsItsPlayerPath)
 
 TEST(EffectRememberObjectsA, FormsTheReaderCannotNameStayManual)
 {
-    // RememberedLKI is a host memory form, not a Defined subject; a player form is not one either (only the
-    // player path above reads players).
-    for (const char *form : {"ImprintedLKI", "TargetedController", "Player.IsRemembered", "NoSuchForm"}) {
+    // RememberedLKI is a host memory form, not a Defined subject.
+    for (const char *form : {"ImprintedLKI", "NoSuchForm"}) {
         const EffectStaticSpec spec = rememberCard(QString::fromLatin1(form));
         EXPECT_FALSE(spec.supported()) << form;
         EXPECT_TRUE(spec.reasons.contains(QStringLiteral("param:Effect.RememberObjects.") + QString::fromLatin1(form)))
+            << form << ": " << spec.reasons.join(",").toStdString();
+    }
+}
+
+TEST(EffectRememberObjectsA, APlayerFormRemembersPlayersSoACardReaderStaysManual)
+{
+    // T8-331: a player form is read by PlayerSpec (the remembered set is players), so the form itself is no reason;
+    // a static reading remembered cards has none to read and stays manual on that.
+    for (const char *form : {"TargetedController", "Player.IsRemembered"}) {
+        const EffectStaticSpec spec = rememberCard(QString::fromLatin1(form));
+        EXPECT_FALSE(spec.supported()) << form;
+        EXPECT_TRUE(spec.remembersPlayer) << form;
+        EXPECT_FALSE(spec.remembersCards) << form;
+        EXPECT_EQ(spec.reasons, QStringList{QStringLiteral("static:remembered")})
             << form << ": " << spec.reasons.join(",").toStdString();
     }
 }
@@ -124,12 +137,14 @@ TEST(EffectRememberObjectsA, ValidExileFormsAreDefinedSubjects)
     EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
 }
 
-TEST(EffectRememberObjectsA, CombinedFormWithAPlayerPartStaysManual)
+TEST(EffectRememberObjectsA, CombinedFormWithAPlayerPartIsRead)
 {
-    // The Effect remembers cards or one player, not a card set beside a player: the reader's player part names
-    // no cards, so the form stays manual instead of silently dropping it.
+    // T8-331 / #2544: a `&` value keeps both kinds (the player part and the card part) in the one remembered set, and
+    // the handler gathers each with its own reader. A card static reading `IsRemembered` reads the cards of that set,
+    // which the card part fills, so nothing is refused.
     const EffectStaticSpec spec = rememberCard(QStringLiteral("You & Valid Permanent.OppCtrl"));
-    EXPECT_FALSE(spec.supported());
-    EXPECT_TRUE(spec.reasons.contains(QStringLiteral("param:Effect.RememberObjects.You & Valid Permanent.OppCtrl")))
-        << spec.reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.remembersPlayer);
+    EXPECT_TRUE(spec.remembersCards);
+    EXPECT_TRUE(spec.reasons.isEmpty()) << spec.reasons.join(",").toStdString();
 }

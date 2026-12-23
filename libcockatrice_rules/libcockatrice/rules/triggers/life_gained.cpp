@@ -26,7 +26,7 @@ void parseLifeGained(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     if (!trigger.has(QStringLiteral("ValidPlayer")) ||
         !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive,
-                                   &spec.playerControls)) {
+                                   &spec.playerControls, eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:LifeGained.ValidPlayer"));
     }
 }
@@ -40,8 +40,10 @@ bool lifeGainedMatches(const TriggerSpec &spec, const TriggerContext &context)
     eventparams::PlayerFacts facts;
     facts.isController = context.subjectIsController;
     facts.isTurnPlayer = context.subjectIsTurnPlayer;
+    facts.isMonarch = context.subjectIsMonarch;
     facts.isEnchantedPlayer = context.subjectIsEnchantedPlayer;
     facts.isRemembered = context.subjectIsRemembered;
+    facts.controlsRememberedCard = context.subjectControlsRemembered;
     return eventparams::playerFilterAccepts(spec, facts, context.subjectControlled);
 }
 

@@ -103,12 +103,32 @@ struct Parser
     bool allowed(const QString &key) const
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
-        static const QSet<QString> permanent = {
-            "NumCopies",        "TokenTapped",     "TokenAttacking",   "PumpKeywords",       "AddTypes",
-            "SetPower",         "SetToughness",    "PumpDuration",     "Populate",           "AddKeywords",
-            "NonLegendary",     "AtEOT",           "Controller",       "DefinedName",        "SetColor",
-            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",   "RememberTokens",     "TgtZone",
-            "NewName",          "Choices",         "WithCountersType", "WithCountersAmount", "AtEOTTrig"};
+        static const QSet<QString> permanent = {"NumCopies",
+                                                "TokenTapped",
+                                                "TokenAttacking",
+                                                "PumpKeywords",
+                                                "AddTypes",
+                                                "SetPower",
+                                                "SetToughness",
+                                                "PumpDuration",
+                                                "Populate",
+                                                "AddKeywords",
+                                                "NonLegendary",
+                                                "AtEOT",
+                                                "Controller",
+                                                "DefinedName",
+                                                "SetColor",
+                                                "AddColors",
+                                                "SetCreatureTypes",
+                                                "RemoveCardTypes",
+                                                "RemoveSubTypes",
+                                                "RememberTokens",
+                                                "TgtZone",
+                                                "NewName",
+                                                "Choices",
+                                                "WithCountersType",
+                                                "WithCountersAmount",
+                                                "AtEOTTrig"};
         static const QSet<QString> clone = {
             "Choices",        "CloneTarget",  "Duration", "AddTypes",         "SetPower",        "SetToughness",
             "AddKeywords",    "NonLegendary", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
@@ -248,9 +268,12 @@ struct Parser
         }
     }
 
-    void validOf(const QString &text, ValidSelector &out)
+    void validOf(const QString &text, ValidSelector &out, bool allowX = false)
     {
-        out = ValidSelector::parse(text);
+        // SELX: a targeted copy reads the SVar its selector names (`Creature.cmcLEX`), which the server works out
+        // from the ability's SVar when it reads the legal targets. Other selector slots (Choices$, CloneTarget$)
+        // have no X binding, so they keep the plain parse.
+        out = allowX ? ValidSelector::parseWithSVars(text, &svars) : ValidSelector::parse(text);
         for (const QString &part : out.unsupported) {
             refuse(QStringLiteral("valid:") + part);
         }
@@ -309,8 +332,10 @@ struct Parser
         }
         const bool activated = spec.kind == QLatin1String("AB") && selfSvar.isEmpty();
         const bool triggered = !selfSvar.isEmpty();
+        // A non-permanent Clone duration is fine: the copy (with its granted ability) is undone at cleanup or at the
+        // controller's next turn start, the same temp-copy record that restores the copy's other mods.
         if (spec.api != CopySpec::Api::Clone || value != kTrue || (!activated && !triggered) ||
-            (activated && (hasSvars || spec.duration != CopySpec::Duration::Permanent))) {
+            (activated && hasSvars)) {
             refuse(QStringLiteral("param:%1.GainThisAbility").arg(api));
             return;
         }
@@ -589,7 +614,7 @@ struct Parser
             }
             // A player target (`Controller$ TargetedPlayer`) is not a card selector.
             if (!spec.targetsController()) {
-                validOf(cards, spec.tgts);
+                validOf(cards, spec.tgts, /*allowX=*/true);
             }
         } else if (key == QLatin1String("Controller")) {
             // already read: ValidTgts$ depends on it
@@ -702,6 +727,21 @@ struct Parser
             }
             if (splitList(value).isEmpty()) {
                 refuse(QStringLiteral("value:%1.SetColor").arg(api));
+            }
+        } else if (key == QLatin1String("AddColors")) {
+            // "in addition to its other colors": literal colour names only, like SetColor$.
+            static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green"};
+            for (const QString &name : splitList(value)) { // `Black & Red` and `Black,Red`
+                if (!names.contains(name)) {
+                    refuse(QStringLiteral("value:%1.AddColors").arg(api));
+                    break;
+                }
+                if (!spec.addColors.contains(name)) {
+                    spec.addColors.append(name);
+                }
+            }
+            if (splitList(value).isEmpty()) {
+                refuse(QStringLiteral("value:%1.AddColors").arg(api));
             }
         } else if (key == QLatin1String("SetCreatureTypes")) {
             // Literal creature type words only (`Zombie`, `Zombie & Horror`); a chosen or computed type stays manual.

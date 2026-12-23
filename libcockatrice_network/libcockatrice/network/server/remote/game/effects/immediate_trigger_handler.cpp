@@ -253,7 +253,11 @@ public:
         int eventCmc = -1;
         if (link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("TriggeredCardLKICopy")) {
             eventCmc = ctx.spell ? ctx.spell->getOfferedEventCmc() : -1;
-            if (eventCmc < 0) {
+            // A permanent that entered has no spell mana value: its card is carried below and the mana value comes
+            // from its facts when the reflexive chain reads it.
+            const bool eventCard =
+                ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().cardPtr() != nullptr;
+            if (eventCmc < 0 && !eventCard) {
                 return QStringLiteral("the triggering spell's mana value isn't known; resolve it by hand");
             }
         }
@@ -430,6 +434,20 @@ public:
                         cards.append(card);
                     }
                 }
+            } else if (form == QLatin1String("TriggeredCardLKICopy")) {
+                // The event card of the trigger that offered this one (a permanent that entered). The offer
+                // re-checks it by zone-change count when the reflexive chain reads it (CR 400.7).
+                carriesCards = true;
+                if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+                    if (Server_Card *card = ctx.spell->getOfferedEvent().cardPtr()) {
+                        cards.append(card);
+                    }
+                }
+                if (cards.isEmpty()) {
+                    missing = true;
+                    missingWhy = QStringLiteral("the card that set this trigger off has moved since; resolve it by "
+                                                "hand");
+                }
             }
             // `Remembered.nonLand` and kin: keep only the cards the suffix selector matches.
             const QString suffix = raw.trimmed().section(QLatin1Char('.'), 1);
@@ -490,8 +508,8 @@ public:
                 }
                 total += facts.cmc;
             }
-            if (readsCmc) {
-                eventCmc = total;
+            if (readsCmc && eventCmc < 0) {
+                eventCmc = total; // a spell event already supplied its own (paid) mana value
             }
         }
 

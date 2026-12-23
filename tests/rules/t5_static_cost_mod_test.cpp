@@ -59,13 +59,19 @@ TEST(StaticCostMod, PlainSpellFilterIsSupported)
 
 TEST(StaticCostMod, SpellFiltersTheServerCannotTestStayManual)
 {
-    // A cast mode or action is not something a spell's facts carry at pricing time.
-    EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | ValidCard$ Card | ValidSpell$ Spell.Flashback | Activator$ "
-                                  "Opponent | Amount$ 2"),
-                          "static:RaiseCost:validSpell:Spell.Flashback"));
-    EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | ValidCard$ Creature.faceDown | ValidSpell$ Static.MorphUp | "
-                                  "Amount$ 2"),
-                          "static:RaiseCost:validSpell:Static.MorphUp"));
+    // A cast mode the pricing seam knows (Flashback is offered) is read by the shared selector.
+    EXPECT_TRUE(reasons("Mode$ RaiseCost | ValidCard$ Card | ValidSpell$ Spell.Flashback | Activator$ Opponent | "
+                        "Amount$ 2")
+                    .isEmpty());
+    EXPECT_EQ(mod("Mode$ RaiseCost | ValidCard$ Card | ValidSpell$ Spell.Flashback | Activator$ Opponent | Amount$ 2")
+                  .applies,
+              CostModifier::Applies::Spell);
+    // `Static.MorphUp` is a special action (turning a morph face up), not a spell: it gets its own kind so it never
+    // prices an ordinary spell.
+    const CostModifier morph =
+        mod("Mode$ RaiseCost | ValidCard$ Creature.faceDown | ValidSpell$ Static.MorphUp | Amount$ 2");
+    EXPECT_TRUE(morph.isSupported()) << morph.reasons.join(',').toStdString();
+    EXPECT_EQ(morph.applies, CostModifier::Applies::SpecialAction);
     // A mixed list is not half-applied: the Activated alternative is not checked when pricing a spell.
     EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | ValidSpell$ "
                                   "Spell,Activated.!ManaAbility | Amount$ 1 | Condition$ PlayerTurn"),
@@ -138,4 +144,11 @@ TEST(StaticCostMod, BoardCountsAndTalliesAreAlreadyRead)
     EXPECT_TRUE(reasons("Mode$ RaiseCost | ValidCard$ Card.Self+wasCastFromCommand | Type$ Spell | Cost$ PayLife<X> | "
                         "EffectZone$ Stack")
                     .isEmpty());
+}
+
+// #2533: X isn't known where a cost is priced, so a filter on it stays manual.
+TEST(StaticCostMod, AnXCostSpellFilterStaysManual)
+{
+    EXPECT_FALSE(reasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.XCostGE3 | Activator$ You | Amount$ 1")
+                     .isEmpty());
 }

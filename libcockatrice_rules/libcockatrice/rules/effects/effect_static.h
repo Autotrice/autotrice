@@ -293,9 +293,12 @@ struct EffectStaticSpec
     /// The `Triggers$` entries carrying `OneOff$ True`: each offers once, then is spent on its own (the Effect keeps
     /// its other triggers and statics).
     QStringList oneOffTriggers;
-    /// `Boon$ True`: the single trigger this link adds is a one-shot boon. It offers once, and the effect is removed
-    /// once that offer resolves (undo puts it back).
+    /// `Boon$ True`: the single trigger this link adds is a boon. It offers once (BoonAmount$ times), and the effect
+    /// is removed once the last offer resolves (undo puts it back).
     bool boon = false;
+    /// `BoonAmount$ N` on a boon's trigger: the boon offers N times before the effect is spent (1 when absent, and
+    /// for every Effect that is not a boon). Each offer spends one use.
+    int boonCount = 1;
     /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when the card its lines read as `EffectSource`
     /// leaves that zone. @ref exileOnMoved keeps the zone; this flag says the source card is watched, not a remembered
     /// set.
