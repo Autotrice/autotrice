@@ -74,11 +74,10 @@ TEST(RepeatUntilSpecTest, MaxRepeatWithStopParamStillSupported)
                   "SVar:Z:Count$Valid Creature.YouCtrl\n"));
 }
 
-TEST(RepeatUntilSpecTest, RepeatOptionalStaysRefused)
+TEST(RepeatUntilSpecTest, RepeatOptionalWithMaxRepeatIsSupported)
 {
-    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBLose | RepeatOptional$ True | MaxRepeat$ 2",
-                                    "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n");
-    EXPECT_FALSE(r.isEmpty());
+    EXPECT_TRUE(supported("Repeat | RepeatSubAbility$ DBLose | RepeatOptional$ True | MaxRepeat$ 2",
+                          "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n"));
 }
 
 TEST(RepeatUntilSpecTest, OtherRepeatDefinedIsRefused)

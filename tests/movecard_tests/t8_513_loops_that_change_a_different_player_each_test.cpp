@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -114,12 +115,24 @@ const char *kScripts[][2] = {
              "SVar:DBSac:DB$ Sacrifice | Amount$ Y | SacValid$ Creature | Defined$ Remembered\n"
              "SVar:X:Count$Blessing.1.0\n"
              "SVar:Y:Count$Valid Creature.RememberedPlayerCtrl/HalfUp\n"},
+    // #2451: a count of the player's creatures, then a sacrifice of a fixed size.
+    {"toll", "Name:Test Toll\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLose\n"
+             "SVar:DBLose:DB$ LoseLife | LifeAmount$ X | Defined$ Player.IsRemembered | SubAbility$ DBSac\n"
+             "SVar:DBSac:DB$ Sacrifice | SacValid$ Creature | Defined$ Player.IsRemembered\n"
+             "SVar:X:Count$Valid Creature.RememberedPlayerCtrl\n"},
+    // #2451, Pox's end: the same player sacrifices twice in one pass.
+    {"twice", "Name:Test Twice\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBCreature\n"
+              "SVar:DBCreature:DB$ Sacrifice | SacValid$ Creature | Defined$ Player.IsRemembered | "
+              "SubAbility$ DBLand\n"
+              "SVar:DBLand:DB$ Sacrifice | SacValid$ Land | Defined$ Player.IsRemembered\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fraying", "Test Share", "Test Vona"}) {
+    for (const char *name : {"Test Fraying", "Test Share", "Test Vona", "Test Toll", "Test Twice"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -364,6 +377,40 @@ TEST_F(T8_513LoopsTest, VonaWithBlessingSacrificesEachOpponentsShare)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE), 1);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
     EXPECT_EQ(count(players[2], ZoneNames::TABLE), 0);
+}
+
+// #2451: losing life leaves the board alone, so the sacrifice after the count still runs for every player.
+TEST_F(T8_513LoopsTest, ASacrificeAfterALifeLossCountRunsForEveryPlayer)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[i], "Test Bear");
+    }
+    ASSERT_EQ(cast("Test Toll"), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(players[i]->getLifeTotal(), 39) << "player " << i;
+        EXPECT_EQ(count(players[i], ZoneNames::TABLE), 0) << "player " << i;
+    }
+}
+
+// #2451: the second sacrifice can't be asked, so the card is called manual up front and resolving it changes nothing.
+TEST_F(T8_513LoopsTest, ASecondSacrificeByTheSamePlayerIsManualAndChangesNothing)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[i], "Test Bear");
+        put(players[i], "Forest");
+    }
+    const rules::CardScriptLibrary::Lookup found = server.library.find("Test Twice");
+    ASSERT_NE(found.script, nullptr);
+    const rules::FaceSupport report = rules::checkSupport(found.script->faces.first());
+    ASSERT_EQ(report.abilities.size(), 1);
+    EXPECT_FALSE(report.abilities.first().reasons.isEmpty());
+    EXPECT_NE(cast("Test Twice"), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(count(players[i], ZoneNames::TABLE), 2) << "player " << i;
+    }
 }
 
 // Undo takes the whole loop back as one unit.

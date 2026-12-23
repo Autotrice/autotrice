@@ -205,8 +205,11 @@ struct LinkGate
 
     static bool hasPresenceKeys(const ScriptAbility &link)
     {
+        // T8-514: ConditionCompare$ belongs to the generic ConditionCheckSVar$ guard when the link has one (the
+        // resolver measures it when the step is reached); it is no presence count of its own then.
         return link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
-               link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone"));
+               (link.has(QStringLiteral("ConditionCompare")) && !link.has(QStringLiteral("ConditionCheckSVar"))) ||
+               link.has(QStringLiteral("ConditionZone"));
     }
 
     /// Forge's own presence keys (`IsPresent$` with `PresentCompare$` / `PresentZone$` / `PresentDefined$`), the

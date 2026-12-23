@@ -9,6 +9,7 @@
 #include "effect_registry.h"
 #include "flow_spec.h"
 #include "link_facts.h"
+#include "paused_pick.h"
 #include "player_spec.h"
 #include "script_support.h"
 #include "target_spec.h"
@@ -592,6 +593,41 @@ bool actsOnIterationPlayer(const ScriptAbility &sub)
         }
     }
     return false;
+}
+
+/// #2451: the link that keeps the server from asking the Discard or Sacrifice at @p index of a pass over players, by
+/// its API name in lower case; empty when the pick can be asked. A pass is planned before any of its links run and a
+/// loop never pauses, so the server refuses a Discard once that player's hand has changed and a Sacrifice once their
+/// board has (`prompt:after-*`, server_card_effects.cpp; keep the two in step). It keeps the changes per player for a
+/// Discard or Sacrifice only: every other link counts for all players, so it also stops the pick of the next pass.
+/// A link with a condition of its own may do nothing and then stops no pick, so it is passed over (Natural Balance:
+/// a player searches only when they control too few lands).
+QString pickBlockedBy(const QList<ScriptAbility> &chain, int index)
+{
+    const ScriptAbility &pick = chain.at(index);
+    const bool discard = pick.api == QLatin1String("Discard");
+    if ((!discard && pick.api != QLatin1String("Sacrifice")) || unpromptedPick(LinkGate::without(pick))) {
+        return {};
+    }
+    static const QSet<QString> boardChangers = {"ChangeZone", "Destroy",   "DestroyAll", "Token",
+                                                "DealDamage", "DamageAll", "Sacrifice"};
+    for (int i = 0; i < chain.size(); ++i) {
+        const ScriptAbility &other = chain.at(i);
+        if (LinkGate::parse(other).present || other.has(QStringLiteral("ConditionCheckSVar"))) {
+            continue;
+        }
+        const EffectCheck *registered = EffectRegistry::instance().find(other.api);
+        const bool changes = discard
+                                 ? other.api == QLatin1String("ChangeZone") || other.api == QLatin1String("Discard") ||
+                                       (registered && registered->changesHand)
+                                 : boardChangers.contains(other.api) || (registered && registered->changesBoard);
+        const bool passPlayerOnly = other.api == pick.api && other.param(QStringLiteral("Defined")).trimmed() ==
+                                                                 QLatin1String(kRememberedPlayer);
+        if (changes && i != index && (i < index || !passPlayerOnly)) {
+            return other.api.toLower();
+        }
+    }
+    return {};
 }
 
 /// The turn-history facts a count reads: a LoseLife changes the life lost, a Draw the cards drawn.
@@ -1523,12 +1559,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 if (scopedWrites) {
                     linkfacts::Writes one;
                     one.add(sub);
-                    // #2451, T8-513: a Sacrifice is never exempt... except when its amount counts the iteration
-                    // player's own cards and it acts on that player. The resolver scopes prompt changes per
-                    // player (handChangedPlayers/boardChangedPlayers), so another pass's sacrifice of another
-                    // player's cards no longer blocks this pass's count.
+                    // #2451, T8-513: a Sacrifice is exempt only when the amount counts the iteration player's own
+                    // cards and the resolver can ask it: it scopes prompt changes per player, so another pass's
+                    // sacrifice doesn't block this one, but an earlier change of the same player's board does.
                     const bool sacrificeNeverScoped =
-                        sub.api == QLatin1String("Sacrifice") && !iterationScopedCount(amount);
+                        sub.api == QLatin1String("Sacrifice") &&
+                        (!iterationScopedCount(amount) || !pickBlockedBy(plan.chain, i).isEmpty());
                     if (linkfacts::conflicts(reads, one) &&
                         (i < amount.link || !actsOnIterationPlayer(sub) || sacrificeNeverScoped)) {
                         scopedWrites = false;
@@ -1561,6 +1597,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     }
     r.removeDuplicates();
     return plan;
+}
+
+bool RepeatEachPlan::asksForPick(const QString &api) const
+{
+    return over == Over::Players && std::any_of(chain.cbegin(), chain.cend(), [&api](const ScriptAbility &sub) {
+               return sub.api == api && !unpromptedPick(LinkGate::without(sub));
+           });
 }
 
 bool RepeatEachPlan::countsDisturbedBy(const QList<ScriptAbility> &earlier) const
@@ -1683,6 +1726,13 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
         // @p hasTarget: the chain's latest target, which the resolver keeps as the parent target of a body link
         // with no target of its own (`UnlessPayer$ Targeted`, Sirocco).
         reasons.append(checkAbilityLink(sub, playerChosen, svars, scope, hasTarget));
+    }
+    if (plan.over == RepeatEachPlan::Over::Players) {
+        for (int i = 0; i < chain.size(); ++i) {
+            if (const QString blocker = pickBlockedBy(chain, i); !blocker.isEmpty()) {
+                reasons << QStringLiteral("prompt:after-") + blocker;
+            }
+        }
     }
     if (plan.over == RepeatEachPlan::Over::Types) {
         // #2523: the plan reads the pool and the body, but the resolver has no per-type pass list yet and refuses

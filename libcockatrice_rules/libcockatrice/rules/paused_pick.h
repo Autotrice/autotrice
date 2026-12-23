@@ -7,6 +7,7 @@
 #include "count_expr.h"
 #include "link_condition.h"
 #include "player_spec.h"
+#include "repeat_each.h"
 #include "target_spec.h"
 
 #include <QMap>
@@ -62,6 +63,71 @@ inline bool plainBeforePause(const QString &api)
         "Play",
     };
     return apis.contains(api);
+}
+
+/// F1-4: a pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step
+/// runs): "sacrifice this", "discard your hand" and "discard N at random" with a literal N, for a fixed player group.
+/// Any other parameter keeps the pick manual (the server reads the same list; keep the two in step).
+inline bool unpromptedPick(const ScriptAbility &ability)
+{
+    static const QSet<QString> common = {"SubAbility", "StackDescription", "SpellDescription", "AILogic"};
+    for (const auto &pair : ability.params) {
+        if (common.contains(pair.first)) {
+            continue;
+        }
+        const QString value = pair.second.trimmed();
+        if (ability.api == QLatin1String("Sacrifice")) {
+            // T6: a gate is read by the resolver when the step runs (LinkGate), and wording or display
+            // parameters ask nothing: only the sacrificed cards matter here.
+            if (pair.first.startsWith(QLatin1String("Condition")) ||
+                pair.first.endsWith(QLatin1String("Description")) ||
+                (pair.first == QLatin1String("ShowSacrificedCards") && value == QLatin1String("True"))) {
+                continue;
+            }
+            if (pair.first == QLatin1String("SacValid") &&
+                (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) {
+                continue;
+            }
+            if (pair.first == QLatin1String("Defined") &&
+                (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) {
+                continue; // the source itself, which a missing Defined$ also names
+            }
+            if (pair.first == QLatin1String("Amount") && value == QLatin1String("1")) {
+                continue;
+            }
+            if (pair.first == QLatin1String("RememberSacrificed") && value == QLatin1String("True")) {
+                continue; // bookkeeping only: remembering what the pick took asks nothing
+            }
+            return false;
+        }
+        const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
+        if (pair.first == QLatin1String("Mode") &&
+            (value == QLatin1String("Hand") || value == QLatin1String("Random"))) {
+            continue;
+        }
+        if (pair.first == QLatin1String("Defined") &&
+            (value == QLatin1String("You") || value == QLatin1String("Player") ||
+             value == QLatin1String("Player.Opponent") || isRememberedPlayer(value))) {
+            // Q8a: a RepeatEach iteration's player is fixed, like the plain player groups.
+            continue;
+        }
+        bool literal = false;
+        if (pair.first == QLatin1String("NumCards") && mode == QLatin1String("Random") && value.toInt(&literal) >= 0 &&
+            literal) {
+            continue;
+        }
+        if ((pair.first == QLatin1String("RememberDiscarded") || pair.first == QLatin1String("RememberSacrificed")) &&
+            value == QLatin1String("True")) {
+            continue; // bookkeeping only: remembering what the pick took asks nothing
+        }
+        return false;
+    }
+    if (ability.api == QLatin1String("Sacrifice")) {
+        return true;
+    }
+    // A missing Defined$ is the effect's controller (Forge's default), as in the resolver.
+    const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
+    return mode == QLatin1String("Hand") || mode == QLatin1String("Random");
 }
 
 /// F1-6 / F1-7: a chosen Discard or Sacrifice pick that may pause after an earlier link ran (CR 608.2c): optional /

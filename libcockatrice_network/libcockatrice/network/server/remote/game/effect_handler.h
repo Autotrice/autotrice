@@ -417,13 +417,24 @@ std::shared_ptr<const EffectHandler> makeShuffleHandler();
 QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card, bool attaching = false);
 /// CHANGEZONE-ATTACHED: why @p card can't enter the battlefield attached to @p host (on @p hostController's
 /// battlefield), or an empty string (effects/zone_handler.cpp). @p enterFace, when set, is the face the card enters
-/// with (a transformed return), whose types and `Enchant` restriction are the ones that matter.
+/// with (a transformed return), whose types and `Enchant` restriction are the ones that matter. @p unsure, when set,
+/// tells a host the server can't judge (true) from one the rules forbid (false).
 QString attachedToRefusal(const EffectPlanContext &ctx,
                           Server_Card *card,
                           Server_Player *owner,
                           Server_Card *host,
                           Server_Player *hostController,
-                          const rules::CardFace *enterFace = nullptr);
+                          const rules::CardFace *enterFace = nullptr,
+                          bool *unsure = nullptr);
+/// CANTATTACH: why a `Mode$ CantAttach` static ("can't be equipped", "can be attached only to a legendary creature")
+/// stops @p card, about to enter under @p enterer's control with @p enterFace, from entering attached to @p host, or an
+/// empty string (effects/attach_handler.cpp). @p unsure is set when the server can't tell.
+QString enteringCantAttachRefusal(const EffectPlanContext &ctx,
+                                  const Server_Card *card,
+                                  const rules::CardFace *enterFace,
+                                  Server_Player *enterer,
+                                  const Server_Card *host,
+                                  bool *unsure = nullptr);
 /// Attaches @p card, just entered on @p enterer's battlefield, to @p host and logs it for @p logPlayer. Does nothing
 /// when either card is no longer where it was planned.
 void attachEnteredCard(GameEventStorage &ges,

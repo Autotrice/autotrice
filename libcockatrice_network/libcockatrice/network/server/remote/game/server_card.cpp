@@ -252,9 +252,11 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidExiledObjects.clear();
         castModes.clear();
         castModesChosen = false;
+        extraCostChoice = -1;
     } else if (!toStack) {
         castModes.clear();
         castModesChosen = false;
+        extraCostChoice = -1;
         castFromZone.clear();
         castTaxOwed = 0;
         castInOwnMainPhase = -1;

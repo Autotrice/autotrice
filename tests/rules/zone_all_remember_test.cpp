@@ -25,11 +25,21 @@ TEST(ZoneAllRemember, RememberedMoveFeedsLaterLink)
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
 }
 
-TEST(ZoneAllRemember, OtherValueStaysManual)
+TEST(ZoneAllRemember, ACardFilterIsRead)
 {
-    const FaceSupport s = supportOf(
-        "Name:Test Sweep\nManaCost:2 W\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ "
-        "Battlefield | Destination$ Exile | RememberChanged$ Maybe\n");
+    // Collision of Realms (#2803): only the moved cards that match stay remembered.
+    const FaceSupport s =
+        supportOf("Name:Test Sweep\nManaCost:2 W\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ "
+                  "Battlefield | Destination$ Exile | RememberChanged$ Card.!token\n");
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
+}
+
+TEST(ZoneAllRemember, AnUnreadableFilterStaysManual)
+{
+    const FaceSupport s =
+        supportOf("Name:Test Sweep\nManaCost:2 W\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ "
+                  "Battlefield | Destination$ Exile | RememberChanged$ Card.noSuchFilter\n");
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_FALSE(s.abilities[0].supported);
     EXPECT_TRUE(s.abilities[0].reasons.contains(QStringLiteral("param:ChangeZoneAll.RememberChanged")));

@@ -121,7 +121,7 @@ QString reasonsForCard(const QString &name)
 TEST(T8_439ForEachLoopBodies, RealCardsClearTheLoopBodyReasons)
 {
     // The cards whose amount is read while the pass runs: no reason is left.
-    for (const char *name : {"Baki's Curse", "Builder's Bane", "Searing Rays"}) {
+    for (const char *name : {"Baki's Curse", "Builder's Bane", "Grothama, All-Devouring", "Searing Rays"}) {
         EXPECT_EQ(reasonsForCard(QString::fromUtf8(name)), QString()) << name;
     }
 }
@@ -167,14 +167,13 @@ TEST(T8_439ForEachLoopBodies, ShapesStillManual)
 {
     // Ezuri's Predation: the Fight reads the token the previous link made, and the chain is planned before it runs.
     EXPECT_EQ(reasonsForCard(QStringLiteral("Ezuri's Predation")), QStringLiteral("repeat:Fight.Defined"));
-    // Grothama: the amount is this turn's damage on the triggering card per damage source's controller, which the
-    // amount reader doesn't track.
-    EXPECT_EQ(reasonsForCard(QStringLiteral("Grothama, All-Devouring")), QStringLiteral("repeat:Draw.NumCards.expr"));
     // Olórin's Searing Light is no longer listed here: #2779 accepts a property summed over a filtered remembered
     // list, but the sum ignores the filter (#2784), so nothing here says that its amount is right. A property, or a
-    // filter, that nobody can read still keeps the amount manual.
+    // filter, that nobody can read still keeps the amount manual. The same goes for the damage dealt to the
+    // triggering card (Grothama, All-Devouring, read since #2799).
     for (const char *amount : {"RememberedLKI$Valid Card.RememberedPlayerCtrl$NoSuchProperty",
-                               "RememberedLKI$Valid Card.noSuchFilter$CardPower"}) {
+                               "RememberedLKI$Valid Card.noSuchFilter$CardPower",
+                               "TriggeredCard$TotalDamageThisTurn Card.noSuchFilter+RememberedPlayerCtrl"}) {
         const rules::RepeatEachPlan plan = planFor(
             QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player.Opponent | RepeatSubAbility$ DBDmg"),
             {{QStringLiteral("DBDmg"), QStringLiteral("DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ X")},
