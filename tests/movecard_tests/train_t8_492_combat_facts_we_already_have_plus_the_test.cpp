@@ -16,6 +16,32 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rng/rng_abstract.h>
 
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_combat.h"
+#include "game/server_eval_cache.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "game/server_rules_support.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
 #include <memory>
 
 using namespace rules;
@@ -122,6 +148,35 @@ TEST(T8_492CombatFacts, ValidAllStillKeepsTheHandGuardForOrdinarySelectors)
     EXPECT_FALSE(count.isSupported());
 }
 
+TEST(T8_492CombatFacts, ValidAllKeepsHandAndLibraryForNegatedCombatSelectors)
+{
+    // `!attacking` matches every non-attacking card, hand and library included: the zones must not be dropped.
+    const CountExpr count = CountExpr::parse(QStringLiteral("Count$ValidAll Creature.!attacking+YouCtrl"), {});
+    ASSERT_TRUE(count.isSupported());
+
+    BoardView board;
+    board.viewerId = 0;
+    board.opponentIds = {1};
+    board.commandKnown = true;
+    board.exileKnown = true;
+    CardFacts attacker = creature({QStringLiteral("Creature")});
+    attacker.youControl = true;
+    attacker.attacking = true;
+    attacker.attackingYouKnown = true;
+    attacker.attackingYou = true;
+    board.battlefield = {attacker};
+    CardFacts inHand = creature({QStringLiteral("Creature")});
+    inHand.youControl = true;
+    inHand.offBattlefield = true;
+    board.yourHand = QList<CardFacts>{inHand};
+    board.yourLibrary = QList<CardFacts>{};
+
+    EXPECT_EQ(count.evaluate(board), std::optional<int>(1)) << "the hand card is not attacking, the attacker is";
+
+    // Without a caster-limited selector the guard stays: another player's hidden cards can't be judged.
+    EXPECT_FALSE(CountExpr::parse(QStringLiteral("Count$ValidAll Creature.!attacking"), {}).isSupported());
+}
+
 // ------------------------------------------------------------------ damage taken last turn
 
 TEST(T8_492CombatFacts, DamageTakenLastTurnReadsTheCarriedHistory)
@@ -167,4 +222,218 @@ TEST(T8_492CombatFacts, MustAttackReadsAffectedZoneBattlefield)
     const CombatRestriction other = CombatRestriction::parse(ScriptAbility::parse(
         QStringLiteral("Mode$ MustAttack | ValidCreature$ Creature | MustAttack$ Player | AffectedZone$ Graveyard")));
     EXPECT_FALSE(other.isSupported());
+}
+
+// ------------------------------------------------------------------ a declared attacker that left combat
+
+namespace
+{
+
+class QuietRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+std::string makeLkiDeck()
+{
+    DeckList deck;
+    for (int i = 0; i < 8; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    for (int i = 0; i < 52; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class CombatLkiTest : public ::testing::Test
+{
+protected:
+    QuietRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+    ResponseContainer rc{0};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        server.library.addScript("bear", "Name:Test Bear\nTypes:Creature Bear\nPT:2/2\n");
+        server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeLkiDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *zone = player->getZones().value(to);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() != name) {
+                continue;
+            }
+            CardToMove move;
+            move.set_card_id(i); // hidden zones address a card by position
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, deck, {&move}, zone, 0, 0), Response::RespOk);
+            return zone->getCards().last();
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    void declareAttack(Server_Player *who, Server_Card *card, int defender)
+    {
+        game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+        Command_DeclareAttacker declareCmd;
+        declareCmd.set_card_id(card->getId());
+        declareCmd.set_defender_player_id(defender);
+        GameEventStorage ges;
+        ASSERT_EQ(who->cmdDeclareAttacker(declareCmd, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+        Command_ConfirmCombat confirmCmd;
+        confirmCmd.set_step(Command_ConfirmCombat::ATTACKERS);
+        confirmCmd.set_unconfirm(false);
+        GameEventStorage confirmed;
+        ASSERT_EQ(who->cmdConfirmCombat(confirmCmd, rc, confirmed), Response::RespOk);
+        confirmed.sendToGame(game);
+    }
+
+    /// The bear's facts as the attacked player (the viewer) sees them.
+    static CardFacts factsFor(Server_Game *game,
+                              const rules::CardScriptLibrary &library,
+                              Server_Player *viewer,
+                              const QList<Server_Player *> &everyone,
+                              Server_Card *card)
+    {
+        const std::shared_ptr<const BoardView> board =
+            serverrules::buildBoardShared(everyone, library, viewer, card, false, false);
+        for (const CardFacts &facts : board->battlefield) {
+            if (facts.name == card->getName()) {
+                return facts;
+            }
+        }
+        return {};
+    }
+};
+
+} // namespace
+
+TEST_F(CombatLkiTest, AttackingYouSurvivesTheAttackerLeavingCombat)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    declareAttack(players[0], bear, players[1]->getPlayerId());
+
+    const QList<Server_Player *> everyone = {players[0], players[1]};
+    // The attacked player is the viewer: the bear is attacking "you".
+    const CardFacts live = factsFor(game, server.library, players[1], everyone, bear);
+    EXPECT_TRUE(live.attackingYouKnown);
+    EXPECT_TRUE(live.attackingYou);
+
+    GameEventStorage ges;
+    ASSERT_TRUE(combat::removeFromCombat(game, ges, players[0]->getPlayerId(), bear->getId(), false));
+    ges.sendToGame(game);
+    EXPECT_FALSE(bear->getAttacking());
+    serverrules::invalidateActiveEvalCache(game);
+    const CardFacts after = factsFor(game, server.library, players[1], everyone, bear);
+    EXPECT_TRUE(after.attackingYouKnown);
+    EXPECT_TRUE(after.attackingYou) << "the turn history keeps the declared attack";
 }

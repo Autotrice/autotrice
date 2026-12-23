@@ -3216,7 +3216,8 @@ bool selectorLimitedToCaster(const QString &arg)
 
 /// Whether every alternative of @p arg needs combat facts (the combat-reference properties ValidSelector reads
 /// from a board's combat relations). No card in a hand or a library is in combat, so a ValidAll count can leave
-/// those zones out instead of refusing. An alternative that needs no combat fact keeps the ordinary caster guard.
+/// those zones out instead of refusing. An alternative that needs no combat fact - or that negates one, since
+/// `!attacking` matches every non-attacking card, hand and library included - keeps the ordinary caster guard.
 bool selectorNeedsCombatFacts(const QString &arg)
 {
     static const QSet<QString> words = {
@@ -3227,7 +3228,6 @@ bool selectorNeedsCombatFacts(const QString &arg)
         QStringLiteral("unblocked"),
         QStringLiteral("blocked"),
         QStringLiteral("attackingYou"),
-        QStringLiteral("!attackingYou"),
         QStringLiteral("attackingYouOrYourPW"),
         QStringLiteral("attackingYouOrYourPWLKI"),
         QStringLiteral("blockingSource"),
@@ -3258,12 +3258,16 @@ bool selectorNeedsCombatFacts(const QString &arg)
         QStringLiteral("attackedYouThisTurn"),
         QStringLiteral("attackedBattleThisTurn")};
     const QString selector = arg.section(QLatin1Char('$'), 0, 0).section(QLatin1Char('/'), 0, 0);
-    static const QRegularExpression separators(QStringLiteral("[,.+!]"));
+    static const QRegularExpression separators(QStringLiteral("[,.+]"));
     const QStringList alternatives = selector.split(QLatin1Char(','), Qt::SkipEmptyParts);
     if (alternatives.isEmpty()) {
         return false;
     }
     for (const QString &alternative : alternatives) {
+        // A negated property matches cards off the battlefield too (`!attacking`): never drop hand or library.
+        if (alternative.contains(QLatin1Char('!'))) {
+            return false;
+        }
         bool needs = alternative.contains(QLatin1String("attacking ")); // the glued player spec
         for (const QString &word : alternative.split(separators, Qt::SkipEmptyParts)) {
             needs = needs || words.contains(word);
