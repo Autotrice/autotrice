@@ -279,7 +279,7 @@ struct CountExpr::Node
     QString least;
     QString toZone;                        ///< HistoryEntered: zone name entered
     QString fromZone;                      ///< HistoryEntered: zone name left, empty for any
-    bool lastTurn = false;                 ///< HistoryEntered: read the previous turn's moves (LastTurnEntered)
+    bool lastTurn = false;                 ///< HistoryEntered / HistoryDamageTaken: read the previous turn's record
     SpellFilter spellFilter;               ///< HistoryCast
     bool castByTriggeredPlayer = false;    ///< HistoryCast: only the triggered player's spells
     bool castByTriggeredActivator = false; ///< HistoryCast: only the triggered activator's spells
@@ -2759,8 +2759,10 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::HistoryDamageTaken:
             if (board.turnHistory) {
                 auto taken = [&](int id) {
-                    const int all = board.turnHistory->damageTaken.value(id, 0);
-                    const int combat = board.turnHistory->combatDamageTaken.value(id, 0);
+                    const int all = node.lastTurn ? board.turnHistory->damageTakenLastTurn.value(id, 0)
+                                                  : board.turnHistory->damageTaken.value(id, 0);
+                    const int combat = node.lastTurn ? board.turnHistory->combatDamageTakenLastTurn.value(id, 0)
+                                                     : board.turnHistory->combatDamageTaken.value(id, 0);
                     return node.listProp == QLatin1String("Combat")      ? combat
                            : node.listProp == QLatin1String("NonCombat") ? all - combat
                                                                          : all;
@@ -3210,6 +3212,71 @@ bool selectorLimitedToCaster(const QString &arg)
         }
     }
     return !selector.isEmpty();
+}
+
+/// Whether every alternative of @p arg needs combat facts (the combat-reference properties ValidSelector reads
+/// from a board's combat relations). No card in a hand or a library is in combat, so a ValidAll count can leave
+/// those zones out instead of refusing. An alternative that needs no combat fact - or that negates one, since
+/// `!attacking` matches every non-attacking card, hand and library included - keeps the ordinary caster guard.
+bool selectorNeedsCombatFacts(const QString &arg)
+{
+    static const QSet<QString> words = {
+        QStringLiteral("attacking"),
+        QStringLiteral("attackedThisCombat"),
+        QStringLiteral("blockedThisCombat"),
+        QStringLiteral("blocking"),
+        QStringLiteral("unblocked"),
+        QStringLiteral("blocked"),
+        QStringLiteral("attackingYou"),
+        QStringLiteral("attackingYouOrYourPW"),
+        QStringLiteral("attackingYouOrYourPWLKI"),
+        QStringLiteral("blockingSource"),
+        QStringLiteral("blockedBySource"),
+        QStringLiteral("blockedBySourceLKI"),
+        QStringLiteral("blockingTriggeredAttacker"),
+        QStringLiteral("blockingRemembered"),
+        QStringLiteral("blockedRemembered"),
+        QStringLiteral("blockedByRemembered"),
+        QStringLiteral("isBlockedByRemembered"),
+        QStringLiteral("blockingSelf"),
+        QStringLiteral("blockingCreatureYouCtrl"),
+        QStringLiteral("blockingEnchanted"),
+        QStringLiteral("blockingEquipped"),
+        QStringLiteral("IsGoaded"),
+        QStringLiteral("enlisted"),
+        QStringLiteral("enlistedThisCombat"),
+        QStringLiteral("attackersBandedWith"),
+        QStringLiteral("attackingAlone"),
+        QStringLiteral("blockingAlone"),
+        QStringLiteral("hadToAttackThisCombat"),
+        QStringLiteral("TriggeredAttackers"),
+        QStringLiteral("NotDefinedTriggeredAttackers"),
+        QStringLiteral("attackingSame"),
+        QStringLiteral("blockedBySourceThisTurn"),
+        QStringLiteral("blockedByThisTurn"),
+        QStringLiteral("gotBlockedThisTurn"),
+        QStringLiteral("attackedYouThisTurn"),
+        QStringLiteral("attackedBattleThisTurn")};
+    const QString selector = arg.section(QLatin1Char('$'), 0, 0).section(QLatin1Char('/'), 0, 0);
+    static const QRegularExpression separators(QStringLiteral("[,.+]"));
+    const QStringList alternatives = selector.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (alternatives.isEmpty()) {
+        return false;
+    }
+    for (const QString &alternative : alternatives) {
+        // A negated property matches cards off the battlefield too (`!attacking`): never drop hand or library.
+        if (alternative.contains(QLatin1Char('!'))) {
+            return false;
+        }
+        bool needs = alternative.contains(QLatin1String("attacking ")); // the glued player spec
+        for (const QString &word : alternative.split(separators, Qt::SkipEmptyParts)) {
+            needs = needs || words.contains(word);
+        }
+        if (!needs) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool parseCountSelector(const QString &arg,
@@ -4076,11 +4143,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return node;
     }
     static const QRegularExpression damagedForm{QStringLiteral(
-        "^PlayerCount(Players|Opponents|RegisteredOpponents)\\$HasPropertywasDealt(Combat|NonCombat)?DamageThisTurn$")};
+        "^PlayerCount(Players|Opponents|RegisteredOpponents)\\$HasPropertywasDealt(Combat|NonCombat)?Damage"
+        "(ThisTurn|LastTurn)$")};
     if (const auto damaged = damagedForm.match(head); damaged.hasMatch()) {
         node->kind = Node::HistoryDamageTaken;
         node->listName = damaged.captured(1);
         node->listProp = damaged.captured(2);
+        node->lastTurn = damaged.captured(3) == QLatin1String("LastTurn");
         return node;
     }
     if (head == QLatin1String("Count$YouDescendedThisTurn")) {
@@ -5508,6 +5577,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     bool commandZone = false;
     bool selfOnly = false;
     bool zonesKnown = true;
+    bool allZones = false;
     for (const QString &part : keyword.split(QLatin1Char(','))) {
         // Only the first zone carries the `Valid` prefix (`ValidGraveyard,Exile`).
         QString zone = part.trimmed();
@@ -5538,10 +5608,16 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             // VALID-ALL: Forge's ValidAll names every matching card of the game, whichever zone it is in (a
             // commander may sit in the command zone, a graveyard or a library). The resolving board lists every
             // zone; hand and library are listed for the caster only, which the guard below keeps.
+            allZones = true;
             battlefieldZone = graveyardZone = exileZone = stackZone = handZone = libraryZone = commandZone = true;
         } else {
             zonesKnown = false; // a zone the board does not carry (Sideboard, ...)
         }
+    }
+    // A ValidAll selector that reads combat facts matches no card in a hand or a library (nothing there is in
+    // combat), so those two zones are left out instead of refusing the whole count.
+    if (allZones && selectorNeedsCombatFacts(arg)) {
+        handZone = libraryZone = false;
     }
     // Only the caster's own hand and library are listed: a selector another player's cards could match there stays
     // manual (#1909).

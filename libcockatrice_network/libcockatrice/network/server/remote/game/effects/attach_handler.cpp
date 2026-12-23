@@ -843,8 +843,13 @@ public:
     {
         // ATTACH-CHOOSER: the picking player (Kudzu's TriggeredCardController), else the caster.
         Server_Player *chooser = ctx.caster;
-        if (const QString reason = effecthandlers::chooserFor(link, ctx, ctx.caster, chooser); !reason.isEmpty()) {
+        bool chooserPending = false;
+        if (const QString reason = effecthandlers::chooserOrAsk(link, ctx, ctx.caster, chooser, chooserPending);
+            !reason.isEmpty()) {
             return reason;
+        }
+        if (chooserPending) {
+            return {}; // asked: the resolver reports the question
         }
         if (!ctx.library) {
             return QStringLiteral("the server has no card scripts; attach it by hand");
@@ -920,8 +925,13 @@ public:
     {
         // ATTACH-CHOOSER: the picking player (Kudzu's TriggeredCardController), else the caster.
         Server_Player *chooser = ctx.caster;
-        if (const QString reason = effecthandlers::chooserFor(link, ctx, ctx.caster, chooser); !reason.isEmpty()) {
+        bool chooserPending = false;
+        if (const QString reason = effecthandlers::chooserOrAsk(link, ctx, ctx.caster, chooser, chooserPending);
+            !reason.isEmpty()) {
             return reason;
+        }
+        if (chooserPending) {
+            return {}; // asked: the resolver reports the question
         }
         const QString valid = link.param(QStringLiteral("Choices"));
         // ATTACH-CHOICES: `Choices$ <sel>.sharesControllerWith AttachedBy Targeted` (Simic Guildmage) is the plain
