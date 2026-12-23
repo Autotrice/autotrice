@@ -214,6 +214,13 @@ public:
             }
             return reason;
         }
+        if (spec.chooserRemembered && spec.chooserId < 0) {
+            // CHOOSE-DEFINED: the script asks a remembered player, but no RepeatEach pass wrote one into the link.
+            const QString reason = QStringLiteral("can't tell which player makes this choice; choose by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
         const bool isName = spec.kind == rules::ChooseSpec::Name;
         // CHOOSE-TYPE-SPELLS: an instant or sorcery has no permanent to keep the choice on. The type lasts for this
         // resolve (RememberedCards::spellChosenType) and the later links read it as they are planned.
@@ -341,6 +348,7 @@ public:
             prompt.min = 1;
             prompt.max = 1;
             prompt.nameFilter = spec.validCards;
+            prompt.responderId = spec.chooserId; // CHOOSE-DEFINED: the RepeatEach pass player answers
             prompt.text = !spec.promptText.isEmpty() ? spec.promptText
                                                      : QStringLiteral("Choose a card name for %1").arg(nameOf(source));
             if (spec.promptText.isEmpty() && !spec.validDescription.isEmpty()) {
@@ -363,6 +371,7 @@ public:
             prompt.kind = PromptSpec::PickMode;
             prompt.min = 1;
             prompt.max = spec.anyNumber ? int(spec.options.size()) : 1;
+            prompt.responderId = spec.chooserId; // CHOOSE-DEFINED: the RepeatEach pass player answers
             prompt.text = isName    ? QStringLiteral("Choose a card name for %1").arg(nameOf(source))
                           : isColor ? QStringLiteral("Choose a color for %1").arg(nameOf(source))
                                     : QStringLiteral("Choose a type for %1").arg(nameOf(source));
@@ -451,6 +460,10 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         };
+        if (spec.chooserRemembered && spec.chooserId < 0) {
+            // CHOOSE-DEFINED: the script asks a remembered player, but no RepeatEach pass wrote one into the link.
+            return refuseBounds(QStringLiteral("can't tell which player chooses"));
+        }
         if (!spec.minExpr.isEmpty() && !effectsupport::evalAmount(spec.minExpr, ctx, &spec.min)) {
             return refuseBounds(QStringLiteral("can't work out the lowest number"));
         }
@@ -513,6 +526,7 @@ public:
             prompt.kind = PromptSpec::PickAmounts;
             prompt.min = qMax(0, spec.min);
             prompt.max = rules::ChooseNumberSpec::kMaxFree;
+            prompt.responderId = spec.chooserId; // CHOOSE-DEFINED: the RepeatEach pass player answers
             const QString title = link.param(QStringLiteral("ListTitle")).trimmed();
             prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(nameOf(ctx.spell));
             PromptOption o;
@@ -535,6 +549,7 @@ public:
             prompt.kind = PromptSpec::PickMode;
             prompt.min = 1;
             prompt.max = 1;
+            prompt.responderId = spec.chooserId; // CHOOSE-DEFINED: the RepeatEach pass player answers
             const QString title = link.param(QStringLiteral("ListTitle")).trimmed();
             prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(nameOf(ctx.spell));
             for (int n = spec.min; n <= spec.max; ++n) {
@@ -1213,8 +1228,10 @@ public:
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 // `Defined$ Player.IsRemembered` / `ChoiceController$ Remembered`: the player an earlier effect
-                // remembered, whose creatures `ControlledBy Remembered` names.
-                const int rememberedId = spec.chooserId >= 0 ? spec.chooserId : spec.controllerId;
+                // remembered, whose creatures `ControlledBy Remembered` names. `ChoiceOwner$` names the same player
+                // for the owner-based words (`RememberedPlayerOwn`).
+                const int rememberedId =
+                    spec.chooserId >= 0 ? spec.chooserId : (spec.ownerId >= 0 ? spec.ownerId : spec.controllerId);
                 if (rememberedId >= 0) {
                     facts.rememberedPlayerKnown = true;
                     facts.rememberedPlayerIds = {rememberedId};
@@ -1228,6 +1245,11 @@ public:
                     facts.offBattlefield = true; // `Permanent` must not match an instant in hand
                     facts.ownerKnown = true;     // outside the battlefield the zone's player owns the card
                     facts.youOwn = player == ctx.caster;
+                } else if (card->getOwnerPlayerId() >= 0) {
+                    // OWNED-BY: the owner is recorded on the permanent, and the caster is who "you" is here.
+                    facts.ownerKnown = true;
+                    facts.ownerId = card->getOwnerPlayerId();
+                    facts.youOwn = facts.ownerId == ctx.caster->getPlayerId();
                 }
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
@@ -1235,6 +1257,14 @@ public:
                         .arg(nameOf(card), spec.choices);
                 }
                 if (m == rules::Match::Yes) {
+                    if (spec.ownerId >= 0) {
+                        if (card->getOwnerPlayerId() < 0) {
+                            return QStringLiteral("can't tell who owns %1; choose by hand").arg(nameOf(card));
+                        }
+                        if (card->getOwnerPlayerId() != spec.ownerId) {
+                            continue;
+                        }
+                    }
                     candidates.append(card);
                     for (int i = 0; i < categories.size(); ++i) {
                         const rules::Match in = categories.at(i).matches(facts);

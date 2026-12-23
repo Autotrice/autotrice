@@ -254,8 +254,9 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     // Left manual on purpose (#1957): `CheckOnTriggeredCard$ <SVar> <compare>` counts on the triggered card, but the
     // gate counts with the host as source, so a count such as `ControlledBy CardController` or `Card.StrictlySelf`
     // would read the wrong card. `ConditionYouCastThisTurn$` ("the second spell you cast") is a fact about one cast,
-    // not a count that may change before the recheck at resolution. `Condition*` on a T: line (ConditionCheckSVar$,
-    // ConditionPresent$) is read by Forge at resolution, not as a gate. All keep their reasons.
+    // not a count that may change before the recheck at resolution. `ConditionCheckSVar$` is read below as the gate
+    // (Forge tests it at resolution too, and the resolver rechecks the gate). A `Condition*` the gate does not read
+    // (`ConditionPresent$`) keeps its reason.
     // `Delirium$ True` on a Phase trigger is the Delirium condition; a trigger that already has a Condition$ keeps it
     // manual (the gate holds one condition).
     bool hasNamed = copy.has(QStringLiteral("Condition"));
@@ -352,6 +353,20 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
                 {QStringLiteral("CheckSVar"), QStringLiteral("PlayerCountPropertyYou$SpellsCastThisTurn")});
             copy.params.append({QStringLiteral("SVarCompare"), text});
             dropReason(QStringLiteral("ConditionYouCastThisTurn"));
+        }
+    }
+    // `ConditionCheckSVar$ <SVar>` / `ConditionSVarCompare$ <compare>` on a T: line: the count is tested when the
+    // trigger resolves. Read as the gate, it offers only while the count holds, and the resolver checks it again.
+    // Forge's compare defaults to GE1.
+    const QString conditionSVar = trigger.param(QStringLiteral("ConditionCheckSVar")).trimmed();
+    if (!conditionSVar.isEmpty() && !copy.has(QStringLiteral("CheckSVar")) &&
+        !copy.has(QStringLiteral("SVarCompare"))) {
+        copy.params.append({QStringLiteral("CheckSVar"), conditionSVar});
+        copy.params.append({QStringLiteral("SVarCompare"),
+                            trigger.param(QStringLiteral("ConditionSVarCompare"), QStringLiteral("GE1")).trimmed()});
+        present.append(QStringLiteral("ConditionCheckSVar"));
+        if (trigger.has(QStringLiteral("ConditionSVarCompare"))) {
+            present.append(QStringLiteral("ConditionSVarCompare"));
         }
     }
     // `Revolt$ True`: a permanent its controller had lost this turn, judged where the offer is made. Every event kind
