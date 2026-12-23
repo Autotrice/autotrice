@@ -55,6 +55,8 @@ inline bool plainBeforePause(const QString &api)
         "CopyPermanent",
         "ChooseCard",
         "ImmediateTrigger",
+        // T8-512: a DigUntil after a shuffle reveals from the library the pause was made for.
+        "DigUntil",
         // A Play that copies and casts a card makes a token the later links read (RememberPlayed): the resolver
         // pauses before them once it exists, like a Token link's.
         "Play",

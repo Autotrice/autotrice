@@ -727,6 +727,10 @@ public:
             // ZoneMoveSpec reads Shuffle$ for ChangeZone only.
             QStringList unsupported = spec.unsupported;
             unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
+            // T8-512: RememberChanged$ may be a selector; the memory write below reads it itself.
+            if (link.has(QStringLiteral("RememberChanged"))) {
+                unsupported.removeAll(QStringLiteral("zone-param:RememberChanged"));
+            }
             const bool hasShuffle = link.has(QStringLiteral("Shuffle"));
             const QString shuffleVal = link.param(QStringLiteral("Shuffle")).trimmed();
             shuffle = shuffleVal == QLatin1String("True");
@@ -1101,6 +1105,27 @@ public:
             // ones left behind), even if none.
             for (const Move &m : moves) {
                 if (!ctx.remembered->cards.contains(m.card)) {
+                    ctx.remembered->cards.append(m.card);
+                }
+            }
+            ctx.remembered->produced = true;
+        } else if (ctx.remembered && changeAll && link.has(QStringLiteral("RememberChanged"))) {
+            // T8-512: a RememberChanged$ selector (Collision of Realms: `Card.!token`) remembers only the moved cards
+            // it matches. Facts are read now, before the move runs: a token is gone once it leaves the battlefield.
+            const QString remember = link.param(QStringLiteral("RememberChanged")).trimmed();
+            const rules::ValidSelector filter = rules::ValidSelector::parseWithSVars(remember, ctx.svars);
+            if (!filter.isSupported()) {
+                return QStringLiteral("this RememberChanged$ filter is not resolved by the server yet");
+            }
+            for (const Move &m : moves) {
+                Server_Player *cardOwner = nullptr;
+                const rules::CardFacts facts = fillCardFacts(m.holder, m.card, cardOwner);
+                const rules::Match match = filter.matches(facts);
+                if (match == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(m.card), remember);
+                }
+                if (match == rules::Match::Yes && !ctx.remembered->cards.contains(m.card)) {
                     ctx.remembered->cards.append(m.card);
                 }
             }
