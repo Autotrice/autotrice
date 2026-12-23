@@ -4243,6 +4243,8 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
     if (offer && offer->isOfferedTrigger() && offer->getOfferedEvent().defendingPlayer >= 0) {
         facts.triggeredDefenderKnown = true;
         facts.controlledByTriggeredDefender = offer->getOfferedEvent().defendingPlayer == controllerId;
+        // COMBAT-REFS: `TriggeredAttackedTarget` names the attacked player, which `attacking <spec>` reads.
+        facts.ownedBy.triggeredDefender = offer->getOfferedEvent().defendingPlayer;
     }
     if (offer && offer->isOfferedTrigger() && offer->getOfferedEvent().player >= 0) {
         facts.triggeredPlayerKnown = true;
