@@ -1809,8 +1809,9 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
         perm.append(QStringLiteral("prevent:RetiresEffect")); // only an Effect's line retires anything
     }
     out.gainsLife = r.param(QStringLiteral("GainsLife")).trimmed() == QLatin1String("True");
+    // RX2: a once-only Effect line gains life and retires; t8-487: a turn-long one (no tail) gains life on every
+    // prevented amount and stays. Both are read; a permanent's own line never gains life.
     if (out.gainsLife && !out.retiresEffect) {
-        reasons.append(QStringLiteral("prevent:GainsLife")); // only the once-only Effect line gains life
         perm.append(QStringLiteral("prevent:GainsLife"));
     }
     // RX3: effectReplacementLine marks an Effect line that deals the damage to a player instead.
@@ -2013,20 +2014,28 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
 }
 
 /// PREVENT-TOKEN: "prevent that damage and create that many tokens". Only combat damage (the one path that makes the
-/// tokens), tokens for "you", and a body that does nothing else.
+/// tokens), tokens for "you", and a body that does nothing else but optionally end in the self-exile tail (t8-487:
+/// Ria Ivor's Effect retires once the tokens are made).
 static ReplacementSpec::Prevention parsePreventionTokens(const CardFace &face, const ScriptAbility &r)
 {
     if (r.param(QStringLiteral("PreventionEffect")).trimmed() != QLatin1String("True")) {
         return {};
     }
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
-    static const QSet<QString> bodyKeys = {"TokenScript", "TokenAmount", "TokenOwner"};
+    static const QSet<QString> bodyKeys = {"TokenScript", "TokenAmount", "TokenOwner", "SubAbility"};
     static const QRegularExpression scriptName(QStringLiteral("^[A-Za-z0-9_]+$"));
     const QString script = body.param(QStringLiteral("TokenScript")).trimmed();
     const QString owner = body.param(QStringLiteral("TokenOwner")).trimmed();
+    const QString tailName = body.param(QStringLiteral("SubAbility")).trimmed();
+    const ScriptAbility tail = ScriptAbility::parse(face.svars.value(tailName));
+    const bool retires = tail.isValid() && tail.kind == QLatin1String("DB") &&
+                         tail.api == QLatin1String("ChangeZone") && tail.params.size() == 3 &&
+                         tail.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+                         tail.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+                         tail.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
     if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("Token") ||
         !onlyKeys(body, bodyKeys) || !scriptName.match(script).hasMatch() ||
-        (!owner.isEmpty() && owner != QLatin1String("You")) ||
+        (!owner.isEmpty() && owner != QLatin1String("You")) || (!tailName.isEmpty() && !retires) ||
         face.svars.value(body.param(QStringLiteral("TokenAmount")).trimmed()).trimmed() !=
             QLatin1String("ReplaceCount$DamageAmount")) {
         return {};
@@ -2036,6 +2045,7 @@ static ReplacementSpec::Prevention parsePreventionTokens(const CardFace &face, c
         out.reasons.append(QStringLiteral("prevent:IsCombat"));
     }
     out.tokenScript = script;
+    out.retiresEffect = retires;
     return out;
 }
 
@@ -2670,7 +2680,10 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
         (!prevention.isEmpty() && prevention != QLatin1String("True"))) {
         return false;
     }
-    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    // `ReplaceWith$` names an SVar; an inline `DB$ ...` body (t8-487: effectReplacementLine rewrites one) is read too.
+    const QString bodyText = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()).trimmed();
+    const ScriptAbility body =
+        ScriptAbility::parse(bodyText.isEmpty() ? r.param(QStringLiteral("ReplaceWith")).trimmed() : bodyText);
     if (!body.isValid() || body.kind != QLatin1String("DB")) {
         return false;
     }

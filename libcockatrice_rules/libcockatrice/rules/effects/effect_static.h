@@ -184,7 +184,8 @@ struct EffectReplacementLine
     /// prevented).
     bool retiresEffect = false;
     /// RX2: the body before the tail was `DB$ GainLife | Defined$ You | LifeAmount$ <ReplaceCount$DamageAmount>`: the
-    /// line is the same plain prevention with `GainsLife$ True`, and its controller gains the prevented amount.
+    /// line is the same plain prevention with `GainsLife$ True`, and its controller gains the prevented amount. The
+    /// tail may be absent (t8-487): then @ref retiresEffect stays false and the shield lasts.
     bool gainsLife = false;
 };
 /// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.

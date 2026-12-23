@@ -221,9 +221,10 @@ TEST_F(PeekRevealTargetTest, SupportCheck)
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ TargetedAndYou"))
             .isEmpty());
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 2"))
-            .isEmpty());
+    // t8-474: each target player's library is read, so two targets are fine.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Player | TargetMin$ 2 | "
+                                                    "TargetMax$ 2")),
+              QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | RevealOptional$ True"))
             .isEmpty());

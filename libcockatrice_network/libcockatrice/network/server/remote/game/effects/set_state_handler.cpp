@@ -507,6 +507,13 @@ public:
         return {QStringLiteral("SetState"), QStringLiteral("Meld"), QStringLiteral("UnlockDoor")};
     }
 
+    /// T8-474: plan() turns every entry of EffectPlanContext::targets over, one effect each. Meld and UnlockDoor
+    /// links keep one target: their bounds are refused by their own checks.
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (link.api == QLatin1String("UnlockDoor")) {
@@ -550,10 +557,17 @@ public:
                 return {}; // nothing remembered: nothing to turn over
             }
         } else if (spec.target == rules::SetStateSpec::Targeted) {
-            if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
+            // T8-474: the link may take several arrows ("turn any number of target creatures face down"); each one
+            // is a subject. A player target is not a permanent the server can turn over.
+            if (!ctx.targeted || ctx.targets.isEmpty() || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
-            subjects.append({nullptr, ctx.targetCard, ctx.targetController});
+            for (const EffectTarget &each : ctx.targets) {
+                if (!each.card) {
+                    return QStringLiteral("this effect needs a permanent as its target");
+                }
+                subjects.append({nullptr, each.card, each.controller});
+            }
         } else {
             Server_Card *self = ctx.sourcePermanent;
             if (!self || !self->getZone() || self->getZone()->getName() != ZoneNames::TABLE) {
@@ -562,17 +576,19 @@ public:
             subjects.append({nullptr, self, qobject_cast<Server_Player *>(self->getZone()->getPlayer())});
         }
         QList<std::shared_ptr<PlannedEffect>> planned;
-        for (const EffectTarget &subject : subjects) {
+        // Plans one permanent of the link: nothing to do or planned is an empty string, a permanent that can't be
+        // turned over is its reason. The caller decides whether that reason refuses the whole effect.
+        const auto planOne = [&](const EffectTarget &subject) -> QString {
             Server_Card *card = subject.card;
             Server_AbstractPlayer *controller = subject.controller;
             if (turnDown && card->getFaceDown()) {
-                continue; // already face down: nothing to do
+                return {}; // already face down: nothing to do
             }
             // A card an earlier link puts onto the battlefield is still where it was: it may enter face down, and the
             // turn-up step itself leaves it alone if it comes in face up.
             const bool entering = ctx.remembered && ctx.remembered->enteringBattlefield.contains(card);
             if (turnUp && !card->getFaceDown() && !entering) {
-                continue; // already face up: nothing to do
+                return {}; // already face up: nothing to do
             }
             // A `Event$ TurnFaceUp | Layer$ CantHappen` line keeps it face down (Karlov Watchdog, Unable to Scream).
             if (turnUp && !entering && ctx.library &&
@@ -584,7 +600,7 @@ public:
             }
             // A `Mode$ ...CantTransform` static keeps the permanent on the face it shows.
             if (spec.mode == rules::SetStateSpec::Transform && !serverrules::canTransform(card)) {
-                continue;
+                return {};
             }
             if ((card->getFaceDown() && !turnUp) || card->getDestroyOnZoneChange() ||
                 !card->getTokenScript().isEmpty() || card->isOfferedTrigger()) {
@@ -592,7 +608,7 @@ public:
             }
             if (turnUp) {
                 planned.append(std::make_shared<TurnFaceUpEffect>(controller, card));
-                continue;
+                return {};
             }
             const auto lookup = ctx.library->find(card->getName());
             if (!lookup) {
@@ -609,13 +625,23 @@ public:
                 }
                 planned.append(std::make_shared<TurnFaceDownEffect>(controller, card, faceDownSetTypes(spec),
                                                                     ctx.spell ? nameOf(ctx.spell) : QString()));
-                continue;
+                return {};
             }
             const bool flip = spec.mode == rules::SetStateSpec::Flip;
             if (flip ? !layout.flip : !layout.doubleFaced) {
                 return QStringLiteral("%1 has no other face to turn to; do it by hand").arg(nameOf(card));
             }
             planned.append(std::make_shared<SetStateEffect>(controller, card, layout.faceNames, flip));
+            return {};
+        };
+        for (const EffectTarget &subject : subjects) {
+            const QString reason = planOne(subject);
+            // With several targets one permanent that can't be turned over does not cancel the rest (CR 608.2b):
+            // it is skipped and the others are acted on. A single target keeps its refusal, so that form stays
+            // manual.
+            if (!reason.isEmpty() && subjects.size() == 1) {
+                return reason;
+            }
         }
         for (const auto &effect : planned) {
             out.effects.append(effect);
