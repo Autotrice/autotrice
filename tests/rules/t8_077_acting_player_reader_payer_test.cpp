@@ -103,8 +103,7 @@ TEST(T8077ActingPlayerReaderPayer, TapTypeCostIsPaidByTheDefinedPayer)
     EXPECT_EQ(pay.param(QStringLiteral("Defined")), QStringLiteral("TriggeredCardLKIController"));
     EXPECT_EQ(pay.param(QStringLiteral("CardChoices")), QStringLiteral("Card.TriggeredCard.YouCtrl"));
     // At payment time the payer is the one the unless question named.
-    EXPECT_EQ(spec.paymentLinks(5).first().param(QStringLiteral("Defined")),
-              QStringLiteral("RepeatEachPlayer:5"));
+    EXPECT_EQ(spec.paymentLinks(5).first().param(QStringLiteral("Defined")), QStringLiteral("RepeatEachPlayer:5"));
     EXPECT_TRUE(supported("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
                           "ValidCard$ Creature.OppCtrl+untapped | Execute$ TrigToken | TriggerZones$ Battlefield\n"
                           "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_vampire | "

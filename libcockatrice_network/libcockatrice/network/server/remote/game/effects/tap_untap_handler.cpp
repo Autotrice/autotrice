@@ -726,10 +726,9 @@ public:
                 if (c->getTapped() || (ctx.isLeaving && ctx.isLeaving(c)) || !serverrules::exists(c)) {
                     continue;
                 }
-                rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, owner == picker,
-                                                               c == ctx.sourcePermanent,
-                                                               ctx.sourcePermanent &&
-                                                                   ctx.sourcePermanent->getParentCard() == c);
+                rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, c, owner == picker, c == ctx.sourcePermanent,
+                                         ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == c);
                 effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
                 // A RepeatEach pass frames its player as the remembered one: `CardChoices$ ...RememberedPlayerCtrl`
                 // is that player's cards.
