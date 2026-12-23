@@ -75,6 +75,9 @@ struct CopySpec
     // CopyPermanent token flags.
     bool tapped = false;      ///< `TokenTapped$ True`
     bool attacking = false;   ///< `TokenAttacking$ True`
+    /// `TokenAttacking$ TriggeredAttackedTarget`: the tokens attack the player the trigger saw attacked (Echoing
+    /// Assault), read from the event record instead of asking or using the source's own attack.
+    bool attackingTriggeredTarget = false;
     bool populate = false;    ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
     QStringList pumpKeywords; ///< `PumpKeywords$ Haste & Flying`, in order
     QStringList addTypes;     ///< `AddTypes$ Artifact & Legendary`, in order

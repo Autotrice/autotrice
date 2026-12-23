@@ -265,12 +265,15 @@ struct Parser
         }
     }
 
-    void validOf(const QString &text, ValidSelector &out, bool allowX = false)
+    void validOf(const QString &text, ValidSelector &out, bool allowX = false, bool allowCombatRefs = false)
     {
         // SELX: a targeted copy reads the SVar its selector names (`Creature.cmcLEX`), which the server works out
         // from the ability's SVar when it reads the legal targets. Other selector slots (Choices$, CloneTarget$)
         // have no X binding, so they keep the plain parse.
-        out = allowX ? ValidSelector::parseWithSVars(text, &svars) : ValidSelector::parse(text);
+        // COMBAT-REFS: a CopyPermanent targets a battlefield permanent, whose combat entry the target picker fills
+        // (`Creature.attacking TriggeredAttackedTarget`), so its target may read them.
+        out = allowX ? ValidSelector::parseWithSVars(text, &svars, allowCombatRefs)
+                     : ValidSelector::parse(text, false, false, allowCombatRefs);
         for (const QString &part : out.unsupported) {
             refuse(QStringLiteral("valid:") + part);
         }
@@ -611,7 +614,8 @@ struct Parser
             }
             // A player target (`Controller$ TargetedPlayer`) is not a card selector.
             if (!spec.targetsController()) {
-                validOf(cards, spec.tgts, /*allowX=*/true);
+                validOf(cards, spec.tgts, /*allowX=*/true,
+                        /*allowCombatRefs=*/spec.api == CopySpec::Api::CopyPermanent);
             }
         } else if (key == QLatin1String("Controller")) {
             // already read: ValidTgts$ depends on it
@@ -689,7 +693,13 @@ struct Parser
         } else if (key == QLatin1String("TokenTapped")) {
             boolFlag(key, value, spec.tapped);
         } else if (key == QLatin1String("TokenAttacking")) {
-            boolFlag(key, value, spec.attacking);
+            if (value == QLatin1String("TriggeredAttackedTarget")) {
+                // The defender is the player the trigger saw attacked: the handler reads it from the event record.
+                spec.attacking = true;
+                spec.attackingTriggeredTarget = true;
+            } else {
+                boolFlag(key, value, spec.attacking);
+            }
         } else if (key == QLatin1String("PumpKeywords")) {
             QStringList bad;
             spec.pumpKeywords = pumpKeywords(value, &bad);

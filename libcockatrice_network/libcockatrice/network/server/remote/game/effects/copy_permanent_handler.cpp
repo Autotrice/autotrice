@@ -738,9 +738,14 @@ namespace
 {
 
 /// `TokenAttacking$ True` (rule 508.4): who the new tokens attack, chosen at plan time. What the source attacks, else
-/// the only opponent, else asked. Outside combat the tokens just enter. Sets @p pending when the question is open.
-QString
-chooseTokenDefender(const EffectPlanContext &ctx, Server_Player *controller, int &playerId, int &cardId, bool &pending)
+/// the only opponent, else asked. `TokenAttacking$ TriggeredAttackedTarget`: the player the trigger saw attacked.
+/// Outside combat the tokens just enter. Sets @p pending when the question is open.
+QString chooseTokenDefender(const EffectPlanContext &ctx,
+                            Server_Player *controller,
+                            bool fromTrigger,
+                            int &playerId,
+                            int &cardId,
+                            bool &pending)
 {
     playerId = -1;
     cardId = -1;
@@ -749,6 +754,15 @@ chooseTokenDefender(const EffectPlanContext &ctx, Server_Player *controller, int
     if (ctx.game->getActivePlayer() != controller->getPlayerId() || ctx.game->getActivePhase() < combat::FIRST_PHASE ||
         ctx.game->getActivePhase() > combat::LAST_PHASE || !ctx.game->getCombat().isActive()) {
         return {};
+    }
+    if (fromTrigger) {
+        // `TokenAttacking$ TriggeredAttackedTarget`: the player the trigger saw attacked (the event record's
+        // defending player; the controller of an attacked planeswalker for the AttackedTarget$ form).
+        if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().defendingPlayer >= 0) {
+            playerId = ctx.spell->getOfferedEvent().defendingPlayer;
+            return {};
+        }
+        return QStringLiteral("the attacked player of this trigger is not known; make the token attack by hand");
     }
     if (const Server_Card *src = ctx.sourcePermanent; src && src->getZone()) {
         if (const auto *srcCtl = qobject_cast<Server_Player *>(src->getZone()->getPlayer())) {
@@ -898,7 +912,8 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         // `TokenAttacking$ True` on a populate (Ghired): the token enters tapped and attacking, the same choice the
         // other copy forms make.
         bool pending = false;
-        if (const QString reason = chooseTokenDefender(ctx, ctx.caster, attackPlayer, attackCard, pending);
+        if (const QString reason =
+                chooseTokenDefender(ctx, ctx.caster, spec.attackingTriggeredTarget, attackPlayer, attackCard, pending);
             !reason.isEmpty()) {
             return reason;
         }
@@ -1129,7 +1144,8 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
     int attackCard = -1;
     if (spec.attacking) {
         bool pending = false;
-        if (const QString reason = chooseTokenDefender(ctx, controller, attackPlayer, attackCard, pending);
+        if (const QString reason =
+                chooseTokenDefender(ctx, controller, spec.attackingTriggeredTarget, attackPlayer, attackCard, pending);
             !reason.isEmpty()) {
             return reason;
         }
@@ -1812,8 +1828,8 @@ public:
             int attackCard = -1;
             if (spec.attacking) {
                 bool pending = false;
-                if (const QString reason =
-                        chooseTokenDefender(ctx, controllers.first(), attackPlayer, attackCard, pending);
+                if (const QString reason = chooseTokenDefender(ctx, controllers.first(), spec.attackingTriggeredTarget,
+                                                               attackPlayer, attackCard, pending);
                     !reason.isEmpty()) {
                     return reason;
                 }

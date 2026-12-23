@@ -20,6 +20,8 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -29,7 +31,9 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -90,6 +94,12 @@ const char *kScripts[][2] = {
     // A creature that copies itself: the token keeps the body but loses Flying and gains Haste.
     {"shaper", "Name:Test Shaper\nManaCost:1\nTypes:Creature Human\nPT:1/1\nK:Flying\n"
                "A:AB$ CopyPermanent | Cost$ 0 | Defined$ Self | RemoveKeywords$ Flying | AddKeywords$ Haste\n"},
+    // A creature whose attack trigger copies itself attacking the player it attacked.
+    {"raider",
+     "Name:Test Raider\nManaCost:1 R\nTypes:Creature Goblin\nPT:2/2\n"
+     "T:Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Player | ValidAttackers$ Creature.YouCtrl | "
+     "Execute$ TrigCopy | TriggerZones$ Battlefield | TriggerDescription$ Copy an attacker.\n"
+     "SVar:TrigCopy:DB$ CopyPermanent | Defined$ Self | TokenTapped$ True | TokenAttacking$ TriggeredAttackedTarget\n"},
 };
 
 std::string makeDeck()
@@ -97,6 +107,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Shaper", "main");
+        deck.addCard("Test Raider", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -257,6 +268,35 @@ TEST(CopiesRemoveKeywordsSpec, CopyPermanentReadsRemoveKeywords)
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Self | RemoveKeywords$ Flying, Haste"));
 }
 
+// Parser: `TokenAttacking$ TriggeredAttackedTarget` is read on a copy link, and the attacking-player selector
+// accepts the trigger's attacked player.
+TEST(CopiesRemoveKeywordsSpec, AttackingTriggeredTargetIsRead)
+{
+    const auto supported = [](const char *ability, const char *extra = "") {
+        const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromUtf8(ability) +
+                              QLatin1Char('\n') + QString::fromUtf8(extra);
+        const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+        return s.abilities.size() == 1 && s.abilities[0].supported;
+    };
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Self | TokenAttacking$ TriggeredAttackedTarget"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Self | TokenAttacking$ Somebody"));
+    const QString triggerText = QStringLiteral(
+        "Name:Test\nManaCost:1\nTypes:Creature\nPT:1/1\n"
+        "T:Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Player | ValidAttackers$ Creature.YouCtrl | "
+        "Execute$ TrigCopy | TriggerZones$ Battlefield | TriggerDescription$ Copy an attacker.\n"
+        "SVar:TrigCopy:DB$ CopyPermanent | ValidTgts$ Creature.!token+attacking TriggeredAttackedTarget | "
+        "SetPower$ 1 | SetToughness$ 1 | TokenTapped$ True | TokenAttacking$ TriggeredAttackedTarget\n");
+    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(triggerText).faces[0]);
+    ASSERT_FALSE(s.abilities.isEmpty());
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(QLatin1Char(',')).toStdString();
+    EXPECT_EQ(rules::PlayerSpec::parse(QStringLiteral("TriggeredAttackedTarget")).kind,
+              rules::PlayerSpec::Kind::TriggeredDefendingPlayer);
+    const rules::ValidSelector sel =
+        rules::ValidSelector::parse(QStringLiteral("Creature.!token+attacking TriggeredAttackedTarget"), false, false,
+                                    true);
+    EXPECT_TRUE(sel.isSupported()) << sel.unsupported.join(QLatin1Char(',')).toStdString();
+}
+
 // A granted trigger whose Execute$ is the copy link is supported: the removal is part of the chain, not a blocker.
 TEST(CopiesRemoveKeywordsSpec, GrantedTriggerExecutingTheCopyIsSupported)
 {
@@ -307,6 +347,57 @@ TEST_F(CopiesRemoveKeywordsTest, CopyTokenLosesTheKeywordsAndUndoRemovesIt)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Shaper"), 1);
     EXPECT_TRUE(combatKeywordsOf(library, shaper).contains("Flying"));
+}
+
+// `TokenAttacking$ TriggeredAttackedTarget`: the copy attacks the player the trigger saw attacked, not what the
+// source attacks (the source is not attacking at all here).
+TEST_F(CopiesRemoveKeywordsTest, TriggeredAttackedTargetTokenAttacksThatPlayer)
+{
+    startGame();
+    game->setActivePhase(5); // declare attackers
+    Server_Card *raider = put(players[0], "Test Raider", ZoneNames::TABLE);
+    ASSERT_NE(raider, nullptr);
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(raider->getId());
+        cmd.set_defender_player_id(players[1]->getPlayerId());
+        cmd.set_defender_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::ATTACKERS);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdConfirmCombat(cmd, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr) << "the attack trigger is offered";
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(offer->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+    const CombatAttack *tokenAttack = nullptr;
+    for (const CombatAttack &attack : game->getCombat().getAttacks()) {
+        if (attack.attackerCardId != raider->getId()) {
+            tokenAttack = &attack;
+        }
+    }
+    ASSERT_NE(tokenAttack, nullptr) << "the copy joined the combat";
+    EXPECT_EQ(tokenAttack->defenderPlayerId, players[1]->getPlayerId());
 }
 
 } // namespace
