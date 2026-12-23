@@ -146,19 +146,19 @@ bool isSinglePlayerRef(const QString &value);
  */
 struct ControlSpellSpec
 {
-    QString kind;              ///< `SP`, `AB` or `DB`
-    QString validTgts;         ///< `ValidTgts$` as written, empty when the link reads `Defined$`
-    TargetSpec tgts;           ///< the target's player and card words
-    QString targetType;        ///< `TargetType$` as written
-    StackTargetKinds targetKinds; ///< which stack objects the target may be
-    QString defined;           ///< `Defined$` as written
-    QString mode = QStringLiteral("Gain"); ///< `Mode$`: `Gain` or `Exchange`
+    QString kind;                                  ///< `SP`, `AB` or `DB`
+    QString validTgts;                             ///< `ValidTgts$` as written, empty when the link reads `Defined$`
+    TargetSpec tgts;                               ///< the target's player and card words
+    QString targetType;                            ///< `TargetType$` as written
+    StackTargetKinds targetKinds;                  ///< which stack objects the target may be
+    QString defined;                               ///< `Defined$` as written
+    QString mode = QStringLiteral("Gain");         ///< `Mode$`: `Gain` or `Exchange`
     QString newController = QStringLiteral("You"); ///< `NewController$`
-    bool remember = false;        ///< `Remember$ True`
-    bool rememberTargets = false; ///< `RememberTargets$ True`
-    int targetMin = -1;           ///< `TargetMin$`, -1 when absent
-    int targetMax = -1;           ///< `TargetMax$`, -1 when absent
-    QStringList reasons;         ///< why the server can't act on this line; empty when it can
+    bool remember = false;                         ///< `Remember$ True`
+    bool rememberTargets = false;                  ///< `RememberTargets$ True`
+    int targetMin = -1;                            ///< `TargetMin$`, -1 when absent
+    int targetMax = -1;                            ///< `TargetMax$`, -1 when absent
+    QStringList reasons;                           ///< why the server can't act on this line; empty when it can
 
     [[nodiscard]] bool isSupported() const
     {
@@ -168,7 +168,6 @@ struct ControlSpellSpec
     /// One `ControlSpell` ability link; false when @p line is not one.
     static bool parse(const ScriptAbility &line, ControlSpellSpec &out);
 };
-
 
 } // namespace rules
 

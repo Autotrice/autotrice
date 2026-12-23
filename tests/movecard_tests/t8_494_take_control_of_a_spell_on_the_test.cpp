@@ -92,11 +92,10 @@ public:
 const char *kScripts[][2] = {
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"snatch", "Name:Test Snatch\nManaCost:2 U\nTypes:Instant\n"
-                "A:SP$ ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain\n"},
-    {"snatchlink",
-     "Name:Test Snatch Link\nManaCost:1 U\nTypes:Instant\n"
-     "A:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | SubAbility$ DBTake\n"
-     "SVar:DBTake:DB$ ControlSpell | Defined$ Targeted | Mode$ Gain\n"},
+               "A:SP$ ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain\n"},
+    {"snatchlink", "Name:Test Snatch Link\nManaCost:1 U\nTypes:Instant\n"
+                   "A:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | SubAbility$ DBTake\n"
+                   "SVar:DBTake:DB$ ControlSpell | Defined$ Targeted | Mode$ Gain\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"exchanger", "Name:Test Exchanger\nManaCost:2 U\nTypes:Creature Human Wizard\nPT:2/2\n"
                   "A:AB$ ControlSpell | Cost$ T | ValidTgts$ Card | TargetType$ Spell | Mode$ Exchange | "
@@ -225,8 +224,8 @@ protected:
         return response;
     }
 
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                  const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -311,11 +310,10 @@ protected:
 
 QStringList reasonsFor(const char *ability)
 {
-    const QString text =
-        QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) + QLatin1Char('\n');
+    const QString text = QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
+                         QLatin1Char('\n');
     const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
-    return support.abilities.isEmpty() ? QStringList{QStringLiteral("no ability read")}
-                                       : support.abilities[0].reasons;
+    return support.abilities.isEmpty() ? QStringList{QStringLiteral("no ability read")} : support.abilities[0].reasons;
 }
 
 } // namespace
@@ -325,7 +323,8 @@ TEST(ControlSpellSupportTest, ReadsTheTargetCardFormsAndRefusesTheRest)
     EXPECT_TRUE(reasonsFor("ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain").isEmpty());
     EXPECT_TRUE(reasonsFor("ControlSpell | ValidTgts$ Card.nonCreature | TargetType$ Spell | Mode$ Gain").isEmpty());
     EXPECT_TRUE(reasonsFor("ControlSpell | Defined$ Targeted | Mode$ Gain").isEmpty());
-    EXPECT_TRUE(reasonsFor("ControlSpell | Defined$ TriggeredSpellAbility | Mode$ Exchange | Remember$ True").isEmpty());
+    EXPECT_TRUE(
+        reasonsFor("ControlSpell | Defined$ TriggeredSpellAbility | Mode$ Exchange | Remember$ True").isEmpty());
     // No target and no Defined$: nothing to take control of.
     EXPECT_FALSE(reasonsFor("ControlSpell | Mode$ Gain").isEmpty());
     // Unknown mode, unknown Defined$ form and an unknown parameter stay manual.
@@ -333,13 +332,14 @@ TEST(ControlSpellSupportTest, ReadsTheTargetCardFormsAndRefusesTheRest)
     EXPECT_FALSE(reasonsFor("ControlSpell | Defined$ SourceFirstSpell | Mode$ Gain").isEmpty());
     EXPECT_FALSE(reasonsFor("ControlSpell | ValidTgts$ Card | Mode$ Gain | TargetValidTargeting$ Creature").isEmpty());
     // The GainControl half of Sudden Substitution: a filtered remembering and the imprinted card's controller.
-    const rules::ControlSpec gain = rules::ControlSpec::parse(
-        rules::ScriptAbility::parse("DB$ GainControl | Defined$ Remembered.Creature | NewController$ ImprintedController"));
+    const rules::ControlSpec gain = rules::ControlSpec::parse(rules::ScriptAbility::parse(
+        "DB$ GainControl | Defined$ Remembered.Creature | NewController$ ImprintedController"));
     EXPECT_TRUE(gain.isSupported()) << gain.reasons.join(',').toStdString();
     // Its ControlSpell half hands the spell to the player an earlier link remembered.
     rules::ControlSpellSpec toRemembered;
     ASSERT_TRUE(rules::ControlSpellSpec::parse(
-        rules::ScriptAbility::parse("DB$ ControlSpell | Defined$ Targeted | NewController$ Player.IsRemembered | Mode$ Gain"),
+        rules::ScriptAbility::parse(
+            "DB$ ControlSpell | Defined$ Targeted | NewController$ Player.IsRemembered | Mode$ Gain"),
         toRemembered));
     EXPECT_TRUE(toRemembered.isSupported()) << toRemembered.reasons.join(',').toStdString();
 }
@@ -379,8 +379,7 @@ TEST_F(ControlSpellTest, TheStolenSpellGoesToItsOwnersGraveyard)
     ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
 
     ASSERT_EQ(resolveCmd(players[0], bolt), Response::RespOk) << "the taker resolves it";
-    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().contains(bolt))
-        << "it goes to its owner's graveyard";
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().contains(bolt)) << "it goes to its owner's graveyard";
     EXPECT_FALSE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(bolt));
 }
 

@@ -332,7 +332,10 @@ private:
 class ControlSpellEffect : public PlannedEffect
 {
 public:
-    ControlSpellEffect(Server_Game *_game, Server_Card *_spell, Server_Player *_from, Server_Player *_to,
+    ControlSpellEffect(Server_Game *_game,
+                       Server_Card *_spell,
+                       Server_Player *_from,
+                       Server_Player *_to,
                        Server_Card *_exchangeWith = nullptr)
         : game(_game), spell(_spell), from(_from), to(_to), exchangeWith(_exchangeWith)
     {
@@ -815,8 +818,7 @@ public:
                 exchangeWith = ctx.sourcePermanent;
                 if (!exchangeWith || !exchangeWith->getZone() ||
                     exchangeWith->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-                    exchangeWith->getZone()->getPlayer() != taker ||
-                    (ctx.isLeaving && ctx.isLeaving(exchangeWith))) {
+                    exchangeWith->getZone()->getPlayer() != taker || (ctx.isLeaving && ctx.isLeaving(exchangeWith))) {
                     return QStringLiteral("the permanent to exchange is not on the battlefield; do it by hand");
                 }
                 if (exchangeWith == spell) {
@@ -866,8 +868,8 @@ public:
         if (spec.controllerIsTarget && ctx.targets.isEmpty() && spec.targetMin == 0) {
             return {}; // "up to one" with none chosen
         }
-        Server_Player *taker =
-            spec.controllerIsTarget ? (ctx.targeted ? ctx.targetPlayer : nullptr) : newControllerOf(spec.newController, ctx, why);
+        Server_Player *taker = spec.controllerIsTarget ? (ctx.targeted ? ctx.targetPlayer : nullptr)
+                                                       : newControllerOf(spec.newController, ctx, why);
         if (spec.controllerIsTarget && (!taker || taker->getConceded())) {
             return QStringLiteral("this effect needs a player as its target");
         }
