@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -416,6 +417,14 @@ protected:
     {
         return int(zone(player, ZoneNames::DECK)->getCards().size());
     }
+
+    static Response::ResponseCode undo(Server_Player *player, GameEventStorage &ges)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        ResponseContainer rc(0);
+        return player->processGameCommand(command, rc, ges);
+    }
 };
 
 TEST_F(SpliceTest, KodamasMightSplicedPumpsTheTargetAfterTheHostsOwnEffect)
@@ -448,6 +457,12 @@ TEST_F(SpliceTest, KodamasMightSplicedPumpsTheTargetAfterTheHostsOwnEffect)
     EXPECT_EQ(firstFacts.toughness, 3);
     EXPECT_EQ(secondFacts.power, 4); // 2/2 then the spliced +2/+2
     EXPECT_EQ(secondFacts.toughness, 4);
+
+    // The whole resolve (the host's link and the spliced one) undoes as one unit.
+    GameEventStorage undoGes;
+    ASSERT_EQ(undo(p, undoGes), Response::RespOk);
+    EXPECT_EQ(serverrules::factsOf(server.library, first, true).power, 2);
+    EXPECT_EQ(serverrules::factsOf(server.library, second, true).power, 2);
 }
 
 TEST_F(SpliceTest, ASplicedCardFollowsItsOwnSVarChainNotTheHosts)
