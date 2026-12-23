@@ -188,10 +188,10 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
             out.unsupported << QStringLiteral("valid:") + part;
         }
     }
-    for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
-        if (ability.has(key)) {
-            out.unsupported << QStringLiteral("param:%1.%2").arg(ability.api, key);
-        }
+    // RestrictValid is not refused here: parseManaLine reads it (ManaRestriction::parse) and the server's CostPayer
+    // enforces it when the mana is spent, for a reflected line as for any other.
+    if (ability.has(QStringLiteral("SubAbility"))) {
+        out.unsupported << QStringLiteral("param:%1.SubAbility").arg(ability.api);
     }
 }
 
@@ -1101,6 +1101,8 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         "AddAllCreatureTypes", "RemoveAllAbilities",
         // The colour layer reads AddColor$ beside the type change ("is a black Zombie").
         "AddColor",
+        // Goad$ is GoadStatic's; it judges the line's gate and affected set, so the type change still applies.
+        "Goad",
         // CDA-TYPE: the flag is a marker (AffectedZones reads a CDA as every zone); the type grant is the same.
         "CharacteristicDefining"};
     for (const auto &param : ability.params) {
