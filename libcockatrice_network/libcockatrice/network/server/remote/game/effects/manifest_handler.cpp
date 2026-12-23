@@ -510,8 +510,7 @@ public:
             return QStringLiteral("Manifest can't read Choices$ %1").arg(choices);
         }
         int amount = 1;
-        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
-            amount < 0) {
+        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 0) {
             return QStringLiteral("Manifest with a computed amount is not resolved by the server yet");
         }
         PromptSpec pick;
@@ -522,10 +521,11 @@ public:
         const QList<Server_Card *> cards = hand->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             Server_Card *card = cards[i];
-            const rules::Match m = selector.matches(
-                serverrules::factsOf(*ctx.library, card, true, false, false, ctx.sourcePermanent));
+            const rules::Match m =
+                selector.matches(serverrules::factsOf(*ctx.library, card, true, false, false, ctx.sourcePermanent));
             if (m == rules::Match::Unknown) {
-                return QStringLiteral("can't tell whether %1 matches %2; resolve it by hand").arg(nameOf(card), choices);
+                return QStringLiteral("can't tell whether %1 matches %2; resolve it by hand")
+                    .arg(nameOf(card), choices);
             }
             if (m != rules::Match::Yes) {
                 continue;

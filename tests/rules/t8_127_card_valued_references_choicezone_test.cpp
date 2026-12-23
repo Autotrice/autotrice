@@ -18,8 +18,7 @@ namespace
 
 FaceSupport checkFace(const QString &body)
 {
-    const QString text =
-        QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\n") + body + QLatin1Char('\n');
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\n") + body + QLatin1Char('\n');
     return checkSupport(CardScript::parse(text).faces[0]);
 }
 
@@ -65,16 +64,16 @@ TEST(T8_127CardValuedReferencesChoiceZone, ChangeZoneChoiceZoneComparisonIsCaseI
 // A ChoiceZone$ that is not the origin could narrow the pool: the server ignores it, so it stays manual.
 TEST(T8_127CardValuedReferencesChoiceZone, ChangeZoneKeepsChoiceZoneOtherThanOriginManual)
 {
-    const FaceSupport s = checkFace(
-        QStringLiteral("A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChoiceZone$ Graveyard"));
+    const FaceSupport s =
+        checkFace(QStringLiteral("A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChoiceZone$ Graveyard"));
     EXPECT_TRUE(hasReason(s, QStringLiteral("param:ChangeZone.ChoiceZone"))) << joined(s);
 }
 
 // A multi-zone origin is not equal to one named zone: the pick could be restricted to one of them.
 TEST(T8_127CardValuedReferencesChoiceZone, ChangeZoneKeepsAChoiceZoneNarrowingAMultiZoneOriginManual)
 {
-    const FaceSupport s = checkFace(
-        QStringLiteral("A:SP$ ChangeZone | Origin$ Hand,Graveyard | Destination$ Exile | ChoiceZone$ Hand"));
+    const FaceSupport s =
+        checkFace(QStringLiteral("A:SP$ ChangeZone | Origin$ Hand,Graveyard | Destination$ Exile | ChoiceZone$ Hand"));
     EXPECT_TRUE(hasReason(s, QStringLiteral("param:ChangeZone.ChoiceZone"))) << joined(s);
 }
 
@@ -108,8 +107,8 @@ TEST(T8_127CardValuedReferencesChoiceZone, GrantedChangeZoneReadsChoiceZoneEqual
 // Scroll of Fate: "you may manifest a card from your hand".
 TEST(T8_127CardValuedReferencesChoiceZone, ManifestReadsAHandChoices)
 {
-    const FaceSupport s = checkFace(
-        QStringLiteral("A:AB$ Manifest | Cost$ T | Choices$ Card.YouCtrl | ChoiceZone$ Hand"));
+    const FaceSupport s =
+        checkFace(QStringLiteral("A:AB$ Manifest | Cost$ T | Choices$ Card.YouCtrl | ChoiceZone$ Hand"));
     EXPECT_TRUE(reasonsOf(s).isEmpty()) << joined(s);
 }
 
@@ -124,8 +123,7 @@ TEST(T8_127CardValuedReferencesChoiceZone, ManifestReadsAHandChoicesOfOwnCards)
 // Another zone is not the caster's hand: the handler reads only the hand.
 TEST(T8_127CardValuedReferencesChoiceZone, ManifestKeepsANonHandChoiceZoneManual)
 {
-    const FaceSupport s =
-        checkFace(QStringLiteral("A:AB$ Manifest | Choices$ Card.YouCtrl | ChoiceZone$ Graveyard"));
+    const FaceSupport s = checkFace(QStringLiteral("A:AB$ Manifest | Choices$ Card.YouCtrl | ChoiceZone$ Graveyard"));
     EXPECT_TRUE(hasReason(s, QStringLiteral("param:Manifest.ChoiceZone"))) << joined(s);
 }
 
@@ -140,8 +138,7 @@ TEST(T8_127CardValuedReferencesChoiceZone, ManifestKeepsAHandChoicesWithADefined
 // A pool that is not the caster's own cards is not offered.
 TEST(T8_127CardValuedReferencesChoiceZone, ManifestKeepsAnOpponentHandChoicesManual)
 {
-    const FaceSupport s =
-        checkFace(QStringLiteral("A:AB$ Manifest | Choices$ Card.OppCtrl | ChoiceZone$ Hand"));
+    const FaceSupport s = checkFace(QStringLiteral("A:AB$ Manifest | Choices$ Card.OppCtrl | ChoiceZone$ Hand"));
     EXPECT_TRUE(hasReason(s, QStringLiteral("param:Manifest.Choices"))) << joined(s);
 }
 

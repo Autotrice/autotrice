@@ -132,9 +132,8 @@ const char *kScripts[][2] = {
                         "RememberChanged$ True | SubAbility$ DBCloak\n"
                         "SVar:DBCloak:DB$ Cloak | Defined$ Remembered | Amount$ 2\n"},
     // CHOICE-ZONE: Scroll of Fate's pick from the caster's own hand.
-    {"manifesthand",
-     "Name:Test Manifest Hand\nManaCost:2 U\nTypes:Sorcery\n"
-     "A:SP$ Manifest | Choices$ Card.YouCtrl | ChoiceZone$ Hand\n"},
+    {"manifesthand", "Name:Test Manifest Hand\nManaCost:2 U\nTypes:Sorcery\n"
+                     "A:SP$ Manifest | Choices$ Card.YouCtrl | ChoiceZone$ Hand\n"},
 };
 
 std::string makeDeck()

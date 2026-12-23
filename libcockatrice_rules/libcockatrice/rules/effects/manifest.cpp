@@ -72,11 +72,10 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         }
         return false;
     };
-    const bool handChoices =
-        ability.api == QLatin1String("Manifest") && namesOwnHand(choices) &&
-        ability.param(QStringLiteral("ChoiceZone")).trimmed() == QLatin1String("Hand") &&
-        !ability.has(QStringLiteral("DefinedPlayer")) && !ability.has(QStringLiteral("ValidTgts")) &&
-        !ability.has(QStringLiteral("Defined"));
+    const bool handChoices = ability.api == QLatin1String("Manifest") && namesOwnHand(choices) &&
+                             ability.param(QStringLiteral("ChoiceZone")).trimmed() == QLatin1String("Hand") &&
+                             !ability.has(QStringLiteral("DefinedPlayer")) &&
+                             !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined"));
     if (handChoices) {
         allowed.insert(QStringLiteral("Choices"));
         allowed.insert(QStringLiteral("ChoiceZone"));
