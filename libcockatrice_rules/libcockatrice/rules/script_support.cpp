@@ -914,6 +914,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasLifeAmount = true; // TriggerCount$LifeAmount
             break;
         case TriggerSpec::Event::Foretell:
+        case TriggerSpec::Event::CollectEvidence:
             scope.hasTriggeredPlayer = true;
             break;
         case TriggerSpec::Event::RingTemptsPlayer:
