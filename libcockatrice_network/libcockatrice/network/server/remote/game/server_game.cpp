@@ -2797,7 +2797,8 @@ int Server_Game::preventShieldOf(int playerId, int cardId, const Server_Card *so
 {
     qint64 total = 0;
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.preventAmount > 0 && buff.targetPlayerId == playerId && buff.targetCardId == cardId &&
+        if (buff.preventAmount > 0 &&
+            (buff.preventAnyVictim || (buff.targetPlayerId == playerId && buff.targetCardId == cardId)) &&
             (!source || preventShieldFrom(buff, source))) {
             total += buff.preventAmount;
         }
