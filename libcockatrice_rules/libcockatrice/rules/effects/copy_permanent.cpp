@@ -25,9 +25,10 @@
 // `RememberTokens$ True` is read only when no later link of the chain names the remembered tokens (they do not exist
 // while the chain is planned); see CopySpec::rememberTokens. `PumpKeywords$` with `AtEOT$` is applied as keywords on
 // the tokens; without it, other durations) and CopySpellAbility stay manual. A Clone's `CloneTarget$ Targeted` (its own
-// target becomes a copy of a `Choices$` pick), `Self`, `ParentTarget` and `Valid <selector>` are read; other
-// `CloneTarget$` values stay manual. The handler also refuses, per resolve, sources that are face down, tokens, copies
-// or not on the battlefield.
+// target becomes a copy of a `Choices$` pick), `Self`, `ParentTarget` and `Valid <selector>` (every permanent the
+// selector names becomes a copy of the card `Defined$ Targeted` names: this link's target or the earlier link's,
+// asking first when the line is optional) are read; other `CloneTarget$` values stay manual. The handler also refuses,
+// per resolve, sources that are face down, tokens, copies or not on the battlefield.
 //
 // T5A-COPY-SUBJECT: a copy subject (`Defined$` on both APIs, `CloneTarget$` on Clone) written as `Enchanted`,
 // `Exiled` / `ExiledWith`, `Valid <selector>` or `Triggered*LKICopy` is read by CopySpec::isSubjectForm, the shared
@@ -120,7 +121,9 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     // this turn only outlives the pump by an end step it doesn't survive); a pump with no `PumpDuration$` is a
     // permanent keyword on the token, the same exception `AddKeywords$` is. Otherwise it stays manual. A populate
     // copies with no exceptions (copy_permanent_handler.cpp modsOf), so its pump is never applied as keywords and
-    // the end-of-turn haste allowance never applies to it (pumpIsHasteUntilEot is false for a populate).
+    // the end-of-turn haste allowance never applies to it (pumpIsHasteUntilEot is false for a populate); a populate
+    // whose only pump is Haste and which has an end-step duty is exempted below (populatePumpsHasteAtEot) and the
+    // handler arms the Haste as a buff instead.
     const bool pumpAsKeywords = spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
                                 (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot() ||
                                  spec.pumpIsHasteUntilNextTurn() || spec.duration == CopySpec::Duration::Permanent) &&
@@ -134,7 +137,16 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         reasons.append(QStringLiteral("duration:%1").arg(ability.api));
     }
     if (targeted && !spec.targetsController() && spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
-        reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, spec.defined));
+        // A Clone whose own target is the permanent that becomes the copy (`CloneTarget$ ThisTargetedCard`) reads
+        // `Defined$` as the card being copied: the two name different permanents, so it is not ambiguous. Keep this
+        // in step with cloneTargetIsSupported in copy_permanent_handler.cpp.
+        const bool cloneReadsDefined = spec.api == CopySpec::Api::Clone &&
+                                       spec.cloneTarget == QLatin1String("ThisTargetedCard") &&
+                                       spec.choices.isEmpty() && spec.targetMin != 0 && !spec.optional &&
+                                       DefinedSpec::parse(spec.defined).isSupported();
+        if (!cloneReadsDefined) {
+            reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, spec.defined));
+        }
     }
     if (spec.api == CopySpec::Api::CopyPermanent) {
         if (spec.populate && (targeted || !spec.defined.isEmpty())) {
@@ -144,10 +156,10 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }
         // Choices$: the caster picks one matching battlefield permanent to copy. The selector must be read, and the
-        // form has no target, no Defined$ and no other controller (the tokens go to the caster).
-        if (!spec.choices.isEmpty() &&
-            (!spec.choicesSelector.isSupported() || targeted || !spec.defined.isEmpty() || spec.attacking ||
-             (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
+        // form has no target, no Defined$ and no other controller (the tokens go to the caster). `TokenAttacking$`
+        // joins the combat in the handler's copy step, the same one the single-source copy uses.
+        if (!spec.choices.isEmpty() && (!spec.choicesSelector.isSupported() || targeted || !spec.defined.isEmpty() ||
+                                        (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("valid:CopyPermanent.Choices"));
         }
         if (!targeted && DefinedSpec::parse(spec.defined).kind == DefinedSpec::ValidCards) {
@@ -175,24 +187,30 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         const bool tokenTarget = targeted && !spec.targetsController() && targetsOnlyTokens(spec);
         if ((tokenTarget && (exceptions || (!spec.pumpKeywords.isEmpty() && !spec.pumpIsHasteUntilEot() &&
                                             !spec.pumpIsHasteUntilNextTurn()))) ||
-            (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || (spec.populate && exceptions) ||
+            (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords && !spec.populatePumpsHasteAtEot()) ||
+            (spec.populate && exceptions) ||
             (!spec.definedName.isEmpty() && (exceptions || !spec.pumpKeywords.isEmpty()))) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }
     } else {
         // `CloneTarget$ Targeted`: the link's own target becomes a copy of a permanent picked from `Choices$`.
-        // Every other value (Self, ReplacedCard, Valid ...) stays manual.
-        // The forms where this link's own target is what is copied (CLONE-TARGET): `Self` (the source becomes the
-        // copy), `ParentTarget` (the earlier link's target does) and `Valid <selector>` (every permanent it names
-        // does); each needs a chosen target, not a `Choices$` pick or an optional "up to" target.
+        // The forms where a target is what is copied (CLONE-TARGET): `Self` (the source becomes the copy),
+        // `ParentTarget` (the earlier link's target does) and `Valid <selector>` (every permanent it names does);
+        // each needs a chosen target, not a `Choices$` pick or an optional "up to" target.
         const bool copiesTarget = targeted && spec.choices.isEmpty() && spec.targetMin != 0 && !spec.optional;
+        // VALID-CLONE-TARGET: `CloneTarget$ Valid <selector>` copies the card `Defined$ Targeted` names - this
+        // link's own target or the one an earlier link of the chain chose (the resolver hands it over) - onto
+        // every permanent the selector names. The optional "you may" form is planned too (the handler asks the
+        // caster first); an "up to one" target is not, since an unchosen one leaves the copied card unnamed.
+        const bool validCloneTarget = spec.cloneTargetIsValid && spec.choices.isEmpty() &&
+                                      spec.defined == QLatin1String("Targeted") && spec.targetMin != 0 &&
+                                      spec.cloneTargetSelector.isSupported();
         const bool cloneForm =
             (spec.cloneTarget == QLatin1String("Targeted") && targeted && !spec.choices.isEmpty() &&
              spec.defined.isEmpty()) ||
             (copiesTarget && spec.defined.isEmpty() &&
              (spec.cloneTarget == QLatin1String("Self") || spec.cloneTarget == QLatin1String("ParentTarget"))) ||
-            (copiesTarget && spec.cloneTargetIsValid && spec.defined == QLatin1String("Targeted") &&
-             spec.cloneTargetSelector.isSupported()) ||
+            validCloneTarget ||
             // T5A-COPY-SUBJECT: a subject form names the permanent that becomes the copy (Enchanted, Exiled, a
             // Triggered*LKICopy object); the copied card comes from `Defined$`, `Choices$` or this link's target.
             (CopySpec::isSubjectForm(spec.cloneTarget) && !spec.cloneTargetIsValid &&

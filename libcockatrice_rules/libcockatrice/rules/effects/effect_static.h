@@ -128,6 +128,9 @@ struct DelayedTriggerSpec
     [[nodiscard]] bool remembersPlayers() const;
     bool thisTurn = false; ///< `ThisTurn$ True`: lapses at the end of this turn if it has not fired
     bool nextTurn = false; ///< `NextTurn$ True`: does not fire before the next turn
+    /// `Stackable$` (default True). False: resolving the link again while an identical delayed trigger from the same
+    /// source and controller is still active registers no second one.
+    bool stackable = true;
     /// `DelayedTriggerDefinedPlayer$ You` / `Targeted`: whose turn the delayed Phase trigger waits for (yours, or
     /// the player the link targeted). Empty when absent: any player's phase.
     QString definedPlayer;

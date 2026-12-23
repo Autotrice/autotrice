@@ -369,6 +369,7 @@ set(MOVECARD_STANDARD_TESTS
   mayplay_anyspend_test
   miracle_test
   mobilizekw_test
+  molten_impact_test
   movecounter_extra_test
   moved_runchain_test
   name_card_random_test
@@ -598,6 +599,7 @@ set(MOVECARD_STANDARD_TESTS
   sba_lethal_damage_test
   sba_test
   scry_default_test
+  scythe_specter_repeat_test
   search_each_test
   seek_make_card_test
   seek_to_zone_test
@@ -680,7 +682,9 @@ set(MOVECARD_STANDARD_TESTS
   t8_143_selector_relations_to_the_triggered_player_opp_test
   t8_155_key_damagedby_selector_across_3_effects_test
   t8_165_other_predicates_2_small_server_branch_pieces_test
+  t8_194_blocking_a_named_creature_attacking_or_blockin_test
   t8_269_effect_memory_remembered_and_imprinted_produc_p3_test
+  t8_335_effect_memory_remembered_and_imprinted_produc_p1_test
   t8_379_trigger_parameters_game_long_counter_p1_test
   t8_112_replacement_bodies_createtoken_test
   t8_251_spell_and_ability_property_selector_selector_p1_test
@@ -810,6 +814,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_188_changex_and_drainmana_handlers_two_single_rule_test
   train_t8_031_effect_memory_small_single_effect_pieces_2_test
   t8_094_copies_and_tokens_small_single_effect_pieces_test
+  t8_089_condition_gates_conditiondefined_test
   train_t8_106_effect_that_carries_its_own_activated_abilitie_test
   t8_183_copypermanent_subjects_enchanted_exiled_imprin_test
   t8_184_copypermanent_subjects_sacrificed_remembered_z_test
@@ -817,10 +822,15 @@ set(MOVECARD_STANDARD_TESTS
   t8_174_key_votecard_param_across_1_effects_test
   t8_181_hidden_rules_behind_started_slices_test
   train_t8_139_rest_of_mana_ability_predicates_on_a_test
+  t8_140_granted_abilities_small_single_effect_pieces_2_test
+  train_t8_201_choices_spells_and_defined_choosers_test
   t8_204_repeat_loops_and_dice_remaining_options_test
   t8_202_choices_names_colours_types_sources_test
+  t8_191_x_binding_in_trigger_filters_test
   train_t8_208_last_known_information_copies_of_the_triggered_test
+  t8_213_single_rules_that_each_block_one_card_test
   train_t8_254_spell_and_ability_property_selector_selector_p4_test
+  t8_255_spell_and_ability_property_selector_selector_p5_test
   train_t8_267_effect_memory_remembered_and_imprinted_produc_p1_test
   t8_185_balance_handler_test
   t8_196_combat_history_across_turns_test
@@ -828,17 +838,26 @@ set(MOVECARD_STANDARD_TESTS
   t8_311_continuous_static_keys_keys_part_2_of_p3_test
   t8_398_condition_gates_condition_p2_test
   train_t8_333_effect_options_small_single_effect_pieces_3_p1_test
+  t8_334_effect_options_small_single_effect_pieces_3_p2_test
   train_t8_339_replacement_bodies_draw_p1_test
   train_t8_341_replacement_bodies_draw_p3_test
   t8_367_card_valued_references_choosecard_forms_p1_test
   t8_407_damage_prevention_filters_test
   t8_417_zone_moves_that_leave_a_static_effect_test
   t8_412_turn_face_up_replacements_test
+  train_t8_425_new_controllers_and_token_owners_test
+  train_t8_431_mana_ability_costs_with_x_test
+  t8_420_target_count_and_target_forms_test
+  t8_432_mana_ability_costs_with_fixed_parts_test
+  train_t8_441_last_known_copies_test
   train_t8_444_guards_after_damage_destroy_or_counter_test
   t8_434_effect_remembers_what_it_moved_test
   train_t8_415_face_down_options_on_dig_setstate_and_test
   t8_416_random_picks_and_shuffle_options_on_zone_test
   t8_447_for_each_loop_leftovers_test
+  train_t8_460_copies_clones_and_granted_pieces_test
+  t8_458_moves_and_tokens_with_counters_and_after_test
+  train_t8_456_choices_and_for_each_loop_keys_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

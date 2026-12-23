@@ -64,6 +64,10 @@ struct RememberedCards
     /// An earlier link of this resolve remembered (possibly nothing). A `Defined$ Remembered` link with no earlier
     /// producer reads a remembering from another resolve, which the server doesn't keep, so it is refused.
     bool produced = false;
+    /// A link explicitly produced a remembered set even when it held nothing (Bookkeeping's RememberAll$): a pass
+    /// frame keeps `produced` when one ran inside it, so a later `IsRemembered` reads a known-empty set, not an
+    /// unknown one.
+    bool producedExplicitly = false;
     /// The most cards one player discarded in this resolve's RememberDiscarded Discard (Windfall); -1 when none ran.
     int highestDiscarded = -1;
     bool cleared = false; // F3-4: a `ClearRemembered$ True` Cleanup ran earlier in this chain

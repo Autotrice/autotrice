@@ -420,15 +420,20 @@ inline std::optional<bool> svarGateResult(const rules::ScriptAbility &link, int 
 inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlanContext &planning)
 {
     auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
+    // The remembered set as planned: the planning record is gone when the step runs, and later links of the chain
+    // (a Cleanup) may have cleared it, so a Remembered count is measured from this snapshot.
+    auto remembered = planning.remembered ? std::make_shared<RememberedCards>(*planning.remembered)
+                                          : std::shared_ptr<RememberedCards>();
     const bool statics = readsPowerOrToughness(link.param(QStringLiteral("ConditionCheckSVar")), *svars) ||
                          readsPowerOrToughness(link.param(QStringLiteral("ConditionSVarCompare")), *svars) ||
                          readsPowerOrToughness(link.param(QStringLiteral("OrOtherConditionSVarCompare")), *svars);
     const auto lastKnown = lastKnownTarget(planning);
-    return [link, svars, statics, planning, lastKnown](GameEventStorage &ges) {
+    return [link, svars, remembered, statics, planning, lastKnown](GameEventStorage &ges) {
         if (statics && planning.game) {
             planning.game->recomputeStatics(ges);
         }
         EffectPlanContext fresh = freshContext(planning);
+        fresh.remembered = remembered.get();
         fresh.targetLastKnown = lastKnown;
         fresh.svars = svars.get();
         fresh.players = serverrules::livePlayers(planning.game);
