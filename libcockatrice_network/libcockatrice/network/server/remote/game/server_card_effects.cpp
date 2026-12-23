@@ -533,6 +533,14 @@ bool hasRegenerate(const rules::CardScriptLibrary &library, const Server_Card *c
     return false;
 }
 
+/// The card's own script replaces its destruction with a regeneration (`Event$ Destroy | ValidCard$ Card.Self |
+/// Regeneration$ True`, read as ReplacementSpec::SelfRegeneration): it regenerates without spending a shield.
+bool hasSelfRegeneration(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
+    return face && rules::ReplacementSpec::hasSelfRegeneration(*face);
+}
+
 /// `NoRegen$ True` on a Destroy or DestroyAll link: the permanent is destroyed even through a shield.
 bool cantRegenerate(const rules::ScriptAbility &link)
 {
@@ -612,20 +620,25 @@ bool cantBeRegenerated(Server_Game *game,
     return false;
 }
 
-/// Whether a regeneration shield (MASS-S5) would replace the destruction of @p card on @p controller's battlefield:
-/// it has one and no CantRegenerate static covers it.
+/// Whether a regeneration shield (MASS-S5) or the card's own "if it would be destroyed, regenerate it" replacement
+/// would replace the destruction of @p card on @p controller's battlefield, with no CantRegenerate static covering it.
 bool wouldRegenerate(Server_Game *game,
                      const rules::CardScriptLibrary &library,
                      const Server_Player *controller,
                      const Server_Card *card)
 {
-    return controller && game->regenShieldsOf(controller->getPlayerId(), card->getId()) > 0 &&
-           !cantBeRegenerated(game, library, controller, card);
+    if (!controller) {
+        return false;
+    }
+    const bool shield = game->regenShieldsOf(controller->getPlayerId(), card->getId()) > 0;
+    return (shield || hasSelfRegeneration(library, card)) && !cantBeRegenerated(game, library, controller, card);
 }
 
-/// Uses up one regeneration shield on @p card: it is tapped and its damage healed instead of being destroyed. The
-/// undo step records the damage and tapped state it had, and the shield, so an undo puts all three back.
+/// Uses up one regeneration shield on @p card (or the card's own intrinsic regeneration replacement): it is tapped
+/// and its damage healed instead of being destroyed. The undo step records the damage and tapped state it had, and
+/// the shield, so an undo puts all three back.
 void regenerateCard(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
                     Server_Player *controller,
                     Server_Card *card,
                     ResolveRecord &record,
@@ -633,19 +646,26 @@ void regenerateCard(Server_Game *game,
                     int noticePlayerId)
 {
     const int playerId = controller->getPlayerId();
+    // A card whose own script regenerates it uses no shield buff: one it holds stays for a later destruction.
+    const bool intrinsic = hasSelfRegeneration(library, card);
     EndOfTurnBuff shield;
     bool found = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (buff.regenShield && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
-            shield = buff;
-            found = true;
-            break;
+    if (!intrinsic) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.regenShield && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
+                shield = buff;
+                found = true;
+                break;
+            }
         }
+        if (!found) {
+            return;
+        }
+        game->removeEotBuffs({shield});
     }
-    if (!found) {
-        return;
-    }
-    game->removeEotBuffs({shield});
+    // REGEN-THIS-TURN: the shield was used (or the card regenerates itself), so this permanent regenerated once more
+    // this turn. The resolve's history snapshot puts it back if the resolve is undone.
+    game->noteRegenerated(qMakePair(quintptr(card), card->getZoneChanges()));
     ResolveUndoStep undoStep;
     undoStep.kind = ResolveUndoStep::Handler;
     undoStep.handler = QStringLiteral("Regenerate");
@@ -653,7 +673,9 @@ void regenerateCard(Server_Game *game,
     undoStep.cardId = card->getId();
     undoStep.tappedBefore = card->getTapped();
     undoStep.delta = card->getDamage();
-    undoStep.addedBuffs = {shield};
+    if (found) {
+        undoStep.addedBuffs = {shield};
+    }
     undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("consume"));
     // Rule 701.19a: a regenerated creature is removed from combat. The whole combat is kept for the undo.
     if (game->getCombat().isActive()) {
@@ -820,6 +842,15 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
         }
         if (!*more) {
             reason = QStringLiteral("%1 does not control more lands than you")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Illegal;
+        }
+    }
+    if (spec.moreLifeThanYou) {
+        // AFTER-STACK `Player.hasMoreLife`: the player's life total beats the source's controller's, as of
+        // activation (Keeper of the Flame).
+        if (player->getLifeTotal() <= caster->getLifeTotal()) {
+            reason = QStringLiteral("%1 does not have more life than you")
                          .arg(QString::fromStdString(player->getUserInfo()->name()));
             return Legality::Illegal;
         }
@@ -1408,6 +1439,99 @@ QString controllerPropertyReason(const rules::CardScriptLibrary &library,
     return {};
 }
 
+/// AFTER-STACK: `ValidAfterStack$ Ability.IsTargeting <selector>` of @p link, for a player arrow of @p spell. The
+/// target must also satisfy the selector against @p caster as of activation (Keeper of the Flame: an opponent with
+/// more life than you). @p svars is the face's SVar map when the caller has it; the counted forms work out their
+/// amount from it (or from the spell's face).
+Legality afterStackTargetLegality(const rules::CardScriptLibrary &library,
+                                  const rules::ScriptAbility &link,
+                                  const QMap<QString, QString> *svars,
+                                  Server_Player *caster,
+                                  Server_Player *player,
+                                  const Server_Card *spell,
+                                  QString &reasonOut)
+{
+    if (!link.has(QStringLiteral("ValidAfterStack"))) {
+        return Legality::Legal;
+    }
+    QMap<QString, QString> ownSvars;
+    if (!svars && spell) {
+        const FaceChoice lookup = chooseFace(library, spell);
+        if (lookup.script && lookup.face >= 0) {
+            ownSvars = lookup.script->faces[lookup.face].svars;
+            svars = &ownSvars;
+        }
+    }
+    const rules::AfterStackTargets after =
+        rules::AfterStackTargets::parse(link.param(QStringLiteral("ValidAfterStack")), svars);
+    if (!after.written || !after.isSupported()) {
+        return Legality::Legal; // the support check keeps a script with such a form manual
+    }
+    // The selector's player base (`Player` / `Opponent`) restricts the target on its own, for the counted forms too:
+    // an `Opponent.HasCardsInHand_...` never admits the caster.
+    if (after.spec.players != rules::TargetSpec::None) {
+        const Legality base = playerTargetLegality(after.spec, link.param(QStringLiteral("ValidAfterStack")), caster,
+                                                   player, reasonOut, &library, spell);
+        if (base != Legality::Legal) {
+            return base;
+        }
+    }
+    if (after.compare == rules::PlayerSpec::CountCompare::None) {
+        return Legality::Legal;
+    }
+    // The counted forms: the amount (an SVar such as Y) is worked out from the board as the target is picked.
+    EffectPlanContext ctx;
+    ctx.game = caster ? caster->getGame() : nullptr;
+    ctx.caster = caster;
+    ctx.library = &library;
+    ctx.spell = const_cast<Server_Card *>(spell);
+    ctx.svars = svars;
+    // boardFor() fills your hand and graveyard by walking the players: without them a `Count$ValidHand` /
+    // `Count$ValidGraveyard` amount counts an empty board (Keeper of the Mind's Y could not be worked out).
+    ctx.players = ctx.game ? livePlayers(ctx.game) : QList<Server_Player *>();
+
+    int amount = 0;
+    if (!effectsupport::evalAmount(after.amount, ctx, &amount)) {
+        reasonOut = QStringLiteral("can't work out %1; resolve it by hand").arg(after.amount);
+        return Legality::Unknown;
+    }
+    const bool graveyard = after.counted == rules::AfterStackTargets::Counted::Graveyard;
+    const Server_CardZone *zone = player->getZones().value(graveyard ? QString::fromLatin1(ZoneNames::GRAVE)
+                                                                     : QString::fromLatin1(ZoneNames::HAND));
+    int matched = 0;
+    for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+        const rules::CardFacts facts =
+            serverrules::factsOf(library, card, graveyard ? false : player == caster, false, false, nullptr, false);
+        const rules::Match match = after.selector.matches(facts);
+        if (match == rules::Match::Unknown) {
+            reasonOut = QStringLiteral("can't tell which cards %1 has; resolve it by hand")
+                            .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Unknown;
+        }
+        matched += match == rules::Match::Yes ? 1 : 0;
+    }
+    bool holds = true;
+    switch (after.compare) {
+        case rules::PlayerSpec::CountCompare::AtLeast:
+            holds = matched >= amount;
+            break;
+        case rules::PlayerSpec::CountCompare::AtMost:
+            holds = matched <= amount;
+            break;
+        case rules::PlayerSpec::CountCompare::Exactly:
+            holds = matched == amount;
+            break;
+        case rules::PlayerSpec::CountCompare::None:
+            break;
+    }
+    if (!holds) {
+        reasonOut = QStringLiteral("%1 does not have the cards this target requires")
+                        .arg(QString::fromStdString(player->getUserInfo()->name()));
+        return Legality::Illegal;
+    }
+    return Legality::Legal;
+}
+
 /// `TargetType$ Spell.YouCtrl` / `Spell.OppCtrl` on a ChangeZone off the stack (Smirking Spelljacker): the targeted
 /// spell must be controlled by the caster (or by an opponent). A plain `Spell` has no controller filter here, and the
 /// counter family reads its own TargetType. Empty when the spell may be taken.
@@ -1502,6 +1626,10 @@ Legality readTarget(const rules::CardScriptLibrary &library,
         const Legality legality = playerTargetLegality(spec, valid, caster, player, reasonOut, &library, spell);
         if (legality != Legality::Legal) {
             return legality;
+        }
+        const Legality afterStack = afterStackTargetLegality(library, link, nullptr, caster, player, spell, reasonOut);
+        if (afterStack != Legality::Legal) {
+            return afterStack;
         }
         target.player = player;
         return Legality::Legal;
@@ -1916,7 +2044,8 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
     for (Server_Player *player : players) {
         if (spec.players != rules::TargetSpec::None && !constrained) {
             const Legality legality = playerTargetLegality(spec, valid, caster, player, ignored, &library, spell);
-            if (legality == Legality::Legal) {
+            if (legality == Legality::Legal &&
+                afterStackTargetLegality(library, link, nullptr, caster, player, spell, ignored) == Legality::Legal) {
                 Target target;
                 target.player = player;
                 out.append(target);
@@ -3742,8 +3871,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         return false;
     };
     // A player stat a RepeatEach iteration (or an EachVote$ vote) reads for player @p p: a count of their cards (read
-    // with them as the targeted player), their life total or a zone's size.
-    const auto repeatPlayerStat = [&](Server_Player *p, const QString &name) {
+    // with them as the targeted player), their life total or a zone's size. @p countSvars is the plan's rewritten
+    // SVar map: a count's named operand then reads the per-iteration form the support check judged, not chain state.
+    const auto repeatPlayerStat = [&](Server_Player *p, const QString &name,
+                                      const QMap<QString, QString> *countSvars = nullptr) {
         if (name.contains(QLatin1Char('$'))) {
             // REPEAT-COUNTS: a count of this player's cards, read with them as the targeted player.
             EffectPlanContext countContext;
@@ -3751,7 +3882,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             countContext.caster = caster;
             countContext.library = &library;
             countContext.spell = card;
-            countContext.svars = &face.svars;
+            countContext.svars = countSvars && !countSvars->isEmpty() ? countSvars : &face.svars;
+            countContext.resolveCardOwners = true; // the rewritten selector may read who owns the pass player's cards
             countContext.sourcePermanent = sourcePermanent;
             countContext.players = players;
             countContext.targetPlayer = p;
@@ -4185,7 +4317,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                     }
                     const int passFrom = int(chain.size());
-                    const auto stat = [&](const QString &name) { return repeatPlayerStat(p, name); };
+                    const auto stat = [&](const QString &name) { return repeatPlayerStat(p, name, &plan.countSvars); };
                     for (const rules::ScriptAbility &each_link : plan.instantiate(p->getPlayerId(), stat)) {
                         self(self, each_link, depth + 1);
                         if (halted) {
@@ -5147,7 +5279,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         const int passFrom = int(chain.size());
                         for (const rules::ScriptAbility &voted :
                              plan.instantiate(vote.voter->getPlayerId(), [&](const QString &name) {
-                                 return repeatPlayerStat(vote.voter, name);
+                                 return repeatPlayerStat(vote.voter, name, &plan.countSvars);
                              })) {
                             self(self, vote.votes >= 0 ? voteexpand::withVoteNum(voted, vote.votes) : voted, depth + 1);
                             if (halted) {
@@ -8173,7 +8305,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
             // CHOSEN-STATE: a `DefinedCards$ ChosenCard` loop is on the cards an earlier ChooseCard of this resolve
             // planned; the remembered set is not involved.
-            const QList<Server_Card *> subjects = plan.fromChosen ? remembered.chosen : remembered.cards;
+            QList<Server_Card *> subjects = plan.fromChosen ? remembered.chosen : remembered.cards;
             QString blocker;
             if (plan.fromChosen) {
                 blocker =
@@ -8186,6 +8318,34 @@ QString runResolveSegment(SegmentContext &seg,
             if (!blocker.isEmpty()) {
                 return refuseRepeat(blocker, QStringLiteral("the cards this effect repeats for can't be worked out "
                                                             "before the earlier effects run; resolve it by hand"));
+            }
+            if (plan.over == rules::RepeatEachPlan::Over::Cards) {
+                // #2586: `RepeatCards$ Card.greatestRememberedCMC`: the remembered cards the selector matches. Forge
+                // looks for them after the earlier links ran, so a card's controller is then its owner. Only a card
+                // still in a hand (a planned discard) is sure to give that player here.
+                const rules::ValidSelector selector = rules::ValidSelector::parse(plan.cardsValid);
+                const serverrules::RefCardsScope memoryRefs(nullptr, false, nullptr, false, &remembered.cards);
+                QList<Server_Card *> matching;
+                for (Server_Card *each : std::as_const(subjects)) {
+                    if (each->getZone()->getName() != QLatin1String(ZoneNames::HAND)) {
+                        return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-controller-unknown"),
+                                            QStringLiteral("the cards this effect repeats for can't be worked out "
+                                                           "before the earlier effects run; resolve it by hand"));
+                    }
+                    rules::CardFacts facts = factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+                    facts.rememberedKnown = true;
+                    facts.isRemembered = true;
+                    const rules::Match m = selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return refuseRepeat(QStringLiteral("repeat:RepeatEach.cards-unknown"),
+                                            QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                                .arg(nameOf(each), plan.cardsValid));
+                    }
+                    if (m == rules::Match::Yes) {
+                        matching.append(each);
+                    }
+                }
+                subjects = matching;
             }
             int group = 0;
             for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
@@ -10428,10 +10588,28 @@ QString runResolveSegment(SegmentContext &seg,
             int count = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), handlerContext, &count,
                                          QStringLiteral("1")) ||
-                count <= 0) {
+                count < 0) {
                 return QStringLiteral("this effect has no counter amount the server can read");
             }
+            if (count == 0) {
+                // A count that worked out to 0 (the targeted opponent controls no creatures) is an ordinary result:
+                // the link does nothing and the chain goes on. A RememberAmount link still records a known 0.
+                if (link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")) {
+                    remembered.produced = true;
+                    if (!remembered.amount) {
+                        remembered.amount = 0;
+                    }
+                }
+                ++supportedEffects;
+                continue;
+            }
             int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
+            // AUX-PLAYER-TARGET: a player named by ValidTgts$ is an actor (an X count, a chooser), not a counter
+            // subject: Defined$ names the permanents the counters go on.
+            const bool auxiliaryPlayerTarget =
+                targeted && rules::definedBesidePlayerTarget(link) && !allTargets.isEmpty() &&
+                std::all_of(allTargets.cbegin(), allTargets.cend(),
+                            [](const Target &each) { return each.player && !each.card; });
             if (api != QLatin1String("RemoveCounter")) {
                 // COUNTER-REPLACE: a line the server can't read (a player's counters, another amount) keeps this by
                 // hand.
@@ -10546,7 +10724,7 @@ QString runResolveSegment(SegmentContext &seg,
                         return why;
                     }
                 }
-            } else if (targeted) {
+            } else if (targeted && !auxiliaryPlayerTarget) {
                 if (!target.card && !allTargets.isEmpty()) { // empty: only the parts beside the targets (below)
                     return QStringLiteral("this spell targets a card, not a player");
                 }
@@ -10619,7 +10797,8 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             } else if (const rules::DefinedSpec named =
                            rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
-                       named.kind != rules::DefinedSpec::Self && named.kind != rules::DefinedSpec::Unsupported) {
+                       (named.kind != rules::DefinedSpec::Self || auxiliaryPlayerTarget) &&
+                       named.kind != rules::DefinedSpec::Unsupported) {
                 // COUNTERS-DEFINED: Targeted, Remembered, Enchanted and Equipped through the Defined resolver.
                 QList<EffectTarget> subjects;
                 if (named.kind == rules::DefinedSpec::Remembered && !remembered.pendingTokenGroups.isEmpty() &&
@@ -11793,7 +11972,7 @@ QString runResolveSegment(SegmentContext &seg,
                                                  caster->getPlayerId(), step.source, &library);
                 break;
             case Step::Regenerate:
-                regenerateCard(game, step.controller, step.card, record, ges, caster->getPlayerId());
+                regenerateCard(game, library, step.controller, step.card, record, ges, caster->getPlayerId());
                 break;
             case Step::Designation: {
                 Server_Player *holder = step.players.first();
@@ -13231,7 +13410,9 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         for (Server_Player *player : livePlayers(game)) {
             QString ignored;
             if (spec.players != rules::TargetSpec::None &&
-                playerTargetLegality(spec, valid, caster, player, ignored, &library, spell) == Legality::Legal) {
+                playerTargetLegality(spec, valid, caster, player, ignored, &library, spell) == Legality::Legal &&
+                afterStackTargetLegality(library, link, &svarsFace->svars, caster, player, spell, ignored) ==
+                    Legality::Legal) {
                 slotOut.add_legal_player_ids(player->getPlayerId());
             }
             Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
@@ -14480,7 +14661,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     // The creatures that died leave as one step (the same move as a resolve's lethal pass).
     moveDying(ges, record, dying, &dealt, noticePlayerId, true);
     for (const Damaged &m : regenerated) {
-        regenerateCard(game, m.controller, m.card, record, ges, noticePlayerId);
+        regenerateCard(game, library, m.controller, m.card, record, ges, noticePlayerId);
     }
 
     for (const Flag &flag : flags) {
@@ -14792,6 +14973,13 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             // Rule 702.12: an indestructible permanent is not destroyed.
             const rules::CardFacts facts = serverrules::factsOf(*library, token, true, false);
             if (facts.keywordsKnown && facts.keywords.contains(QStringLiteral("Indestructible"))) {
+                continue;
+            }
+            // Its own "if it would be destroyed, regenerate it" replacement applies here too: this move bypasses
+            // the Destroy handler, so never destroy it silently (the duty is spent, the regeneration is manual).
+            const rules::CardFace *face = token->getFaceDown() ? nullptr : serverrules::faceOf(*library, token);
+            if (face && rules::ReplacementSpec::hasSelfRegeneration(*face)) {
+                skipped(duty, token, QStringLiteral("it would regenerate"));
                 continue;
             }
         }

@@ -116,6 +116,8 @@ struct DelayedTriggerSpec
         bool card = false;                             ///< names cards (the handler gathers them)
         bool player = false;                           ///< names a player (PlayerSpec reads @ref form), not a card
         TriggeredObject event = TriggeredObject::None; ///< a card of the outer trigger's event
+        /// SPAWNER-REF: the part was written `Spawner>...`: @ref event is a card of the spawning trigger's event.
+        bool spawner = false;
     };
     /// `RememberObjects$`, split into its parts: e.g. `Targeted & SacrificedCards` is two card parts,
     /// `TargetedOwner & RememberedLKI` a player part and a card part. Empty when the line has none.
@@ -128,6 +130,9 @@ struct DelayedTriggerSpec
     [[nodiscard]] bool remembersPlayers() const;
     bool thisTurn = false; ///< `ThisTurn$ True`: lapses at the end of this turn if it has not fired
     bool nextTurn = false; ///< `NextTurn$ True`: does not fire before the next turn
+    /// `Stackable$` (default True). False: resolving the link again while an identical delayed trigger from the same
+    /// source and controller is still active registers no second one.
+    bool stackable = true;
     /// `DelayedTriggerDefinedPlayer$ You` / `Targeted`: whose turn the delayed Phase trigger waits for (yours, or
     /// the player the link targeted). Empty when absent: any player's phase.
     QString definedPlayer;

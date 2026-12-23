@@ -71,14 +71,21 @@ struct CopySpec
     {
         return controller == QLatin1String("Targeted") || controller == QLatin1String("TargetedPlayer");
     }
+    /// True when `ValidTgts$` names only a player and `Defined$` names that player's cards
+    /// (`Valid Creature.TargetedPlayerCtrl`): the arrow is a player, not the card the copy acts on.
+    [[nodiscard]] bool targetsPlayerOfDefined() const;
 
     // CopyPermanent token flags.
-    bool tapped = false;      ///< `TokenTapped$ True`
-    bool attacking = false;   ///< `TokenAttacking$ True`
-    bool populate = false;    ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
-    QStringList pumpKeywords; ///< `PumpKeywords$ Haste & Flying`, in order
-    QStringList addTypes;     ///< `AddTypes$ Artifact & Legendary`, in order
-    QStringList addKeywords;  ///< `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
+    bool tapped = false;    ///< `TokenTapped$ True`
+    bool attacking = false; ///< `TokenAttacking$ True`
+    /// `TokenAttacking$ TriggeredAttackedTarget`: the tokens attack the player the trigger saw attacked (Echoing
+    /// Assault), read from the event record instead of asking or using the source's own attack.
+    bool attackingTriggeredTarget = false;
+    bool populate = false;      ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
+    QStringList pumpKeywords;   ///< `PumpKeywords$ Haste & Flying`, in order
+    QStringList addTypes;       ///< `AddTypes$ Artifact & Legendary`, in order
+    QStringList addKeywords;    ///< `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
+    QStringList removeKeywords; ///< `RemoveKeywords$ Soulbond & Flying`: the copy loses these keywords
     /// Clone `NewName$ <name>`: "except its name is X" (CR 707.9b). The copy keeps that name, and a copy of the copy
     /// has it too.
     QString newName;
@@ -114,8 +121,8 @@ struct CopySpec
     QString durationText;                    ///< as written, empty when absent
 
     // CopySpellAbility.
-    bool mayChooseTarget = false; ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
-    QString targetType;           ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
+    bool mayChooseTarget = false;    ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
+    QString targetType;              ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
     StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader
     /// `TargetValidTargeting$`: what the targeted stack object must itself target (a player word or a card
     /// selector). Empty when absent; the shared reader judges the value in effects/copy_spell.cpp.

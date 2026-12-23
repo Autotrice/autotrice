@@ -232,10 +232,14 @@ TEST(T8SelectorSuperlatives, DifferentManaCostReadsExile)
 // A zone the board does not carry keeps the whole count manual, whatever the suffix.
 TEST(T8SelectorSuperlatives, UnknownZonesStayManual)
 {
+    // The command zone is carried since t8-004, so the greatest over battlefield and command zone is read.
     const CountExpr command = parse("Count$ValidBattlefield,Command Card.IsCommander+YouOwn$GreatestCardManaCost");
-    EXPECT_FALSE(command.isSupported());
-    EXPECT_TRUE(command.unsupported.contains("count:ValidBattlefield,Command"))
-        << command.unsupported.join(';').toStdString();
+    EXPECT_TRUE(command.isSupported()) << command.unsupported.join(';').toStdString();
+    // The sideboard is not carried.
+    const CountExpr sideboard = parse("Count$ValidSideboard Card.YouOwn$GreatestCardManaCost");
+    EXPECT_FALSE(sideboard.isSupported());
+    EXPECT_TRUE(sideboard.unsupported.contains("count:ValidSideboard"))
+        << sideboard.unsupported.join(';').toStdString();
     // The unsupported statistic is still named, now for any zone.
     const CountExpr loyalty = parse("Count$ValidExile Creature$GreatestCardLoyalty");
     EXPECT_FALSE(loyalty.isSupported());

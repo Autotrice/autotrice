@@ -95,6 +95,14 @@ const char *kGraveyardSpell = "Name:Test Reanimate\nManaCost:B\nTypes:Sorcery\n"
                               "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Graveyard | Destination$ Battlefield\n";
 const char *kPlayerOnlySpell = "Name:Test Player Drain\nManaCost:B\nTypes:Sorcery\n"
                                "A:SP$ LoseLife | ValidTgts$ Player | LifeAmount$ 2\n";
+const char *kAfterStackSpell = "Name:Test After Stack\nManaCost:B\nTypes:Sorcery\n"
+                              "A:SP$ DealDamage | ValidTgts$ Player | "
+                              "ValidAfterStack$ Ability.IsTargeting Opponent.HasCardsInHand_Card_GE0 | NumDmg$ 2\n";
+const char *kAfterStackCountSpell =
+    "Name:Test After Stack Count\nManaCost:B\nTypes:Sorcery\n"
+    "A:SP$ DealDamage | ValidTgts$ Player | "
+    "ValidAfterStack$ Ability.IsTargeting Opponent.HasCardsInGraveyard_Creature_LEY | NumDmg$ 2\n"
+    "SVar:Y:Count$ValidGraveyard Creature.YouOwn\n";
 const char *kWardManaBear = "Name:Ward Mana Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Ward:2\n";
 const char *kWardLifeBear = "Name:Ward Life Bear\nManaCost:1 B\nTypes:Creature Bear\nPT:2/2\nK:Ward:PayLife<3>\n";
 const char *kDoubleWardBear =
@@ -110,8 +118,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Prompt Exile", "Single Creature Removal", "Up To Two Zap", "Test Counter",
-                             "Test Reanimate", "Test Player Drain", "Ward Mana Bear", "Ward Life Bear",
-                             "Double Ward Bear", "Plain Bear", "Plain Bear", "Ward Granter", "Secret Disguised Name"}) {
+                             "Test Reanimate", "Test Player Drain", "Test After Stack", "Test After Stack Count",
+                             "Ward Mana Bear", "Ward Life Bear", "Double Ward Bear", "Plain Bear", "Plain Bear",
+                             "Ward Granter", "Secret Disguised Name"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -153,6 +162,8 @@ protected:
         server.library.addScript("counter", kCounterSpell);
         server.library.addScript("reanimate", kGraveyardSpell);
         server.library.addScript("playerdrain", kPlayerOnlySpell);
+        server.library.addScript("afterstack", kAfterStackSpell);
+        server.library.addScript("afterstackcount", kAfterStackCountSpell);
         server.library.addScript("wardmana", kWardManaBear);
         server.library.addScript("wardlife", kWardLifeBear);
         server.library.addScript("doubleward", kDoubleWardBear);
@@ -381,6 +392,39 @@ TEST_F(ValidTargetsMetaTest, TargetZonesAndAllowDuplicateTargets)
     ASSERT_EQ(playerRes.status(), Response_ValidTargets::OK) << playerRes.reason();
     EXPECT_EQ(playerRes.target_zones_size(), 0);
     EXPECT_FALSE(playerRes.allow_duplicate_targets());
+}
+
+TEST_F(ValidTargetsMetaTest, AfterStackSelectorBaseRestrictsPlayerTargets)
+{
+    startGame();
+    const Response_ValidTargets res = query(players[0], put(players[0], "Test After Stack", ZoneNames::STACK));
+    ASSERT_EQ(res.status(), Response_ValidTargets::OK) << res.reason();
+    // `Ability.IsTargeting Opponent.HasCardsInHand_...`: the counted form's base is part of the selector, so the
+    // caster is never offered even though it holds enough cards.
+    QList<int> legal;
+    for (int id : res.legal_player_ids()) {
+        legal.append(id);
+    }
+    EXPECT_FALSE(legal.contains(players[0]->getPlayerId()));
+    EXPECT_TRUE(legal.contains(players[1]->getPlayerId()));
+    EXPECT_TRUE(legal.contains(players[2]->getPlayerId()));
+}
+
+TEST_F(ValidTargetsMetaTest, AfterStackCountedFormWorksOutItsSVarAmount)
+{
+    startGame();
+    // Y counts your creature cards in the graveyard (2). The opponent's one creature card passes `LEY` only when
+    // that count sees the board: with no players behind it Y would read 0 and the opponent would not be offered.
+    put(players[0], "Plain Bear", ZoneNames::GRAVE);
+    put(players[0], "Plain Bear", ZoneNames::GRAVE);
+    put(players[1], "Plain Bear", ZoneNames::GRAVE);
+    const Response_ValidTargets res = query(players[0], put(players[0], "Test After Stack Count", ZoneNames::STACK));
+    ASSERT_EQ(res.status(), Response_ValidTargets::OK) << res.reason();
+    QList<int> legal;
+    for (int id : res.legal_player_ids()) {
+        legal.append(id);
+    }
+    EXPECT_TRUE(legal.contains(players[1]->getPlayerId()));
 }
 
 TEST_F(ValidTargetsMetaTest, EvalCacheParity)

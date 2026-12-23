@@ -2106,6 +2106,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.timesKicked = qMax(0, card->getTimesKicked());
         facts.solvedKnown = true;
         facts.solved = card->isSolved();
+        // OPT-ATTACK-COST: the exert mark (Combat Celebrant's `notExertedThisTurn`), spent at the next untap step.
+        facts.exertedKnown = true;
+        facts.exerted = card->getExerted();
         facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
         facts.evoked = card->isEvoked();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
@@ -2252,9 +2255,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             // `dealtDamageThisTurn` (damage the card dealt): the history's per-object damage record, keyed like the
             // attack record. A truncated history may have lost entries, so it answers nothing then.
             if (history && !history->damageTruncated) {
+                const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
                 facts.dealtDamageByKnown = true;
-                facts.dealtDamageByThisTurn =
-                    history->damageDoneBy.value(qMakePair(quintptr(card), card->getZoneChanges())) > 0;
+                facts.dealtDamageByThisTurn = history->damageDoneBy.value(damageKey) > 0;
+                // COMPAT-DAMAGE: the combat part of the same record, and the part dealt to a creature.
+                facts.dealtCombatDamageByKnown = true;
+                facts.dealtCombatDamageByThisTurn = history->combatDamageDoneBy.value(damageKey) > 0;
+                facts.dealtCombatDamageToCreatureKnown = !history->combatDamageRecipientUnknown;
+                facts.dealtCombatDamageToCreatureThisTurn = history->combatDamageToCreatureBy.contains(damageKey);
             }
         }
         bool attachmentsKnown = true;
@@ -4118,6 +4126,16 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                 (mine ? board.yourExile : board.oppExiles).append(facts);
             }
             board.exileKnown = true;
+        }
+        if (const Server_CardZone *command = player->getZones().value(ZoneNames::COMMAND)) {
+            for (const Server_Card *card : command->getCards()) {
+                rules::CardFacts facts =
+                    buildFacts(library, card, mine, card == source, false, source, true, &typesMutable);
+                facts.ownerKnown = true; // the command zone lists each card under its owner
+                facts.youOwn = mine;
+                board.commandZone.append(facts);
+            }
+            board.commandKnown = true;
         }
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;

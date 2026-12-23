@@ -78,11 +78,30 @@ bool effectRememberPlayerForm(const QString &form)
     }
 }
 
+/// Whether a selector in @p line reads the number an Effect stamped with `SetChosenNumber$`: `Creature.cmcEQChosen`, or
+/// `Creature.powerLEX` with `X:Count$ChosenNumber`. Such a static has a reader the server runs once it binds the number.
+bool selectorReadsChosenNumber(const ScriptAbility &line, const QMap<QString, QString> &svars)
+{
+    for (const auto &[key, value] : line.params) {
+        if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
+            continue;
+        }
+        if (ValidSelector::parseWithSVars(value, &svars).readsChosenNumber(svars)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Whether @p line reads the number an Effect stamped with `SetChosenNumber$`: the word `Chosen` / `ChosenNumber`
-/// itself, or a helper SVar it names (`Amount$ Num`, `Num:Count$ChosenNumber`) followed transitively. Description text
-/// and AI hints are skipped: they talk about the number without reading it.
+/// itself, a selector testing X against it (`cmcEQChosen`), or a helper SVar it names (`Amount$ Num`,
+/// `Num:Count$ChosenNumber`) followed transitively. Description text and AI hints are skipped: they talk about the
+/// number without reading it.
 bool readsChosenNumber(const ScriptAbility &line, const QMap<QString, QString> &svars)
 {
+    if (selectorReadsChosenNumber(line, svars)) {
+        return true;
+    }
     static const QRegularExpression word(QStringLiteral("[A-Za-z0-9_]+"));
     static const QRegularExpression chosen(QStringLiteral("(^|[^A-Za-z0-9_])Chosen(Number)?([^A-Za-z0-9_]|$)"));
     QStringList queue;
@@ -623,6 +642,9 @@ Delayed::RememberPart delayedPart(const QString &raw)
     // offer token is the one this link resolves from, so its event record is read like any other event form.
     QString base = part.form;
     if (base.startsWith(QLatin1String("Spawner>"))) {
+        // SPAWNER-REF: the card or player of the trigger that spawned this delayed trigger. The form stays as
+        // written for the reason text and the player reader (which knows the prefix itself).
+        part.spawner = true;
         base = base.mid(8).trimmed();
     }
     if (base == QLatin1String("ThisTargetedCard")) {
@@ -1016,7 +1038,9 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         // ability shape, the original controller of a changed permanent, the
                                         // attackers, the damage, and the zones the trigger watches.
                                         "ValidSA", "ValidOriginalController", "AttackingPlayer", "CombatDamage",
-                                        "ValidSource", "ValidTarget", "TriggerZones", "UpcomingTurn"};
+                                        "ValidSource", "ValidTarget", "TriggerZones", "UpcomingTurn",
+                                        // A second identical delayed trigger from the same source is not made.
+                                        "Stackable"};
     // T5A-VALIDTGTS-CARRIED: the link's own target is read by the trigger it sets up. RememberObjects$ carries it
     // as `Targeted` (the handler gathers it like any other remembered subject), or DelayedTriggerDefinedPlayer$
     // names it. Only then are ValidTgts$ and its count the ability's, judged here, and left out of the trigger line.
@@ -1099,6 +1123,15 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     };
     spec.thisTurn = isTrueParam("ThisTurn");
     spec.nextTurn = isTrueParam("NextTurn");
+    // `Stackable$ False`: the handler keeps one identical delayed trigger from the same source; `True` is the default.
+    if (link.has(QStringLiteral("Stackable"))) {
+        const QString value = link.param(QStringLiteral("Stackable")).trimmed();
+        if (value == QLatin1String("False")) {
+            spec.stackable = false;
+        } else if (value != QLatin1String("True")) {
+            r << QStringLiteral("param:DelayedTrigger.Stackable.") + value;
+        }
+    }
     // DelayedTriggerDefinedPlayer$: whose phase the delayed trigger waits for. Only a Phase trigger has a player.
     if (link.has(QStringLiteral("DelayedTriggerDefinedPlayer"))) {
         const QString defined = link.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed();
@@ -1572,8 +1605,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
 
     // `SetChosenNumber$ X`: the number is worked out when the link resolves and stamped on the entry; only a reader
     // the server can run reads it back: a cost modifier an effect hosts (`Amount$ Count$ChosenNumber`) or one of the
-    // Effect's own replacement lines (an enter-with-counters body, S2a2). A trigger or any other static that reads the
-    // number stays manual, as does a number the server cannot compute.
+    // Effect's own replacement lines (an enter-with-counters body, S2a2), or the chain of a trigger it hosts. Any other
+    // static that reads the number stays manual, as does a number the server cannot compute.
     if (link.has(QStringLiteral("SetChosenNumber"))) {
         spec.chosenNumber = link.param(QStringLiteral("SetChosenNumber")).trimmed();
         bool literal = false;
@@ -1590,7 +1623,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const bool mentions = readsChosenNumber(staticLine, svars);
             // A combat restriction reading the chosen number as its cost (`Cost$ XChosen`) is a reader the server runs.
             const bool combatCost = CombatRestriction::parse(staticLine).costVar.contains(QLatin1String("Chosen"));
-            if (mentions && !CostModifier::isCostModifier(staticLine) && !combatCost) {
+            // A selector testing X against the number (`Creature.cmcEQChosen`) is read by the static appliers, which
+            // bind the Effect's stamped number.
+            const bool selectorReader = selectorReadsChosenNumber(staticLine, svars);
+            if (mentions && !CostModifier::isCostModifier(staticLine) && !combatCost && !selectorReader) {
                 readerOk = false;
             }
             read = read || mentions;
@@ -2382,18 +2418,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             anyReason = true;
         }
         // EFFECT-TYPES: `AddType$` (with `RemoveLandTypes$ True`) hosted by an effect. Read by
-        // serverrules::typeGrantsOf beside the printed type grants. A gate, a chosen type, a station count or a
-        // source-relative selector would read the effect's source card rather than a permanent, so those stay manual.
+        // serverrules::typeGrantsOf beside the printed type grants. A gate and a chosen type are read there too (the
+        // gate is measured on the board, `ChosenType` from the source's choice); a station count or a
+        // source-relative `AffectedDefined` selector would read the effect's source card rather than a permanent, so
+        // those stay manual.
         if (ability.has(QStringLiteral("AddType")) || TypeRemoval::isOn(ability)) {
             TypeGrant types = TypeGrant::parse(ability, svars);
             if (types.present && TypeGrant::removesLandTypesOf(ability)) {
                 types.unsupported.removeAll(
                     QStringLiteral("param:Continuous.RemoveLandTypes")); // the server runs it beside AddType
             }
-            // A gate is measured by the server when it applies the grant (server_rules_support), so only what the
-            // grant itself can't express stays out; a chosen type or a station count reads the Effect's source card.
-            if (types.supported() && !types.chosenType && types.station == 0 &&
-                !ability.has(QStringLiteral("AffectedDefined"))) {
+            if (types.supported() && types.station == 0 && !ability.has(QStringLiteral("AffectedDefined"))) {
                 usable = true;
             } else {
                 spec.reasons.append(QStringLiteral("static:types"));

@@ -241,6 +241,9 @@ struct EffectPlanContext
     bool plannedAscend = false;
     /// Set to true when an amount counts cards inside a library (PromptCursor::readLibraryCards); may be null.
     bool *readLibraryCards = nullptr;
+    /// Fill each battlefield card's owner (`Permanent.TargetedPlayerOwn` and the like) from the owner the server
+    /// records on the card. Off by default: most reads don't ask who owns a permanent.
+    bool resolveCardOwners = false;
     /// C1-10: another link of this resolve (before this one) already draws from or changes a library, or one after
     /// it reads or changes one. A handler that plans a replaced draw passes these on, so a Dig body that reads the real
     /// top of the library is refused when another link would make those cards stale.

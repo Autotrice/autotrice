@@ -389,12 +389,12 @@ TEST_F(ZoneChooserNamedTest, SupportCheck)
                       "TriggeredDefendingPlayer | Mandatory$ True | ChangeType$ Permanent | ChangeNum$ 2 | "
                       "Chooser$ DefendingPlayer | Hidden$ True"),
               QStringList{});
-    // "Returns a permanent they control" by the trigger's player: the selector can't read the trigger's player, so
-    // this stays manual (coverage reason: the type filter).
-    EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Hidden$ True | ChangeType$ "
-                        "Permanent.ControlledBy TriggeredTarget | ChangeNum$ 1 | Chooser$ TriggeredTarget | "
-                        "Mandatory$ True")
-                    .contains(QStringLiteral("param:ChangeZone.ChangeType")));
+    // "Returns a permanent they control" by the trigger's player: the battlefield pick fills the trigger's players
+    // into its card facts, so the selector reads ControlledBy TriggeredTarget.
+    EXPECT_FALSE(reasons("DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Hidden$ True | ChangeType$ "
+                         "Permanent.ControlledBy TriggeredTarget | ChangeNum$ 1 | Chooser$ TriggeredTarget | "
+                         "Mandatory$ True")
+                     .contains(QStringLiteral("param:ChangeZone.ChangeType")));
     // Another player picking in the same chain keeps working; B2: so does the caster's opponent (one, or the one
     // picked).
     EXPECT_FALSE(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ Opponent")
