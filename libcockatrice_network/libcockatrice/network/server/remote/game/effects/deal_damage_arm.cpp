@@ -120,6 +120,7 @@ void rememberDamaged(PlanArmContext &arm,
         return;
     }
     arm.remembered.produced = true;
+    arm.remembered.damageSkipped = false; // a damage link did run after the skipped one
     for (Server_Card *card : damaged) {
         if (!arm.remembered.cards.contains(card)) {
             arm.remembered.cards.append(card);

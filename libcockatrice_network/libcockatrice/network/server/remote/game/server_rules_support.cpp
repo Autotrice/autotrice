@@ -3041,6 +3041,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.harnessed = card->isHarnessed();
                     facts.fullyUnlockedKnown = true;
                     facts.fullyUnlocked = card->getUnlockedDoors().size() >= 2;
+                    facts.unlockedDoorsKnown = true;
+                    facts.unlockedDoors = static_cast<int>(card->getUnlockedDoors().size());
                     facts.activePlayerKnown = true;
                     facts.controlledByActivePlayer = game->getActivePlayer() == zone->getPlayer()->getPlayerId();
                     facts.activePlayerId = game->getActivePlayer();

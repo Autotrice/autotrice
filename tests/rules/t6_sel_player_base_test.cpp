@@ -36,7 +36,7 @@ TEST(T6SelPlayerBase, TargetSpecNamesTheParameter)
     EXPECT_TRUE(TargetSpec::parse("Player.!CardOwner").isSupported());
     for (const char *valid :
          {"Player.EnchantedBy", "Player.OpponentOf TriggeredPlayer+withMoreCreaturesThanYou",
-          "Any.wasDealtDamageThisTurn"}) {
+          "Player.wasDealtDamageThisTurn", "Any.attacking"}) {
         const TargetSpec spec = TargetSpec::parse(QString::fromLatin1(valid));
         EXPECT_FALSE(spec.isSupported()) << valid;
         EXPECT_EQ(spec.unsupported, QStringList{QStringLiteral("ValidTgts.") + QString::fromLatin1(valid)}) << valid;
