@@ -840,6 +840,10 @@ private:
                 ctx.remembered->players.append(p);
             }
             const QList<Server_Card *> cards = hand->getCards();
+            if (ctx.remembered) {
+                // The hand was shown, so a later count of this player's hand may look inside it.
+                ctx.remembered->revealedHands.insert(p, cards);
+            }
             QStringList names;
             for (const Server_Card *c : cards) {
                 names.append(c->getName());

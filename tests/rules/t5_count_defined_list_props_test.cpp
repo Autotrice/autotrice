@@ -80,6 +80,21 @@ TEST(T5CountDefinedListProps, RevealedReadsTheRevealedCards)
     EXPECT_EQ(eval("RevealedCards$CardPower", board), 7);
 }
 
+TEST(T5CountDefinedListProps, OriginalHostReadsTheGrantor)
+{
+    // R6a: the card a granted ability was printed on; unset when the ability was printed itself.
+    EXPECT_EQ(eval("OriginalHost$CardPower", BoardView()), std::nullopt);
+    BoardView board;
+    CardFacts aura = card("Aura", 0, 2, {QStringLiteral("Enchantment")});
+    aura.countersKnown = true;
+    aura.counters = {{QStringLiteral("TRAINING"), 2}};
+    board.originalHostCard = aura;
+    EXPECT_EQ(eval("OriginalHost$CardCounters.ALL", board), 2);
+    EXPECT_EQ(eval("OriginalHost$CardCounters.TRAINING", board), 2);
+    board.originalHostCard->countersKnown = false;
+    EXPECT_EQ(eval("OriginalHost$CardCounters.ALL", board), std::nullopt);
+}
+
 TEST(T5CountDefinedListProps, DistinctPropertiesCountOncePerValue)
 {
     BoardView board;
@@ -274,7 +289,7 @@ TEST(T5CountDefinedListProps, HandAndLibrarySelectorsKeepToTheCastersOwnCards)
         EXPECT_TRUE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
     for (const char *text :
-         {"Count$ValidHand Card", "Count$ValidHand Card.nonLand", "Count$ValidHand Creature.Legendary+IsRemembered",
+         {"Count$ValidHand Card", "Count$ValidHand Card.nonLand",
           "Count$ValidLibrary Creature.IsRemembered", "Count$ValidLibrary Land.YourTeamCtrl",
           "Count$ValidLibrary Creature.YouOwn,Artifact", "Count$ValidHand Card.!YouOwn",
           "Count$ValidHand Card.YouDontOwn", "Count$ValidHand Card.nonYouOwn"}) {

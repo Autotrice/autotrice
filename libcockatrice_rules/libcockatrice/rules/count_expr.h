@@ -188,6 +188,9 @@ struct BoardView
     /// `CardManaCost`, the same for `Equipped$`; EffectPlanContext::sourcePermanent's getParentCard()); unset when
     /// the source isn't attached to anything.
     std::optional<CardFacts> attachedHostCard;
+    /// R6a: the card a granted ability was printed on (`OriginalHost$CardPower`, `$CardCounters.ALL`), read from
+    /// the resolving ability token's grantor; unset when the ability was printed or the grantor is gone.
+    std::optional<CardFacts> originalHostCard;
     /// The cards an earlier link of this resolve remembered (`Remembered$Amount`, `Remembered$CardPower`,
     /// `Count$RememberedSize`); unset when no earlier link produced a remembering, so the amount stays manual.
     std::optional<QList<CardFacts>> remembered;
@@ -374,6 +377,9 @@ struct BoardView
     /// The caster's own hand cards (never an opponent's), for `Count$ValidHand <selector>`; unset when the server did
     /// not list them, so such an amount stays manual.
     std::optional<QList<CardFacts>> yourHand;
+    /// The targeted player's hand cards, for `Count$ValidHand <sel>.TargetedPlayer...`; listed only when an earlier
+    /// link of the same resolve revealed that hand, so an unrevealed hand leaves it unset and the amount manual.
+    std::optional<QList<CardFacts>> targetHand;
     /// The caster's own library cards, for `Count$ValidLibrary <selector>`; unset unless the server listed them (it
     /// does so only for an expression that needs them), so such an amount stays manual. Only the count ever leaves.
     std::optional<QList<CardFacts>> yourLibrary;
