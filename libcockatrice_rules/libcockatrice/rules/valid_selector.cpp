@@ -1950,7 +1950,7 @@ bool faceColors(const QString &colorsLine, const QString &manaCost, QStringList 
 ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
 {
     const PlayerTerm term = parsePlayerTerm(text);
-    if (term.moreLandsThanYou) {
+    if (term.moreLandsThanYou || term.mostPermanents) {
         return PlayerWord::None; // the callers of the plain word can't judge the property
     }
     switch (term.base) {
@@ -1974,9 +1974,12 @@ ValidSelector::PlayerTerm ValidSelector::parsePlayerTerm(const QString &text)
     // `Opponent.withMoreLandsThanYou` writes the property after a dot. `Player.Opponent` has a dot of its own, so only
     // a known property is split off.
     const int lastDot = base.lastIndexOf(QLatin1Char('.'));
-    if (lastDot > 0 && base.mid(lastDot + 1) == QLatin1String("withMoreLandsThanYou")) {
-        words.prepend(base.mid(lastDot + 1));
-        base = base.left(lastDot);
+    if (lastDot > 0) {
+        const QString property = base.mid(lastDot + 1);
+        if (property == QLatin1String("withMoreLandsThanYou") || property == QLatin1String("withMostPermanentInPlay")) {
+            words.prepend(property);
+            base = base.left(lastDot);
+        }
     }
     if (base == QLatin1String("You") || base == QLatin1String("Player.You")) {
         term.base = PlayerTerm::Base::You;
@@ -1990,6 +1993,8 @@ ValidSelector::PlayerTerm ValidSelector::parsePlayerTerm(const QString &text)
         const QString prop = raw.trimmed();
         if (prop == QLatin1String("withMoreLandsThanYou")) {
             term.moreLandsThanYou = true;
+        } else if (prop == QLatin1String("withMostPermanentInPlay")) {
+            term.mostPermanents = true;
         } else if (!prop.isEmpty()) {
             term.base = PlayerTerm::Base::None; // a property this reader does not know: never guess
         }
@@ -2486,6 +2491,17 @@ Match ValidSelector::PlayerTerm::moreLands(std::optional<bool> hasMoreLands) con
         return Match::Unknown;
     }
     return *hasMoreLands ? Match::Yes : Match::No;
+}
+
+Match ValidSelector::PlayerTerm::mostPermanentsMatch(std::optional<bool> hasMost) const
+{
+    if (!mostPermanents) {
+        return Match::Yes;
+    }
+    if (!hasMost) {
+        return Match::Unknown;
+    }
+    return *hasMost ? Match::Yes : Match::No;
 }
 
 ValidSelector ValidSelector::parseWithSVars(const QString &text,
