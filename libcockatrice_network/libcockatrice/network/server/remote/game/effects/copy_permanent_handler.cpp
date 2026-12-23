@@ -212,7 +212,10 @@ CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
     mods.addTypes = spec.addTypes;
     mods.addKeywords = spec.addKeywords;
     // Haste until end of turn is a real end-of-turn buff on the tokens (CopyTokensEffect), not a copy exception.
-    if (pumpIsKeywords(spec) && !spec.pumpIsHasteUntilEot() && !spec.pumpIsHasteUntilNextTurn()) {
+    // A populate whose only pump is Haste and which has an end-step duty keeps it out of the mods too: the token is
+    // armed with the Haste buff in appendTokens, and a mod would close the populate gate in planLink.
+    if (pumpIsKeywords(spec) && !spec.pumpIsHasteUntilEot() && !spec.pumpIsHasteUntilNextTurn() &&
+        !spec.populatePumpsHasteAtEot()) {
         for (const QString &keyword : spec.pumpKeywords) {
             if (!mods.addKeywords.contains(keyword)) {
                 mods.addKeywords.append(keyword);
@@ -768,7 +771,9 @@ void appendTokens(const rules::CopySpec &spec,
         effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
     }
     effect->armEndStep(ctx.game, spec.atEot, source);
-    if (spec.pumpIsHasteUntilEot() || spec.pumpIsHasteUntilNextTurn()) {
+    if (spec.pumpIsHasteUntilEot() || spec.pumpIsHasteUntilNextTurn() || spec.populatePumpsHasteAtEot()) {
+        // A populate's Haste is a real keyword ("gains haste"), armed as the same end-of-turn buff: the token is
+        // sacrificed at the next end step anyway, so the shorter duration only shows if that sacrifice is stopped.
         effect->armHaste(ctx.game, source.isNull() ? QStringLiteral("") : source, spec.pumpIsHasteUntilNextTurn());
     }
     out.effects.append(effect);
@@ -1181,9 +1186,6 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
 /// is made for the caster. Nothing matching is a refusal (the effect has nothing to copy).
 QString planChoicesCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
 {
-    if (spec.attacking) {
-        return QStringLiteral("attacking token copies are made by hand");
-    }
     QList<Server_Card *> candidates;
     for (Server_Player *player : ctx.players) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);

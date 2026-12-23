@@ -437,7 +437,10 @@ TEST(PlayPermissionGrantsSupport, NearMissesStayManual)
     auto pump = [](const char *line) { return rules::checkAbilityLink(rules::ScriptAbility::parse(line)); };
     const QString one = "SP$ Pump | ValidTgts$ Sorcery.YouCtrl | TgtZone$ Graveyard | PumpZone$ Graveyard | KW$ ";
     EXPECT_TRUE(pump((one + "Flashback").toLatin1()).isEmpty());
-    EXPECT_FALSE(pump((one + "Flashback:R").toLatin1()).isEmpty());
+    EXPECT_TRUE(pump((one + "Flashback:R").toLatin1()).isEmpty()) << "a plain-mana flashback cost is read (#2632)";
+    EXPECT_FALSE(pump((one + "Flashback:Sac<1/Creature>").toLatin1()).isEmpty());
+    EXPECT_FALSE(pump((one + "Flashback:X R").toLatin1()).isEmpty());
+    EXPECT_FALSE(pump((one + "Flashback:").toLatin1()).isEmpty());
     EXPECT_FALSE(pump((one + "Escape").toLatin1()).isEmpty());
     EXPECT_FALSE(pump((one + "Flashback | Duration$ Permanent").toLatin1()).isEmpty());
     EXPECT_FALSE(pump("SP$ Pump | Defined$ Equipped | PumpZone$ Graveyard | KW$ Flashback").isEmpty());

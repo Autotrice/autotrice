@@ -420,15 +420,22 @@ TEST_F(CopySpellControllerTest, OtherControllersAndRememberNewCardStayManual)
     startGame();
     Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
-    for (const char *name : {"Test Twin Other", "Test Remember"}) {
-        Server_Card *twin = place(players[0], name, ZoneNames::HAND);
-        ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
-        ASSERT_EQ(arrowTo(players[0], twin, players[0], bolt), Response::RespOk);
-        resolveCmd(players[0], twin);
-        EXPECT_TRUE(copiesOn(players[0]).isEmpty()) << name;
-        EXPECT_TRUE(copiesOn(players[1]).isEmpty()) << name;
-        EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(twin)) << name;
-    }
+    Server_Card *other = place(players[0], "Test Twin Other", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {other}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], other, players[0], bolt), Response::RespOk);
+    resolveCmd(players[0], other);
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+    EXPECT_TRUE(copiesOn(players[1]).isEmpty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(other));
+
+    // #2652 reads RememberNewCard$: with no later link reading it, the copy is simply made (see #2660 for the rest).
+    Server_Card *remember = place(players[0], "Test Remember", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {remember}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], remember, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], remember), Response::RespOk);
+    ASSERT_EQ(copiesOn(players[0]).size(), 1);
+    EXPECT_EQ(copiesOn(players[0]).first()->getName(), "Test Bolt");
+    EXPECT_TRUE(copiesOn(players[1]).isEmpty());
 }
 
 } // namespace

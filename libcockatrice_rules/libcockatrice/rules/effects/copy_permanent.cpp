@@ -120,7 +120,9 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     // this turn only outlives the pump by an end step it doesn't survive); a pump with no `PumpDuration$` is a
     // permanent keyword on the token, the same exception `AddKeywords$` is. Otherwise it stays manual. A populate
     // copies with no exceptions (copy_permanent_handler.cpp modsOf), so its pump is never applied as keywords and
-    // the end-of-turn haste allowance never applies to it (pumpIsHasteUntilEot is false for a populate).
+    // the end-of-turn haste allowance never applies to it (pumpIsHasteUntilEot is false for a populate); a populate
+    // whose only pump is Haste and which has an end-step duty is exempted below (populatePumpsHasteAtEot) and the
+    // handler arms the Haste as a buff instead.
     const bool pumpAsKeywords = spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
                                 (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot() ||
                                  spec.pumpIsHasteUntilNextTurn() || spec.duration == CopySpec::Duration::Permanent) &&
@@ -144,10 +146,10 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }
         // Choices$: the caster picks one matching battlefield permanent to copy. The selector must be read, and the
-        // form has no target, no Defined$ and no other controller (the tokens go to the caster).
-        if (!spec.choices.isEmpty() &&
-            (!spec.choicesSelector.isSupported() || targeted || !spec.defined.isEmpty() || spec.attacking ||
-             (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
+        // form has no target, no Defined$ and no other controller (the tokens go to the caster). `TokenAttacking$`
+        // joins the combat in the handler's copy step, the same one the single-source copy uses.
+        if (!spec.choices.isEmpty() && (!spec.choicesSelector.isSupported() || targeted || !spec.defined.isEmpty() ||
+                                        (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("valid:CopyPermanent.Choices"));
         }
         if (!targeted && DefinedSpec::parse(spec.defined).kind == DefinedSpec::ValidCards) {
@@ -175,7 +177,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         const bool tokenTarget = targeted && !spec.targetsController() && targetsOnlyTokens(spec);
         if ((tokenTarget && (exceptions || (!spec.pumpKeywords.isEmpty() && !spec.pumpIsHasteUntilEot() &&
                                             !spec.pumpIsHasteUntilNextTurn()))) ||
-            (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || (spec.populate && exceptions) ||
+            (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords && !spec.populatePumpsHasteAtEot()) ||
+            (spec.populate && exceptions) ||
             (!spec.definedName.isEmpty() && (exceptions || !spec.pumpKeywords.isEmpty()))) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }
