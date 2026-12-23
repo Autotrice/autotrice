@@ -1205,6 +1205,28 @@ bool shareTypeRef(const QString &ref, const QSet<QString> &typeRefs)
     return typeRefs.contains(ref) || validShareRef(ref);
 }
 
+/// SHARES-VALID-REF: splits a property list on '+', but keeps a nested `Valid <selector>` / `ValidExile <selector>`
+/// whole: the reference is the rest of the text, and the nested selector uses '+' itself
+/// (`SharesColorWith Valid Creature.Legendary+YouCtrl` is one reference).
+QStringList splitPropsKeepingValidRefs(const QString &text)
+{
+    const QStringList parts = text.split(QLatin1Char('+'));
+    QStringList out;
+    for (int i = 0; i < parts.size(); ++i) {
+        out.append(parts[i]);
+        const QString &prop = parts[i];
+        const bool refProp = prop.contains(QLatin1String(" Valid ")) || prop.contains(QLatin1String(" ValidExile ")) ||
+                             prop.startsWith(QLatin1String("Valid ")) || prop.startsWith(QLatin1String("ValidExile "));
+        if (refProp) {
+            for (int j = i + 1; j < parts.size(); ++j) {
+                out.last() += QLatin1Char('+') + parts[j];
+            }
+            break;
+        }
+    }
+    return out;
+}
+
 bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
 {
     // MEMORY-REFS: `Imprinted.ExiledWithSource` names the imprinted cards still in exile, the record `Imprinted`
@@ -1304,7 +1326,9 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
                                                 QStringLiteral("TriggeredCard"),
                                                 QStringLiteral("TriggeredCardLKICopy"),
                                                 QStringLiteral("LastCastThisTurn"),
-                                                QStringLiteral("MostProminentColor")};
+                                                QStringLiteral("MostProminentColor"),
+                                                QStringLiteral("TopOfLibrary"),
+                                                QStringLiteral("TriggeredProduced")};
         if (!colorRefs.contains(ref) && !validShareRef(ref)) {
             return false;
         }
@@ -1716,7 +1740,28 @@ const CardFacts::ColorRef *colorRefFor(const CardFacts &card, const QString &ref
     if (ref == QLatin1String("LastCastThisTurn")) {
         return &card.lastCastColorRef;
     }
+    if (ref == QLatin1String("TopOfLibrary")) {
+        return &card.topOfLibraryColorRef;
+    }
     return nullptr;
+}
+
+/// MANA-PRODUCED: the colour names of mana letters (WUBRG order; `C`, colourless, names no colour).
+QStringList colorsOfManaLetters(const QString &letters)
+{
+    QStringList out;
+    for (const QChar letter : letters) {
+        const QString color = letter == QLatin1Char('W')   ? QStringLiteral("White")
+                              : letter == QLatin1Char('U') ? QStringLiteral("Blue")
+                              : letter == QLatin1Char('B') ? QStringLiteral("Black")
+                              : letter == QLatin1Char('R') ? QStringLiteral("Red")
+                              : letter == QLatin1Char('G') ? QStringLiteral("Green")
+                                                           : QString();
+        if (!color.isEmpty() && !out.contains(color)) {
+            out.append(color);
+        }
+    }
+    return out;
 }
 
 /// CR 105.2: `SharesColorWith`: the card and the reference share at least one colour (two colourless cards share none).
@@ -1730,6 +1775,10 @@ Match matchSharesColor(const CardFacts &card, const QString &ref)
         // The most common colours among all permanents, ties included.
         effective.known = card.boardSummary.known;
         effective.colors = card.boardSummary.mostProminentColors;
+    } else if (ref == QLatin1String("TriggeredProduced")) {
+        // The mana the triggering tap produced, as the offer recorded its letters.
+        effective.known = card.triggeredProducedManaKnown;
+        effective.colors = colorsOfManaLetters(card.triggeredProducedMana);
     } else if (ref == QLatin1String("Self") && card.isSource && !card.sourceColorRef.known) {
         effective.known = card.colorsKnown;
         effective.colors = card.colors;
@@ -2778,7 +2827,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         // the base and the rest are properties of the same card.
         QStringList plusParts;
         if (!wholeProp && dot < 0 && part.contains(QLatin1Char('+'))) {
-            plusParts = part.split(QLatin1Char('+'), Qt::SkipEmptyParts);
+            plusParts = splitPropsKeepingValidRefs(part);
             if (plusParts.size() < 2) {
                 plusParts.clear();
             }
@@ -2798,7 +2847,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         } else if (!plusParts.isEmpty()) {
             term.props = plusParts.mid(1);
         } else if (dot >= 0) {
-            term.props = part.mid(dot + 1).split(QLatin1Char('+'));
+            term.props = splitPropsKeepingValidRefs(part.mid(dot + 1));
         }
         // MEMORY-REFS: Forge's `<reference>.<attr>` words compare the candidate with the reference card:
         // `Remembered.sameName` is "shares a name with a remembered card", `Triggered.sameName` is "shares a name with

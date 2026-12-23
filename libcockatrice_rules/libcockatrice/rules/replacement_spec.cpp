@@ -5,6 +5,7 @@
 #include "animate_spec.h"
 #include "count_expr.h"
 #include "script_support.h"
+#include "set_state_spec.h"
 #include "target_spec.h"
 
 #include <QHash>
@@ -1754,6 +1755,16 @@ bool parseSelfEnterCounters(const CardFace &face, const ScriptAbility &r, Replac
     return !(hasProps && out.tapAfter);
 }
 } // namespace
+
+bool ReplacementSpec::parseDayNightKeywordEnter(const CardFace &face, EnterDayTime &out)
+{
+    if (!DayNightKeywords::parse(face).daybound) {
+        return false;
+    }
+    out.value = EnterDayTime::Day;
+    out.present = true;
+    return true;
+}
 
 /// A permanent's own `Prevent$ True` line gated by `IsPresent$` / `CheckSVar$`: the gate is kept in @p p.condition for
 /// the server to measure. An Effect's line (no board to read it from) and an unmeasurable gate stay unsupported.

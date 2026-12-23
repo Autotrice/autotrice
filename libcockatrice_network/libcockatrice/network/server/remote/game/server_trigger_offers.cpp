@@ -287,6 +287,11 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
             record.batchZoneChanges.append(card ? card->getZoneChanges() : -1);
         }
     }
+    // `SharesColorWith TriggeredProduced`: the mana the tap added, read from the event the trigger is about.
+    if (event.kind == rules::TriggerSpec::Event::TapsForMana) {
+        record.produced = event.produced;
+        record.producedKnown = true;
+    }
     return record;
 }
 
