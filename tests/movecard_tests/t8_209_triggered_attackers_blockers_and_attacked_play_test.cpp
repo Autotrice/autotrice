@@ -103,11 +103,12 @@ const char *kScripts[][2] = {
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     // The Zurzoth, Chaos Rider shape: an attack trigger drawing for the attacked players and you, then each of you
     // discarding at random.
-    {"zurzoth", "Name:Test Zurzoth\nManaCost:2 R\nTypes:Legendary Creature Devil\nPT:2/3\n"
-                "T:Mode$ AttackersDeclared | ValidAttackers$ Devil.YouCtrl | AttackedTarget$ Player | Execute$ TrigDraw "
-                "| TriggerZones$ Battlefield\n"
-                "SVar:TrigDraw:DB$ Draw | Defined$ TriggeredAttackedTarget & You | NumCards$ 1 | SubAbility$ DBDiscard\n"
-                "SVar:DBDiscard:DB$ Discard | Defined$ TriggeredAttackedTarget & You | NumCards$ 1 | Mode$ Random\n"},
+    {"zurzoth",
+     "Name:Test Zurzoth\nManaCost:2 R\nTypes:Legendary Creature Devil\nPT:2/3\n"
+     "T:Mode$ AttackersDeclared | ValidAttackers$ Devil.YouCtrl | AttackedTarget$ Player | Execute$ TrigDraw "
+     "| TriggerZones$ Battlefield\n"
+     "SVar:TrigDraw:DB$ Draw | Defined$ TriggeredAttackedTarget & You | NumCards$ 1 | SubAbility$ DBDiscard\n"
+     "SVar:DBDiscard:DB$ Discard | Defined$ TriggeredAttackedTarget & You | NumCards$ 1 | Mode$ Random\n"},
     {"devil", "Name:Test Devil\nManaCost:1 R\nTypes:Creature Devil\nPT:2/2\n"},
 };
 
@@ -402,9 +403,10 @@ TEST_F(T8_209TriggeredAttackersBlockersTest, AttackedTargetAndYouSupported)
     EXPECT_TRUE(triggerSupported("T:Mode$ AttackersDeclared | ValidAttackers$ Devil.YouCtrl | AttackedTarget$ Player "
                                  "| Execute$ X | TriggerZones$ Battlefield\n"
                                  "SVar:X:DB$ Draw | Defined$ TriggeredAttackedTarget & You | NumCards$ 1\n"));
-    EXPECT_TRUE(triggerSupported("T:Mode$ AttackersDeclared | ValidAttackers$ Devil.YouCtrl | AttackedTarget$ Player "
-                                 "| Execute$ X | TriggerZones$ Battlefield\n"
-                                 "SVar:X:DB$ Discard | Defined$ TriggeredAttackedTarget & You | NumCards$ 1 | Mode$ Random\n"));
+    EXPECT_TRUE(
+        triggerSupported("T:Mode$ AttackersDeclared | ValidAttackers$ Devil.YouCtrl | AttackedTarget$ Player "
+                         "| Execute$ X | TriggerZones$ Battlefield\n"
+                         "SVar:X:DB$ Discard | Defined$ TriggeredAttackedTarget & You | NumCards$ 1 | Mode$ Random\n"));
 }
 
 TEST_F(T8_209TriggeredAttackersBlockersTest, AttackedPlayersAndYouDrawThenDiscardAndUndoes)
