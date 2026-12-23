@@ -42,6 +42,9 @@ struct CopySpec
         /// Clone `UntilYourNextTurn`: the copy ends as its controller's next turn begins (restored at the turn-start
         /// sweep through the card's temp-copy record).
         UntilYourNextTurn,
+        /// T8-511: Clone `UntilFacedown`: the copy ends when the permanent is turned face down (Vesuvan
+        /// Shapeshifter's turn-up copy). Only the turn-up path applies it.
+        UntilFaceDown,
         Other, ///< anything that needs tracking past this turn (`UntilHostLeavesPlay`, ...); `durationText` has it
     };
 
