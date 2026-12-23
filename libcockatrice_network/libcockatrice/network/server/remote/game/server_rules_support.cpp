@@ -4219,6 +4219,8 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
     }
     const int monarch =
         controller->getGame() ? controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) : -1;
+    const int initiative =
+        controller->getGame() ? controller->getGame()->getDesignationHolder(Command_SetDesignation::INITIATIVE) : -1;
     if (controller->getGame()) {
         board.startingLife = controller->getGame()->getStartingLifeTotal();
     }
@@ -4231,6 +4233,7 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
         stats.you = player == controller;
         stats.id = player->getPlayerId();
         stats.monarch = player->getPlayerId() == monarch;
+        stats.initiative = player->getPlayerId() == initiative;
         const auto size = [player](const char *name) {
             const Server_CardZone *zone = player->getZones().value(name);
             return zone ? static_cast<int>(zone->getCards().size()) : 0;
@@ -4789,7 +4792,7 @@ rules::Match phaseGateHolds(Server_Game *game,
             return rules::Match::No;
         }
     }
-    return gateConditionHolds(game, library, spec.gate, face, controller, source, triggeredCard);
+    return gateConditionHolds(game, library, spec.gate, face, controller, source, triggeredCard, context);
 }
 
 rules::Match gateConditionHolds(Server_Game *game,
@@ -4798,7 +4801,8 @@ rules::Match gateConditionHolds(Server_Game *game,
                                 const rules::CardFace &face,
                                 const Server_Player *controller,
                                 const Server_Card *source,
-                                const Server_Card *triggeredCard)
+                                const Server_Card *triggeredCard,
+                                const rules::TriggerContext *context)
 {
     if (!condition.conditional) {
         return rules::Match::Yes;
@@ -4808,6 +4812,11 @@ rules::Match gateConditionHolds(Server_Game *game,
     }
     const QList<Server_Player *> players = livePlayers(game);
     rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    // The attacked players of the declaration, for `PlayerCountDefinedTriggeredAttackedTargetAndYou$`. Only an
+    // attack declaration context knows them; elsewhere the set stays unknown (the condition runs on as Unknown).
+    if (context && context->attackedPlayersKnown) {
+        board.attackedPlayerIds = context->attackedPlayerIds;
+    }
     // A gate count that looks inside the controller's own library (`Count$ValidLibrary ...`) gets the same listing the
     // effect amounts get: only the count leaves this function, and the library is the controller's own.
     const auto looksInLibrary = [&face](const QString &name) {

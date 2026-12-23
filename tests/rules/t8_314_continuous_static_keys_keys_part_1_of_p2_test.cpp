@@ -141,9 +141,9 @@ TEST(ContinuousGrantedCosts, EffectWithPreventionReplacementStaysManual)
 }
 
 // A granted SacrificeAll that makes the granting card's controller sacrifice it and draw
-// (Hold for Ransom). Stays manual: `Defined$ OriginalHost` on SacrificeAll, its `Controller$`, and
-// `Defined$ OriginalHostController` on the Draw are not read.
-TEST(ContinuousGrantedCosts, SacrificeAllWithOriginalHostControllerStaysManual)
+// (Hold for Ransom). The grantor is the Aura that granted the ability: Defined$ OriginalHost,
+// its Controller$ OriginalHostController and the Draw's Defined$ OriginalHostController are read.
+TEST(ContinuousGrantedCosts, SacrificeAllReadsTheGrantorAndItsController)
 {
     const CardFace f =
         relic("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddAbility$ Ransom | "
@@ -152,6 +152,6 @@ TEST(ContinuousGrantedCosts, SacrificeAllWithOriginalHostControllerStaysManual)
               "OriginalHostController | SubAbility$ Draw | SorcerySpeed$ True | AILogic$ Always\n"
               "SVar:Draw:DB$ Draw | Defined$ OriginalHostController\n");
     const QStringList reasons = reasonsOf(f);
-    EXPECT_TRUE(hasReason(reasons, QStringLiteral("static-param:Continuous.AddAbility.SacrificeAll")))
+    EXPECT_FALSE(hasReason(reasons, QStringLiteral("static-param:Continuous.AddAbility.SacrificeAll")))
         << reasons.join(",").toStdString();
 }
