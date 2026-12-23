@@ -2297,13 +2297,12 @@ public:
              link.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
         // `AtRandom$ True` is otherwise read by the untargeted hand, graveyard or library pick (planChosen,
         // planLibrarySearch).
-        const bool randomOriginOk =
-            origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE) ||
-            origin == QLatin1String(ZoneNames::SIDEBOARD) ||
-            (origin == QLatin1String(ZoneNames::DECK) && !ctx.targeted);
-        if (spec.atRandom &&
-            (ctx.targeted || !spec.defined.isEmpty() || graveOrExile || !spec.chooser.isEmpty() ||
-             (!boundedRandom && !randomOriginOk))) {
+        const bool randomOriginOk = origin == QLatin1String(ZoneNames::HAND) ||
+                                    origin == QLatin1String(ZoneNames::GRAVE) ||
+                                    origin == QLatin1String(ZoneNames::SIDEBOARD) ||
+                                    (origin == QLatin1String(ZoneNames::DECK) && !ctx.targeted);
+        if (spec.atRandom && (ctx.targeted || !spec.defined.isEmpty() || graveOrExile || !spec.chooser.isEmpty() ||
+                              (!boundedRandom && !randomOriginOk))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // W13-CHOOSER: only the picks read Chooser$; a library search only when the searcher is the chooser.

@@ -272,7 +272,9 @@ protected:
     }
 };
 
-#define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
+#define CAST(spell, name, p)                                                                                           \
+    Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
+    ASSERT_NE(spell, nullptr)
 
 /// The library without @p moved, in its original order.
 QList<int> without(const QList<int> &ids, const QList<int> &moved)
@@ -384,7 +386,7 @@ TEST_F(T8451RandomPicksAndShufflesOnZoneMovesTest, ARandomWishTakesACardFromTheS
     move.set_card_id(0); // the top of the library
     GameEventStorage toSideboard;
     ASSERT_EQ(players[0]->moveCard(toSideboard, zone(players[0], ZoneNames::DECK), {&move},
-                                  zone(players[0], ZoneNames::SIDEBOARD), 0, 0),
+                                   zone(players[0], ZoneNames::SIDEBOARD), 0, 0),
               Response::RespOk);
     const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
     CAST(spell, "Test Random Wish", players[0]);
