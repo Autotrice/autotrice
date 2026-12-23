@@ -134,6 +134,11 @@ const char *kScripts[][2] = {
     // CHOICE-ZONE: Scroll of Fate's pick from the caster's own hand.
     {"manifesthand", "Name:Test Manifest Hand\nManaCost:2 U\nTypes:Sorcery\n"
                      "A:SP$ Manifest | Choices$ Card.YouCtrl | ChoiceZone$ Hand\n"},
+    // The pick is a Remembered producer: a later link reads the picked cards.
+    {"manifesthandremember",
+     "Name:Test Manifest Hand Remember\nManaCost:2 U\nTypes:Sorcery\n"
+     "A:SP$ Manifest | Choices$ Card.YouCtrl | ChoiceZone$ Hand | RememberManifested$ True | SubAbility$ DBPut\n"
+     "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"},
 };
 
 std::string makeDeck()
@@ -160,6 +165,7 @@ std::string makeDeck()
     deck.addCard("Test Cloak Remember", "main");
     deck.addCard("Test Cloak Remembered", "main");
     deck.addCard("Test Manifest Hand", "main");
+    deck.addCard("Test Manifest Hand Remember", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -876,6 +882,27 @@ TEST_F(ManifestTest, ManifestFromHandChoicesAsksTheCasterAndUndoes)
     EXPECT_EQ(faceDownOf(players[0]).size(), 1);
     EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand - 1);
     EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand);
+}
+// CHOICE-ZONE: the hand pick is a Remembered producer, so a later link reads the picked card (the produced flag is
+// set like the library path's) and the whole resolve undoes as one unit.
+TEST_F(ManifestTest, ManifestFromHandChoicesFeedsALaterRememberedLinkAndUndoes)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Manifest Hand Remember", ZoneNames::STACK);
+    put(players[0], "Test Herald", ZoneNames::HAND);
+    const int hand = sizeOf(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest req = requestOf(ges);
+    ASSERT_EQ(req.prompt().options_size(), hand);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], req.prompt().prompt_id(), {0}, done), Response::RespOk);
+    const QList<Server_Card *> down = faceDownOf(players[0]);
+    ASSERT_EQ(down.size(), 1);
+    EXPECT_EQ(plus(down[0]), 1) << "the later link read the picked card";
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
     EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand);

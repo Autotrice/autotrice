@@ -157,3 +157,14 @@ TEST(T8_127CardValuedReferencesChoiceZone, ManifestKeepsAChoiceZoneWithoutChoice
     const FaceSupport s = checkFace(QStringLiteral("A:AB$ Manifest | ChoiceZone$ Hand"));
     EXPECT_TRUE(hasReason(s, QStringLiteral("param:Manifest.ChoiceZone"))) << joined(s);
 }
+
+// RememberManifested on the hand pick is a producer: the chain accepts a later `Defined$ Remembered` link
+// (the server marks the remembering as produced).
+TEST(T8_127CardValuedReferencesChoiceZone, ManifestHandChoicesCanRememberItsPicks)
+{
+    const FaceSupport s = checkFace(QStringLiteral("A:SP$ Manifest | Choices$ Card.YouCtrl | ChoiceZone$ Hand | "
+                                                   "RememberManifested$ True | SubAbility$ DBPut\n"
+                                                   "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | "
+                                                   "CounterType$ P1P1 | CounterNum$ 1"));
+    EXPECT_TRUE(reasonsOf(s).isEmpty()) << joined(s);
+}

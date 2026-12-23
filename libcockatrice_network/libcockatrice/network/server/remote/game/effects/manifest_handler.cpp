@@ -513,6 +513,11 @@ public:
         if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 0) {
             return QStringLiteral("Manifest with a computed amount is not resolved by the server yet");
         }
+        if (remember) {
+            // The remembering is known even when the hand offers nothing (the library path sets it the same way),
+            // so a later `Defined$ Remembered` reads this link's set and not stale memory.
+            ctx.remembered->produced = true;
+        }
         PromptSpec pick;
         pick.kind = PromptSpec::PickCards;
         pick.responderId = player->getPlayerId();
