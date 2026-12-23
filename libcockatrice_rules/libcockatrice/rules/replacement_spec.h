@@ -643,6 +643,9 @@ struct ReplacementSpec
         int fixedCount = 0;  ///< PutCounter: a literal `CounterNum$ N` (then `multiplier` is unused); 0 = the amount
         bool prevention = false;    ///< `PreventionEffect$ True`: the damage is prevented (else "instead")
         bool alwaysReplace = false; ///< `AlwaysReplace$ True`: the body runs even when nothing could be prevented
+        /// `ReplacementResult$ Updated`: the event still happens after the body (the damage is dealt; Wolverine
+        /// heals the damage already on him but takes the new damage).
+        bool updated = false;
         Prevention filter;
     } damageBody;
 
