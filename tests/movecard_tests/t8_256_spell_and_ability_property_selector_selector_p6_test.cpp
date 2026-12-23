@@ -57,8 +57,8 @@ TEST(T8256SpellAndAbilityPropertySelectorSelectorP6ReaderTest, GrantedReduceCost
 {
     using rules::CostModifier;
     // A granted static (AddStaticAbility$) that reduces the cost of turning a permanent face up.
-    const CostModifier parsed = CostModifier::parse(
-        line("Mode$ ReduceCost | ValidSpell$ Static.isTurnFaceUp | Activator$ You | Amount$ 1"));
+    const CostModifier parsed =
+        CostModifier::parse(line("Mode$ ReduceCost | ValidSpell$ Static.isTurnFaceUp | Activator$ You | Amount$ 1"));
     EXPECT_TRUE(parsed.isSupported()) << parsed.reasons.join(',').toStdString();
     EXPECT_EQ(parsed.applies, CostModifier::Applies::SpecialAction);
     rules::SpellAbilityFacts facts;
@@ -82,13 +82,19 @@ TEST(T8256SpellAndAbilityPropertySelectorSelectorP6ReaderTest, AlternativeCostNa
     const Case cases[] = {
         // Rooftop Storm: "you may pay {0} rather than pay the mana cost for Zombie creature spells".
         {"Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Creature.Zombie | Cost$ 0 | EffectZone$ All",
-         "Creature.Zombie", {"Creature", "Zombie"}, {"Creature", "Elf"}},
+         "Creature.Zombie",
+         {"Creature", "Zombie"},
+         {"Creature", "Elf"}},
         // Runeforge Champion: "you may pay {1} rather than pay the mana cost for Rune spells".
-        {"Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Rune | Cost$ 1 | EffectZone$ All", "Card.Rune",
-         {"Artifact", "Rune"}, {"Artifact", "Equipment"}},
+        {"Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Rune | Cost$ 1 | EffectZone$ All",
+         "Card.Rune",
+         {"Artifact", "Rune"},
+         {"Artifact", "Equipment"}},
         // A `Spell.<prop>` form is a spell selector too (Spell.Samurai names a creature subtype).
-        {"Mode$ AlternativeCost | ValidSA$ Spell.Samurai | Cost$ 2 | EffectZone$ All", "Spell.Samurai",
-         {"Creature", "Samurai"}, {"Creature", "Ninja"}},
+        {"Mode$ AlternativeCost | ValidSA$ Spell.Samurai | Cost$ 2 | EffectZone$ All",
+         "Spell.Samurai",
+         {"Creature", "Samurai"},
+         {"Creature", "Ninja"}},
     };
     for (const Case &one : cases) {
         const AlternativeCostStatic parsed = AlternativeCostStatic::parse(line(one.line), {});
@@ -113,8 +119,8 @@ TEST(T8256SpellAndAbilityPropertySelectorSelectorP6ReaderTest, AlternativeCostNa
 TEST(T8256SpellAndAbilityPropertySelectorSelectorP6ReaderTest, PlainAlternativeCostHasNoSpellFilter)
 {
     using rules::AlternativeCostStatic;
-    const AlternativeCostStatic parsed =
-        AlternativeCostStatic::parse(line("Mode$ AlternativeCost | ValidSA$ Spell.Self | Cost$ 0 | EffectZone$ All"), {});
+    const AlternativeCostStatic parsed = AlternativeCostStatic::parse(
+        line("Mode$ AlternativeCost | ValidSA$ Spell.Self | Cost$ 0 | EffectZone$ All"), {});
     ASSERT_TRUE(parsed.valid);
     EXPECT_TRUE(parsed.isSupported()) << parsed.reasons.join(',').toStdString();
     EXPECT_TRUE(parsed.validCardSelector.source.isEmpty());
@@ -147,7 +153,7 @@ TEST(T8256SpellAndAbilityPropertySelectorSelectorP6ReaderTest, ActivationKindsTh
     // Cycling is activated through its own path, which does not consult the activation check: accepting it here
     // would claim the restriction is enforced. It stays a reason.
     for (const char *text : {"Mode$ CantBeActivated | ValidSA$ Activated.Cycling",
-                            "Mode$ CantBeActivated | ValidSA$ Activated.nonLand,Activated.ManaAbilityCantPaidFor"}) {
+                             "Mode$ CantBeActivated | ValidSA$ Activated.nonLand,Activated.ManaAbilityCantPaidFor"}) {
         const CastRestrictionStatic parsed = CastRestrictionStatic::parse(line(text));
         EXPECT_FALSE(parsed.isSupported()) << text;
         EXPECT_TRUE(parsed.saSelector.source.isEmpty()) << text;

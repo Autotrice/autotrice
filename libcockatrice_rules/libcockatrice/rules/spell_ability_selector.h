@@ -128,8 +128,8 @@ private:
         Tri tapCost = Tri::Unset;
         Tri equip = Tri::Unset;
         Tri cycling = Tri::Unset;
-        bool morphUp = false;   ///< `Static.MorphUp`
-        bool foretell = false;  ///< `Static.Foretelling`
+        bool morphUp = false;    ///< `Static.MorphUp`
+        bool foretell = false;   ///< `Static.Foretelling`
         bool turnFaceUp = false; ///< `Static.isTurnFaceUp`
     };
     QList<Term> terms;

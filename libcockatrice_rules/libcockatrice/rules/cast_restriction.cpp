@@ -259,8 +259,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             for (const QString &kind : selector.namedActivatedKinds()) {
                 withinActivationKinds = withinActivationKinds && activationKinds.contains(kind);
             }
-            const bool activationReadable = selector.isSupported() && selector.namesActivated() &&
-                                           !selector.namesSpell() && withinActivationKinds;
+            const bool activationReadable =
+                selector.isSupported() && selector.namesActivated() && !selector.namesSpell() && withinActivationKinds;
             if (out.kind == CastWithFlash && selector.isSupported() && selector.namesSpell() &&
                 !selector.namesActivated()) {
                 out.saSelector = selector;
