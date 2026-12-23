@@ -86,11 +86,10 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
-    {"damping",
-     "Name:Test Damping\nManaCost:4\nTypes:Artifact\n"
-     "S:Mode$ Continuous,CantPlayLand,CantBeCast | Affected$ Player.withMostPermanentInPlay | "
-     "ValidCard$ Artifact,Creature,Enchantment,Land | Caster$ Player.withMostPermanentInPlay | "
-     "Player$ Player.withMostPermanentInPlay | IgnoreEffectCost$ Sac<1/Permanent> | Description$ x\n"},
+    {"damping", "Name:Test Damping\nManaCost:4\nTypes:Artifact\n"
+                "S:Mode$ Continuous,CantPlayLand,CantBeCast | Affected$ Player.withMostPermanentInPlay | "
+                "ValidCard$ Artifact,Creature,Enchantment,Land | Caster$ Player.withMostPermanentInPlay | "
+                "Player$ Player.withMostPermanentInPlay | IgnoreEffectCost$ Sac<1/Permanent> | Description$ x\n"},
 };
 
 std::string makeDeck()
@@ -207,8 +206,7 @@ protected:
 
     QString refusal(Server_Player *caster, Server_Card *spell)
     {
-        return serverrules::castRestriction(game, server.library, caster->getPlayerId(), spell, ZoneNames::HAND,
-                                            false);
+        return serverrules::castRestriction(game, server.library, caster->getPlayerId(), spell, ZoneNames::HAND, false);
     }
 };
 

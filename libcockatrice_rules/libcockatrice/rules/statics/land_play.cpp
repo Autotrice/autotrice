@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-#include "static_checks.h"
-
 #include "../cast_restriction.h"
 #include "../land_play_static.h"
+#include "static_checks.h"
 
 namespace rules
 {

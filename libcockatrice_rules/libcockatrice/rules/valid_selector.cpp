@@ -1979,8 +1979,7 @@ ValidSelector::PlayerTerm ValidSelector::parsePlayerTerm(const QString &text)
     const int lastDot = base.lastIndexOf(QLatin1Char('.'));
     if (lastDot > 0) {
         const QString property = base.mid(lastDot + 1);
-        if (property == QLatin1String("withMoreLandsThanYou") ||
-            property == QLatin1String("withMostPermanentInPlay")) {
+        if (property == QLatin1String("withMoreLandsThanYou") || property == QLatin1String("withMostPermanentInPlay")) {
             words.prepend(property);
             base = base.left(lastDot);
         }

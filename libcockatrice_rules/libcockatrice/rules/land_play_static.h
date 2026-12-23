@@ -68,8 +68,7 @@ struct LandPlayStatic
                                std::optional<bool> mostPermanents = std::nullopt) const
     {
         return (!rememberedPlayer || isRememberedPlayer) && target.allows(isController) &&
-               target.moreLands(moreLands) == Match::Yes &&
-               target.mostPermanentsMatch(mostPermanents) == Match::Yes &&
+               target.moreLands(moreLands) == Match::Yes && target.mostPermanentsMatch(mostPermanents) == Match::Yes &&
                (!attackedWithCreaturesThisTurn || attackedWithCreatures);
     }
 

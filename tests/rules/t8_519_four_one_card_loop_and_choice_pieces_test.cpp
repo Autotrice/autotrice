@@ -38,7 +38,8 @@ FaceSupport faceOf(const QString &staticLine)
 
 TEST(T8519FourOneCardLoopAndChoicePiecesTest, MostPermanentsPlayerWordIsRead)
 {
-    const ValidSelector::PlayerTerm term = ValidSelector::parsePlayerTerm(QStringLiteral("Player.withMostPermanentInPlay"));
+    const ValidSelector::PlayerTerm term =
+        ValidSelector::parsePlayerTerm(QStringLiteral("Player.withMostPermanentInPlay"));
     EXPECT_TRUE(term.isSupported());
     EXPECT_TRUE(term.mostPermanents);
     EXPECT_TRUE(term.allows(true));
@@ -48,8 +49,7 @@ TEST(T8519FourOneCardLoopAndChoicePiecesTest, MostPermanentsPlayerWordIsRead)
     EXPECT_EQ(term.mostPermanentsMatch(true), Match::Yes);
     EXPECT_EQ(term.mostPermanentsMatch(false), Match::No);
     // A plain player word does not ask for the board.
-    EXPECT_EQ(ValidSelector::parsePlayerTerm(QStringLiteral("Opponent")).mostPermanentsMatch(std::nullopt),
-              Match::Yes);
+    EXPECT_EQ(ValidSelector::parsePlayerTerm(QStringLiteral("Opponent")).mostPermanentsMatch(std::nullopt), Match::Yes);
 }
 
 TEST(T8519FourOneCardLoopAndChoicePiecesTest, DampingEngineCombinedStaticIsSupported)
@@ -71,7 +71,7 @@ TEST(T8519FourOneCardLoopAndChoicePiecesTest, DampingEngineMostPermanentsNarrows
 {
     const LandPlayStatic land = landOf(kDampingLine);
     EXPECT_TRUE(land.affects(true, std::nullopt, false, false, true));
-    EXPECT_FALSE(land.affects(true, std::nullopt, false, false, false)); // not the leader: not affected
+    EXPECT_FALSE(land.affects(true, std::nullopt, false, false, false));        // not the leader: not affected
     EXPECT_FALSE(land.affects(true, std::nullopt, false, false, std::nullopt)); // unreadable: never restricts
 
     const CastRestrictionStatic cast = castOf(kDampingLine);
