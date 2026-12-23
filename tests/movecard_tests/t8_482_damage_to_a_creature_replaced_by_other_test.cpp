@@ -449,6 +449,8 @@ TEST_F(T8482DamageToACreatureReplacedByOtherTest, CombatDamageToACreatureIsShuff
     ASSERT_EQ(fight({bear}, shuffler, ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(size(players[0], ZoneNames::DECK), deck0 + 1);
     EXPECT_EQ(bear->getDamage(), 0);
+    // CR 510.2: the shuffler's damage moved the bear away, but the bear's combat damage is dealt all the same.
+    EXPECT_EQ(shuffler->getDamage(), 2);
 }
 
 // Wolverine, Fierce Fighter shape in combat: the damage already on the blocker is healed, the new damage is dealt.

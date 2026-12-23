@@ -3017,6 +3017,18 @@ QString CombatResolver::deal(Server_Player *dealer,
     QMap<QPair<int, QString>, int> tokensOwed;
     // t8-487: the Effects whose token line retires after it prevented: used up once, after the whole event.
     QSet<int> tokenEffectsUsed;
+    // CR 510.2: all combat damage is dealt at once. A replacement body of one assignment can move a creature that
+    // another assignment deals damage from (or to), so every assignment's source and victim card is looked up
+    // before any body runs; a later assignment then still deals its damage instead of finding an empty slot.
+    QHash<int, Server_Card *> sourceCards;
+    QHash<int, Server_Card *> victimCards;
+    for (int i = 0; i < plan.assignment_size(); ++i) {
+        const CombatAssignment &a = plan.assignment(i);
+        sourceCards.insert(i, tableCard(game, a.source_player_id(), a.source_card_id()));
+        if (a.target_card_id() != -1) {
+            victimCards.insert(i, tableCard(game, a.target_player_id(), a.target_card_id()));
+        }
+    }
     for (int assignmentIndex = 0; assignmentIndex < plan.assignment_size(); ++assignmentIndex) {
         const CombatAssignment &a = plan.assignment(assignmentIndex);
         if (a.amount() <= 0) {
@@ -3032,7 +3044,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                                  : redirect != redirects.cend() ? -1
                                                                 : a.target_card_id();
         if (redirect != redirects.cend() && redirect->effectId >= 0 && findLivePlayer(game, targetPlayerId) &&
-            tableCard(game, a.source_player_id(), a.source_card_id())) {
+            sourceCards.value(assignmentIndex)) {
             // RX3: the once-only Effect line is used up by the damage it redirected.
             ResolveUndoStep retired;
             if (effectsupport::retireEffectStatic(game, redirect->effectId, retired)) {
@@ -3041,7 +3053,8 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
         Server_Player *victim = findLivePlayer(game, targetPlayerId);
         Server_Player *controller = findLivePlayer(game, a.source_player_id());
-        const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
+        // The source may have been moved by a body of an earlier assignment; it still deals this damage.
+        const Server_Card *source = sourceCards.value(assignmentIndex);
         if (!victim || !controller || !source) {
             continue;
         }
@@ -3049,8 +3062,12 @@ QString CombatResolver::deal(Server_Player *dealer,
         int dealtAmount = amount;
         {
             // FX-PREVENT: a resolved Effect that prevents this damage (all of it).
-            Server_Card *victimCard = targetCardId != -1 ? tableCard(game, targetPlayerId, targetCardId) : nullptr;
-            if (targetCardId != -1 && !victimCard) {
+            Server_Card *victimCard = toCard ? redirect->holder
+                                    : targetCardId != -1 ? victimCards.value(assignmentIndex)
+                                                         : nullptr;
+            if (targetCardId != -1 &&
+                (!victimCard || !victimCard->getZone() ||
+                 victimCard->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
                 continue;
             }
             // PREVENT-TOKEN: applied ahead of any other prevention or amount change (rule 616.1: the damaged side
@@ -3255,7 +3272,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
         }
         if (targetCardId != -1) {
-            Server_Card *target = tableCard(game, targetPlayerId, targetCardId);
+            Server_Card *target = toCard ? redirect->holder : victimCards.value(assignmentIndex);
             if (!target) {
                 continue;
             }
