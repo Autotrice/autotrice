@@ -691,6 +691,22 @@ public:
         if (!ctx.caster || !ctx.library || !ctx.caster->getGame()) {
             return QStringLiteral("Tap needs the card scripts; tap by hand");
         }
+        // The player who picks and taps is the link's Defined player when it names one (an unless cost's payer),
+        // the caster otherwise. `YouCtrl` in the selector is judged against that player.
+        Server_Player *picker = ctx.caster;
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (!defined.isEmpty()) {
+            QList<Server_Player *> named;
+            if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), ctx, named);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            named.removeAll(nullptr);
+            if (named.size() != 1) {
+                return QStringLiteral("can't tell who taps for %1; tap by hand").arg(defined);
+            }
+            picker = named.first();
+        }
         const bool rememberTapped = link.param(QStringLiteral("RememberTapped")).trimmed() == QLatin1String("True");
         if (link.has(QStringLiteral("RememberTapped")) && (!rememberTapped || !ctx.remembered)) {
             return QStringLiteral("Tap RememberTapped is not resolved by the server yet");
@@ -711,7 +727,8 @@ public:
                     continue;
                 }
                 rules::CardFacts facts =
-                    serverrules::factsOf(*ctx.library, c, owner == ctx.caster, c == ctx.sourcePermanent);
+                    serverrules::factsOf(*ctx.library, c, owner == picker, c == ctx.sourcePermanent,
+                                         ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == c);
                 effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
                 // A RepeatEach pass frames its player as the remembered one: `CardChoices$ ...RememberedPlayerCtrl`
                 // is that player's cards.
@@ -750,7 +767,7 @@ public:
         };
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
-        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.responderId = picker->getPlayerId();
         // ChoiceExactly$ True: a cost, so the payer must tap exactly the amount picked above.
         prompt.min = link.param(QStringLiteral("ChoiceExactly")).trimmed() == QLatin1String("True") ? most : 0;
         prompt.max = most;

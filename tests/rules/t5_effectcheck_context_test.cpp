@@ -202,9 +202,9 @@ TEST_F(EffectCheckContextTest, TargetsWithDefinedControllerReadsTheTrigger)
 TEST_F(EffectCheckContextTest, ChangeZoneKeepsItsOwnTargetsWithDefinedControllerRefusal)
 {
     // zone.cpp judges this key for ChangeZone itself; checkParams deliberately skips it there, so the shared
-    // gate must not re-run it and settle the reason (ParentTargetedController names no player).
+    // gate must not re-run it and settle the reason. (ParentTargetedController is a player word since #2396.)
     const ScriptAbility move = link("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Card | "
-                                    "TargetsWithDefinedController$ ParentTargetedController");
+                                    "TargetsWithDefinedController$ Player.NoSuchProperty");
     const QStringList refused = checkAbilityLink(move, false);
     EXPECT_TRUE(refused.contains(QStringLiteral("param:ChangeZone.TargetsWithDefinedController")))
         << joined(refused).toStdString();

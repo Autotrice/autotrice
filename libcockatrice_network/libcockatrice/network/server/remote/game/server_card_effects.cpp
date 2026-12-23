@@ -429,7 +429,12 @@ bool unlessOwed(const rules::UnlessSpec &unless,
         return true;
     }
     if (!unless.variable) {
-        cost = unless.cost;
+        // t8-077: a per-counter cost repeats the whole cost, mana included. The caller already multiplied the
+        // part's amount, so the mana is multiplied here; none of it is owed when there are no counters.
+        cost = unless.perCounter.isEmpty() ? unless.cost : rules::Cost().plus(unless.cost, qMax(0, times));
+        if (!unless.perCounter.isEmpty()) {
+            free = times <= 0;
+        }
         if (unless.manaX) {
             // t6-cost-trigger: an X shard in the trigger's own cost is the announced X, stored on the card by the
             // X prompt above; price the mana with it.
@@ -457,7 +462,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             // G9c: the mana (when the cost has some) and every part, as one cost.
             QStringList pieces;
             const QList<rules::ManaShard> shards =
-                ownManaCost ? cost.mana.shards : (unless.hasMana ? unless.cost.mana.shards : QList<rules::ManaShard>());
+                ownManaCost || unless.hasMana ? cost.mana.shards : QList<rules::ManaShard>();
             for (const rules::ManaShard &shard : shards) {
                 pieces.append(QStringLiteral("{%1}").arg(shard.text));
             }
@@ -1647,7 +1652,9 @@ Legality readTarget(const rules::CardScriptLibrary &library,
                     std::optional<int> xValue = std::nullopt)
 {
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
-    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true);
+    // SELX: with an X bound, Y and named-value stat tests are read too (`Creature.powerLTZ`), the same parse the
+    // offered-trigger target list uses (collectLegalTargets).
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true, allowX, allowX);
     Server_ArrowTarget *item = arrow->getTargetItem();
     if (auto *player = dynamic_cast<Server_Player *>(item)) {
         const Legality legality = playerTargetLegality(spec, valid, caster, player, reasonOut, &library, spell);
@@ -10557,6 +10564,8 @@ QString runResolveSegment(SegmentContext &seg,
                                 permanentFacts.controlledByTarget = true;
                             }
                             effectsupport::applyRememberedPlayers(permanentFacts, &remembered, p);
+                            effectsupport::applySpellChosenType(permanentFacts,
+                                                                &remembered); // the colour this spell chose
                             if (caster && caster->getGame()) {
                                 // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                                 serverrules::fillCombatRelations(permanentFacts, permanent, sourcePermanent, nullptr,
