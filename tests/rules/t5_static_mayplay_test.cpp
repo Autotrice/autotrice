@@ -145,15 +145,20 @@ TEST(T5StaticMayplayTest, ZoneAndEffectZoneListsAreRead)
     EXPECT_FALSE(names(sideboard.reasons, "mayplay:zone.Graveyard")) << joined(sideboard.reasons).toStdString();
 }
 
-// A ValidSA$ naming a cast mode (mutate, bestow, blitz, warp) is a different seam: the server does not
-// cast a card through those abilities yet, so the permission stays manual. The plain `Spell` form is read.
-TEST(T5StaticMayplayTest, ValidSAReadsAPlainSpellButKeepsACastModeManual)
+// A ValidSA$ naming a cast mode is read when the server runs that mode (`Spell.Blitz`), and stays manual
+// otherwise (mutate, bestow, warp). The plain `Spell` form is read.
+TEST(T5StaticMayplayTest, ValidSAReadsAPlainSpellAndARunningCastMode)
 {
     const PlayPermissionStatic plain =
         playOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell");
     EXPECT_FALSE(names(plain.reasons, "mayplay:valid-sa")) << joined(plain.reasons).toStdString();
 
-    for (const char *mode : {"Spell.Mutate", "Spell.Bestow", "Spell.Blitz", "Spell.Warp"}) {
+    const PlayPermissionStatic blitz =
+        playOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell.Blitz");
+    EXPECT_FALSE(names(blitz.reasons, "mayplay:valid-sa")) << joined(blitz.reasons).toStdString();
+    EXPECT_EQ(blitz.castMode, QStringLiteral("Blitz"));
+
+    for (const char *mode : {"Spell.Mutate", "Spell.Bestow", "Spell.Warp"}) {
         const QByteArray text = (QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | "
                                                 "MayPlay$ True | ValidSA$ ") +
                                  QLatin1String(mode))

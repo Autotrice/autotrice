@@ -26,23 +26,34 @@ Match both(Match a, Match b)
 /// through a play permission (`MayPlay$`), which the server notes for the spell it cast.
 bool isCastModeProp(const QString &prop)
 {
-    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource"};
+    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource", "Blitz", "Surge"};
     return modes.contains(prop);
 }
 
-/// Cast modes the server does not offer (server_mana.cpp kCostKeywords has no line for them). A permission or a
-/// price that names one would never apply, so the word stays a reason and the card stays manual until the mode is
-/// run. Flashback, kicker, buyback and escape are offered and are not here; the modes isCastModeProp reads are
-/// judged against the cast facts instead.
+/// Modes the server runs as a cast mode: it prices their alternative cost (server_mana.cpp) and the cast records
+/// the mode on the spell. Prowl, Sneak, Miracle, Harmonize, Madness and Mayhem are priced today; Blitz and Surge
+/// with this slice.
+bool castModeIsRunImpl(const QString &mode)
+{
+    static const QSet<QString> modes = {"Blitz", "Surge",     "Prowl", "Sneak", "Miracle",
+                                        "Harmonize", "Madness", "Mayhem", "Flashback", "Buyback"};
+    return modes.contains(mode);
+}
+
+/// Modes the server does not offer (server_mana.cpp kCostKeywords has no line for them). A permission or a price
+/// that names one would never apply, so the word stays a reason and the card stays manual until the mode is run.
 bool castModeTheServerCannotRun(const QString &prop)
 {
-    static const QSet<QString> modes = {"Teamwork", "Mutate", "Warp",    "Bestow",  "Spectacle", "Surge",
-                                        "Prowl",    "Sneak",  "Miracle", "Disturb", "Harmonize", "Emerge",
-                                        "Madness",  "Mayhem", "Dash",    "Blitz"};
-    return modes.contains(prop);
+    static const QSet<QString> modes = {"Teamwork", "Mutate", "Warp", "Bestow", "Spectacle", "Disturb", "Emerge", "Dash"};
+    return modes.contains(prop) && !castModeIsRunImpl(prop);
 }
 
 } // namespace
+
+bool castModeIsRun(const QString &mode)
+{
+    return castModeIsRunImpl(mode);
+}
 
 SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
 {
