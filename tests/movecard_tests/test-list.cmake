@@ -709,6 +709,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_480_pause_after_a_library_shuffle_test
   t8_474_several_targets_for_face_down_and_reveal_test
   t8_520_combat_bonuses_exalted_bushido_rampage_flankin_test
+  t8_557_flash_for_a_price_mayflashcost_mayflashsac_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
