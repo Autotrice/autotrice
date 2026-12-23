@@ -26,6 +26,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
+#include "server_enter_copy.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
@@ -2248,6 +2249,13 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
         card->setCloaked(false); // #1986: turned face down by hand, it is not cloaked (no ward {2}, CR 701.58)
     }
     card->setManualPtDelta(0, 0); // #1212: a hand adjustment belonged to the face that was showing
+    if (faceDown && card->isTempCopy() && card->getTempCopyUntilPlayer() == -2) {
+        // T8-511: a copy made as it turned up (Duration$ UntilFacedown) ends when the permanent is turned face down.
+        card->clearTempCopy();
+        card->setCopyOf(card->getTempBeforeCopyOf());
+        card->setCopyMods(card->getTempBeforeMods());
+        setCardAttrHelper(ges, playerId, zone->getName(), card->getId(), AttrAnnotation, card->getTempBeforeNote());
+    }
 
     // Automated card effects: turning a face-down permanent on a battlefield face up (special action, no stack).
     const bool turnedUp = !faceDown && zone->getName() == ZoneNames::TABLE && game->getAutomateCardEffects();
@@ -2279,9 +2287,15 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
             effectsupport::applyTurnFaceUpCounters(ges, playerId, zone, card, turnUpCounters);
             lastFlipCounters = turnUpCounters;
         }
-        // A paid flip (the morph or disguise special action) is its controller's own doing (ValidCause$); a plain
-        // flip does not say who turned it up, so no cause is given.
-        game->noteCardEvent(rules::TriggerSpec::Event::TurnFaceUp, card, cmd.pay_cost() ? getPlayerId() : -1);
+        // T8-511: a choice the card asks as it turns up is answered first; the queue offers the TurnFaceUp event
+        // once the answer is settled (a declined or timed-out question still turned it up).
+        if (game->getEnterPrompts().holdTurnUp(game, card, cmd.pay_cost())) {
+            game->openDeferredEnterPrompt(ges);
+        } else {
+            // A paid flip (the morph or disguise special action) is its controller's own doing (ValidCause$); a
+            // plain flip does not say who turned it up, so no cause is given.
+            game->noteCardEvent(rules::TriggerSpec::Event::TurnFaceUp, card, cmd.pay_cost() ? getPlayerId() : -1);
+        }
     }
 
     return Response::RespOk;

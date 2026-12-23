@@ -116,8 +116,8 @@ const char *kScripts[][2] = {
                        "K:AlternateAdditionalCost:Sac<1/Creature>:3\n"
                        "A:SP$ Draw | NumCards$ 1\n"},
     // An option the server can't pay yet: the whole choice stays manual and loud.
-    {"reveal_cost", "Name:Test Reveal Cost\nManaCost:B\nTypes:Sorcery\n"
-                    "K:AlternateAdditionalCost:Reveal<1/Card>:1 B\nA:SP$ Draw | NumCards$ 1\n"},
+    {"blight_cost", "Name:Test Blight Cost\nManaCost:B\nTypes:Sorcery\n"
+                    "K:AlternateAdditionalCost:Blight<2>:1 B\nA:SP$ Draw | NumCards$ 1\n"},
     // Two pick parts in one option: never paid with one of them dropped.
     {"two_picks", "Name:Test Two Picks\nManaCost:B\nTypes:Sorcery\n"
                   "K:AlternateAdditionalCost:Sac<1/Creature> Discard<1/Card>:1 B\nA:SP$ Draw | NumCards$ 1\n"},
@@ -127,7 +127,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bone Shards", "Test Bayou Groff", "Test Dusk Mangler", "Test Minion Missile",
-                             "Test Reveal Cost", "Test Two Picks"}) {
+                             "Test Blight Cost", "Test Two Picks"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -630,14 +630,14 @@ TEST_F(T8560RequiredExtraCostAskWhichCostAtTest, NoAnswerIsRefusedWithChooseTheA
     EXPECT_FALSE(pay(p, spell, payAgainGes).response.paid());
 }
 
-// An option the server can't pay (Reveal) keeps the whole choice manual: the cost stop stays, loudly.
+// An option the server can't pay (Blight) keeps the whole choice manual: the cost stop stays, loudly.
 TEST_F(T8560RequiredExtraCostAskWhichCostAtTest, AnUnsupportedOptionStaysManualAndLoud)
 {
     startGame();
     Server_Player *p = players[0];
 
     GameEventStorage castGes;
-    Server_Card *spell = castFromHand(p, "Test Reveal Cost", castGes);
+    Server_Card *spell = castFromHand(p, "Test Blight Cost", castGes);
     ASSERT_NE(spell, nullptr);
     EXPECT_EQ(requestOf(castGes).prompt().prompt_id(), 0u) << "no question: the option can't be paid";
     EXPECT_EQ(game->getPendingResolve(), nullptr);
@@ -671,10 +671,10 @@ TEST(T8560ExtraCostChoice, ParsesTheOptionsAndMarksTheUnpayableOnes)
     EXPECT_TRUE(three.isSupported());
     EXPECT_EQ(three.options.size(), 3);
 
-    const rules::ExtraCostChoice reveal =
-        rules::ExtraCostChoice::forFace(faceOf("AlternateAdditionalCost:Reveal<1/Card>:1 B"));
-    EXPECT_FALSE(reveal.isSupported());
-    EXPECT_TRUE(reveal.reasons.join(QLatin1Char(' ')).contains("cost:Reveal"));
+    const rules::ExtraCostChoice blight =
+        rules::ExtraCostChoice::forFace(faceOf("AlternateAdditionalCost:Blight<2>:1 B"));
+    EXPECT_FALSE(blight.isSupported());
+    EXPECT_TRUE(blight.reasons.join(QLatin1Char(' ')).contains("cost:Blight"));
 
     const rules::ExtraCostChoice twoPicks =
         rules::ExtraCostChoice::forFace(faceOf("AlternateAdditionalCost:Sac<1/Creature> Discard<1/Card>:1 B"));
