@@ -8858,6 +8858,9 @@ QString runResolveSegment(SegmentContext &seg,
         Server_Card *subject = nullptr;
         bool subjectImprinted = false;
         QList<Server_Card *> savedCards;
+        /// `Card.ChosenCard` inside a pass names that pass's card alone (the earlier ChooseCard picked several).
+        QList<Server_Card *> savedChosen;
+        bool chosenNarrowed = false;
         bool savedProduced = false;
         /// The loop had `ClearRemembered$ True`: the subject list was taken, so the pass starts from an empty memory
         /// and puts an empty one back afterwards.
@@ -8873,6 +8876,11 @@ QString runResolveSegment(SegmentContext &seg,
         }
         void release()
         {
+            if (chosenNarrowed) {
+                remembered.chosen = savedChosen;
+                savedChosen.clear();
+                chosenNarrowed = false;
+            }
             if (subject) {
                 if (subjectImprinted) {
                     if (imprintedAdded) {
@@ -8927,6 +8935,11 @@ QString runResolveSegment(SegmentContext &seg,
             }
             subject = card;
             subjectImprinted = imprinted;
+            if (!imprinted && remembered.chosenProduced && remembered.chosen.contains(card)) {
+                savedChosen = remembered.chosen;
+                remembered.chosen = {card};
+                chosenNarrowed = true;
+            }
             if (imprinted) {
                 imprintedAdded = !remembered.imprinted.contains(card);
                 if (imprintedAdded) {
@@ -9163,6 +9176,76 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 passCards.append(each);
                 ++pass;
+            }
+            // UnlessCost$ on a pass body: the links were spliced after the expansion's unless step ran, so each pass
+            // asks its payer here, the same question and the same payment links, and the link reaches its handler
+            // stripped. A cost or payer the reduced form can't ask (mana, a free X, other payers) stays as written.
+            for (int at = 0; at < spliced.size(); ++at) {
+                const rules::ScriptAbility withUnless = spliced.at(at);
+                rules::UnlessSpec unless = rules::UnlessSpec::parse(withUnless, &face.svars);
+                if (!unless.isSupported() || !unless.hasPart || unless.hasMana || unless.variable ||
+                    !unless.xText.isEmpty() || !unless.perCounter.isEmpty() || unless.mandatory || unless.stopsChain ||
+                    unless.resolveSubs != rules::UnlessSpec::SubsRun::Always ||
+                    (unless.payer != rules::UnlessSpec::Payer::You &&
+                     unless.payer != rules::UnlessSpec::Payer::Triggering)) {
+                    continue;
+                }
+                bool amountsLiteral = !rules::UnlessSpec::isVariableAmount(unless.part);
+                for (const rules::CostPart &extra : std::as_const(unless.extraParts)) {
+                    amountsLiteral = amountsLiteral && !rules::UnlessSpec::isVariableAmount(extra);
+                }
+                Server_Player *payer = caster;
+                if (unless.payer == rules::UnlessSpec::Payer::Triggering) {
+                    payer = card->getOfferedEventPlayer() >= 0
+                                ? effecthandlers::findLivePlayer(game, card->getOfferedEventPlayer())
+                                : nullptr;
+                }
+                if (!amountsLiteral) {
+                    continue;
+                }
+                bool paid = false;
+                if (payer && !payer->getConceded()) {
+                    const TriggerEventRecord *offerEvent =
+                        card->isOfferedTrigger() ? &card->getOfferedEvent() : nullptr;
+                    const QString costText = unless.partText();
+                    if (unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent)) {
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::UnlessPay;
+                        spec.responderId = payer->getPlayerId();
+                        spec.text =
+                            unless.switched
+                                ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
+                                : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
+                        spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
+                                        {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+                        QStringList keys;
+                        if (!ask(spec, keys)) {
+                            return prompts.refusal; // the question is open: the resolve is planned again with it
+                        }
+                        paid = keys.value(0) == QLatin1String("pay");
+                    }
+                }
+                const int passNo = passOf.at(at);
+                QList<rules::ScriptAbility> replacement;
+                if (paid) {
+                    const int named = unless.payer == rules::UnlessSpec::Payer::You ? -1 : payer->getPlayerId();
+                    for (const rules::ScriptAbility &payment : unless.paymentLinks(named)) {
+                        replacement.append(payment);
+                    }
+                }
+                const bool runs = unless.switched ? paid : !paid;
+                replacement.append(runs ? rules::UnlessSpec::stripped(withUnless)
+                                        : rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing")));
+                spliced.removeAt(at);
+                passOf.removeAt(at);
+                for (int k = 0; k < replacement.size(); ++k) {
+                    spliced.insert(at + k, replacement.at(k));
+                    passOf.insert(at + k, passNo);
+                }
+                at += int(replacement.size()) - 1;
+                if (!runs) {
+                    choiceResolvedToNoOp = true;
+                }
             }
             if (spliced.size() > 64) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.too-many"),
