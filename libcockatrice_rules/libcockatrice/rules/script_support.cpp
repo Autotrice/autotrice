@@ -1020,6 +1020,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredAttackerController = true;
             // Defined$ TriggeredAttackers: the declaration's matched attackers, all in the offer's record.
             scope.hasTriggeredAttackers = true;
+            // Defined$ TriggeredAttackedTarget (PlayerSpec's TriggeredDefendingPlayer): the players the
+            // declaration attacked, which the offer records as the players the event was aimed at.
+            scope.hasTriggeredDefendingPlayer = true;
             break;
         case TriggerSpec::Event::AttackersDeclaredOneTarget:
             scope.hasAttackerCount = true;

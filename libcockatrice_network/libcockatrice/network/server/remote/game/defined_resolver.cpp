@@ -1198,7 +1198,21 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             return {};
         case Kind::TriggeredDefendingPlayer:
             if (offer) {
-                byId(offer->getOfferedEvent().defendingPlayer);
+                const TriggerEventRecord &event = offer->getOfferedEvent();
+                // A batch attack offer names every attacked player in its list (one per attacker); a single-target
+                // event keeps the one in defendingPlayer. Each player once.
+                QList<int> ids;
+                if (event.defendingPlayer >= 0) {
+                    ids.append(event.defendingPlayer);
+                }
+                for (const int id : event.eventTargetPlayers) {
+                    if (!ids.contains(id)) {
+                        ids.append(id);
+                    }
+                }
+                for (const int id : ids) {
+                    byId(id);
+                }
             }
             return {};
         case Kind::TriggeredAttackerController:

@@ -2389,6 +2389,14 @@ void offerTriggers(Server_Game *game,
                                                                                                 : -1);
                         }
                         candidates.last().attackers = attackers;
+                        // Defined$ TriggeredAttackedTarget & You reads the players this declaration attacked as
+                        // the players the event was aimed at (PlayerCountDefinedTriggeredAttackedTargetAndYou$
+                        // reads the same list while matching).
+                        for (const int attackedId : context.attackedPlayerIds) {
+                            if (!candidates.last().extraObjects.eventTargetPlayers.contains(attackedId)) {
+                                candidates.last().extraObjects.eventTargetPlayers.append(attackedId);
+                            }
+                        }
                     }
                     if (!onceKey.isEmpty()) {
                         onceSeen[onceKey].append(int(candidates.size()) - 1);

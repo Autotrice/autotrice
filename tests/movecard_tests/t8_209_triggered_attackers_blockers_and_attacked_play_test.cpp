@@ -101,16 +101,26 @@ const char *kScripts[][2] = {
     {"attacker", "Name:Test Attacker\nManaCost:1 R\nTypes:Creature Goblin\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
+    // The Zurzoth, Chaos Rider shape: an attack trigger drawing for the attacked players and you, then each of you
+    // discarding at random.
+    {"zurzoth", "Name:Test Zurzoth\nManaCost:2 R\nTypes:Legendary Creature Devil\nPT:2/3\n"
+                "T:Mode$ AttackersDeclared | ValidAttackers$ Devil.YouCtrl | AttackedTarget$ Player | Execute$ TrigDraw "
+                "| TriggerZones$ Battlefield\n"
+                "SVar:TrigDraw:DB$ Draw | Defined$ TriggeredAttackedTarget & You | NumCards$ 1 | SubAbility$ DBDiscard\n"
+                "SVar:DBDiscard:DB$ Discard | Defined$ TriggeredAttackedTarget & You | NumCards$ 1 | Mode$ Random\n"},
+    {"devil", "Name:Test Devil\nManaCost:1 R\nTypes:Creature Devil\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tide Block", "Test Tide Attack", "Test Attacker", "Test Bear", "Test Ogre"}) {
+    for (const char *name : {"Test Tide Block", "Test Tide Attack", "Test Attacker", "Test Bear", "Test Ogre",
+                             "Test Zurzoth", "Test Devil"}) {
+        deck.addCard(name, "main");
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 20; ++i) {
+    for (int i = 0; i < 24; ++i) {
         deck.addCard("Forest", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -383,6 +393,46 @@ TEST_F(T8_209TriggeredAttackersBlockersTest, AttackersDeclaredSacrificesEveryAtt
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Attacker"), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+}
+
+// Zurzoth, Chaos Rider: "you and those players each draw a card, then discard a card at random". The attacked
+// player and the trigger's controller are both named, from the declaration's attacked players.
+TEST_F(T8_209TriggeredAttackersBlockersTest, AttackedTargetAndYouSupported)
+{
+    EXPECT_TRUE(triggerSupported("T:Mode$ AttackersDeclared | ValidAttackers$ Devil.YouCtrl | AttackedTarget$ Player "
+                                 "| Execute$ X | TriggerZones$ Battlefield\n"
+                                 "SVar:X:DB$ Draw | Defined$ TriggeredAttackedTarget & You | NumCards$ 1\n"));
+    EXPECT_TRUE(triggerSupported("T:Mode$ AttackersDeclared | ValidAttackers$ Devil.YouCtrl | AttackedTarget$ Player "
+                                 "| Execute$ X | TriggerZones$ Battlefield\n"
+                                 "SVar:X:DB$ Discard | Defined$ TriggeredAttackedTarget & You | NumCards$ 1 | Mode$ Random\n"));
+}
+
+TEST_F(T8_209TriggeredAttackersBlockersTest, AttackedPlayersAndYouDrawThenDiscardAndUndoes)
+{
+    startGame();
+    place(players[0], "Test Zurzoth", ZoneNames::TABLE);
+    Server_Card *devil = place(players[0], "Test Devil", ZoneNames::TABLE);
+    const int hand0 = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int hand1 = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int hand2 = zone(players[2], ZoneNames::HAND)->getCards().size();
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], devil, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    // Draw one, then discard one at random: the hand size is unchanged, one card is in each graveyard.
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand0);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand1);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), hand2) << "the unattacked player is not named";
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[2], ZoneNames::GRAVE)->getCards().size(), 0);
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand0);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand1);
 }
 
 } // namespace
