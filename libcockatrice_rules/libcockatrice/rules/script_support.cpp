@@ -6200,8 +6200,10 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         return reasons;
     }
     const ScriptAbility unpaid = paidGate != OptionalPaidGate::None ? withoutOptionalPaidGate(ungifted) : ungifted;
-    const ScriptAbility unkicked =
-        hasKickedCondition(unpaid) || hasEvokedCondition(unpaid) ? withoutKickedCondition(unpaid) : unpaid;
+    const ScriptAbility unkicked = hasKickedCondition(unpaid) || hasEvokedCondition(unpaid) ||
+                                           hasSurgedCondition(unpaid) || hasBlitzedCondition(unpaid)
+                                       ? withoutKickedCondition(unpaid)
+                                       : unpaid;
     // CONDITION-GATE: `ConditionPresent$` / `ConditionDefined$` / `ConditionCompare$` is a gate the resolver measures
     // when it plans the link; the effect is judged without it.
     const LinkGate linkGate = LinkGate::parse(unkicked);

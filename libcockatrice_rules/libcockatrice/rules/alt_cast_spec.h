@@ -58,6 +58,7 @@ struct AltCastSpec
         Miracle,     ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
         Prowl,       ///< `Prowl:<cost>`: cast from hand for the cost if a creature sharing a type dealt a player combat
                      ///< damage
+        Surge,       ///< `Surge:<cost>`: cast for the cost if you (or a teammate) cast a spell this turn
         Mayhem,      ///< `Mayhem:<cost>`: cast from the graveyard for the cost if the card was discarded this turn
         Harmonize,   ///< `Harmonize:<cost>`: cast from the graveyard for the cost; tap a creature to reduce it by its
                      ///< power, and the spell is exiled instead of going to the graveyard
@@ -174,6 +175,12 @@ struct ExtraCostChoice
 /// KW-EVOKE: `Condition$ Evoked` on an ability link ("if this permanent was cast for its evoke cost"). The server reads
 /// the gate from the card; withoutKickedCondition strips it too.
 [[nodiscard]] bool hasEvokedCondition(const ScriptAbility &link);
+/// KW-SURGE: `Condition$ Surge` on an ability link ("if this spell's surge cost was paid"). The server reads the gate
+/// from the card, as for Evoked; withoutKickedCondition strips it too.
+[[nodiscard]] bool hasSurgedCondition(const ScriptAbility &link);
+/// KW-BLITZ: `Condition$ Blitzed` on an ability link ("if this creature was cast for its blitz cost"). The server reads
+/// the gate from the card, as for Evoked; withoutKickedCondition strips it too.
+[[nodiscard]] bool hasBlitzedCondition(const ScriptAbility &link);
 
 /// STATIC-OPTIONAL-COST: how a link's `Condition$ OptionalCost | ConditionOptionalPaid$ True|False` gate reads ("if
 /// this spell's additional cost was paid"). Unreadable: any other shape.
@@ -297,6 +304,9 @@ struct AlternativeCostStatic
     bool free = false;        ///< `Cost$ 0`
     /// `Evoke$ True`: made by CardScript::parse from `K:Evoke:<cost>`; paying it marks the spell evoked
     bool evoke = false;
+    /// `Blitz$ True`: made by CardScript::parse from `K:Blitz:<cost>` (CR 702.152); paying it marks the spell blitzed,
+    /// which its haste, dies-draw and end-step sacrifice riders read
+    bool blitz = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
     /// `Awaken$ True`: made by CardScript::parse from `K:Awaken:<N>:<cost>`; paying it counts as the awakened (kicked)
@@ -305,6 +315,9 @@ struct AlternativeCostStatic
     /// `K:Prowl:<cost>` (CR 702.76): made by forSpell, not a script line. Usable only when a player was dealt combat
     /// damage this turn by a creature sharing a creature type with the spell (see prowlHolds).
     bool prowl = false;
+    /// `K:Surge:<cost>` (CR 702.117): made by forSpell, not a script line. Usable only when you (or a teammate) cast a
+    /// spell this turn (see surgeHolds).
+    bool surge = false;
     /// `K:Mayhem:<cost>`: made by forSpell, not a script line. Usable only from a graveyard, for a card discarded this
     /// turn (see TurnHistory::wasDiscarded).
     bool mayhem = false;
@@ -338,6 +351,9 @@ struct AlternativeCostStatic
         return valid && reasons.isEmpty();
     }
 
+    /// Whether this alternative cost is the one a `ValidSA$ Spell.<mode>` permission names (`Blitz`, `Surge`).
+    [[nodiscard]] bool isCastMode(const QString &mode) const;
+
     /// Parses @p line, a static of the card; valid is false when it is not an AlternativeCost static. @p svars resolves
     /// a CheckSVar$ gate.
     static AlternativeCostStatic parse(const ScriptAbility &line, const QMap<QString, QString> &svars);
@@ -357,6 +373,12 @@ inline const QString kProwlUnknownType = QStringLiteral("?");
 /// PROWL: whether @p history shows a player dealt combat damage this turn by a creature sharing a type with a
 /// spell whose facts are @p spell. Unknown when a damaging source's types could not be read and none matched.
 Match prowlHolds(const TurnHistory &history, const CardFacts &spell);
+
+/// KW-SURGE: whether @p history shows a spell cast this turn by @p casterId before the one being cast. The spell
+/// itself is in the history once it is on the stack, so it is skipped by identity (@p selfCard, its zone-change
+/// count). A teammate's cast counts too in a two-player team, but the server keeps no teams, so only the caster is
+/// read. Unknown when the history was truncated (a cast may have been dropped).
+Match surgeHolds(const TurnHistory &history, int casterId, quintptr selfCard, int selfZoneChanges);
 
 } // namespace rules
 

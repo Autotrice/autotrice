@@ -480,6 +480,12 @@ struct CardRulesState
     /// Z, R, U as buybackPaid (set by the payment, cleared by its undo); read while the card is on the stack or
     /// battlefield.
     bool evoked = false;
+    /// KW-SURGE, server-only: CostPayer charged the card's surge cost (CR 702.117), so `Condition$ Surge` links run.
+    /// Z, R, U as evoked.
+    bool surged = false;
+    /// KW-BLITZ, server-only: CostPayer charged the card's blitz cost (CR 702.152), so its haste, dies-draw and
+    /// end-step sacrifice riders run. Z, R, U as evoked.
+    bool blitzed = false;
     /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
     /// text. Z, R, U as evoked.
     bool overloaded = false;
@@ -1284,6 +1290,22 @@ public:
     void setEvoked(bool value)
     {
         rules.evoked = value;
+    }
+    bool isSurged() const
+    {
+        return rules.surged;
+    }
+    void setSurged(bool value)
+    {
+        rules.surged = value;
+    }
+    bool isBlitzed() const
+    {
+        return rules.blitzed;
+    }
+    void setBlitzed(bool value)
+    {
+        rules.blitzed = value;
     }
     bool isOverloaded() const
     {
