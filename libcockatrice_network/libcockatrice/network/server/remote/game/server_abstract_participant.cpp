@@ -1165,10 +1165,15 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         g->applyAdvisorySbas(ges, isUndo);
     }
     // HAND-SIZE-HOLD: a discard (or any change) that brings the held hand within its limit lets the turn go on.
-    bool handHoldReleased = false;
-    if (response == Response::RespOk && g->handSizeHeldPlayer() != -1 && type != GameCommand::NEXT_TURN &&
-        type != GameCommand::KEEP_HAND_SIZE) {
-        handHoldReleased = g->releaseHandSizeHoldIfMet(ges);
+    // CLEANUP-WAIT: the same once an offered cleanup trigger is dealt with.
+    bool cleanupHoldReleased = false;
+    if (response == Response::RespOk && type != GameCommand::NEXT_TURN && type != GameCommand::KEEP_HAND_SIZE) {
+        if (g->handSizeHeldPlayer() != -1) {
+            cleanupHoldReleased = g->releaseHandSizeHoldIfMet(ges);
+        }
+        if (g->cleanupTriggerHeldPlayer() != -1) {
+            cleanupHoldReleased = g->releaseCleanupTriggerHoldIfMet(ges) || cleanupHoldReleased;
+        }
     }
     const qint64 sbaNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
@@ -1189,7 +1194,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         const bool drawHopPending = !handDraw && active && active->pendingDrawHopEpoch == g->getTurnHistoryEpoch() &&
                                     g->getActivePhase() == drawPhase;
         const bool turnStart = g->takeTurnStart() && (type == GameCommand::NEXT_TURN ||
-                                                      type == GameCommand::KEEP_HAND_SIZE || handHoldReleased);
+                                                      type == GameCommand::KEEP_HAND_SIZE || cleanupHoldReleased);
         // A rewind holds the server's step advance until a player acts; an undo itself is not that action.
         if (type != GameCommand::UNDO_RESOLVE && type != GameCommand::UNDO_MANA) {
             undoentries::releaseAutoAdvanceHold(g);

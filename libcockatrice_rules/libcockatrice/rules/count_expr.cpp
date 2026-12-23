@@ -3888,6 +3888,17 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         return node;
     }
+    if (head.startsWith(QLatin1String("TriggerObjectsAttackers$"))) {
+        // The declaration's attackers as a card list, read like every other list head: `$CardPower` (Witch-king,
+        // Sky Scourge sums them), `$GreatestCardPower` (Aloy, Savior of Meridian takes the largest). The attacker
+        // list is the same one `$Valid` filters, so the trigger scope check is the same (AttackersDeclared only).
+        node->kind = Node::ListProp;
+        node->listName = QStringLiteral("TriggerObjectsAttackers");
+        if (!parseCardProp(head.section(QLatin1Char('$'), 1).trimmed(), *node, reasons)) {
+            return nullptr;
+        }
+        return node;
+    }
     if (head.startsWith(QLatin1String("TriggeredBlocker$")) || head.startsWith(QLatin1String("TriggeredSource$")) ||
         head.startsWith(QLatin1String("TriggerObjectsCards$")) || head.startsWith(QLatin1String("TriggeredCardLKI$")) ||
         head.startsWith(QLatin1String("TriggeredObject$"))) {

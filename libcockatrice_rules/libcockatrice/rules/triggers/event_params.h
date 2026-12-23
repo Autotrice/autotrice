@@ -326,9 +326,10 @@ inline bool readTriggerController(const ScriptAbility &trigger,
 
 /// `Phase$` as Cockatrice phase numbers: a comma list of steps, each a name or an `A->B` range (first to last, in
 /// turn order), as Forge writes them. "Main" names both main phases. An open range (`Upkeep->`) runs to the end
-/// step. Untap (0) and Cleanup (11) have no priority, so @p priorityOnly refuses them: only a line the server runs
-/// there (a static, a delayed trigger) has a number. False when a name is unknown or a range runs backwards.
-inline bool parsePhaseSteps(const QString &text, bool priorityOnly, QList<int> &out)
+/// step. Untap (0) has no priority, so @p priorityOnly refuses it: only a line the server runs there (a static) has
+/// a number. Cleanup (11) is refused too unless @p cleanupRuns: the server then waits there for the step's triggers.
+/// False when a name is unknown or a range runs backwards.
+inline bool parsePhaseSteps(const QString &text, bool priorityOnly, QList<int> &out, bool cleanupRuns = false)
 {
     // Forge's own step names, plus the joined spellings its scripts also use ("BeginCombat").
     static const QHash<QString, int> numbers = {{"Untap", 0},
@@ -370,7 +371,7 @@ inline bool parsePhaseSteps(const QString &text, bool priorityOnly, QList<int> &
             return false;
         }
         for (int phase = first; phase <= last; ++phase) {
-            if ((phase == 0 || phase == 11) && priorityOnly) {
+            if ((phase == 0 || (phase == 11 && !cleanupRuns)) && priorityOnly) {
                 return false; // no priority in these steps: only a line the server runs has a number
             }
             if (!out.contains(phase)) {

@@ -461,21 +461,22 @@ TEST(DamageBodyChainSpec, ShapesTheServerDoesNotRunStayUnsupported)
     const QString line = QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | "
                                         "ReplaceWith$ Hit | PreventionEffect$ True");
     // Reflected damage only goes to a player the body can name.
-    EXPECT_EQ(parseLine(line, QStringLiteral("DB$ DealDamage | Defined$ TriggeredTarget | NumDmg$ X\n"
+    EXPECT_EQ(parseLine(line, QStringLiteral("SVar:Hit:DB$ DealDamage | Defined$ TriggeredTarget | NumDmg$ X\n"
                                              "SVar:X:ReplaceCount$DamageAmount"))
                   .kind,
               rules::ReplacementSpec::Unsupported);
     // Asking which counters to take stays manual.
     EXPECT_EQ(
-        parseLine(line, QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ Any | CounterNum$ 1")).kind,
+        parseLine(line, QStringLiteral("SVar:Hit:DB$ RemoveCounter | Defined$ Self | CounterType$ Any | CounterNum$ 1"))
+            .kind,
         rules::ReplacementSpec::Unsupported);
     // A body with its own target is not a plain link.
-    EXPECT_EQ(parseLine(line, QStringLiteral("DB$ ChangeZone | ValidTgts$ Land | Origin$ Graveyard | "
+    EXPECT_EQ(parseLine(line, QStringLiteral("SVar:Hit:DB$ ChangeZone | ValidTgts$ Land | Origin$ Graveyard | "
                                              "Destination$ Exile"))
                   .kind,
               rules::ReplacementSpec::Unsupported);
     // A reflexive trigger must say which effect it runs.
-    EXPECT_EQ(parseLine(line, QStringLiteral("DB$ ImmediateTrigger | TriggerAmount$ X\n"
+    EXPECT_EQ(parseLine(line, QStringLiteral("SVar:Hit:DB$ ImmediateTrigger | TriggerAmount$ X\n"
                                              "SVar:X:ReplaceCount$DamageAmount"))
                   .kind,
               rules::ReplacementSpec::Unsupported);

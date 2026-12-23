@@ -1189,7 +1189,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         event == TriggerSpec::Event::CounterAddedOnce || event == TriggerSpec::Event::CounterRemovedOnce ||
         event == TriggerSpec::Event::BecomeMonstrous || event == TriggerSpec::Event::Adapt ||
         event == TriggerSpec::Event::ChangesZoneAll ||
-        event == TriggerSpec::Event::DiscardedAll; // the discarded cards that matched, as a batch counts them
+        event == TriggerSpec::Event::DiscardedAll || // the discarded cards that matched, as a batch counts them
+        event == TriggerSpec::Event::Discover;       // the value discovered for (discover_handler records it)
     // Defined$ TriggeredCards reads a batch: the discarded cards are one too (a DelayedTrigger can read them).
     scope.hasTriggeredCards = scope.hasTriggeredCards || event == TriggerSpec::Event::DiscardedAll;
     // LKI-TRIGGERED: a Fight event is noted once per fighting creature, with it as the subject, so the event card
@@ -7787,6 +7788,17 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (line.trimmed() == QLatin1String("Ascend")) {
             // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Companion")) {
+            // COMPANION (CR 702.139): the deck-building condition is checked when the deck is built. The
+            // "pay {3}: put your companion into your hand as a sorcery, once per game" special action needs a
+            // sideboard companion designation at game start and a server command, which the server has
+            // neither of, so the line stays manual naming that part. The condition field is required.
+            entry.recognised = true;
+            const QStringList parts = line.split(QLatin1Char(':'));
+            if (parts.size() < 2 || parts[1].trimmed().isEmpty()) {
+                entry.reasons.append(QStringLiteral("keyword:Companion.shape"));
+            }
+            entry.reasons.append(QStringLiteral("keyword:Companion.specialaction"));
         } else if (entry.family == QLatin1String("Bargain")) {
             // KW-BARGAIN (CR 702.166): the optional "sacrifice an artifact, enchantment or token" cost is paid by
             // hand; only the bare keyword is a shape. The spell's script reads the bargained state through

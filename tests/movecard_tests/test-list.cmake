@@ -744,6 +744,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_494_take_control_of_a_spell_on_the_test
   train_t8_496_what_happened_this_turn_activations_land_plays_test
   train_t8_498_choices_inside_mana_ability_costs_test
+  t8_500_cleanup_step_waits_for_a_trigger_test
   train_t8_504_what_an_effect_remembers_test
   t8_519_four_one_card_loop_and_choice_pieces_test
   t8_524_mana_until_end_of_combat_firebending_test
@@ -761,6 +762,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_559_required_extra_cost_with_a_choice_stop_test
   t8_560_required_extra_cost_ask_which_cost_at_test
   t8_554_cast_from_graveyard_with_an_extra_discard_test
+  t8_582_delve_and_improvise_a_count_pick_that_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
