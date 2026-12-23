@@ -644,6 +644,11 @@ public:
                     .arg(spec.chosenNumber);
             }
             entry.chosenNumber = chosen;
+            if (ctx.remembered) {
+                // Later links of this resolve read the stamped number as `Count$ChosenNumber` (a MayPlay grant's
+                // `cmcLTX` selector binds X from it).
+                ctx.remembered->chosenNumber = chosen;
+            }
         }
         if (ctx.chosenPlayer) {
             // The player an earlier ChoosePlayer link picked: a combat static reads it as `MustAttack$ ChosenPlayer`.
