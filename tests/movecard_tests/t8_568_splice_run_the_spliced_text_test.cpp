@@ -7,11 +7,13 @@
  */
 
 #include "game/game_config.h"
+#include "game/resolve_pause.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -131,13 +133,20 @@ const char *kScripts[][2] = {
     // A host with no target of its own.
     {"plain_arcane", "Name:Test Plain Arcane\nManaCost:U\nTypes:Instant Arcane\n"
                      "A:SP$ Draw | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
+    // A host whose discard link (after a draw) asks for a pick, so the resolve pauses in the middle of the chain.
+    // Its X forces a spliced card's X to be renamed.
+    {"pause_host", "Name:Test Pause Host\nManaCost:1 U\nTypes:Instant Arcane\n"
+                   "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBDiscard | SpellDescription$ Draw a card, then discard a "
+                   "card.\nSVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"
+                   "SVar:X:Number$1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pump Host", "Test Might", "Test Draw Host", "Test Draw Splice", "Test X Host",
-                             "Test X One", "Test X Three", "Test Target Splice", "Test Plain Arcane", "Test Bear"}) {
+    for (const char *name :
+         {"Test Pump Host", "Test Might", "Test Draw Host", "Test Draw Splice", "Test X Host", "Test X One",
+          "Test X Three", "Test Target Splice", "Test Plain Arcane", "Test Pause Host", "Test Bear"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -425,6 +434,21 @@ protected:
         ResponseContainer rc(0);
         return player->processGameCommand(command, rc, ges);
     }
+
+    /// Answers the open paused-resolve prompt with option @p index.
+    static Response::ResponseCode answerPending(Server_Game *game, Server_Player *player, int index)
+    {
+        const PendingResolve *prompt = game ? game->getPendingResolve() : nullptr;
+        if (!prompt) {
+            return Response::RespContextError;
+        }
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(prompt->promptId);
+        cmd.add_option(unsigned(index));
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
 };
 
 TEST_F(SpliceTest, KodamasMightSplicedPumpsTheTargetAfterTheHostsOwnEffect)
@@ -554,6 +578,70 @@ TEST_F(SpliceTest, ASplicedEffectWithATargetNeedsItsOwnArrow)
     GameEventStorage resGes;
     EXPECT_EQ(resolve(p, spell, resGes), Response::RespContextError);
     EXPECT_TRUE(refusalOf(resGes).contains(QStringLiteral("arrow"))) << refusalOf(resGes).toStdString();
+}
+
+TEST_F(SpliceTest, ASplicedSVarSurvivesAPauseInTheMiddleOfTheChain)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test X Three", ZoneNames::HAND), nullptr);
+
+    GameEventStorage castGes;
+    Server_Card *spell = castFromHand(p, "Test Pause Host", castGes);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ansGes;
+    ASSERT_EQ(answer(p, requestOf(castGes).prompt().prompt_id(), {0}, ansGes), Response::RespOk);
+
+    setPool(p, 0, 2, 0, 0, 1);
+    GameEventStorage payGes;
+    ASSERT_TRUE(pay(p, spell, payGes).response.paid());
+    const int before = deckSize(p);
+    GameEventStorage resGes;
+    ASSERT_EQ(resolve(p, spell, resGes), Response::RespOk) << refusalOf(resGes).toStdString();
+    // The discard asks which card to discard, so the resolve stops before the spliced link and continues on the
+    // answer.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answerPending(game, p, 0), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    // The host drew 1 before the pause; the spliced card's X (3, renamed Spliced0_X because the host has an X) is
+    // still readable after it.
+    EXPECT_EQ(before - deckSize(p), 4);
+}
+
+TEST_F(SpliceTest, APausedResolveResumesWithTheSplicedSvars)
+{
+    // The state a pause after the splice chain was expanded saves: the remaining Draw link reads its card's renamed
+    // X. Resuming must carry the spliced SVars, or the amount can't be worked out and the resolve refuses.
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Plain Arcane", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const auto lookup = server.library.find(QStringLiteral("Test Plain Arcane"));
+    ASSERT_TRUE(lookup);
+
+    auto resume = std::make_shared<resolvepause::PauseResumeState>();
+    resume->face = lookup.script->faces[lookup.face];
+    const rules::ScriptAbility draw = rules::ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ Spliced0_X"));
+    ASSERT_TRUE(draw.isValid());
+    resume->links = {draw};
+    resume->gates = {draw};
+    resume->nextLinkIndex = 0;
+    resume->splicedSvars.insert(QStringLiteral("Spliced0_X"), QStringLiteral("Number$2"));
+
+    resolvepause::PausedResolve paused;
+    paused.resume = resume;
+    PendingResolve pending;
+    pending.casterId = p->getPlayerId();
+    pending.cardId = spell->getId();
+
+    PromptCursor cursor;
+    cursor.canPause = true;
+    bool stillPaused = false;
+    GameEventStorage ges;
+    const int before = deckSize(p);
+    ASSERT_EQ(resolvepause::resumeSegment(game, pending, paused, {}, cursor, ges, /*planOnly=*/false, stillPaused),
+              QString());
+    EXPECT_EQ(before - deckSize(p), 2);
 }
 
 } // namespace
