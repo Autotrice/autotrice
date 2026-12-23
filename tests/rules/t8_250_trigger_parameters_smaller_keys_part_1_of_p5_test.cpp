@@ -61,15 +61,15 @@ TEST(T8250TriggerParameters, PhaseNotPlayerTurnIsTheNamedGate)
 // goes away with it.
 TEST(T8250TriggerParameters, GrantedPhaseNotPlayerTurnIsRead)
 {
-    const CardFace face = CardScript::parse(QStringLiteral(
-                                               "Name:Test\nManaCost:2 U\nTypes:Creature Human\nPT:1/3\n"
-                                               "S:Mode$ Continuous | AffectedDefined$ Self | AddTrigger$ "
-                                               "TriggerExtraTurn | Description$ x\n"
-                                               "SVar:TriggerExtraTurn:Mode$ Phase | Phase$ End of Turn | "
-                                               "NotPlayerTurn$ True | Execute$ TrigExtraTurn | TriggerZones$ "
-                                               "Battlefield | Secondary$ True\n"
-                                               "SVar:TrigExtraTurn:DB$ AddTurn | NumTurns$ 1\n"))
-                                               .faces[0];
+    const CardFace face =
+        CardScript::parse(QStringLiteral("Name:Test\nManaCost:2 U\nTypes:Creature Human\nPT:1/3\n"
+                                         "S:Mode$ Continuous | AffectedDefined$ Self | AddTrigger$ "
+                                         "TriggerExtraTurn | Description$ x\n"
+                                         "SVar:TriggerExtraTurn:Mode$ Phase | Phase$ End of Turn | "
+                                         "NotPlayerTurn$ True | Execute$ TrigExtraTurn | TriggerZones$ "
+                                         "Battlefield | Secondary$ True\n"
+                                         "SVar:TrigExtraTurn:DB$ AddTurn | NumTurns$ 1\n"))
+            .faces[0];
     ASSERT_EQ(face.statics.size(), 1);
     const AbilityGrant grant = AbilityGrant::parse(face.statics.first(), face);
     EXPECT_TRUE(grant.supported()) << grant.unsupported.join(QLatin1Char(',')).toStdString();
