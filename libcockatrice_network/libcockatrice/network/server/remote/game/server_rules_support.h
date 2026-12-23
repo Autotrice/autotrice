@@ -224,7 +224,9 @@ public:
                           bool triggeredTargetKnown,
                           const QList<Server_Card *> &triggeredCards = {},
                           bool triggeredCardsKnown = false,
-                          std::optional<int> xValue = std::nullopt);
+                          std::optional<int> xValue = std::nullopt,
+                          const QString &producedMana = QString(),
+                          bool producedKnown = false);
     ~TriggeredObjectsScope();
     TriggeredObjectsScope(const TriggeredObjectsScope &) = delete;
     TriggeredObjectsScope &operator=(const TriggeredObjectsScope &) = delete;
@@ -243,6 +245,9 @@ public:
     /// The trigger's count value (Forge's X: the amount of a life/damage/counter event, the batch size), read by
     /// `cmcEQX`-style tests in selectors the resolve evaluates.
     std::optional<int> xValue;
+    /// `TriggeredProduced`: the mana letters the triggering tap produced, known only for a mana event.
+    QString producedMana;
+    bool producedKnown = false;
     /// Q1b: the shares-<Attr> reference sets, the same for every judged card of this resolve. factsOf builds them
     /// on first use (mutable: the scope is read through a const pointer).
     mutable bool refsBuilt = false;

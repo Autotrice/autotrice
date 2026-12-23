@@ -732,6 +732,13 @@ struct CardFacts
     ColorRef targetedColorRef;
     ColorRef triggeredCardColorRef;
     ColorRef lastCastColorRef; ///< `LastCastThisTurn` (the colours of the spell cast most recently this turn)
+    /// `TopOfLibrary`: the colours of the top card of the source controller's library, read by the server from the
+    /// live library (Crown of Convergence). Unknown where no top card was read.
+    ColorRef topOfLibraryColorRef;
+    /// `TriggeredProduced`: the mana letters the triggering event's tap produced (TapsForMana), as the offer
+    /// recorded them. Unknown outside such an event, so the test is unanswerable there rather than "no colour".
+    QString triggeredProducedMana;
+    bool triggeredProducedManaKnown = false;
     /// `TriggeredCards`: the card is one of the batch cards of the ChangesZoneAll trigger being resolved. `known` is
     /// true only while such a trigger resolves; outside one the property is unanswerable, never "every card".
     bool triggeredCardsKnown = false;
