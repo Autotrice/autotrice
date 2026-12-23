@@ -151,10 +151,11 @@ protected:
     LowestRng testRng;
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
+    static constexpr int kMaxSeats = 3;
+    ServerInfo_User users[kMaxSeats];
+    QuietUserInterface *uis[kMaxSeats] = {};
     Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
+    Server_Player *players[kMaxSeats] = {}; // null past the seats of this game
     ResponseContainer rc{0};
 
     void SetUp() override
@@ -163,7 +164,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < kMaxSeats; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
             uis[i] = new QuietUserInterface(&server, users[i]);
@@ -179,13 +180,13 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(int seats = 2)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
                           .password = QString(),
-                          .maxPlayers = 2,
+                          .maxPlayers = seats,
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
@@ -199,11 +200,11 @@ protected:
                           .commanderRules = false,
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        for (int i = 0; i < seats; ++i) {
+            game->addPlayer(uis[i], rc, GameRoleInfo{}, false);
         }
         const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < seats; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
@@ -403,7 +404,7 @@ protected:
         board.turnHistory = game->getTurnHistory();
         board.viewerId = player->getPlayerId();
         for (Server_Player *p : players) {
-            if (p != player) {
+            if (p && p != player) {
                 board.opponentIds.append(p->getPlayerId());
             }
         }
@@ -541,6 +542,22 @@ TEST_F(WhatHappenedThisTurnTest, CastsSinceYourLastTurnCoverYourTurnAndTheOneBef
     EXPECT_EQ(castsSinceLastTurn(players[0]), 0) << "player 0 cast nothing during their third turn";
 }
 
+TEST_F(WhatHappenedThisTurnTest, CastsSinceYourLastTurnSpanEveryOtherPlayersTurn)
+{
+    startGame(3);
+    cast(players[0], "Test Gain");
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    cast(players[1], "Test Gain");
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 2) << "player 1's turn ending drops nothing for player 0";
+    cast(players[2], "Test Gain");
+    ASSERT_EQ(nextTurn(players[2]), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    EXPECT_EQ(castsSinceLastTurn(players[0]), 3);
+    EXPECT_EQ(castsSinceLastTurn(players[1]), 2);
+    EXPECT_EQ(castsSinceLastTurn(players[2]), 1);
+}
+
 TEST_F(WhatHappenedThisTurnTest, AnEnterTriggerCountsTheSpellsOfYourPreviousTurn)
 {
     startGame();
@@ -613,7 +630,7 @@ TEST_F(WhatHappenedThisTurnTest, ANewGameStartsWithNoCastsFromTheOneBefore)
     concede.MutableExtension(Command_Concede::ext);
     ASSERT_EQ(send(players[1], concede), Response::RespOk);
     ASSERT_FALSE(game->getGameStarted());
-    for (Server_Player *player : players) {
+    for (Server_Player *player : {players[0], players[1]}) {
         player->setReadyStart(true);
     }
     QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
