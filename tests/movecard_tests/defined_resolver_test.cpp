@@ -1731,6 +1731,38 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsTargetedOwnerFromTheContext)
     EXPECT_EQ(out, (QList<Server_Player *>{players[2]}));
 }
 
+// R6a: OriginalHostController is the controller of the card a granted ability was printed on, else of the
+// ability's own source. Nobody to name is a refusal, never a silent no-op.
+TEST_F(DefinedResolverTest, ResolvePlayersReadsTheOriginalHostController)
+{
+    startGame();
+    Server_Card *grantor = put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = put(players[1], "Test Bear", ZoneNames::STACK);
+    token->setOriginalHost(grantor);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[1];
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.spell = token;
+    QList<Server_Player *> out;
+    EXPECT_TRUE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("OriginalHostController"), ctx, out).isEmpty());
+    EXPECT_EQ(out, (QList<Server_Player *>{players[2]}));
+    // No grantor: the permanent the ability was activated from is read instead.
+    out.clear();
+    token->setOriginalHost(nullptr);
+    ctx.sourcePermanent = grantor;
+    EXPECT_TRUE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("OriginalHostController"), ctx, out).isEmpty());
+    EXPECT_EQ(out, (QList<Server_Player *>{players[2]}));
+    // Neither: refused, and nothing named.
+    out.clear();
+    ctx.sourcePermanent = nullptr;
+    EXPECT_FALSE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("OriginalHostController"), ctx, out).isEmpty());
+    EXPECT_TRUE(out.isEmpty());
+}
+
 TEST_F(DefinedResolverTest, ResolvePlayersReadsTheActivePlayerAndRefusesAnUnknownForm)
 {
     startGame();
