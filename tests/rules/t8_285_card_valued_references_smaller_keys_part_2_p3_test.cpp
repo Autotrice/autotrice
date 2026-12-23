@@ -87,3 +87,26 @@ TEST(T8_285CardValuedReferencesPart2P3, AnimateParentTargetNeedsATargetedParent)
         support.abilities[0].reasons.join(QLatin1Char(',')).contains(QLatin1String("defined:Animate.ParentTarget")))
         << reasonsOf(support).toStdString();
 }
+
+// A parent that may target a player can leave no permanent to animate, whether it takes one target or several and
+// whether or not it may take a creature instead (#2697).
+TEST(T8_285CardValuedReferencesPart2P3, AnimateParentTargetNeedsAParentThatTargetsPermanents)
+{
+    const QString animate =
+        QStringLiteral(" | SubAbility$ DBAnimate\nSVar:DBAnimate:DB$ Animate | Defined$ ParentTarget | Power$ 5 | "
+                       "Toughness$ 5");
+    for (const char *parent :
+         {"A:SP$ Draw | ValidTgts$ Player | NumCards$ 1", "A:SP$ Draw | ValidTgts$ Player | TargetMax$ 2 | NumCards$ 1",
+          "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1",
+          "A:SP$ DealDamage | ValidTgts$ Creature,Player | NumDmg$ 1"}) {
+        const FaceSupport support = checkCard(QString::fromLatin1(parent) + animate);
+        ASSERT_EQ(support.abilities.size(), 1) << parent;
+        EXPECT_FALSE(support.abilities[0].supported) << parent;
+        EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("defined:Animate.ParentTarget")))
+            << parent << ": " << reasonsOf(support).toStdString();
+    }
+    // A parent that targets only creatures names the permanent.
+    const FaceSupport creature = checkCard(QStringLiteral("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1") + animate);
+    ASSERT_EQ(creature.abilities.size(), 1);
+    EXPECT_TRUE(creature.abilities[0].supported) << reasonsOf(creature).toStdString();
+}

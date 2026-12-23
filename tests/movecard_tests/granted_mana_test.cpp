@@ -123,6 +123,14 @@ const char *kScripts[][2] = {
                   "Creatures you control have T: Add one mana of any of this creature's colours.\n"
                   "SVar:ReflectMana:AB$ ManaReflected | Cost$ T | Valid$ Defined.Self | ColorOrType$ Color | "
                   "ReflectProperty$ Is\n"},
+    // Tazri, Stalwart Survivor
+    {"survivor", "Name:Test Survivor\nManaCost:2 W\nTypes:Creature Human Warrior\nPT:3/3\n"
+                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Mana | Description$ Each creature you "
+                 "control has T: Add one mana of any of this creature's colors.\n"
+                 "SVar:Mana:AB$ ManaReflected | Cost$ T | Valid$ Defined.Self | ColorOrType$ Color | ReflectProperty$ "
+                 "Is | IsPresent$ Card.Self+hasAbility Activated.otherAbility\n"
+                 "A:AB$ Draw | Cost$ 5 | NumCards$ 1\n"},
+    {"prodder", "Name:Test Prodder\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\nA:AB$ Draw | Cost$ 5 | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"mule", "Name:Test Mule\nManaCost:2\nTypes:Creature Beast\nPT:1/1\nK:Flash\n"
              "A:AB$ Mana | Cost$ T | Produced$ C\n"},
@@ -157,9 +165,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lord", "Test Patron", "Test Rider", "Test Reflect Lord", "Test Bear", "Test Mule",
-                             "Test Glory", "Test Bandit", "Test Sprawl", "Test Gauntlet", "Test War Room", "Test Imp",
-                             "Test Rune", "Test Dawn", "Test Costly", "Test Bandit", "Test Scorch"}) {
+    for (const char *name :
+         {"Test Lord", "Test Patron", "Test Rider", "Test Reflect Lord", "Test Bear", "Test Mule", "Test Glory",
+          "Test Bandit", "Test Sprawl", "Test Gauntlet", "Test War Room", "Test Imp", "Test Rune", "Test Dawn",
+          "Test Costly", "Test Bandit", "Test Scorch", "Test Survivor", "Test Prodder"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -487,6 +496,25 @@ TEST_F(GrantedManaTest, AGrantedReflectedManaAbilityAddsTheReceiversOwnColours)
     EXPECT_EQ(done.code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 1);
     EXPECT_TRUE(bear->getTapped());
+}
+
+// Tazri, Stalwart Survivor: "Activate only if this creature has another activated ability." The gate of a granted mana
+// ability isn't run yet (grant:Mana.condition), so it is tapped by hand, whatever the creature has. What the gate would
+// answer is tested in fix_2579_mana_ability_facts_test.
+TEST_F(GrantedManaTest, AGrantedManaAbilityWithAGateStaysManual)
+{
+    startGame();
+    Server_Card *survivor = put(players[0], "Test Survivor");
+    ASSERT_NE(survivor, nullptr);
+    const QString key = keyOf(survivor, "Mana");
+    for (const char *name : {"Test Bear", "Test Prodder"}) {
+        Server_Card *creature = put(players[0], name);
+        ASSERT_NE(creature, nullptr);
+        GameEventStorage ges;
+        EXPECT_EQ(tap(players[0], creature, ges, 0, {}, key).code, Response::RespFunctionNotAllowed) << name;
+        EXPECT_FALSE(creature->getTapped()) << name;
+    }
+    EXPECT_EQ(totalPool(players[0]), 0);
 }
 
 TEST_F(GrantedManaTest, TheAbilityEndsWhenTheGrantorLeaves)

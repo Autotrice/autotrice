@@ -430,9 +430,10 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         reasons.append(QStringLiteral("param:ChangeZone.ExileFaceDown"));
     }
     // RAMP-SEARCH: "search, reveal, leave them in the library" remembers the picks for the next links; "put it on top"
-    // (LibraryPosition$ 0, or -1 for the bottom) is a search that ends by moving the pick within the library.
+    // (LibraryPosition$ 0, or -1 for the bottom) is a search that ends by moving the pick within the library. No
+    // position is the same top placement: the picked card goes back on top of the shuffled library (Sterling Grove).
     const bool staysInLibrary = destination == QLatin1String("Library") && !ability.has(QStringLiteral("Tapped"));
-    const bool libraryOk = staysInLibrary && (remember || ability.has(QStringLiteral("LibraryPosition")));
+    const bool libraryOk = staysInLibrary;
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Hand") &&
         destination != QLatin1String("Graveyard") && destination != QLatin1String("Exile") && !libraryOk) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);

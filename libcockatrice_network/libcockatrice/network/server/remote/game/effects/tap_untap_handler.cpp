@@ -10,6 +10,7 @@
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "link_condition_gate.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -347,8 +348,10 @@ public:
     UntapRememberedEffect(Server_Player *_controller,
                           QList<Server_Card *> _cards,
                           rules::LinkCondition _condition,
-                          const rules::CardScriptLibrary *_library)
-        : controller(_controller), cards(std::move(_cards)), condition(std::move(_condition)), library(_library)
+                          const rules::CardScriptLibrary *_library,
+                          const Server_Card *_spell)
+        : controller(_controller), cards(std::move(_cards)), condition(std::move(_condition)), library(_library),
+          spell(_spell)
     {
     }
 
@@ -367,8 +370,12 @@ public:
                 counted = cards;
             } else if (!condition.zone.isEmpty()) {
                 for (Server_Player *each : serverrules::livePlayers(controller->getGame())) {
-                    if (Server_CardZone *zone = each->getZones().value(condition.zone)) {
-                        counted.append(zone->getCards());
+                    Server_CardZone *zone = each->getZones().value(linkgate::conditionZoneName(condition.zone));
+                    for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                        // On the stack, the resolving spell itself and trigger or ability tokens are not counted.
+                        if (card != spell && !card->isOfferedTrigger()) {
+                            counted.append(card);
+                        }
                     }
                 }
             } else {
@@ -405,6 +412,7 @@ private:
     QList<Server_Card *> cards;
     rules::LinkCondition condition;
     const rules::CardScriptLibrary *library;
+    const Server_Card *spell; ///< the resolving spell or ability, never one of the counted cards
 };
 
 class TapUntapHandler : public EffectHandler
@@ -794,8 +802,8 @@ public:
                 !condition.isSupported()) {
                 return QStringLiteral("Untap is not resolved by the server yet");
             }
-            out.effects.append(
-                std::make_shared<UntapRememberedEffect>(ctx.caster, ctx.remembered->cards, condition, ctx.library));
+            out.effects.append(std::make_shared<UntapRememberedEffect>(ctx.caster, ctx.remembered->cards, condition,
+                                                                       ctx.library, ctx.spell));
             return {};
         }
         if (link.api == QLatin1String("Untap") && !link.has(QStringLiteral("ValidTgts")) &&

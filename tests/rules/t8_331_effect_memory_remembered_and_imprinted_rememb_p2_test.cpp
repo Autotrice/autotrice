@@ -93,15 +93,16 @@ TEST(T8331EffectMemoryRememberedAndImprintedRemembP2, EffectRememberObjectsChose
 
 TEST(T8331EffectMemoryRememberedAndImprintedRemembP2, EffectRememberObjectsChosenCardControllerStaysManual)
 {
-    // Orzhov Advokist: the controller of the card an earlier ChooseCard picked. The player word is not a
-    // PlayerSpec the resolver reads yet, so the form stays manual.
+    // Orzhov Advokist: the controller of the card an earlier ChooseCard picked. The word is a known player form
+    // now, so the remembered set is marked as holding a player, but the form stays manual: effect_static's own
+    // table (effectRememberPlayerForm) doesn't name it from the effect's context yet.
     const EffectStaticSpec spec =
         effectSpec(QStringLiteral("Effect | RememberObjects$ ChosenCardController | StaticAbilities$ ST"),
                    QStringLiteral("SVar:ST:Mode$ CantAttack | ValidCard$ Creature.RememberedPlayerCtrl | "
                                   "Target$ You | Description$ That player's creatures can't attack.\n"));
     EXPECT_TRUE(spec.reasons.contains(QStringLiteral("param:Effect.RememberObjects.ChosenCardController")))
         << spec.reasons.join(",").toStdString();
-    EXPECT_FALSE(spec.remembersPlayer);
+    EXPECT_TRUE(spec.remembersPlayer);
 }
 
 TEST(T8331EffectMemoryRememberedAndImprintedRemembP2, EffectRememberObjectsTargetedSourceIsTheTargetedSpell)

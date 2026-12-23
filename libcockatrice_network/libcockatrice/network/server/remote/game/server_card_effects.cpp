@@ -1596,7 +1596,7 @@ void filterHandledStackTargets(const rules::ScriptAbility &link,
             QString ignored;
             const bool drop =
                 (targeting && targetValidTargetingLegality(*ctx.library, ctx.caster, link, card, controller, ignored) ==
-                                 Legality::Illegal) ||
+                                  Legality::Illegal) ||
                 (controllerType && !changeZoneStackTypeReason(link, ctx.caster, card, controller).isEmpty());
             if (drop) {
                 refs->DeleteSubrange(i, 1);
@@ -3823,6 +3823,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // even when the player declines.
     bool optionalRememberCards = false;
     bool optionalRememberAmount = false;
+    bool unlessRememberDamaged = false; // a paid UnlessCost$ skipped a RememberDamaged$ link: it damaged nobody
     int rollsPlanned =
         0; // DICE-AND-COINS: rolls made so far in this plan (their results are kept on the spell by number)
     int offersPlanned =
@@ -4936,11 +4937,6 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                   QStringLiteral("resolve"));
                 prompts.refusal = reason;
             };
-            // A coin flipped Amount$ times (or until a loss) announces and runs the branch of each flip; dice roll
-            // together, add Modifier$ and run the branch of the total.
-            const int rounds = dice.isCoin ? dice.amount : 1;
-            // FlipUntilYouLose$ is capped so a bad RNG can't loop forever; running out of flips is recorded as a gap.
-            const int maxFlips = dice.untilLose ? 100 : rounds;
             // Amount$ and Modifier$ may be counts (`X`, `Count$...`), worked out as the dice are rolled.
             EffectPlanContext rollContext;
             rollContext.game = game;
@@ -4966,6 +4962,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 refuseRoll(QStringLiteral("this roll's dice count or modifier is out of range; resolve it by hand"));
                 return;
             }
+            // A coin flipped Amount$ times (or until a loss) announces and runs the branch of each flip; dice roll
+            // together, add Modifier$ and run the branch of the total. The amount may be a count, so this comes
+            // after it is worked out.
+            const int rounds = dice.isCoin ? diceCount : 1;
+            // FlipUntilYouLose$ is capped so a bad RNG can't loop forever; running out of flips is recorded as a gap.
+            const int maxFlips = dice.untilLose ? 100 : rounds;
             // Grant an Advantage: each such line on the roller's battlefield adds one die and ignores the lowest.
             int extraDice = 0;
             if (!dice.isCoin && diceCount > 0) {
@@ -5878,6 +5880,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 run = unless.switched ? paid : !paid;
                 if (!run) {
                     choiceResolvedToNoOp = true;
+                    unlessRememberDamaged =
+                        unlessRememberDamaged ||
+                        link.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
                     stopChain = unless.stopsChain;
                 }
                 // S3a2: UnlessResolveSubs$ WhenPaid / WhenNotPaid: the SubAbility$ links follow only that answer.
@@ -7062,6 +7067,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
         if (unless.switched ? !paid : paid) {
+            unlessRememberDamaged =
+                unlessRememberDamaged ||
+                withUnless.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
             if (withUnless.has(QStringLiteral("ValidTgts"))) {
                 linkTargets[index].clear(); // the link is skipped like one whose targets all became illegal
             } else {
@@ -7159,6 +7167,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
     }
     seg.remembered.playersProduced = !delayedPlayers.isEmpty();
+    seg.remembered.damageSkipped = unlessRememberDamaged;
     seg.remembered.chosen = delayedChosen;
     seg.remembered.chosenProduced = !delayedChosen.isEmpty();
     seg.definedRefusal = definedRefusal;
@@ -8339,6 +8348,44 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 subjects = matching;
             }
+            if (plan.chooseOrder && subjects.size() > 1) {
+                // ChooseOrder$ True on a remembered loop: the caster orders the cards before the passes are
+                // planned, the same question the targeted and RepeatCards splices ask.
+                PromptSpec spec;
+                spec.kind = PromptSpec::OrderCards;
+                spec.min = int(subjects.size());
+                spec.max = int(subjects.size());
+                spec.text =
+                    QStringLiteral("Choose the order to repeat the effect for these cards (first happens first)");
+                for (Server_Card *each : std::as_const(subjects)) {
+                    const int ownerId = each->getZone()->getPlayer()->getPlayerId();
+                    PromptOption o;
+                    o.key = QStringLiteral("c%1_%2").arg(ownerId).arg(each->getId());
+                    o.label = nameOf(each);
+                    o.playerId = ownerId;
+                    o.zoneName = each->getZone()->getName();
+                    o.cardId = each->getId();
+                    spec.options.append(o);
+                }
+                QStringList order;
+                if (!ask(spec, order)) {
+                    return QString();
+                }
+                QList<Server_Card *> ordered;
+                for (const QString &key : std::as_const(order)) {
+                    for (Server_Card *each : std::as_const(subjects)) {
+                        const int ownerId = each->getZone()->getPlayer()->getPlayerId();
+                        if (key == QStringLiteral("c%1_%2").arg(ownerId).arg(each->getId())) {
+                            ordered.append(each);
+                        }
+                    }
+                }
+                if (ordered.size() != subjects.size()) {
+                    return refuseRepeat(QStringLiteral("repeat:RepeatEach.order"),
+                                        QStringLiteral("the order given doesn't cover every card; resolve it by hand"));
+                }
+                subjects = ordered;
+            }
             int group = 0;
             for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
                 group = qMax(group, it.value().first + 1);
@@ -8651,6 +8698,7 @@ QString runResolveSegment(SegmentContext &seg,
                 // EFFECT-REMEMBERS-WHAT-IT-MOVED: a clash's remembered clasher is forgotten too.
                 remembered.players.clear();
                 remembered.playersProduced = false;
+                remembered.damageSkipped = false;
             }
             if (link.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True")) {
                 remembered.imprinted.clear(); // RP1: a Repeat pass that starts clean
@@ -10663,6 +10711,9 @@ QString runResolveSegment(SegmentContext &seg,
                         for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                             if (!serverrules::exists(permanent)) {
                                 continue; // PHASING
+                            }
+                            if (leaving.contains(permanent)) {
+                                continue; // an earlier link sends it away: it is not there to get counters (608.2c)
                             }
                             rules::CardFacts facts = factsOf(library, permanent, p == caster,
                                                              sourcePermanent && permanent == sourcePermanent);
@@ -14404,6 +14455,11 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         arrow->getInfo(arrowInfo);
         ges.enqueueGameEvent(event, drawer->getPlayerId());
     };
+    // A spell the PermanentEnters step put on the battlefield came back to the stack through a plain move, which
+    // forgets what it was cast with (X, kicker, modes, mana spent). Put the rules state from the resolve's start back.
+    if (record.spellPlaced && !record.noSpell && !spellBack) {
+        restoreCardState(caster, ZoneNames::STACK, casterStack->getCard(record.spellCardId), record.spellSnapshot, ges);
+    }
     if (spellBack && spellBack->getZone() == casterStack) {
         spellBack->setVanishedTargets(record.spellVanishedTargets);
         for (const ResolveArrowSnapshot &arrowSnap : record.spellArrows) {

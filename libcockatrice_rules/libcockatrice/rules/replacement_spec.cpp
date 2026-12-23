@@ -3552,16 +3552,22 @@ bool parseCounterGrant(const ScriptAbility &r, ReplacementSpec::CounterGrant &ou
     return !out.spells.isEmpty();
 }
 
-/// S5c: `Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$ CantHappen`
-/// (optionally `ValidLoseReason$ <reason>`): the player can't lose the game. Any other GameLoss line (a
-/// `ReplaceWith$` body, a Command-zone emblem, a condition) is not read here and stays a notice only.
-bool parseGameLossShield(const ScriptAbility &r, ReplacementSpec::GameLossShield &out)
+/// S5c: `Event$ <GameLoss|GameWin> | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$
+/// CantHappen` (optionally `ValidLoseReason$` / `ValidWinReason$ <reason>`, or an `IsPresent$` gate): the player can't
+/// lose (win) the game. Any other line of the event (a `ReplaceWith$` body, a Command-zone emblem) is not read here
+/// and stays a notice only.
+bool parseGameEndShield(const CardFace &face,
+                        const ScriptAbility &r,
+                        const QString &event,
+                        const QString &reasonKey,
+                        ReplacementSpec::GameEndShield &out)
 {
-    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("GameLoss")) {
+    if (r.kind != QLatin1String("Event") || r.api != event) {
         return false;
     }
-    static const QSet<QString> keys = {"Event",           "ActiveZones", "ValidPlayer", "Layer",
-                                       "ValidLoseReason", "Secondary",   "Description"};
+    const QSet<QString> keys = {"Event",          "ActiveZones", "ValidPlayer",   "Layer",
+                                reasonKey,        "Secondary",   "Description",   "IsPresent",
+                                "PresentCompare", "PresentZone", "PresentPlayer", "PresentDefined"};
     if (!onlyKeys(r, keys) || r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
         return false;
     }
@@ -3571,15 +3577,20 @@ bool parseGameLossShield(const ScriptAbility &r, ReplacementSpec::GameLossShield
     }
     const QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
     if (who == QLatin1String("You")) {
-        out.who = ReplacementSpec::GameLossShield::Who::You;
+        out.who = ReplacementSpec::GameEndShield::Who::You;
     } else if (who == QLatin1String("Opponent")) {
-        out.who = ReplacementSpec::GameLossShield::Who::Opponent;
+        out.who = ReplacementSpec::GameEndShield::Who::Opponent;
     } else if (who == QLatin1String("Player")) {
-        out.who = ReplacementSpec::GameLossShield::Who::Player;
+        out.who = ReplacementSpec::GameEndShield::Who::Player;
     } else {
         return false;
     }
-    out.loseReason = r.param(QStringLiteral("ValidLoseReason")).trimmed();
+    // The gate is measured by the server from the holder's side of the board.
+    out.condition = StaticCondition::parseParams(r);
+    if (!out.condition.isSupported() || !out.condition.unmeasurable(face.svars).isEmpty()) {
+        return false;
+    }
+    out.reason = r.param(reasonKey).trimmed();
     out.present = true;
     return true;
 }
@@ -3807,9 +3818,14 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     spec.event = line.api;
     spec.label = line.api;
 
-    // S5c: the can't-lose layer of GameLoss is applied; every other GameLoss line stays a notice (Inert below).
-    if (parseGameLossShield(line, spec.gameLoss)) {
+    // S5c: the can't-lose layer of GameLoss is applied; every other GameLoss line stays a notice (Inert below). The
+    // same holds for the can't-win layer of GameWin.
+    if (parseGameEndShield(face, line, QStringLiteral("GameLoss"), QStringLiteral("ValidLoseReason"), spec.gameLoss)) {
         spec.kind = GameLossShieldLine;
+        return spec;
+    }
+    if (parseGameEndShield(face, line, QStringLiteral("GameWin"), QStringLiteral("ValidWinReason"), spec.gameWin)) {
+        spec.kind = GameWinShieldLine;
         return spec;
     }
 
