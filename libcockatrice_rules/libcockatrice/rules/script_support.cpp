@@ -1399,7 +1399,7 @@ static bool guardedWhenReached(const CardFace &face,
         if (!current.isValid()) {
             return false;
         }
-        if (linkfacts::Writes::isNeutral(current.api)) {
+        if (linkfacts::Writes::tailNeutral(current)) {
             continue;
         }
         // H8: a later link may carry a gate of its own when its amounts are literals (mirrors standsAlone).
@@ -3565,7 +3565,8 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         reasons.append(QStringLiteral("param:DestroyAll.RememberAllObjects"));
     }
     if (api == QLatin1String("ChangeZone")) {
-        static const QSet<QString> destinations = {"Graveyard", "Exile", "Hand", "Library"};
+        // The zones any ChangeZone shape may name; the per-shape checks in zone.cpp judge the combination.
+        static const QSet<QString> destinations = {"Graveyard", "Exile", "Hand", "Library", "Command"};
         const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
         const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
         if (origin != QLatin1String("Battlefield")) {
@@ -3583,6 +3584,8 @@ struct ChainFlow
 {
     QString hand;
     QString board;
+    /// The latest targeted link may target a player, so ParentTarget may name no card.
+    bool parentMayTargetPlayer = false;
     bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
     bool parentLoneTarget = false; ///< ... and that latest targeted link took one target
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
@@ -3592,6 +3595,7 @@ struct ChainFlow
     bool choseColor = false; ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
     bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
+    bool returnRecorded = false;        ///< ... and the card it returns to hand (Returned)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
     bool discardRecorded = false;      ///< an activated ability whose cost records the card it discards (Discarded)
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
@@ -3731,6 +3735,11 @@ static bool costRecordsSacrifice(const ScriptAbility &ability)
     return costRecordsPick(ability, QStringLiteral("Sac"));
 }
 
+static bool costRecordsReturn(const ScriptAbility &ability)
+{
+    return costRecordsPick(ability, QStringLiteral("Return"));
+}
+
 static bool costRecordsDiscard(const ScriptAbility &ability)
 {
     return costRecordsPick(ability, QStringLiteral("Discard"));
@@ -3826,6 +3835,13 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
     static const QSet<QString> followers = {
         "Cleanup",    "Nothing", "PutCounter", "PutCounterAll", "RemoveCounter",    "GainLife",  "LoseLife",
         "DealDamage", "Pump",    "Draw",       "Discard",       "ImmediateTrigger", "RepeatEach"};
+    // The draw targets a player (Laquatus's Creativity): the discarder `Defined$ Targeted` is that same player,
+    // and the server reads the target when the step runs.
+    const TargetSpec drawTarget =
+        draw.has(QStringLiteral("ValidTgts")) ? TargetSpec::parse(draw.param(QStringLiteral("ValidTgts"))) : TargetSpec();
+    const bool drawsToTarget =
+        draw.has(QStringLiteral("ValidTgts")) && drawTarget.isSupported() &&
+        drawTarget.players != TargetSpec::None && !drawTarget.hasCards;
     QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
         const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
@@ -3840,16 +3856,19 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
         }
         // S4c2: the drawer discards (of the drawn cards, or as many as were drawn). The server asks the pick against
         // the hand as the draw leaves it; a `Mode$ Defined` discard of exactly the drawn cards (`DefinedCards$
-        // Remembered`) discards them with nobody asked. Every other Discard mode or discarder stays manual.
+        // Remembered`) discards them with nobody asked. A `Mode$ TgtChoose` discard is of the drawer: `Defined$ You`
+        // when nothing was targeted, `Defined$ Targeted` when the draw itself targeted the player who draws.
+        // Every other Discard mode or discarder stays manual.
         const bool discardsDrawn =
             link.api == QLatin1String("Discard") &&
             link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined") &&
             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You") &&
             link.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("Remembered") &&
             !link.has(QStringLiteral("NumCards"));
+        const QString discarder = link.param(QStringLiteral("Defined")).trimmed();
         if (link.api == QLatin1String("Discard") && !discardsDrawn &&
             (link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
-             link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You"))) {
+             (discarder != QLatin1String("You") && !(drawsToTarget && discarder == QLatin1String("Targeted"))))) {
             return false;
         }
         for (const auto &[key, value] : link.params) {
@@ -3890,6 +3909,12 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
     return true;
 }
 
+/// Whether the `ValidTgts$` of @p ability lets a player be chosen (`Player`, `Opponent`, `Any`, `Creature,Player`).
+bool mayTargetPlayer(const ScriptAbility &ability)
+{
+    return TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true).players != TargetSpec::None;
+}
+
 /// The flow a branch spliced in after @p ability sees: it runs once the link, and the target it took, have been
 /// planned, so `ParentTarget` inside it names that target like the link's own SubAbility$ does.
 ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
@@ -3897,6 +3922,7 @@ ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
     if (ability.has(QStringLiteral("ValidTgts"))) {
         base.parentTargets = true;
         base.parentLoneTarget = !mayTakeSeveralTargets(ability);
+        base.parentMayTargetPlayer = mayTargetPlayer(ability);
     }
     // MEMORY-PRODUCERS: a link whose spliced branch runs on the objects it produced. TwoPiles hands each pile to
     // its ChosenPile$ / UnchosenPile$ branch as the branch's Remembered set (the server writes it the same way), and
@@ -4042,6 +4068,9 @@ void checkChain(const CardFace &face,
             }
             if (gate.sacrificed && !flow.sacRecorded) {
                 reasons.append(QStringLiteral("defined:Sacrificed"));
+            }
+            if (gate.returned && !flow.returnRecorded) {
+                reasons.append(QStringLiteral("defined:Returned"));
             }
             if (!gate.onBattlefield && gate.defined.needsRemembered() && !flow.remembers && !readsStoredMemory(face)) {
                 reasons.append(QStringLiteral("condition:Remembered-without-producer"));
@@ -4390,7 +4419,9 @@ void checkChain(const CardFace &face,
             int choiceTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool choiceChosen = playerChosen;
             ChainFlow choiceFlow = flowAfterLink(oneChoice ? before : flow, ability);
-            choiceFlow.branchRoot = oneChoice && choiceFlow.earlier == QLatin1String("vote");
+            // T6: the branch is spliced from the choice link, which changes nothing by itself: a draw at its head
+            // is planned from the library as it stands. Any other earlier link keeps it manual.
+            choiceFlow.branchRoot = choiceFlow.earlier == QLatin1String("vote");
             // EachVote$: the choice runs once for each vote cast for it, with the voter remembered; the server plans
             // each vote as a RepeatEach iteration over its voter (voteexpand::VotePass), so it is checked as one.
             const ScriptAbility checkedLink =
@@ -4967,9 +4998,10 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("Animate") &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&
-        (!flow.parentTargets || ability.has(QStringLiteral("ValidTgts")))) {
+        (!flow.parentTargets || flow.parentMayTargetPlayer || ability.has(QStringLiteral("ValidTgts")))) {
         // ParentTarget is the latest targeted link's own targets: the handler resolves that exact form, so a parent
-        // link that took several permanents animates every one of them.
+        // link that took several permanents animates every one of them. A parent that may target a player can leave
+        // no permanent to animate, so it stays manual.
         reasons.append(QStringLiteral("defined:Animate.ParentTarget"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -4982,6 +5014,7 @@ void checkChain(const CardFace &face,
         // The latest targeted link, which ParentTarget names even across links that don't target.
         flow.parentTargets = true;
         flow.parentLoneTarget = !mayTakeSeveralTargets(ability);
+        flow.parentMayTargetPlayer = mayTargetPlayer(ability);
     }
     if (sub.isEmpty()) {
         return;
@@ -7619,6 +7652,7 @@ FaceSupport checkSupport(const CardFace &face)
         bool playerChosen = false;
         ChainFlow flow;
         flow.sacRecorded = costRecordsSacrifice(a);
+        flow.returnRecorded = costRecordsReturn(a);
         flow.discardRecorded = costRecordsDiscard(a);
         // GIFT: a spell with `K:Gift` reads the promised player, the gift gate and Count$PromisedGift; its GiftAbility
         // chain runs first when the gift is promised, so it is judged with the spell.

@@ -1309,7 +1309,9 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     // HAND-REMEMBERED: a remembered card in its owner's hand (a Seek's find) goes to the battlefield, graveyard, exile
     // or library. The move is plain: no counters, control change or transform (those read a graveyard/exile card).
     static const QSet<QString> origins = {"Graveyard", "Exile", "All", "Hand"};
-    static const QSet<QString> destinations = {"Battlefield", "Hand", "Graveyard", "Exile", "Library"};
+    // Command: a remembered permanent returns to the command zone (a commander a delayed trigger put onto the
+    // battlefield, Hellkite Courser); the handler moves it from the battlefield there.
+    static const QSet<QString> destinations = {"Battlefield", "Hand", "Graveyard", "Exile", "Library", "Command"};
     // "Exile it at the beginning of the next end step": a remembered permanent leaves the battlefield. Only the plain
     // move; any enters-the-battlefield parameter has nothing to apply to.
     const bool leaves = origin == QLatin1String("Battlefield");
@@ -1631,7 +1633,9 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
             }
         }
     }
-    static const QSet<QString> fromBattlefield = {"Graveyard", "Exile", "Hand", "Library"};
+    // Command: a delayed trigger returns a commander it put onto the battlefield (Hellkite Courser); the handler
+    // moves a defined battlefield card there.
+    static const QSet<QString> fromBattlefield = {"Graveyard", "Exile", "Hand", "Library", "Command"};
     static const QSet<QString> fromGraveyard = {"Exile", "Hand", "Library", "Battlefield"};
     static const QSet<QString> fromExile = {"Graveyard", "Hand", "Library", "Battlefield"};
     // CHOSEN-STATE: the cards imprinted on the source are usually in exile ("return the exiled card").

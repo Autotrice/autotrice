@@ -4744,8 +4744,13 @@ private:
                              EffectPlan &out)
     {
         const bool anyOrigin = originArg.isEmpty();
+        // A defined card returns from the battlefield to the command zone (a commander the delayed trigger put
+        // there, Hellkite Courser); the move itself is the usual zone change, recorded for undo.
+        const bool toCommand =
+            originArg == QLatin1String(ZoneNames::TABLE) && destination == QLatin1String(ZoneNames::COMMAND);
         const bool fromOk = anyOrigin || originArg == QLatin1String(ZoneNames::GRAVE) ||
-                            originArg == QLatin1String(ZoneNames::EXILE) || originArg == QLatin1String(ZoneNames::HAND);
+                            originArg == QLatin1String(ZoneNames::EXILE) ||
+                            originArg == QLatin1String(ZoneNames::HAND) || toCommand;
         // Q6b: a remembered card returns transformed from exile (a Saga's final chapter) or from a graveyard (a
         // double-faced card that died transformed back: Biolume Egg, Golden Guardian).
         if (spec.transformed &&
