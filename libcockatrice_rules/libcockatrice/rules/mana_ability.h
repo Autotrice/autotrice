@@ -137,6 +137,9 @@ struct ManaAbility
     /// `Valid$ Defined.ValidGraveyard <sel>` (Corrupted Grafstone, The Grey Havens): the colours of the matching cards
     /// in the activator's graveyard. reflectValid is the selector after `ValidGraveyard`.
     bool reflectGraveyard = false;
+    /// `Valid$ Defined.ExiledWith` with `ReflectProperty$ Is` (Pit of Offerings): the colours of the cards the
+    /// source's own exiled-with records hold, read by the server at tap time. reflectValid is then unused.
+    bool reflectExiledWith = false;
     ValidSelector reflectValid;
     /// MANA-EACHCOLOR: `Produced$ Special EachColorAmong_Valid <sel>`: one mana of each colour among the permanents
     /// matching `eachColorValid`, read from the board at tap time (colourless does not count).
@@ -273,6 +276,9 @@ struct ManaBonus
     StaticCondition gate;
     /// `CheckDefinedPlayer$` as written (`You.isMonarch`, ...): a designation the server tracks. Empty when none.
     QString checkDefinedPlayer;
+    /// `TriggerZones$ Command`: the bonus is held by a card in the command zone (a vanguard, a plane), so the mana path
+    /// applies it from there only, and a battlefield permanent's bonus never applies from the command zone.
+    bool commandZone = false;
     /// `Produced$ <letter> | Amount$ <count>`: `fixed` is repeated by the count, read from the board at tap time.
     bool counted = false;
     CountExpr count;

@@ -2027,6 +2027,10 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             // YouSurveilThisTurn: the cards looked at (the handler passes how many).
             editTurnHistory().surveilled[event.controllerId] += qMax(0, event.eventAmount);
             break;
+        case rules::TriggerSpec::Event::Scry:
+            // YouScryThisTurn: the cards looked at (the handler passes how many).
+            editTurnHistory().scried[event.controllerId] += qMax(0, event.eventAmount);
+            break;
         case rules::TriggerSpec::Event::Discarded: {
             rules::TurnHistory &history = editTurnHistory();
             ++history.discarded[event.controllerId];
@@ -6350,9 +6354,8 @@ void removeCardFromGameZone(Server_Game *game,
         for (Server_Arrow *arrow : p->getArrows()) {
             if (arrow->getStartCard() == card || arrow->getTargetItem() == card) {
                 arrowsToDelete.append(arrow->getId());
-                if (arrow->getTargetItem() == card && arrow->getStartCard() != card &&
-                    arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && arrow->getStartCard() &&
-                    arrow->getStartCard()->getZone() &&
+                if (arrow->getTargetItem() == card && arrow->getStartCard() != card && arrow->getStartCard() &&
+                    arrow->countsWhenTargetLeaves() && arrow->getStartCard()->getZone() &&
                     arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
                     arrow->getStartCard()->setVanishedTargets(arrow->getStartCard()->getVanishedTargets() + 1);
                 }

@@ -997,6 +997,26 @@ QString resolveCards(const rules::DefinedSpec &spec,
     return resolveCardsIn(spec, ctx, zoneName, false, out);
 }
 
+QString resolvePartsBesideTargets(const rules::ScriptAbility &link,
+                                  const EffectPlanContext &ctx,
+                                  const QString &zoneName,
+                                  QList<EffectTarget> &out)
+{
+    const rules::DefinedSpec spec = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed());
+    if (spec.kind != rules::DefinedSpec::Combined) {
+        return {};
+    }
+    for (const rules::DefinedSpec &part : spec.parts) {
+        if (part.kind == rules::DefinedSpec::Targeted) {
+            continue;
+        }
+        if (const QString reason = resolveCards(part, ctx, zoneName, out); !reason.isEmpty()) {
+            return reason;
+        }
+    }
+    return {};
+}
+
 QString resolveCardsAnywhere(const rules::DefinedSpec &spec, const EffectPlanContext &ctx, QList<EffectTarget> &out)
 {
     return resolveCardsIn(spec, ctx, QString(), true, out);
@@ -1405,6 +1425,25 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 if (history->lifeLost.value(p->getPlayerId()) > 0) {
                     out.append(p);
                 }
+            }
+            return {};
+        }
+        case Kind::AttackedBySourceThisTurn: {
+            // The players the source attacked this turn, from the turn history (kept only while the game
+            // automates). The attacker is recorded by identity and zone-change count, so a source that left and
+            // came back is a new object and names nobody.
+            if (!ctx.game || !ctx.game->getAutomateCardEffects() || !ctx.sourcePermanent) {
+                return QStringLiteral("Defined$ %1 needs this turn's history and the source; resolve it by hand")
+                    .arg(spec.form);
+            }
+            const auto history = ctx.game->getTurnHistory();
+            if (!history) {
+                return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
+            }
+            const QSet<int> attacked = history->attackedPlayersBySource.value(
+                {quintptr(ctx.sourcePermanent), ctx.sourcePermanent->getZoneChanges()});
+            for (const int id : attacked) {
+                byId(id);
             }
             return {};
         }

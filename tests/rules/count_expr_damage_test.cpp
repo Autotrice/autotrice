@@ -56,7 +56,17 @@ TEST(CountExprDamage, Adamant)
     board.manaSpent = QList<int>{0, 0, 0, 2, 3, 0};
     EXPECT_EQ(amount("Count$Adamant.Red.4.3", {}, board), 3);
     EXPECT_EQ(amount("Count$Adamant.Green.4.3", {}, board), 4);
-    EXPECT_FALSE(CountExpr::parseAmount("Count$Adamant.Any.4.3", {}).isSupported());
+    // #2529: Any is three or more mana of some one colour.
+    EXPECT_TRUE(CountExpr::parseAmount("Count$Adamant.Any.4.3", {}).isSupported());
+    EXPECT_EQ(amount("Count$Adamant.Any.4.3", {}, board), 4);
+    board.manaSpent = QList<int>{1, 1, 1, 2, 0, 0};
+    EXPECT_EQ(amount("Count$Adamant.Any.4.3", {}, board), 3);
+    // Colourless is not a colour: three colourless mana is not adamant.
+    board.manaSpent = QList<int>{0, 0, 0, 0, 0, 3};
+    EXPECT_EQ(amount("Count$Adamant.Any.4.3", {}, board), 3);
+    board.manaSpent = QList<int>{0, 0, 0, 0, 3, 3};
+    EXPECT_EQ(amount("Count$Adamant.Any.4.3", {}, board), 4);
+    EXPECT_FALSE(CountExpr::parseAmount("Count$Adamant.Plaid.4.3", {}).isSupported());
 }
 
 TEST(CountExprDamage, GreatestPowerInGraveyard)

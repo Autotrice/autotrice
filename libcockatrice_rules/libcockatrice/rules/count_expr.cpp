@@ -68,7 +68,8 @@ struct CountExpr::Node
         ManaSpentColors,
         ManaSpentTotal,
         ManaSpentFrom, ///< CS9: Count$CastTotalManaSpent <Snow|Treasure|...>: `number` is the ManaOrigin fact index
-        TriggeredSpellManaSpent, ///< TriggeredCard$CastTotalManaSpent: mana spent on the triggering spell
+        TriggeredSpellManaSpent,  ///< TriggeredCard$CastTotalManaSpent: mana spent on the triggering spell
+        TriggeredSpellManaColors, ///< TriggeredCard$Converge: colours of mana spent on the triggering spell
         PromisedGift,
         Kicked,
         OptionalCostPaid,
@@ -112,6 +113,7 @@ struct CountExpr::Node
         HistoryAttackersAll, ///< PlayerCountPlayers$AttackersDeclared: creatures declared as attackers by every player
         HistoryAttackerList, ///< Count$CreaturesAttackedThisTurn <selector>: attacking creatures matching it
         HistorySurveilled,   ///< Count$YouSurveilThisTurn
+        HistoryScried,       ///< Count$YouScryThisTurn
         PlayersAttackedYouLastTurn, ///< PlayerCount*$HasPropertyattackedYouTheirLastTurn
         SourceAttacksThisTurn,      ///< Count$CardNumAttacksThisTurn: attacks by the source card
         TopOfLibraryCmc,            ///< Count$TopOfLibraryCMC: mana value of the top card of your library
@@ -2358,6 +2360,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->surveilled.value(board.viewerId, 0);
             }
             break;
+        case Node::HistoryScried:
+            if (board.turnHistory) {
+                value = board.turnHistory->scried.value(board.viewerId, 0);
+            }
+            break;
         case Node::PlayersAttackedYouLastTurn:
             if (board.turnHistory) {
                 QList<int> ids = board.opponentIds;
@@ -2679,6 +2686,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = *board.triggeredSpellManaSpent;
             }
             break;
+        case Node::TriggeredSpellManaColors:
+            if (board.triggeredSpellManaColors) {
+                value = *board.triggeredSpellManaColors;
+            }
+            break;
         case Node::Kicked:
             if (board.timesKicked) {
                 value = branch(node, *board.timesKicked > 0, board);
@@ -2716,12 +2728,13 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::Adamant:
             // At least `cmpN` (three, CR 207.2c, unless `Adamant_N` says otherwise) mana of the asked colour was spent;
-            // `Any` asks that some one colour was.
+            // `Any` asks that some one colour was. Colourless (index 5 of `WUBRGC`) is not a colour (CR 105.1), so only
+            // the first five counts are read.
             if (board.manaSpent) {
                 if (node.number < 0) {
                     bool any = false;
-                    for (const int spent : *board.manaSpent) {
-                        any = any || spent >= node.cmpN;
+                    for (qsizetype i = 0; i < qMin<qsizetype>(5, board.manaSpent->size()); ++i) {
+                        any = any || board.manaSpent->at(i) >= node.cmpN;
                     }
                     value = branch(node, any, board);
                 } else if (node.number < board.manaSpent->size()) {
@@ -3499,6 +3512,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (prop == QLatin1String("CastTotalManaSpent")) {
             // The total mana spent to cast the spell that set a SpellCast trigger off; unknown for a manual cast.
             node->kind = Node::TriggeredSpellManaSpent;
+            node->triggeredSpell = true;
+            return node;
+        }
+        if (prop == QLatin1String("Converge")) {
+            // The colours of mana spent on that spell, counted as Converge counts them; unknown for a manual cast.
+            node->kind = Node::TriggeredSpellManaColors;
             node->triggeredSpell = true;
             return node;
         }
@@ -4467,6 +4486,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("YouSurveilThisTurn") && arg.isEmpty()) {
         node->kind = Node::HistorySurveilled;
+        return node;
+    }
+    if (keyword == QLatin1String("YouScryThisTurn") && arg.isEmpty()) {
+        node->kind = Node::HistoryScried;
         return node;
     }
     if (keyword == QLatin1String("AttackersDeclared") && arg.isEmpty()) {

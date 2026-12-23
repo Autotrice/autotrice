@@ -34,6 +34,7 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/event_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -105,6 +106,20 @@ const char *kScripts[][2] = {
     {"lifemorph", "Name:Test Life Morph\nManaCost:3 B\nTypes:Creature Horror\nPT:3/3\nK:Morph:PayLife<4>\n"},
     {"megamorph", "Name:Test Mega Morph\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Megamorph:1 G\n"},
     {"discardmorph", "Name:Test Discard Morph\nManaCost:3 R\nTypes:Creature Goblin\nPT:3/3\nK:Morph:Discard<1/Card>\n"},
+    {"disguise", "Name:Test Disguise\nManaCost:3 G\nTypes:Creature Elf\nPT:3/3\nK:Disguise:1 G\n"},
+    {"morphtax", "Name:Test Morph Tax\nManaCost:1 W\nTypes:Creature Cleric\nPT:1/2\nK:Morph:1\n"
+                 "S:Mode$ RaiseCost | ValidCard$ Creature.faceDown | ValidSpell$ Static.MorphUp | Amount$ 2\n"},
+    // Grant a cost static to each creature you control. A card without a script may or may not be a creature.
+    {"spelllender", "Name:Test Spell Lender\nManaCost:1\nTypes:Artifact\n"
+                    "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Cheap\n"
+                    "SVar:Cheap:Mode$ ReduceCost | ValidCard$ Creature | Type$ Spell | Activator$ You | Amount$ 1\n"},
+    {"morphlender", "Name:Test Morph Lender\nManaCost:1\nTypes:Artifact\n"
+                    "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Dear\n"
+                    "SVar:Dear:Mode$ RaiseCost | ValidCard$ Creature.faceDown | ValidSpell$ Static.MorphUp | "
+                    "Amount$ 2\n"},
+    {"morphaid", "Name:Test Morph Aid\nManaCost:2\nTypes:Artifact\n"
+                 "S:Mode$ ReduceCost | ValidCard$ Creature.faceDown | ValidSpell$ Static.MorphUp | Activator$ You | "
+                 "Amount$ 1\n"},
 };
 
 /// The real script of @p file ("f/fierce_guardianship.txt"), or an empty string.
@@ -124,7 +139,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Life Morph", "Test Mega Morph", "Test Discard Morph", "Exalted Angel",
-                             "Alley Assailant"}) {
+                             "Alley Assailant", "Test Disguise", "Test Morph Tax", "Test Morph Tax", "Test Morph Aid",
+                             "Test Spell Lender", "Test Morph Lender", "Test Unscripted"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -429,7 +445,12 @@ static Response::ResponseCode moveByCommand(Server_Player *p, Server_Card *card,
 }
 
 /// Sends Command_FlipCard face up for @p card on the sender's battlefield, paying its cost when @p payCost is set.
-static Response::ResponseCode turnFaceUp(Server_Player *p, Server_Card *card, bool payCost)
+/// The reasons of the log notices it sent are added to @p said; the whole event list is kept in @p events when given.
+static Response::ResponseCode turnFaceUp(Server_Player *p,
+                                         Server_Card *card,
+                                         bool payCost,
+                                         QStringList *said = nullptr,
+                                         GameEventStorage *events = nullptr)
 {
     GameCommand command;
     auto *cmd = command.MutableExtension(Command_FlipCard::ext);
@@ -438,8 +459,29 @@ static Response::ResponseCode turnFaceUp(Server_Player *p, Server_Card *card, bo
     cmd->set_face_down(false);
     cmd->set_pay_cost(payCost);
     ResponseContainer rc(0);
-    GameEventStorage ges;
-    return p->processGameCommand(command, rc, ges);
+    GameEventStorage local;
+    GameEventStorage &ges = events ? *events : local;
+    const Response::ResponseCode code = p->processGameCommand(command, rc, ges);
+    for (const auto *item : ges.getGameEventList()) {
+        if (said && item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+            said->append(QString::fromStdString(item->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason()));
+        }
+    }
+    return code;
+}
+
+/// The log notices of @p type in @p ges, in the order they were sent.
+static QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
 }
 
 /// Finds the card called @p name in the hand or library of @p p, moves it to hand and returns it.
@@ -705,4 +747,193 @@ TEST_F(MorphTest, ZoneChangeForgetsFaceUp)
     // The old payment no longer undoes (its permanent left).
     GameEventStorage ges;
     EXPECT_NE(undoMana(p, ges), Response::RespOk);
+}
+
+// #2564: "All morph costs cost {2} more" is charged by the turn-face-up payment, whoever controls the static, and
+// undo refunds the whole price.
+TEST_F(MorphTest, RaisedMorphCostIsChargedAndUndone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(players[1], "Test Morph Tax"), nullptr);
+    MORPH_ONTO_TABLE(beast, "Test Mega Morph", p); // Megamorph {1}{G}: a megamorph cost is a morph cost
+    setPool(p, "g", 1);
+    setPool(p, "x", 2);
+    QStringList refused;
+    EXPECT_NE(turnFaceUp(p, beast, true, &refused), Response::RespOk) << "{1}{G} plus {2} is one more than the pool";
+    EXPECT_TRUE(refused.join('\n').contains("changed by Test Morph Tax")) << refused.join('\n').toStdString();
+    EXPECT_FALSE(refused.join('\n').contains("Mega Morph")) << "the card is still hidden";
+    EXPECT_TRUE(beast->getFaceDown());
+    EXPECT_EQ(pool(p, "g"), 1);
+    EXPECT_EQ(pool(p, "x"), 2);
+
+    setPool(p, "x", 4);
+    QStringList said;
+    GameEventStorage events;
+    ASSERT_EQ(turnFaceUp(p, beast, true, &said, &events), Response::RespOk);
+    EXPECT_TRUE(said.join('\n').contains("changed by Test Morph Tax")) << said.join('\n').toStdString();
+    // The paid notice names the card (face up by then) and comes after the flip that showed it.
+    const auto paid = noticesOf(events, Event_GameLogNotice::COST_PAID);
+    ASSERT_EQ(paid.size(), 1);
+    EXPECT_EQ(paid.first().card_name(), "Test Mega Morph");
+    int flipAt = -1;
+    int paidAt = -1;
+    const auto &sent = events.getGameEventList();
+    for (int i = 0; i < sent.size(); ++i) {
+        const GameEvent &event = sent[i]->getGameEvent();
+        if (event.HasExtension(Event_FlipCard::ext)) {
+            flipAt = i;
+        }
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::COST_PAID) {
+            paidAt = i;
+        }
+    }
+    ASSERT_NE(flipAt, -1) << "the turn-up was announced";
+    ASSERT_NE(paidAt, -1);
+    EXPECT_LT(flipAt, paidAt) << "the card is named only after the flip showed it";
+    EXPECT_FALSE(beast->getFaceDown());
+    EXPECT_EQ(pool(p, "g"), 0);
+    EXPECT_EQ(pool(p, "x"), 1);
+    GameEventStorage ges;
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_TRUE(beast->getFaceDown());
+    EXPECT_EQ(pool(p, "g"), 1);
+    EXPECT_EQ(pool(p, "x"), 4);
+}
+
+// Two such statics add up, and one that has left the battlefield no longer counts.
+TEST_F(MorphTest, RaisedMorphCostsAddUpAndEndWithTheirSource)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *first = put(p, "Test Morph Tax");
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(put(players[1], "Test Morph Tax"), nullptr);
+    MORPH_ONTO_TABLE(beast, "Test Mega Morph", p);
+    setPool(p, "g", 1);
+    setPool(p, "x", 4);
+    QStringList refused;
+    EXPECT_NE(turnFaceUp(p, beast, true, &refused), Response::RespOk);
+    EXPECT_EQ(refused.join('\n').count("Test Morph Tax"), 1) << "two copies are named once";
+    setPool(p, "x", 6);
+    GameEventStorage events;
+    ASSERT_EQ(turnFaceUp(p, beast, true, nullptr, &events), Response::RespOk);
+    EXPECT_EQ(pool(p, "g"), 0);
+    EXPECT_EQ(pool(p, "x"), 1);
+    const auto paid = noticesOf(events, Event_GameLogNotice::COST_PAID);
+    ASSERT_EQ(paid.size(), 1);
+    EXPECT_EQ(QString::fromStdString(paid.first().reason()).count("Test Morph Tax"), 1) << "two copies are named once";
+    GameEventStorage ges;
+    ASSERT_EQ(undoMana(p, ges), Response::RespOk);
+    move(p, first, ZoneNames::TABLE, ZoneNames::GRAVE);
+    ASSERT_EQ(turnFaceUp(p, beast, true), Response::RespOk);
+    EXPECT_EQ(pool(p, "g"), 0);
+    EXPECT_EQ(pool(p, "x"), 3);
+}
+
+// A morph cost without mana is raised too: the mana is owed beside the life.
+TEST_F(MorphTest, RaisedLifeMorphCostOwesTheManaToo)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Morph Tax"), nullptr);
+    MORPH_ONTO_TABLE(horror, "Test Life Morph", p);
+    const int life = p->getLifeTotal();
+    EXPECT_NE(turnFaceUp(p, horror, true), Response::RespOk);
+    EXPECT_TRUE(horror->getFaceDown());
+    EXPECT_EQ(p->getLifeTotal(), life);
+    setPool(p, "x", 2);
+    ASSERT_EQ(turnFaceUp(p, horror, true), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), life - 4);
+    EXPECT_EQ(pool(p, "x"), 0);
+}
+
+// `Activator$ You`: the reduction is for its controller's morphs only.
+TEST_F(MorphTest, ReducedMorphCostIsForTheStaticsControllerOnly)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Morph Aid"), nullptr);
+    for (Server_Player *p : players) {
+        MORPH_ONTO_TABLE(beast, "Test Mega Morph", p);
+        setPool(p, "g", 1);
+        setPool(p, "x", 1);
+        ASSERT_EQ(turnFaceUp(p, beast, true), Response::RespOk);
+        EXPECT_EQ(pool(p, "g"), 0);
+        EXPECT_EQ(pool(p, "x"), p == players[0] ? 1 : 0);
+    }
+}
+
+// A disguise cost and a cloaked creature's mana cost are not morph costs.
+TEST_F(MorphTest, RaisedMorphCostLeavesDisguiseAndCloakAlone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Morph Tax"), nullptr);
+    MORPH_ONTO_TABLE(elf, "Test Disguise", p);
+    setPool(p, "g", 1);
+    setPool(p, "x", 1);
+    ASSERT_EQ(turnFaceUp(p, elf, true), Response::RespOk);
+    EXPECT_FALSE(elf->getFaceDown());
+    EXPECT_EQ(pool(p, "x"), 0);
+
+    MORPH_ONTO_TABLE(bear, "Test Bear", p);
+    bear->setCloaked(true);
+    setPool(p, "g", 1);
+    setPool(p, "x", 1);
+    ASSERT_EQ(turnFaceUp(p, bear, true), Response::RespOk);
+    EXPECT_FALSE(bear->getFaceDown());
+    EXPECT_EQ(pool(p, "x"), 0);
+}
+
+// "This doesn't affect the cost to cast creature spells face down", and a face-down source has no abilities, so it
+// doesn't raise its own morph cost either.
+TEST_F(MorphTest, RaisedMorphCostLeavesFaceDownSpellsAndFaceDownSourcesAlone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    MORPH_ONTO_TABLE(tax, "Test Morph Tax", p);
+    setPool(p, "x", 1);
+    ASSERT_EQ(turnFaceUp(p, tax, true), Response::RespOk);
+    EXPECT_FALSE(tax->getFaceDown());
+    EXPECT_EQ(pool(p, "x"), 0);
+
+    Server_Card *beast = put(p, "Test Mega Morph", ZoneNames::HAND);
+    ASSERT_NE(beast, nullptr);
+    ASSERT_EQ(moveByCommand(p, beast, ZoneNames::HAND, ZoneNames::STACK, true), Response::RespOk);
+    setPool(p, "x", 4);
+    GameEventStorage ges;
+    EXPECT_EQ(pay(p, beast, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(p, "x"), 1);
+}
+
+// A grant the server can't decide puts a turn-up in doubt only when what it grants prices the turn-up.
+TEST_F(MorphTest, OnlyAnUncertainMorphPriceLeavesTheTurnUpToThePlayer)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Unscripted"), nullptr);
+    Server_Card *spellLender = put(p, "Test Spell Lender");
+    ASSERT_NE(spellLender, nullptr);
+    CAST(bear, "Test Bear", p);
+    GameEventStorage ges;
+    ASSERT_TRUE(pay(p, bear, ges, Pay{.preview = true}).hasIssueContaining("may be changed"))
+        << "the setup: the spell price really is in doubt";
+    MORPH_ONTO_TABLE(beast, "Test Mega Morph", p);
+    setPool(p, "g", 1);
+    setPool(p, "x", 1);
+    ASSERT_EQ(turnFaceUp(p, beast, true), Response::RespOk);
+    EXPECT_EQ(pool(p, "x"), 0);
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(p, undo), Response::RespOk);
+
+    move(p, spellLender, ZoneNames::TABLE, ZoneNames::GRAVE);
+    ASSERT_NE(put(p, "Test Morph Lender"), nullptr);
+    setPool(p, "x", 5);
+    QStringList refused;
+    EXPECT_NE(turnFaceUp(p, beast, true, &refused), Response::RespOk);
+    EXPECT_TRUE(refused.join('\n').contains("may be changed")) << refused.join('\n').toStdString();
+    EXPECT_TRUE(beast->getFaceDown());
+    EXPECT_EQ(pool(p, "g"), 1);
+    EXPECT_EQ(pool(p, "x"), 5);
 }

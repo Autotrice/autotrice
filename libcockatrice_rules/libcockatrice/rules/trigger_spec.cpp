@@ -378,7 +378,7 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     if (copy.params.isEmpty()) {
         return;
     }
-    spec.gate = StaticCondition::parseParams(copy);
+    spec.gate = StaticCondition::parseParams(copy, /*triggerGate=*/true);
     const QString prefix = QStringLiteral("trigger-param:");
     if (spec.gate.isSupported()) {
         // The mode listed these as unknown; the gate now judges them. `(none)` is a mode's complaint that it has

@@ -93,11 +93,18 @@ TEST(T5StaticCombatModes, CantBlockByNoAbilitiesPair)
                                    "Creature.!NoAbilities"));
 }
 
-// `Count$YouScryThisTurn` is not a count the rules read.
+// `Count$YouRollThisTurn` is not a count the rules read.
 TEST(T5StaticCombatModes, CantBlockByUnreadCountStaysManual)
 {
     expectManual(QStringLiteral("Mode$ CantBlockBy | ValidAttacker$ Card.Self | CheckSVar$ X | SVarCompare$ LT3"),
-                 QStringLiteral("SVar:X:Count$YouScryThisTurn\n"));
+                 QStringLiteral("SVar:X:Count$YouRollThisTurn\n"));
+}
+
+// `Count$YouScryThisTurn` is read from the turn history.
+TEST(T5StaticCombatModes, CantBlockByScriedThisTurnIsRead)
+{
+    expectSupported(QStringLiteral("Mode$ CantBlockBy | ValidAttacker$ Card.Self | CheckSVar$ X | SVarCompare$ LT3"),
+                    QStringLiteral("SVar:X:Count$YouScryThisTurn\n"));
 }
 
 // Hooded Horror: `PlayerCountPlayers$HighestValid <selector>` is not a count the rules read.

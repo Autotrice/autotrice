@@ -193,7 +193,10 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         }
     } else if (v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard") ||
                v == QLatin1String("RememberedLKI") || v == QLatin1String("DelayTriggerRemembered") ||
-               v == QLatin1String("DelayTriggerRememberedLKI")) {
+               v == QLatin1String("DelayTriggerRememberedLKI") ||
+               // REMEMBERED-PARTS: DirectRemembered is the remembered list itself, without the imprint
+               // indirection a RepeatEach's own reader distinguishes (repeat_each.cpp reads it first).
+               v == QLatin1String("DirectRemembered")) {
         // The same remembered set; the LKI spellings keep a remembered object readable after its card left.
         spec.kind = Remembered;
     } else if (v.startsWith(QLatin1String("Remembered."))) {
@@ -305,8 +308,10 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         }
         return out;
     }
-    if (hasPlayerPart() && api != QLatin1String("Pump")) {
-        return {QStringLiteral("defined:%1.%2").arg(api, form)}; // only Pump reads the player parts
+    if (hasPlayerPart() && api != QLatin1String("Pump") && api != QLatin1String("PreventDamage")) {
+        // Only the effects that act on players as well as cards read the player parts (Pump's keyword and
+        // PreventDamage's shield both take one).
+        return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     if (kind == Combined) {
         // A union of parts: each part must be one the API reads. A refusal keeps the whole value's name (it is one
@@ -393,10 +398,12 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         // A card in exile, hand or library is read by the effect that moves it: ChangeZone out of that zone.
         // CopyPermanent copies the cards of exile (and any other zone its handler reads) as tokens. Bookkeeping
         // reads a named zone through the shared reader (ForgetObjects$ / ImprintCards$). Play pools cards with its
-        // own `Valid$` / `ValidZone$`, not with `Defined$`. Pump reaches a card in the zones its `PumpZone$` names
-        // (a perpetual pump follows it); script_support keeps the selector's zone inside that list.
+        // own `Valid$` / `ValidZone$`, and reads a `ValidExile` pool as the cards it may cast from exile. Pump
+        // reaches a card in the zones its `PumpZone$` names (a perpetual pump follows it); script_support keeps the
+        // selector's zone inside that list.
         if (api != QLatin1String("ChangeZone") && api != QLatin1String("CopyPermanent") &&
-            api != QLatin1String("Bookkeeping") && api != QLatin1String("Pump")) {
+            api != QLatin1String("Bookkeeping") && api != QLatin1String("Pump") &&
+            !(api == QLatin1String("Play") && zone == QLatin1String("Exile"))) {
             return {QStringLiteral("defined:%1.%2").arg(api, form)};
         }
         QStringList out;
@@ -408,8 +415,9 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     if (kind == DiscardedCards && api != QLatin1String("ChangeZone")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // the discarded card is read by ChangeZone only
     }
-    if (kind == ExiledWith && api != QLatin1String("ChangeZone")) {
-        return {QStringLiteral("defined:%1.%2").arg(api, form)}; // EXILED-WITH: only ChangeZone reads the record
+    if (kind == ExiledWith && api != QLatin1String("ChangeZone") && api != QLatin1String("ChooseCard")) {
+        // EXILED-WITH: ChangeZone moves the record's cards and ChooseCard offers them (DefinedCards$).
+        return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     // LKI-TRIGGERED: every Triggered* form reads the offer's record, which keeps the object (or its last-known
     // information), so no API's own live-object reader is required and there is no per-API allow list: the trigger

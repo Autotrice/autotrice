@@ -21,6 +21,7 @@
 #include "../server_player.h"
 #include "../server_prepared.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -281,6 +282,23 @@ public:
                 reason = definedresolver::resolveCardsAnywhere(spec, plotCtx, subjects);
             } else {
                 reason = definedresolver::resolveCards(spec, ctx, ZoneNames::TABLE, subjects);
+                if (!reason.isEmpty() && ctx.remembered && !ctx.remembered->returningToBattlefield.isEmpty()) {
+                    // #2555: an earlier link returns the named card to the battlefield ("return it ... and suspect
+                    // it"): it is still in the graveyard while this link is planned. The effect looks for it on that
+                    // battlefield when it runs, and does nothing if it never got there.
+                    QList<EffectTarget> named;
+                    if (definedresolver::resolveCardsAnywhere(spec, ctx, named).isEmpty() && !named.isEmpty() &&
+                        std::all_of(named.cbegin(), named.cend(), [&ctx](const EffectTarget &each) {
+                            return ctx.remembered->returningToBattlefield.contains(each.card);
+                        })) {
+                        subjects.clear();
+                        for (const EffectTarget &each : named) {
+                            subjects.append(
+                                {nullptr, each.card, ctx.remembered->returningToBattlefield.value(each.card)});
+                        }
+                        reason.clear();
+                    }
+                }
             }
             if (!reason.isEmpty()) {
                 return reason;

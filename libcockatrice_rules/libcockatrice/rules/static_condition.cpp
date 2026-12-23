@@ -215,6 +215,11 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
         // KW-BARGAIN: a cast flag, whether the bargain additional cost was paid; the server records the answer.
         return board.bargained;
     }
+    if (name == QLatin1String("Foretold")) {
+        // KW-FORETELL: a cast flag, whether the spell was cast from exile after being foretold (CR 702.143); the
+        // server keeps the foretell epoch on the spell while it is cast.
+        return board.foretold;
+    }
     if (name == QLatin1String("Evolve")) {
         // CR 702.100b: the entering creature has greater power or greater toughness than the source.
         if (!board.triggeredCard || !board.sourcePower || !board.sourceToughness || !board.triggeredCard->powerKnown) {
@@ -314,7 +319,7 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
 
 /// `PresentPlayer$` (whose zone is counted) and `PresentDefined$ Self` (only the source is looked at). A hand is only
 /// known by its size, so there the selector must be one every card in the counted hands meets.
-void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result)
+void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result, bool triggerGate)
 {
     if (ability.has(QStringLiteral("PresentPlayer"))) {
         const QString who = ability.param(QStringLiteral("PresentPlayer")).trimmed();
@@ -329,8 +334,9 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result)
         if (defined == QLatin1String("Self") && !zoneListContains(result.presentZone, QStringLiteral("Hand"))) {
             result.presentSelfOnly = true;
             result.presentDefined = QStringLiteral("Self");
-        } else if (defined == QLatin1String("Remembered")) {
-            // The cards the source remembers: the board carries them for a gate that is judged with one.
+        } else if (defined == QLatin1String("Remembered") && triggerGate) {
+            // The cards the source remembers: only a trigger gate's board carries them (gateConditionHolds); the
+            // statics' boards don't, so a static keeps the reason (#2446).
             result.presentDefined = QStringLiteral("Remembered");
         } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:PresentDefined")));
@@ -350,7 +356,7 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result)
 }
 
 /// `IsPresent2$` with its own `PresentCompare2$` / `PresentZone2$` / `PresentPlayer2$`, ANDed with the rest.
-void parseSecondPresence(const ScriptAbility &ability, StaticCondition &result)
+void parseSecondPresence(const ScriptAbility &ability, StaticCondition &result, bool triggerGate)
 {
     ScriptAbility second;
     second.kind = ability.kind;
@@ -368,7 +374,7 @@ void parseSecondPresence(const ScriptAbility &ability, StaticCondition &result)
         return;
     }
     result.conditional = true;
-    auto parsed = std::make_shared<StaticCondition>(StaticCondition::parseParams(second));
+    auto parsed = std::make_shared<StaticCondition>(StaticCondition::parseParams(second, triggerGate));
     if (!parsed->hasPresence || !parsed->isSupported()) {
         for (const QString &key : written) {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
@@ -418,7 +424,8 @@ int StaticCondition::kickedCount(const QString &name)
 
 bool StaticCondition::isCastFlag(const QString &name)
 {
-    return kickedCount(name) > 0 || name.trimmed() == QLatin1String("Bargain");
+    const QString text = name.trimmed();
+    return kickedCount(text) > 0 || text == QLatin1String("Bargain") || text == QLatin1String("Foretold");
 }
 
 bool StaticCondition::isGateKey(const QString &key)
@@ -461,7 +468,7 @@ StaticCondition StaticCondition::parse(const ScriptAbility &ability)
     return result;
 }
 
-StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
+StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool triggerGate)
 {
     StaticCondition result;
     if (!ability.isValid()) {
@@ -475,7 +482,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
                                           "EnduringStory", "MostLife",      "MostCardsInHand"};
         result.conditional = true;
         if (known.contains(name) || name == QLatin1String("Revolt") || name == QLatin1String("Bargain") ||
-            name == QLatin1String("Evolve") || kickedCount(name) > 0) {
+            name == QLatin1String("Evolve") || name == QLatin1String("Foretold") || kickedCount(name) > 0) {
             result.named = name;
         } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Condition")));
@@ -662,21 +669,37 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
             }
         }
         // The server doesn't track who owns a card on the battlefield (only off it), so an owner property there
-        // can never be measured. A count that includes the battlefield (the default zone) stays manual (#2295).
+        // can never be measured. A static's count that includes the battlefield (the default zone) stays manual
+        // (#2295). A trigger gate is offered unless it is provably No, and the owner question leaves it Unknown, so a
+        // gate reads `YouOwn` only beside `YouCtrl` in the same alternative (Gisela's meld trigger, #2448): there the
+        // controller part can still say No, and the owner part differs only for a card you control but don't own (a
+        // stolen card), which is then offered for the players to judge. `YouDontOwn`, `OppOwn` and a bare `YouOwn`
+        // would decide the gate on the owner alone, so they stay manual there too.
         const bool countsBattlefield =
             !ability.has(QStringLiteral("PresentZone")) ||
             zoneListContains(ability.param(QStringLiteral("PresentZone")), QStringLiteral("Battlefield"));
         if (countsBattlefield) {
-            static const QRegularExpression separators(QStringLiteral("[,+.]"));
-            for (const QString &part : selector.split(separators, Qt::SkipEmptyParts)) {
-                const QString prop = part.trimmed();
-                if (prop == QLatin1String("YouOwn") || prop == QLatin1String("YouDontOwn") ||
-                    prop == QLatin1String("OppOwn")) {
-                    result.reasons.append(QStringLiteral("selector:") + prop);
+            static const QRegularExpression separators(QStringLiteral("[+.]"));
+            for (const QString &alternative : selector.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                QStringList props;
+                for (const QString &part : alternative.split(separators, Qt::SkipEmptyParts)) {
+                    props.append(part.trimmed());
+                }
+                for (const QString &prop : props) {
+                    // Only for an at-least count: an Unknown owner answer can't make "at most" or "exactly" say No.
+                    const bool atLeast = result.presentCompare.op == ConditionCompare::GE ||
+                                         result.presentCompare.op == ConditionCompare::GT;
+                    const bool readInGate =
+                        atLeast && prop == QLatin1String("YouOwn") && props.contains(QStringLiteral("YouCtrl"));
+                    if ((prop == QLatin1String("YouOwn") || prop == QLatin1String("YouDontOwn") ||
+                         prop == QLatin1String("OppOwn")) &&
+                        !(triggerGate && readInGate) && !result.reasons.contains(QStringLiteral("selector:") + prop)) {
+                        result.reasons.append(QStringLiteral("selector:") + prop);
+                    }
                 }
             }
         }
-        parsePresenceScope(ability, result);
+        parsePresenceScope(ability, result, triggerGate);
     } else {
         for (const QString &key : {QStringLiteral("PresentCompare"), QStringLiteral("PresentZone"),
                                    QStringLiteral("PresentPlayer"), QStringLiteral("PresentDefined")}) {
@@ -686,7 +709,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
             }
         }
     }
-    parseSecondPresence(ability, result);
+    parseSecondPresence(ability, result, triggerGate);
     return result;
 }
 

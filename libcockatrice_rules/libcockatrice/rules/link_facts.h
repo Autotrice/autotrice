@@ -162,7 +162,10 @@ struct Writes
             ++targetLinks;
         }
         Facts written;
-        if (api == QLatin1String("Draw")) {
+        if (api == QLatin1String("NameCard")) {
+            // A name is chosen: it changes no permanent, only what `NamedCard` / `ChosenName` read later.
+            written.bits = Other;
+        } else if (api == QLatin1String("Draw")) {
             written.bits = Hand | Library;
         } else if (api == QLatin1String("Scry")) {
             written.bits = Library;
@@ -404,6 +407,13 @@ inline bool castFixedCount(const QString &text)
     return castFixed.match(text.trimmed()).hasMatch();
 }
 
+/// A count fixed by the trigger event that started the resolve (`TriggerCount$...`: the die result, the number of
+/// cards looked at ...). It is part of the offer's record, not of the board, so no link of the resolve changes it.
+inline bool eventFixedCount(const QString &text)
+{
+    return text.trimmed().startsWith(QLatin1String("TriggerCount$"));
+}
+
 /// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`,
 /// the most one opponent has, `PlayerCountOpponents$HighestValid`, and a player property such as
 /// `PlayerCountOpponents$HasPropertywithMoreLandsThanYou`), the counters on the source
@@ -413,6 +423,12 @@ inline bool castFixedCount(const QString &text)
 inline bool svarReads(const QString &text, Reads &out)
 {
     const QString body = text.trimmed();
+    // The number a ChooseNumber link of this resolve picked (Count$ChosenNumber) is kept in the plan for the links
+    // after it: no link changes it, and a link after the choice is planned with the value in hand.
+    if (body.startsWith(QLatin1String("Count$ChosenNumber"))) {
+        out = Reads();
+        return true;
+    }
     static const QRegularExpression chainState(
         QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
     if (body.contains(QLatin1Char('/')) || chainState.match(body).hasMatch()) {

@@ -25,7 +25,7 @@ Match both(Match a, Match b)
 /// chosen) unknown. Later parts add modes here with the fact their caller can read.
 bool isCastModeProp(const QString &prop)
 {
-    static const QSet<QString> modes = {"Flashback", "Bargain", "Blitz", "Buyback", "Dash"};
+    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback"};
     return modes.contains(prop);
 }
 
@@ -35,9 +35,9 @@ bool isCastModeProp(const QString &prop)
 /// judged against the cast facts instead.
 bool castModeTheServerCannotRun(const QString &prop)
 {
-    static const QSet<QString> modes = {"Teamwork",  "Mutate", "Warp",    "Bestow",  "Spectacle",
-                                        "Surge",     "Prowl",  "Sneak",   "Miracle", "Disturb",
-                                        "Harmonize", "Emerge", "Madness", "Mayhem"};
+    static const QSet<QString> modes = {"Teamwork", "Mutate", "Warp",    "Bestow",  "Spectacle", "Surge",
+                                        "Prowl",    "Sneak",  "Miracle", "Disturb", "Harmonize", "Emerge",
+                                        "Madness",  "Mayhem", "Dash",    "Blitz"};
     return modes.contains(prop);
 }
 
@@ -119,6 +119,8 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                 const QString p = prop.trimmed();
                 if (p == QLatin1String("MorphUp")) {
                     term.morphUp = true;
+                } else if (p == QLatin1String("Foretelling")) {
+                    term.foretell = true;
                 } else {
                     out.unsupported.append(p);
                 }
@@ -251,8 +253,10 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
             if (!facts.isSpecialAction) {
                 continue;
             }
+            const bool turnFaceUp =
+                facts.isTurnFaceUp || facts.specialAction == SpellAbilityFacts::SpecialAction::TurnFaceUp;
             if (term.morphUp) {
-                if (!facts.isTurnFaceUp) {
+                if (!turnFaceUp) {
                     result = both(result, Match::No);
                 } else if (facts.turnUpKeyword == QLatin1String("Morph")) {
                     result = both(result, Match::Yes);
@@ -261,6 +265,11 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
                 } else {
                     result = both(result, Match::No); // Disguise, Cloak: not a morph turn-up
                 }
+            }
+            if (term.foretell) {
+                // `Static.Foretelling`: only foretelling a card is that action; turning a permanent face up is not.
+                result = both(result, facts.specialAction == SpellAbilityFacts::SpecialAction::Foretell ? Match::Yes
+                                                                                                        : Match::No);
             }
         } else {
             result = Match::Unknown;

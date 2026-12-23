@@ -186,6 +186,15 @@ struct ZoneMoveSpec
 
     /// Zone name as written in Forge scripts (`Battlefield`, ...). Returns false for unknown names.
     static bool zoneFromName(const QString &name, Zone &out);
+
+    /// The server's zone name (ZoneNames in libcockatrice/utility/zone_names.h) for one Forge zone word, or empty
+    /// when the word names no zone the server has (`Ante`, `Any`/`All`, an unknown word). One shared reader for every
+    /// variant that carries a `Zone$` option.
+    static QString serverZoneName(const QString &forgeZone);
+
+    /// A comma list of Forge zone words as server zone names, in order and without duplicates. False when one word
+    /// has no server zone (@p out is left empty), so the caller can report the whole list as unread.
+    static bool serverZoneNames(const QString &forgeZones, QStringList &out);
 };
 
 /// ZONE-MOVE-OPTIONS `GainControl$`: the player forms a shape's server path reads.

@@ -169,10 +169,15 @@ TEST(DefinedSpecTest, DiscardedTriggerNamesTheCardInTheGraveyard)
     EXPECT_TRUE(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
                                "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Graveyard | Destination$ Hand")
                     .isEmpty());
-    // A destination zone that is not a graveyard is not where the discarded card is.
-    EXPECT_FALSE(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
-                                "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Hand | Destination$ Exile")
-                     .isEmpty());
+    // Origin$ Hand is not where the discarded card is: since #2547 a named card's origin list is read, and the move
+    // finds nothing in the hand and does nothing (as in Forge), so the line runs.
+    EXPECT_EQ(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
+                             "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Hand | Destination$ Exile"),
+              QStringList{});
+    // An origin the named-card reader does not list (the library) still stays manual.
+    EXPECT_TRUE(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
+                               "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Library | Destination$ Exile")
+                    .contains(QStringLiteral("zone:ChangeZone.Origin.Library")));
 }
 
 TEST(DefinedSpecTest, SacrificedTriggerNamesTheCardInTheGraveyard)
