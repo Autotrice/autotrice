@@ -1346,7 +1346,20 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             // The binding reads the effect's controller and statics only; a remembered set or a longer life stays
             // manual. `Duration$ Permanent` is the same life the effect has until its spell binds (the entry is
             // dropped once that spell resolves), so it is accepted.
-            spec.reasons.append(QStringLiteral("param:Effect.ForgetOnCast.shape"));
+            // A player target is the effect's owner (EffectOwner$ Targeted), not a card the effect remembers: the
+            // binding reads that owner as the controller, so only a card target stays refused here.
+            const TargetSpec forgetTarget = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+            const bool cardTarget = link.has(QStringLiteral("ValidTgts")) &&
+                                    (forgetTarget.hasCards || forgetTarget.players == TargetSpec::None ||
+                                     !forgetTarget.unsupported.isEmpty());
+            if (cardTarget || link.has(QStringLiteral("RememberObjects")) || link.has(QStringLiteral("ImprintCards")) ||
+                (link.has(QStringLiteral("Duration")) &&
+                 link.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) ||
+                link.has(QStringLiteral("Triggers")) || link.has(QStringLiteral("ReplacementEffects"))) {
+                spec.reasons.append(QStringLiteral("param:Effect.ForgetOnCast.shape"));
+            } else {
+                spec.forgetOnCast = selectorText;
+            }
         } else {
             spec.forgetOnCast = selectorText;
         }
