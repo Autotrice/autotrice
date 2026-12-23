@@ -49,7 +49,7 @@ class KeywordStatusTest : public ::testing::Test
 protected:
     void SetUp() override
     {
-        library.addScript("squire", "Name:Test Squire\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\nK:Exalted\n");
+        library.addScript("squire", "Name:Test Squire\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\nK:Echo\n");
         library.addScript("stinger", "Name:Test Stinger\nManaCost:2\nTypes:Creature Insect\nPT:1/1\nK:Flying\nK:Infect\n");
         library.addScript("rograkh", "Name:Test Rograkh\nManaCost:R\nTypes:Creature Kobold\nPT:0/1\nK:First Strike\nK:Partner\n");
         library.addScript("glorp", "Name:Test Glorp\nManaCost:1\nTypes:Creature Thing\nPT:1/1\nK:Glorp\n");
@@ -57,7 +57,7 @@ protected:
         library.addScript("martyr", "Name:Martyr of Sands\nManaCost:W\nTypes:Creature Human Cleric\nPT:1/1\n");
         library.addScript("wither", "Name:Test Wither\nManaCost:1\nTypes:Creature Thing\nPT:1/1\nK:Wither\n");
         library.addScript("bushi", "Name:Test Bushi\nManaCost:1\nTypes:Creature Human\nPT:1/1\nK:Flying\n"
-                                   "ALTERNATE\nName:Test Kenzo\nManaCost:no cost\nTypes:Creature Human\nPT:2/2\nK:Bushido:1\n");
+                                   "ALTERNATE\nName:Test Kenzo\nManaCost:no cost\nTypes:Creature Human\nPT:2/2\nK:Echo\n");
     }
     Result query(const char *card, const QString &face = QString())
     {
@@ -70,25 +70,24 @@ protected:
 
 } // namespace
 
-TEST_F(KeywordStatusTest, ExaltedOnlyCardIsPartialButStillFullyAutomatedForSba)
+TEST_F(KeywordStatusTest, EchoOnlyCardIsPartialButStillFullyAutomatedForSba)
 {
     const Result r = query("Test Squire");
     ASSERT_TRUE(r.ok);
     EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(r.hasReason(QStringLiteral("Exalted is not automated")));
-    EXPECT_TRUE(r.summary().contains(QStringLiteral("play Exalted by hand"))) << qPrintable(r.summary());
+    EXPECT_TRUE(r.hasReason(QStringLiteral("Echo is not automated")));
+    EXPECT_TRUE(r.summary().contains(QStringLiteral("play Echo by hand"))) << qPrintable(r.summary());
     const auto lookup = library.find(QStringLiteral("Test Squire"));
     ASSERT_TRUE(lookup);
     EXPECT_TRUE(serverrules::faceFullyAutomated(lookup.script->faces[0]));
 }
 
-TEST_F(KeywordStatusTest, InfectIsPartlyAndFlyingAddsNothing)
+TEST_F(KeywordStatusTest, InfectIsReadAndOnlyTheKnownProblemRemains)
 {
     const Result r = query("Test Stinger");
     EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_EQ(r.out.reasons_size(), 2); // the keyword gap and the known problem for the keyword
+    EXPECT_EQ(r.out.reasons_size(), 1); // Infect is read now; only the known problem for the keyword is left
     EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2915: ")));
-    EXPECT_TRUE(r.hasReason(QStringLiteral("Infect is partly automated: send combat damage to creatures by hand as -1/-1 counters")));
 }
 
 TEST_F(KeywordStatusTest, DeckOnlyKeywordIsIgnored)
@@ -102,7 +101,7 @@ TEST_F(KeywordStatusTest, GapsAreCountedPerFace)
     EXPECT_EQ(query("Test Bushi", QStringLiteral("Test Bushi")).out.status(), Response_CardSupport::AUTOMATED);
     const Result back = query("Test Bushi", QStringLiteral("Test Kenzo"));
     EXPECT_EQ(back.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(back.hasReason(QStringLiteral("Bushido")));
+    EXPECT_TRUE(back.hasReason(QStringLiteral("Echo")));
 }
 
 TEST_F(KeywordStatusTest, UnknownKeywordIsPartial)
@@ -150,6 +149,14 @@ TEST_F(KeywordStatusTest, KnownProblemKeywordRowReachesWither)
     EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2915: ")));
 }
 
+TEST_F(KeywordStatusTest, FirebendingKnownProblemSaysAddTheManaByHand)
+{
+    library.addScript("firebender", "Name:Test Firebender\nManaCost:1 R\nTypes:Creature Human\nPT:1/1\nK:Firebending:1\n");
+    const Result r = query("Test Firebender");
+    EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
+    EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2925: add the mana by hand.")));
+}
+
 TEST_F(KeywordStatusTest, UnlistedCardIsUnchangedByKnownProblems)
 {
     EXPECT_EQ(query("Test Flyer").out.status(), Response_CardSupport::AUTOMATED);
@@ -167,5 +174,5 @@ TEST_F(KeywordStatusTest, KnownProblemTableHasOnlyTheListedIssues)
         EXPECT_NE(p.faceName.isEmpty(), p.keywordFamily.isEmpty());
         issues.insert(p.issue);
     }
-    EXPECT_EQ(issues, (QSet<int>{2915, 2917, 2918, 2919}));
+    EXPECT_EQ(issues, (QSet<int>{2915, 2917, 2918, 2919, 2925}));
 }
