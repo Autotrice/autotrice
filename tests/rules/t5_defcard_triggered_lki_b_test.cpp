@@ -272,17 +272,24 @@ TEST(T5DefcardTriggeredLkiB, GainControlReadsTheTriggeringSpellsTargets)
         << noSpell.join(QStringLiteral("; ")).toStdString();
 }
 
-// The spawner's objects are not carried by a delayed trigger's offer record yet: pinned so a later change is
-// deliberate (see the PR's Still manual list).
-TEST(T5DefcardTriggeredLkiB, SpawnerTriggeredCardStaysManual)
+// A delayed trigger's offer keeps the record of the trigger that made it, so its chain reads that trigger's card
+// (Desert Warfare). Without a delayed trigger in between there is no such record.
+TEST(T5DefcardTriggeredLkiB, SpawnerTriggeredCardIsReadByADelayedTriggerOnly)
 {
-    const QStringList reasons =
-        reasonsOf(QStringLiteral("Name:Test\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
-                                 "T:Mode$ Sacrificed | ValidPlayer$ You | ValidCard$ Desert.YouCtrl | "
-                                 "Execute$ TrigDelay | TriggerZones$ Battlefield\n"
-                                 "SVar:TrigDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | "
-                                 "Execute$ TrigReturn\n"
-                                 "SVar:TrigReturn:DB$ ChangeZone | Defined$ Spawner>TriggeredCard | "
-                                 "Origin$ Graveyard | Destination$ Battlefield\n"));
-    EXPECT_EQ(reasons, QStringList{QStringLiteral("T:0:defined:ChangeZone.Spawner>TriggeredCard")});
+    const auto returning = [](const QString &execute, const QString &subject) {
+        return reasonsOf(QStringLiteral("Name:Test\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+                                        "T:Mode$ Sacrificed | ValidPlayer$ You | ValidCard$ Desert.YouCtrl | "
+                                        "Execute$ %1 | TriggerZones$ Battlefield\n"
+                                        "SVar:TrigDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | "
+                                        "Execute$ TrigReturn\n"
+                                        "SVar:TrigReturn:DB$ ChangeZone | Defined$ %2 | "
+                                        "Origin$ Graveyard | Destination$ Battlefield\n")
+                             .arg(execute, subject));
+    };
+    const QStringList delayed = returning(QStringLiteral("TrigDelay"), QStringLiteral("Spawner>TriggeredCard"));
+    EXPECT_TRUE(delayed.isEmpty()) << delayed.join(QStringLiteral("; ")).toStdString();
+    EXPECT_EQ(returning(QStringLiteral("TrigReturn"), QStringLiteral("Spawner>TriggeredCard")),
+              QStringList{QStringLiteral("T:0:defined:ChangeZone.Spawner>TriggeredCard")});
+    // Only the event is kept, not what the making trigger's cost sacrificed.
+    EXPECT_FALSE(returning(QStringLiteral("TrigDelay"), QStringLiteral("Spawner>Sacrificed")).isEmpty());
 }

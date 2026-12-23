@@ -8,6 +8,7 @@
 #include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
+#include "server_top_card_statics.h"
 
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -609,6 +610,11 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             (gains.condition.conditional && walk.gate(line, gains.condition) != rules::Match::Yes)) {
             return;
         }
+        // TOP-CARD-GATE: "as long as the top card of your library is ..." is read from the live top card.
+        if (gains.hasTopCard &&
+            serverrules::topCardOfLibraryMatches(library, line.player, gains.topCard) != rules::Match::Yes) {
+            return;
+        }
         QSet<QString> seen;
         const auto add = [&](const rules::CardFace *face, const QString &svar, const rules::ScriptAbility &ability,
                              const Server_Card *printedOn) {
@@ -698,10 +704,22 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
         for (const Server_Player *player : serverrules::livePlayers(game)) {
             for (const QString &zoneWord : gains.zones) {
                 const bool table = zoneWord == QLatin1String("Battlefield");
+                const bool libraryZone = zoneWord == QLatin1String("Library");
                 const Server_CardZone *zone = player->getZones().value(
                     table ? ZoneNames::TABLE
+                          : libraryZone ? ZoneNames::DECK
                           : (zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE : ZoneNames::EXILE));
                 if (!zone) {
+                    continue;
+                }
+                if (libraryZone) {
+                    // Only the top card of a library is read, and only when its owner can see it (a MayLookAt$
+                    // static reveals it): a hidden top card grants nothing.
+                    if (zone->getCards().isEmpty() ||
+                        (!zone->getAlwaysRevealTopCard() && !zone->getAlwaysLookAtTopCard())) {
+                        continue;
+                    }
+                    readFrom(player, false, zone->getCards().first());
                     continue;
                 }
                 for (const Server_Card *from : zone->getCards()) {

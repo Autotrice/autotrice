@@ -71,13 +71,18 @@ TEST(PlayerTargetOtherApisSpecTest, GainControlPlayerOtherThanOwnerIsSupported)
     EXPECT_FALSE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.Bogus"));
 }
 
+TEST(PlayerTargetOtherApisSpecTest, CopyPermanentReadsTheTargetedPlayersPermanents)
+{
+    EXPECT_TRUE(supported("SP$ CopyPermanent | ValidTgts$ Player | Defined$ Valid Creature.TargetedPlayerCtrl"));
+    EXPECT_FALSE(supported("SP$ CopyPermanent | ValidTgts$ Player | Defined$ Valid Creature.NotAProperty"));
+}
+
 TEST(PlayerTargetOtherApisSpecTest, OtherPlayerTargetFormsStayManual)
 {
-    // counters on a player, a counter amount counted from the target's board, a mass copy of a player's permanents
+    // counters on a player, a counter amount counted from the target's board, a mix of creatures and players
     EXPECT_FALSE(supported("DB$ RemoveCounter | ValidTgts$ Player | CounterType$ RAD | CounterNum$ All"));
     EXPECT_FALSE(supported("AB$ PutCounter | Cost$ 1 | Defined$ Self | CounterType$ LOYALTY | CounterNum$ X | "
                            "ValidTgts$ Opponent"));
-    EXPECT_FALSE(supported("SP$ CopyPermanent | ValidTgts$ Player | Defined$ Valid Creature.TargetedPlayerCtrl"));
     EXPECT_FALSE(supported("SP$ Pump | ValidTgts$ Creature,Player | KW$ Flying"));
     EXPECT_FALSE(supported("SP$ Destroy | ValidTgts$ Creature,Player"));
     EXPECT_FALSE(supported("SP$ Counter | ValidTgts$ Player"));

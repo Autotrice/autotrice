@@ -361,8 +361,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                 reasons.append(QStringLiteral("static-param:Continuous.CantHaveKeyword"));
             }
         } else if (key == QLatin1String("TopCardOfLibraryIs")) {
-            // TOP-CARD-GATE: KeywordGrant and PtStatic read it from the controller's live top card.
-            if (!grant.hasTopCard && !pt.hasTopCard) {
+            // TOP-CARD-GATE: KeywordGrant, PtStatic and GainedAbilities read it from the controller's live top card.
+            if (!grant.hasTopCard && !pt.hasTopCard && !gains.hasTopCard) {
                 reasons.append(attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs")));
             }
         } else if (key == QLatin1String("SharedKeywordsZone") || key == QLatin1String("SharedRestrictions")) {
