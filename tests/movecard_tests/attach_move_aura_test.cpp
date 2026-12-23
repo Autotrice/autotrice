@@ -462,11 +462,12 @@ TEST_F(AttachMoveAuraTest, SupportCheckOfEveryCardWithAnAttachedToAttachLine)
     };
     EXPECT_TRUE(supported("Test Artifact Alpha"));
     EXPECT_TRUE(supported("Test Creature Bravo"));
-    // The server doesn't judge these clauses ("another permanent of that type", "same controller"): manual.
+    // The server doesn't judge these clauses ("another permanent of that type", several Auras): manual.
     EXPECT_FALSE(supported("Test Instant Charlie"));
     EXPECT_FALSE(supported("Test Sorcery Delta"));
     EXPECT_FALSE(supported("Test Creature Echo"));
-    EXPECT_FALSE(supported("Test Creature Foxtrot"));
+    // "Same controller as the permanent the Aura is attached to" is read by the Attach handler.
+    EXPECT_TRUE(supported("Test Creature Foxtrot"));
     // GainControl takes the Aura first, so the planned attach finds nothing and would leave it where it was.
     EXPECT_FALSE(supported("Test Instant Golf"));
 }
