@@ -158,6 +158,9 @@ struct LinkGate
     /// ConditionDefined$ Sacrificed: the cards the activated ability's cost sacrificed, read from the facts recorded
     /// when it was paid. The support check keeps the reason unless the ability's cost records them.
     bool sacrificed = false;
+    /// ConditionDefined$ Returned: the cards the activated ability's cost returned to hand, read from the facts
+    /// recorded when it was paid. Kept manual unless the ability's cost records them, like sacrificed.
+    bool returned = false;
     /// `ConditionZone$` other than Battlefield (Graveyard, Hand, Exile, Library, Stack): count the cards of every
     /// player in that zone that match the selector. Empty = the battlefield. Ignored when ConditionDefined$ is set,
     /// as in Forge.
@@ -702,16 +705,17 @@ struct LinkGate
             const QString form = link.param(QStringLiteral("ConditionDefined")).trimmed();
             out.parentTarget = form == QLatin1String("ParentTarget");
             out.sacrificed = form == QLatin1String("Sacrificed");
+            out.returned = form == QLatin1String("Returned");
             out.lki = form == QLatin1String("RememberedLKI");
             out.defined = DefinedSpec::parse(out.lki ? QStringLiteral("Remembered") : form);
             if (out.lki && !lkiSelectorReadable(present)) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
-            if (!out.parentTarget && !out.sacrificed && !definedForm(out.defined)) {
+            if (!out.parentTarget && !out.sacrificed && !out.returned && !definedForm(out.defined)) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
-        if (!out.sacrificed) { // the sacrificed cards were fixed when the cost was paid: no earlier link changes them
+        if (!out.sacrificed && !out.returned) { // the paid cards were fixed when the cost was paid: no earlier link changes them
             out.reads.facts = linkfacts::selectorFacts(present);
         }
         if (out.onBattlefield) {
