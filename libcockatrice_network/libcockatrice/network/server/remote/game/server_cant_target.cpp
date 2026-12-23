@@ -78,7 +78,7 @@ QStringList targetLinesOf(const rules::CardScriptLibrary &library, const Server_
             line = face->triggers[index];
         }
         return line.has(QStringLiteral("ValidTgts")) ? QStringList{line.param(QStringLiteral("ValidTgts"))}
-                                                    : QStringList{};
+                                                     : QStringList{};
     }
     const rules::CardFace *face = faceOf(library, targeting);
     QStringList lines;
@@ -93,7 +93,9 @@ QStringList targetLinesOf(const rules::CardScriptLibrary &library, const Server_
 /// CANT-TARGET SourceCanOnlyTarget: whether @p targeting can target only what @p limit names: every target line it
 /// has requires every word @p limit requires. A line with a player alternative or a word the limit doesn't require
 /// answers no, so only a sure "only" refuses.
-bool targetsOnly(const rules::CardScriptLibrary &library, const Server_Card *targeting, const rules::ValidSelector &limit)
+bool targetsOnly(const rules::CardScriptLibrary &library,
+                 const Server_Card *targeting,
+                 const rules::ValidSelector &limit)
 {
     const QStringList required = limit.requiredWords();
     const QStringList lines = targetLinesOf(library, targeting);

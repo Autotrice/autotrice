@@ -32,8 +32,9 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
     }
     out.present = true;
 
-    static const QSet<QString> plain = {"Mode",        "Description", "Secondary", "EffectZone",  "ValidTarget",
-                                        "ValidSource", "ValidSA",     "Activator", "AffectedZone", "SourceCanOnlyTarget"};
+    static const QSet<QString> plain = {"Mode",         "Description",        "Secondary", "EffectZone",
+                                        "ValidTarget",  "ValidSource",        "ValidSA",   "Activator",
+                                        "AffectedZone", "SourceCanOnlyTarget"};
     static const QSet<QString> conditionKeys = {"Condition", "CheckSVar",      "SVarCompare",
                                                 "IsPresent", "PresentCompare", "PresentZone"};
     for (const auto &[key, value] : ability.params) {

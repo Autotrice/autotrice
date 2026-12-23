@@ -7,6 +7,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_cant_target.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -33,8 +34,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
-#include "game/server_cant_target.h"
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -97,9 +96,8 @@ const char *kScripts[][2] = {
     {"plain_wall", "Name:Test Plain Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/3\n"},
     {"wall_bolt", "Name:Test Wall Bolt\nManaCost:B\nTypes:Instant\n"
                   "A:SP$ DealDamage | ValidTgts$ Wall | NumDmg$ 1\n"},
-    {"creature_bolt",
-     "Name:Test Creature Bolt\nManaCost:R\nTypes:Instant\n"
-     "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
+    {"creature_bolt", "Name:Test Creature Bolt\nManaCost:R\nTypes:Instant\n"
+                      "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
     {"wall_pinger", "Name:Test Wall Pinger\nManaCost:2\nTypes:Artifact\n"
                     "A:AB$ DealDamage | Cost$ 0 | ValidTgts$ Wall | NumDmg$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
