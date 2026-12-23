@@ -131,6 +131,10 @@ const char *kScripts[][2] = {
                         "A:SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | ExileFaceDown$ True | "
                         "RememberChanged$ True | SubAbility$ DBCloak\n"
                         "SVar:DBCloak:DB$ Cloak | Defined$ Remembered | Amount$ 2\n"},
+    // CHOICE-ZONE: Scroll of Fate's pick from the caster's own hand.
+    {"manifesthand",
+     "Name:Test Manifest Hand\nManaCost:2 U\nTypes:Sorcery\n"
+     "A:SP$ Manifest | Choices$ Card.YouCtrl | ChoiceZone$ Hand\n"},
 };
 
 std::string makeDeck()
@@ -156,6 +160,7 @@ std::string makeDeck()
     deck.addCard("Test Cloak Top", "main");
     deck.addCard("Test Cloak Remember", "main");
     deck.addCard("Test Cloak Remembered", "main");
+    deck.addCard("Test Manifest Hand", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -851,4 +856,28 @@ TEST_F(ManifestTest, CloakedNonCreatureCannotBeTurnedFaceUp)
     EXPECT_NE(players[0]->cmdFlipCard(cmd, rc, flipGes), Response::RespOk);
     EXPECT_TRUE(card->getFaceDown()) << "a sorcery can only be turned up by hand";
     EXPECT_EQ(poolOf(players[0], QStringLiteral("u")), 1) << "nothing is paid";
+}
+
+// CHOICE-ZONE: Scroll of Fate's `Choices$ Card.YouCtrl | ChoiceZone$ Hand` asks only the caster, manifests the
+// picked hand card face down and undoes as one unit.
+TEST_F(ManifestTest, ManifestFromHandChoicesAsksTheCasterAndUndoes)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Manifest Hand", ZoneNames::STACK);
+    put(players[0], "Test Herald", ZoneNames::HAND);
+    const int hand = sizeOf(players[0], ZoneNames::HAND);
+    const int library = sizeOf(players[0], ZoneNames::DECK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest req = requestOf(ges);
+    ASSERT_EQ(req.prompt().options_size(), hand);
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // the hand is shown to its owner only
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], req.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(faceDownOf(players[0]).size(), 1);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand - 1);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand);
 }

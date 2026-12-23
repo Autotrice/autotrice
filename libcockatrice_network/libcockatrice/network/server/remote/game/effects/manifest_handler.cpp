@@ -24,6 +24,7 @@
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
 #include "token_replace.h"
 
@@ -34,6 +35,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -374,6 +376,17 @@ public:
         if (remember && !ctx.remembered) {
             return QStringLiteral("%1 can't remember its cards here yet").arg(link.api);
         }
+        // CHOICE-ZONE: `Choices$ ... | ChoiceZone$ Hand` on a plain Manifest picks cards from the caster's own
+        // hand and manifests them face down (Scroll of Fate). The prompt goes to the hand's owner only.
+        if (link.has(QStringLiteral("Choices"))) {
+            if (link.api != QLatin1String("Manifest") || targetsPlayers || manifesters.size() != 1 ||
+                manifesters.first() != ctx.caster ||
+                link.param(QStringLiteral("ChoiceZone")).trimmed() != QLatin1String("Hand") ||
+                link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Defined"))) {
+                return QStringLiteral("%1 with Choices is not resolved by the server yet").arg(link.api);
+            }
+            return planHandChoices(link, ctx, out, manifesters.first(), remember);
+        }
         const bool dread = link.api == QLatin1String("ManifestDread");
         // MANIFEST-DEFINED: `Defined$ Remembered` manifests the cards an earlier link remembered instead of the top
         // of the library, `Amount$` limiting how many (all of them without it). Cloak's default source is the top of
@@ -473,6 +486,88 @@ public:
             }
         }
         out.effects.append(std::make_shared<ManifestRememberedEffect>(player, picked, cloak, tapped));
+        return {};
+    }
+
+    /// CHOICE-ZONE: asks @p player (the caster, who owns the hand the pool is read from) which cards of their
+    /// hand to manifest, then manifests them face down through the same entry a Remembered set uses.
+    QString planHandChoices(const rules::ScriptAbility &link,
+                            const EffectPlanContext &ctx,
+                            EffectPlan &out,
+                            Server_Player *player,
+                            bool remember) const
+    {
+        if (!ctx.library) {
+            return QStringLiteral("Manifest can't read its Choices here");
+        }
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        if (!hand) {
+            return QStringLiteral("no hand to manifest from");
+        }
+        const QString choices = link.param(QStringLiteral("Choices"));
+        const rules::ValidSelector selector = rules::ValidSelector::parse(choices);
+        if (!selector.unsupported.isEmpty()) {
+            return QStringLiteral("Manifest can't read Choices$ %1").arg(choices);
+        }
+        int amount = 1;
+        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
+            amount < 0) {
+            return QStringLiteral("Manifest with a computed amount is not resolved by the server yet");
+        }
+        PromptSpec pick;
+        pick.kind = PromptSpec::PickCards;
+        pick.responderId = player->getPlayerId();
+        pick.text = QStringLiteral("Choose cards from your hand to manifest");
+        QMap<QString, Server_Card *> byKey;
+        const QList<Server_Card *> cards = hand->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            Server_Card *card = cards[i];
+            const rules::Match m = selector.matches(
+                serverrules::factsOf(*ctx.library, card, true, false, false, ctx.sourcePermanent));
+            if (m == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 matches %2; resolve it by hand").arg(nameOf(card), choices);
+            }
+            if (m != rules::Match::Yes) {
+                continue;
+            }
+            PromptOption o;
+            o.key = QString::number(i);
+            o.label = nameOf(card);
+            o.playerId = player->getPlayerId();
+            o.zoneName = ZoneNames::HAND;
+            o.cardId = i; // a hidden zone is addressed by position
+            pick.options.append(o);
+            byKey.insert(o.key, card);
+        }
+        if (pick.options.isEmpty() || amount == 0) {
+            return {}; // an empty hand manifests nothing
+        }
+        pick.min = qMin(amount, int(pick.options.size()));
+        pick.max = pick.min;
+        QStringList keys;
+        if (!ctx.ask || !ctx.ask(pick, keys)) {
+            return {}; // asked: the resolver reports the question
+        }
+        QList<Server_Card *> picked;
+        for (const QString &key : keys) {
+            Server_Card *card = byKey.value(key, nullptr);
+            if (card && !picked.contains(card)) {
+                picked.append(card);
+            }
+        }
+        if (picked.isEmpty()) {
+            return {};
+        }
+        if (remember && ctx.remembered) {
+            // The cards keep their object across zones, so a later link finds them on the battlefield (face down).
+            for (Server_Card *card : picked) {
+                if (!ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+                ctx.remembered->enteringBattlefield.insert(card, player);
+            }
+        }
+        out.effects.append(std::make_shared<ManifestRememberedEffect>(player, picked, false, false));
         return {};
     }
 

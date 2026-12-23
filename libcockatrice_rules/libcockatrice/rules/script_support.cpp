@@ -1787,6 +1787,20 @@ bool rememberZoneReadable(const QString &zone)
     return zones.contains(zone);
 }
 
+/// CHOICE-ZONE: `ChangeZone | Origin$ <zone> | ChoiceZone$ <zone>` names the pool twice. The move already picks
+/// its cards from Origin$, so a ChoiceZone$ that is exactly that one zone changes nothing the server does; any
+/// other value could narrow the pool and stays manual.
+bool changeZoneChoiceIsOrigin(const ScriptAbility &ability)
+{
+    if (ability.api != QLatin1String("ChangeZone")) {
+        return false;
+    }
+    const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+    const QString choice = ability.param(QStringLiteral("ChoiceZone")).trimmed();
+    return !origin.isEmpty() && !choice.isEmpty() && !origin.contains(QLatin1Char(',')) &&
+           !choice.contains(QLatin1Char(',')) && origin.compare(choice, Qt::CaseInsensitive) == 0;
+}
+
 void checkParams(const ScriptAbility &ability,
                  const QSet<QString> &allowed,
                  QStringList &reasons,
@@ -3008,6 +3022,10 @@ void checkParams(const ScriptAbility &ability,
             if (!actorParamSupported(ability, key, value, playerChosen, triggerScope, hasTarget)) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
+            continue;
+        }
+        // CHOICE-ZONE: a ChangeZone whose ChoiceZone$ is exactly its Origin$ reads one pool twice.
+        if (key == QLatin1String("ChoiceZone") && changeZoneChoiceIsOrigin(ability)) {
             continue;
         }
         // Divided among the targets, or among the cards a PutCounter's Choices$ picked (the counter pick plans
