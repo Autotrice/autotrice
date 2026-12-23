@@ -45,6 +45,7 @@ set(MOVECARD_GROUPED_TESTS
     blight_test
     blocking_selector_test
     branch_test
+    braids_sacrifice_server_test
     cant_block_by_shapes_test
     cant_change_life_test
     cant_prevent_damage_test

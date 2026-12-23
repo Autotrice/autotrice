@@ -411,3 +411,4 @@ cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS li
 cockatrice_add_test(NAME zone_top_of_library_spec_test SOURCES zone_top_of_library_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME choosesource_prevention_spec_test SOURCES choosesource_prevention_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME sylvan_library_test SOURCES sylvan_library_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME braids_arisen_nightmare_test SOURCES braids_arisen_nightmare_test.cpp LIBS libcockatrice_rules)

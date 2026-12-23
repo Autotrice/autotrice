@@ -156,9 +156,11 @@ QStringList rememberedWords(const QString &value)
 /// `RememberedPlayerCtrl` / `RememberedPlayerOwn` name that player's cards and `IsRemembered` the chain's own set.
 bool playerPassWords(const QString &value)
 {
+    // RememberedCard only appears as a shares-with reference (`sharesCardTypeWith RememberedCard`): the pass keeps the
+    // chain's remembered cards, so the reference reads them; the selector reader refuses any other use.
     static const QSet<QString> words = {"Remembered",          "IsRemembered",         "!IsRemembered",
                                         "RememberedPlayer",    "RememberedPlayerCtrl", "!RememberedPlayerCtrl",
-                                        "RememberedPlayerOwn", "!RememberedPlayerOwn"};
+                                        "RememberedPlayerOwn", "!RememberedPlayerOwn", "RememberedCard"};
     const QStringList found = rememberedWords(value);
     return !found.isEmpty() &&
            std::all_of(found.cbegin(), found.cend(), [](const QString &word) { return words.contains(word); });
