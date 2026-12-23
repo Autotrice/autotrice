@@ -4921,6 +4921,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 rolled.params.append({rules::rolledParam(), QString::number(result)});
                 if (!dice.isCoin) {
                     rolled.params.append({rules::rolledDiceParam(), diceValues.join(',')});
+                    // Which of those dice count (an advantage line's ignored die is announced but rolled back):
+                    // only a kept die is a RolledDie event, so only it advances the Number$ ordinal.
+                    QStringList keptText;
+                    for (const int one : std::as_const(kept)) {
+                        keptText.append(QString::number(one));
+                    }
+                    rolled.params.append({rules::rolledKeptParam(), keptText.join(',')});
                 }
                 if (!stores.isEmpty()) {
                     rolled.params.append({rules::rolledStoreParam(), stores.join(',')});
