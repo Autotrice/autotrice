@@ -115,6 +115,9 @@ struct DamageRedirectBodyPlan
 {
     bool applied = false; ///< a body replaces the damage (its effects are in @ref effects)
     int redirected = 0;   ///< how much of the damage the body sends elsewhere (the rest is dealt normally)
+    /// t8-482: the body updates the event instead of replacing it (`ReplacementResult$ Updated`): its effects run
+    /// and the damage is still dealt afterwards.
+    bool updated = false;
     QString refusal;      ///< why the damage stays manual (already in the gap log)
     QList<std::shared_ptr<PlannedEffect>> effects;
 };
@@ -133,9 +136,10 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               Server_Card *source,
                                               int sourceControllerId,
                                               Server_Player *victim,
+                                              const Server_Card *victimCard,
                                               int amount,
-                                              bool combat = false,
-                                              const Server_Card *damageSource = nullptr);
+                                              bool combat,
+                                              const Server_Card *damageSource);
 
 /// S2b: true when a permanent holds a redirect DamageBodyLine (and no Effect holds one, which stays manual). Callers
 /// use it to decide whether the damage gate may let the event through to planDamageRedirectBody.

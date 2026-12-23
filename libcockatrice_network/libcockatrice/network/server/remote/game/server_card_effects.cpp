@@ -7870,12 +7870,31 @@ QString runResolveSegment(SegmentContext &seg,
     };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (amount > 0 && bodyFirst) {
-            // S2b: redirect bodies are planned for player victims only, so a permanent one replaces stays manual.
-            // One that does not match this permanent replaces nothing, and the damage is dealt as usual.
-            const effectsupport::DamageBodyHit body = effectsupport::damageBody(
-                game, library, effectDamageSource, effectDamageSourceController, battlefield, permanent, amount, false);
+            // S2b/t8-482: a DamageBodyLine of a permanent or Effect replaces damage to a card too. The body's links
+            // read the damaged card as `Remembered` when they name `Defined$ ReplacedTarget`.
+            EffectPlanContext bodyContext;
+            bodyContext.game = game;
+            bodyContext.library = &library;
+            bodyContext.players = players;
+            bodyContext.caster = caster;
+            bodyContext.spell = card;
+            bodyContext.sourcePermanent = sourcePermanent;
+            bodyContext.svars = &face.svars;
+            effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
+                game, library, players, bodyContext, effectDamageSource, effectDamageSourceController, battlefield,
+                permanent, amount, false, effectDamageSource);
             if (!body.refusal.isEmpty()) {
                 return body.refusal;
+            }
+            if (body.applied) {
+                for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
+                    Step step{Step::Handler, {}, 0};
+                    step.effect = effect;
+                    steps.append(step);
+                }
+                if (!body.updated) {
+                    return QString(); // replaced: the damage is not dealt
+                }
             }
         }
         if (amount > 0) {
@@ -10564,7 +10583,7 @@ QString runResolveSegment(SegmentContext &seg,
                         // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
                         effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
                             game, library, players, handlerContext, effectDamageSource, effectDamageSourceController, p,
-                            hurtAmount, false, effectDamageSource);
+                            nullptr, hurtAmount, false, effectDamageSource);
                         if (!body.refusal.isEmpty()) {
                             return body.refusal;
                         }
@@ -15169,7 +15188,8 @@ void creaturedamage::undoDamageStep(Server_Game *game, const ResolveUndoStep &st
     Server_Player *p = findLivePlayer(game, step.playerId);
     Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
     const Server_Card *c = table ? table->getCard(step.cardId) : nullptr;
-    if (c && c->getDamage() > 0) {
+    // A heal step has a negative delta and must be undone even when the damage is 0 again.
+    if (c && (c->getDamage() > 0 || step.delta < 0)) {
         mutators::setCardDamage(p, ges, step.cardId, qMax(0, c->getDamage() - step.delta));
     }
 }

@@ -2458,9 +2458,12 @@ public:
             origin == QLatin1String(ZoneNames::EXILE) ||
             (stackLink && origin == QLatin1String(ZoneNames::STACK)); // L474: shuffled in from the stack
         if (shuffleAfter && (destination != QLatin1String(ZoneNames::DECK) || !shuffleOriginOk ||
-                             (!ctx.targeted && (spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered") ||
-                                                spec.defined == QLatin1String("Imprinted") ||
-                                                spec.defined == QLatin1String("ChosenCard"))))) {
+                             (!ctx.targeted &&
+                              (spec.defined.isEmpty() ||
+                               (spec.defined == QLatin1String("Remembered") && origin != ZoneNames::TABLE &&
+                                origin != ZoneNames::GRAVE) ||
+                               spec.defined == QLatin1String("Imprinted") ||
+                               spec.defined == QLatin1String("ChosenCard"))))) {
             return QStringLiteral(
                 "this shuffles a library after the move, which the server only does for a targeted card or a "
                 "Defined$ card moved from the battlefield or a graveyard; do it by hand");

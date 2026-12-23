@@ -1795,7 +1795,8 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     QStringList &perm = out.permanentReasons;
     static const QSet<QString> keys = {"Event",       "Prevent",       "IsCombat",  "ActiveZones", "ValidSource",
                                        "ValidTarget", "Description",   "Secondary", "PlayerTurn",  "DamageAmount",
-                                       "Hellbent",    "RetiresEffect", "GainsLife", "RedirectTo"};
+                                       "Hellbent",    "RetiresEffect", "GainsLife", "RedirectTo",
+                                       "ReplacementResult"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !((!amountForm || allowGate) && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
@@ -2912,7 +2913,8 @@ static bool damageBodyAmountOk(const CardFace &face, const QString &raw, bool al
 static const QSet<QString> &damageChainApis()
 {
     static const QSet<QString> apis = {"PutCounter", "RemoveCounter", "DealDamage", "ChangeZone", "ImmediateTrigger",
-                                       "GainLife",   "Mill",          "Draw",       "Token",      "Dig"};
+                                       "GainLife",   "Mill",          "Draw",       "Token",      "Dig",
+                                       "HealDamage"};
     return apis;
 }
 
@@ -2962,11 +2964,20 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
             "Defined",    "DefinedPlayer",    "Origin",           "Destination",    "Hidden",     "Reveal",
             "Shuffle",    "NoShuffle",        "LibraryPosition",  "Mandatory",      "ChangeType", "ChangeNum",
             "SubAbility", "SpellDescription", "StackDescription", "RememberChanged"};
-        static const QStringList forms = {"Self", "EffectSource", "Equipped", "Enchanted", "Remembered"};
+        // ReplacedTarget: a damage victim that is a card (Weeping Angel shuffles the damaged creature away).
+        static const QStringList forms = {"Self", "EffectSource", "Equipped", "Enchanted", "Remembered",
+                                          "ReplacedTarget"};
         TriggerScope scope;
         scope.replacementBody = true;
         return onlyKeys(link, keys) && (who.isEmpty() || forms.contains(who)) &&
                checkAbilityLink(link, false, &face.svars, scope).isEmpty();
+    }
+    if (link.api == QLatin1String("HealDamage")) {
+        // Heals the damage marked on the card it names (Wolverine, Fierce Fighter). The replacement still deals
+        // its own damage (`ReplacementResult$ Updated`), so the body only heals what was there before.
+        static const QSet<QString> keys = {"Defined", "SubAbility", "SpellDescription", "StackDescription"};
+        return onlyKeys(link, keys) && (who.isEmpty() || who == QLatin1String("ReplacedTarget") ||
+                                        who == QLatin1String("Self") || who == QLatin1String("Remembered"));
     }
     if (link.api == QLatin1String("ImmediateTrigger")) {
         // The reflexive trigger runs an SVar of the same face; its amount is the replaced damage when it names one.
@@ -3111,9 +3122,12 @@ static bool drawChainOk(const CardFace &face, const ScriptAbility &first)
 /// body's `ReplaceCount$DamageAmount` amounts when it is planned.
 static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageBody &out)
 {
+    // A permanent's own line names ActiveZones$ Battlefield; an Effect's line (Kill-Suit Cultist's "next time damage
+    // would be dealt to that creature") names none (or Command) and is read the same way.
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    const bool effectHost = zones.isEmpty() || zones == QLatin1String("Command");
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone") ||
-        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
-        !r.has(QStringLiteral("ReplaceWith"))) {
+        (!effectHost && zones != QLatin1String("Battlefield")) || !r.has(QStringLiteral("ReplaceWith"))) {
         return false;
     }
     const QString svar = r.param(QStringLiteral("ReplaceWith")).trimmed();
@@ -3131,12 +3145,15 @@ static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, Repla
     }
     out.filter = parsePrevention(filterLine, true);
     const ReplacementSpec::Prevention &f = out.filter;
-    if (!f.permanentSupported() || f.hasTargetCard || !(f.targetYou || f.targetPlayer || f.targetOpponent)) {
+    // A player or a card can be the damaged victim (a creature is a card).
+    if (!f.permanentSupported() ||
+        !(f.targetYou || f.targetPlayer || f.targetOpponent || f.hasTargetCard)) {
         return false;
     }
     out.api = ReplacementSpec::DamageBody::Chain;
     out.prevention = r.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True");
     out.alwaysReplace = r.param(QStringLiteral("AlwaysReplace")).trimmed() == QLatin1String("True");
+    out.updated = r.param(QStringLiteral("ReplacementResult")).trimmed() == QLatin1String("Updated");
     return true;
 }
 

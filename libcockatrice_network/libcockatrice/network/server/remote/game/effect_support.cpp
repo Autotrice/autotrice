@@ -4077,11 +4077,13 @@ DamageBodyHit damageBody(Server_Game *game,
                             .arg(holder->getName()));
         return out;
     }
-    if (victimCard) {
-        refuse(holder, QStringLiteral("%1 replaces damage to a permanent; deal it by hand").arg(holder->getName()));
-        return out;
-    }
     if (out.body.prevention && damageCantBePrevented(game, library, source, sourceControllerId, combat)) {
+        if (victimCard) {
+            // CR 615.12: damage that can't be prevented ignores a preventing line: it is dealt and the body does
+            // nothing (a card victim has no "instead" body to run).
+            out = {};
+            return out;
+        }
         refuse(holder, QStringLiteral("%1 replaces this damage but it can't be prevented; deal it by hand")
                            .arg(holder->getName()));
         return out;
@@ -4090,9 +4092,9 @@ DamageBodyHit damageBody(Server_Game *game,
     // would change gets the body, and then the body takes all of it.
     int stopped = 0;
     int shieldUsed = 0;
-    const int shield = game->preventShieldOf(victim->getPlayerId(), -1, source);
-    if (effectPreventsDamage(game, library, source, sourceControllerId, victim, nullptr, amount, combat, nullptr) ||
-        replacedDamageAmount(game, library, source, sourceControllerId, victim, nullptr, amount, combat, &stopped,
+    const int shield = game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
+    if (effectPreventsDamage(game, library, source, sourceControllerId, victim, victimCard, amount, combat, nullptr) ||
+        replacedDamageAmount(game, library, source, sourceControllerId, victim, victimCard, amount, combat, &stopped,
                              nullptr, nullptr, nullptr, shield, &shieldUsed) != amount ||
         stopped > 0 || shieldUsed > 0) {
         refuse(holder, QStringLiteral("%1 replaces this damage and another effect also changes it; "

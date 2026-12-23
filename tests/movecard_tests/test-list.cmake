@@ -708,6 +708,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_470_graveyard_cards_that_gain_escape_or_unearth_test
   t8_480_pause_after_a_library_shuffle_test
   t8_474_several_targets_for_face_down_and_reveal_test
+  t8_482_damage_to_a_creature_replaced_by_other_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
