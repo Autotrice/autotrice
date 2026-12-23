@@ -91,8 +91,7 @@ struct DamageDoneSpec
     int amountOperand = 0; ///< `DamageAmount$` number
     /// `DamageAmount$` compares with the damaged card's toughness instead of a number (`EQTargetToughness`).
     bool amountTargetToughness = false;
-    bool optional = false; ///< `OptionalDecider$ You`
-    QString execute;       ///< the `Execute$` SVar name
+    QString execute; ///< the `Execute$` SVar name
 
     /// Stable reasons (`trigger-valid:...`, `trigger-param:<Mode>.<Key>`, `trigger-zone:...`); empty when every
     /// parameter is understood. Does not include the `trigger:<Mode>` gate TriggerSpec adds.

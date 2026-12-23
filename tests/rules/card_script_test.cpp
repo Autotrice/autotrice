@@ -83,8 +83,8 @@ TEST(CardScriptParse, LivingWeaponBecomesItsEntersTrigger)
 {
     // KW-LIVING-WEAPON: the keyword is written as the enters trigger that makes the Germ and attaches the Equipment
     // to it, in one chain (the Germ is 0/0, so the attach must be part of the same resolve).
-    const CardScript script = CardScript::parse(QStringLiteral(
-        "Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"));
+    const CardScript script = CardScript::parse(
+        QStringLiteral("Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"));
     ASSERT_EQ(script.faces.size(), 1);
     const CardFace &face = script.faces[0];
     ASSERT_EQ(face.triggers.size(), 1);
@@ -648,10 +648,13 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
         reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
                 "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController")
             .isEmpty());
-    // For any creature the decider is another player, but the decider is only recorded: no prompt is lost that a
-    // `You` line would keep (the may-prompt is not implemented for any decider, t8-226 part 1).
+    // For any creature the decider is another player: the reason stays until the offer can go to that player.
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+                      "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController"),
+              QStringList{"trigger-param:ChangesZone.OptionalDecider"});
+    // Other decider words are unchanged: `You` is the watcher whatever the card filter.
     EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
-                        "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController")
+                        "Execute$ TrigDraw | OptionalDecider$ You")
                     .isEmpty());
     // ActivationLimit$ reaches the spec of every mode, and TriggerZones$ Graveyard is judged for SpellCast and Attacks.
     EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ChangesZoneAll | ValidCards$ Card.token+YouCtrl | "
@@ -705,16 +708,17 @@ TEST(ScriptSupport, TriggerModesBatchBAndTheirParams)
     EXPECT_EQ(day.newDayTime, 2);
     EXPECT_EQ(reasons("Mode$ DayTimeChanges | NewDayTime$ Twilight | Execute$ TrigDraw"),
               QStringList{"trigger-param:DayTimeChanges.NewDayTime"});
-    // ChangesController judges the card as it is now and the controller it had. Only the default TriggerController$
-    // (the new controller's trigger) is read.
+    // ChangesController judges the card as it is now and the controller it had. The default TriggerController$ (the
+    // new controller's trigger) and TriggeredOriginalController (the player who lost the permanent) are read.
     const TriggerSpec changed =
         spec("Mode$ ChangesController | ValidCard$ Card.Self | ValidOriginalController$ You | Execute$ TrigDraw");
     EXPECT_TRUE(changed.supported()) << changed.unsupported.join(", ").toStdString();
     EXPECT_TRUE(changed.selfOnly);
     EXPECT_EQ(changed.originalController, TriggerSpec::PlayerFilter::You);
-    EXPECT_EQ(reasons("Mode$ ChangesController | ValidCard$ Card.Self | "
-                      "TriggerController$ TriggeredOriginalController | Execute$ TrigDraw"),
-              QStringList{"trigger-param:ChangesController.TriggerController"});
+    const TriggerSpec original = spec("Mode$ ChangesController | ValidCard$ Card.Self | "
+                                      "TriggerController$ TriggeredOriginalController | Execute$ TrigDraw");
+    EXPECT_TRUE(original.supported()) << original.unsupported.join(", ").toStdString();
+    EXPECT_EQ(original.triggerController, TriggerSpec::TriggerPlayer::TriggeredOriginalController);
     // OptionalDecider$ You is declining the offer; another decider stays manual.
     EXPECT_TRUE(reasons("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ You | Execute$ TrigDraw").isEmpty());
     EXPECT_EQ(reasons("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ Opponent | Execute$ TrigDraw"),
@@ -2546,12 +2550,12 @@ TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
     ASSERT_EQ(noRem.faces.size(), 1);
     EXPECT_FALSE(checkSupport(noRem.faces[0]).abilities[0].supported);
 
-    // RememberObjects$ TriggeredCardLKICopy outside a SpellCast trigger is rejected.
-    const CardScript notSpellCast = CardScript::parse(
-        "Name:Test Not SpellCast\nManaCost:U\nTypes:Creature\nPT:1/1\n"
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ DBImm\n"
-        "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy | Execute$ DBGain\n"
-        "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
+    // RememberObjects$ TriggeredCardLKICopy where the trigger offers no event card is rejected (a draw trigger).
+    const CardScript notSpellCast =
+        CardScript::parse("Name:Test Not SpellCast\nManaCost:U\nTypes:Creature\nPT:1/1\n"
+                          "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | Execute$ DBImm\n"
+                          "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy | Execute$ DBGain\n"
+                          "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
     ASSERT_EQ(notSpellCast.faces.size(), 1);
     EXPECT_FALSE(checkSupport(notSpellCast.faces[0]).abilities[0].supported);
 

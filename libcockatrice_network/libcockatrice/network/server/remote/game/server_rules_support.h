@@ -26,6 +26,7 @@ class CardScriptLibrary;
 struct CardFace;
 struct CardScript;
 struct StaticCondition;
+struct TriggerContext;
 struct TurnHistory;
 } // namespace rules
 
@@ -351,12 +352,18 @@ bool conditionReadsKeywords(const rules::StaticCondition &condition, const QMap<
 /// A trigger's intervening-if gate (spec.gate: `CheckSVar$`, `IsPresent$`, `Condition$`) measured from @p controller's
 /// side of the table now. Yes when the trigger has no gate. Unknown when something it reads can't be known; the caller
 /// then still offers or resolves.
+/// @p triggeredCard is the card the event was about (the creature that entered), when the caller has it: the
+/// `Condition$ Evolve` gate compares it with the source.
+/// @p context is the trigger's event facts, when the caller has them: `TriggeredDefender.withMostLife` reads the
+/// attacked player from it.
 rules::Match phaseGateHolds(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const rules::TriggerSpec &spec,
                             const rules::CardFace &face,
                             const Server_Player *controller,
-                            const Server_Card *source);
+                            const Server_Card *source,
+                            const Server_Card *triggeredCard = nullptr,
+                            const rules::TriggerContext *context = nullptr);
 
 /// Just @p condition (one gate expression), measured from @p controller's side now: what `ResolvingCheck$ <key>`
 /// judges again as the trigger resolves, without the trigger's other gate expressions or its zone/designation
@@ -366,7 +373,8 @@ rules::Match gateConditionHolds(Server_Game *game,
                                 const rules::StaticCondition &condition,
                                 const rules::CardFace &face,
                                 const Server_Player *controller,
-                                const Server_Card *source);
+                                const Server_Card *source,
+                                const Server_Card *triggeredCard = nullptr);
 
 /// True while a Layer 4/5 type or colour walk is judging a selector (printed types/keywords only).
 bool isGrantingTypes();

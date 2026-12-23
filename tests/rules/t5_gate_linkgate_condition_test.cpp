@@ -35,10 +35,10 @@ TEST(LinkGateConditionTest, NamedConditionIsReadAsTheStaticGate)
 
 TEST(LinkGateConditionTest, AnUnreadableNamedConditionKeepsItsOwnReason)
 {
+    // KW-BARGAIN: the bargain cost is paid by hand, so the server asks the caster and the gate reads the answer.
     const LinkGate g = gate("DB$ GainLife | LifeAmount$ 2 | Condition$ Bargain");
-    EXPECT_FALSE(g.isSupported());
-    EXPECT_TRUE(g.reasons.contains(QStringLiteral("param:GainLife.Condition")));
-    EXPECT_TRUE(g.reasons.contains(QStringLiteral("condition:Bargain")));
+    EXPECT_TRUE(g.isSupported()) << g.reasons.join(' ').toStdString();
+    EXPECT_EQ(g.named.named, QStringLiteral("Bargain"));
 }
 
 TEST(LinkGateConditionTest, KickedAndOptionalCostAreTheCastTimes)

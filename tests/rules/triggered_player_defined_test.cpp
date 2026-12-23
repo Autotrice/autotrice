@@ -55,8 +55,8 @@ TEST(TriggeredPlayerDefined, WrongTriggerKeepsTheReason)
               QStringList{"defined:Poison.TriggeredTarget"});
     EXPECT_EQ(check(kEtb, "DB$ Poison | Defined$ TriggeredDefendingPlayer | Num$ 1").reasons,
               QStringList{"defined:Poison.TriggeredDefendingPlayer"});
-    EXPECT_EQ(check(kDamage, "DB$ Poison | Defined$ TriggeredDefendingPlayer | Num$ 1").reasons,
-              QStringList{"defined:Poison.TriggeredDefendingPlayer"});
+    // #2522: a DamageDone record carries the damaged player as its defending player, so this one is read.
+    EXPECT_EQ(check(kDamage, "DB$ Poison | Defined$ TriggeredDefendingPlayer | Num$ 1").reasons, QStringList{});
     EXPECT_EQ(check(kEtb, "DB$ RevealHand | Defined$ TriggeredTarget").reasons,
               QStringList{"defined:RevealHand.TriggeredTarget"});
     EXPECT_EQ(check(kEtb, "DB$ SkipPhase | Defined$ TriggeredTarget | Phase$ BeginCombat").reasons,

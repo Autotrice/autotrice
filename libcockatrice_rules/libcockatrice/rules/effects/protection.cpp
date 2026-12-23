@@ -49,6 +49,8 @@ QStringList checkProtection(const ScriptAbility &ability, bool playerChosen, con
         }
     } else if (ability.has(QStringLiteral("Defined")) &&
                ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        // No arrow of its own: the source is the only subject the family can vouch for. `Defined$ Targeted`
+        // names the target an earlier link took; the chain settles that reason once it has one.
         reasons.append(QStringLiteral("defined:Protection"));
     }
     const QString gains = ability.param(QStringLiteral("Gains")).trimmed();
@@ -58,8 +60,13 @@ QStringList checkProtection(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("param:Protection.Choices"));
         }
     } else if (gains == QLatin1String("ChosenColor")) {
-        // The colour chosen for the ability's source (Floating Shield): the handler reads it from the stack token,
-        // which keeps the source's choice even when the cost sacrifices it.
+        // The colour chosen for the ability's source (Floating Shield, an activated ability of a permanent): the
+        // handler reads it from the stack token, which keeps the source's choice even when the cost sacrifices it.
+        // A spell ability has no such colour unless an earlier ChooseColor link of the same chain chose one, which
+        // checkChain knows and this link check does not: it keeps the reason and the chain drops it there.
+        if (ability.kind != QLatin1String("AB")) {
+            reasons.append(QStringLiteral("param:Protection.Gains"));
+        }
     } else if (gains.startsWith(QLatin1String("Defined "))) {
         // The triggered card of the event: the handler reads its colours (Opal Titan).
         const DefinedSpec spec = DefinedSpec::parse(gains.mid(int(gains.indexOf(QLatin1Char(' '))) + 1));

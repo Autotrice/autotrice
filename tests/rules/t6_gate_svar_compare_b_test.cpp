@@ -146,7 +146,7 @@ TEST(T6GateSvarCompareB, TheCombatCountIsExactOnlyInTheFirstCombat)
 TEST(T6GateSvarCompareB, CountsWithNoHistoryStillStayManual)
 {
     // Left manual by this slice (the count has no board history to read): Izzet Generatorium (energy paid or lost
-    // this turn), Reset (upkeeps finished this turn) and Proctor of Potential (scried or surveilled this turn).
+    // this turn) and Reset (upkeeps finished this turn).
     const QMap<QString, QString> energy = {
         {QStringLiteral("X"), QStringLiteral("Count$CountersRemovedThisTurn ENERGY You")}};
     EXPECT_TRUE(hasReason(linkReasons(QStringLiteral("AB$ Draw | Cost$ T | CheckSVar$ X | SVarCompare$ GE4"), energy),
@@ -155,12 +155,17 @@ TEST(T6GateSvarCompareB, CountsWithNoHistoryStillStayManual)
     EXPECT_TRUE(
         hasReason(linkReasons(QStringLiteral("SP$ UntapAll | ValidCards$ Land.YouCtrl | CheckSVar$ X"), upkeeps),
                   QStringLiteral("param:UntapAll.CheckSVar")));
+}
+
+TEST(T6GateSvarCompareB, ScriedOrSurveilledThisTurnIsRead)
+{
+    // Proctor of Potential: the count now comes from the turn history (see Count$YouScryThisTurn).
     const QMap<QString, QString> scried = {{QStringLiteral("X"), QStringLiteral("Count$YouScryThisTurn/Plus.Y")},
                                            {QStringLiteral("Y"), QStringLiteral("Count$YouSurveilThisTurn")}};
-    EXPECT_TRUE(hasReason(linkReasons(QStringLiteral("AB$ ChangeZone | Cost$ W U | Origin$ Graveyard | "
-                                                     "Destination$ Battlefield | CheckSVar$ X"),
-                                      scried),
-                          QStringLiteral("param:ChangeZone.CheckSVar")));
+    EXPECT_FALSE(hasReason(linkReasons(QStringLiteral("AB$ ChangeZone | Cost$ W U | Origin$ Graveyard | "
+                                                      "Destination$ Battlefield | CheckSVar$ X"),
+                                       scried),
+                           QStringLiteral("param:ChangeZone.CheckSVar")));
 }
 
 TEST(T6GateSvarCompareB, AnUnreadableGateStillRefuses)

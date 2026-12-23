@@ -49,31 +49,41 @@ TEST(RepeatEachOwnParams, RepeatCardsReadsTheLibraryAndExile)
     // zones once they are spelled as the server names them.
     const RepeatEachPlan library = planFor(QStringLiteral("RepeatCards$ Creature | Zone$ Library"));
     EXPECT_TRUE(library.isSupported()) << library.reasons.join(",").toStdString();
-    EXPECT_EQ(library.zone, QStringLiteral("deck"));
+    EXPECT_EQ(library.zones, QStringList{QStringLiteral("deck")});
     const RepeatEachPlan exile = planFor(QStringLiteral("RepeatCards$ Creature | Zone$ Exile"));
     EXPECT_TRUE(exile.isSupported()) << exile.reasons.join(",").toStdString();
-    EXPECT_EQ(exile.zone, QStringLiteral("rfg"));
+    EXPECT_EQ(exile.zones, QStringList{QStringLiteral("rfg")});
     const RepeatEachPlan battlefield = planFor(QStringLiteral("RepeatCards$ Creature"));
     EXPECT_TRUE(battlefield.isSupported());
-    EXPECT_EQ(battlefield.zone, QStringLiteral("table"));
+    EXPECT_EQ(battlefield.zones, QStringList{QStringLiteral("table")});
 }
 
 TEST(RepeatEachOwnParams, UnknownRepeatZoneStaysManual)
 {
-    const RepeatEachPlan plan = planFor(QStringLiteral("RepeatCards$ Creature | Zone$ Sideboard"));
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.Zone:Sideboard")))
-        << plan.reasons.join(",").toStdString();
+    for (const char *zone : {"Ante", "Nonsense", "Graveyard,Nonsense"}) {
+        const RepeatEachPlan plan =
+            planFor(QStringLiteral("RepeatCards$ Creature | Zone$ %1").arg(QLatin1String(zone)));
+        EXPECT_FALSE(plan.isSupported()) << zone;
+        EXPECT_EQ(plan.reasons, QStringList{QStringLiteral("param:RepeatEach.Zone:%1").arg(QLatin1String(zone))});
+    }
+    // The sideboard is a zone the server has, so it is read (#2580).
+    const RepeatEachPlan sideboard = planFor(QStringLiteral("RepeatCards$ Creature | Zone$ Sideboard"));
+    EXPECT_TRUE(sideboard.isSupported()) << sideboard.reasons.join(",").toStdString();
+    EXPECT_EQ(sideboard.zones, QStringList{QStringLiteral("sb")});
 }
 
-TEST(RepeatEachOwnParams, SeveralZonesAtOnceStayManual)
+TEST(RepeatEachOwnParams, SeveralZonesAtOnceScanEachZone)
 {
-    // Forge reads a comma separated zone list; the resolver repeats over one zone, so a list is not the same loop.
+    // Forge reads a comma separated zone list: the resolver scans each zone in turn (Scythe Specter's discard).
     const RepeatEachPlan plan =
-        planFor(QStringLiteral("RepeatCards$ Card.Noted | Zone$ Battlefield,Graveyard,Exile,Library,Hand"));
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.Zone:")))
-        << plan.reasons.join(",").toStdString();
+        planFor(QStringLiteral("RepeatCards$ Creature | Zone$ Battlefield,Graveyard,Exile,Library,Hand"));
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_EQ(plan.zones, (QStringList{QStringLiteral("table"), QStringLiteral("grave"), QStringLiteral("rfg"),
+                                       QStringLiteral("deck"), QStringLiteral("hand")}));
+    // The zones don't hide a selector nothing reads: that alone keeps the loop manual.
+    const RepeatEachPlan noted = planFor(QStringLiteral("RepeatCards$ Card.Noted | Zone$ Battlefield,Graveyard"));
+    EXPECT_FALSE(noted.isSupported());
+    EXPECT_EQ(noted.reasons, QStringList{QStringLiteral("valid:Noted")});
 }
 
 TEST(RepeatEachOwnParams, IsCurseAndPrecostDescAreText)

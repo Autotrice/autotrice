@@ -28,10 +28,14 @@ bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QM
 }
 
 /// `Amass` with a creature type (`Type$`) and a count (`Num$`, a number or an amount worked out at resolve time), for
-/// the caster. Anything else keeps it manual.
+/// the caster. `RememberAmass$ True` remembers the Army it amassed on, for a later link of the same resolve. Anything
+/// else keeps it manual.
 QStringList checkAmass(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Type", "Num"};
+    QSet<QString> allowed = {"Type", "Num"};
+    if (ability.param(QStringLiteral("RememberAmass")).trimmed() == QLatin1String("True")) {
+        allowed.insert(QStringLiteral("RememberAmass")); // only the True form is resolved
+    }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));

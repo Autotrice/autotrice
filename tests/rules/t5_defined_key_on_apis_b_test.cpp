@@ -123,10 +123,12 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
     EXPECT_TRUE(spell("Play | Cost$ 3 Discard<1/Card> | AnySupportedCard$ Instant | RandomCopied$ True | "
                       "RandomNum$ 3 | ChoiceNum$ 1 | CopyCard$ True | WithoutManaCost$ True")
                     .contains("param:Play.source"));
-    // Pump's DefinedLandwalk$ and ThisDefinedAndTgts$ are not read.
+    // Pump's DefinedLandwalk$ is not read. ThisDefinedAndTgts$ is read only as `Self` beside a ValidTgts$ (#2542).
     EXPECT_TRUE(spell("Pump | Cost$ T Sac<1/Land.Basic/basic land> | DefinedLandwalk$ Sacrificed | ValidTgts$ Creature")
                     .contains("param:Pump.DefinedLandwalk"));
-    EXPECT_TRUE(spell("Pump | Defined$ Self | ValidTgts$ Creature.Other | ThisDefinedAndTgts$ Self | NumAtt$ +3")
+    EXPECT_TRUE(spell("Pump | ValidTgts$ Creature.Other | ThisDefinedAndTgts$ Targeted | NumAtt$ +3")
+                    .contains("param:Pump.ThisDefinedAndTgts"));
+    EXPECT_TRUE(spell("Pump | Defined$ Self | ThisDefinedAndTgts$ Self | NumAtt$ +3")
                     .contains("param:Pump.ThisDefinedAndTgts"));
     // ChooseFromDefined$ is only read for forms the Defined$ resolver knows in that shape.
     EXPECT_TRUE(spell("ChangeZone | ChooseFromDefined$ TopThirdOfLibrary | Shuffle$ True | Origin$ Library | "
