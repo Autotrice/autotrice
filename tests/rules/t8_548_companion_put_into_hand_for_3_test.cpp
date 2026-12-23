@@ -32,8 +32,7 @@ const KeywordSupport *companionLine(const FaceSupport &s)
 
 TEST(T8_548CompanionPutIntoHandFor3, AConditionStaysManualNamingTheSpecialAction)
 {
-    const FaceSupport s =
-        support("K:Companion:YourStartingDeckContainsOnlyPermanentCardsWithManaValueThreeOrLess");
+    const FaceSupport s = support("K:Companion:YourStartingDeckContainsOnlyPermanentCardsWithManaValueThreeOrLess");
     const KeywordSupport *line = companionLine(s);
     ASSERT_NE(line, nullptr);
     EXPECT_TRUE(line->recognised);
@@ -43,9 +42,9 @@ TEST(T8_548CompanionPutIntoHandFor3, AConditionStaysManualNamingTheSpecialAction
 
 TEST(T8_548CompanionPutIntoHandFor3, AReminderTextAfterTheConditionIsStillTheSameLine)
 {
-    const FaceSupport s = support(
-        "K:Companion:YourStartingDeckContainsOnlyCreaturesWithOddManaValue:Companion (You may cast this once "
-        "from outside the game.)");
+    const FaceSupport s =
+        support("K:Companion:YourStartingDeckContainsOnlyCreaturesWithOddManaValue:Companion (You may cast this once "
+                "from outside the game.)");
     const KeywordSupport *line = companionLine(s);
     ASSERT_NE(line, nullptr);
     EXPECT_TRUE(line->recognised);
@@ -60,14 +59,13 @@ TEST(T8_548CompanionPutIntoHandFor3, AConditionlessLineAlsoNamesItsShape)
     ASSERT_NE(line, nullptr);
     EXPECT_TRUE(line->recognised);
     EXPECT_FALSE(line->parsed);
-    EXPECT_EQ(line->reasons,
-              (QStringList{QStringLiteral("keyword:Companion.shape"), QStringLiteral("keyword:Companion.specialaction")}));
+    EXPECT_EQ(line->reasons, (QStringList{QStringLiteral("keyword:Companion.shape"),
+                                          QStringLiteral("keyword:Companion.specialaction")}));
 }
 
 TEST(T8_548CompanionPutIntoHandFor3, TheCompanionLineDoesNotStopTheRestOfTheCard)
 {
-    const FaceSupport s =
-        support("K:Companion:YourStartingDeckContainsOnlyPermanentCardsWithManaValueThreeOrLess");
+    const FaceSupport s = support("K:Companion:YourStartingDeckContainsOnlyPermanentCardsWithManaValueThreeOrLess");
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
 }
