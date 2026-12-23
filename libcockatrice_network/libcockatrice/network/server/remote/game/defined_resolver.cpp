@@ -13,6 +13,7 @@
 #include "server_rules_support.h"
 
 #include <algorithm>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -1705,6 +1706,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::IsCorrupted:
         case Kind::AtMaxSpeed:
         case Kind::NotAtMaxSpeed:
+        case Kind::IsMonarch:
         case Kind::ControlsCreature:
         case Kind::ControlsPermanent:
         case Kind::HandCount: {
@@ -1725,6 +1727,9 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                     matches = poison && poison->getCount() >= 3; // corrupted is three or more poison counters
                 } else if (spec.kind == Kind::AtMaxSpeed || spec.kind == Kind::NotAtMaxSpeed) {
                     matches = p->hasMaxSpeed() == (spec.kind == Kind::AtMaxSpeed);
+                } else if (spec.kind == Kind::IsMonarch) {
+                    // `Player.isMonarch`: the one player holding the designation (M'Baku's defending player check).
+                    matches = p->getPlayerId() == ctx.game->getDesignationHolder(Command_SetDesignation::MONARCH);
                 } else {
                     if (!ctx.library) {
                         return QStringLiteral("Defined$ %1 needs the card scripts; resolve it by hand").arg(spec.form);
