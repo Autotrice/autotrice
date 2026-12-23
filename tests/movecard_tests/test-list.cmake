@@ -751,6 +751,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_531_counters_that_run_out_vanishing_and_fading_test
   t8_545_living_metal_creature_during_your_turn_test
   t8_559_required_extra_cost_with_a_choice_stop_test
+  t8_560_required_extra_cost_ask_which_cost_at_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test

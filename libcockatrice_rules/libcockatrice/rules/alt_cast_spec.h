@@ -99,6 +99,28 @@ struct AltCastSpec
     static AltCastSpec firstSupported(const CardFace &face, Kind wanted);
 };
 
+/**
+ * 17b: the required additional cost choice of `K:AlternateAdditionalCost:<A>:<B>[:<C>]` ("as an additional cost to
+ * cast this spell, sacrifice a creature or discard a card"). There is no "none" option: it is an additional cost, so
+ * even a free cast pays it, and the printed cost alone is never the price. Parser only: the server asks the caster
+ * which option at cast and charges it.
+ */
+struct ExtraCostChoice
+{
+    bool has = false;    ///< the face has the keyword
+    QList<Cost> options; ///< one per cost field, in script order (an unusable field is kept so indexes stay aligned)
+    QStringList texts;   ///< each option as written, for the prompt
+    QStringList reasons; ///< why an option can't be used (`cost:Reveal`, `cost:two-picks`, `cost:X`); none when all can
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return has && reasons.isEmpty() && !options.isEmpty();
+    }
+
+    /// The choice of @p face's first `AlternateAdditionalCost` line; has is false when it has none.
+    static ExtraCostChoice forFace(const CardFace &face);
+};
+
 /// ALT-S3: `Condition$ Kicked` on an ability link ("if this spell was kicked"). Other Condition$ values and
 /// `Condition$ Kicked <n>` are not this.
 [[nodiscard]] bool hasKickedCondition(const ScriptAbility &link);

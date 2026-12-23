@@ -30,6 +30,46 @@ bool takeCost(const QString &text, Cost &out, QStringList &reasons)
     return ok;
 }
 
+/// 17b: why one `AlternateAdditionalCost` option can't be paid by the server: empty when it can. One pick part (the
+/// payer chooses cards for it) and plain life are fine; anything else (Reveal, Behold, two picks, X) is not.
+QStringList extraCostOptionProblems(const Cost &cost)
+{
+    QStringList problems;
+    if (cost.empty) {
+        problems.append(QStringLiteral("cost:empty"));
+    }
+    if (!cost.mana.valid) {
+        problems.append(QStringLiteral("cost:mana"));
+    }
+    for (const ManaShard &shard : cost.mana.shards) {
+        if (shard.kind == ManaShard::X) {
+            problems.append(QStringLiteral("cost:X")); // no X is announced for an additional cost
+        }
+    }
+    int picks = 0;
+    for (const CostPart &part : cost.parts) {
+        if (cost.unknownTokens.contains(part.raw)) {
+            problems.append(QStringLiteral("cost:unknown"));
+            continue;
+        }
+        if (part.kind == QLatin1String("PayLife") && !part.amountIsX && part.amountText.toInt() > 0) {
+            continue; // paid from life like any PayLife
+        }
+        AltCostPick pick;
+        QStringList why;
+        if (AltCostPick::fromAbilityCostPart(part, pick, why)) {
+            ++picks;
+            continue;
+        }
+        problems.append(QStringLiteral("cost:") + part.kind);
+    }
+    if (picks > 1) {
+        // Only one pick part can be taken out of the cost before it is planned.
+        problems.append(QStringLiteral("cost:two-picks"));
+    }
+    return problems;
+}
+
 } // namespace
 
 AltCastSpec AltCastSpec::parse(const QString &keyword)
@@ -167,6 +207,33 @@ AltCastSpec AltCastSpec::firstSupported(const CardFace &face, Kind wanted)
         }
     }
     return AltCastSpec();
+}
+
+ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
+{
+    ExtraCostChoice out;
+    for (const QString &line : face.keywords) {
+        const QStringList fields = line.split(QLatin1Char(':'));
+        if (fields.first().trimmed() != QLatin1String("AlternateAdditionalCost")) {
+            continue;
+        }
+        if (out.has) {
+            continue; // the first line is the choice; a second one is not read
+        }
+        out.has = true;
+        if (fields.size() < 3) {
+            out.reasons.append(QStringLiteral("field:cost"));
+            continue;
+        }
+        for (qsizetype i = 1; i < fields.size(); ++i) {
+            const QString text = fields.at(i).trimmed();
+            const Cost cost = Cost::parse(text);
+            out.options.append(cost);
+            out.texts.append(text);
+            out.reasons.append(extraCostOptionProblems(cost));
+        }
+    }
+    return out;
 }
 
 ScriptAbility AltCastSpec::typeCyclingLink() const

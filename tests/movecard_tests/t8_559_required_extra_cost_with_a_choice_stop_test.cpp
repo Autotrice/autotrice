@@ -86,12 +86,13 @@ public:
     }
 };
 
-// A spell with a required extra cost that offers a choice: the server can't know which one the caster
-// takes, so it must not charge the printed cost silently.
+// A spell with a required extra cost the server can't read (Reveal is not automated yet): it can't know which one
+// the caster takes, so it must not charge the printed cost silently. (A choice the server can read is asked at cast
+// instead: see t8_560_required_extra_cost_ask_which_cost_at_test.cpp.)
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bone", "Name:Test Choice Cost\nManaCost:B\nTypes:Sorcery\n"
-             "K:AlternateAdditionalCost:Discard<1/Card>:1 B\n"
+             "K:AlternateAdditionalCost:Reveal<1/Card>:1 B\n"
              "A:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ Select target creature\n"},
     // The same printed cost without the keyword: the server prices it and pays it by itself.
     {"plain", "Name:Test Plain Cost\nManaCost:B\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
