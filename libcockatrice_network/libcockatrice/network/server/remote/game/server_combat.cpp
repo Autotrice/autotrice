@@ -2859,11 +2859,14 @@ QString CombatResolver::deal(Server_Player *dealer,
             Server_Player *victim = findLivePlayer(game, a.target_player_id());
             Server_Player *controller = findLivePlayer(game, a.source_player_id());
             const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
-            if (a.amount() <= 0 || !victim || !controller || !source || a.target_card_id() != -1) {
+            Server_Card *victimCard =
+                a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
+            if (a.amount() <= 0 || !victim || !controller || !source ||
+                (a.target_card_id() != -1 && !victimCard)) {
                 continue;
             }
             effectsupport::DamageBodyHit hit = effectsupport::damageBody(
-                game, library, source, controller->getPlayerId(), victim, nullptr, a.amount(), true);
+                game, library, source, controller->getPlayerId(), victim, victimCard, a.amount(), true);
             if (!hit.refusal.isEmpty()) {
                 return hit.refusal;
             }
@@ -2896,7 +2899,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 outer.ask = [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); };
                 effecthandlers::DamageRedirectBodyPlan planned =
                     effecthandlers::planDamageRedirectBody(game, library, players, outer, hit.holder,
-                                                           controller->getPlayerId(), victim, nullptr, a.amount(),
+                                                           controller->getPlayerId(), victim, victimCard, a.amount(),
                                                            true, source);
                 if (!planned.refusal.isEmpty()) {
                     return planned.refusal;
@@ -3179,8 +3182,12 @@ QString CombatResolver::deal(Server_Player *dealer,
                                        : QStringLiteral("; %1 redirects %2's %3 damage")
                                              .arg(body->hit.holder->getName(), victim->getPlayerName())
                                              .arg(a.amount());
-                continue;
-            }
+                if (!(body->chain && body->hit.body.updated)) {
+                    continue;
+                }
+                // ReplacementResult$ Updated: the body ran and the damage is still dealt (Wolverine heals what he
+                // had, then takes this damage). Fall through to the damage below.
+            } else {
             QStringList told;
             for (Server_Player *p : body->targets) {
                 if (body->hit.body.api == Body::PutCounter) {
@@ -3246,6 +3253,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                            .arg(a.amount())
                            .arg(told.join(QStringLiteral(", ")));
             continue;
+            }
         }
         if (targetCardId != -1) {
             Server_Card *target = tableCard(game, targetPlayerId, targetCardId);

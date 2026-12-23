@@ -19,7 +19,11 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -274,6 +278,36 @@ protected:
         return z ? int(z->getCards().size()) : 0;
     }
 
+    /// Player 0's @p attackers attack player 1, the first one blocked by @p blocker when given; damage is dealt.
+    Response::ResponseCode
+    fight(const QList<Server_Card *> &attackers, Server_Card *blocker, GameEventStorage &out)
+    {
+        ResponseContainer rc(0);
+        Command_ConfirmCombat confirm;
+        game->setActivePhase(5);
+        for (Server_Card *attacker : attackers) {
+            Command_DeclareAttacker attack;
+            attack.set_card_id(attacker->getId());
+            attack.set_defender_player_id(players[1]->getPlayerId());
+            attack.set_defender_card_id(-1);
+            EXPECT_EQ(players[0]->cmdDeclareAttacker(attack, rc, out), Response::RespOk);
+        }
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        EXPECT_EQ(players[0]->cmdConfirmCombat(confirm, rc, out), Response::RespOk);
+        game->setActivePhase(6);
+        if (blocker) {
+            Command_DeclareBlocker block;
+            block.set_card_id(blocker->getId());
+            block.set_attacker_player_id(players[0]->getPlayerId());
+            block.set_attacker_card_id(attackers.first()->getId());
+            EXPECT_EQ(players[1]->cmdDeclareBlocker(block, rc, out), Response::RespOk);
+        }
+        confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+        EXPECT_EQ(players[1]->cmdConfirmCombat(confirm, rc, out), Response::RespOk);
+        Command_DealCombatDamage deal;
+        return players[0]->cmdDealCombatDamage(deal, rc, out);
+    }
+
     static QString noticeText(const GameEventStorage &ges)
     {
         for (const auto *gec : ges.getGameEventList()) {
@@ -379,6 +413,61 @@ TEST_F(T8482DamageToACreatureReplacedByOtherTest, AutomationOffRefusesToResolveI
     GameEventStorage ges;
     EXPECT_NE(cast(players[0], "Test Bolt", swans, ges), Response::RespOk);
     EXPECT_EQ(swans->getDamage(), 0);
+}
+
+// The same body replaces combat damage to the creature.
+TEST_F(T8482DamageToACreatureReplacedByOtherTest, CombatDamageToACreatureIsReplacedByADrawAndUndoes)
+{
+    startGame();
+    Server_Card *swans = put(players[1], "Test Swans");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(swans, nullptr);
+    ASSERT_NE(bear, nullptr);
+    swans->setPT("4/3");
+    bear->setPT("2/5"); // survives the swans' own damage
+    const int hand0 = size(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(fight({bear}, swans, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(swans->getDamage(), 0);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand0 + 2);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand0);
+}
+
+// Weeping Angel shape in combat: the creature the angel damages is shuffled into its owner's library.
+TEST_F(T8482DamageToACreatureReplacedByOtherTest, CombatDamageToACreatureIsShuffledAway)
+{
+    startGame();
+    Server_Card *shuffler = put(players[1], "Test Shuffler");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(shuffler, nullptr);
+    ASSERT_NE(bear, nullptr);
+    shuffler->setPT("2/6"); // survives the bear's damage
+    bear->setPT("2/2");
+    const int deck0 = size(players[0], ZoneNames::DECK);
+    GameEventStorage ges;
+    ASSERT_EQ(fight({bear}, shuffler, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deck0 + 1);
+    EXPECT_EQ(bear->getDamage(), 0);
+}
+
+// Wolverine, Fierce Fighter shape in combat: the damage already on the blocker is healed, the new damage is dealt.
+TEST_F(T8482DamageToACreatureReplacedByOtherTest, CombatHealingHealsTheOldDamageAndDealsTheNew)
+{
+    startGame();
+    Server_Card *healer = put(players[1], "Test Healer");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(healer, nullptr);
+    ASSERT_NE(bear, nullptr);
+    healer->setPT("2/10");
+    bear->setPT("2/5");
+    GameEventStorage first;
+    ASSERT_EQ(cast(players[0], "Test Bolt", healer, first), Response::RespOk) << noticeText(first).toStdString();
+    ASSERT_EQ(healer->getDamage(), 3);
+    GameEventStorage ges;
+    ASSERT_EQ(fight({bear}, healer, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(healer->getDamage(), 2); // the first 3 healed, then the bear's 2
 }
 
 } // namespace
