@@ -1,4 +1,4 @@
-// UMBRA-ARMOR (CR 702.88a): an Aura with umbra armor replaces the destruction of the permanent it enchants:
+// UMBRA-ARMOR (CR 702.89a): an Aura with umbra armor replaces the destruction of the permanent it enchants:
 // all damage is removed from it and the Aura is destroyed instead. It is not regeneration (nothing taps and a
 // "can't be regenerated" destruction still saves), sacrifice and zero toughness are not destruction, and two
 // replacements for one destruction are the controller's choice, so the server refuses instead of picking.
@@ -109,6 +109,12 @@ const char *kScripts[][2] = {
      "| "
      "RememberDestroyed$ True | SubAbility$ DBLife\nSVar:DBLife:DB$ GainLife | LifeAmount$ X | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
+    {"twosteps",
+     "Name:Test Two Steps\nManaCost:4\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Enchantment | SubAbility$ DBAll\n"
+     "SVar:DBAll:DB$ DestroyAll | ValidCards$ Creature\n"},
+    {"ifdoom", "Name:Test Conditional Doom\nManaCost:4\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBDoom\n"
+               "SVar:DBDoom:DB$ Destroy | ValidTgts$ Creature | ConditionCheckSVar$ X | ConditionSVarCompare$ GE1\n"
+               "SVar:X:Count$ValidHand Card.YouOwn\n"},
     {"ultimatum",
      "Name:Test Ultimatum\nManaCost:4\nTypes:Sorcery\nA:SP$ Destroy | TargetMin$ 3 | TargetMax$ 3 | ValidTgts$ "
      "Permanent\n"},
@@ -704,6 +710,46 @@ TEST_F(UmbraSweepTest, DiesTriggersSeeEachCardThatLeftOnce)
     }
     EXPECT_EQ(creatures, 2) << "one Bear of each player, not the saved one";
     EXPECT_EQ(enchantments, 1) << "the Umbra";
+}
+
+TEST_F(UmbraSweepTest, AnUmbraDestroyedByAnEarlierStepIsRefused)
+{
+    ASSERT_NO_FATAL_FAILURE(board());
+    const QStringList before = snapshot();
+    GameEventStorage ges;
+    EXPECT_NE(sweep("Test Two Steps", ges), Response::RespOk);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(snapshot(), before);
+}
+
+TEST_F(UmbraSweepTest, AStolenUmbraRefusesTheSweepInsteadOfBeingLeftBehind)
+{
+    ASSERT_NO_FATAL_FAILURE(board());
+    umbra->setAnnotation("Owner: C");
+    const QStringList before = snapshot();
+    GameEventStorage ges;
+    EXPECT_NE(sweep("Test Judgment", ges), Response::RespOk);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(snapshot(), before);
+}
+
+TEST_F(UmbraSweepTest, AConditionalDestroyOnlyRefusesWhenTheUmbraIsSentElsewhere)
+{
+    ASSERT_NO_FATAL_FAILURE(board());
+    const QStringList before = snapshot();
+    GameEventStorage ges;
+    ASSERT_EQ(castAt(players[0], "Test Conditional Doom", bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Umbra"), 1);
+    EXPECT_EQ(bear->getDamage(), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(snapshot(), before);
+
+    ASSERT_NE(put(players[2], "Test Exiler", ZoneNames::TABLE), nullptr);
+    GameEventStorage again;
+    EXPECT_NE(castAt(players[0], "Test Conditional Doom", bear, again), Response::RespOk);
+    EXPECT_TRUE(refusalOf(again).contains("condition")) << refusalOf(again).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Umbra"), 1);
+    EXPECT_EQ(bear->getDamage(), 2);
 }
 
 TEST_F(UmbraSweepTest, ACardThatAlreadyLeftDoesNotKeepTheOthersAndIsReported)

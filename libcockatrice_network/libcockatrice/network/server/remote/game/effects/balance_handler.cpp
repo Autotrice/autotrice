@@ -78,6 +78,10 @@ public:
             step.cards = sacrificed;
             QList<Event_GameLogNotice> notices;
             resolvearms::runLeaveStep(game, *library, step, [](Server_Card *) { return 0; }, ges, undoSteps, notices);
+            for (Event_GameLogNotice &notice : notices) {
+                notice.set_card_name(kFamily.toStdString());
+                ges.enqueueGameEvent(notice, picks.first().holder->getPlayerId());
+            }
         }
         for (Server_Player *p : discarders) {
             resolvearms::Step step{resolvearms::Step::Discard, {p}, 0};

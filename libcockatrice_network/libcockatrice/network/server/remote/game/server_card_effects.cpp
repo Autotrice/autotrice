@@ -880,7 +880,7 @@ bool hasType(const rules::CardFace *face, const QString &type)
     return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
 }
 
-/// The Auras with Umbra armor attached to @p card (CR 702.88a). Read through combatKeywordsOf, so a granted or
+/// The Auras with Umbra armor attached to @p card (CR 702.89a). Read through combatKeywordsOf, so a granted or
 /// removed keyword counts as it does in combat.
 QList<Server_Card *> umbraArmorAuras(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -894,7 +894,7 @@ QList<Server_Card *> umbraArmorAuras(const rules::CardScriptLibrary &library, co
     return auras;
 }
 
-/// What replaces the destruction of a permanent: nothing, a regeneration shield, or Umbra armor (CR 702.88a).
+/// What replaces the destruction of a permanent: nothing, a regeneration shield, or Umbra armor (CR 702.89a).
 struct DestructionSave
 {
     enum Kind
@@ -2627,12 +2627,9 @@ void resolvearms::runLeaveStep(Server_Game *game,
 {
     // moveCard moves nothing at all when one card of its list is missing, so a card an earlier step already took off
     // the battlefield is left out (with a notice) instead of keeping the others there.
-    const auto notMoved = [&](const QString &name, const QString &reason) {
-        gaplog::recordGap(game, QStringLiteral("partial:step-skipped"), name, {}, {}, reason,
-                          QStringLiteral("resolve"));
-        Event_GameLogNotice notice;
+    const auto notMoved = [&](const QString &reason) {
+        Event_GameLogNotice notice; // the caller names the card that is resolving
         notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_card_name(name.toStdString());
         notice.set_reason(reason.toStdString());
         notices.append(notice);
     };
@@ -2644,10 +2641,9 @@ void resolvearms::runLeaveStep(Server_Game *game,
         const qsizetype missing = it.value().removeIf([&](Server_Card *c) { return !onTable.contains(c); });
         if (missing > 0) {
             // Not named: a token that left is deleted, so the pointer can't be read.
-            notMoved(
-                it.key().first->getPlayerName(),
-                QStringLiteral("%1 of this player's permanents had already left the battlefield; check them by hand")
-                    .arg(missing));
+            notMoved(QStringLiteral("%1 permanent(s) of %2 were no longer on that battlefield; check them by hand")
+                         .arg(missing)
+                         .arg(it.key().first->getPlayerName()));
         }
         it = it.value().isEmpty() ? leavingCards.erase(it) : std::next(it);
     }
@@ -2673,6 +2669,7 @@ void resolvearms::runLeaveStep(Server_Game *game,
     for (auto it = leavingCards.cbegin(); it != leavingCards.cend(); ++it) {
         Server_Player *battlefield = it.key().first;
         Server_Player *owner = it.key().second;
+        const int batchStart = int(undoStep.leftBattlefield.size());
         QList<QPair<int, Server_Card *>> snapped; // where each card's snapshot is
         for (Server_Card *permanent : it.value()) {
             if (step.sacrificed) {
@@ -2712,8 +2709,21 @@ void resolvearms::runLeaveStep(Server_Game *game,
             const Server_Game::DestroyScope destroying(game, step.destroyed);
             if (moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
                           owner->getZones().value(step.destination), step.x) != Response::RespOk) {
-                notMoved(owner->getPlayerName(),
-                         QStringLiteral("this player's cards could not leave the battlefield; move them by hand"));
+                notMoved(QStringLiteral("some cards of %1 could not leave the battlefield; move them by hand")
+                             .arg(owner->getPlayerName()));
+                // Undo must not bring back what is still here.
+                const QList<Server_Card *> here = owner->getZones().value(ZoneNames::TABLE)->getCards() +
+                                                  battlefield->getZones().value(ZoneNames::TABLE)->getCards();
+                QList<QPair<int, Server_Card *>> moved;
+                QList<ResolveSnapshotCard> kept = undoStep.leftBattlefield.mid(0, batchStart);
+                for (const auto &entry : snapped) {
+                    if (!here.contains(entry.second)) {
+                        moved.append({int(kept.size()), entry.second});
+                        kept.append(undoStep.leftBattlefield.at(entry.first));
+                    }
+                }
+                undoStep.leftBattlefield = kept;
+                snapped = moved;
             }
         }
         // Record each surviving card's post-move id on its owner's destination zone.
@@ -7790,29 +7800,6 @@ QString runResolveSegment(SegmentContext &seg,
     auto leaveAsking = [&](Server_Card *permanent, Server_Player *battlefield, Step &step) {
         return leaveStep(permanent, battlefield, step, true);
     };
-    // Umbra armor (CR 702.89a) in a Destroy link: @p aura joins @p step, so it is destroyed at the same time as the
-    // rest and only once when the link destroys it too; @p card only loses its damage. @p leavingBefore: what the
-    // earlier links already move (an Aura in it is gone by now, so that stays manual). Check `halted` after it.
-    auto saveByUmbra = [&](Server_Card *card, Server_Player *controller, Server_Card *aura, Step &step,
-                           const QSet<const Server_Card *> &leavingBefore) -> QString {
-        if (!isIndestructible(library, aura)) {
-            auto *auraController = qobject_cast<Server_Player *>(aura->getZone()->getPlayer());
-            if (!auraController) {
-                return QStringLiteral("%1 has no controller to move it; resolve it by hand").arg(nameOf(aura));
-            }
-            if (destructionSave(game, library, auraController, aura, true).kind != DestructionSave::None) {
-                return QStringLiteral("%1 could itself be saved from destruction; resolve it by hand")
-                    .arg(nameOf(aura));
-            }
-            if (!leaving.contains(aura) || leavingBefore.contains(aura)) {
-                if (const QString reason = leaveAsking(aura, auraController, step); halted || !reason.isEmpty()) {
-                    return reason;
-                }
-            }
-        }
-        steps.append(umbraStep(card, controller, nullptr));
-        return {};
-    };
     // Damage: creatures are marked (and, below, destroyed when it is lethal), planeswalkers and battles lose
     // their one loyalty or defense counter. Nothing in the chain moves the damaged cards before the end.
     // @p source: the permanent a link's DamageSource$ names, whose own keywords change the damage (null: the
@@ -8474,6 +8461,35 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
         pendingGuard = PendingGuard();
+    };
+    // Umbra armor (CR 702.89a) in a Destroy link: @p aura joins @p step, so it is destroyed at the same time as the
+    // rest and only once when the link destroys it too; @p card only loses its damage, by a step in @p saves (kept
+    // apart so a replacement choice can still be asked while nothing changed). @p leavingBefore: what the
+    // earlier links already move (an Aura in it is gone by now, so that stays manual). Check `halted` after it.
+    auto saveByUmbra = [&](Server_Card *card, Server_Player *controller, Server_Card *aura, Step &step,
+                           QList<Step> &saves, const QSet<const Server_Card *> &leavingBefore) -> QString {
+        if (!isIndestructible(library, aura)) {
+            auto *auraController = qobject_cast<Server_Player *>(aura->getZone()->getPlayer());
+            if (!auraController) {
+                return QStringLiteral("%1 has no controller to move it; resolve it by hand").arg(nameOf(aura));
+            }
+            if (destructionSave(game, library, auraController, aura, true).kind != DestructionSave::None) {
+                return QStringLiteral("%1 could itself be saved from destruction; resolve it by hand")
+                    .arg(nameOf(aura));
+            }
+            if (!leaving.contains(aura) || leavingBefore.contains(aura)) {
+                if (const QString reason = leaveAsking(aura, auraController, step); halted || !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            if (pendingGuard.from >= 0 && leavingTo.value(aura) != step.destination) {
+                // A redirected card leaves in its own step, which doesn't carry this link's condition.
+                return QStringLiteral("%1 would go to another zone and the effect has a condition; resolve it by hand")
+                    .arg(nameOf(aura));
+            }
+        }
+        saves.append(umbraStep(card, controller, nullptr));
+        return {};
     };
     // F1-5: planning state a Branch's arms must not share (only one runs), and where each arm's steps are.
     struct ArmSnapshot
@@ -10400,6 +10416,7 @@ QString runResolveSegment(SegmentContext &seg,
             remembered.produced = remembered.produced || rememberDestroyed;
             const QSet<const Server_Card *> leavingBefore = leaving;
             QSet<const Server_Card *> umbrasUsed; // Auras already in the step because they saved their permanent
+            QList<Step> umbraSteps;
             // F2-5: players who must choose a replacement are asked in turn order from the active player (CR 616.1).
             Server_Player *activeSeat = nullptr;
             for (Server_Player *p : players) {
@@ -10476,7 +10493,8 @@ QString runResolveSegment(SegmentContext &seg,
                             }
                             regenerating.insert(permanent);
                             if (save.kind == DestructionSave::Umbra) {
-                                const QString reason = saveByUmbra(permanent, p, save.umbra, step, leavingBefore);
+                                const QString reason =
+                                    saveByUmbra(permanent, p, save.umbra, step, umbraSteps, leavingBefore);
                                 if (halted) {
                                     return prompts.refusal;
                                 }
@@ -10505,6 +10523,7 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
             }
+            steps.append(umbraSteps);
             steps.append(step);
             ++supportedEffects;
         } else if (((api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone")) && targeted) ||
@@ -10585,6 +10604,7 @@ QString runResolveSegment(SegmentContext &seg,
             remembered.produced = remembered.produced || rememberDestroyedTargets || rememberLki || rememberTargets;
             const QSet<const Server_Card *> leavingBefore = leaving;
             QSet<const Server_Card *> umbrasUsed; // Auras already in the step because they saved their permanent
+            QList<Step> umbraSteps;
             for (const Target &each : subjects) {
                 if (!each.card) {
                     return QStringLiteral("this spell targets a card, not a player");
@@ -10611,7 +10631,7 @@ QString runResolveSegment(SegmentContext &seg,
                         regenerating.insert(each.card);
                         if (save.kind == DestructionSave::Umbra) {
                             const QString reason =
-                                saveByUmbra(each.card, each.controller, save.umbra, step, leavingBefore);
+                                saveByUmbra(each.card, each.controller, save.umbra, step, umbraSteps, leavingBefore);
                             if (halted) {
                                 return prompts.refusal;
                             }
@@ -10649,6 +10669,7 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
             }
+            steps.append(umbraSteps);
             if (anyLeaves) {
                 steps.append(step);
             }
@@ -12296,12 +12317,22 @@ QString runResolveSegment(SegmentContext &seg,
     // The LeaveBattlefield step, also run by an unprompted sacrifice when its turn comes (F1-4).
     *leaveRunner = [&](const Step &step) {
         const int before = int(record.steps.size());
+        const int noticesBefore = int(notices.size());
         resolvearms::runLeaveStep(
             game, library, step, [&](Server_Card *permanent) { return dealt.value(permanent, 0); }, ges, record.steps,
             notices,
             [&](int controllerId, int cardId) {
                 return resolvepause::forgetOwnToken(record.steps, controllerId, cardId);
             });
+        for (int i = noticesBefore; i < int(notices.size()); ++i) {
+            if (notices.at(i).notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+                notices[i].set_card_name(nameOf(card).toStdString());
+                // The notice names a player; the gap log never does.
+                gaplog::recordGap(game, QStringLiteral("partial:step-skipped"), nameOf(card), {}, {},
+                                  QStringLiteral("a permanent this moves could not leave the battlefield"),
+                                  QStringLiteral("resolve"));
+            }
+        }
         QList<QPair<int, int>> leftIds;
         for (int i = before; i < int(record.steps.size()); ++i) {
             if (record.steps.at(i).kind == ResolveUndoStep::LeaveBattlefield) {
@@ -15431,7 +15462,7 @@ void moveDying(GameEventStorage &ges,
     }
 }
 
-/// Umbra armor (CR 702.88a): @p aura, an Aura with Umbra armor attached to @p card, is destroyed instead of @p card
+/// Umbra armor (CR 702.89a): @p aura, an Aura with Umbra armor attached to @p card, is destroyed instead of @p card
 /// (null: only the damage is removed, see umbraStep), and all damage marked on @p card is removed. Both are undo steps
 /// of @p record, so one undo brings the Aura back and marks the damage again. Returns the reason the Aura could not be
 /// moved, or an empty string.
