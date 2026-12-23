@@ -32,6 +32,8 @@ enum class OpKind
     Thrice,
     HalfUp,
     HalfDown,
+    ThirdUp,
+    ThirdDown,
     DivideDown,
     DivideUp,
     Mod,
@@ -1664,6 +1666,11 @@ std::optional<int> applyOp(const Node::Op &op, int value, const BoardView &board
             return value < 0 ? std::nullopt : std::optional<int>((value + 1) / 2);
         case OpKind::HalfDown:
             return value < 0 ? std::nullopt : std::optional<int>(value / 2);
+        case OpKind::ThirdUp:
+            // Pox-style "a third, rounded up": the same non-negative limit as the halves.
+            return value < 0 ? std::nullopt : std::optional<int>((value + 2) / 3);
+        case OpKind::ThirdDown:
+            return value < 0 ? std::nullopt : std::optional<int>(value / 3);
         case OpKind::DivideDown:
             // `/DivideEvenlyDown.N`: whole division, rounding down; only non-negative values over a positive N.
             return (value < 0 || n <= 0) ? std::nullopt : std::optional<int>(value / n);
@@ -2917,6 +2924,8 @@ bool parseSuffix(const QString &suffix,
         {"Thrice", OpKind::Thrice, false},
         {"HalfUp", OpKind::HalfUp, false},
         {"HalfDown", OpKind::HalfDown, false},
+        {"ThirdUp", OpKind::ThirdUp, false},
+        {"ThirdDown", OpKind::ThirdDown, false},
         {"DivideEvenlyDown", OpKind::DivideDown, true},
         {"DivideEvenlyUp", OpKind::DivideUp, true},
         {"Mod", OpKind::Mod, true},
