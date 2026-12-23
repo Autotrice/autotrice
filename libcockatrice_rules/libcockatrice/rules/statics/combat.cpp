@@ -97,14 +97,22 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
     }
     if (ability.api == QLatin1String("IgnoreLandWalk")) {
         // IGNORE-LANDWALK: "creatures with <landwalk> can be blocked as though they didn't have it": the server stops
-        // reporting that landwalk as an evasion (and as unblockable for must-block). Only `ValidKeyword$ Landwalk:X`.
+        // reporting that landwalk as an evasion (and as unblockable for must-block). `ValidKeyword$ Landwalk:X` names
+        // one landwalk, `Landwalk` every landwalk, and no ValidKeyword at all every landwalk too (Staff of the Ages).
+        // `ValidBlocker$` narrows which blocking creature benefits (Street Savvy); the server judges it per block.
         for (const auto &[key, value] : ability.params) {
             if (key == QLatin1String("Mode") || key == QLatin1String("Secondary") || isIgnoredParam(key)) {
                 continue;
             }
             if (key == QLatin1String("ValidKeyword")) {
-                if (!value.trimmed().startsWith(QLatin1String("Landwalk:"))) {
+                const QString text = value.trimmed();
+                if (text != QLatin1String("Landwalk") && !text.startsWith(QLatin1String("Landwalk:"))) {
                     reasons.append(QStringLiteral("static:IgnoreLandWalk:ValidKeyword$ ") + value);
+                }
+            } else if (key == QLatin1String("ValidBlocker")) {
+                // Only a selector the server can judge keeps the reason it had before.
+                if (!ValidSelector::parse(value.trimmed()).isSupported()) {
+                    reasons.append(QStringLiteral("static:IgnoreLandWalk:param:ValidBlocker"));
                 }
             } else if (key == QLatin1String("EffectZone")) {
                 if (value.trimmed() != QLatin1String("Battlefield")) {
@@ -113,9 +121,6 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
             } else {
                 reasons.append(QStringLiteral("static:IgnoreLandWalk:param:") + key);
             }
-        }
-        if (!ability.has(QStringLiteral("ValidKeyword"))) {
-            reasons.append(QStringLiteral("static:IgnoreLandWalk:ValidKeyword"));
         }
         return true;
     }

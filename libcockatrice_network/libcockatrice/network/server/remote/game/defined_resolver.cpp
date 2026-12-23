@@ -1450,7 +1450,28 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
             }
             for (Server_Player *p : ctx.players) {
-                if (history->lifeLost.value(p->getPlayerId()) > 0) {
+                const bool you = p == ctx.caster;
+                if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                    continue;
+                }
+                const int lost = history->lifeLost.value(p->getPlayerId());
+                // A trailing comparison (`Opponent.LostLifeThisTurn GE3`) measures the life lost; without one
+                // the property alone keeps the players who lost any.
+                bool matches = lost > 0;
+                switch (spec.countCompare) {
+                    case rules::PlayerSpec::CountCompare::AtLeast:
+                        matches = lost >= spec.countAmount;
+                        break;
+                    case rules::PlayerSpec::CountCompare::AtMost:
+                        matches = lost <= spec.countAmount;
+                        break;
+                    case rules::PlayerSpec::CountCompare::Exactly:
+                        matches = lost == spec.countAmount;
+                        break;
+                    case rules::PlayerSpec::CountCompare::None:
+                        break;
+                }
+                if (matches) {
                     out.append(p);
                 }
             }

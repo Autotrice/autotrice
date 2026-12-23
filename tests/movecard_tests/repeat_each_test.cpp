@@ -114,6 +114,11 @@ const char *kScripts[][2] = {
      "Name:Test Late\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
      "DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Player.IsRemembered | NumCards$ 1 | SubAbility$ DBLose\nSVar:DBLose:DB$ "
      "LoseLife | Defined$ Player.IsRemembered | LifeAmount$ HX\nSVar:HX:PlayerCountRemembered$LifeTotal\n"},
+    {"stale",
+     "Name:Test Stale\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
+     "DBOne\nSVar:DBOne:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1 | SubAbility$ "
+     "DBLose\nSVar:DBLose:DB$ "
+     "LoseLife | Defined$ Player.IsRemembered | LifeAmount$ HX\nSVar:HX:PlayerCountRemembered$LifeTotal\n"},
     {"cards", "Name:Test Cards\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | "
               "RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"},
     {"bare", "Name:Test Bare\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ RememberedPlayer | LifeAmount$ 1\n"},
@@ -249,13 +254,14 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Drain",     "Test All",       "Test Halve",    "Test Mill",        "Test Late",     "Test Cards",
-          "Test Remember",  "Test Each",      "Test Ordered",  "Test Grave",       "Test Selfie",   "Test Exiler",
-          "Test Bouncer",   "Test Forgetful", "Test Relayer",  "Test Sweeper",     "Test Imprint",  "Test Recall",
-          "Test Nest",      "Test Power",     "Test Value",    "Test Both",        "Test Leech",    "Rakdos Charm",
-          "Sylvan Library", "Test Razer",     "Test Smite",    "Test Pitch",       "Test Golem",    "Test Wheel Deal",
-          "Test Winds",     "Test Tariff",    "Test No Wheel", "Test Leaky Wheel", "Test Equalizer"}) {
+    for (const char *name : {"Test Drain",      "Test All",     "Test Halve",    "Test Mill",     "Test Late",
+                             "Test Stale",      "Test Cards",   "Test Remember", "Test Each",     "Test Ordered",
+                             "Test Grave",      "Test Selfie",  "Test Exiler",   "Test Bouncer",  "Test Forgetful",
+                             "Test Relayer",    "Test Sweeper", "Test Imprint",  "Test Recall",   "Test Nest",
+                             "Test Power",      "Test Value",   "Test Both",     "Test Leech",    "Rakdos Charm",
+                             "Sylvan Library",  "Test Razer",   "Test Smite",    "Test Pitch",    "Test Golem",
+                             "Test Wheel Deal", "Test Winds",   "Test Tariff",   "Test No Wheel", "Test Leaky Wheel",
+                             "Test Equalizer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -523,10 +529,27 @@ TEST_F(RepeatEachTest, RememberDiscardedRunsForEachPlayer)
     EXPECT_EQ(handSize(players[1]), 0);
 }
 
+/// A life total read after an earlier link of the same pass is still right when that link leaves life alone (#2672).
+TEST_F(RepeatEachTest, ALifeTotalReadAfterADrawIsEachPlayersOwn)
+{
+    startGame();
+    Server_Player *p = players[0];
+    setPool(players[1], "life", 25);
+    CAST(spell, "Test Late", p);
+    const int hand0 = handSize(players[0]);
+    const int hand1 = handSize(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), 0);
+    EXPECT_EQ(handSize(players[0]), hand0 + 1);
+    EXPECT_EQ(handSize(players[1]), hand1 + 1);
+}
+
 TEST_F(RepeatEachTest, UnsupportedShapesStayManual)
 {
     startGame();
-    for (const char *name : {"Test Late", "Test Cards", "Test Bare"}) {
+    for (const char *name : {"Test Stale", "Test Cards", "Test Bare"}) {
         Server_Card *spell = put(players[0], name, ZoneNames::STACK);
         ASSERT_NE(spell, nullptr);
         GameEventStorage ges;
