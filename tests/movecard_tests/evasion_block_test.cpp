@@ -115,6 +115,11 @@ const char *kScripts[][2] = {
     {"bigguy", "Name:Test Bigguy\nManaCost:4 G\nTypes:Creature Giant\nPT:3/3\n"},
     {"rider", "Name:Test Rider\nManaCost:2 W\nTypes:Creature Knight\nPT:2/2\nK:Horsemanship\n"},
     {"mount", "Name:Test Mount\nManaCost:2 W\nTypes:Creature Knight\nPT:2/2\nK:Horsemanship\n"},
+    {"shade", "Name:Test Shade\nManaCost:1 B\nColors:black\nTypes:Creature Shade\nPT:2/2\nK:Shadow\nK:Haste\n"},
+    {"loopa", "Name:Test Loop A\nManaCost:2\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.withHaste | AddKeyword$ Vigilance\n"},
+    {"loopb", "Name:Test Loop B\nManaCost:2\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.withVigilance | AddKeyword$ Haste\n"},
     {"lurebear", "Name:Test Lure Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nS:Mode$ MustBlock | ValidCreature$ "
                  "Card.Self | Description$ CARDNAME blocks each combat if able.\n"},
 };
@@ -124,7 +129,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Bear", "Test Bear", "Test Fearful", "Test Flyer", "Test Blackguard", "Test Golem", "Test Intimid",
-          "Test Redguard", "Test Skulker", "Test Bigguy", "Test Rider", "Test Mount", "Test Lure Bear"}) {
+          "Test Redguard", "Test Skulker", "Test Bigguy", "Test Rider", "Test Mount", "Test Lure Bear",
+          "Test Loop A", "Test Loop B", "Test Shade"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 18; ++i) {
@@ -486,4 +492,29 @@ TEST_F(CombatTest, ForcedIllegalBlockIsListedOnlyForJudgedKeywords)
     }
     EXPECT_TRUE(fearIssue.contains("can't be made was forced")) << fearIssue.toStdString();
     EXPECT_FALSE(flyerIssue.contains("can't be made was forced")) << flyerIssue.toStdString();
+}
+
+/// The attacker's keywords can't be read (a keyword-grant loop that only it starts) while the blocker's can: the
+/// blocker's keyword lookup must not wipe the attacker's "unknown", so shadow is left to the players, not judged.
+TEST_F(CombatTest, UnreadableAttackerKeywordsLeaveEvasionToThePlayers)
+{
+    startGame();
+    Server_Card *shade = put(players[0], "Test Shade");
+    put(players[0], "Test Loop A");
+    put(players[0], "Test Loop B");
+    Server_Card *bear = put(players[1], "Test Bear");
+    attackAndAdvance({shade});
+    const CombatAttack *attack = game->getCombat().findAttack(0, shade->getId());
+    ASSERT_NE(attack, nullptr);
+    bool unknown = false;
+    combatKeywordsOf(server.library, shade, &unknown);
+    ASSERT_TRUE(unknown) << "control: the attacker's keywords are unreadable";
+    bool bearUnknown = true;
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear, &bearUnknown).isEmpty());
+    EXPECT_FALSE(bearUnknown) << "control: the blocker's keywords are readable";
+    EXPECT_TRUE(combatKeywordsOf(server.library, shade).contains("Shadow"));
+    EXPECT_NE(blockVerdict(game, server.library, *attack, shade, bear).kind, BlockVerdict::Illegal)
+        << "unreadable keywords must not be judged as a certain shadow refusal";
+    GameEventStorage ges;
+    EXPECT_EQ(block(players[1], bear, 0, shade->getId(), ges), Response::RespOk);
 }

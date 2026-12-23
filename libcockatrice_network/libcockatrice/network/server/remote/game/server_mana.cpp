@@ -3280,6 +3280,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             if (Server_Card *spell = stack->getCard(record.cardId)) {
                 if (record.paidRecorded) {
                     spell->setPaidCards(std::nullopt, std::nullopt);
+                    spell->setPaidReturned(std::nullopt);
                 }
                 if (record.xRecorded) {
                     spell->setXPaid(-1);
@@ -4541,7 +4542,7 @@ void applyAltPicks(Server_Game *game,
             sacFacts.typesKnown = false;
             sacFacts.types.clear();
         }
-        if (sacrifice && paidFacts) {
+        if ((sacrifice || pick.kind == rules::AltCostPick::ReturnToHand) && paidFacts) {
             if (card->getFaceDown()) {
                 sacFacts.powerKnown = false;
                 sacFacts.cmcKnown = false;
@@ -6312,8 +6313,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues,
                       abilityPicked ? &paidFacts : nullptr, (abilityPicked || sneakChosen) ? spell->getId() : -1, false,
                       abilityPicked ? &paidObjects : nullptr);
-        if (abilityPicked && (altPickSpec->kind == rules::AltCostPick::ReturnToHand ||
-                              altPickSpec->kind == rules::AltCostPick::Unattach)) {
+        if (abilityPicked && altPickSpec->kind == rules::AltCostPick::ReturnToHand) {
+            // COST-PAID-LKI: the card returned to hand as the cost, as it was on the battlefield, for
+            // `ConditionDefined$ Returned`. The move is undone by the record, the facts by the payment's undo.
+            spell->setPaidReturned(std::optional<QList<rules::CardFacts>>(paidFacts));
+            record.paidRecorded = true;
+        } else if (abilityPicked && altPickSpec->kind == rules::AltCostPick::Unattach) {
             record.paidRecorded = false; // nothing was paid with cards LKI-wise; the move is undone by the record
         } else if (abilityPicked) {
             const bool discard = altPickSpec->kind == rules::AltCostPick::Discard;

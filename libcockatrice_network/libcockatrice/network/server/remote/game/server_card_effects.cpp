@@ -8367,6 +8367,44 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 subjects = matching;
             }
+            if (plan.chooseOrder && subjects.size() > 1) {
+                // ChooseOrder$ True on a remembered loop: the caster orders the cards before the passes are
+                // planned, the same question the targeted and RepeatCards splices ask.
+                PromptSpec spec;
+                spec.kind = PromptSpec::OrderCards;
+                spec.min = int(subjects.size());
+                spec.max = int(subjects.size());
+                spec.text =
+                    QStringLiteral("Choose the order to repeat the effect for these cards (first happens first)");
+                for (Server_Card *each : std::as_const(subjects)) {
+                    const int ownerId = each->getZone()->getPlayer()->getPlayerId();
+                    PromptOption o;
+                    o.key = QStringLiteral("c%1_%2").arg(ownerId).arg(each->getId());
+                    o.label = nameOf(each);
+                    o.playerId = ownerId;
+                    o.zoneName = each->getZone()->getName();
+                    o.cardId = each->getId();
+                    spec.options.append(o);
+                }
+                QStringList order;
+                if (!ask(spec, order)) {
+                    return QString();
+                }
+                QList<Server_Card *> ordered;
+                for (const QString &key : std::as_const(order)) {
+                    for (Server_Card *each : std::as_const(subjects)) {
+                        const int ownerId = each->getZone()->getPlayer()->getPlayerId();
+                        if (key == QStringLiteral("c%1_%2").arg(ownerId).arg(each->getId())) {
+                            ordered.append(each);
+                        }
+                    }
+                }
+                if (ordered.size() != subjects.size()) {
+                    return refuseRepeat(QStringLiteral("repeat:RepeatEach.order"),
+                                        QStringLiteral("the order given doesn't cover every card; resolve it by hand"));
+                }
+                subjects = ordered;
+            }
             int group = 0;
             for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
                 group = qMax(group, it.value().first + 1);
@@ -10691,6 +10729,9 @@ QString runResolveSegment(SegmentContext &seg,
                         for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                             if (!serverrules::exists(permanent)) {
                                 continue; // PHASING
+                            }
+                            if (leaving.contains(permanent)) {
+                                continue; // an earlier link sends it away: it is not there to get counters (608.2c)
                             }
                             rules::CardFacts facts = factsOf(library, permanent, p == caster,
                                                              sourcePermanent && permanent == sourcePermanent);
@@ -14432,6 +14473,11 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         arrow->getInfo(arrowInfo);
         ges.enqueueGameEvent(event, drawer->getPlayerId());
     };
+    // A spell the PermanentEnters step put on the battlefield came back to the stack through a plain move, which
+    // forgets what it was cast with (X, kicker, modes, mana spent). Put the rules state from the resolve's start back.
+    if (record.spellPlaced && !record.noSpell && !spellBack) {
+        restoreCardState(caster, ZoneNames::STACK, casterStack->getCard(record.spellCardId), record.spellSnapshot, ges);
+    }
     if (spellBack && spellBack->getZone() == casterStack) {
         spellBack->setVanishedTargets(record.spellVanishedTargets);
         for (const ResolveArrowSnapshot &arrowSnap : record.spellArrows) {
