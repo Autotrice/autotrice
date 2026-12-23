@@ -537,8 +537,7 @@ TEST(SpliceSpecSupport, SpliceLinesReadTheirTypesAndCost)
     EXPECT_TRUE(arcane.spliceMatches(QStringList{"Instant", "Arcane"}));
     EXPECT_FALSE(arcane.spliceMatches(QStringList{"Instant"}));
 
-    const rules::AltCastSpec either =
-        rules::AltCastSpec::parse(QStringLiteral("Splice:Instant,Sorcery:2 U"));
+    const rules::AltCastSpec either = rules::AltCastSpec::parse(QStringLiteral("Splice:Instant,Sorcery:2 U"));
     ASSERT_EQ(either.kind, rules::AltCastSpec::Splice);
     EXPECT_TRUE(either.isSupported());
     EXPECT_TRUE(either.spliceMatches(QStringList{"Sorcery"}));

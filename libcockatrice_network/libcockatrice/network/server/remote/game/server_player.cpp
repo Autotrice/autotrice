@@ -2278,8 +2278,8 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
             event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
             event.set_reason(pending->castChoice == PendingResolve::CastExtraCost ? "choose the additional cost first"
-                             : pending->castChoice == PendingResolve::CastSplice ? "answer the splice offer first"
-                                                                               : "choose the spell's modes first");
+                             : pending->castChoice == PendingResolve::CastSplice  ? "answer the splice offer first"
+                                                                                  : "choose the spell's modes first");
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
         }
@@ -2530,7 +2530,8 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
                     QStringList allModes;
                     for (const rules::ScriptAbility &ability : face.abilities) {
                         if (ability.kind == QLatin1String("SP") && ability.api == QLatin1String("Charm")) {
-                            allModes = ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+                            allModes =
+                                ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
                             break;
                         }
                     }

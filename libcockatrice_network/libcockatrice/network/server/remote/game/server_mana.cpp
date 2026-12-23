@@ -5648,8 +5648,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
                                   QStringLiteral("a card spliced onto it can't be read"), QStringLiteral("mana"));
                 costProblems << QStringLiteral("cost:splice");
-                result.issues << QStringLiteral("a card spliced onto %1 is no longer in hand: pay by hand")
-                                     .arg(result.cardName);
+                result.issues
+                    << QStringLiteral("a card spliced onto %1 is no longer in hand: pay by hand").arg(result.cardName);
                 break;
             }
             cost = cost.plus(spec.cost);

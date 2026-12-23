@@ -4288,8 +4288,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const QString sub = fromLink.param(QStringLiteral("SubAbility"));
             if (!sub.isEmpty() && !halted) {
                 // SPLICE: a link of a spliced card reads that card's SVars too.
-                const QString subText =
-                    face.svars.contains(sub) ? face.svars.value(sub) : splicedSvars.value(sub);
+                const QString subText = face.svars.contains(sub) ? face.svars.value(sub) : splicedSvars.value(sub);
                 if (subText.isEmpty()) {
                     skippedWarnings.append(QStringLiteral("missing SubAbility %1").arg(sub));
                     return;
