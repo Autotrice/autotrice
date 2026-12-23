@@ -310,8 +310,11 @@ protected:
         return caster->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static void drawArrow(Server_Player *caster, Server_Card *from, Server_Player *targetPlayer,
-                          const QString &targetZone, Server_Card *targetCard)
+    static void drawArrow(Server_Player *caster,
+                          Server_Card *from,
+                          Server_Player *targetPlayer,
+                          const QString &targetZone,
+                          Server_Card *targetCard)
     {
         Command_CreateArrow cmd;
         cmd.set_start_player_id(caster->getPlayerId());

@@ -600,13 +600,12 @@ public:
                             : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
                 .left(kMaxAnnotationLength);
 
-        const auto makeEffect = [&](const QList<QPointer<Server_ArrowTarget>> &cards,
-                                    const QList<int> &playerIds, const QList<QPointer<Server_ArrowTarget>> &chosen,
-                                    bool known) {
+        const auto makeEffect = [&](const QList<QPointer<Server_ArrowTarget>> &cards, const QList<int> &playerIds,
+                                    const QList<QPointer<Server_ArrowTarget>> &chosen, bool known) {
             auto effect = std::make_shared<ImmediateTriggerEffect>(
                 ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
-                execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount, rememberedAmount,
-                annotation, cards, playerIds, chosen,
+                execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount, rememberedAmount, annotation,
+                cards, playerIds, chosen,
                 ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent());
             effect->carriedKnown = known;
             out.effects.append(effect);
