@@ -205,7 +205,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"Defined", "WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog", "ClashResults", "ValidTgts",
           "TgtPrompt", "RememberClasher"}},
         {"TwoPiles",
-         {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
+         {"Defined", "DefinedCards", "FaceDown", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
           "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
@@ -2564,6 +2564,13 @@ void checkParams(const ScriptAbility &ability,
                 }
             } else if (key == QLatin1String("RememberChosen") && v != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:TwoPiles.RememberChosen"));
+            } else if (key == QLatin1String("FaceDown")) {
+                // t8-476: One hides pile 1, True hides both; the handler shows a hidden pile by its size only.
+                // False (or an empty value) hides nothing. Any other word is not read, so keep the card manual.
+                if (!v.isEmpty() && v != QLatin1String("One") && v != QLatin1String("True") &&
+                    v != QLatin1String("False")) {
+                    reasons.append(QStringLiteral("param:TwoPiles.FaceDown"));
+                }
             }
             // ValidCards$ is the card set the piles show: it falls through to the shared selector check below.
             if (key != QLatin1String("ValidCards")) {
