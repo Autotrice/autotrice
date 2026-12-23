@@ -110,9 +110,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Strip Bare", "Test Sweeper", "Test Fell", "Test Bear", "Test Giant", "Test Aura", "Test Sword",
-          "Test Land Aura", "Test Meadow"}) {
+    for (const char *name : {"Test Strip Bare", "Test Sweeper", "Test Fell", "Test Bear", "Test Giant", "Test Aura",
+                             "Test Sword", "Test Land Aura", "Test Meadow"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -224,8 +223,8 @@ protected:
     }
 
     /// Activates ability 0 of @p source, aims it at @p target when non-null, and resolves it.
-    static Response::ResponseCode runAbility(Server_Player *player, Server_Card *source, Server_Card *target,
-                                            bool *aimed)
+    static Response::ResponseCode
+    runAbility(Server_Player *player, Server_Card *source, Server_Card *target, bool *aimed)
     {
         Command_ActivateAbility cmd;
         cmd.set_card_id(source->getId());
@@ -312,7 +311,7 @@ TEST(DestroyAllRelativeToSupport, TapAllCardTargetStaysManual)
     // and the defined-card scan fills no remembered combat relations (defined_resolver.cpp, claimed elsewhere).
     // The whole chain stays manual rather than tapping only.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ TapAll | ValidCards$ Creature.blockingRemembered | "
-                                                      "ValidTgts$ Creature.attacking | RememberTargets$ True"))
+                                                       "ValidTgts$ Creature.attacking | RememberTargets$ True"))
                      .isEmpty());
     // A TapAll limited to a player keeps working.
     EXPECT_TRUE(
