@@ -54,6 +54,8 @@ protected:
         library.addScript("rograkh", "Name:Test Rograkh\nManaCost:R\nTypes:Creature Kobold\nPT:0/1\nK:First Strike\nK:Partner\n");
         library.addScript("glorp", "Name:Test Glorp\nManaCost:1\nTypes:Creature Thing\nPT:1/1\nK:Glorp\n");
         library.addScript("flyer", "Name:Test Flyer\nManaCost:1\nTypes:Creature Bird\nPT:1/1\nK:Flying\nK:Vigilance\n");
+        library.addScript("martyr", "Name:Martyr of Sands\nManaCost:W\nTypes:Creature Human Cleric\nPT:1/1\n");
+        library.addScript("wither", "Name:Test Wither\nManaCost:1\nTypes:Creature Thing\nPT:1/1\nK:Wither\n");
         library.addScript("bushi", "Name:Test Bushi\nManaCost:1\nTypes:Creature Human\nPT:1/1\nK:Flying\n"
                                    "ALTERNATE\nName:Test Kenzo\nManaCost:no cost\nTypes:Creature Human\nPT:2/2\nK:Bushido:1\n");
     }
@@ -84,7 +86,8 @@ TEST_F(KeywordStatusTest, InfectIsPartlyAndFlyingAddsNothing)
 {
     const Result r = query("Test Stinger");
     EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_EQ(r.out.reasons_size(), 1);
+    EXPECT_EQ(r.out.reasons_size(), 2); // the keyword gap and the known problem for the keyword
+    EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2915: ")));
     EXPECT_TRUE(r.hasReason(QStringLiteral("Infect is partly automated: send combat damage to creatures by hand as -1/-1 counters")));
 }
 
@@ -127,4 +130,42 @@ TEST_F(KeywordStatusTest, StillManualTableShipsEmptyAndTakesAParameter)
     EXPECT_EQ(rules::keywordGaps(other.script->faces[0], rules::checkSupport(other.script->faces[0]), notes).size(), 1);
     EXPECT_EQ(rules::keywordGaps(other.script->faces[0], rules::checkSupport(other.script->faces[0]), notes)[0].code,
               QStringLiteral("manual:keyword"));
+}
+
+TEST_F(KeywordStatusTest, KnownProblemCardIsPartialWithIssueSentenceButStillFullyAutomated)
+{
+    const Result r = query("Martyr of Sands");
+    ASSERT_TRUE(r.ok);
+    EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
+    EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2919: pay this cost by hand.")));
+    const auto lookup = library.find(QStringLiteral("Martyr of Sands"));
+    ASSERT_TRUE(lookup);
+    EXPECT_TRUE(serverrules::faceFullyAutomated(lookup.script->faces[0]));
+}
+
+TEST_F(KeywordStatusTest, KnownProblemKeywordRowReachesWither)
+{
+    const Result r = query("Test Wither");
+    EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
+    EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2915: ")));
+}
+
+TEST_F(KeywordStatusTest, UnlistedCardIsUnchangedByKnownProblems)
+{
+    EXPECT_EQ(query("Test Flyer").out.status(), Response_CardSupport::AUTOMATED);
+    EXPECT_FALSE(query("Test Flyer").hasReason(QStringLiteral("Known problem")));
+    const auto lookup = library.find(QStringLiteral("Test Flyer"));
+    ASSERT_TRUE(lookup);
+    const rules::CardFace &face = lookup.script->faces[0];
+    EXPECT_TRUE(rules::knownProblemGaps(face, rules::checkSupport(face)).isEmpty());
+}
+
+TEST_F(KeywordStatusTest, KnownProblemTableHasOnlyTheListedIssues)
+{
+    QSet<int> issues;
+    for (const rules::KnownProblem &p : rules::knownProblems()) {
+        EXPECT_NE(p.faceName.isEmpty(), p.keywordFamily.isEmpty());
+        issues.insert(p.issue);
+    }
+    EXPECT_EQ(issues, (QSet<int>{2915, 2917, 2918, 2919}));
 }

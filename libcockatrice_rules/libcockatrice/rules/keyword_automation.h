@@ -49,9 +49,29 @@ struct KeywordGap
     QString sentence; ///< Plain sentence shown to the player.
 };
 
+/// A card or keyword tied to an open issue. Rows are keyed by card name (the server has no oracle_id during a game);
+/// the issue number is the evidence. Exactly one of faceName and keywordFamily is set. The sentence is built from one
+/// template, so only the plain action clause is free text.
+struct KnownProblem
+{
+    QString faceName;      ///< Card face the problem applies to (empty for a keyword-wide row).
+    QString keywordFamily; ///< Keyword family the problem applies to (empty for a card row).
+    int issue;             ///< Open GitHub issue number.
+    QString action;        ///< What the player does by hand, in our own words, no trailing full stop.
+};
+
 const QList<KeywordAutomation> &keywordAutomationTable();
 /// The real still-manual table. Empty on purpose.
 const QList<StillManualNote> &stillManualNotes();
+
+/// The known-problems list. Status text only: it never changes checkSupport or faceFullyAutomated.
+const QList<KnownProblem> &knownProblems();
+/// "Known problem, see issue #N: action."
+QString knownProblemSentence(const KnownProblem &problem);
+/// One `manual:known` gap per row of @p problems matching @p face by name or by a keyword family on it.
+QList<KeywordGap> knownProblemGaps(const CardFace &face,
+                                   const FaceSupport &support,
+                                   const QList<KnownProblem> &problems = knownProblems());
 
 /// One gap per keyword family of @p face that is not automated, then one per note for the face. @p notes is
 /// a parameter so a test can pass its own table.

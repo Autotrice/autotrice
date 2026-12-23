@@ -282,6 +282,64 @@ const QList<StillManualNote> &stillManualNotes()
     return notes;
 }
 
+const QList<KnownProblem> &knownProblems()
+{
+    // Each row is verified by its issue. Card rows are keyed by name; tests/rules/known_problems_test.cpp checks the
+    // names against the card data where it is present, so a rename fails there.
+    static const QList<KnownProblem> problems = [] {
+        QList<KnownProblem> t;
+        const auto card = [&](const char *name, int issue, const char *action) {
+            t.append({QString::fromUtf8(name), QString(), issue, QString::fromUtf8(action)});
+        };
+        const auto keyword = [&](const char *family, int issue, const char *action) {
+            t.append({QString(), QString::fromUtf8(family), issue, QString::fromUtf8(action)});
+        };
+        const char *payByHand = "pay this cost by hand";
+        card("Sasaya, Orochi Ascendant", 2919, payByHand);
+        card("Illuminated Folio", 2919, payByHand);
+        card("Martyr of Sands", 2919, payByHand);
+        card("Martyr of Frost", 2919, payByHand);
+        card("Martyr of Bones", 2919, payByHand);
+        card("Martyr of Ashes", 2919, payByHand);
+        card("Martyr of Spores", 2919, payByHand);
+        card("Vesuvan Shapeshifter", 2917, "after an undo of turning it face down, check by hand what it copies");
+        card("Pattern Matcher", 2918, "check by hand that its search leaves out this card");
+        const char *damaged = "work out by hand how much damage a blocker that already has damage still needs";
+        keyword("Infect", 2915, damaged);
+        keyword("Wither", 2915, damaged);
+        return t;
+    }();
+    return problems;
+}
+
+QString knownProblemSentence(const KnownProblem &problem)
+{
+    return QStringLiteral("Known problem, see issue #%1: %2.").arg(problem.issue).arg(problem.action);
+}
+
+QList<KeywordGap> knownProblemGaps(const CardFace &face, const FaceSupport &support, const QList<KnownProblem> &problems)
+{
+    QList<KeywordGap> gaps;
+    QSet<QString> seen;
+    for (const KnownProblem &problem : problems) {
+        bool match = !problem.faceName.isEmpty() && problem.faceName == face.name;
+        if (!match && !problem.keywordFamily.isEmpty()) {
+            for (const KeywordSupport &line : support.keywordLines) {
+                if (line.family == problem.keywordFamily) {
+                    match = true;
+                    break;
+                }
+            }
+        }
+        const QString sentence = knownProblemSentence(problem);
+        if (match && !seen.contains(sentence)) {
+            seen.insert(sentence);
+            gaps.append({QStringLiteral("manual:known"), problem.keywordFamily, sentence});
+        }
+    }
+    return gaps;
+}
+
 QList<KeywordGap> keywordGaps(const CardFace &face, const FaceSupport &support, const QList<StillManualNote> &notes)
 {
     QList<KeywordGap> gaps;

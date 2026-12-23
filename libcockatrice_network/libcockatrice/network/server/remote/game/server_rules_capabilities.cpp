@@ -310,7 +310,9 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
     for (int index : faces) {
         const rules::CardFace &face = script.faces[index];
         FaceVerdict v = judge(face);
-        const QList<rules::KeywordGap> gaps = rules::keywordGaps(face, rules::checkSupport(face));
+        const rules::FaceSupport faceSupport = rules::checkSupport(face);
+        QList<rules::KeywordGap> gaps = rules::keywordGaps(face, faceSupport);
+        gaps += rules::knownProblemGaps(face, faceSupport);
         judgeNotAutomated = judgeNotAutomated || v.status != Response_CardSupport::AUTOMATED;
         if (!gaps.isEmpty()) {
             if (v.status == Response_CardSupport::AUTOMATED) {
