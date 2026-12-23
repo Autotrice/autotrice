@@ -725,6 +725,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_487_prevention_that_gains_life_and_two_rewrites_test
   t8_477_removing_counters_of_any_kind_from_chosen_test
   t8_475_targeted_player_words_and_count_over_all_test
+  train_t8_498_choices_inside_mana_ability_costs_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test

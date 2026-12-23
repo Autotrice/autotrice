@@ -475,7 +475,8 @@ QString reflectedOptions(const rules::ManaAbility &ability,
                          Server_Player *player,
                          Server_Game *game,
                          const rules::CardScriptLibrary &library,
-                         bool &known)
+                         bool &known,
+                         const QList<Server_Card *> &pickPool = {})
 {
     known = true;
     QString letters;
@@ -564,58 +565,73 @@ QString reflectedOptions(const rules::ManaAbility &ability,
         }
         return ordered;
     }
-    for (Server_Player *other : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
+    const auto scanPermanent = [&](const Server_Card *card, Server_Player *controller) {
+        if ((card == self && !ability.reflectIs) || card->getFaceDown()) {
+            return; // a face-down permanent is colourless and has no abilities
         }
-        for (const Server_Card *card : table->getCards()) {
-            if ((card == self && !ability.reflectIs) || card->getFaceDown()) {
-                continue; // a face-down permanent is colourless and has no abilities
-            }
-            rules::CardFacts facts = serverrules::factsOf(library, card, other == player, false);
-            // A `Valid$ Defined.Self` selector is read as `Card.Self`, which matches the source card only.
-            facts.isSource = card == self;
+        rules::CardFacts facts = serverrules::factsOf(library, card, controller == player, false);
+        // A `Valid$ Defined.Self` selector is read as `Card.Self`, which matches the source card only.
+        facts.isSource = card == self;
+        if (!ability.reflectSacrificed && !ability.reflectUntapped) {
+            // MANA-REFLECT-PICK reads the card the cost picked: there is no Valid$ selector to match.
             const rules::Match match = ability.reflectValid.matches(facts);
             if (match == rules::Match::Unknown) {
                 known = false;
-                continue;
+                return;
             }
             if (match != rules::Match::Yes) {
-                continue;
+                return;
             }
-            if (ability.reflectIs) {
-                // MANA-QW `ReflectProperty$ Is`: the permanent's own colours.
-                addColors(facts);
-                continue;
+        }
+        if (ability.reflectIs) {
+            // MANA-QW `ReflectProperty$ Is`: the permanent's own colours.
+            addColors(facts);
+            return;
+        }
+        if (game->getAutomateCardEffects() && abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown) {
+            known = false;
+            return;
+        }
+        const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
+        if (!chosen) {
+            known = false;
+            return;
+        }
+        const rules::CardFace &theirsFace = chosen.script->faces[chosen.face];
+        for (const rules::ManaAbility &theirs : manaAbilitiesOf(game, library, card, theirsFace)) {
+            if (theirs.reflected) {
+                continue; // a reflecting permanent adds what the others could, nothing of its own
             }
-            if (game->getAutomateCardEffects() && abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown) {
+            if (!theirs.isSupported()) {
                 known = false;
                 continue;
             }
-            const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
-            if (!chosen) {
+            const rules::Match cond = conditionHolds(theirs, theirsFace, card, controller, game, library);
+            if (cond == rules::Match::No) {
+                continue;
+            }
+            if (cond == rules::Match::Unknown) {
                 known = false;
                 continue;
             }
-            const rules::CardFace &theirsFace = chosen.script->faces[chosen.face];
-            for (const rules::ManaAbility &theirs : manaAbilitiesOf(game, library, card, theirsFace)) {
-                if (theirs.reflected) {
-                    continue; // a reflecting permanent adds what the others could, nothing of its own
-                }
-                if (!theirs.isSupported()) {
-                    known = false;
-                    continue;
-                }
-                const rules::Match cond = conditionHolds(theirs, theirsFace, card, other, game, library);
-                if (cond == rules::Match::No) {
-                    continue;
-                }
-                if (cond == rules::Match::Unknown) {
-                    known = false;
-                    continue;
-                }
-                letters += lettersOf(theirs, card, other, library);
+            letters += lettersOf(theirs, card, controller, library);
+        }
+    };
+    if (ability.reflectSacrificed || ability.reflectUntapped) {
+        // MANA-REFLECT-PICK: the card the cost picks (before the pick: every candidate) stands in for the board.
+        for (const Server_Card *picked : pickPool) {
+            Server_Player *controller =
+                picked->getZone() ? qobject_cast<Server_Player *>(picked->getZone()->getPlayer()) : nullptr;
+            scanPermanent(picked, controller ? controller : player);
+        }
+    } else {
+        for (Server_Player *other : serverrules::livePlayers(game)) {
+            const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
+            if (!table) {
+                continue;
+            }
+            for (const Server_Card *card : table->getCards()) {
+                scanPermanent(card, other);
             }
         }
     }
@@ -1994,7 +2010,14 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     QString options;
     if (ability.reflected) {
         bool known = true;
-        options = reflectedOptions(ability, card, player, game, library, known);
+        QList<Server_Card *> reflectPool;
+        if (ability.reflectSacrificed) {
+            // MANA-REFLECT-PICK: the sacrificed card once picked, else every candidate's colours.
+            reflectPool = victim ? QList<Server_Card *>{victim} : sacCandidates;
+        } else if (ability.reflectUntapped) {
+            reflectPool = tapChosen.isEmpty() ? tapPicks : tapChosen;
+        }
+        options = reflectedOptions(ability, card, player, game, library, known, reflectPool);
         if (!known) {
             return refused(QStringLiteral("what the other permanents could produce is not known; tap it by hand"),
                            true);
