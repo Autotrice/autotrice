@@ -29,8 +29,13 @@ CardFacts card(const QString &name, const QStringList &types, int toughness = 0)
     return facts;
 }
 
-TurnDamageEvent toPlayer(quintptr source, int sourceZoneChanges, int sourceController, CardFacts sourceFacts,
-                         int player, int amount, bool combat = false)
+TurnDamageEvent toPlayer(quintptr source,
+                         int sourceZoneChanges,
+                         int sourceController,
+                         CardFacts sourceFacts,
+                         int player,
+                         int amount,
+                         bool combat = false)
 {
     TurnDamageEvent entry;
     entry.source = qMakePair(source, sourceZoneChanges);
@@ -42,8 +47,14 @@ TurnDamageEvent toPlayer(quintptr source, int sourceZoneChanges, int sourceContr
     return entry;
 }
 
-TurnDamageEvent toCard(quintptr source, int sourceController, CardFacts sourceFacts, quintptr recipient,
-                       int recipientZoneChanges, int recipientController, CardFacts recipientFacts, int amount,
+TurnDamageEvent toCard(quintptr source,
+                       int sourceController,
+                       CardFacts sourceFacts,
+                       quintptr recipient,
+                       int recipientZoneChanges,
+                       int recipientController,
+                       CardFacts recipientFacts,
+                       int amount,
                        bool combat = false)
 {
     TurnDamageEvent entry = toPlayer(source, 1, sourceController, sourceFacts, -1, amount, combat);
@@ -92,8 +103,7 @@ TEST(T8486DamageRecord, SourceControllerIsTheOneAtDamageTime)
 {
     TurnHistory history;
     history.damageEvents = {
-        toPlayer(100, 1, 0, kArtifact, 0, 2),
-        toPlayer(101, 1, 1, kArtifact, 0, 5), // the source changed controller
+        toPlayer(100, 1, 0, kArtifact, 0, 2), toPlayer(101, 1, 1, kArtifact, 0, 5), // the source changed controller
     };
     BoardView board;
     board.viewerId = 0;
@@ -135,8 +145,7 @@ TEST(T8486DamageRecord, NumCombatDamageThisTurnReadsOnlyCombatEntries)
 {
     TurnHistory history;
     history.damageEvents = {
-        toCard(100, 0, kBear, 200, 2, 0, kBear, 1),
-        toCard(101, 0, kBear, 200, 2, 0, kBear, 3, true),
+        toCard(100, 0, kBear, 200, 2, 0, kBear, 1), toCard(101, 0, kBear, 200, 2, 0, kBear, 3, true),
         toCard(101, 0, kBear, 200, 2, 0, kBear, 2, true), // the same source in combat is still one
     };
     BoardView board;
@@ -153,8 +162,7 @@ TEST(T8486DamageRecord, TotalDamageToThisCardIsReadAfterItDied)
     const CardFacts stranger = card(QStringLiteral("Stranger"), {QStringLiteral("Creature")}, 3);
     // The card was damaged while it had zone changes 5; it then died (zone changes 6) before the trigger reads.
     history.damageEvents = {
-        toCard(100, 0, effigy, 300, 5, 0, effigy, 2),
-        toCard(101, 0, other, 300, 5, 0, effigy, 3),
+        toCard(100, 0, effigy, 300, 5, 0, effigy, 2), toCard(101, 0, other, 300, 5, 0, effigy, 3),
         toCard(102, 0, stranger, 300, 5, 0, effigy, 7), // another source name
         toCard(100, 0, effigy, 301, 2, 0, kBear, 11),   // another damaged card
     };
@@ -162,8 +170,7 @@ TEST(T8486DamageRecord, TotalDamageToThisCardIsReadAfterItDied)
     board.viewerId = 0;
     board.sourceIdentity = 300;
     useHistory(board, history);
-    EXPECT_EQ(amount(QStringLiteral("Count$TotalDamageThisTurn Card.Other+namedBlazing_Effigy/Plus.3"), {},
-                     board),
+    EXPECT_EQ(amount(QStringLiteral("Count$TotalDamageThisTurn Card.Other+namedBlazing_Effigy/Plus.3"), {}, board),
               8); // 2 + 3, plus 3
 }
 
@@ -181,9 +188,7 @@ TEST(T8486DamageRecord, TotalDamageUnderTriggeredCardUsesTheRememberedPlayer)
     board.triggeredCardIdentity = 300;
     board.rememberedPlayerIds = QList<int>{1};
     useHistory(board, history);
-    EXPECT_EQ(amount(QStringLiteral("TriggeredCard$TotalDamageThisTurn Card.RememberedPlayerCtrl"), {},
-                     board),
-              4);
+    EXPECT_EQ(amount(QStringLiteral("TriggeredCard$TotalDamageThisTurn Card.RememberedPlayerCtrl"), {}, board), 4);
 }
 
 TEST(T8486DamageRecord, SingleMaxDamageThisTurnIsTheLargestAmount)
@@ -213,19 +218,19 @@ TEST(T8486DamageRecord, ExcessIsReadWhenKnownAndUnknownOtherwise)
     BoardView board;
     board.viewerId = 0;
     useHistory(board, history);
-    EXPECT_EQ(amount(QStringLiteral("Count$NumDamageThisTurn Card Creature.OppCtrl+wasDealtExcessDamageThisTurn"),
-                     {}, board),
-              1);
+    EXPECT_EQ(
+        amount(QStringLiteral("Count$NumDamageThisTurn Card Creature.OppCtrl+wasDealtExcessDamageThisTurn"), {}, board),
+        1);
     history.damageEvents[0].excess = 0;
     useHistory(board, history);
-    EXPECT_EQ(amount(QStringLiteral("Count$NumDamageThisTurn Card Creature.OppCtrl+wasDealtExcessDamageThisTurn"),
-                     {}, board),
-              0);
+    EXPECT_EQ(
+        amount(QStringLiteral("Count$NumDamageThisTurn Card Creature.OppCtrl+wasDealtExcessDamageThisTurn"), {}, board),
+        0);
     history.damageEvents[0].excessKnown = false;
     useHistory(board, history);
-    EXPECT_EQ(amount(QStringLiteral("Count$NumDamageThisTurn Card Creature.OppCtrl+wasDealtExcessDamageThisTurn"),
-                     {}, board),
-              std::nullopt);
+    EXPECT_EQ(
+        amount(QStringLiteral("Count$NumDamageThisTurn Card Creature.OppCtrl+wasDealtExcessDamageThisTurn"), {}, board),
+        std::nullopt);
 }
 
 TEST(T8486DamageRecord, TruncatedRecordAnswersNothing)

@@ -1895,14 +1895,13 @@ Match matchDamageRecipient(const Node &node, const TurnDamageEvent &entry, const
     Match result = Match::No;
     const bool player = entry.recipientPlayerId >= 0;
     for (const QString &word : node.recipientPlayers) {
-        const Match m =
-            word == QLatin1String("You")
-                ? (player && entry.recipientPlayerId == board.viewerId ? Match::Yes : Match::No)
-            : word == QLatin1String("Player") ? (player ? Match::Yes : Match::No)
-            : word == QLatin1String("Opponent")
-                ? (player && entry.recipientPlayerId != board.viewerId ? Match::Yes : Match::No)
-            : word == QLatin1String("Any") ? Match::Yes
-                                          : Match::Unknown;
+        const Match m = word == QLatin1String("You")
+                            ? (player && entry.recipientPlayerId == board.viewerId ? Match::Yes : Match::No)
+                        : word == QLatin1String("Player") ? (player ? Match::Yes : Match::No)
+                        : word == QLatin1String("Opponent")
+                            ? (player && entry.recipientPlayerId != board.viewerId ? Match::Yes : Match::No)
+                        : word == QLatin1String("Any") ? Match::Yes
+                                                       : Match::Unknown;
         result = eitherMatch(result, m);
     }
     if (!player && node.hasListFilter) {
@@ -1911,10 +1910,7 @@ Match matchDamageRecipient(const Node &node, const TurnDamageEvent &entry, const
         if (node.requiresExcess) {
             // `...wasDealtExcessDamageThisTurn`: the record's excess is what the damage beyond lethal was, and an
             // entry whose excess the server could not tell makes the answer unknown, never no.
-            m = m == Match::No       ? Match::No
-                : !entry.excessKnown ? Match::Unknown
-                : entry.excess > 0   ? m
-                                     : Match::No;
+            m = m == Match::No ? Match::No : !entry.excessKnown ? Match::Unknown : entry.excess > 0 ? m : Match::No;
         }
         result = eitherMatch(result, m);
     }
@@ -1949,16 +1945,14 @@ std::optional<int> countDamageEvents(const Node &node, const BoardView &board)
             unknown = true; // a side the record could not name
             continue;
         }
-        const Match from =
-            !node.hasSourceSelector
-                ? Match::Yes
-                : node.selector.matches(
-                      damageSideFacts(entry.sourceFacts, entry.sourceControllerId, entry.source, board));
+        const Match from = !node.hasSourceSelector
+                               ? Match::Yes
+                               : node.selector.matches(
+                                     damageSideFacts(entry.sourceFacts, entry.sourceControllerId, entry.source, board));
         const Match to =
-            node.kind == Node::HistoryDamageToSelf
-                ? (entry.recipient.first == *self ? Match::Yes : Match::No)
+            node.kind == Node::HistoryDamageToSelf ? (entry.recipient.first == *self ? Match::Yes : Match::No)
             : (!node.hasListFilter && node.recipientPlayers.isEmpty()) ? Match::Yes
-                                                                     : matchDamageRecipient(node, entry, board);
+                                                                       : matchDamageRecipient(node, entry, board);
         if (from == Match::Unknown || to == Match::Unknown) {
             unknown = true;
             continue;
@@ -1967,18 +1961,18 @@ std::optional<int> countDamageEvents(const Node &node, const BoardView &board)
             continue;
         }
         switch (node.kind) {
-        case Node::HistoryDamageSum:
-        case Node::HistoryDamageToSelf:
-            total += entry.amount;
-            break;
-        case Node::HistoryDamageSources:
-            sources.insert(entry.source);
-            break;
-        case Node::HistoryDamageMax:
-            largest = qMax(largest, entry.amount);
-            break;
-        default:
-            break;
+            case Node::HistoryDamageSum:
+            case Node::HistoryDamageToSelf:
+                total += entry.amount;
+                break;
+            case Node::HistoryDamageSources:
+                sources.insert(entry.source);
+                break;
+            case Node::HistoryDamageMax:
+                largest = qMax(largest, entry.amount);
+                break;
+            default:
+                break;
         }
     }
     if (unknown) {
@@ -1986,7 +1980,7 @@ std::optional<int> countDamageEvents(const Node &node, const BoardView &board)
     }
     return node.kind == Node::HistoryDamageSources ? sources.size()
            : node.kind == Node::HistoryDamageMax   ? largest
-                                                  : total;
+                                                   : total;
 }
 
 std::optional<int> evaluateNode(const Node &node, const BoardView &board)
@@ -3734,8 +3728,8 @@ bool parseDamageRecipient(const QString &text, Node &node, QStringList &reasons)
             continue;
         }
         const QString base = part.section(QLatin1Char('.'), 0, 0);
-        if (base == QLatin1String("You") || base == QLatin1String("Player") ||
-            base == QLatin1String("Opponent") || base == QLatin1String("Any")) {
+        if (base == QLatin1String("You") || base == QLatin1String("Player") || base == QLatin1String("Opponent") ||
+            base == QLatin1String("Any")) {
             node.recipientPlayers.append(base);
             continue;
         }
@@ -4815,8 +4809,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         // for the number of different sources (`NumDamageThisTurn`, combat damage only for `NumCombatDamageThisTurn`).
         const QString all = arg.trimmed();
         const int space = all.indexOf(QLatin1Char(' '));
-        if (space <= 0 ||
-            !parseCountSelector(withNamedSpaces(all.left(space)), false, *node, reasons) ||
+        if (space <= 0 || !parseCountSelector(withNamedSpaces(all.left(space)), false, *node, reasons) ||
             !parseDamageRecipient(all.mid(space + 1).trimmed(), *node, reasons)) {
             if (reasons.isEmpty()) {
                 reasons.append(QStringLiteral("count:") + keyword);

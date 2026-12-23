@@ -76,8 +76,8 @@ struct TurnDamageEvent
 {
     QPair<quintptr, int> source; ///< identity and zone-change count of the source
     int sourceControllerId = -1;
-    CardFacts sourceFacts; ///< the source's facts when it dealt the damage (an emblem included)
-    int recipientPlayerId = -1; ///< the damaged player, or -1 when a card was damaged
+    CardFacts sourceFacts;          ///< the source's facts when it dealt the damage (an emblem included)
+    int recipientPlayerId = -1;     ///< the damaged player, or -1 when a card was damaged
     QPair<quintptr, int> recipient; ///< identity and zone-change count of the damaged card
     int recipientControllerId = -1; ///< the controller of the damaged card then
     CardFacts recipientFacts;
