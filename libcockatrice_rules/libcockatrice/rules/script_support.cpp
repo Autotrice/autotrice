@@ -7761,7 +7761,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Annihilator") || entry.family == QLatin1String("Afflict") ||
                    entry.family == QLatin1String("Battle cry") || entry.family == QLatin1String("Dethrone") ||
-                   entry.family == QLatin1String("Mentor") || entry.family == QLatin1String("Training")) {
+                   entry.family == QLatin1String("Melee") || entry.family == QLatin1String("Mentor") ||
+                   entry.family == QLatin1String("Training")) {
             // KW-ATTACK-TRIGGERS: CardScript::parse expands the keyword into an Attacks / AttackerBlocked trigger and
             // its SVars, judged by the `T:` and effect checks. Only the exact keyword or a plain positive integer
             // amount is expanded; anything else stays a bare keyword (manual).

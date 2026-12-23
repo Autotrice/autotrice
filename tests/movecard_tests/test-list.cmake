@@ -727,6 +727,7 @@ set(MOVECARD_STANDARD_TESTS
   tap_untap_chosen_test
   t8_516_votes_who_voted_alike_and_votes_on_test
   t8_234_selector_terms_x_binding_combat_groups_shares_p1_test
+  t8_386_acting_player_reader_defined_p1_test
   train_t8_481_names_a_permanent_has_already_chosen_test
   t8_485_damage_becomes_counters_test
   train_t8_484_damage_removes_counters_then_something_happens_test
@@ -750,6 +751,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_500_cleanup_step_waits_for_a_trigger_test
   train_t8_504_what_an_effect_remembers_test
   t8_519_four_one_card_loop_and_choice_pieces_test
+  t8_521_melee_test
   t8_524_mana_until_end_of_combat_firebending_test
   t8_511_choices_while_turning_face_up_test
   train_t8_529_evolve_job_select_and_for_mirrodin_test
@@ -769,6 +771,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_560_required_extra_cost_ask_which_cost_at_test
   t8_554_cast_from_graveyard_with_an_extra_discard_test
   t8_582_delve_and_improvise_a_count_pick_that_test
+  train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
   twisted_fates_test
   tap_untap_chosen_test

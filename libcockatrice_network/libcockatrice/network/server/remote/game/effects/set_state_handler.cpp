@@ -602,6 +602,18 @@ public:
             if (spec.mode == rules::SetStateSpec::Transform && !serverrules::canTransform(card)) {
                 return {};
             }
+            // CR 702.145d: while it is day or night, a Daybound or Nightbound permanent turns only as day becomes
+            // night or night becomes day, never by another transform effect.
+            if (spec.mode == rules::SetStateSpec::Transform && card->getZone() &&
+                card->getZone()->getName() == ZoneNames::TABLE &&
+                ctx.game->getDayTime() != Server_Game::DayTime::Neither) {
+                if (const auto lookup = ctx.library->find(card->getName())) {
+                    const rules::FaceLayout bound = rules::FaceLayout::of(*lookup.script);
+                    if (bound.daybound || bound.nightbound) {
+                        return {};
+                    }
+                }
+            }
             if ((card->getFaceDown() && !turnUp) || card->getDestroyOnZoneChange() ||
                 !card->getTokenScript().isEmpty() || card->isOfferedTrigger()) {
                 return QStringLiteral("%1 is face down, a token or a copy; turn it over by hand").arg(nameOf(card));
