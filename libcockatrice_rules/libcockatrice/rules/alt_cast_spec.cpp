@@ -31,7 +31,7 @@ bool takeCost(const QString &text, Cost &out, QStringList &reasons)
 }
 
 /// 17b: why one `AlternateAdditionalCost` option can't be paid by the server: empty when it can. One pick part (the
-/// payer chooses cards for it) and plain life are fine; anything else (Reveal, Behold, two picks, X) is not.
+/// payer chooses cards for it) and plain life are fine; anything else (Blight, two picks, X) is not.
 QStringList extraCostOptionProblems(const Cost &cost)
 {
     QStringList problems;
@@ -750,6 +750,10 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         out.kind = ExileFromHand;
     } else if (part.kind == QLatin1String("tapXType")) {
         out.kind = Tap; // `tapXType<N/Valid>`: tap N untapped permanents the payer controls
+    } else if (part.kind == QLatin1String("Reveal")) {
+        out.kind = Reveal; // `Reveal<N/Valid>`: show N matching cards from the payer's hand; they stay there
+    } else if (part.kind == QLatin1String("Behold")) {
+        out.kind = Behold; // `Behold<N/Valid>`: a matching hand card or a matching permanent the payer controls
     } else {
         return false;
     }
