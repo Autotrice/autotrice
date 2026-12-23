@@ -3008,9 +3008,12 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("ThisDefinedAndTgts") && allowed.contains(key)) {
-            // THIS-DEFINED: the effect acts on its source as well as on its targets. Only `Self` is read, and only
-            // beside a ValidTgts$ the source can join (the handler appends the source permanent).
-            if (value.trimmed() != QLatin1String("Self") || !ability.has(QStringLiteral("ValidTgts"))) {
+            // THIS-DEFINED: the effect acts on its source as well as on its targets. `Self` is read beside a
+            // ValidTgts$ the source can join (the handler appends the source permanent); ChangeZone also reads
+            // `ParentTarget`, which moves the parent link's target instead (Don & Leo).
+            const QString form = value.trimmed();
+            const bool parentForm = ability.api == QLatin1String("ChangeZone") && form == QLatin1String("ParentTarget");
+            if ((form != QLatin1String("Self") && !parentForm) || !ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;

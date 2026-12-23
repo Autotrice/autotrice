@@ -454,8 +454,10 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             if (!ok || spec.libraryPositionAlternative < -1) {
                 refuse(QStringLiteral("expr:ChangeZone.LibraryPositionAlternative"));
             }
-        } else if (key == QLatin1String("ThisDefinedAndTgts") && value == QLatin1String("Self") && !spec.all) {
+        } else if (key == QLatin1String("ThisDefinedAndTgts") && !spec.all &&
+                   (value == QLatin1String("Self") || value == QLatin1String("ParentTarget"))) {
             spec.sourceMovesToo = true; // the shape is checked below, once everything is read
+            spec.sourceMovesTooForm = value; // Self: the ability's source; ParentTarget: the parent link's target
         } else if (key == QLatin1String("AtRandom") && !spec.all) {
             isTrue(key, value, spec.atRandom);
         } else if (key == QLatin1String("Hidden")) {
@@ -510,7 +512,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         // server_card_effects.cpp). Two cards put into a library without a shuffle would need an order.
         static const QSet<QString> plain = {
             QStringLiteral("Origin"),  QStringLiteral("Destination"),        QStringLiteral("LibraryPosition"),
-            QStringLiteral("Shuffle"), QStringLiteral("ThisDefinedAndTgts"), QStringLiteral("Tapped")};
+            QStringLiteral("Shuffle"), QStringLiteral("ThisDefinedAndTgts"), QStringLiteral("Tapped"),
+            QStringLiteral("RememberChanged")};
         auto atLeast = [&](const QString &key, int least) {
             bool ok = false;
             const int n = ability.param(key).trimmed().toInt(&ok);

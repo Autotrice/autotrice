@@ -116,12 +116,34 @@ const char *kScripts[][2] = {
                  "SVar:DBMove:DB$ ChangeZoneAll | ChangeType$ Card.YouCtrl+!IsRemembered | Origin$ Library | "
                  "Destination$ Hand | SubAbility$ DBShuffle\n"
                  "SVar:DBShuffle:DB$ Shuffle | Defined$ You\n"},
+    // Don & Leo's shape: a TargetOnly link picks up to one artifact, then a ChangeZone moves the parent target
+    // together with up to one creature target, and a last link returns what was exiled.
+    {"exchanger", "Name:Test Exchanger\nManaCost:2 W\nTypes:Artifact\n"
+                  "A:AB$ TargetOnly | Cost$ 0 | ValidTgts$ Artifact.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | "
+                  "SubAbility$ DBExile\n"
+                  "SVar:DBExile:DB$ ChangeZone | ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | "
+                  "ThisDefinedAndTgts$ ParentTarget | Origin$ Battlefield | Destination$ Exile | "
+                  "RememberChanged$ True | SubAbility$ DBReturn\n"
+                  "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ All | Destination$ Battlefield\n"},
+    {"togain", "Name:Test To Gain\nManaCost:1\nTypes:Artifact\n"
+               "A:AB$ TargetOnly | Cost$ 0 | ValidTgts$ Artifact.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | "
+               "SubAbility$ DBGain\n"
+               "SVar:DBGain:DB$ GainLife | LifeAmount$ 5\n"},
+    {"selfexile", "Name:Test Self Exile\nManaCost:1\nTypes:Artifact\n"
+                  "A:AB$ ChangeZone | Cost$ 0 | ThisDefinedAndTgts$ Self | Origin$ Battlefield | "
+                  "Destination$ Exile | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1\n"},
+    {"parentpick", "Name:Test Parent Pick\nManaCost:1\nTypes:Artifact\n"
+                   "A:AB$ TargetOnly | Cost$ 0 | ValidTgts$ Artifact.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | "
+                   "SubAbility$ DBExile\n"
+                   "SVar:DBExile:DB$ ChangeZone | Defined$ ParentTarget | Origin$ Battlefield | "
+                   "Destination$ Exile\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Squee", "Test Signpost", "Test Exchange"}) {
+    for (const char *name : {"Test Squee", "Test Signpost", "Test Exchange", "Test Exchanger", "Test To Gain",
+                             "Test Self Exile", "Test Parent Pick"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -288,6 +310,16 @@ protected:
         return n;
     }
 
+    static Server_Card *onTable(Server_Player *player, const QString &name)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     static QString refusal(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -323,6 +355,17 @@ protected:
         for (int i = 0; i < prompt.prompt().options_size(); ++i) {
             const auto &option = prompt.prompt().options(i);
             if (option.player_id() == player->getPlayerId() && option.card_id() < 0) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// The index of the option with @p label, or -1.
+    static int optionNamed(const Event_PromptRequest &prompt, const QString &label)
+    {
+        for (int i = 0; i < prompt.prompt().options_size(); ++i) {
+            if (QString::fromStdString(prompt.prompt().options(i).label()) == label) {
                 return i;
             }
         }
@@ -516,6 +559,111 @@ TEST_F(T8518ActingOnSeveralCardsAtOnceTest, ExchangeHandAndLibrarySwapsTheTwo)
     ASSERT_EQ(undoResolve(me, ges), Response::RespOk);
     EXPECT_EQ(count(me, ZoneNames::HAND, "Test Bear"), 1);
     EXPECT_EQ(zone(me, ZoneNames::DECK)->getCards().size(), libraryBefore.size());
+}
+
+// Don & Leo: the ChangeZone's own creature target is optional; the artifact the TargetOnly link chose moves as its
+// parent target. This is the "untargeted link still runs for the parent's card" case.
+TEST_F(T8518ActingOnSeveralCardsAtOnceTest, ParentTargetMovesWithoutAnOwnTarget)
+{
+    startGame();
+    Server_Player *me = players[0];
+    Server_Card *exchanger = put(me, "Test Exchanger");
+    Server_Card *artifact = put(me, "Test Signpost");
+    ASSERT_TRUE(exchanger && artifact);
+    const int changes = artifact->getZoneChanges();
+    Server_Card *token = activate(me, exchanger);
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(arrow(me, token, artifact), Response::RespOk); // only the TargetOnly link's arrow
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(me, token, asked), Response::RespOk) << refusal(asked).toStdString();
+    // The arrow split between the two optional links is open, so the server asks which link takes the arrow.
+    const Event_PromptRequest split = lastPrompt(asked);
+    const int option = optionNamed(split, "Test Signpost");
+    ASSERT_GE(option, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(answer(me, split, option, ges), Response::RespOk);
+    EXPECT_EQ(count(me, ZoneNames::TABLE, "Test Signpost"), 1);
+    EXPECT_EQ(count(me, ZoneNames::EXILE, "Test Signpost"), 0);
+    Server_Card *back = onTable(me, "Test Signpost");
+    ASSERT_NE(back, nullptr);
+    EXPECT_GT(back->getZoneChanges(), changes) << "it really left and came back";
+}
+
+TEST_F(T8518ActingOnSeveralCardsAtOnceTest, ParentTargetMovesWithItsOwnTarget)
+{
+    startGame();
+    Server_Player *me = players[0];
+    Server_Card *exchanger = put(me, "Test Exchanger");
+    Server_Card *artifact = put(me, "Test Signpost");
+    Server_Card *bear = put(me, "Test Bear");
+    ASSERT_TRUE(exchanger && artifact && bear);
+    const int artifactChanges = artifact->getZoneChanges();
+    const int bearChanges = bear->getZoneChanges();
+    Server_Card *token = activate(me, exchanger);
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(arrow(me, token, artifact), Response::RespOk);
+    ASSERT_EQ(arrow(me, token, bear), Response::RespOk);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(me, token, asked), Response::RespOk) << refusal(asked).toStdString();
+    const Event_PromptRequest firstSplit = lastPrompt(asked);
+    const int artifactOption = optionNamed(firstSplit, "Test Signpost");
+    ASSERT_GE(artifactOption, 0);
+    GameEventStorage firstDone;
+    ASSERT_EQ(answer(me, firstSplit, artifactOption, firstDone), Response::RespOk);
+    // The last target range takes the rest of the arrows without a second question.
+    EXPECT_EQ(count(me, ZoneNames::TABLE, "Test Signpost"), 1);
+    EXPECT_EQ(count(me, ZoneNames::TABLE, "Test Bear"), 1);
+    Server_Card *artifactBack = onTable(me, "Test Signpost");
+    Server_Card *bearBack = onTable(me, "Test Bear");
+    ASSERT_TRUE(artifactBack && bearBack);
+    EXPECT_GT(artifactBack->getZoneChanges(), artifactChanges);
+    EXPECT_GT(bearBack->getZoneChanges(), bearChanges);
+}
+
+// A TargetOnly link with a target still runs the links after it.
+TEST_F(T8518ActingOnSeveralCardsAtOnceTest, TargetOnlyChainContinues)
+{
+    startGame();
+    Server_Player *me = players[0];
+    Server_Card *togain = put(me, "Test To Gain");
+    ASSERT_NE(togain, nullptr);
+    const int life = me->getLifeTotal();
+    Server_Card *token = activate(me, togain);
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(arrow(me, token, togain), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(me, token, ges), Response::RespOk) << refusal(ges).toStdString();
+    EXPECT_EQ(me->getLifeTotal(), life + 5);
+}
+
+// A ChangeZone from the battlefield whose source moves too runs for the source alone with no target.
+TEST_F(T8518ActingOnSeveralCardsAtOnceTest, SourceMovesFromBattlefieldWithoutTarget)
+{
+    startGame();
+    Server_Player *me = players[0];
+    Server_Card *self = put(me, "Test Self Exile");
+    ASSERT_NE(self, nullptr);
+    Server_Card *token = activate(me, self);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(me, token, ges), Response::RespOk) << refusal(ges).toStdString();
+    EXPECT_EQ(count(me, ZoneNames::EXILE, "Test Self Exile"), 1);
+}
+
+// The parent target of a link is the previous targeted link's card.
+TEST_F(T8518ActingOnSeveralCardsAtOnceTest, ParentTargetIsRead)
+{
+    startGame();
+    Server_Player *me = players[0];
+    Server_Card *picker = put(me, "Test Parent Pick");
+    Server_Card *artifact = put(me, "Test Signpost");
+    ASSERT_TRUE(picker && artifact);
+    Server_Card *token = activate(me, picker);
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(arrow(me, token, artifact), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(me, token, ges), Response::RespOk) << refusal(ges).toStdString();
+    EXPECT_EQ(count(me, ZoneNames::EXILE, "Test Signpost"), 1);
 }
 
 } // namespace
