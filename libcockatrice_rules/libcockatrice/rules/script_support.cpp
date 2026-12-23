@@ -7809,6 +7809,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                     QStringLiteral("keyword:%1.%2")
                         .arg(entry.family, numbered ? QStringLiteral("amount") : QStringLiteral("shape")));
             }
+        } else if (entry.family == QLatin1String("Myriad")) {
+            // KW-MYRIAD: CardScript::parse expands the plain keyword into an Attacks trigger running RepeatEach
+            // over the opponents other than the defending player and a CopyPermanent, which the `T:` and effect
+            // checks judge. Any parameter is another shape and stays a bare keyword.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Myriad")) {
+                entry.reasons.append(QStringLiteral("keyword:Myriad.shape"));
+            }
         } else if (entry.family == QLatin1String("Persist") || entry.family == QLatin1String("Undying")) {
             // KW-PERSIST / KW-UNDYING: CardScript::parse expands the plain keyword into a dies trigger returning the
             // card with the opposite counter, which the `T:` and effect checks judge. A parameter is another shape.

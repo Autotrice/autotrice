@@ -4162,10 +4162,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // EXCESS-DAMAGE: SVars an earlier link of this chain stores (ExcessSVar$), which the links after it read. The value
     // is a placeholder here, as on the support side: only its presence matters while the chain is expanded.
     QMap<QString, QString> producedSvars;
+    // SPLICE: the SVars of the cards spliced onto this spell, read for their own links (the host's face wins a name
+    // clash).
+    QMap<QString, QString> splicedSvars;
     const auto svarsWithProduced = [&]() {
         QMap<QString, QString> all = face.svars;
         for (auto it = producedSvars.cbegin(); it != producedSvars.cend(); ++it) {
             all.insert(it.key(), it.value());
+        }
+        for (auto it = splicedSvars.cbegin(); it != splicedSvars.cend(); ++it) {
+            if (!all.contains(it.key())) {
+                all.insert(it.key(), it.value());
+            }
         }
         return all;
     };
@@ -4295,11 +4303,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         auto followSubAbility = [&](const rules::ScriptAbility &fromLink) {
             const QString sub = fromLink.param(QStringLiteral("SubAbility"));
             if (!sub.isEmpty() && !halted) {
-                if (!face.svars.contains(sub)) {
+                // SPLICE: a link of a spliced card reads that card's SVars too.
+                const QString subText = face.svars.contains(sub) ? face.svars.value(sub) : splicedSvars.value(sub);
+                if (subText.isEmpty()) {
                     skippedWarnings.append(QStringLiteral("missing SubAbility %1").arg(sub));
                     return;
                 }
-                const rules::ScriptAbility next = rules::ScriptAbility::parse(face.svars.value(sub));
+                const rules::ScriptAbility next = rules::ScriptAbility::parse(subText);
                 if (!next.isValid()) {
                     skippedWarnings.append(QStringLiteral("unparsed SubAbility %1").arg(sub));
                     return;
@@ -4614,14 +4624,38 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             } else {
                 QList<Server_Player *> each;
-                for (Server_Player *p : players) {
-                    if (plan.who == rules::RepeatEachPlan::Who::Players || p != caster) {
-                        each.append(p);
+                int defendingId = -1;
+                if (plan.who == rules::RepeatEachPlan::Who::OpponentsExceptDefender) {
+                    // MYRIAD: every opponent but the one the attacker is attacking. The attack event carries that
+                    // player; a trigger copied with no event of its own has none, so it stays manual.
+                    defendingId = card && card->isOfferedTrigger() ? card->getOfferedEvent().defendingPlayer : -1;
+                    if (defendingId < 0) {
+                        gaplog::recordGap(
+                            game, QStringLiteral("refused:resolve"), nameOf(card), {}, QStringLiteral("RepeatEach"),
+                            QStringLiteral("repeat:RepeatEach.no-defending-player"), QStringLiteral("resolve"));
+                        halted = true;
+                        prompts.refusal =
+                            QStringLiteral("the player this attacker is attacking isn't known; resolve it by hand");
+                        return;
                     }
+                }
+                for (Server_Player *p : players) {
+                    if (plan.who != rules::RepeatEachPlan::Who::Players && p == caster) {
+                        continue;
+                    }
+                    if (defendingId >= 0 && p->getPlayerId() == defendingId) {
+                        continue;
+                    }
+                    each.append(p);
                 }
                 if (!plan.startingWith.isEmpty()) {
                     each = effectsupport::inTurnOrderFrom(game, each, caster,
                                                           plan.startingWith == QLatin1String("Opponent"));
+                }
+                if (each.isEmpty()) {
+                    // No pass runs (a Myriad creature attacking the only opponent makes no copy): the loop resolves
+                    // to nothing, so the trigger is still automated rather than refused as having no effect.
+                    choiceResolvedToNoOp = true;
                 }
                 if (each.size() * plan.chain.size() > 64) {
                     halted = true;
@@ -6446,6 +6480,32 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         expand(expand, firstLink, 0);
     }
+    // SPLICE (CR 702.46c): a card spliced onto this spell adds its effect to it. The cards are still in the caster's
+    // hand; each spell ability of theirs is expanded as a link of this spell's chain, reading their SVars.
+    if (!prompts.castProbe && !card->getSplicedCardIds().isEmpty()) {
+        Server_CardZone *spliceHand = caster->getZones().value(ZoneNames::HAND, nullptr);
+        for (const int splicedId : card->getSplicedCardIds()) {
+            if (halted) {
+                break;
+            }
+            Server_Card *spliced = spliceHand ? spliceHand->getCard(splicedId) : nullptr;
+            const serverrules::FaceChoice splicedChoice =
+                spliced ? serverrules::chooseFace(library, spliced) : serverrules::FaceChoice();
+            if (!splicedChoice) {
+                continue; // it left the hand: its effect is gone, as for a card that changed zones
+            }
+            const rules::CardFace &splicedFace = splicedChoice.script->faces[splicedChoice.face];
+            for (auto it = splicedFace.svars.cbegin(); it != splicedFace.svars.cend(); ++it) {
+                splicedSvars.insert(it.key(), it.value());
+                expandedSvars.insert(it.key(), it.value()); // the runtime readers
+            }
+            for (const rules::ScriptAbility &splicedAbility : splicedFace.abilities) {
+                if (splicedAbility.kind == QLatin1String("SP")) {
+                    expand(expand, splicedAbility, 0);
+                }
+            }
+        }
+    }
     if (halted) {
         return prompts.refusal; // empty when cursor->needed holds the question to ask
     }
@@ -6467,6 +6527,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // EXCESS-DAMAGE: an earlier link stores excess damage in an SVar (ExcessSVar$), which later links read. The
     // partition judges each link with the SVars the links before it produce, as the support side does.
     QMap<QString, QString> chainSvars = face.svars;
+    for (auto it = splicedSvars.cbegin(); it != splicedSvars.cend(); ++it) {
+        if (!chainSvars.contains(it.key())) {
+            chainSvars.insert(it.key(), it.value());
+        }
+    }
     for (qsizetype at = 0; at < chain.size(); ++at) {
         const rules::ScriptAbility &link = chain.at(at);
         rules::ScriptAbility judged = link;

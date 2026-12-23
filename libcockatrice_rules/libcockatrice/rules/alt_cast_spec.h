@@ -29,7 +29,8 @@ constexpr int kTypeCyclingOfferLimit = 90032; ///< at most this many TypeCycling
 
 /**
  * What one `K:` line for an alternative or additional cast says (plan-wave3.md track 14): Cycling,
- * TypeCycling (Landcycling and friends), Flashback, Unearth, Escape, Kicker, Multikicker, Buyback.
+ * TypeCycling (Landcycling and friends), Flashback, Unearth, Escape, Kicker, Multikicker, Buyback, and the
+ * additional cost of a Splice (CR 702.46).
  * Parser only: nothing here casts, cycles or pays.
  *
  * Lines of any other keyword come back as None. A recognised keyword whose shape the parser does not
@@ -65,6 +66,8 @@ struct AltCastSpec
         Retrace,     ///< `Retrace`: cast from the graveyard for its own cost plus discarding a land (CR 702.81)
         JumpStart,   ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
                      ///< (CR 702.133)
+        Splice,      ///< `Splice:<types>:<cost>`: as you cast a spell of one of the types, reveal this card from your
+                     ///< hand and pay the cost to add its effect to that spell (CR 702.46)
     };
 
     Kind kind = None;
@@ -100,6 +103,14 @@ struct AltCastSpec
 
     /// The first supported line of @p wanted among @p face's keywords; kind None when there is none.
     static AltCastSpec firstSupported(const CardFace &face, Kind wanted);
+
+    /// SPLICE: whether a spell with @p spellTypes may be spliced onto by this line (kind Splice). The written types
+    /// are a comma list ("Arcane", "Instant,Sorcery"): the spell must have one of them.
+    [[nodiscard]] bool spliceMatches(const QStringList &spellTypes) const;
+
+    /// SPLICE: the first supported Splice line of @p face a spell with @p spellTypes may be spliced onto; kind None
+    /// when there is none.
+    static AltCastSpec firstSpliceFor(const CardFace &face, const QStringList &spellTypes);
 };
 
 /**

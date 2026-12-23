@@ -37,9 +37,11 @@ QString assignGroupPassLink(const ScriptAbility &choice);
 
 /**
  * RepeatEach over players (REPEAT-EACH). The sub-ability chain named by `RepeatSubAbility$` runs once for each
- * player (`RepeatPlayers$ Player`, `Opponent` or `Player.Opponent`), with the player the iteration is on standing in
- * for `Defined$ Player.IsRemembered` / `Defined$ Remembered`. The chain is rewritten link by link: the SubAbility$
- * links are flattened into a list and the remembered player becomes `RepeatEachPlayer[:id]`, so the ordinary
+ * player (`RepeatPlayers$ Player`, `Opponent`, `Player.Opponent`, or `OppNonDefendingPlayer`: every opponent of the
+ * caster except the player this combat's attacker is attacking, which the resolver reads from the trigger event),
+ * with the player the iteration is on standing in for `Defined$ Player.IsRemembered` / `Defined$ Remembered`. The
+ * chain is rewritten link by link: the SubAbility$ links are flattened into a list and the remembered player becomes
+ * `RepeatEachPlayer[:id]`, so the ordinary
  * effect planner reads it through its player lookup. `PlayerCountRemembered$LifeTotal | CardsInHand |
  * CardsInLibrary | CardsInGraveyard` (optionally `/HalfUp` or `/HalfDown`) amounts become literals read when the
  * iteration is planned, and only in the first link of the chain (the planner reads every player's state before
@@ -76,6 +78,9 @@ struct RepeatEachPlan
     {
         Players,
         Opponents,
+        /// `OppNonDefendingPlayer`: every opponent except the player the attacking creature is attacking (Myriad).
+        /// The resolver knows the defending player from the trigger event; without one it refuses the loop.
+        OpponentsExceptDefender,
     };
     /// A numeric parameter of a chain link whose value reads the iteration's player.
     struct Amount

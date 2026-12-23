@@ -1082,6 +1082,16 @@ public:
                 categories.append(rules::ValidSelector::parse(category));
             }
             QList<QList<Server_Card *>> byCategory(categories.size());
+            // The player answering this pass: the caster, or the RepeatEach player written into the link.
+            Server_Player *passChooser = ctx.caster;
+            if (chooserId >= 0) {
+                passChooser = nullptr;
+                for (Server_Player *player : ctx.players) {
+                    if (player->getPlayerId() == chooserId) {
+                        passChooser = player;
+                    }
+                }
+            }
             // PLAY-EXILE: `ChoiceZone$ Exile` reads face-up exiled cards, or the cards this resolve remembered. Those
             // may still be where an earlier link is about to exile them from, since nothing has moved while the plan is
             // made.
@@ -1143,27 +1153,44 @@ public:
                 // such as `Hand,Graveyard` or `Command,Battlefield`.
                 for (const QString &zoneName : spec.zones) {
                     if (zoneName == QLatin1String("Library")) {
-                        // Q3b1: the caster's own library: the cards this resolve remembered that are still in it,
-                        // or (AtRandom$) every card of it. Only the chooser is shown the pool (the prompt's options
-                        // go to the responder).
-                        Server_CardZone *deck = ctx.caster->getZones().value(ZoneNames::DECK);
-                        if (!deck) {
-                            const QString reason =
-                                QStringLiteral("the chooser's library can't be found; choose by hand");
-                            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
-                                              link.api, reason, QStringLiteral("resolve"));
-                            return reason;
-                        }
-                        if (spec.fromRemembered) {
-                            for (Server_Card *card : ctx.remembered->cards) {
-                                if (card && card->getZone() == deck && !pool.contains(card)) {
-                                    pool.append(card);
-                                }
-                            }
+                        // Q3b1: the cards of a library: the ones this resolve remembered that are still there, or
+                        // every card. A random pick is drawn by the server, so nobody is shown the library: it may
+                        // read the library of the player a controller word names (the chooser's own, a neighbour's,
+                        // the remembered one) or every library when the selector's controller words decide
+                        // (`OppCtrl`, `TargetedPlayerOwn`...). Otherwise the selector only matches a revealed subset
+                        // and the caster's library is read.
+                        QList<Server_Player *> holders;
+                        if (!spec.random) {
+                            holders = {ctx.caster};
+                        } else if (relative) {
+                            holders = {relative};
+                        } else if (spec.chooserCards) {
+                            holders = {passChooser};
+                        } else if (spec.ofRememberedPlayer && spec.controllerId >= 0) {
+                            holders = {findLivePlayer(ctx.game, spec.controllerId)};
                         } else {
-                            for (Server_Card *card : deck->getCards()) {
-                                if (!pool.contains(card)) {
-                                    pool.append(card);
+                            holders = ctx.players;
+                        }
+                        for (Server_Player *holder : holders) {
+                            Server_CardZone *deck = holder ? holder->getZones().value(ZoneNames::DECK) : nullptr;
+                            if (!deck) {
+                                const QString reason =
+                                    QStringLiteral("the chooser's library can't be found; choose by hand");
+                                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                                  link.api, reason, QStringLiteral("resolve"));
+                                return reason;
+                            }
+                            if (spec.fromRemembered) {
+                                for (Server_Card *card : ctx.remembered->cards) {
+                                    if (card && card->getZone() == deck && !pool.contains(card)) {
+                                        pool.append(card);
+                                    }
+                                }
+                            } else {
+                                for (Server_Card *card : deck->getCards()) {
+                                    if (!pool.contains(card)) {
+                                        pool.append(card);
+                                    }
                                 }
                             }
                         }
@@ -1171,18 +1198,23 @@ public:
                     }
                     if (zoneName == QLatin1String("Hand")) {
                         // the chooser's own hand (the caster, or the player who chooses this pass)
-                        Server_Player *chooser = ctx.caster;
-                        if (chooserId >= 0) {
-                            chooser = nullptr;
-                            for (Server_Player *player : ctx.players) {
-                                if (player->getPlayerId() == chooserId) {
-                                    chooser = player;
-                                }
-                            }
-                        }
-                        Server_CardZone *zone = chooser ? chooser->getZones().value(ZoneNames::HAND) : nullptr;
+                        Server_CardZone *zone = passChooser ? passChooser->getZones().value(ZoneNames::HAND) : nullptr;
                         if (!zone) {
                             return QStringLiteral("the chooser's hand can't be found; choose by hand");
+                        }
+                        for (Server_Card *card : zone->getCards()) {
+                            if (!pool.contains(card)) {
+                                pool.append(card);
+                            }
+                        }
+                        continue;
+                    }
+                    if (zoneName == QLatin1String("Sideboard")) {
+                        // OUTSIDE-THE-GAME: the chooser's own sideboard, shown only to the chooser.
+                        Server_CardZone *zone =
+                            passChooser ? passChooser->getZones().value(ZoneNames::SIDEBOARD) : nullptr;
+                        if (!zone) {
+                            return QStringLiteral("the chooser's sideboard can't be found; choose by hand");
                         }
                         for (Server_Card *card : zone->getCards()) {
                             if (!pool.contains(card)) {
