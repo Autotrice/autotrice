@@ -1337,9 +1337,11 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         if (type >= 0) {
             const Server_Counter *counter = player->getCounters().value(it.key(), nullptr);
             const int before = counter ? counter->getCount() : 0;
-            const int spent = player->takePersistentMana(type, -it.value(), before);
+            int combat = 0;
+            const int spent = player->takePersistentMana(type, -it.value(), before, &combat);
             if (spent > 0) {
                 checked.record.persistentSpent.at(type) += spent;
+                checked.record.combatSpent.at(type) += combat;
                 checked.record.persistentEpoch = game->getTurnEpoch();
             }
         }
@@ -3289,6 +3291,10 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
             if (record.persistentSpent.at(i) > 0) {
                 player->addPersistentMana(i, record.persistentSpent.at(i));
+            }
+            if (record.combatSpent.at(i) > 0) {
+                // The part that was CombatMana$ True keeps its end-of-combat bound.
+                player->addCombatMana(i, record.combatSpent.at(i));
             }
         }
     }
@@ -6632,9 +6638,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         const int id = ManaTapper::counterIdFor(player, rules::ManaPool::letter(i));
         const Server_Counter *counter = player->getCounters().value(id, nullptr);
         const int before = counter ? counter->getCount() : 0;
-        const int persistent = player->takePersistentMana(i, amount, before);
+        int combat = 0;
+        const int persistent = player->takePersistentMana(i, amount, before, &combat);
         if (persistent > 0) {
             record.persistentSpent.at(i) += persistent;
+            record.combatSpent.at(i) += combat;
             record.persistentEpoch = game->getTurnEpoch();
         }
         addToCounter(player, id, -amount, *ges);

@@ -7582,6 +7582,17 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if ((!ok || amount < 1) && !keywordXAmountReadable(line, face.svars)) {
                 entry.reasons.append(QStringLiteral("keyword:Mobilize.amount"));
             }
+        } else if (entry.family == QLatin1String("Firebending")) {
+            // KW-FIREBENDING: CardScript::parse expands `Firebending:<N>` into an Attacks trigger running
+            // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. X is read when the face
+            // defines it; any other shape stays manual by name.
+            entry.recognised = true;
+            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if ((!ok || amount < 1) && !keywordXAmountReadable(line, face.svars)) {
+                entry.reasons.append(QStringLiteral("keyword:Firebending.amount"));
+            }
         } else if (line.trimmed().startsWith(QLatin1String("Partner with:"))) {
             // KW-PARTNER-WITH: CardScript::parse expands the keyword into an enters trigger running a targeted
             // `DB$ ChangeZone` library search, which the `T:` and effect checks judge. Commander pairing itself is
