@@ -3078,8 +3078,6 @@ ValidSelector ValidSelector::parse(const QString &text,
                 // cannot name stays manual rather than answering Unknown forever.
                 if (!answersAttacking(PlayerSpec::parse(attackingWho))) {
                     selector.unsupported.append(prop);
-                } else {
-                    selector.combatFactsUsed = true;
                 }
                 continue;
             }
@@ -3098,8 +3096,6 @@ ValidSelector ValidSelector::parse(const QString &text,
                      prop == QLatin1String("attackingYouOrYourPWLKI"));
                 if (!allowCombatRefs && !attackingOnly) {
                     selector.unsupported.append(prop);
-                } else {
-                    selector.combatFactsUsed = true;
                 }
                 continue;
             }

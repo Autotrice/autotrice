@@ -503,9 +503,8 @@ struct CardFacts
     /// the current turn, and the zone it came from (`table`, `grave`, `hand`, `deck`, `rfg`, `stack`, `command`; empty
     /// when it did not move this turn). enteredKnown is false where the server's per-card record is not read.
     bool enteredKnown = false;
-    /// `firstTurnControlled`: it came under its controller's control this turn (summoning sick), the inverse of
-    /// having been controlled continuously since their most recent turn began. controlledSinceTurnKnown is false
-    /// where the server does not read that flag.
+    /// `firstTurnControlled`: its controller has controlled it continuously since their most recent turn began (not
+    /// summoning sick). controlledSinceTurnKnown is false where the server does not read that flag.
     bool controlledSinceTurnKnown = false;
     bool controlledSinceTurnStart = false;
     /// Q1b: `CastSaSource` / `CastSaSource$CardManaCost`: the card is the source of the resolving spell or ability
@@ -922,13 +921,6 @@ public:
     /// "Valid Creature.YouCtrl"), so a caller can fill CardFacts::selectorRefs for each of them.
     [[nodiscard]] QStringList shareValidRefs() const;
 
-    /// COMBAT-FACTS: the selector reads a combat reference (attackingYouOrYourPW[LKI], blockingSource, ...), so a
-    /// caller counting over every zone can leave out the hand and the library, where no card is in combat.
-    [[nodiscard]] bool usesCombatFacts() const
-    {
-        return combatFactsUsed;
-    }
-
     [[nodiscard]] Match matches(const CardFacts &card) const;
 
     /// KEYWORD-FACTS: the keyword names the selector tests with `withX` / `withoutX` (each once).
@@ -957,8 +949,6 @@ private:
     QList<Term> alternatives;
     bool hasX = false;
     std::optional<int> boundX;
-    /// A combat reference was accepted (see usesCombatFacts).
-    bool combatFactsUsed = false;
 
     static Match matchTerm(const Term &term, const CardFacts &card, const std::optional<int> &boundX);
 };

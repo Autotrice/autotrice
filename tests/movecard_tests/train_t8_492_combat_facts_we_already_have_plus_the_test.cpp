@@ -154,35 +154,6 @@ TEST(T8_492CombatFacts, DamageTakenLastTurnReadsTheCarriedHistory)
     EXPECT_EQ(count.evaluate(board), std::optional<int>(0));
 }
 
-// ------------------------------------------------------------------ wasAttackedThisTurnBy
-
-TEST(T8_492CombatFacts, LosesGameValidPlayerReadsWasAttackedThisTurnBy)
-{
-    const QString line = QStringLiteral("Mode$ LosesGame | ValidPlayer$ Player.Other+wasAttackedThisTurnBy "
-                                        "Assassin.YouCtrl | Execute$ TrigDraw");
-    CardFace face;
-    face.triggers.append(ScriptAbility::parse(line));
-    face.svars.insert(QStringLiteral("TrigDraw"), QStringLiteral("DB$ Draw | NumCards$ 1"));
-    const FaceSupport support = checkSupport(face);
-    ASSERT_FALSE(support.abilities.isEmpty());
-    EXPECT_TRUE(support.abilities.first().reasons.isEmpty())
-        << support.abilities.first().reasons.join(QLatin1Char(',')).toStdString();
-
-    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
-    EXPECT_EQ(spec.player, TriggerSpec::PlayerFilter::Opponent);
-    EXPECT_EQ(spec.playerAttackedBy.source, QStringLiteral("Assassin.YouCtrl"));
-    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::LosesGame);
-    ASSERT_NE(rule, nullptr);
-    TriggerContext context;
-    CardFacts assassin = creature({QStringLiteral("Creature"), QStringLiteral("Assassin")});
-    assassin.youControl = true;
-    assassin.attacking = true;
-    context.subjectAttackersThisTurn = {assassin};
-    EXPECT_TRUE(rule->matches(spec, context));
-    context.subjectAttackersThisTurn.first().types = {QStringLiteral("Creature"), QStringLiteral("Bear")};
-    EXPECT_FALSE(rule->matches(spec, context));
-}
-
 // ------------------------------------------------------------------ MustAttack AffectedZone
 
 TEST(T8_492CombatFacts, MustAttackReadsAffectedZoneBattlefield)

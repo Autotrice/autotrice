@@ -3214,6 +3214,67 @@ bool selectorLimitedToCaster(const QString &arg)
     return !selector.isEmpty();
 }
 
+/// Whether every alternative of @p arg needs combat facts (the combat-reference properties ValidSelector reads
+/// from a board's combat relations). No card in a hand or a library is in combat, so a ValidAll count can leave
+/// those zones out instead of refusing. An alternative that needs no combat fact keeps the ordinary caster guard.
+bool selectorNeedsCombatFacts(const QString &arg)
+{
+    static const QSet<QString> words = {
+        QStringLiteral("attacking"),
+        QStringLiteral("attackedThisCombat"),
+        QStringLiteral("blockedThisCombat"),
+        QStringLiteral("blocking"),
+        QStringLiteral("unblocked"),
+        QStringLiteral("blocked"),
+        QStringLiteral("attackingYou"),
+        QStringLiteral("!attackingYou"),
+        QStringLiteral("attackingYouOrYourPW"),
+        QStringLiteral("attackingYouOrYourPWLKI"),
+        QStringLiteral("blockingSource"),
+        QStringLiteral("blockedBySource"),
+        QStringLiteral("blockedBySourceLKI"),
+        QStringLiteral("blockingTriggeredAttacker"),
+        QStringLiteral("blockingRemembered"),
+        QStringLiteral("blockedRemembered"),
+        QStringLiteral("blockedByRemembered"),
+        QStringLiteral("isBlockedByRemembered"),
+        QStringLiteral("blockingSelf"),
+        QStringLiteral("blockingCreatureYouCtrl"),
+        QStringLiteral("blockingEnchanted"),
+        QStringLiteral("blockingEquipped"),
+        QStringLiteral("IsGoaded"),
+        QStringLiteral("enlisted"),
+        QStringLiteral("enlistedThisCombat"),
+        QStringLiteral("attackersBandedWith"),
+        QStringLiteral("attackingAlone"),
+        QStringLiteral("blockingAlone"),
+        QStringLiteral("hadToAttackThisCombat"),
+        QStringLiteral("TriggeredAttackers"),
+        QStringLiteral("NotDefinedTriggeredAttackers"),
+        QStringLiteral("attackingSame"),
+        QStringLiteral("blockedBySourceThisTurn"),
+        QStringLiteral("blockedByThisTurn"),
+        QStringLiteral("gotBlockedThisTurn"),
+        QStringLiteral("attackedYouThisTurn"),
+        QStringLiteral("attackedBattleThisTurn")};
+    const QString selector = arg.section(QLatin1Char('$'), 0, 0).section(QLatin1Char('/'), 0, 0);
+    static const QRegularExpression separators(QStringLiteral("[,.+!]"));
+    const QStringList alternatives = selector.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (alternatives.isEmpty()) {
+        return false;
+    }
+    for (const QString &alternative : alternatives) {
+        bool needs = alternative.contains(QLatin1String("attacking ")); // the glued player spec
+        for (const QString &word : alternative.split(separators, Qt::SkipEmptyParts)) {
+            needs = needs || words.contains(word);
+        }
+        if (!needs) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool parseCountSelector(const QString &arg,
                         bool offBattlefield,
                         Node &node,
@@ -5551,9 +5612,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     // A ValidAll selector that reads combat facts matches no card in a hand or a library (nothing there is in
     // combat), so those two zones are left out instead of refusing the whole count.
-    if (allZones && ValidSelector::parse(arg.section(QLatin1Char('$'), 0, 0).section(QLatin1Char('/'), 0, 0), false,
-                                        false, true)
-                         .usesCombatFacts()) {
+    if (allZones && selectorNeedsCombatFacts(arg)) {
         handZone = libraryZone = false;
     }
     // Only the caster's own hand and library are listed: a selector another player's cards could match there stays

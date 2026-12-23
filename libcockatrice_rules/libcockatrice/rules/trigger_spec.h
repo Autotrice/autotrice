@@ -181,9 +181,6 @@ struct TriggerSpec
     /// Every mode: a `controls<Type>...` qualifier on `ValidPlayer$` (controlsArtifact.namedWedding Ring): a
     /// permanent the event player must control, judged against the board facts the event lists.
     ValidSelector playerControls;
-    /// Every mode: a `wasAttackedThisTurnBy <selector>` qualifier on `ValidPlayer$` (Ramses, Assassin Lord): the
-    /// event player was attacked this turn by a creature matching it, judged from the turn history's attackers.
-    ValidSelector playerAttackedBy;
     /// Phase triggers: a `!IsRemembered` qualifier on `ValidPlayer$` (Hold the Perimeter's "each other player's
     /// first upkeep"): the event player must not be one the source remembers.
     bool playerNotRemembered = false;
