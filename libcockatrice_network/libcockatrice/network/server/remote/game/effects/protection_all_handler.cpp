@@ -11,6 +11,7 @@
 // At most 200 permanents are changed; the rest stay manual. Undo removes the buffs.
 
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -211,9 +212,11 @@ public:
                     (ctx.isLeaving && ctx.isLeaving(permanent))) {
                     continue;
                 }
-                const rules::Match m = selector.matches(serverrules::factsOf(
+                rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                effectsupport::applyRememberedPlayers(facts, ctx.remembered, p);
+                const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                         .arg(nameOf(permanent), valid);

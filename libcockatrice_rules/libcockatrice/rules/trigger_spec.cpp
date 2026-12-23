@@ -160,6 +160,19 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(reason);
         }
     }
+    // BoonAmount$ N: the trigger of a boon Effect offers N times before the Effect is spent. The count is the boon's
+    // (EffectStaticSpec reads it); the key is read here so no mode has to know it.
+    if (trigger.has(QStringLiteral("BoonAmount"))) {
+        bool ok = false;
+        const int amount = trigger.param(QStringLiteral("BoonAmount")).trimmed().toInt(&ok);
+        const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".BoonAmount");
+        if (ok && amount > 0) {
+            spec.boonAmount = amount;
+            removeUnsupported(spec, {QStringLiteral("BoonAmount")});
+        } else if (!spec.unsupported.contains(reason)) {
+            spec.unsupported.append(reason);
+        }
+    }
     parseCentralLimits(trigger, spec);
 }
 
@@ -365,7 +378,7 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     if (copy.params.isEmpty()) {
         return;
     }
-    spec.gate = StaticCondition::parseParams(copy);
+    spec.gate = StaticCondition::parseParams(copy, /*triggerGate=*/true);
     const QString prefix = QStringLiteral("trigger-param:");
     if (spec.gate.isSupported()) {
         // The mode listed these as unknown; the gate now judges them. `(none)` is a mode's complaint that it has

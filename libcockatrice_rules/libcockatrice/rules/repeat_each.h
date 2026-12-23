@@ -27,6 +27,13 @@ bool isRememberedPlayer(const QString &defined);
 /// The id in `RepeatEachPlayer:<id>`, or -1 when there is none.
 int rememberedPlayerId(const QString &defined);
 
+/// ASSIGN-GROUP: the `RepeatSubAbility$` a choice of an AssignGroup link runs once per player, when the choice is
+/// itself a `RepeatEach | RepeatPlayers$ Remembered` over the assigned group. The server plans one pass per player
+/// anyway, so it plans that inner chain instead of nesting the two loops. `ClearRememberedBeforeLoop$ True`,
+/// `DamageMap$ True` and `ChangeZoneTable$ True` are read as no-ops: a pass starts with its player remembered,
+/// damage waits for the resolve to end, and the zone table is display only. Empty when the choice is not that shape.
+QString assignGroupPassLink(const ScriptAbility &choice);
+
 /**
  * RepeatEach over players (REPEAT-EACH). The sub-ability chain named by `RepeatSubAbility$` runs once for each
  * player (`RepeatPlayers$ Player`, `Opponent` or `Player.Opponent`), with the player the iteration is on standing in
@@ -100,8 +107,9 @@ struct RepeatEachPlan
     /// The pool is this turn's cast cards (`ThisTurnCast_Card...`) instead of a zone's cards. Over::Types
     bool typesFromCast = false;
     QString typesFrom; ///< `RepeatTypesFrom$` as written, Over::Types
-    /// `Zone$` as a server zone name (`table`, `grave`, `hand`, `rfg`, `deck`), Over::Cards and the Over::Types pool
-    QString zone;
+    /// `Zone$` as server zone names (`table`, `grave`, `hand`, `rfg`, `deck`, ...), in the script's order: Over::Cards
+    /// scans each of them, the Over::Types pool is read from the one zone its `Valid<Zone>` prefix names.
+    QStringList zones;
     /// `StartingWith$` over players: `You` or `Opponent` (the next opponent) goes first and the others follow in turn
     /// order. Empty when the script doesn't say.
     QString startingWith;
@@ -123,6 +131,12 @@ struct RepeatEachPlan
     bool fromChosen = false;
     /// `UseImprinted$ True`: `ImprintedController` names the iteration card's controller, as `RememberedController`.
     bool useImprinted = false;
+    /// `ClearRemembered$ True` on a loop over remembered cards: the set is cleared once the subject list is taken,
+    /// so each pass sees only its own card and the links after the loop see empty memory.
+    bool clearRemembered = false;
+    /// `ClearRemembered$ True` on a loop that is not over the remembered set: the set is cleared once before the
+    /// first pass, so the chain's own Remember writes accumulate across the passes (Starlight Spectacular).
+    bool clearRememberedBeforePasses = false;
     QList<ScriptAbility> chain; ///< SubAbility$ removed, Defined$ rewritten
     QList<Amount> amounts;
     QStringList reasons; ///< why the ability can't be automated; empty when it can

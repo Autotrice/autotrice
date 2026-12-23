@@ -67,6 +67,11 @@ struct SetStateSpec
     QString defined;            ///< `Defined$` as written
     QString validTgts;          ///< `ValidTgts$`
     ValidSelector tgts;
+    QString choices; ///< `Choices$`: pick the permanent from this selector instead of targeting
+    ValidSelector choicesSelector;
+    /// `FaceDownSetType$` (TurnFaceDown only): the extra types the face-down permanent has; always includes `Creature`.
+    /// `FaceDownPower$`/`FaceDownToughness$` are judged with it and only Forge's default 2/2 is resolved.
+    QStringList faceDownSetType;
     Cost cost;                  ///< AB only (via Cost::parse); empty otherwise
     QString costText;
     bool sorcerySpeed = false;  ///< `SorcerySpeed$ True`

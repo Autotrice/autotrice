@@ -77,10 +77,16 @@ TEST(EffectPreventRememberTest, NextUpkeepAndEndOfNextTurnAreSupportedOnEffects)
             {{"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1"}});
         EXPECT_EQ(spec.reasons, QStringList{}) << duration;
     }
-    // a play permission cannot be tied to its host
+    // #2557: a play permission alone ends with its host too; one that shares its link with another static does not.
     const EffectStaticSpec perm = EffectStaticSpec::parse(
         ScriptAbility::parse("DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Cast | "
                              "Duration$ UntilHostLeavesPlay"),
         {{"Cast", "Mode$ Continuous | Affected$ Card.IsRemembered | MayPlay$ True | AffectedZone$ Exile"}});
-    EXPECT_TRUE(perm.reasons.contains("duration:UntilHostLeavesPlay"));
+    EXPECT_EQ(perm.reasons, QStringList{});
+    const EffectStaticSpec mixed = EffectStaticSpec::parse(
+        ScriptAbility::parse("DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Cast,Pump | "
+                             "Duration$ UntilHostLeavesPlay"),
+        {{"Cast", "Mode$ Continuous | Affected$ Card.IsRemembered | MayPlay$ True | AffectedZone$ Exile"},
+         {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1"}});
+    EXPECT_TRUE(mixed.reasons.contains("duration:UntilHostLeavesPlay"));
 }

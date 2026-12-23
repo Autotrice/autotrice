@@ -1,5 +1,6 @@
 #include "server_rules_support.h"
 
+#include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
@@ -28,6 +29,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_self_state.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <map>
@@ -1191,6 +1193,9 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
             if (!setColor.supported() || setColor.defining || !setColor.zones.names(zoneWord)) {
                 return;
             }
+            if (!effect && !rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
+                return; // #2302: a printed `EffectZone$ Command` line does nothing from the battlefield
+            }
             isSet = true;
         } else if (ability.has(QStringLiteral("AddColor"))) {
             addColor = parseAddColorStatic(ability, face->svars);
@@ -1534,7 +1539,8 @@ void fillCombatRelations(rules::CardFacts &facts,
     const bool inCombat = !combat.getAttacks().isEmpty();
     // T6-SEL-COMBAT-REFS: `blockingCreatureYouCtrl` (the attacker the card blocks is controlled by the resolving
     // player) and `blockingEnchanted` / `blockingEquipped` (the attacker is the card the source is attached to).
-    // Both stay unknown when there is no combat entry to read, never a guess.
+    // Both stay unknown outside combat, never a guess. In combat, a host on the battlefield with no attack entry is
+    // blocked by nothing, so the card is a firm no (#2463).
     if (youPlayer && inCombat) {
         facts.combat.blockingYouCtrlKnown = true;
         for (const CombatAttack &attack : combat.getAttacks()) {
@@ -1546,10 +1552,9 @@ void fillCombatRelations(rules::CardFacts &facts,
     }
     if (inCombat && onBattlefield(source)) {
         if (const Server_Card *host = source->getParentCard(); onBattlefield(host)) {
-            if (const CombatAttack *hostAttack = combat.findAttack(keyOf(host).first, keyOf(host).second)) {
-                facts.combat.blockingAttachedSourceKnown = true;
-                facts.combat.blockingAttachedSource = hostAttack->blockers.contains(keyOf(card));
-            }
+            const CombatAttack *hostAttack = combat.findAttack(keyOf(host).first, keyOf(host).second);
+            facts.combat.blockingAttachedSourceKnown = true;
+            facts.combat.blockingAttachedSource = hostAttack && hostAttack->blockers.contains(keyOf(card));
         }
     }
     // Q1c: the combat forms that name the cards an Effect remembered. A match is settled at once; a "no" needs every
@@ -1863,6 +1868,71 @@ QStringList selfHiddenKeywordsInZone(const rules::CardScriptLibrary &library,
     return out;
 }
 
+/// MANA-ABILITY-PROPS: what @p face's mana abilities can produce (letters in WUBRGC order) and whether it has any,
+/// read from the printed script and @p types (which include granted basic land types). The facts are one-sided: a
+/// found ability and a listed type are certain, while producedManaKnown is false when one ability's output can't be
+/// enumerated (a reflected, chosen or commander-identity source).
+void readManaAbilities(const rules::CardFace &face, const QStringList &types, rules::CardFacts &facts)
+{
+    const auto addProduced = [&facts](const QString &letters) {
+        for (const QChar letter : letters) {
+            const QString one(letter);
+            if (!facts.producedMana.contains(one)) {
+                facts.producedMana.append(one);
+            }
+        }
+    };
+    facts.manaFactsKnown = true;
+    facts.producedManaKnown = true;
+    facts.activatedAbilitiesKnown = true;
+    int rawManaLines = 0;
+    for (const rules::ScriptAbility &line : face.abilities) {
+        if (line.kind != QLatin1String("AB")) {
+            continue;
+        }
+        facts.hasActivatedAbility = true;
+        if (rules::Cost::parse(line.param(QStringLiteral("Cost"))).tap) {
+            facts.hasTapAbility = true;
+        } else {
+            facts.hasNonTapActivatedAbility = true;
+        }
+        if (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected")) {
+            ++rawManaLines;
+            facts.hasManaAbility = true;
+        }
+    }
+    if (!rules::manaBonuses(face).isEmpty()) {
+        facts.hasManaAbility = true; // a triggered mana ability counts (Forge's CardState.hasManaAbility)
+    }
+    int parsedManaLines = 0;
+    for (const rules::ManaAbility &mana : rules::manaAbilities(face, types)) {
+        facts.hasManaAbility = true;
+        facts.hasActivatedAbility = true;
+        if (mana.taps) {
+            facts.hasTapAbility = true;
+        } else {
+            facts.hasNonTapActivatedAbility = true; // a `Q` (untap) mana ability
+        }
+        if (mana.source.startsWith(QLatin1String("A:"))) {
+            ++parsedManaLines;
+        }
+        addProduced(mana.fixed);
+        if (mana.choose) {
+            if (mana.options.isEmpty() || mana.commanderIdentity || mana.chosenColor) {
+                facts.producedManaKnown = false;
+            } else {
+                addProduced(mana.options);
+            }
+        }
+        if (mana.reflected || mana.eachColor || mana.doublePool || !mana.unsupported.isEmpty()) {
+            facts.producedManaKnown = false;
+        }
+    }
+    if (rawManaLines != parsedManaLines) {
+        facts.producedManaKnown = false; // a mana line whose cost the mana path cannot shape: its output is unread
+    }
+}
+
 /// readHost is false when the facts are those of an attachment's host: a host's own host is never read, so a pair of
 /// permanents attached to each other can't loop.
 rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
@@ -2115,6 +2185,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                         break;
                     }
                 }
+                // SHARES-REFS `LastCastThisTurn`: the colours of the spell cast most recently this turn. With no
+                // cast yet the reference is known and empty: nothing shares a colour with it.
+                facts.lastCastColorRef.known = true;
+                if (!history->casts.isEmpty()) {
+                    const rules::SpellFacts &lastCast = history->casts.last().spell;
+                    facts.lastCastColorRef.known = lastCast.colorsKnown;
+                    facts.lastCastColorRef.colors = lastCast.colors;
+                }
             }
             // CAST-RECORD `activated`: a planeswalker's activated abilities are its loyalty abilities, recorded per
             // turn epoch.
@@ -2250,6 +2328,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.copiedSpell = spellZone->getName() == ZoneNames::STACK && facts.isToken &&
                                 !card->isOfferedAbility() && !card->isOfferedTrigger();
         }
+        // The script of the face read below, kept for the mana-ability facts (which need the final types).
+        const rules::CardFace *manaFace = nullptr;
         if (card->getFaceDown()) {
             facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
             facts.types = {QStringLiteral("Creature")};
@@ -2284,12 +2364,19 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.colors = {QStringLiteral("Green")};
             }
         } else if (const rules::CardFace *face = printedFaceOf(library, card)) {
+            manaFace = face;
             facts.typesKnown = true;
             // CHOSEN-STATE: printed colours, for `ChosenColor`.
             facts.colorsKnown = rules::faceColors(face->colors, face->manaCost, facts.colors);
             if (card->getCopyMods().setsColor) { // a copy's "except it's red" (CR 707.9b)
                 facts.colorsKnown = true;
                 facts.colors = card->getCopyMods().colors;
+            }
+            for (const QString &color : card->getCopyMods().addColors) { // "in addition to its other colors"
+                facts.colorsKnown = true;
+                if (!facts.colors.contains(color)) {
+                    facts.colors.append(color);
+                }
             }
             if (rules::keywordsHaveDevoid(face->keywords)) {
                 facts.colorsKnown = true; // KW-DEVOID: a characteristic-defining ability, colourless in every zone
@@ -2415,6 +2502,19 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 }
             }
         }
+        // MANA-ABILITY-PROPS: the card's own mana and activated abilities, from its script and final types (a
+        // granted land type adds its intrinsic mana ability). Granted and lost abilities are not applied here: these
+        // are cached base facts, and the one-sided Known flags keep an unread board from answering No.
+        if (manaFace && !keywordWalkActive() && !abilityLossWalkActive() && !grantingTypes) {
+            readManaAbilities(*manaFace, facts.types, facts);
+            if (facts.typesMutable) {
+                // A type a static may change could add an intrinsic mana ability (and with it an activated one), so
+                // none of the three answers is complete.
+                facts.manaFactsKnown = false;
+                facts.producedManaKnown = false;
+                facts.activatedAbilitiesKnown = false;
+            }
+        }
         // SET-COLOR-STATIC: layer 5 (CDAs first, then non-CDA statics and Animate color changes ordered by timestamp),
         // in the zones each line names.
         if (readHost && !card->getFaceDown()) {
@@ -2530,8 +2630,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // graveyard, so this is read in every zone, not only on the battlefield.
         if (auto *controller = qobject_cast<Server_Player *>(zone->getPlayer())) {
             facts.controllerIsCorruptedKnown = true;
-            const Server_Counter *poison =
-                controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
+            const Server_Counter *poison = controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
             facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
         }
         const QString &zoneName = zone->getName();
@@ -2663,6 +2762,26 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             cachedBase.imprintedKnown = false;
             cachedBase.isImprinted = false;
             baseMap->insert(card, std::move(cachedBase));
+        }
+        // `Above`: the card is above the source in the same graveyard. The server keeps the top card first, so a
+        // lower index is above. Read after the base-facts caches: it is relative to the source of this read.
+        if (source && card->getZone() && source->getZone() == card->getZone() &&
+            card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE)) {
+            const QList<Server_Card *> &zoneCards = card->getZone()->getCards();
+            int selfIndex = -1;
+            int sourceIndex = -1;
+            for (int i = 0; i < zoneCards.size(); ++i) {
+                if (zoneCards.at(i) == card) {
+                    selfIndex = i;
+                }
+                if (zoneCards.at(i) == source) {
+                    sourceIndex = i;
+                }
+            }
+            if (selfIndex >= 0 && sourceIndex >= 0) {
+                facts.aboveSourceKnown = true;
+                facts.aboveSource = selfIndex < sourceIndex;
+            }
         }
         const bool cardOffTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
         std::optional<bool> tableMutable;
@@ -3263,6 +3382,36 @@ void attachNestedFacts(const rules::CardScriptLibrary &library,
         facts.sourceFacts = std::move(sourceFacts);
     }
 }
+
+/// `Spell.IsTargeting <sel>`: the targets of a stack object, from the arrows its caster drew from it. Done in
+/// factsOf, outside buildFacts, so the base-facts caches never carry one card's targets.
+void fillStackTargetFacts(const rules::CardScriptLibrary &library,
+                          rules::CardFacts &facts,
+                          const Server_Card *card,
+                          bool youControl)
+{
+    if (!facts.onStackZone || !card->getZone()) {
+        return;
+    }
+    const auto *caster = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+    if (!caster) {
+        return;
+    }
+    facts.stackTargetsKnown = true;
+    facts.stackCasterId = caster->getPlayerId();
+    const int youId = youPlayerIdOf(facts, youControl);
+    for (const Server_Arrow *arrow : caster->getArrows()) {
+        if (!arrow || arrow->getStartCard() != card) {
+            continue;
+        }
+        if (const auto *target = dynamic_cast<const Server_Card *>(arrow->getTargetItem())) {
+            facts.targetCardFacts.append(
+                std::make_shared<rules::CardFacts>(relatedFacts(library, target, youId, false, false)));
+        } else if (const auto *player = dynamic_cast<const Server_Player *>(arrow->getTargetItem())) {
+            facts.targetPlayerIds.append(player->getPlayerId());
+        }
+    }
+}
 } // namespace
 
 void rebaseNestedYou(rules::CardFacts &facts, int youId)
@@ -3305,7 +3454,18 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
     rules::CardFacts facts =
         buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
+    // MANA-ABILITY-PROPS: the source's producible mana, for `canProduceSameManaTypeWith` (Forge compares the card
+    // with the ability's source). Printed types only: a granted land type is not read here.
+    if (source && !grantingTypes && !keywordWalkActive() && !abilityLossWalkActive()) {
+        if (const rules::CardFace *sourceFace = printedFaceOf(library, source)) {
+            rules::CardFacts sourceMana;
+            readManaAbilities(*sourceFace, sourceFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts), sourceMana);
+            facts.sourceProducedMana = sourceMana.producedMana;
+            facts.sourceProducedManaKnown = sourceMana.producedManaKnown;
+        }
+    }
     attachNestedFacts(library, facts, card, source, youControl);
+    fillStackTargetFacts(library, facts, card, youControl);
     attachPowerExtremes(library, facts, card);
     return facts;
 }
@@ -3347,7 +3507,7 @@ void fillDamagedByFacts(rules::CardFacts &facts,
         if (remembered) {
             nested->rememberedKnown = true;
             nested->isRemembered = std::any_of(remembered->cbegin(), remembered->cend(),
-                                              [damager](const Server_Card *each) { return each == damager; });
+                                               [damager](const Server_Card *each) { return each == damager; });
         }
         facts.damagedBySources.append(std::move(nested));
     }
@@ -3553,7 +3713,7 @@ bool selectorDependsOnSource(const QString &sourceText)
         QStringLiteral("Parent"),    QStringLiteral("Source"),   QStringLiteral("Same"),
         QStringLiteral("Attacking"), QStringLiteral("Blocked"),  QStringLiteral("Blocking"),
         QStringLiteral("Triggered"), QStringLiteral("Chosen"),   QStringLiteral("Targeted"),
-        QStringLiteral("Paired")};
+        QStringLiteral("Paired"),    QStringLiteral("Above")};
     for (const QString &token : sourceTokens) {
         if (sourceText.contains(token, Qt::CaseInsensitive)) {
             return true;
@@ -3955,12 +4115,21 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
     return *buildBoardShared(players, library, controller, source, typesMutable);
 }
 
+namespace
+{
+/// The permanents @p who controls of @p type, counted with the types they have now (defined below).
+std::optional<int>
+countPermanentsOfType(const rules::CardScriptLibrary &library, const Server_Player *who, const QString &type);
+} // namespace
+
 rules::Match phaseGateHolds(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const rules::TriggerSpec &spec,
                             const rules::CardFace &face,
                             const Server_Player *controller,
-                            const Server_Card *source)
+                            const Server_Card *source,
+                            const Server_Card *triggeredCard,
+                            const rules::TriggerContext *context)
 {
     if (!spec.gate.conditional) {
         return rules::Match::Yes;
@@ -3989,6 +4158,33 @@ rules::Match phaseGateHolds(Server_Game *game,
         if (!history || history->crimes.value(controller->getPlayerId()) <= 0) {
             return rules::Match::No;
         }
+    } else if (spec.designation == rules::TriggerSpec::DesignationCondition::PlayerWithMostType) {
+        // "if a player controls more Wizards than each other player": a unique maximum of the type count.
+        int best = -1;
+        int holders = 0;
+        for (const Server_Player *player : livePlayers(game)) {
+            const std::optional<int> count = countPermanentsOfType(library, player, spec.designationType);
+            if (!count) {
+                return rules::Match::Unknown; // a hidden or mutable permanent: never guess
+            }
+            if (*count > best) {
+                best = *count;
+                holders = 1;
+            } else if (*count == best) {
+                ++holders;
+            }
+        }
+        if (holders != 1 || best <= 0) {
+            return rules::Match::No; // a tie (or nobody) means "the player with the most" names no one
+        }
+    } else if (spec.designation == rules::TriggerSpec::DesignationCondition::DefenderHasMostLife) {
+        // `TriggeredDefender.withMostLife`: the attacked player, which only the attack event describes.
+        if (!context || !context->attackedKnown) {
+            return rules::Match::Unknown;
+        }
+        if (!context->attackedHasMostLife) {
+            return rules::Match::No;
+        }
     } else if (spec.designation != rules::TriggerSpec::DesignationCondition::None) {
         const bool initiative = spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
         const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE
@@ -3998,7 +4194,7 @@ rules::Match phaseGateHolds(Server_Game *game,
             return rules::Match::No;
         }
     }
-    return gateConditionHolds(game, library, spec.gate, face, controller, source);
+    return gateConditionHolds(game, library, spec.gate, face, controller, source, triggeredCard);
 }
 
 rules::Match gateConditionHolds(Server_Game *game,
@@ -4006,7 +4202,8 @@ rules::Match gateConditionHolds(Server_Game *game,
                                 const rules::StaticCondition &condition,
                                 const rules::CardFace &face,
                                 const Server_Player *controller,
-                                const Server_Card *source)
+                                const Server_Card *source,
+                                const Server_Card *triggeredCard)
 {
     if (!condition.conditional) {
         return rules::Match::Yes;
@@ -4079,6 +4276,15 @@ rules::Match gateConditionHolds(Server_Game *game,
         if (own.countersKnown) {
             board.sourceCounters = own.counters;
         }
+    }
+    // The card the event was about (the creature that entered), for `Condition$ Evolve`: it compares this card with
+    // the source. A caller that doesn't have it leaves the condition Unknown, never false.
+    if (triggeredCard) {
+        const Server_AbstractPlayer *cardController =
+            triggeredCard->getZone() ? triggeredCard->getZone()->getPlayer() : nullptr;
+        board.triggeredCard = factsOf(library, triggeredCard,
+                                      cardController && cardController->getPlayerId() == controller->getPlayerId(),
+                                      triggeredCard == source);
     }
     // The mana spent to cast the source (`CastSA>Count$Adamant_N`): known only when CostPayer recorded it. A card
     // moved onto the battlefield with nothing recorded may be an uncast put-in or a cast made by hand, and the server

@@ -57,8 +57,11 @@ TEST(DefcardMemoryZoneForms, ZoneScopedFormsAreReadByZoneMovesOnly)
     EXPECT_EQ(DefinedSpec::parse("ValidExile Card").reasons("Play", false),
               QStringList{QStringLiteral("defined:Play.ValidExile Card")});
     // Any other effect acts on the battlefield and can't reach a card in that zone.
-    EXPECT_EQ(hand.reasons("Pump", true), QStringList{QStringLiteral("defined:Pump.ValidHand Card.YouOwn")});
+    EXPECT_EQ(hand.reasons("PutCounter", true),
+              QStringList{QStringLiteral("defined:PutCounter.ValidHand Card.YouOwn")});
     EXPECT_EQ(hand.reasons("Destroy", false), QStringList{QStringLiteral("defined:Destroy.ValidHand Card.YouOwn")});
+    // #2563: a Pump reads it where its PumpZone$ reaches (ChangeZoneAndPutCounterReadValidSelectors below).
+    EXPECT_EQ(hand.reasons("Pump", true), QStringList{});
     // A selector the server doesn't understand still names its part.
     const DefinedSpec unreadable = DefinedSpec::parse("ValidExile Creature.Bogus$Prop");
     EXPECT_TRUE(unreadable.reasons("ChangeZone", false).contains(QStringLiteral("valid:Bogus$Prop")));
@@ -128,7 +131,13 @@ TEST(DefcardMemoryZoneForms, ChangeZoneAndPutCounterReadValidSelectors)
     // A zone-scoped form is read by the move's own Defined check and by its origin policy.
     EXPECT_TRUE(supported(card(QStringLiteral("ChangeZone | Defined$ ValidHand Card.nonChosenCard | Origin$ Hand | "
                                               "Destination$ Exile"))));
-    // An effect that can't reach the zone keeps the form manual.
-    EXPECT_TRUE(reasons(card(QStringLiteral("Pump | Defined$ ValidLibrary Creature | NumAtt$ 1")))
-                    .contains(QStringLiteral("defined:Pump.ValidLibrary Creature")));
+    // #2563: a Pump that can't reach the zone keeps the form manual; one whose PumpZone$ names it reads it.
+    EXPECT_EQ(reasons(card(QStringLiteral("Pump | Defined$ ValidLibrary Creature | NumAtt$ 1"))),
+              QStringList{QStringLiteral("param:Pump.PumpZone")});
+    EXPECT_EQ(reasons(card(QStringLiteral("Pump | Defined$ ValidLibrary Creature | PumpZone$ Hand | NumAtt$ 1 | "
+                                          "Duration$ Perpetual"))),
+              QStringList{QStringLiteral("param:Pump.PumpZone")});
+    EXPECT_EQ(reasons(card(QStringLiteral("Pump | Defined$ ValidLibrary Creature | PumpZone$ Library | NumAtt$ 1 | "
+                                          "Duration$ Perpetual"))),
+              QStringList{});
 }

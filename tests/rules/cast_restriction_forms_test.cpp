@@ -82,9 +82,14 @@ TEST(CostModifierForms, AnyActivatorIsReadButASpellFilterIsNotIgnored)
     const CostModifier anyone = mod("Mode$ ReduceCost | ValidTarget$ Card.Self | Activator$ Player | Type$ Spell | Amount$ 2");
     EXPECT_EQ(anyone.activator, CostModifier::Activator::Any);
     EXPECT_TRUE(anyone.isSupported());
-    // `ValidSpell$ Spell.Buyback` names spells the server can't tell apart: it must not price every spell.
-    const CostModifier buyback = mod("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Buyback | Activator$ Player | Amount$ 2");
-    EXPECT_FALSE(buyback.isSupported());
-    EXPECT_FALSE(coverageReasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Buyback | Activator$ Player | Amount$ 2").isEmpty());
+    // `ValidSpell$ Spell.Buyback` names how the spell is cast: the shared selector reads it and the pricing seam
+    // judges it against the buyback the payer chose.
+    const CostModifier buyback =
+        mod("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Buyback | Activator$ Player | Amount$ 2");
+    EXPECT_TRUE(buyback.isSupported());
+    EXPECT_EQ(buyback.applies, CostModifier::Applies::Spell);
+    EXPECT_TRUE(coverageReasons(
+                    "Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Buyback | Activator$ Player | Amount$ 2")
+                    .isEmpty());
     EXPECT_FALSE(coverageReasons("Mode$ ReduceCost | ValidCard$ Card | Activator$ Player.EnchantedBy | Amount$ 2").isEmpty());
 }
