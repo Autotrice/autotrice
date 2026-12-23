@@ -97,7 +97,7 @@ TEST(TgtZoneAttributionTest, ContinuousStaticReportsEachAffectedZone)
 
 TEST(TgtZoneAttributionTest, TriggerZonesKeepTheirTagPerZone)
 {
-    // Exile and Hand are watched now; Ante is not, so the list is refused and each zone the list names keeps its tag.
+    // Exile and Hand are watched now; Ante is not, so the list is refused. The zones the reader knows keep their tag.
     const QString text =
         QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature\nPT:1/1\n"
                        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self "
