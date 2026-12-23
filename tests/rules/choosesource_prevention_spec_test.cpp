@@ -85,10 +85,10 @@ TEST(ChoosesourcePreventionSpec, PlainPreventAllThisTurn)
     EXPECT_TRUE(spec.prevention.chosenSource);
     EXPECT_FALSE(spec.prevention.nextOnly);
     EXPECT_TRUE(spec.prevention.supported());
-    // No ValidTarget$: the shield would have to be keyed on the source alone, which the server does not do yet.
+    // No ValidTarget$: the shield is keyed on the source alone and covers any victim (t8-407).
     const QString anyTarget =
         QStringLiteral("Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | Prevent$ True");
-    EXPECT_FALSE(parse(anyTarget, QString()).prevention.supported());
+    EXPECT_TRUE(parse(anyTarget, QString()).prevention.supported());
 }
 
 TEST(ChoosesourcePreventionSpec, OtherTargetStaysManual)
@@ -166,7 +166,8 @@ const QString kChosen = QStringLiteral("Card.ChosenCardStrict,Emblem.ChosenCard"
 TEST(EffectOnceShieldSpec, ChosenSourceNoVictimStaysRefused)
 {
     // Penance / Pilgrim of Justice: no ValidTarget (any victim). One event can hit several victims at once and the
-    // shield would be used up by the first, so it stays manual.
+    // once-only shield would be used up by the first, so it stays manual (the turn-long form is read, see
+    // ChoosesourcePreventionSpec.PlainPreventAllThisTurn).
     const EffectStaticSpec spec =
         effectSpec("", onceLine("Card.ChosenCardStrict+BlackSource,Card.ChosenCardStrict+RedSource"));
     EXPECT_FALSE(spec.supported());
