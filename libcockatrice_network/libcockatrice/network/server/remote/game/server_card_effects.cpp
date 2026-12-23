@@ -720,12 +720,139 @@ void regenerateCard(Server_Game *game,
         mutators::setCardDamage(controller, ges, card->getId(), 0);
     }
     record.steps.append(undoStep);
+    // t8-488: the shield's `RegenerationAbility$` follow-up is queued, not run here: a destroy-all may regenerate
+    // several creatures, and each follow-up runs once the destroy finished (drained after the steps).
+    if (found && !shield.regenFollowUpSvar.isEmpty()) {
+        RegenFollowUp followUp;
+        followUp.playerId = playerId;
+        followUp.cardId = card->getId();
+        followUp.casterId = shield.regenFollowUpCasterId;
+        followUp.sourceCard = shield.regenFollowUpSource;
+        followUp.sourceName = shield.sourceName;
+        followUp.face = shield.regenFollowUpFace;
+        followUp.svar = shield.regenFollowUpSvar;
+        record.regenFollowUps.append(followUp);
+    }
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::REGENERATED);
     notice.set_card_id(card->getId());
     notice.set_card_name(nameOf(card).toStdString());
     notice.set_value(undoStep.delta);
     ges.enqueueGameEvent(notice, noticePlayerId);
+}
+
+/// Runs the `RegenerationAbility$` follow-ups queued while the steps of one resolve ran. Each is a chain of its own,
+/// run after the destroy (or damage deal) finished: the regenerated permanent is its `ReplacedCard` (rewritten to
+/// `Remembered`, as a replacement body does) and its controller is `ReplacedPlayer`. Undo steps go to the same
+/// record, so the resolve still undoes as one unit.
+void runRegenFollowUps(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       ResolveRecord &record,
+                       GameEventStorage &ges)
+{
+    if (record.regenFollowUps.isEmpty()) {
+        return;
+    }
+    const QList<RegenFollowUp> queued = record.regenFollowUps;
+    record.regenFollowUps.clear();
+    const QList<Server_Player *> players = livePlayers(game);
+    for (const RegenFollowUp &followUp : queued) {
+        Server_Player *controller = nullptr;
+        Server_Player *caster = nullptr;
+        for (Server_Player *player : players) {
+            if (player->getPlayerId() == followUp.playerId) {
+                controller = player;
+            }
+            if (player->getPlayerId() == followUp.casterId) {
+                caster = player;
+            }
+        }
+        Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *card = table ? table->getCard(followUp.cardId) : nullptr;
+        if (!caster || !card) {
+            continue;
+        }
+        const rules::CardScriptLibrary::Lookup lookup = library.find(followUp.sourceName);
+        if (!lookup) {
+            continue;
+        }
+        const rules::CardFace *face =
+            lookup.face >= 0 ? &lookup.script->faces[lookup.face] : &lookup.script->faces.first();
+        for (const rules::CardFace &each : lookup.script->faces) {
+            if (!followUp.face.isEmpty() && each.name == followUp.face) {
+                face = &each;
+                break;
+            }
+        }
+        Server_Card *source = nullptr;
+        if (auto *object = qobject_cast<Server_Card *>(followUp.sourceCard.data())) {
+            source = serverrules::findCardByObject(game, object);
+        }
+        if (!source && !followUp.sourceName.isEmpty()) {
+            // The card may have moved zones (a new object): any copy of the same card holds the same script.
+            for (Server_Player *player : players) {
+                for (Server_CardZone *zone : player->getZones()) {
+                    const QList<Server_Card *> cards = zone->getCards();
+                    const auto it = std::find_if(cards.cbegin(), cards.cend(), [&](const Server_Card *each) {
+                        return each->getName() == followUp.sourceName;
+                    });
+                    if (it != cards.cend()) {
+                        source = *it;
+                        break;
+                    }
+                }
+                if (source) {
+                    break;
+                }
+            }
+        }
+        RememberedCards remembered;
+        remembered.produced = true;
+        remembered.cards = {card};
+        QString next = followUp.svar;
+        QSet<QString> ran;
+        while (!next.isEmpty() && !ran.contains(next)) {
+            ran.insert(next);
+            QString text = face->svars.value(next);
+            text.replace(QLatin1String("ReplacedCardController"), QLatin1String("ReplacedPlayer"));
+            text.replace(QLatin1String("ReplacedCard"), QLatin1String("Remembered"));
+            const rules::ScriptAbility link = rules::ScriptAbility::parse(text);
+            const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api);
+            if (!handler) {
+                break;
+            }
+            EffectPlanContext ctx;
+            ctx.game = game;
+            ctx.caster = caster;
+            ctx.library = &library;
+            // The source reads its own SVars (the follow-up may name more of them); a card that left is still found.
+            ctx.spell = source ? source : card;
+            ctx.sourcePermanent = card;
+            ctx.svars = &face->svars;
+            ctx.players = players;
+            ctx.remembered = &remembered;
+            ctx.targeted = true;
+            ctx.targetCard = card;
+            ctx.targetController = controller;
+            ctx.targetZone = ZoneNames::TABLE;
+            ctx.parentTargets = {{nullptr, card, controller}};
+            ctx.targets = ctx.parentTargets;
+            ctx.chainTargets = ctx.parentTargets;
+            ctx.definedPlayers = [caster](const QString &) { return QList<Server_Player *>{caster}; };
+            EffectPlan plan;
+            const QString reason = handler->plan(link, ctx, plan);
+            if (!reason.isEmpty()) {
+                // The support check accepted the script; a refusal here is a card the server can't finish.
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), followUp.sourceName, {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                break;
+            }
+            for (const auto &effect : plan.effects) {
+                effect->execute(ges, record.steps);
+            }
+            next = link.param(QStringLiteral("SubAbility")).trimmed();
+        }
+    }
 }
 
 bool hasType(const rules::CardFace *face, const QString &type)
@@ -12554,6 +12681,8 @@ QString runResolveSegment(SegmentContext &seg,
                 break;
         }
     }
+    // t8-488: the `RegenerationAbility$` follow-ups of the shields used above run now, after the destroy finished.
+    runRegenFollowUps(game, library, record, ges);
     // F3-1: a card a later link moved is still the one this resolve imprinted (CR 400.7 is for later resolves).
     for (const Step &plannedStep : steps) {
         if (plannedStep.kind == Step::Handler && plannedStep.effect) {
@@ -15045,6 +15174,8 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     for (const Damaged &m : regenerated) {
         regenerateCard(game, library, m.controller, m.card, record, ges, noticePlayerId);
     }
+    // t8-488: the shields' follow-ups run once the whole lethal pass finished, not between the creatures.
+    runRegenFollowUps(game, library, record, ges);
 
     for (const Flag &flag : flags) {
         Event_GameLogNotice notice;
