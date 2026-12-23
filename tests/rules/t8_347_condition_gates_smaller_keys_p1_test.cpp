@@ -63,8 +63,8 @@ TEST(ConditionGatesSmallerKeys, UntapRememberedRefusesAnUnknownConditionZone)
 // TOKEN-ISPRESENT: an activation gate's selector still has to be one the shared reader understands.
 TEST(ConditionGatesSmallerKeys, TokenActivationIsPresentStillRefusesAnUnknownProperty)
 {
-    const QStringList reasons =
-        linkReasons(QStringLiteral("AB$ Token | TokenScript$ c_a_treasure_sac | IsPresent$ Creature.YouCtrl+NoSuchThing"));
+    const QStringList reasons = linkReasons(
+        QStringLiteral("AB$ Token | TokenScript$ c_a_treasure_sac | IsPresent$ Creature.YouCtrl+NoSuchThing"));
     EXPECT_FALSE(reasons.isEmpty());
 }
 

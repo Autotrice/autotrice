@@ -448,7 +448,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                                      : word == QLatin1String("b") ? QStringLiteral("black")
                                      : word == QLatin1String("r") ? QStringLiteral("red")
                                      : word == QLatin1String("g") ? QStringLiteral("green")
-                                                                 : word;
+                                                                  : word;
                 if (!name.isEmpty() && !out.contains(name)) {
                     out.append(name);
                 }
