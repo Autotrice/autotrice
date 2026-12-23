@@ -135,13 +135,28 @@ const char *kScripts[][2] = {
                    "A:SP$ RepeatEach | RepeatCards$ Creature.OppCtrl | RepeatSubAbility$ DBA\n"
                    "SVar:DBA:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | "
                    "DefinedPlayer$ RememberedOwner | Mandatory$ True | ChangeNum$ 1\n"},
+    {"blim", "Name:Test Blim\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
+             "SVar:DBA:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ X\n"
+             "SVar:X:Count$Valid Permanent.RememberedPlayerCtrl/Minus.Y\n"
+             "SVar:Y:Count$Valid Permanent.RememberedPlayerCtrl+RememberedPlayerOwn\n"},
+    {"ravager", "Name:Test Ravager\nManaCost:B\nTypes:Sorcery\n"
+                "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
+                "SVar:DBA:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ X\n"
+                "SVar:X:PlayerCountRemembered$LifeTotal/ThirdUp\n"},
+    {"excruciator", "Name:Test Excruciator\nManaCost:B\nTypes:Sorcery\n"
+                    "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
+                    "SVar:DBA:DB$ Dig | DigNum$ X | ChangeNum$ All | Defined$ Player.IsRemembered | "
+                    "DestinationZone$ Exile | ExileFaceDown$ True | NoReveal$ True | SkipReorder$ True\n"
+                    "SVar:X:Count$ValidLibrary Card.RememberedPlayerCtrl/Minus.6\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Creatures", "Test Graves", "Test Burn", "Test Less", "Test Cull", "Test Turn",
-                             "Test Wrath", "Test Gain", "Test Sac Grave", "Test Owner Loop", "Test Owner Card"}) {
+                             "Test Wrath", "Test Gain", "Test Sac Grave", "Test Owner Loop", "Test Owner Card",
+                             "Test Blim", "Test Ravager", "Test Excruciator"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -306,6 +321,28 @@ protected:
         EXPECT_EQ(players[1]->getLifeTotal(), b);
         EXPECT_EQ(players[2]->getLifeTotal(), c);
     }
+
+    void setLife(int a, int b, int c)
+    {
+        GameEventStorage ges;
+        players[0]->changeLife(a - players[0]->getLifeTotal(), ges);
+        players[1]->changeLife(b - players[1]->getLifeTotal(), ges);
+        players[2]->changeLife(c - players[2]->getLifeTotal(), ges);
+    }
+
+    /// Leaves @p keep cards in @p player's library, moving the rest to their graveyard.
+    static void trimLibrary(Server_Player *player, int keep)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        ASSERT_GE(deck->getCards().size(), keep);
+        while (deck->getCards().size() > keep) {
+            CardToMove cardToMove;
+            cardToMove.set_card_id(keep); // a hidden zone names a card by its index, not its id
+            GameEventStorage ges;
+            ASSERT_EQ(player->moveCard(ges, deck, {&cardToMove}, zone(player, ZoneNames::GRAVE), 0, 0),
+                      Response::RespOk);
+        }
+    }
 };
 
 TEST_F(RepeatEachPlayerCountsTest, EachPlayerLosesLifeForTheirOwnCreatures)
@@ -374,6 +411,49 @@ TEST_F(RepeatEachPlayerCountsTest, ANegativeAmountIsZero)
     put(players[2], "Test Bear");
     ASSERT_EQ(cast("Test Less"), Response::RespOk);
     expectLife(40, 39, 40);
+}
+
+// The math operand is itself a per-iteration count (Blim): controlled permanents minus owned ones reads
+// the pass player as the targeted player, not the chain's remembered set.
+TEST_F(RepeatEachPlayerCountsTest, AMathOperandThatIsItselfAPerIterationCountIsRead)
+{
+    startGame();
+    put(players[2], "Test Bear");
+    put(players[2], "Test Bear");
+    Server_Card *stolen = put(players[0], "Test Bear");
+    ASSERT_NE(stolen, nullptr);
+    CardToMove move;
+    move.set_card_id(stolen->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[2], ZoneNames::TABLE),
+                                   0, 0),
+              Response::RespOk);
+    ASSERT_EQ(count(players[2], ZoneNames::TABLE), 3);
+    ASSERT_EQ(cast("Test Blim"), Response::RespOk);
+    expectLife(40, 40, 39); // 3 controlled - 2 owned
+}
+
+// A player stat is read for each pass and rounded a third up (Dire Fleet Ravager): 20 -> 13, 7 -> 4.
+TEST_F(RepeatEachPlayerCountsTest, APlayerStatRoundedAThirdUpReadsEachPass)
+{
+    startGame();
+    setLife(20, 7, 40);
+    ASSERT_EQ(cast("Test Ravager"), Response::RespOk);
+    expectLife(13, 4, 26);
+}
+
+// The library count reads the targeted player's library (Doomsday Excruciator): a 10-card library exiles 4.
+// Only the caster's pass is read here: the resolver refuses a second library look in the same resolve.
+TEST_F(RepeatEachPlayerCountsTest, ALibraryCountReadsThePassPlayer)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Excruciator", ZoneNames::STACK); // out of the trimmed library
+    ASSERT_NE(spell, nullptr);
+    trimLibrary(players[0], 10);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), 6);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE), 4);
 }
 
 TEST_F(RepeatEachPlayerCountsTest, AnUnknownCardMakesTheEffectManual)

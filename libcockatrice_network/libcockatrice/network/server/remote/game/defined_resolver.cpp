@@ -914,6 +914,11 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 // colour or name; a selector over these cards reads it (`Bookkeeping | RememberAll$
                 // Creature.ChosenType`), the same way counts over the board read it (effectsupport::buildBoardShared).
                 effectsupport::applySpellChosenType(facts, ctx.remembered);
+                // PLAYER-RELATIVE: `TargetedPlayerCtrl` / `OwnedBy TargetedPlayer` read this link's target player, as
+                // the board builder fills them (a CopyPermanent of `Valid Creature.TargetedPlayerCtrl`).
+                facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+                facts.controlledByTarget = ctx.targetPlayer == player;
+                facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
                 if (battlefield) {
                     // COMBAT-SELECTOR-PROPS: `blockedBySource` and kin read the current combat and the
                     // remembered cards.
@@ -927,7 +932,6 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                     // OWNED-BY: the ids an `OwnedBy <spec>` word can name in this resolve; an id it does not
                     // have stays -1, which answers Unknown rather than No.
                     facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
-                    facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
                     facts.ownedBy.parentTarget =
                         ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
                     if (ctx.spell && ctx.spell->isOfferedTrigger()) {

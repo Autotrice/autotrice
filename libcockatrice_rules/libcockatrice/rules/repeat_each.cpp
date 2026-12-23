@@ -79,6 +79,12 @@ int RepeatEachPlan::rounded(int value, const QString &round)
     if (round == QLatin1String("HalfDown")) {
         return value / 2;
     }
+    if (round == QLatin1String("ThirdUp")) {
+        return (value + 2) / 3;
+    }
+    if (round == QLatin1String("ThirdDown")) {
+        return value / 3;
+    }
     return value;
 }
 
@@ -287,8 +293,9 @@ void parseTypesFrom(const QString &text, RepeatEachPlan &plan, QStringList &reas
 
 bool parseAmount(const QString &text, RepeatEachPlan::Amount &out)
 {
-    static const QRegularExpression shape(QStringLiteral(
-        "^PlayerCountRemembered\\$(LifeTotal|CardsInHand|CardsInLibrary|CardsInGraveyard)(?:/(HalfUp|HalfDown))?$"));
+    static const QRegularExpression shape(
+        QStringLiteral("^PlayerCountRemembered\\$(LifeTotal|CardsInHand|CardsInLibrary|CardsInGraveyard)"
+                       "(?:/(HalfUp|HalfDown|ThirdUp|ThirdDown))?$"));
     const QRegularExpressionMatch m = shape.match(text.trimmed());
     if (!m.hasMatch()) {
         return false;
@@ -297,6 +304,11 @@ bool parseAmount(const QString &text, RepeatEachPlan::Amount &out)
     out.round = m.captured(2);
     return true;
 }
+
+bool parseCountAmount(const QString &text,
+                      const QMap<QString, QString> &svars,
+                      RepeatEachPlan::Amount &out,
+                      int depth = 0);
 
 /// An amount (`X`, or signed: `-X`) whose SVar counts the iteration player's own counters
 /// (`PlayerCountRemembered$Counters.Poison`).
@@ -310,14 +322,20 @@ bool namesRememberedPlayerCounters(const QString &value, const QMap<QString, QSt
 }
 
 /// The SVars a per-iteration count may name in its math. One that reads the chain's own remembered, targeted or
-/// chosen state is not the iteration's, so it is left out and CountExpr refuses the expression that names it.
-QMap<QString, QString> iterationSvars(const QMap<QString, QString> &svars)
+/// chosen state is not the iteration's, so it is left out and CountExpr refuses the expression that names it - unless
+/// it is itself a count of the iteration player's cards, which is rewritten the same way and kept.
+QMap<QString, QString> iterationSvars(const QMap<QString, QString> &svars, int depth = 0)
 {
     static const QRegularExpression chainState(QStringLiteral("Remember|Target|Trigger|Chosen|Imprint"));
     QMap<QString, QString> out;
     for (auto it = svars.cbegin(); it != svars.cend(); ++it) {
         if (!chainState.match(it.value()).hasMatch()) {
             out.insert(it.key(), it.value());
+            continue;
+        }
+        RepeatEachPlan::Amount operand;
+        if (depth < 2 && parseCountAmount(it.value(), svars, operand, depth + 1)) {
+            out.insert(it.key(), operand.stat);
         }
     }
     return out;
@@ -330,8 +348,9 @@ bool namesChainState(const QString &selector)
     static const QRegularExpression chainState(
         QStringLiteral("Remember|Target|Trigger|Chosen|Imprint|Defend|Source|AttachedBy|EquippedBy|EnchantedBy"));
     QString rest = selector;
-    rest.remove(QStringLiteral("TargetedPlayerCtrl"));
-    rest.remove(QStringLiteral("TargetedPlayer"));
+    // Every `TargetedPlayer*` word is the rewrite of the iteration player itself.
+    static const QRegularExpression targetedPlayer(QStringLiteral("!?TargetedPlayer[A-Za-z]*"));
+    rest.remove(targetedPlayer);
     return chainState.match(rest).hasMatch();
 }
 
@@ -339,7 +358,8 @@ bool namesChainState(const QString &selector)
 const QRegularExpression &mathSuffix()
 {
     static const QRegularExpression shape(QStringLiteral(
-        "^(?:/(?:Twice|Thrice|HalfUp|HalfDown|(?:Plus|Minus|Times|LimitMax|LimitMin|DivideEvenlyUp|DivideEvenlyDown)"
+        "^(?:/(?:Twice|Thrice|HalfUp|HalfDown|ThirdUp|ThirdDown|(?:Plus|Minus|Times|LimitMax|LimitMin|DivideEvenlyUp|"
+        "DivideEvenlyDown)"
         "\\.(?:\\d+|[A-Za-z_][A-Za-z0-9_]*)))*$"));
     return shape;
 }
@@ -351,7 +371,7 @@ const QRegularExpression &mathSuffix()
 /// (`ValidHand Card.TargetedPlayerOwn`). @p text is the SVar's text. The words left over must be ones CountExpr can
 /// judge: none may name another player or card of the chain. Named math operands are read from @p svars when that SVar
 /// itself reads no chain state.
-bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, RepeatEachPlan::Amount &out)
+bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, RepeatEachPlan::Amount &out, int depth)
 {
     const QString all = text.trimmed();
     // REPEAT-HISTORY: the iteration player's own turn history ("loses life equal to the life they lost this turn").
@@ -378,11 +398,13 @@ bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, 
         return false;
     }
     if (head != QLatin1String("Count$Valid") && head != QLatin1String("Count$ValidGraveyard") &&
-        head != QLatin1String("Count$ValidHand") && head != QLatin1String("PlayerCountRemembered$Valid")) {
+        head != QLatin1String("Count$ValidHand") && head != QLatin1String("Count$ValidLibrary") &&
+        head != QLatin1String("PlayerCountRemembered$Valid")) {
         return false;
     }
     const bool graveyard = head == QLatin1String("Count$ValidGraveyard");
     const bool hand = head == QLatin1String("Count$ValidHand");
+    const bool library = head == QLatin1String("Count$ValidLibrary");
     const bool playerCount = head == QLatin1String("PlayerCountRemembered$Valid");
     // A graveyard is read from its owner's side, with no source card among its cards.
     static const QRegularExpression viewpoint(QStringLiteral("You|Opp|Self|Other"));
@@ -400,6 +422,15 @@ bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, 
         }
         if (hand) {
             // Only the size of a hand is public: a plain card selector reads it as that player's own cards.
+            if (part != QLatin1String("Card.TargetedPlayerCtrl")) {
+                return false;
+            }
+            counted << QStringLiteral("Card.TargetedPlayerOwn");
+            continue;
+        }
+        if (library) {
+            // A library is all its owner's, so its size is read as that player's own cards (the CountExpr's
+            // TargetedPlayer library form).
             if (part != QLatin1String("Card.TargetedPlayerCtrl")) {
                 return false;
             }
@@ -426,10 +457,11 @@ bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, 
     }
     out.stat = (graveyard ? QStringLiteral("TargetedPlayer$ValidGraveyard ")
                 : hand    ? QStringLiteral("Count$ValidHand ")
+                : library ? QStringLiteral("Count$ValidLibrary ")
                           : QStringLiteral("Count$Valid ")) +
                counted.join(QLatin1Char(',')) + math;
     out.count = true;
-    return CountExpr::parse(out.stat, iterationSvars(svars)).isSupported();
+    return CountExpr::parse(out.stat, iterationSvars(svars, depth)).isSupported();
 }
 
 bool takesCountAmount(const QString &api, const QString &key)
@@ -1350,6 +1382,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     amount.link = linkIndex;
                     amount.key = key;
                     amount.condition = condition;
+                    if (amount.count) {
+                        // The resolver evaluates this count with the same rewritten operands the check above
+                        // used (countSvars), not the card's original chain state.
+                        plan.countSvars = iterationSvars(svars);
+                    }
                     plan.amounts.append(amount);
                 }
             }
