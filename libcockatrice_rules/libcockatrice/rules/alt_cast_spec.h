@@ -103,6 +103,39 @@ struct AltCastSpec
 };
 
 /**
+ * 20: the extra cost per mode or target of `K:Entwine:<cost>`, `K:Escalate:<cost>` and `K:Strive:<cost>`
+ * (CR 702.41, 702.119, 702.38). Entwine is paid once to choose all modes, Escalate once per mode beyond the first,
+ * Strive once per target beyond the first. Parser only: the cast payment charges it.
+ */
+struct ModeOrTargetCost
+{
+    enum Kind
+    {
+        None,
+        Entwine,
+        Escalate,
+        Strive,
+    };
+    Kind kind = None;
+    Cost cost;
+    QStringList reasons; ///< why the line can't be used (`field:cost`, `cost:unknown`, ...)
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return kind != None && reasons.isEmpty();
+    }
+
+    /// Parses one `K:` value (without the `K:` prefix).
+    static ModeOrTargetCost parse(const QString &keyword);
+    /// The first supported line of @p wanted among @p face's keywords; kind None when there is none.
+    static ModeOrTargetCost firstSupported(const CardFace &face, Kind wanted);
+};
+
+/// 20: the mode-pick key that stands for "all modes, paying the entwine cost". The cast answer keeps it in the spell's
+/// cast modes (the resolver reads only the real mode names), so the payment knows the entwine cost was chosen.
+inline const QString kEntwineModeKey = QStringLiteral("$entwine$");
+
+/**
  * 17b: the required additional cost choice of `K:AlternateAdditionalCost:<A>:<B>[:<C>]` ("as an additional cost to
  * cast this spell, sacrifice a creature or discard a card"). There is no "none" option: it is an additional cost, so
  * even a free cast pays it, and the printed cost alone is never the price. Parser only: the server asks the caster
