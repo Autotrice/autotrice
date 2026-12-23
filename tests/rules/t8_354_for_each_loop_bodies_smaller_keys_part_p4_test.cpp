@@ -118,7 +118,8 @@ TEST(T8_354ForEachLoopBodiesSmallerKeysPartP4, ChooseCardControlledByLeftStaysMa
 
 // Hint of Insanity: forget the imprinted iteration card unless the hand holds another card with its name. Still
 // manual: the Cleanup handler reads only ClearRemembered$/ClearImprinted$, so `ForgetDefined$ Imprinted` would leave
-// every revealed nonland card in the remembered set the Discard reads (they would all be discarded).
+// every revealed nonland card in the remembered set the Discard reads (they would all be discarded). The condition
+// itself is read: the pass imprints the iteration card, so `sharesNameWith Imprinted` / `!IsImprinted` name it.
 TEST(T8_354ForEachLoopBodiesSmallerKeysPartP4, CleanupForgettingTheImprintedIterationCardStaysManual)
 {
     const FaceSupport support = check(
@@ -126,7 +127,7 @@ TEST(T8_354ForEachLoopBodiesSmallerKeysPartP4, CleanupForgettingTheImprintedIter
         QStringLiteral("SVar:DBA:DB$ Cleanup | ForgetDefined$ Imprinted | ConditionZone$ Hand | ConditionPresent$ "
                        "Card.sharesNameWith Imprinted+!IsImprinted+RememberedPlayerCtrl | ConditionCompare$ EQ0\n"));
     EXPECT_TRUE(has(support, QStringLiteral("repeat:Cleanup.ForgetDefined"))) << reasonsOf(support).toStdString();
-    EXPECT_TRUE(has(support, QStringLiteral("repeat:Cleanup.ConditionPresent"))) << reasonsOf(support).toStdString();
+    EXPECT_FALSE(has(support, QStringLiteral("repeat:Cleanup.ConditionPresent"))) << reasonsOf(support).toStdString();
 }
 
 // Forgetting the real remembered set is a write to the chain's memory, not the pass's own card: still refused.
