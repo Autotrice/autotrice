@@ -7,6 +7,7 @@
 #include "dice_spec.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
+#include "unless_spec.h"
 
 #include <QSet>
 #include <algorithm>
@@ -993,6 +994,136 @@ CardScript CardScript::parse(const QString &text)
         }
         for (const QString &keyword : std::as_const(etbKeywords)) {
             face.keywords.append(keyword);
+        }
+    }
+    // KW-PERSIST (CR 702.79) / KW-UNDYING (CR 702.92): a creature with no -1/-1 (persist) or +1/+1 (undying) counter
+    // that dies returns to the battlefield with one counter of that kind. Written as the dies trigger and the
+    // ChangeZone that brings the last-known copy back, so a second death (the counter is there now) does not trigger.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QString text = keyword.trimmed();
+            const bool persist = text == QLatin1String("Persist");
+            if (!persist && text != QLatin1String("Undying")) {
+                continue;
+            }
+            const QString counter = persist ? QStringLiteral("M1M1") : QStringLiteral("P1P1");
+            const QString svar = (persist ? QStringLiteral("PersistReturn") : QStringLiteral("UndyingReturn")) +
+                                 (instance == 0 ? QString() : QString::number(instance));
+            ++instance;
+            if (face.svars.contains(svar)) {
+                continue;
+            }
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
+                               "ValidCard$ Card.Self+counters_EQ0_%1 | TriggerZones$ Battlefield | Execute$ %2")
+                    .arg(counter, svar)));
+            face.svars.insert(svar, QStringLiteral("DB$ ChangeZone | Defined$ TriggeredNewCardLKICopy | Origin$ "
+                                                   "Graveyard | Destination$ Battlefield | WithCountersType$ %1")
+                                        .arg(counter));
+        }
+    }
+    // KW-AFTERLIFE (CR 702.99): `K:Afterlife:<N>` is "when this permanent dies, create N 1/1 white and black Spirit
+    // creature tokens with flying".
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QString text = keyword.trimmed();
+            if (!text.startsWith(QLatin1String("Afterlife:"))) {
+                continue;
+            }
+            bool isInt = false;
+            const int amount = text.mid(10).trimmed().toInt(&isInt); // after "Afterlife:"
+            if (!isInt || amount < 1) {
+                continue;
+            }
+            const QString svar =
+                QStringLiteral("AfterlifeTokens") + (instance == 0 ? QString() : QString::number(instance));
+            ++instance;
+            if (face.svars.contains(svar)) {
+                continue;
+            }
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
+                               "ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ %1")
+                    .arg(svar)));
+            face.svars.insert(svar, QStringLiteral("DB$ Token | TokenAmount$ %1 | TokenScript$ wb_1_1_spirit_flying "
+                                                   "| TokenOwner$ You")
+                                        .arg(amount));
+        }
+    }
+    // KW-SOULSHIFT (CR 702.95): `K:Soulshift:<N>` is "when this permanent dies, you may return target Spirit card
+    // with mana value N or less from your graveyard to your hand".
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QString text = keyword.trimmed();
+            if (!text.startsWith(QLatin1String("Soulshift:"))) {
+                continue;
+            }
+            bool isInt = false;
+            const int amount = text.mid(10).trimmed().toInt(&isInt);
+            if (!isInt || amount < 1) {
+                continue;
+            }
+            const QString svar =
+                QStringLiteral("SoulshiftReturn") + (instance == 0 ? QString() : QString::number(instance));
+            ++instance;
+            if (face.svars.contains(svar)) {
+                continue;
+            }
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
+                               "ValidCard$ Card.Self | OptionalDecider$ You | Execute$ %1")
+                    .arg(svar)));
+            face.svars.insert(svar,
+                              QStringLiteral("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ "
+                                             "Spirit.YouOwn+cmcLE%1 | TgtPrompt$ Select target Spirit card with mana "
+                                             "value %1 or less")
+                                  .arg(amount));
+        }
+    }
+    // KW-RECOVER (CR 702.84): `K:Recover:<cost>` is "when a creature is put into your graveyard from the
+    // battlefield, you may pay <cost>. If you do, return this card from your graveyard to your hand. Otherwise, exile
+    // this card." The trailing text after a second colon is Forge's description, as for Cumulative upkeep. Only a
+    // cost UnlessSpec can ask for is expanded (Garza's Assassin's half-your-life cost stays manual).
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            QString cost = keyword.trimmed();
+            if (!cost.startsWith(QLatin1String("Recover:"))) {
+                continue;
+            }
+            cost = cost.mid(8);
+            if (const int colon = cost.indexOf(QLatin1Char(':')); colon >= 0) {
+                cost = cost.left(colon);
+            }
+            cost = cost.trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$'))) {
+                continue;
+            }
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            const QString svar = QStringLiteral("RecoverReturn") + suffix;
+            ++instance;
+            if (face.svars.contains(svar)) {
+                continue;
+            }
+            const ScriptAbility link = ScriptAbility::parse(
+                QStringLiteral("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Hand | "
+                               "UnlessCost$ %1 | UnlessPayer$ You | UnlessSwitched$ True | UnlessResolveSubs$ "
+                               "WhenNotPaid | SubAbility$ %2")
+                    .arg(cost, QStringLiteral("RecoverExile") + suffix));
+            if (!UnlessSpec::parse(link, &face.svars).isSupported()) {
+                continue;
+            }
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
+                               "ValidCard$ Creature.YouOwn | TriggerZones$ Graveyard | Execute$ %1")
+                    .arg(svar)));
+            face.svars.insert(svar, abilityText(link));
+            face.svars.insert(
+                QStringLiteral("RecoverExile") + suffix,
+                QStringLiteral("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Exile"));
         }
     }
     // KW-STORM (CR 702.40a): `K:Storm` is "when you cast this spell, copy it for each other spell cast before it this
