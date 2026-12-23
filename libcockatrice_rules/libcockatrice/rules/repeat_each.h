@@ -57,6 +57,12 @@ QString assignGroupPassLink(const ScriptAbility &choice);
  * the caster picks. The card the iteration is on stands in for `Remembered`, but only through
  * `Defined$ RememberedController` (the card's controller, as a player) and `DamageSource$ Remembered` (see
  * damageFromCard). Any other use of the remembered card (card-valued Defined$, amounts that read it) stays manual.
+ *
+ * T8-351: a body selector reads the pass's own subject. `IsRemembered` / `!IsRemembered` is read (the pass frames its
+ * subject as the remembered one, or leaves the real remembered set alone when it imprints), `Imprinted` is read under
+ * `UseImprinted$ True`, and `ChangeType$ ...RememberedPlayerCtrl` is read in a pass over players.
+ * `AlternativeDecider$ RememberedOwner` becomes `TargetedOwner` (the owner of the card the body moves), and a
+ * `BranchConditionSVar` is left to the Branch's own check.
  * A RepeatEach inside a repeated chain stays manual (`param:RepeatEach.nested`).
  *
  * REPEAT-TYPES: `RepeatTypesFrom$ Valid<Zone> <selector>` runs the chain once per distinct card type among the cards
