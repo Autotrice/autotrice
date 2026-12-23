@@ -41,6 +41,8 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+extern RNG_Abstract *rng; // defined once for the grouped suite in movecard_rng.cpp
+
 namespace
 {
 

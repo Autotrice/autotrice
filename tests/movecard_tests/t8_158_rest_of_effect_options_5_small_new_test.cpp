@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
@@ -252,6 +253,14 @@ protected:
         return player->cmdPromptResponse(cmd, rc, ges);
     }
 
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
     static QString refusalOf(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -383,6 +392,11 @@ TEST_F(EffectOptionsTest, StackableFalseKeepsEffectsThatRememberDifferentCards)
     GameEventStorage ges3;
     ASSERT_EQ(resolve(p, third, ges3), Response::RespOk) << refusalOf(ges3).toStdString();
     EXPECT_EQ(game->getEffectStatics().size(), 2);
+    // Undo takes the deduplicated resolve back: it added nothing, so both effects stay.
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(game->getEffectStatics().size(), 2);
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
 }
 
 } // namespace
