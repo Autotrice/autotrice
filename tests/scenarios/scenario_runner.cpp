@@ -466,7 +466,7 @@ private:
             game->setActivePhase(phase);
         }
         for (int i = 0; i < nPlayers; ++i) {
-            initialCards[i] = gameinv::cardCount(players[i]);
+            initialCards[i] = gameinv::cardCount(players, nPlayers, i);
         }
         return {};
     }
@@ -877,7 +877,7 @@ private:
             return v;
         }
         for (int i = 0; i < nPlayers; ++i) {
-            const int count = gameinv::cardCount(players[i]);
+            const int count = gameinv::cardCount(players, nPlayers, i);
             if (count != initialCards[i]) {
                 return QString("2 card conservation|seat %1 has %2 non-token cards, started with %3")
                     .arg(gameinv::seatLetter(i))

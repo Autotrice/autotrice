@@ -308,6 +308,8 @@ struct CardFacts
     bool isLand = false;
     bool isCreature = false;
     bool hasTargets = false;
+    bool xTargets = false;   ///< TargetMin$/TargetMax$ X: one target per point of X paid
+    bool subTargets = false; ///< the targets sit in a SubAbility or a chosen mode, not on the spell's own line
     bool isInstant = false;
     int xCount = 0; ///< X symbols in the mana cost (the bot plans them only under --policy adversarial)
     QString produces; ///< "" none, "Any", or a string of colour letters the mana ability adds (one mana)
@@ -374,7 +376,45 @@ CardFacts parseFacts(const QString &name, const QString &script)
             }
         } else if (line.startsWith("A:SP$") && line.contains("ValidTgts$")) {
             f.hasTargets = true;
+            f.xTargets = line.contains("TargetMin$ X") || line.contains("TargetMax$ X");
         }
+    }
+    // Targets reached through SubAbility$ / Choices$ / any SVar named by a parameter of the spell (modal spells,
+    // "then target creature" subs, divided effects): the spell takes arrows although its own line has none.
+    if (!f.hasTargets) {
+        QMap<QString, QString> svars;
+        QStringList work;
+        for (const QString &line : script.split('\n')) {
+            if (line.startsWith("SVar:")) {
+                const int colon = line.indexOf(':', 5);
+                if (colon > 0) {
+                    svars[line.mid(5, colon - 5)] = line.mid(colon + 1);
+                }
+            } else if (line.startsWith("A:SP$")) {
+                work << line;
+            }
+        }
+        QSet<QString> seen;
+        while (!work.isEmpty() && !f.subTargets) {
+            const QString line = work.takeLast();
+            for (const QString &param : line.split('|')) {
+                const int dollar = param.indexOf('$');
+                if (dollar < 0) {
+                    continue;
+                }
+                for (const QString &word : param.mid(dollar + 1).split(QRegularExpression("[ ,&]"), Qt::SkipEmptyParts)) {
+                    if (!svars.contains(word) || seen.contains(word) || !svars[word].startsWith("DB$")) {
+                        continue;
+                    }
+                    seen.insert(word);
+                    if (svars[word].contains("ValidTgts$")) {
+                        f.subTargets = true;
+                    }
+                    work << svars[word];
+                }
+            }
+        }
+        f.hasTargets = f.subTargets;
     }
     (void)name;
     return f;
@@ -2575,11 +2615,11 @@ private:
             const auto *re = dynamic_cast<Response_ValidTargets *>(lastRc->getResponseExtension());
             // One arrow per targeting link, in link order (slot 0 mirrors the top-level lists).
             struct Cand { int player; int card; QString zone; };
-            struct Slot { QList<int> players; QList<Cand> cards; bool unique; int minT; };
+            struct Slot { QList<int> players; QList<Cand> cards; bool unique; int minT; int maxT; bool dup; };
             QList<Slot> tgtSlots;
             if (re && re->status() == Response_ValidTargets::OK) {
-                auto addSlot = [&](const auto &pids, const auto &cardRefs, int minT, bool unique) {
-                    Slot sl{{}, {}, unique, minT};
+                auto addSlot = [&](const auto &pids, const auto &cardRefs, int minT, int maxT, bool unique, bool dup) {
+                    Slot sl{{}, {}, unique, minT, maxT, dup};
                     for (int pid : pids) {
                         sl.players.append(pid);
                     }
@@ -2590,20 +2630,17 @@ private:
                 };
                 if (re->target_slots_size() > 0) {
                     for (const auto &ts : re->target_slots()) {
-                        addSlot(ts.legal_player_ids(), ts.legal_cards(), ts.min_targets(), ts.target_unique());
+                        addSlot(ts.legal_player_ids(), ts.legal_cards(), ts.min_targets(), ts.max_targets(), ts.target_unique(), ts.allow_duplicate_targets());
                     }
                 } else {
-                    addSlot(re->legal_player_ids(), re->legal_cards(), re->min_targets(), false);
+                    addSlot(re->legal_player_ids(), re->legal_cards(), re->min_targets(), re->max_targets(), false, re->allow_duplicate_targets());
                 }
             }
             QList<Cand> chosen;
             for (int si = 0; si < tgtSlots.size(); ++si) {
                 const Slot &sl = tgtSlots[si];
-                int targetPlayer = -1;
-                int targetCard = -1;
-                QString targetZone;
                 auto taken = [&](const Cand &c) {
-                    if (!sl.unique || c.card < 0) {
+                    if (!sl.unique) {
                         return false;
                     }
                     for (const Cand &o : chosen) {
@@ -2616,7 +2653,7 @@ private:
                 QList<int> pids;
                 for (int pid : sl.players) {
                     const int seat = seatByPlayerId(pid);
-                    if (seat >= 0 && !players[seat]->getConceded()) {
+                    if (seat >= 0 && !players[seat]->getConceded() && !taken({pid, -1, QString()})) {
                         pids.append(pid);
                     }
                 }
@@ -2626,42 +2663,72 @@ private:
                         cards.append(c);
                     }
                 }
+                // Candidates in the order the bot prefers them.
+                QList<Cand> cands;
                 if (adversarial()) {
-                    // Odd target: any legal player (self included) or card, chosen at random.
-                    QList<Cand> cands;
+                    // Odd target: any legal player (self included) or card, in a random order.
                     for (int pid : pids) {
                         cands.append({pid, -1, QString()});
                     }
                     cands.append(cards);
-                    if (!cands.isEmpty()) {
-                        const Cand pick = cands[pickIndex(int(cands.size()))];
-                        targetPlayer = pick.player;
-                        targetCard = pick.card;
-                        targetZone = pick.zone;
+                    for (int k = int(cands.size()) - 1; k > 0; --k) {
+                        cands.swapItemsAt(k, pickIndex(k + 1));
                     }
                 } else {
                     // A later link's player: the controller of an earlier link's card (the two links interact there).
                     for (const Cand &o : chosen) {
-                        if (si > 0 && o.card >= 0 && targetPlayer < 0 && pids.contains(o.player)) {
-                            targetPlayer = o.player;
+                        if (si > 0 && o.card >= 0 && pids.contains(o.player) && cands.isEmpty()) {
+                            cands.append({o.player, -1, QString()});
                         }
                     }
-                    // First legal opponent player, else the first legal card, else the first legal player.
+                    // Legal opponents, then legal cards, then the remaining players.
                     for (int pid : pids) {
-                        if (pid != players[me]->getPlayerId() && targetPlayer < 0) {
-                            targetPlayer = pid;
+                        if (pid != players[me]->getPlayerId()) {
+                            cands.append({pid, -1, QString()});
                         }
                     }
-                    if (targetPlayer < 0 && !cards.isEmpty()) {
-                        targetPlayer = cards[0].player;
-                        targetCard = cards[0].card;
-                        targetZone = cards[0].zone;
-                    }
-                    if (targetPlayer < 0 && !pids.isEmpty()) {
-                        targetPlayer = pids[0];
+                    cands.append(cards);
+                    for (int pid : pids) {
+                        cands.append({pid, -1, QString()});
                     }
                 }
-                if (targetPlayer < 0) {
+                // One arrow per target the slot takes (its minimum, at least one; random up to the maximum when
+                // adversarial): "target creatures", "two target players", "X target creatures", divided damage.
+                int want = qMax(1, sl.minT);
+                if (f.xTargets && si == 0) {
+                    want = qMax(want, xValue); // the query is asked before X is paid: the slot's own minimum is 1
+                }
+                if (adversarial() && sl.maxT > want) {
+                    want += pickIndex(qMin(sl.maxT, 6) - want + 1);
+                }
+                QList<Cand> picks;
+                auto samePick = [](const Cand &x, const Cand &y) {
+                    return x.player == y.player && x.card == y.card && x.zone == y.zone;
+                };
+                for (int pass = 0; pass < 2 && picks.size() < want; ++pass) {
+                    for (const Cand &c : cands) {
+                        if (picks.size() >= want) {
+                            break;
+                        }
+                        // First pass: cards that share the first pick's controller ("with the same controller").
+                        if (pass == 0 && !picks.isEmpty() && picks[0].card >= 0 && c.player != picks[0].player) {
+                            continue;
+                        }
+                        bool dupe = false;
+                        for (const Cand &o : picks) {
+                            dupe = dupe || samePick(o, c);
+                        }
+                        if (!dupe) {
+                            picks.append(c);
+                        }
+                    }
+                }
+                if (sl.dup) {
+                    while (!picks.isEmpty() && picks.size() < want) {
+                        picks.append(picks[0]);
+                    }
+                }
+                if (picks.isEmpty() || (si == 0 && picks.size() < qMax(sl.minT, f.xTargets ? xValue : 0))) {
                     if (si == 0) {
                         send(me, moveCmd(me, ZoneNames::STACK, ZoneNames::HAND, cardId), "no legal target, take back " + name);
                         castWhy = "no_target";
@@ -2672,21 +2739,23 @@ private:
                     }
                     break; // a later link has nothing legal: the server's refusal is the finding
                 }
-                chosen.append({targetPlayer, targetCard, targetZone});
-                GameCommand arrow;
-                auto *a = arrow.MutableExtension(Command_CreateArrow::ext);
-                a->set_start_player_id(players[me]->getPlayerId());
-                a->set_start_zone(ZoneNames::STACK);
-                a->set_start_card_id(cardId);
-                a->set_target_player_id(targetPlayer);
-                if (targetCard >= 0) {
-                    a->set_target_zone(targetZone.toStdString());
-                    a->set_target_card_id(targetCard);
+                for (const Cand &pick : picks) {
+                    chosen.append(pick);
+                    GameCommand arrow;
+                    auto *a = arrow.MutableExtension(Command_CreateArrow::ext);
+                    a->set_start_player_id(players[me]->getPlayerId());
+                    a->set_start_zone(ZoneNames::STACK);
+                    a->set_start_card_id(cardId);
+                    a->set_target_player_id(pick.player);
+                    if (pick.card >= 0) {
+                        a->set_target_zone(pick.zone.toStdString());
+                        a->set_target_card_id(pick.card);
+                    }
+                    a->mutable_arrow_color()->set_r(255);
+                    send(me, arrow, "arrow for " + name);
                 }
-                a->mutable_arrow_color()->set_r(255);
-                send(me, arrow, "arrow for " + name);
             }
-            if (tgtSlots.isEmpty()) {
+            if (tgtSlots.isEmpty() && !f.subTargets) { // a sub or mode may have no target to ask for
                 send(me, moveCmd(me, ZoneNames::STACK, ZoneNames::HAND, cardId), "no legal target, take back " + name);
                 castWhy = "no_target";
                 return false;
@@ -3013,13 +3082,9 @@ private:
     {
         QMap<QString, int> have;
         QStringList extras;
-        for (Server_CardZone *z : players[seat]->getZones()) {
-            for (Server_Card *card : z->getCards()) {
-                if (gameinv::ephemeral(card)) {
-                    continue;
-                }
-                ++have[card->getName()];
-            }
+        const auto owned = gameinv::ownedCards(players, SEATS, seat);
+        for (const auto &entry : owned) {
+            ++have[entry.first->getName()];
         }
         QMap<QString, int> want = decks[seat].counts;
         QStringList missing;
@@ -3041,11 +3106,9 @@ private:
         for (auto it = have.begin(); it != have.end(); ++it) {
             for (int k = want.value(it.key()); k < it.value(); ++k) {
                 QString zoneName;
-                for (Server_CardZone *z : players[seat]->getZones()) {
-                    for (Server_Card *card : z->getCards()) {
-                        if (card->getName() == it.key() && !gameinv::ephemeral(card)) {
-                            zoneName = z->getName();
-                        }
+                for (const auto &entry : owned) {
+                    if (entry.first->getName() == it.key()) {
+                        zoneName = entry.second->getName();
                     }
                 }
                 extras << QString("%1 in %2.%3").arg(it.key(), QChar('A' + seat)).arg(zoneName);
@@ -3071,7 +3134,7 @@ private:
             if (players[i]->getConceded()) {
                 continue;
             }
-            const int count = gameinv::cardCount(players[i]);
+            const int count = gameinv::cardCount(players, SEATS, i);
             if (count != initialCards[i]) {
                 fail("2 card conservation", QString("seat %1: %2 (%3 non-token cards, started with %4)\n%5")
                                                 .arg(seatName(i), conservationDiff(i))

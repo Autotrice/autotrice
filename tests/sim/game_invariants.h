@@ -11,8 +11,12 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_player.h"
+#include <QList>
+#include <QPair>
+#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace gameinv
@@ -29,18 +33,51 @@ inline QString seatLetter(int seat)
     return QString(QChar('A' + seat));
 }
 
-/// Non-token cards of seat @p seat across all its zones.
-inline int cardCount(Server_Player *player)
+/// The seat that owns @p card sitting on @p table's battlefield: the "Owner: name" line of a card that changed hands
+/// (see Server_AbstractPlayer::onCardBeingMoved), else the battlefield's own seat. -1 when the line names nobody.
+inline int ownerSeat(Server_Player *const *players, int seats, const Server_Card *card, int table)
 {
-    int count = 0;
-    for (Server_CardZone *z : player->getZones()) {
-        for (Server_Card *card : z->getCards()) {
-            if (!ephemeral(card)) {
-                ++count;
+    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
+    const QRegularExpressionMatch match = ownerRegex.match(card->getAnnotation());
+    if (!match.hasMatch()) {
+        return table;
+    }
+    const QString name = match.captured(1).trimmed();
+    for (int i = 0; i < seats; ++i) {
+        if (players[i]->getUserInfo() &&
+            QString::compare(QString::fromStdString(players[i]->getUserInfo()->name()), name, Qt::CaseInsensitive) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/// The non-token cards seat @p seat owns: everything in its own zones except battlefield cards that changed hands
+/// away, plus its cards on any seat's battlefield. A card in another player's hand, library, graveyard or exile still
+/// counts against its zone's player, so it shows up as missing from its owner.
+inline QList<QPair<Server_Card *, Server_CardZone *>> ownedCards(Server_Player *const *players, int seats, int seat)
+{
+    QList<QPair<Server_Card *, Server_CardZone *>> out;
+    for (int t = 0; t < seats; ++t) {
+        for (Server_CardZone *z : players[t]->getZones()) {
+            const bool table = z->getName() == ZoneNames::TABLE;
+            if (!table && t != seat) {
+                continue;
+            }
+            for (Server_Card *card : z->getCards()) {
+                if (!ephemeral(card) && (!table || ownerSeat(players, seats, card, t) == seat)) {
+                    out.append({card, z});
+                }
             }
         }
     }
-    return count;
+    return out;
+}
+
+/// Non-token cards owned by seat @p seat (see ownedCards).
+inline int cardCount(Server_Player *const *players, int seats, int seat)
+{
+    return ownedCards(players, seats, seat).size();
 }
 
 /// Invariant 2 (pointers): every card points at the zone that lists it, and attachments agree.
