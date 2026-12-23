@@ -303,6 +303,97 @@ QString scriptFileDerived(const QString &name)
     return out.left(1) + "/" + out + ".txt";
 }
 
+/// A name for fuzzy matching: diacritics, case, hyphens, apostrophes, commas, spaces and other punctuation dropped.
+QString looseName(const QString &s)
+{
+    QString out;
+    for (const QChar c : foldName(s)) {
+        if (c.isLetterOrNumber()) {
+            out += c;
+        }
+    }
+    return out;
+}
+
+int editDistance(const QString &a, const QString &b)
+{
+    QVector<int> prev(b.size() + 1), cur(b.size() + 1);
+    for (int j = 0; j <= b.size(); ++j) {
+        prev[j] = j;
+    }
+    for (int i = 1; i <= a.size(); ++i) {
+        cur[0] = i;
+        for (int j = 1; j <= b.size(); ++j) {
+            cur[j] = qMin(qMin(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+        }
+        std::swap(prev, cur);
+    }
+    return prev[b.size()];
+}
+
+/// Resolve a --probe-card name to a real card name. Exact "Name:" matches (the common case: one file read) are returned
+/// untouched. Otherwise every script is scanned for a card whose name matches ignoring case, hyphens, apostrophes,
+/// commas and extra spaces: one match is used (and noted on stderr), several or none is an error listing close names.
+bool resolveCardName(QString &name, QString *error)
+{
+    if (g_cards.isEmpty() || (!g_probeFile.isEmpty())) {
+        return true;
+    }
+    const QString derived = g_cards + "/" + scriptFileDerived(name);
+    for (const QString &line : readFile(derived).split('\n')) {
+        if (line.startsWith("Name:") && line.mid(5).trimmed() == name) {
+            return true;
+        }
+    }
+    QStringList all;
+    QDirIterator it(g_cards, {"*.txt"}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        QFile f(it.next());
+        if (!f.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        for (const QByteArray &line : f.readAll().split('\n')) {
+            if (line.startsWith("Name:")) {
+                all << QString::fromUtf8(line.mid(5)).trimmed();
+            }
+        }
+    }
+    if (all.contains(name)) {
+        return true;
+    }
+    const QString want = looseName(name);
+    QStringList hits;
+    for (const QString &n : all) {
+        if (looseName(n) == want && !hits.contains(n)) {
+            hits << n;
+        }
+    }
+    if (hits.size() == 1) {
+        std::cerr << "note: using \"" << hits[0].toStdString() << "\" for \"" << name.toStdString() << "\"" << std::endl;
+        name = hits[0];
+        return true;
+    }
+    QStringList close = hits;
+    if (hits.isEmpty()) {
+        QList<QPair<int, QString>> scored;
+        for (const QString &n : all) {
+            scored << qMakePair(editDistance(looseName(n), want), n);
+        }
+        std::sort(scored.begin(), scored.end());
+        for (const auto &p : scored) {
+            if (close.size() >= 5) {
+                break;
+            }
+            if (!close.contains(p.second)) {
+                close << p.second;
+            }
+        }
+    }
+    *error = QString(hits.isEmpty() ? "no card named \"%1\"" : "\"%1\" matches several cards")
+                 .arg(name) + "; close names: " + close.mid(0, 5).join("; ");
+    return false;
+}
+
 /// What the bot needs to know about a card to plan a play; read from its script text (the same text the server uses).
 struct CardFacts
 {
@@ -4104,6 +4195,11 @@ int main(int argc, char **argv)
             cli.cards = g_sourceDir + "/fixtures/cardsfolder";
         }
         if (!cli.probeCard.isEmpty()) {
+            if (QString err; !resolveCardName(cli.probeCard, &err)) {
+                std::cerr << "error: " << err.toStdString() << std::endl;
+                return 2;
+            }
+            g_probeName = cli.probeCard;
             Sim probe(cli);
             const Result r = probe.run();
             QJsonObject extra;
