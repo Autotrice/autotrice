@@ -305,6 +305,39 @@ void TurnHistory::addCounters(const TurnCounters &counters)
     countersAdded.append(counters);
 }
 
+void TurnHistory::noteCountersRemoved(int playerId, const QString &kind, int change)
+{
+    if (playerId < 0 || change == 0 || kind.isEmpty()) {
+        return;
+    }
+    QHash<QString, int> &byKind = countersRemoved[playerId];
+    const QString key = kind.toUpper();
+    const int held = qMax(0, byKind.value(key, 0) + change);
+    if (held == 0) {
+        byKind.remove(key);
+        if (byKind.isEmpty()) {
+            countersRemoved.remove(playerId);
+        }
+    } else {
+        byKind.insert(key, held);
+    }
+}
+
+int TurnHistory::countersRemovedOf(int playerId, const QString &kind) const
+{
+    return countersRemoved.value(playerId).value(kind.toUpper(), 0);
+}
+
+int TurnHistory::countersRemovedOfAll(const QString &kind) const
+{
+    const QString key = kind.toUpper();
+    int total = 0;
+    for (auto it = countersRemoved.cbegin(); it != countersRemoved.cend(); ++it) {
+        total += it.value().value(key, 0);
+    }
+    return total;
+}
+
 std::optional<int> TurnHistory::countCounters(const QString &kind,
                                               bool byViewer,
                                               const ValidSelector &selector,
