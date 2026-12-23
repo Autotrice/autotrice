@@ -88,17 +88,17 @@ TEST(T8450CantStatics, HighestHandExtremeIsMeasured)
 // The whole static line is read: the combined attack/block modes and the hand-extreme gate together.
 TEST(T8450CantStatics, CombinedCantAttackCantBlockWithHandExtremeGateIsRead)
 {
-    const QStringList reasons = staticReasonsOf(
-        "Mode$ CantAttack,CantBlock | ValidCard$ Card.Self | CheckSVar$ X | Description$ x",
-        "SVar:X:PlayerCountPlayers$LowestValidHand Card.YouOwn\n");
+    const QStringList reasons =
+        staticReasonsOf("Mode$ CantAttack,CantBlock | ValidCard$ Card.Self | CheckSVar$ X | Description$ x",
+                        "SVar:X:PlayerCountPlayers$LowestValidHand Card.YouOwn\n");
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
 }
 
 // Only the owned-cards selector is a hand size the board knows; another hand filter stays manual.
 TEST(T8450CantStatics, OtherHandSelectorsStayManual)
 {
-    const StaticCondition condition = StaticCondition::parseParams(
-        ScriptAbility::parse("Mode$ CantAttack | ValidCard$ Card.Self | CheckSVar$ X"));
+    const StaticCondition condition =
+        StaticCondition::parseParams(ScriptAbility::parse("Mode$ CantAttack | ValidCard$ Card.Self | CheckSVar$ X"));
     EXPECT_FALSE(condition.unmeasurable(svarsOf("PlayerCountPlayers$LowestValidHand Creature.YouOwn")).isEmpty());
     EXPECT_FALSE(condition.unmeasurable(svarsOf("PlayerCountPlayers$LowestValidHand Card.YouCtrl")).isEmpty());
 }
