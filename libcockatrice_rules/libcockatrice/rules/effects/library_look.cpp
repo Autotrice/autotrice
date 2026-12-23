@@ -252,11 +252,14 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             reasons.append(QStringLiteral("param:Dig.") + key);
         }
     }
-    // RememberRevealed$ remembers the cards this Dig shows: only the full reveal (Reveal$ True) is kept, since
-    // otherwise which cards were shown depends on the pick.
+    // RememberRevealed$ remembers the cards this Dig shows. The full reveal (Reveal$ True) shows every looked card;
+    // with RevealOptional$ the shown cards are the digger's choice, but a DigNum$ of 1 has only one card, so it is
+    // remembered exactly when they choose to reveal it.
+    const bool revealOptional = ability.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True");
     if (ability.has(QStringLiteral("RememberRevealed")) &&
         (ability.param(QStringLiteral("RememberRevealed")).trimmed() != QLatin1String("True") ||
-         ability.param(QStringLiteral("Reveal")).trimmed() != QLatin1String("True"))) {
+         (ability.param(QStringLiteral("Reveal")).trimmed() != QLatin1String("True") &&
+          !(revealOptional && ability.param(QStringLiteral("DigNum")).trimmed() == QLatin1String("1"))))) {
         reasons.append(QStringLiteral("param:Dig.RememberRevealed"));
     }
     // RememberMovedToZone$ N remembers the cards put in the Nth destination (1: DestinationZone$, 2:

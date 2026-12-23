@@ -176,12 +176,17 @@ TEST(T6RememberZoneMoveProducersB, DigRemembersRevealedOnlyWhenEveryLookedCardIs
         "Attacking$ True | DestinationZone2$ Library | LibraryPosition2$ 0 | SubAbility$ DBCleanup\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
     EXPECT_TRUE(noReason(dig, "param:Dig.RememberRevealed"));
-    // With RevealOptional$ the shown cards are the player's choice, which the server does not ask.
-    EXPECT_TRUE(hasReason("Name:Test Watchtower\nManaCost:no cost\nTypes:Land\n"
-                          "A:AB$ Dig | Cost$ 2 T | DigNum$ 1 | RevealOptional$ True | RememberRevealed$ True | "
-                          "ChangeValid$ Land.Basic+IsRemembered | ChangeNum$ All | DestinationZone$ Battlefield | "
-                          "Tapped$ True | DestinationZone2$ Library | LibraryPosition2$ 0 | SubAbility$ DBCleanup\n"
-                          "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n",
+    // With RevealOptional$ the shown cards are the player's choice. A Dig of one card has only one, so the
+    // server asks and remembers it on a yes; with more looked cards it stays manual.
+    EXPECT_TRUE(noReason("Name:Test Watchtower\nManaCost:no cost\nTypes:Land\n"
+                         "A:AB$ Dig | Cost$ 2 T | DigNum$ 1 | RevealOptional$ True | RememberRevealed$ True | "
+                         "ChangeValid$ Land.Basic+IsRemembered | ChangeNum$ All | DestinationZone$ Battlefield | "
+                         "Tapped$ True | DestinationZone2$ Library | LibraryPosition2$ 0 | SubAbility$ DBCleanup\n"
+                         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n",
+                         "param:Dig.RememberRevealed"));
+    EXPECT_TRUE(hasReason("Name:Test Watchtower Two\nManaCost:no cost\nTypes:Land\n"
+                          "A:AB$ Dig | Cost$ 2 T | DigNum$ 2 | RevealOptional$ True | RememberRevealed$ True | "
+                          "DestinationZone$ Hand | DestinationZone2$ Library | LibraryPosition2$ 0\n",
                           "param:Dig.RememberRevealed"));
 }
 

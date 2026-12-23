@@ -683,6 +683,12 @@ public:
             libraryPosition(multiple ? QStringLiteral("LibraryPosition") : QStringLiteral("LibraryPosition2"));
         const bool restOnTop = restPos == 0;
         const bool revealAll = link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True");
+        // MEMORY-REFS: RevealOptional$ asks the digger whether to show the looked cards. With RememberRevealed$
+        // and DigNum$ 1 (the parser accepts only that), the one card is remembered exactly when they say yes, so
+        // ChangeValid$ ...IsRemembered reads "the revealed card".
+        const bool revealOptional =
+            isDig && !revealAll && link.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True") &&
+            link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True");
         const bool randomRest = link.param(QStringLiteral("RestRandomOrder")).trimmed() == QLatin1String("True");
         const bool skipReorder = link.param(QStringLiteral("SkipReorder")).trimmed() == QLatin1String("True");
         const bool remember = link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
@@ -841,6 +847,33 @@ public:
                 byKey.insert(keyOf(looked[i]), looked[i]);
                 positionById.insert(looked[i]->getId(), positions[i]);
             }
+            // MEMORY-REFS: the optional reveal. A yes shows the looked cards to everyone and remembers them (so
+            // ChangeValid$ ...IsRemembered matches them); a no shows and remembers nothing.
+            bool revealAnswered = false;
+            if (revealOptional) {
+                revealAnswered = true;
+                PromptSpec confirm;
+                confirm.kind = PromptSpec::Confirm;
+                confirm.responderId = chooser->getPlayerId();
+                confirm.text = looked.size() == 1
+                                   ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
+                                   : QStringLiteral("Reveal these %1 cards?").arg(looked.size());
+                confirm.options.append({QStringLiteral("yes"), QStringLiteral("Yes")});
+                confirm.options.append({QStringLiteral("no"), QStringLiteral("No")});
+                QStringList reply;
+                if (!ctx.ask(confirm, reply)) {
+                    return {};
+                }
+                if (reply.value(0) == QLatin1String("yes")) {
+                    for (Server_Card *c : looked) {
+                        result.announced.append(c->getName());
+                        if (ctx.remembered) {
+                            ctx.remembered->cards.append(c);
+                            ctx.remembered->produced = true;
+                        }
+                    }
+                }
+            }
             if ((forceRevealToController || withMayLook) && activatorId >= 0) {
                 result.privateRevealTo.append(activatorId);
             }
@@ -900,6 +933,12 @@ public:
                     facts.youOwn = mine;
                     facts.xValue = selectorX;
                     effectsupport::applySpellChosenType(facts, ctx.remembered); // Q3a: spell's chosen type/colour/name
+                    // MEMORY-REFS: the resolve's remembered set, as every other zone reader hands it to a
+                    // selector (`IsRemembered`).
+                    if (ctx.remembered && ctx.remembered->produced) {
+                        facts.rememberedKnown = true;
+                        facts.isRemembered = ctx.remembered->cards.contains(c);
+                    }
                     QList<bool> sure;
                     QList<bool> may;
                     bool anySure = false;
@@ -978,7 +1017,8 @@ public:
                     for (const Server_Card *c : looked) {
                         result.announced.append(c->getName());
                     }
-                } else if (!noReveal && !(exileFaceDown && pickedZone == QLatin1String(ZoneNames::EXILE))) {
+                } else if (!revealAnswered && !noReveal &&
+                           !(exileFaceDown && pickedZone == QLatin1String(ZoneNames::EXILE))) {
                     for (const Server_Card *c : chosen) {
                         result.announced.append(c->getName());
                     }
@@ -1081,12 +1121,22 @@ public:
                     }
                     ctx.remembered->produced = true;
                 }
-                // RememberRevealed$: the cards this Dig revealed (Reveal$ True shows every looked card).
-                if (link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True")) {
+                // RememberRevealed$: the cards this Dig revealed (Reveal$ True shows every looked card). The
+                // optional reveal already remembered them when it was answered.
+                if (!revealAnswered && link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True")) {
                     for (Server_Card *c : looked) {
                         ctx.remembered->cards.append(c);
                     }
                     ctx.remembered->produced = true;
+                }
+                // A card whose reveal was answered and that then entered the battlefield is known to have
+                // entered, as a RememberChanged card is.
+                if (revealAnswered) {
+                    for (Server_Card *c : looked) {
+                        if (chosen.contains(c) && pickedZone == QLatin1String(ZoneNames::TABLE)) {
+                            ctx.remembered->enteringBattlefield.insert(c, p);
+                        }
+                    }
                 }
             }
             int defenderPlayerId = -1;
