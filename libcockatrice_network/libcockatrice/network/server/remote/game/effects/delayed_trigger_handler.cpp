@@ -71,8 +71,7 @@ public:
         if (!stackable) {
             // `Stackable$ False`: the same delayed trigger from a card of the same name, held by the same controller,
             // is already active, so resolving the link again makes no second one.
-            const Server_Card *self =
-                serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+            const Server_Card *self = serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
             for (const EffectStatic &existing : game->getEffectStatics()) {
                 const Server_Card *other = serverrules::effectSourceCard(game, existing);
                 EffectStatic probe = existing;
