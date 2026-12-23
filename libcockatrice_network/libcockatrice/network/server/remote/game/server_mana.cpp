@@ -4947,8 +4947,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         foretellCost = foretell.cost;
                         foretellKnown = true;
                     } else if (!spell->getForetoldGrantedCost().isEmpty()) {
+                        // `0` is a real foretell cost (a {1} or {2} card under Dream Devourer): only an empty
+                        // string means no cost.
                         foretellCost = rules::Cost::parse(spell->getForetoldGrantedCost());
-                        foretellKnown = !foretellCost.empty;
+                        foretellKnown = true;
                     }
                     if (foretellKnown) {
                         if (spell->getForetoldEpoch() >= game->getTurnEpoch()) {

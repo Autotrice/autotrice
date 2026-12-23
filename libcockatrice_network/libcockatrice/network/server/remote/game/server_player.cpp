@@ -114,6 +114,7 @@
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <qalgorithms.h>
+#include <optional>
 #include <string>
 
 class Server_AbstractUserInterface;
@@ -988,9 +989,10 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
 }
 
 /// KW-FORETELL: the foretell cost a hand grant gives @p face (Dream Devourer / Edgin, Larcenous Lutenist: "its foretell
-/// cost is equal to its mana cost reduced by {2}"), empty when no static grants Foretell. A grant that names a cost is
-/// read as written.
-QString grantedForetellCostText(const GrantedKeywords &granted, const rules::CardFace &face)
+/// cost is equal to its mana cost reduced by {2}"), nothing when no static grants Foretell. A grant that names a cost
+/// is read as written. A reduced cost of {0} (a {1} or {2} card) is a cost too: it is written `0`, because an empty
+/// string means no grant.
+std::optional<QString> grantedForetellCostText(const GrantedKeywords &granted, const rules::CardFace &face)
 {
     for (const QString &line : granted.keywords) {
         const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
@@ -1002,7 +1004,7 @@ QString grantedForetellCostText(const GrantedKeywords &granted, const rules::Car
             // A bare `Foretell`: the mana cost reduced by {2}. Only generic mana is reduced (CR 118.7a).
             mana = rules::ManaCost::parse(face.manaCost);
             if (mana.noCost || !mana.valid || mana.shards.isEmpty()) {
-                return {};
+                return std::nullopt;
             }
             int left = 2;
             for (rules::ManaShard &shard : mana.shards) {
@@ -1027,9 +1029,9 @@ QString grantedForetellCostText(const GrantedKeywords &granted, const rules::Car
         for (const rules::ManaShard &shard : mana.shards) {
             parts << shard.text;
         }
-        return parts.join(QLatin1Char(' '));
+        return parts.isEmpty() ? QStringLiteral("0") : parts.join(QLatin1Char(' '));
     }
-    return {};
+    return std::nullopt;
 }
 } // namespace
 
@@ -1084,7 +1086,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
             const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
             if (choice) {
                 const rules::CardFace &spellFace = choice.script->faces[choice.face];
-                QString grantedCost;
+                std::optional<QString> grantedCost;
                 if (rules::AltCastSpec::firstSupported(spellFace, rules::AltCastSpec::Foretell).kind ==
                     rules::AltCastSpec::None) {
                     // The move already exiled the card face down: for this one look it is read as it was in hand,
@@ -1098,13 +1100,13 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 const bool foretellable =
                     rules::AltCastSpec::firstSupported(spellFace, rules::AltCastSpec::Foretell).kind !=
                         rules::AltCastSpec::None ||
-                    !grantedCost.isEmpty();
+                    grantedCost.has_value();
                 if (foretellable) {
                     const ForetellStatics statics = foretellStaticsFor(game, *library, this);
                     // CR 702.143a: only during your own turn, unless a ForetellAnyTurn static says otherwise.
                     if (game->getActivePlayer() == playerId || statics.anyTurn) {
                         card->setForetoldEpoch(game->getTurnEpoch());
-                        card->setForetoldGrantedCost(grantedCost);
+                        card->setForetoldGrantedCost(grantedCost.value_or(QString()));
                         const int amount = qMax(0, 2 + statics.raise - statics.reduce);
                         CostPayRequest request;
                         request.hasCost = true;

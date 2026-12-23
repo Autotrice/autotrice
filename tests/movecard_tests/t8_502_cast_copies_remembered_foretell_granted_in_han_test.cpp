@@ -104,6 +104,7 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"devourer", kDevourer},
     {"plain3g", "Name:Test Plain Three\nManaCost:3 G\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"cheap", "Name:Test Cheap Spell\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"printed", "Name:Test Printed Foreteller\nManaCost:2 R R\nTypes:Instant\nK:Foretell:R\n"
                 "A:SP$ GainLife | Cost$ 2 R R | Defined$ You | LifeAmount$ 2\n"},
     // Kaervek, the Punisher: copy a card in exile and cast the copy; "if you do, you lose 2 life".
@@ -128,7 +129,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Devourer", "Test Plain Three", "Test Plain Three", "Test Plain Three",
                              "Test Printed Foreteller", "Test Exile Copy", "Test Exile Copy", "Test Gate Copy",
-                             "Test Gate Copy", "Test Three Drop", "Test Three Drop"}) {
+                             "Test Gate Copy", "Test Three Drop", "Test Three Drop", "Test Cheap Spell"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -353,6 +354,16 @@ protected:
         return re ? *re : Response_PayCost();
     }
 
+    static bool hasIssue(const Response_PayCost &re, const char *text)
+    {
+        for (const std::string &issue : re.issues()) {
+            if (QString::fromStdString(issue).contains(QLatin1String(text))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// The copy of a spell on the stack: the token card that ceases to exist when it leaves.
     static Server_Card *copyOn(Server_Player *player)
     {
@@ -437,6 +448,27 @@ TEST_F(T8_502Test, GrantedForetellCostSurvivesTheSourceLeaving)
     ASSERT_NE(spell, nullptr);
     const Response_PayCost re = preview(spell);
     EXPECT_EQ(re.cost(), "1 G") << "mana cost 3 G reduced by {2}";
+}
+
+TEST_F(T8_502Test, AZeroReducedForetellCostIsStillAForetell)
+{
+    startGame();
+    ASSERT_NE(putOnBattlefield(QStringLiteral("Test Devourer")), nullptr);
+    setPool(players[0], "x", 2);
+    Server_Card *card = moveFromDeck(players[0], QStringLiteral("Test Cheap Spell"), ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    Server_Card *exiled = move(card, ZoneNames::HAND, ZoneNames::EXILE, true);
+    ASSERT_NE(exiled, nullptr);
+    // Mana cost {1} reduced by {2} is {0}: a cost, not the absence of a grant.
+    EXPECT_EQ(exiled->getForetoldEpoch(), game->getTurnEpoch());
+    EXPECT_EQ(exiled->getForetoldGrantedCost(), QStringLiteral("0"));
+    game->setActivePlayer(1);
+    game->setActivePlayer(0); // a later turn
+    Server_Card *spell = move(exiled, ZoneNames::EXILE, ZoneNames::STACK, false);
+    ASSERT_NE(spell, nullptr);
+    const Response_PayCost re = preview(spell);
+    EXPECT_EQ(re.cost(), "0") << "priced with its granted foretell cost, not its {1} mana cost";
+    EXPECT_TRUE(hasIssue(re, "Foretell cost"));
 }
 
 TEST_F(T8_502Test, GrantedForetellIsNotReadOnAnOpponentsTurn)
