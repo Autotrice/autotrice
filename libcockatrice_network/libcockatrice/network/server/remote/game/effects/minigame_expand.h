@@ -469,8 +469,8 @@ private:
             out.effects.append(std::make_shared<PileNoteEffect>(
                 ctx.caster,
                 QStringLiteral("%1 separated the cards into two piles and %2 chose: %3 (the other: %4)")
-                    .arg(playerName(separator), playerName(chooser),
-                         pickedPile2 ? pile2Label : pile1Label, pickedPile2 ? pile1Label : pile2Label),
+                    .arg(playerName(separator), playerName(chooser), pickedPile2 ? pile2Label : pile1Label,
+                         pickedPile2 ? pile1Label : pile2Label),
                 effecthandlers::nameOf(ctx.spell)));
         }
         states.insert(ctx.remembered, state);
