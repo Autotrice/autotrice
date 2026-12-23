@@ -136,12 +136,14 @@ TEST(RemoveTypesStatic, UnsupportedCombinationsKeepACoverageReason)
 {
     const QString base = "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
                          "RemoveCreatureTypes$ True";
-    for (const char *rest : {" | SetName$ Humble Merchant", " | Goad$ True", " | RemoveSubTypes$ True"}) {
+    for (const char *rest : {" | SetName$ Humble Merchant", " | RemoveSubTypes$ True"}) {
         const auto result = supportOf(base + rest);
         EXPECT_TRUE(result.vetoed) << rest;
         EXPECT_TRUE(result.vetoReasons.contains("static-param:Continuous.RemoveCreatureTypes"))
             << rest << ": " << why(result);
     }
+    // Goad$ is read by GoadStatic beside the type change (#2669).
+    EXPECT_FALSE(supportOf(base + " | Goad$ True").vetoed) << why(supportOf(base + " | Goad$ True"));
     EXPECT_TRUE(
         supportOf("S:Mode$ Continuous | Affected$ Creature | RemoveType$ Goblin").vetoReasons.contains("type:Goblin"));
     EXPECT_TRUE(supportOf("S:Mode$ Continuous | Affected$ Creature | AddAllCreatureTypes$ Maybe")
@@ -173,9 +175,13 @@ TEST(RemoveTypesStatic, WithPowerOrKeywordsOnlyWhenTheSelectorTestsNoType)
     EXPECT_FALSE(TypeGrant::parse(line).supported());
     EXPECT_FALSE(rules::KeywordGrant::parse(line).supported());
     EXPECT_EQ(rules::PtStatic::parse(line).kind, rules::PtStatic::Unsupported);
-    // A keyword the server can't grant refuses the type change too.
-    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Vehicle | AddKeyword$ "
-                         "Crew:5 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
+    // Cost-bearing keywords (`Crew:5`) are read on battlefield type-removal statics (#2699) as by the keyword walk.
+    EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Vehicle | AddKeyword$ "
+                        "Crew:5 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
+                    .supported());
+    // A keyword the server still can't grant (Cumulative upkeep, #2459) refuses the type change too.
+    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact | AddKeyword$ "
+                         "Cumulative upkeep:1 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
                      .supported());
     // An ability grant is another layer read by its own server path, so it no longer blocks the type change
     // (automated by #1791); a granted static, which may itself change types, still does.
