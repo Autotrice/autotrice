@@ -306,10 +306,13 @@ TEST_F(ChangeZoneChooserTest, SupportCheck)
     EXPECT_EQ(reasons("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | Chooser$ You | "
                       "DefinedPlayer$ TargetedController"),
               QStringList{});
-    // A search that would put the card under the chooser's control (GainControl$) stays manual; without it the card
-    // enters under its owner's control (B2 #1402).
+    // #2956: the caster may take the found card (GainControl$ True, Mimeofacture); without it the card enters under
+    // its owner's control (B2 #1402). An opponent choosing a card the caster takes stays manual.
+    EXPECT_EQ(reasons("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Card | Chooser$ You | "
+                      "DefinedPlayer$ TargetedController | GainControl$ True"),
+              QStringList{});
     EXPECT_TRUE(
-        reasons("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Card | Chooser$ You | "
+        reasons("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Card | Chooser$ Opponent | "
                 "DefinedPlayer$ TargetedController | GainControl$ True")
             .contains(QStringLiteral("param:ChangeZone.Chooser")));
 }
