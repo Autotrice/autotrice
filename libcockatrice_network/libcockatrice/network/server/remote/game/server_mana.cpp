@@ -3466,7 +3466,7 @@ const QStringList kCostKeywords = {
     QStringLiteral("Delve"),           QStringLiteral("Affinity"),     QStringLiteral("Improvise"),
     QStringLiteral("Emerge"),          QStringLiteral("Kicker"),       QStringLiteral("Multikicker"),
     QStringLiteral("Buyback"),         QStringLiteral("Flashback"),    QStringLiteral("Escape"),
-    QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"),
+    QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"), QStringLiteral("AlternateAdditionalCost"),
 };
 
 /// What the board does to a spell's cost (plan-mana-costs.md decision 7, CM-S2).
