@@ -834,6 +834,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_407_damage_prevention_filters_test
   t8_417_zone_moves_that_leave_a_static_effect_test
   t8_412_turn_face_up_replacements_test
+  t8_420_target_count_and_target_forms_test
   train_t8_444_guards_after_damage_destroy_or_counter_test
   t8_424_control_durations_test
   t8_434_effect_remembers_what_it_moved_test

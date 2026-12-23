@@ -498,8 +498,14 @@ struct TriggerSpec
     };
     QList<RollTest> rolledResults; ///< empty: any result
     int rolledSides = 0;           ///< RolledDie: `ValidSides$ N`, only a die with N sides; 0 for any die
+    /// RolledDie: `Number$ N`, only the Nth die that player rolled this turn (TriggerContext::rollNumber); 0 any.
+    int rolledNumber = 0;
     /// RolledDie: `ValidResult$ Highest`, only a die's highest face (the result equals its sides).
     bool rolledHighest = false;
+    /// LifeLost: `LifeAmount$ <compare>` on the life lost, the literal compare the event settles (TriggerContext::
+    /// lifeLostAmount); hasLifeAmount is false when the key is absent or names an SVar operand.
+    bool hasLifeAmount = false;
+    ConditionCompare lifeAmount;
     /// FlippedCoin: `ValidResult$ Win` / `Lose`, narrowing to a won or lost called flip; Any matches every flip.
     enum class CoinResult
     {
