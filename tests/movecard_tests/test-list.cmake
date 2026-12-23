@@ -708,6 +708,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_470_graveyard_cards_that_gain_escape_or_unearth_test
   t8_480_pause_after_a_library_shuffle_test
   t8_474_several_targets_for_face_down_and_reveal_test
+  t8_520_combat_bonuses_exalted_bushido_rampage_flankin_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -724,9 +725,11 @@ set(MOVECARD_STANDARD_TESTS
   t8_516_votes_who_voted_alike_and_votes_on_test
   train_t8_487_prevention_that_gains_life_and_two_rewrites_test
   t8_477_removing_counters_of_any_kind_from_chosen_test
+  train_t8_490_combat_facts_of_a_creature_sacrificed_as_test
   t8_499_cumulative_upkeep_paid_or_not_paid_test
   t8_475_targeted_player_words_and_count_over_all_test
   t8_512_after_the_shuffle_pause_test
+  train_t8_498_choices_inside_mana_ability_costs_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
