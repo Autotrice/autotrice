@@ -3616,6 +3616,10 @@ struct CastFacts
     QSet<QString> modes;
     QSet<QString> unclear;
     QString turnUpKeyword; ///< turning a permanent face up: "Morph", "Disguise" or "Cloak"
+    /// The kicker choice of this payment (`Command_PayCost::kicks`): the card records it only once the cost is
+    /// paid, so the price of the cast reads it from the request. kicksKnown is false when the payer did not say.
+    bool kicksKnown = false;
+    int kicks = 0;
 };
 
 /// What is being priced: a spell, an activated ability, or a special action (turning a face-down permanent face up).
@@ -3814,6 +3818,12 @@ void considerCostStatic(CostChanges &out,
         saFacts.isTurnFaceUp = forSpecialAction; // the only special action priced here
         saFacts.turnUpKeyword = castFacts.turnUpKeyword;
         saFacts.spell = facts;
+        if (castFacts.kicksKnown) {
+            // `Spell.Kicked` (Vine Gecko): the kicker choice of this payment, which the card has not recorded yet.
+            saFacts.spell.kickedKnown = true;
+            saFacts.spell.kicked = castFacts.kicks > 0;
+            saFacts.spell.timesKicked = castFacts.kicks;
+        }
         saFacts.castModesKnown = castFacts.known;
         saFacts.castModes = castFacts.modes;
         saFacts.castModesUnclear = castFacts.unclear;
@@ -4710,6 +4720,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     CostChanges changes;
     CastFacts castFacts; // how the spell is being cast (the cast modes a price can name)
     castFacts.known = true;
+    // The kicker choice and the play permission of this cast: the card records the kick only once the cost is paid,
+    // and the permission ends with the cast, so `Spell.Kicked` / `Spell.MayPlaySource` read them from the request and
+    // the play book now.
+    castFacts.kicksKnown = request.hasKicks;
+    castFacts.kicks = request.kicks;
+    if (library && !game->getPlayBook().castSourcesOf(spell).isEmpty()) {
+        castFacts.modes.insert(QStringLiteral("MayPlaySource"));
+    }
     if (request.hasCost) {
         cost = request.cost;
         if (library && request.purposeKind == rules::SpendPurpose::TurnFaceUp) {

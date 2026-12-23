@@ -725,11 +725,16 @@ TEST_F(CopyTest, CloneTargetFormsSupportCheck)
     EXPECT_TRUE(reasons("DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | TargetUnique$ True").isEmpty());
     EXPECT_TRUE(
         reasons("DB$ Clone | CloneTarget$ Self | ValidTgts$ Creature.Other | Duration$ UntilEndOfTurn").isEmpty());
-    // Still manual: no target to copy, an optional or "up to" target, a Choices$ pick, an unknown selector, other
-    // durations and the forms that need a replacement, an attachment or a remembered card.
-    EXPECT_FALSE(reasons("DB$ Clone | Defined$ Targeted | CloneTarget$ Valid Creature.YouCtrl").isEmpty());
+    // VALID-CLONE-TARGET: the copied card may come from an earlier link (`Defined$ Targeted`) and the optional
+    // form asks the caster first; a Choices$ pick beside it is still manual.
+    EXPECT_TRUE(reasons("DB$ Clone | Defined$ Targeted | CloneTarget$ Valid Creature.YouCtrl").isEmpty());
+    EXPECT_TRUE(reasons("DB$ Clone | Defined$ Targeted | CloneTarget$ Valid Creature.YouCtrl | ValidTgts$ Creature | "
+                        "Optional$ True")
+                    .isEmpty());
+    // Still manual: an "up to one" target, a Choices$ pick, an unknown selector, other durations and the forms that
+    // need a replacement, an attachment or a remembered card.
     EXPECT_FALSE(reasons("DB$ Clone | Defined$ Targeted | CloneTarget$ Valid Creature.YouCtrl | ValidTgts$ Creature | "
-                         "Optional$ True")
+                         "TargetMin$ 0 | TargetMax$ 1")
                      .isEmpty());
     // "Up to one" is accepted: the handler copies each target actually chosen (none chosen copies nothing).
     EXPECT_TRUE(
