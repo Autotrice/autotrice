@@ -55,8 +55,8 @@ TEST(T8_210TriggeredPlayersInPiles, TwoPilesTakesThePhaseTriggersPlayer)
     EXPECT_FALSE(has(reasons, "defined:TwoPiles.TriggeredPlayer")) << joined(reasons);
 }
 
-// The Celestial Toymaker: the defending player chooses the pile. That player word is read now; the pre-made,
-// face-down piles (DefinedPiles$, FaceDown$) are not, so the card stays manual for those.
+// The Celestial Toymaker: the defending player chooses the pile. That player word is read now; the pre-made piles
+// (DefinedPiles$) are not, so the card stays manual for those. FaceDown$ One is read (t8-476).
 TEST(T8_210TriggeredPlayersInPiles, TwoPilesTakesTheAttackTriggersDefendingPlayer)
 {
     const QString script =
@@ -66,9 +66,9 @@ TEST(T8_210TriggeredPlayersInPiles, TwoPilesTakesTheAttackTriggersDefendingPlaye
                         "SVar:DBHand:DB$ GainLife | LifeAmount$ 1");
     const QStringList reasons = faceReasons(qPrintable(script));
     EXPECT_FALSE(has(reasons, "defined:TwoPiles.TriggeredDefendingPlayer")) << joined(reasons);
-    // The piles come from memory and one is face down: both stay manual.
+    // The piles come from memory: that stays manual. FaceDown$ One is read now (t8-476).
     EXPECT_TRUE(has(reasons, "param:TwoPiles.DefinedPiles")) << joined(reasons);
-    EXPECT_TRUE(has(reasons, "param:TwoPiles.FaceDown")) << joined(reasons);
+    EXPECT_FALSE(has(reasons, "param:TwoPiles.FaceDown")) << joined(reasons);
 }
 
 // Separator$ and Chooser$ read the same player words as Defined$.

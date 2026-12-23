@@ -376,12 +376,19 @@ Match hasType(const CardFacts &card, const QString &word)
     return Match::No;
 }
 
+/// The permanent types (CR 110.4). Kindred is a card type but not one of these.
+const QStringList &permanentTypeWords()
+{
+    static const QStringList words = {"Artifact", "Battle", "Creature", "Enchantment", "Land", "Planeswalker"};
+    return words;
+}
+
 /// Yes when the card has a permanent type (Creature, Artifact, Enchantment, Land, Planeswalker, Battle).
 Match hasPermanentType(const CardFacts &card)
 {
     Match result = Match::No;
-    for (const char *word : {"Creature", "Artifact", "Enchantment", "Land", "Planeswalker", "Battle"}) {
-        const Match m = hasType(card, QLatin1String(word));
+    for (const QString &word : permanentTypeWords()) {
+        const Match m = hasType(card, word);
         if (m == Match::Yes) {
             return Match::Yes;
         }
@@ -1137,6 +1144,7 @@ enum class SharesKind
     DoesNotShareName,
     SharesCreatureType,
     SharesCardType,
+    SharesPermanentType,
     SharesColor,
     SharesLandType,
     SharesCMC,
@@ -1243,6 +1251,14 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
             return false;
         }
         kind = SharesKind::SharesCardType;
+        return true;
+    }
+    if (prop.startsWith(QLatin1String("sharesPermanentTypeWith "))) {
+        ref = prop.mid(24).trimmed();
+        if (!typeRefs.contains(ref)) {
+            return false;
+        }
+        kind = SharesKind::SharesPermanentType;
         return true;
     }
     // Forge writes the colour form capitalised (`SharesColorWith`), unlike the other shares tests.
@@ -1532,8 +1548,21 @@ const CardFacts::CreatureTypeRef *typeRefFor(const CardFacts &card, const QStrin
     return nullptr;
 }
 
-/// CR 205.2: `sharesCardTypeWith`: the card and the reference share at least one card type (Creature, Land, ...).
-Match matchSharesCardType(const CardFacts &card, const QString &ref)
+/// The card types two cards can share (CR 205.2a). Supertypes (Legendary, Snow, Basic, World) are not card types, so
+/// isCardTypeWord(), which accepts them, is not the test here.
+const QStringList &sharedCardTypeWords()
+{
+    static const QStringList words = [] {
+        QStringList all = permanentTypeWords();
+        all << QStringLiteral("Instant") << QStringLiteral("Sorcery") << QStringLiteral("Kindred");
+        return all;
+    }();
+    return words;
+}
+
+/// `sharesCardTypeWith` / `sharesPermanentTypeWith`: the card and the reference share at least one of the types in
+/// @p words.
+Match matchSharesTypeOf(const CardFacts &card, const QString &ref, const QStringList &words)
 {
     CardFacts::CreatureTypeRef effective;
     if (ref == QLatin1String("Self")) {
@@ -1556,8 +1585,12 @@ Match matchSharesCardType(const CardFacts &card, const QString &ref)
     if (card.typesMutable || effective.typesMutable || !card.typesKnown || !effective.known) {
         return Match::Unknown;
     }
-    for (const QString &t : card.types) {
-        if (isCardTypeWord(t) && effective.types.contains(t)) {
+    const auto has = [](const QStringList &types, const QString &word) {
+        // Tribal is the old name of Kindred.
+        return types.contains(word) || (word == QLatin1String("Kindred") && types.contains(QLatin1String("Tribal")));
+    };
+    for (const QString &word : words) {
+        if (has(card.types, word) && has(effective.types, word)) {
             return Match::Yes;
         }
     }
@@ -2078,6 +2111,7 @@ bool namesController(const PlayerSpec &spec)
         case PlayerSpec::Kind::You:
         case PlayerSpec::Kind::Each:
         case PlayerSpec::Kind::Opponents:
+        case PlayerSpec::Kind::SourceController:
         case PlayerSpec::Kind::ChosenPlayer:
         case PlayerSpec::Kind::TargetedPlayer:
         case PlayerSpec::Kind::TargetedController:
@@ -2236,6 +2270,10 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
             return facts.youControl ? Match::No : Match::Yes;
         case PlayerSpec::Kind::Each:
             return (facts.youControl || facts.controllerId >= 0) ? Match::Yes : Match::Unknown;
+        case PlayerSpec::Kind::SourceController:
+            // `CardController`: the controller of the card the count is on, which the facts carry as
+            // sourceControllerId.
+            return byId(facts.sourceControllerId);
         case PlayerSpec::Kind::ChosenPlayer:
             return known(facts.chosenPlayerKnown, facts.controlledByChosenPlayer);
         case PlayerSpec::Kind::TargetedPlayer:
@@ -2701,8 +2739,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                     rewritten = true;
                 } else if (term.base == QLatin1String("Triggered") &&
                            prop == QLatin1String("sharesPermanentTypeWith")) {
-                    // Between two permanents a shared card type is always a shared permanent type.
-                    props.append(QStringLiteral("sharesCardTypeWith ") + ref);
+                    props.append(QStringLiteral("sharesPermanentTypeWith ") + ref);
                     rewritten = true;
                 } else if (term.base == QLatin1String("Triggered") && prop == QLatin1String("Other")) {
                     // Under a Triggered base Forge's `Other` means "not the trigger's card".
@@ -4421,13 +4458,14 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             m = matchTriggerObject(card, object);
         } else if (SharesKind sk = SharesKind::None; true) {
             if (QString sref; parseSharesProp(prop, sk, sref)) {
-                m = sk == SharesKind::SharesName         ? matchSharesName(card, sref)
-                    : sk == SharesKind::DoesNotShareName ? notType(matchSharesName(card, sref))
-                    : sk == SharesKind::SharesCardType   ? matchSharesCardType(card, sref)
-                    : sk == SharesKind::SharesColor      ? matchSharesColor(card, sref)
-                    : sk == SharesKind::SharesLandType   ? matchSharesLandType(card, sref)
-                    : sk == SharesKind::SharesCMC        ? matchSharesCMC(card, sref)
-                                                         : matchSharesCreatureType(card, sref);
+                m = sk == SharesKind::SharesName            ? matchSharesName(card, sref)
+                    : sk == SharesKind::DoesNotShareName    ? notType(matchSharesName(card, sref))
+                    : sk == SharesKind::SharesCardType      ? matchSharesTypeOf(card, sref, sharedCardTypeWords())
+                    : sk == SharesKind::SharesPermanentType ? matchSharesTypeOf(card, sref, permanentTypeWords())
+                    : sk == SharesKind::SharesColor         ? matchSharesColor(card, sref)
+                    : sk == SharesKind::SharesLandType      ? matchSharesLandType(card, sref)
+                    : sk == SharesKind::SharesCMC           ? matchSharesCMC(card, sref)
+                                                            : matchSharesCreatureType(card, sref);
             } else if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
                 m = notType(matchProp(prop.mid(1), card, boundX)); // generic negation: Unknown stays Unknown
             } else {
