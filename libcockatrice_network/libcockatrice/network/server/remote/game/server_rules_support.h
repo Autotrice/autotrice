@@ -285,6 +285,21 @@ void fillDamagedByFacts(rules::CardFacts &facts,
                         int sourceZoneChanges = -1,
                         const QList<const Server_Card *> *remembered = nullptr);
 
+/// SHARES-VALID-REF: fills `CardFacts::selectorRefs` for every nested `Valid <selector>` reference @p selector names
+/// (`sharesCreatureTypeWith Valid Creature.YouCtrl`), from the battlefield cards matching the nested selector, read
+/// as controlled by @p youId. Each reference costs one board pass; a reference not in @p selector is left unset, so
+/// it answers Unknown rather than "every card". Nothing is filled when @p youId is unknown (< 0).
+void fillSelectorRefFacts(rules::CardFacts &facts,
+                          const rules::ValidSelector &selector,
+                          Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          int youId);
+
+/// EXILED-WITH: the cards recorded as exiled with @p host, from the effect statics that recorded each one. Empty
+/// when nothing was recorded (a host whose ability never exiled a card, or a record that left the game): the caller
+/// must know whether its own exile path records before reading a No out of it.
+QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host);
+
 /// Re-reads the `YouCtrl` / `AttachedTo You` answers of @p facts' nested attachment facts (the host and the cards
 /// attached to it, and the source's facts) for the player @p youId, after factsOf built them for the card's own
 /// controller.

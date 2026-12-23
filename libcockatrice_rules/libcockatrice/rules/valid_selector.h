@@ -709,6 +709,8 @@ struct CardFacts
     {
         NameRef names;
         CreatureTypeRef types;
+        /// `SharesColorWith Valid <selector>`: the colours of the cards the nested selector matched.
+        ColorRef colors;
     };
     CardSetRef rememberedRef;                    ///< `Remembered` (cards an earlier link of this resolve remembered)
     CardSetRef sacrificedRef;                    ///< `Sacrificed` (cards the ability's own cost sacrificed)
@@ -717,6 +719,10 @@ struct CardFacts
     CardSetRef discardedRef;                     ///< `Discarded` (cards the ability's own cost discarded)
     CardSetRef triggeredCardsRef;                ///< `TriggeredCards` (every object of the offered trigger)
     CardSetRef triggeredAttackerRef;             ///< `TriggeredAttacker` / `TriggeredAttackerLKICopy`
+    /// SHARES-VALID-REF: `shares<Attr>With Valid <selector>` (also `ValidExile <selector>`): the cards matching
+    /// the nested selector, keyed by the reference as written ("Valid Creature.YouCtrl"). The server fills a key
+    /// from the live board; a missing key leaves the reference unanswerable (Unknown), never "every card".
+    QHash<QString, CardSetRef> selectorRefs;
     /// `SharesColorWith` references: bare / `Self`, `Enchanted` / `Equipped`, `ChosenCard`, `Imprinted`, `Targeted`
     /// and `TriggeredCard` / `TriggeredCardLKICopy`.
     ColorRef sourceColorRef;
@@ -904,6 +910,9 @@ public:
     {
         return source.contains(QLatin1String("DamagedBy"));
     }
+    /// SHARES-VALID-REF: the nested `Valid <selector>` references the shares-with tests name (e.g.
+    /// "Valid Creature.YouCtrl"), so a caller can fill CardFacts::selectorRefs for each of them.
+    [[nodiscard]] QStringList shareValidRefs() const;
 
     [[nodiscard]] Match matches(const CardFacts &card) const;
 
