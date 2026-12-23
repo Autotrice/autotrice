@@ -137,7 +137,7 @@ TEST_F(KeywordStatusTest, KnownProblemCardIsPartialWithIssueSentenceButStillFull
     const Result r = query("Martyr of Sands");
     ASSERT_TRUE(r.ok);
     EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2919: pay this cost by hand.")));
+    EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2919: reveal the cards and sacrifice it by hand.")));
     const auto lookup = library.find(QStringLiteral("Martyr of Sands"));
     ASSERT_TRUE(lookup);
     EXPECT_TRUE(serverrules::faceFullyAutomated(lookup.script->faces[0]));

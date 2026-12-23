@@ -297,11 +297,12 @@ const QList<KnownProblem> &knownProblems()
         const char *payByHand = "pay this cost by hand";
         card("Sasaya, Orochi Ascendant", 2919, payByHand);
         card("Illuminated Folio", 2919, payByHand);
-        card("Martyr of Sands", 2919, payByHand);
-        card("Martyr of Frost", 2919, payByHand);
-        card("Martyr of Bones", 2919, payByHand);
-        card("Martyr of Ashes", 2919, payByHand);
-        card("Martyr of Spores", 2919, payByHand);
+        const char *martyr = "reveal the cards and sacrifice it by hand";
+        card("Martyr of Sands", 2919, martyr);
+        card("Martyr of Frost", 2919, martyr);
+        card("Martyr of Bones", 2919, martyr);
+        card("Martyr of Ashes", 2919, martyr);
+        card("Martyr of Spores", 2919, martyr);
         card("Vesuvan Shapeshifter", 2917, "after an undo of turning it face down, check by hand what it copies");
         card("Pattern Matcher", 2918, "check by hand that its search leaves out this card");
         const char *damaged = "work out by hand how much damage a blocker that already has damage still needs";
