@@ -3444,6 +3444,8 @@ struct SegmentContext
     bool retireOfferedEffect = false; ///< P3b: the static chain of an Effect trigger exiles the Effect itself
     rules::ZoneMoveSpec exileCounters;
     RememberedCards remembered;
+    /// SPLICE: the SVars of the cards spliced onto the spell, under their final (per-card) names.
+    QMap<QString, QString> splicedSvars;
     QHash<int, QList<Server_Card *>> tokenGroupCards;
     QList<QPair<QPointer<Server_Card>, int>> priorDealt;
     bool chapterResolvedNoted = false;
@@ -4192,9 +4194,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // EXCESS-DAMAGE: SVars an earlier link of this chain stores (ExcessSVar$), which the links after it read. The value
     // is a placeholder here, as on the support side: only its presence matters while the chain is expanded.
     QMap<QString, QString> producedSvars;
-    // SPLICE: the SVars of the cards spliced onto this spell, read for their own links (the host's face wins a name
-    // clash).
+    // SPLICE: the SVars of the cards spliced onto this spell, read for their own links (a name the host or another
+    // spliced card also uses is prefixed for it, see rules::spliceChain).
     QMap<QString, QString> splicedSvars;
+    // SPLICE: the face whose SVars the link being expanded reads: the host's, or a spliced card's view while its own
+    // chain is expanded.
+    const rules::CardFace *expandFace = &face;
     const auto svarsWithProduced = [&]() {
         QMap<QString, QString> all = face.svars;
         for (auto it = producedSvars.cbegin(); it != producedSvars.cend(); ++it) {
@@ -4334,7 +4339,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const QString sub = fromLink.param(QStringLiteral("SubAbility"));
             if (!sub.isEmpty() && !halted) {
                 // SPLICE: a link of a spliced card reads that card's SVars too.
-                const QString subText = face.svars.contains(sub) ? face.svars.value(sub) : splicedSvars.value(sub);
+                const QString subText =
+                    expandFace->svars.contains(sub) ? expandFace->svars.value(sub) : splicedSvars.value(sub);
                 if (subText.isEmpty()) {
                     skippedWarnings.append(QStringLiteral("missing SubAbility %1").arg(sub));
                     return;
@@ -4387,8 +4393,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         // ALT-S3: `Condition$ Kicked` runs the link only when the server recorded a kick; an unknown count is manual.
         const bool kickedGate = rules::hasKickedCondition(rawLink);
-        const rules::ScriptAbility link =
-            kickedGate || rules::hasEvokedCondition(rawLink) ? rules::withoutKickedCondition(rawLink) : rawLink;
+        const rules::ScriptAbility link = kickedGate || rules::hasEvokedCondition(rawLink) ||
+                                                  rules::hasSurgedCondition(rawLink) ||
+                                                  rules::hasBlitzedCondition(rawLink)
+                                              ? rules::withoutKickedCondition(rawLink)
+                                              : rawLink;
         if (kickedGate) {
             if (card->getTimesKicked() < 0) {
                 halted = true;
@@ -4407,6 +4416,24 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const Server_Card *evokeSource =
                 card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
             if (!evokeSource->isEvoked()) {
+                followSubAbility(rawLink);
+                return;
+            }
+        }
+        // KW-SURGE: `Condition$ Surge` runs the link only when the spell was cast for its surge cost.
+        if (rules::hasSurgedCondition(rawLink)) {
+            const Server_Card *surgeSource =
+                card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
+            if (!surgeSource->isSurged()) {
+                followSubAbility(rawLink);
+                return;
+            }
+        }
+        // KW-BLITZ: `Condition$ Blitzed` runs the link only when the card was cast for its blitz cost.
+        if (rules::hasBlitzedCondition(rawLink)) {
+            const Server_Card *blitzSource =
+                card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
+            if (!blitzSource->isBlitzed()) {
                 followSubAbility(rawLink);
                 return;
             }
@@ -4468,7 +4495,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         if (link.api == QLatin1String("RepeatEach") && linkCheck.isEmpty()) {
             // REPEAT-EACH: the sub-ability chain once for each player, the player standing in for Player.IsRemembered.
-            const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(link, face.svars);
+            const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(link, expandFace->svars);
             if (plan.deferred) {
                 // REPEAT-TARGETED: the cards are the earlier link's targets, read after this expansion; the link stays
                 // in the chain as a marker and is spliced once the arrows are read (spliceDeferredRepeats below).
@@ -4841,7 +4868,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 QString nextName = link.param(QStringLiteral("SubAbility")).trimmed();
                 for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
-                    const rules::ScriptAbility later = rules::ScriptAbility::parse(face.svars.value(nextName));
+                    const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(nextName));
                     guardedBranch = later.isValid() && rules::linkfacts::Writes::isNeutral(later.api);
                     nextName = later.param(QStringLiteral("SubAbility")).trimmed();
                 }
@@ -4889,13 +4916,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     // CHARM-REPEAT: the same mode may be picked more than once; each pick runs in the order it was
                     // made.
                     for (const QString &mode : card->getCastModes()) {
-                        if (modes.contains(mode) && face.svars.contains(mode)) {
+                        if (modes.contains(mode) && expandFace->svars.contains(mode)) {
                             chosen.append(mode);
                         }
                     }
                 } else {
                     for (const QString &mode : modes) {
-                        if (card->getCastModes().contains(mode.trimmed()) && face.svars.contains(mode.trimmed())) {
+                        if (card->getCastModes().contains(mode.trimmed()) &&
+                            expandFace->svars.contains(mode.trimmed())) {
                             chosen.append(mode.trimmed());
                         }
                     }
@@ -4905,7 +4933,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 charmModeChosen = charmModeChosen || !chosen.isEmpty();
                 for (const QString &key : chosen) {
-                    const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(key));
+                    const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(key));
                     self(self, link.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed, depth + 1);
                 }
                 return;
@@ -4950,7 +4978,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             for (const QString &mode : modes) {
                 int weight = 0;
                 const QString key = mode.trimmed();
-                const rules::ScriptAbility modeLink = rules::ScriptAbility::parse(face.svars.value(key));
+                const rules::ScriptAbility modeLink = rules::ScriptAbility::parse(expandFace->svars.value(key));
                 readable = readable && modeLink.isValid();
                 if (!readable) {
                     break;
@@ -4970,14 +4998,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         QList<Target> candidates;
                         bool unknownSeen = false;
                         collectLegalTargets(library, caster, card, sourcePermanent, step, otherZones, players,
-                                            hasComputableX(face.svars), std::nullopt, candidates, unknownSeen);
+                                            hasComputableX(expandFace->svars), std::nullopt, candidates, unknownSeen);
                         legal = !candidates.isEmpty() || unknownSeen;
                     }
                     const QString next = step.param(QStringLiteral("SubAbility")).trimmed();
-                    if (next.isEmpty() || !face.svars.contains(next)) {
+                    if (next.isEmpty() || !expandFace->svars.contains(next)) {
                         break;
                     }
-                    step = rules::ScriptAbility::parse(face.svars.value(next));
+                    step = rules::ScriptAbility::parse(expandFace->svars.value(next));
                 }
                 if (legal) {
                     QString label = modeLink.param(QStringLiteral("SpellDescription"), key);
@@ -5128,7 +5156,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             self(self, effecthandlers::charmMemoryLink(link, keys), depth + 1);
             if (spec.repeatable) {
                 for (const QString &picked : keys) { // each pick runs, in the order made
-                    const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(picked));
+                    const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(picked));
                     self(self, link.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed, depth + 1);
                     if (halted) {
                         return;
@@ -5137,7 +5165,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             } else {
                 for (const PromptOption &o : spec.options) {
                     if (keys.contains(o.key)) {
-                        const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(o.key));
+                        const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(o.key));
                         self(self, link.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed, depth + 1);
                     }
                 }
@@ -5195,7 +5223,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             bool readable = !choiceNames.isEmpty();
             for (const QString &name : choiceNames) {
                 const QString key = name.trimmed();
-                const rules::ScriptAbility choiceLink = rules::ScriptAbility::parse(face.svars.value(key));
+                const rules::ScriptAbility choiceLink = rules::ScriptAbility::parse(expandFace->svars.value(key));
                 readable = readable && choiceLink.isValid();
                 if (!readable) {
                     break;
@@ -5228,10 +5256,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const bool tempRemember = link.has(QStringLiteral("TempRemember"));
             const QString fallbackName = link.param(QStringLiteral("FallbackAbility")).trimmed();
             const auto boundBranch = [&](const QString &svarName, const Server_Player *chooser) {
-                const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(svarName));
+                const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(svarName));
                 return rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
             };
-            if (!fallbackName.isEmpty() && !face.svars.contains(fallbackName)) {
+            if (!fallbackName.isEmpty() && !expandFace->svars.contains(fallbackName)) {
                 halted = true;
                 const QString why = QStringLiteral("this choice's fallback can't be read; resolve it by hand");
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
@@ -5249,7 +5277,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (!fallbackName.isEmpty()) {
                         // FallbackAbility$: a choice whose UnlessCost$ parts the chooser cannot pay is not offered.
                         const rules::UnlessSpec unless = rules::UnlessSpec::parse(
-                            rules::ScriptAbility::parse(face.svars.value(key)), &expandedSvars);
+                            rules::ScriptAbility::parse(expandFace->svars.value(key)), &expandedSvars);
                         if (unless.isSupported() && unless.hasPart &&
                             !unlessPartPayable(unless, library, chooser, caster, sourcePermanent, offerEvent)) {
                             continue;
@@ -5619,7 +5647,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (branch.isEmpty()) {
                         return;
                     }
-                    const rules::ScriptAbility branchLink = rules::ScriptAbility::parse(face.svars.value(branch));
+                    const rules::ScriptAbility branchLink =
+                        rules::ScriptAbility::parse(expandFace->svars.value(branch));
                     if (!branchLink.isValid()) {
                         halted = true;
                         const QString reason =
@@ -5690,7 +5719,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     const QList<rules::ScriptAbility> beforeVote = chain;
                     // StoreVoteNum$: `VoteNum` is inlined per pass below; the plan reads it as a number, as
                     // the support check does.
-                    QMap<QString, QString> votedSvars = face.svars;
+                    QMap<QString, QString> votedSvars = expandFace->svars;
                     if (!votedSvars.contains(QStringLiteral("VoteNum"))) {
                         votedSvars.insert(QStringLiteral("VoteNum"), QStringLiteral("Number$0"));
                     }
@@ -5698,7 +5727,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     int pass = 0;
                     for (const voteexpand::VotePass &vote : passes) {
                         const rules::RepeatEachPlan plan =
-                            voteexpand::eachVotePlan(vote.key, vote.votes >= 0 ? votedSvars : face.svars);
+                            voteexpand::eachVotePlan(vote.key, vote.votes >= 0 ? votedSvars : expandFace->svars);
                         if (!plan.isSupported() || plan.over != rules::RepeatEachPlan::Over::Players || plan.deferred) {
                             halted = true;
                             prompts.refusal =
@@ -6492,7 +6521,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (!findLivePlayer(game, card->getGiftPromisedTo())) {
                     return QStringLiteral("the player the gift was promised to has left; resolve it by hand");
                 }
-                expand(expand, rules::ScriptAbility::parse(face.svars.value(QStringLiteral("GiftAbility"))), 0);
+                expand(expand, rules::ScriptAbility::parse(expandFace->svars.value(QStringLiteral("GiftAbility"))), 0);
                 // Mode$ GiveGift: the gift promised at cast time is given to the promised opponent now. A cast probe
                 // only builds the chain, so it gives nothing.
                 if (game && !prompts.castProbe) {
@@ -6503,9 +6532,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         expand(expand, firstLink, 0);
     }
     // SPLICE (CR 702.46c): a card spliced onto this spell adds its effect to it. The cards are still in the caster's
-    // hand; each spell ability of theirs is expanded as a link of this spell's chain, reading their SVars.
+    // hand; each spell ability of theirs is expanded as a link of this spell's chain, reading their SVars. A card's
+    // SVar names that the host or another spliced card also uses are prefixed for it (rules::spliceChain), so no
+    // card's DBDraw (or X) overwrites another's.
     if (!prompts.castProbe && !card->getSplicedCardIds().isEmpty()) {
         Server_CardZone *spliceHand = caster->getZones().value(ZoneNames::HAND, nullptr);
+        int splicedIndex = 0;
         for (const int splicedId : card->getSplicedCardIds()) {
             if (halted) {
                 break;
@@ -6517,15 +6549,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 continue; // it left the hand: its effect is gone, as for a card that changed zones
             }
             const rules::CardFace &splicedFace = splicedChoice.script->faces[splicedChoice.face];
-            for (auto it = splicedFace.svars.cbegin(); it != splicedFace.svars.cend(); ++it) {
+            const rules::SplicedChain splicedChain =
+                rules::spliceChain(face, splicedFace, QStringLiteral("Spliced%1_").arg(splicedIndex++), splicedSvars);
+            for (auto it = splicedChain.added.cbegin(); it != splicedChain.added.cend(); ++it) {
                 splicedSvars.insert(it.key(), it.value());
-                expandedSvars.insert(it.key(), it.value()); // the runtime readers
-            }
-            for (const rules::ScriptAbility &splicedAbility : splicedFace.abilities) {
-                if (splicedAbility.kind == QLatin1String("SP")) {
-                    expand(expand, splicedAbility, 0);
+                if (!expandedSvars.contains(it.key())) {
+                    expandedSvars.insert(it.key(), it.value()); // the runtime readers
                 }
             }
+            const rules::CardFace *const savedFace = expandFace;
+            expandFace = &splicedChain.face;
+            for (const rules::ScriptAbility &splicedAbility : splicedChain.links) {
+                expand(expand, splicedAbility, 0);
+            }
+            expandFace = savedFace;
         }
     }
     if (halted) {
@@ -7675,6 +7712,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.definedRefusal = definedRefusal;
     seg.hasCursor = (cursor != nullptr);
     seg.retireOfferedEffect = retireOfferedEffect;
+    seg.splicedSvars = splicedSvars;
     evalScope.reset();
     return runResolveSegment(seg, ges, recordOut, warningOut, prompts);
 }
@@ -8479,6 +8517,13 @@ QString runResolveSegment(SegmentContext &seg,
     QMap<QString, QString> liveSvars = face.svars;
     for (auto it = remembered.svars.cbegin(); it != remembered.svars.cend(); ++it) {
         liveSvars.insert(it.key(), it.value());
+    }
+    // SPLICE: the SVars of the cards spliced onto this spell (prefixed where they clashed) are read by their links.
+    // A value the resolve already stored under the name wins, as for a produced one.
+    for (auto it = seg.splicedSvars.cbegin(); it != seg.splicedSvars.cend(); ++it) {
+        if (!liveSvars.contains(it.key())) {
+            liveSvars.insert(it.key(), it.value());
+        }
     }
     // IMPRINT-TOKENS: an earlier Token link of this segment imprints its tokens on the source, so a later link that
     // reads `Imprinted` is planned after a pause, once they exist.
@@ -13383,6 +13428,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->remembered.chosenEvenOdd = remembered.chosenEvenOdd;
         resume->remembered.chosenNumber = remembered.chosenNumber;
         resume->remembered.svars = remembered.svars;
+        resume->splicedSvars = seg.splicedSvars;
         for (const PreCardSnap &pre : preRememberedCards) {
             const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
             if (ref.cardId >= 0) {
@@ -13597,6 +13643,7 @@ QString resumeSegment(Server_Game *game,
     seg.remembered.chosenEvenOdd = st.remembered.chosenEvenOdd;
     seg.remembered.chosenNumber = st.remembered.chosenNumber;
     seg.remembered.svars = st.remembered.svars;
+    seg.splicedSvars = st.splicedSvars;
     for (const SavedCardRef &ref : st.remembered.cards) {
         if (Server_Card *c = findCardByRef(game, ref)) {
             seg.remembered.cards.append(c);
@@ -15056,7 +15103,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 if (!snap.wasToken) {
                     if (snap.destinationZone == QLatin1String(ZoneNames::DECK)) {
                         const QList<Server_Card *> &deckCards = destZone->getCards();
-                        const int idx = snap.destinationX == -1 ? deckCards.size() - 1 : 0;
+                        const int idx = effectsupport::libraryIndexOf(snap.destinationX, int(deckCards.size()));
                         const Server_Card *moved = deckCards.value(idx, nullptr);
                         // #2790: a shuffle after the move is undone first and puts the card back where the move left
                         // it, so look for the card that was there when the shuffle started, wherever it is now.
@@ -15068,7 +15115,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                                 order.isEmpty()) {
                                 continue;
                             }
-                            const int movedId = (snap.destinationX == -1 ? order.last() : order.first()).toInt();
+                            const int movedId =
+                                order.value(effectsupport::libraryIndexOf(snap.destinationX, int(order.size())))
+                                    .toInt();
                             const auto at = std::find_if(deckCards.cbegin(), deckCards.cend(),
                                                          [&](const Server_Card *c) { return c->getId() == movedId; });
                             moved = at == deckCards.cend() ? nullptr : *at;
@@ -15233,7 +15282,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     }
                     CardToMove ret;
                     if (snap.destinationZone == QLatin1String(ZoneNames::DECK)) {
-                        ret.set_card_id(snap.destinationX == -1 ? destZone->getCards().size() - 1 : 0);
+                        ret.set_card_id(
+                            effectsupport::libraryIndexOf(snap.destinationX, int(destZone->getCards().size())));
                     } else {
                         ret.set_card_id(snap.movedCardId);
                     }

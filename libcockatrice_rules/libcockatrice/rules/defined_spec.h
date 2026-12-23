@@ -199,8 +199,8 @@ struct DefinedSpec
     /// read only by the two stack APIs, each of which judges it in its own check, so it is not "supported" here.
     [[nodiscard]] bool isSupported() const
     {
-        return kind != Unsupported && kind != StackObject && kind != TopOfLibrary &&
-               kind != BottomOfLibrary && (!readsSelector() || selectorErrors.isEmpty());
+        return kind != Unsupported && kind != StackObject && kind != TopOfLibrary && kind != BottomOfLibrary &&
+               (!readsSelector() || selectorErrors.isEmpty());
     }
     /// Reads the chain's one target, so an earlier link must have drawn an arrow.
     [[nodiscard]] bool needsTarget() const
@@ -264,6 +264,24 @@ struct DefinedSpec
     {
         return kind == TriggeredCards || anyPart(&DefinedSpec::usesTriggeredCards);
     }
+    /// TRIGGER-POOL: the form names objects of the event that set the trigger off (`TriggeredCard`,
+    /// `TriggeredAttackers`, `TriggeredCards.<selector>`, ...), which the offer's record keeps. The shared resolver
+    /// reads them; a caller that pools cards from a trigger reads these forms the same way.
+    [[nodiscard]] bool isEventObject() const
+    {
+        switch (kind) {
+            case Triggered:
+            case TriggeredNew:
+            case TriggeredAttacker:
+            case TriggeredBlocker:
+            case TriggeredTarget:
+            case TriggeredSource:
+            case TriggeredCards:
+                return selectorErrors.isEmpty();
+            default:
+                return false;
+        }
+    }
     /// SPAWNER-REF: whether some part reads a Triggered* object of the link's own event (written without the
     /// `Spawner>` qualifier), so that event must supply it. A `Spawner>` part reads the spawning trigger's record,
     /// which the offer carries beside its own.
@@ -318,7 +336,8 @@ private:
         return kind == ValidCards || kind == AllCards || kind == ValidGraveyard || kind == ValidZone ||
                kind == Remembered || kind == Targeted || kind == Triggered || kind == TriggeredNew ||
                kind == TriggeredAttacker || kind == TriggeredBlocker || kind == TriggeredTarget ||
-               kind == TriggeredSource || kind == TriggeredSpellAbilityTargets || kind == AttachedTo || kind == Self;
+               kind == TriggeredSource || kind == TriggeredCards || kind == TriggeredSpellAbilityTargets ||
+               kind == AttachedTo || kind == Self;
     }
     [[nodiscard]] bool anyPart(bool (DefinedSpec::*test)() const) const
     {

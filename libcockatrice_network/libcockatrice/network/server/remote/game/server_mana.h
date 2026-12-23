@@ -159,6 +159,8 @@ struct ManaRecord
         false; ///< PayCost (GIFT): the payment recorded who the gift was promised to; undoing it forgets that
     bool overloadRecorded = false; ///< PayCost: the payment marked the spell overloaded; undoing it clears the mark
     bool evokeRecorded = false;    ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
+    bool surgeRecorded = false;    ///< PayCost: the payment marked the spell surged; undoing it clears the mark
+    bool blitzRecorded = false;    ///< PayCost: the payment marked the spell blitzed; undoing it clears the mark
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
@@ -478,6 +480,8 @@ struct CostPayResult
     bool buybackCharged = false;
     bool overloadCharged = false; ///< altCharged, and the alternative cost is an Overload cost
     bool evokeCharged = false;    ///< altCharged, and the alternative cost is an Evoke cost
+    bool surgeCharged = false;    ///< altCharged, and the alternative cost is a Surge cost
+    bool blitzCharged = false;    ///< altCharged, and the alternative cost is a Blitz cost
     bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)
     bool altCharged = false;      ///< the plan's cost is the spell's alternative cost
     QString altCostText; ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)

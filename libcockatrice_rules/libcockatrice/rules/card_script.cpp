@@ -669,6 +669,41 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-BLITZ: `K:Blitz:<cost>` (CR 702.152) is a way to cast the spell for <cost> instead of its mana cost. The
+    // permanent gains haste, "when this creature dies, draw a card", and is sacrificed at the next end step. Like
+    // Evoke, the alternative cost is the generic AlternativeCost static the payer picks with alt_cost (marked Blitz$),
+    // and each rider is gated on `Condition$ Blitzed`, which the payment records on the card.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Blitz:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ All | Blitz$ True")
+                    .arg(keyword.mid(6).trimmed())));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                               "Execute$ BlitzEnter | TriggerDescription$ Blitz (If this creature was cast for its "
+                               "blitz cost, it gains haste and \"When this creature dies, draw a card.\" Sacrifice it "
+                               "at the beginning of the next end step.)")));
+            face.svars.insert(QStringLiteral("BlitzEnter"),
+                              QStringLiteral("DB$ Pump | KW$ Haste | Defined$ Self | Duration$ Permanent | "
+                                             "Condition$ Blitzed | SubAbility$ BlitzSchedule"));
+            face.svars.insert(QStringLiteral("BlitzSchedule"),
+                              QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | "
+                                             "RememberObjects$ Self | Execute$ BlitzSac | TriggerDescription$ "
+                                             "Sacrifice this creature at the beginning of the next end step."));
+            face.svars.insert(QStringLiteral("BlitzSac"), QStringLiteral("DB$ Sacrifice | Condition$ Blitzed"));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ "
+                               "Card.Self | Execute$ BlitzDraw | TriggerDescription$ When this creature dies, draw a "
+                               "card.")));
+            face.svars.insert(QStringLiteral("BlitzDraw"),
+                              QStringLiteral("DB$ Draw | NumCards$ 1 | Condition$ Blitzed"));
+            break;
+        }
+    }
     // KW-OVERLOAD (CR 702.96): `K:Overload:<cost>` is a way to cast the spell for <cost> instead of its mana cost, and
     // if you do its text says "each" where it said "target". The cost is the generic AlternativeCost static (marked
     // Overload$ so paying it marks the spell overloaded); the "each" text is stored as an SVar the resolver runs in

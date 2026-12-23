@@ -113,6 +113,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Miracle; // KW-MIRACLE
     } else if (name == QLatin1String("Prowl")) {
         spec.kind = Prowl; // KW-PROWL
+    } else if (name == QLatin1String("Surge")) {
+        spec.kind = Surge; // KW-SURGE
     } else if (name == QLatin1String("Mayhem")) {
         spec.kind = Mayhem; // KW-MAYHEM
     } else if (name == QLatin1String("Harmonize")) {
@@ -179,6 +181,11 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     // KW-PROWL: only a mana cost; the condition is read from the turn's combat damage.
     if (spec.kind == Prowl && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("prowl:cost:") + spec.cost.parts.first().kind);
+    }
+
+    // KW-SURGE: only a mana cost; the condition (a spell cast this turn) is read from the turn's history.
+    if (spec.kind == Surge && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("surge:cost:") + spec.cost.parts.first().kind);
     }
 
     // KW-MAYHEM: only a mana cost; the condition (discarded this turn) is read from the turn's history.
@@ -343,6 +350,16 @@ bool hasKickedCondition(const ScriptAbility &link)
 bool hasEvokedCondition(const ScriptAbility &link)
 {
     return link.isValid() && link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Evoked");
+}
+
+bool hasSurgedCondition(const ScriptAbility &link)
+{
+    return link.isValid() && link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Surge");
+}
+
+bool hasBlitzedCondition(const ScriptAbility &link)
+{
+    return link.isValid() && link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Blitzed");
 }
 
 OptionalPaidGate optionalPaidGateOf(const ScriptAbility &link)
@@ -634,13 +651,14 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     }
     out.valid = true;
     out.evoke = line.param(QStringLiteral("Evoke")).trimmed() == QLatin1String("True");
+    out.blitz = line.param(QStringLiteral("Blitz")).trimmed() == QLatin1String("True");
     out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
     out.awaken = line.param(QStringLiteral("Awaken")).trimmed() == QLatin1String("True");
-    static const QStringList known = {"Mode",           "ValidSA",         "ValidCard",         "ValidPlayer",
-                                      "Cost",           "EffectZone",      "Description",       "IsPresent",
-                                      "PresentCompare", "PresentZone",     "Condition",         "CheckSVar",
-                                      "SVarCompare",    "CheckSecondSVar", "SecondSVarCompare", "Evoke",
-                                      "Overload",       "Awaken",          "StackDescription"};
+    static const QStringList known = {
+        "Mode",       "ValidSA",     "ValidCard",   "ValidPlayer",     "Cost",
+        "EffectZone", "Description", "IsPresent",   "PresentCompare",  "PresentZone",
+        "Condition",  "CheckSVar",   "SVarCompare", "CheckSecondSVar", "SecondSVarCompare",
+        "Evoke",      "Blitz",       "Overload",    "Awaken",          "StackDescription"};
     for (const auto &pair : line.params) {
         if (pair.first == QLatin1String("Announce")) {
             continue; // read below: a hint for X, which the cost itself must fill
@@ -714,6 +732,17 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     return out;
 }
 
+bool AlternativeCostStatic::isCastMode(const QString &mode) const
+{
+    if (mode == QLatin1String("Blitz")) {
+        return blitz;
+    }
+    if (mode == QLatin1String("Surge")) {
+        return surge;
+    }
+    return false;
+}
+
 QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &face)
 {
     QList<AlternativeCostStatic> result;
@@ -731,6 +760,9 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
         AlternativeCostStatic alt;
         if (spec.kind == AltCastSpec::Prowl) {
             alt.prowl = true;
+            alt.effectZone = QStringLiteral("Hand");
+        } else if (spec.kind == AltCastSpec::Surge) {
+            alt.surge = true;
             alt.effectZone = QStringLiteral("Hand");
         } else if (spec.kind == AltCastSpec::Mayhem) {
             alt.mayhem = true;
@@ -808,6 +840,24 @@ Match prowlHolds(const TurnHistory &history, const CardFacts &spell)
     if (unknown) {
         reportGap(QStringLiteral("prowl:unknown"),
                   QStringLiteral("a combat damage source's creature types are unknown"));
+        return Match::Unknown;
+    }
+    return Match::No;
+}
+
+Match surgeHolds(const TurnHistory &history, int casterId, quintptr selfCard, int selfZoneChanges)
+{
+    for (const TurnCast &cast : history.casts) {
+        if (cast.casterId != casterId) {
+            continue;
+        }
+        if (selfCard != 0 && cast.card == selfCard && cast.cardZoneChanges == selfZoneChanges) {
+            continue; // the spell being cast, already on the stack
+        }
+        return Match::Yes;
+    }
+    if (history.castsTruncated) {
+        reportGap(QStringLiteral("surge:unknown"), QStringLiteral("this turn's cast history was truncated"));
         return Match::Unknown;
     }
     return Match::No;

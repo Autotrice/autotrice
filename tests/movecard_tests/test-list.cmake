@@ -733,6 +733,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_236_selector_terms_x_binding_combat_groups_shares_p3_test
   t8_386_acting_player_reader_defined_p1_test
   t8_348_condition_gates_smaller_keys_p2_test
+  t8_305_zone_words_on_statics_and_effects_zone_p1_test
   train_t8_481_names_a_permanent_has_already_chosen_test
   t8_485_damage_becomes_counters_test
   train_t8_484_damage_removes_counters_then_something_happens_test
@@ -785,8 +786,10 @@ set(MOVECARD_STANDARD_TESTS
   t8_582_delve_and_improvise_a_count_pick_that_test
   t8_566_extra_cost_per_mode_or_target_entwine_test
   t8_567_splice_offer_the_splice_and_charge_it_test
+  t8_568_splice_run_the_spliced_text_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
+  t8_599_loop_amounts_and_remembered_objects_in_loops_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
