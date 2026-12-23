@@ -302,8 +302,7 @@ TEST_F(AttachChoicesTest, TheChoicesFormIsSupported)
     const auto lookup = server.library.find("Test Creature Foxtrot");
     ASSERT_TRUE(lookup);
     for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[lookup.face]).abilities) {
-        EXPECT_TRUE(ability.supported)
-            << ability.api.toStdString() << ": " << ability.reasons.join(", ").toStdString();
+        EXPECT_TRUE(ability.supported) << ability.api.toStdString() << ": " << ability.reasons.join(", ").toStdString();
     }
 }
 
@@ -324,8 +323,8 @@ TEST_F(AttachChoicesTest, OnlyPermanentsOfTheHostsControllerAreOffered)
     ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
     const ServerInfo_Prompt ask = promptOf(ges);
     ASSERT_EQ(ask.kind(), ServerInfo_Prompt::PICK_CARDS);
-    EXPECT_EQ(optionFor(ask, enemy), -1);  // another player's creature: not the host's controller
-    EXPECT_EQ(optionFor(ask, hostA), -1);  // Move$ skips the host it is on now
+    EXPECT_EQ(optionFor(ask, enemy), -1); // another player's creature: not the host's controller
+    EXPECT_EQ(optionFor(ask, hostA), -1); // Move$ skips the host it is on now
     const int hostBOption = optionFor(ask, hostB);
     ASSERT_GE(hostBOption, 0);
     EXPECT_EQ(aura->getParentCard(), hostA); // nothing moves before the answer
