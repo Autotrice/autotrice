@@ -1515,9 +1515,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         if (link.has(QStringLiteral("RememberObjects"))) {
             continue;
         }
-        // `ExileOnMoved` alone watches the card its lines read: `EffectSource` (the effect's source card) or
-        // `ChosenCard` (the card the source keeps as chosen). Anything else has no object to watch.
-        if (key == QLatin1String("ExileOnMoved") && !knownZones.isEmpty()) {
+        // `ExileOnMoved` / `ForgetOnMoved` alone watches the card its lines read: `EffectSource` (the effect's source
+        // card) or `ChosenCard` (the card the source keeps as chosen). Anything else has no object to watch.
+        if (!knownZones.isEmpty()) {
             if (watchText.isEmpty()) {
                 watchText = effectLinesText(link, svars);
             }

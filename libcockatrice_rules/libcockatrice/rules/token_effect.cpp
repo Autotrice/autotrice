@@ -427,7 +427,10 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     }
     if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted") &&
         effect.owner.kind != PlayerSpec::Kind::TargetedPlayer &&
-        effect.owner.kind != PlayerSpec::Kind::TargetedAndYou && !readsTargetExpr) {
+        effect.owner.kind != PlayerSpec::Kind::TargetedAndYou &&
+        // `TokenOwner$ NonTargeted` is every player but this link's target, so the target is its subject: the
+        // Token owner check in script_support requires it to be a player target.
+        effect.owner.kind != PlayerSpec::Kind::NotTargetedPlayer && !readsTargetExpr) {
         refuse(QStringLiteral("token-param:ValidTgts"));
     }
     if (effect.pumpKeywords.isEmpty() && ability.has(QStringLiteral("PumpDuration"))) {
