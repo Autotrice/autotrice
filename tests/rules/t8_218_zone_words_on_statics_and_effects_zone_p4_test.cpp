@@ -52,9 +52,24 @@ TEST(T8_218ZoneWordsP4, RememberedLibraryCardPutBackOnTopStaysManual)
 
 TEST(T8_218ZoneWordsP4, DefinedCardReturnsToTheCommandZone)
 {
-    // Hellkite Courser: the delayed trigger returns the commander it put onto the battlefield.
-    const QStringList reasons =
-        reasonsOf("DB$ ChangeZone | Origin$ Battlefield | Destination$ Command | Defined$ DelayTriggerRememberedLKI");
+    // Hellkite Courser: the delayed trigger returns the commander it put onto the battlefield. The trigger's Execute$
+    // chain is read as a whole: the delayed trigger's remembered card is the `Remembered` the return moves.
+    const QString script = QStringLiteral(
+        "Name:Test Hellkite\nManaCost:4 R R\nTypes:Creature Dragon\nPT:6/5\nK:Flying\n"
+        "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigChangeZone | "
+        "OptionalDecider$ You\n"
+        "SVar:TrigChangeZone:DB$ ChangeZone | ChangeType$ Card.IsCommander+YouOwn | ChangeNum$ 1 | Mandatory$ True | "
+        "Origin$ Command | Destination$ Battlefield | Hidden$ True | RememberChanged$ True | SubAbility$ DBAnimate\n"
+        "SVar:DBAnimate:DB$ Animate | Keywords$ Haste | Defined$ Remembered | Duration$ Permanent | SubAbility$ DBDelTrig\n"
+        "SVar:DBDelTrig:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ TrigReturn | "
+        "RememberObjects$ RememberedLKI | SubAbility$ DBCleanup\n"
+        "SVar:TrigReturn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Command | Defined$ DelayTriggerRememberedLKI\n"
+        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n");
+    const FaceSupport support = checkSupport(CardScript::parse(script).faces[0]);
+    QStringList reasons = support.vetoReasons;
+    for (const AbilitySupport &ability : support.abilities) {
+        reasons.append(ability.reasons);
+    }
     EXPECT_TRUE(reasons.isEmpty()) << joined(reasons);
 }
 

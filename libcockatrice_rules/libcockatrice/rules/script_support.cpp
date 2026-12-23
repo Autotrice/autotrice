@@ -3540,7 +3540,8 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         reasons.append(QStringLiteral("param:DestroyAll.RememberAllObjects"));
     }
     if (api == QLatin1String("ChangeZone")) {
-        static const QSet<QString> destinations = {"Graveyard", "Exile", "Hand", "Library"};
+        // The zones any ChangeZone shape may name; the per-shape checks in zone.cpp judge the combination.
+        static const QSet<QString> destinations = {"Graveyard", "Exile", "Hand", "Library", "Command"};
         const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
         const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
         if (origin != QLatin1String("Battlefield")) {
