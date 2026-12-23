@@ -539,6 +539,7 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
             return definedPlayerSupported(PlayerSpec::parse(who).innerForm, scope);
         // The resolver reads who lost life, or whom the source attacked, from the turn history.
         case PlayerSpec::Kind::LostLifeThisTurn:
+        case PlayerSpec::Kind::TappedLandForManaThisTurn:
         case PlayerSpec::Kind::AttackedBySourceThisTurn:
             return true;
         // `Player.lifeEQX` is "life equals X", which the resolver only reads as the highest life total (WinsGame's

@@ -51,6 +51,34 @@ struct TurnCast
     int cardZoneChanges = -1;
 };
 
+/// One activated ability this turn, as its source was when it was activated (`Count$ThisTurnActivated_<sel>`, and the
+/// `inZone<Zone>` words read `fromZone`). The kinds are the ability's own words (`Loyalty`, `Cycling`, `TapCost`,
+/// `SacrificedToPay`, ...), matched as ability words by the selector.
+struct TurnActivation
+{
+    int playerId = -1; ///< who activated it
+    QString fromZone;  ///< the zone the source was in (ZoneNames; empty when unknown)
+    QStringList kinds;
+    CardFacts facts; ///< the source as it was then
+};
+
+/// One land played this turn, as it was in the zone it came from (`PlayerCountPropertyYou$LandsPlayed <sel>`).
+struct TurnLandPlay
+{
+    int playerId = -1;
+    int ownerId = -1; ///< -1 when not known
+    QString fromZone;
+    CardFacts facts;
+};
+
+/// The spells one player has cast since their own last turn began (`Count$CastSinceBeginningOfYourLastTurn_`).
+/// Kept per player: a player's window spans every turn since theirs, not just the current one.
+struct TurnCastWindow
+{
+    QList<TurnCast> casts;
+    bool truncated = false;
+};
+
 /// A permanent sacrificed this turn, as it was when sacrificed (last-known facts).
 struct TurnSacrifice
 {
@@ -173,6 +201,18 @@ struct TurnHistory
     /// The attackers of some player's last turn were dropped, so `attackedLastTurn` answers nothing.
     bool attackersLastTurnTruncated = false;
     QList<TurnCast> casts;
+    /// CASTS-SINCE-LAST-TURN: for each player, the spells cast since their own last turn began, kept across turns
+    /// (a player's window is cleared when their next turn begins). Plain data, restored with the rest on undo.
+    QHash<int, TurnCastWindow> castsSinceLastTurn;
+    /// THIS-TURN-ACTIVATED: activated abilities this turn, with the source facts, controller, origin zone and kinds.
+    QList<TurnActivation> activations;
+    bool activationsTruncated = false;
+    /// LANDS-PLAYED-LIST: lands played this turn with the facts and origin zone they had before the move (the count in
+    /// `landPlays` is kept for the play permissions).
+    QList<TurnLandPlay> landPlayList;
+    bool landPlaysTruncated = false;
+    /// TAPPED-LAND-FOR-MANA: the players who tapped a land for mana this turn (`Player.TappedLandForManaThisTurn`).
+    QSet<int> tappedLandForMana;
     QList<TurnSacrifice> sacrifices;
     QList<TurnDamage> nonCombatDamage;
     /// Every damage event this turn (combat and noncombat), in order; the counts that look back over damage read it.
@@ -255,6 +295,19 @@ struct TurnHistory
     void addMove(const TurnMove &move);
     void addAttacker(const TurnAttacker &attacker);
     void addCast(const TurnCast &cast);
+    void addActivation(const TurnActivation &activation);
+    void addLandPlay(const TurnLandPlay &play);
+    /// Drops the newest land play of @p playerId (a land play taken back), like the count in `landPlays`.
+    void forgetLandPlay(int playerId);
+    /// Activated abilities this turn matching @p selector as seen by @p viewerId; nullopt when one could not be
+    /// judged or entries were dropped.
+    [[nodiscard]] std::optional<int> countActivations(const ValidSelector &selector, int viewerId) const;
+    /// Land plays this turn matching @p selector as seen by @p viewerId (every land play when it matches all);
+    /// nullopt when one could not be judged or entries were dropped.
+    [[nodiscard]] std::optional<int> countLandPlays(const ValidSelector &selector, int viewerId) const;
+    /// Spells @p viewerId cast since their own last turn began that match @p filter; nullopt when a matching spell's
+    /// facts could not be judged or entries were dropped.
+    [[nodiscard]] std::optional<int> countCastsSinceLastTurn(const SpellFilter &filter, int viewerId) const;
     void addSacrifice(const TurnSacrifice &sac);
     void addNonCombatDamage(const TurnDamage &damage);
     void addDamageEvent(const TurnDamageEvent &event);

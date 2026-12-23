@@ -1885,6 +1885,13 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     if (!automateCardEffects || !c || c->isOfferedTrigger() || c->getFaceDown()) {
         return;
     }
+    // TAPPED-LAND-FOR-MANA: a land tapped for mana is recorded for `Player.TappedLandForManaThisTurn` (Desolation).
+    if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
+        if (const rules::CardFace *face = serverrules::printedFaceOf(*library, c);
+            face && face->types.split(QLatin1Char(' ')).contains(QStringLiteral("Land"))) {
+            editTurnHistory().tappedLandForMana.insert(playerId);
+        }
+    }
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::TapsForMana;
     event.subject = card;
@@ -2062,6 +2069,35 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
                 cast.cardZoneChanges = spell->getZoneChanges();
             }
             editTurnHistory().addCast(cast);
+            break;
+        }
+        case rules::TriggerSpec::Event::AbilityActivated: {
+            if (event.spellTargetEvent) {
+                break; // a target chosen for an ability already counted when it was activated
+            }
+            rules::TurnActivation activation;
+            activation.playerId = event.controllerId;
+            activation.fromZone = event.originZone;
+            activation.kinds = event.activationKinds;
+            activation.facts = event.facts;
+            editTurnHistory().addActivation(activation);
+            break;
+        }
+        case rules::TriggerSpec::Event::LandPlayed: {
+            // LANDS-PLAYED-LIST: the land play with the facts and origin zone it had before the move, for
+            // `PlayerCountPropertyYou$LandsPlayed <selector>` (Card.inRealZoneExile, Card.!inRealZoneHand, ...).
+            rules::TurnLandPlay play;
+            play.playerId = event.controllerId;
+            play.fromZone = event.originZone;
+            const auto *land = qobject_cast<const Server_Card *>(event.subject.data());
+            play.ownerId = land ? land->getOwnerPlayerId() : -1;
+            const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+            if (land && library) {
+                serverrules::BoardEvalScope evalScope(this, *library);
+                play.facts = serverrules::factsOf(*library, land, true, false, false, nullptr, false);
+            }
+            play.facts.zoneName = event.originZone;
+            editTurnHistory().addLandPlay(play);
             break;
         }
         case rules::TriggerSpec::Event::ZoneChanged: {
@@ -3841,6 +3877,20 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->castOffers.clear();
     rules->lastTurnHistory = rules->turnHistory;
     rules->turnHistory = std::make_shared<rules::TurnHistory>();
+    // CastSinceBeginningOfYourLastTurn: each player's window spans every turn since theirs began, so it carries
+    // over; the player whose turn begins now starts counting from here.
+    rules->turnHistory->castsSinceLastTurn = rules->lastTurnHistory->castsSinceLastTurn;
+    for (Server_AbstractPlayer *participant : getPlayers()) {
+        if (!participant) {
+            continue;
+        }
+        const int id = participant->getPlayerId();
+        if (id == activePlayer) {
+            rules->turnHistory->castsSinceLastTurn[id] = rules::TurnCastWindow();
+        } else if (!rules->turnHistory->castsSinceLastTurn.contains(id)) {
+            rules->turnHistory->castsSinceLastTurn.insert(id, rules::TurnCastWindow());
+        }
+    }
     // LifeStartedThisTurnWith: every player's life as this turn began, kept on the turn history so it survives
     // a player leaving the game and is restored with the rest of the history when a resolve is undone.
     for (Server_AbstractPlayer *participant : getPlayers()) {
@@ -7098,9 +7148,11 @@ int Server_Game::noteLandPlayed(int playerId)
 
 void Server_Game::forgetLandPlayed(int playerId)
 {
-    if (rules->turnHistory->landPlays.value(playerId, 0) > 0) {
-        --editTurnHistory().landPlays[playerId];
+    rules::TurnHistory &history = editTurnHistory();
+    if (history.landPlays.value(playerId, 0) > 0) {
+        --history.landPlays[playerId];
     }
+    history.forgetLandPlay(playerId);
 }
 
 void Server_Game::noteDamagedBy(QPair<quintptr, int> victim, QPair<quintptr, int> source)

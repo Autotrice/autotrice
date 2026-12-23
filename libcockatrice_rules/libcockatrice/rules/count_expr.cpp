@@ -147,7 +147,8 @@ struct CountExpr::Node
         HistoryMorbid,          ///< Count$Morbid.A.B: a creature died this turn
         HistoryCrime,           ///< Count$CommittedCrimeThisTurn.A.B: you committed a crime this turn
         HistoryEntered,         ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
-        HistoryCast,            ///< Count$ThisTurnCast_<Valid>
+        HistoryCast,            ///< Count$ThisTurnCast_<Valid>, Count$CastSinceBeginningOfYourLastTurn_<Valid>
+        HistoryActivated,       ///< Count$ThisTurnActivated_<Valid>: activated abilities this turn
         HistorySacrificed,      ///< PlayerCount*$SacrificedThisTurn <Valid>
         HighestOppControlled,   ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent
                                 ///< controls
@@ -280,6 +281,8 @@ struct CountExpr::Node
     SpellFilter spellFilter;               ///< HistoryCast
     bool castByTriggeredPlayer = false;    ///< HistoryCast: only the triggered player's spells
     bool castByTriggeredActivator = false; ///< HistoryCast: only the triggered activator's spells
+    bool sinceLastTurn = false;            ///< HistoryCast: Count$CastSinceBeginningOfYourLastTurn_ (the viewer's window)
+    bool selectorGiven = false;            ///< the count's selector was written (an empty one matches everything)
     bool needsSource = false;              ///< HistoryCounters: the selector says Self or Other
     /// Cards: `greatestPower` / `greatestCMC_<Type>`: only cards whose `CardPower` / `CardManaCost` is the largest
     /// among the permanents matching `extremePool`.
@@ -2333,7 +2336,13 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::HistoryLandsPlayed:
             if (board.turnHistory) {
-                value = board.turnHistory->landPlays.value(board.viewerId, 0);
+                value = node.selectorGiven ? board.turnHistory->countLandPlays(node.selector, board.viewerId)
+                                           : std::optional<int>(board.turnHistory->landPlays.value(board.viewerId, 0));
+            }
+            break;
+        case Node::HistoryActivated:
+            if (board.turnHistory) {
+                value = board.turnHistory->countActivations(node.selector, board.viewerId);
             }
             break;
         case Node::HistoryOpponentsAttacked:
@@ -2832,6 +2841,10 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::HistoryCast:
             if (board.turnHistory) {
+                if (node.sinceLastTurn) {
+                    value = board.turnHistory->countCastsSinceLastTurn(node.spellFilter, board.viewerId);
+                    break;
+                }
                 const QStringList types = node.cardTypes ? cardTypeWords() : QStringList{};
                 std::optional<int> casterId;
                 if (node.castByTriggeredPlayer) {
@@ -4044,8 +4057,17 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
                                        "Planeswalker.nonToken+YouOwn,Battle.nonToken+YouOwn"),
                          svars, depth + 1, reasons);
     }
-    if (head == QLatin1String("PlayerCountPropertyYou$LandsPlayed")) {
+    if (head == QLatin1String("PlayerCountPropertyYou$LandsPlayed") ||
+        head.startsWith(QLatin1String("PlayerCountPropertyYou$LandsPlayed "))) {
         node->kind = Node::HistoryLandsPlayed;
+        const QString selText = head.mid(34).trimmed();
+        if (!selText.isEmpty()) {
+            if (!parseCountSelector(selText, false, *node, reasons)) {
+                reasons.append(QStringLiteral("count:PlayerCountPropertyYou"));
+                return nullptr;
+            }
+            node->selectorGiven = true;
+        }
         return node;
     }
     if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisTurn")) {
@@ -5176,6 +5198,62 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             }
             return nullptr;
         }
+        return node;
+    }
+    // `CastSinceBeginningOfYourLastTurn_<Valid>`: the spells you cast since your own last turn began. Each player's
+    // window is kept apart in the turn history, so it spans every turn since theirs.
+    if (keyword.startsWith(QLatin1String("CastSinceBeginningOfYourLastTurn_"))) {
+        QString filterText = keyword.mid(33);
+        if (!arg.isEmpty()) {
+            filterText += QLatin1Char(' ') + arg;
+        }
+        node->kind = Node::HistoryCast;
+        node->sinceLastTurn = true;
+        node->spellFilter = SpellFilter::parse(filterText);
+        if (!node->spellFilter.isSupported()) {
+            for (const QString &part : node->spellFilter.unsupported) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
+            return nullptr;
+        }
+        return node;
+    }
+    // `ThisTurnActivated_Activated.<Valid>`: activated abilities this turn, matching the selector. The ability's own
+    // words (`Loyalty`, `Cycling`) are read like ability words from the activation record.
+    if (keyword.startsWith(QLatin1String("ThisTurnActivated_"))) {
+        QString selText = keyword.mid(18).trimmed(); // "Activated.<selector>"
+        if (selText == QLatin1String("Activated")) {
+            selText.clear();
+        } else if (selText.startsWith(QLatin1String("Activated."))) {
+            selText = selText.mid(10);
+        }
+        if (!arg.isEmpty()) {
+            selText += selText.isEmpty() ? arg : QLatin1Char(' ') + arg;
+        }
+        QStringList words = selText.split(QLatin1Char('+'));
+        bool mapped = false;
+        for (QString &word : words) {
+            if (word == QLatin1String("Loyalty") || word == QLatin1String("Cycling")) {
+                word.prepend(QLatin1String("with"));
+                mapped = true;
+            }
+        }
+        // A selector written with its properties first (`YouCtrl+inZoneGraveyard`) has no base of its own: the
+        // first word would be read as a type. Card is the base of an activation's source.
+        const QString &first = words.first();
+        if (mapped || first.startsWith(QLatin1String("inZone")) || first.startsWith(QLatin1String("inRealZone")) ||
+            first == QLatin1String("YouCtrl") || first == QLatin1String("OppCtrl")) {
+            words.prepend(QStringLiteral("Card"));
+        }
+        selText = words.join(QLatin1Char('+'));
+        if (selText.isEmpty()) {
+            selText = QStringLiteral("Card");
+        }
+        if (!parseCountSelector(selText, false, *node, reasons)) {
+            reasons.append(QStringLiteral("count:ThisTurnActivated_Activated"));
+            return nullptr;
+        }
+        node->kind = Node::HistoryActivated;
         return node;
     }
     if (keyword == QLatin1String("YourLifeTotal") && arg.isEmpty()) {

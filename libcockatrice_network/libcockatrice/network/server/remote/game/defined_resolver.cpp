@@ -1581,6 +1581,26 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             return {};
         }
+        case Kind::TappedLandForManaThisTurn: {
+            // Players who tapped a land for mana this turn, from the turn history (kept only while the game automates).
+            if (!ctx.game || !ctx.game->getAutomateCardEffects() || !ctx.game->getTurnHistory()) {
+                return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
+            }
+            const auto history = ctx.game->getTurnHistory();
+            for (Server_Player *p : ctx.players) {
+                if (!p || p->getConceded()) {
+                    continue;
+                }
+                const bool you = p == ctx.caster;
+                if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                    continue;
+                }
+                if (history->tappedLandForMana.contains(p->getPlayerId())) {
+                    out.append(p);
+                }
+            }
+            return {};
+        }
         case Kind::AttackedBySourceThisTurn: {
             // The players the source attacked this turn, from the turn history (kept only while the game
             // automates). The attacker is recorded by identity and zone-change count, so a source that left and
