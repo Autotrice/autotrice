@@ -281,10 +281,11 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
 }
 
 /// W21-8 GAINCONTROL-MASS: `GainControl | AllValid$ <selector>` with no target and no Defined$: the caster takes every
-/// matching permanent on the battlefield now, for good or `LoseControl$ EOT`, optionally untapped and with
-/// `AddKWs$` (Insurrection, Mob Rule). `NewController$` is one player (You by default; a player read from a target
-/// only beside this link's own player target); a condition or any other duration keeps the line manual. Which
-/// permanents match is decided at resolve; an unknown test refuses.
+/// matching permanent on the battlefield now, for good, `LoseControl$ EOT`, or while its source stays (`LeavesPlay` /
+/// `LoseControl` / `Untap`), optionally untapped and with `AddKWs$` (Insurrection, Mob Rule). `NewController$` is one
+/// player (You by default; a player read from a target only beside this link's own player target); a condition, a
+/// static command check or any mix with EOT keeps the line manual. Which permanents match is decided at resolve; an
+/// unknown test refuses.
 ControlSpec parseGainControlMassTake(const ScriptAbility &line)
 {
     ControlSpec s;
@@ -326,13 +327,19 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
         // player target is no card with an owner or a controller (#2449).
         addReason(s, QStringLiteral("newController:") + s.newController);
     }
-    const QString lose = line.param(QStringLiteral("LoseControl")).trimmed();
-    if (lose == QLatin1String("EOT")) {
-        s.loseControl.append(lose);
-        s.endOfTurn = true;
-        s.duration = ControlSpec::Duration::UntilEndOfTurn;
-    } else if (!lose.isEmpty()) {
-        addReason(s, QStringLiteral("loseControl:") + lose);
+    // GAINCONTROL-MASS-DURATION: the same LoseControl reader as the single-card form. `EOT` still runs, and the
+    // while-source forms (`LeavesPlay` / `LoseControl` / `Untap`) are read since planAll gives those effects the same
+    // while-source duration the single-card path does. A static command check and any mix with EOT stay manual.
+    if (line.has(QStringLiteral("LoseControl"))) {
+        readLoseControl(line, s);
+        if (s.staticCommandCheck) {
+            addReason(s, QStringLiteral("loseControl:StaticCommandCheck"));
+        } else if (s.untilNextTurnEnd) {
+            addReason(s, QStringLiteral("loseControl:") + line.param(QStringLiteral("LoseControl")).trimmed());
+        }
+        if ((s.endOfTurn || s.untilNextTurnEnd) && s.loseControl.size() > 1) {
+            addReason(s, QStringLiteral("loseControl:combined"));
+        }
     }
     s.untap = isTrue(line, "Untap");
     s.rememberControlled = isTrue(line, "RememberControlled");
