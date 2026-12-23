@@ -137,6 +137,9 @@ struct TokenPlan
     rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
     bool rememberTokens = false;                                           ///< RememberTokens$ True
     QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
+    /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: counters each new token enters with.
+    QString counterType;
+    int counterAmount = 0;
     QStringList pumpKeywords;        ///< W11-TOKEN-PUMP: `PumpKeywords$` each new token gains
     bool pumpUntilEndOfTurn = false; ///< `PumpDuration$ EOT`; otherwise the tokens keep them
     int total = 0;
@@ -147,7 +150,8 @@ struct TokenPlan
 QString planTokens(const rules::CardScriptLibrary &library,
                    const rules::ScriptAbility &link,
                    TokenPlan &plan,
-                   const EffectPlanContext *ctx = nullptr);
+                   const EffectPlanContext *ctx = nullptr,
+                   bool countersHandled = false);
 
 /// What one token of @p script will be once it is on the battlefield, for counts later in the same resolve.
 rules::CardFacts

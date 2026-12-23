@@ -45,7 +45,7 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
         const bool paidX = amountText == QLatin1String("Count$xPaid") ||
                            svars.value(amountText).trimmed() == QLatin1String("Count$xPaid");
         if (!paidX) {
-            out.unsupported << QStringLiteral("mana-cost:tapXType<X/%1>").arg(out.tapValid);
+            out.unsupported << QStringLiteral("mana-cost:") + out.tapRaw;
             return;
         }
     }
@@ -225,6 +225,7 @@ struct CostShape
     int tapAmount = 1;
     bool tapAmountIsX = false;
     QString tapDescription;
+    QString tapRaw;
     /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` part: cards the
     /// player picks from their hand or graveyard. `CollectEvidence<N>` is read as an `ExileFromGrave` pick whose
     /// `N` is the least summed mana value of the picks (pickTotalManaValue), not their count.
@@ -281,7 +282,6 @@ bool namesSource(const QString &description)
 CostShape costShape(const ScriptAbility &ability)
 {
     CostShape shape;
-    QString tapRaw;
     const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
     shape.tap = cost.tap;
     shape.untap = cost.untap && !cost.tap;
@@ -355,7 +355,7 @@ CostShape costShape(const ScriptAbility &ability)
             shape.tapAmountIsX = isXAmount(part);
             shape.tapAmount = shape.tapAmountIsX ? 1 : part.amount;
             shape.tapDescription = part.description;
-            tapRaw = part.raw;
+            shape.tapRaw = part.raw;
         } else if (part.kind == QLatin1String("CollectEvidence") && shape.pickKind.isEmpty() && !part.amountIsX &&
                    part.amount >= 1 && part.selector.isEmpty()) {
             // MANA-COST-PICK: collect evidence N: exile any number of graveyard cards whose mana values total N.
@@ -418,7 +418,7 @@ CostShape costShape(const ScriptAbility &ability)
     }
     if (!shape.tapValid.isEmpty() && (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.xCounter.isEmpty() ||
                                       !shape.counterType.isEmpty() || !shape.pickKind.isEmpty())) {
-        shape.blocker = tapRaw; // one pick per activation, and no printed card combines them
+        shape.blocker = shape.tapRaw; // one pick per activation, and no printed card combines them
     }
     if (!shape.pickKind.isEmpty() &&
         (!shape.sacValid.isEmpty() || !shape.xCounter.isEmpty() || !shape.counterType.isEmpty())) {
@@ -751,6 +751,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         mana.tapAmount = shape.tapAmount;
         mana.tapAmountIsX = shape.tapAmountIsX;
         mana.tapDescription = shape.tapDescription;
+        mana.tapRaw = shape.tapRaw;
     }
     if (!shape.pickKind.isEmpty()) {
         mana.cardPick.kind = shape.pickKind;
@@ -1005,12 +1006,18 @@ bool selectorTestsNoType(const QString &selector, bool keepsCreature = false)
         keepsCreature ? QSet<QString>{"Card", "Permanent", "Creature"} : QSet<QString>{"Card", "Permanent"};
     // IsRemembered reads the effect's remembered set, never a type: a type change on the same line can't change
     // which cards it names.
-    static const QSet<QString> props = {"Self",    "Other",      "Enchanted", "EnchantedBy", "EquippedBy",
-                                        "YouCtrl", "OppCtrl",    "tapped",    "untapped",    "attacking",
-                                        "token",   "YouDontOwn", "YouOwn",    "IsRemembered"};
+    static const QSet<QString> props = {"Self", "Other", "Enchanted", "EnchantedBy", "EquippedBy", "YouCtrl", "OppCtrl",
+                                        "tapped", "untapped", "attacking", "token", "YouDontOwn", "YouOwn",
+                                        "IsRemembered",
+                                        // Supertypes and the controller/owner references are not card types: a
+                                        // layer-4 change leaves them as they were.
+                                        "nonLegendary", "EnchantedPlayerCtrl", "EnchantedOwnerCtrl"};
     for (const QString &term : selector.split(QLatin1Char(','))) {
         const QString base = term.section(QLatin1Char('.'), 0, 0).trimmed();
-        if (!bases.contains(base)) {
+        // The attached-to words name the card an Aura/Equipment is on; a type change of that card does not change
+        // whether it is enchanted or equipped.
+        const bool attachedTo = base == QLatin1String("Enchanted") || base == QLatin1String("Equipped");
+        if (!attachedTo && !bases.contains(base)) {
             return false;
         }
         for (const QString &prop : term.section(QLatin1Char('.'), 1).split(QLatin1Char('+'), Qt::SkipEmptyParts)) {
@@ -1067,7 +1074,9 @@ void parseTypeRemoval(const ScriptAbility &ability,
             grant.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + QLatin1String(key)));
         }
     }
-    const KeywordGrant keywords = KeywordGrant::parse(rest, svars);
+    // The keyword half lands on a battlefield permanent (its own static line), so a cost-bearing keyword
+    // (`Crew:5`) is read here as it is by the keyword walk.
+    const KeywordGrant keywords = KeywordGrant::parse(rest, svars, true);
     const PtStatic pt = PtStatic::parse(rest, svars);
     if (keywords.present && !keywords.supported()) {
         grant.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:AddKeyword")));
