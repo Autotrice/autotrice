@@ -3622,7 +3622,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             if (const QStringList why = rules::checkEffectTriggerLine(
-                    face, triggerLine, rules::effectTriggerRemembers(face.svars.value(triggerSvar)));
+                    face, triggerLine, rules::effectTriggerRemembers(face.svars.value(triggerSvar)), entry->delayed);
                 !why.isEmpty()) {
                 return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
             }

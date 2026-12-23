@@ -97,6 +97,9 @@ TEST(ChooseCardRandomSpecTest, LibraryChoiceOutsideThatPoolStaysManual)
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library | "
                           "ControlledByPlayer$ Chooser")
                     .contains(zone));
+    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library | "
+                          "ControlledByPlayer$ Chooser")
+                    .contains(zone));
     // a reveal of the pick is not emitted, and the other zones stay refused
     EXPECT_FALSE(supported("ChooseCard | Choices$ Creature.IsRemembered | ChoiceZone$ Library | Reveal$ True"));
     EXPECT_FALSE(supported("ChooseCard | Defined$ Opponent | Choices$ Creature.IsRemembered | ChoiceZone$ Library | "

@@ -72,7 +72,7 @@ TEST(PlayerTargetOtherApisSpecTest, GainControlPlayerOtherThanOwnerIsSupported)
 TEST(PlayerTargetOtherApisSpecTest, CopyPermanentReadsTheTargetedPlayersPermanents)
 {
     EXPECT_TRUE(supported("SP$ CopyPermanent | ValidTgts$ Player | Defined$ Valid Creature.TargetedPlayerCtrl"));
-    EXPECT_FALSE(supported("SP$ CopyPermanent | Defined$ Valid Creature.TargetedPlayerCtrl")) << "no player targeted";
+    EXPECT_FALSE(supported("SP$ CopyPermanent | ValidTgts$ Player | Defined$ Valid Creature.NotAProperty"));
 }
 
 TEST(PlayerTargetOtherApisSpecTest, OtherPlayerTargetFormsStayManual)

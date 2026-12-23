@@ -5929,6 +5929,11 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     }
     // DEFINED-MORE: the triggering card exists only where the trigger's event hands one over.
     QStringList triggeredReasons;
+    if ((ability.api == QLatin1String("CopySpellAbility") || ability.api == QLatin1String("CopyPermanent")) &&
+        !triggerScope.hasSpawner && DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).usesSpawner()) {
+        triggeredReasons.append(
+            QStringLiteral("defined:%1.%2").arg(ability.api, ability.param(QStringLiteral("Defined")).trimmed()));
+    }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         const DefinedSpec named = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
         // A player's counter (radiation, energy, ...) goes on the player the form names: the damaged player of a

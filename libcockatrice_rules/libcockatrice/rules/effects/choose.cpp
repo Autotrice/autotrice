@@ -963,7 +963,9 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         }
         // With another chooser the pool is every remembered card, whoever holds it: a line that also narrows it to one
         // player's cards would offer the wrong ones.
-        const bool narrowed = !spec.library && (!of.isEmpty() || !ownerOf.isEmpty() || !controlledBy.isEmpty());
+        // The controller a RepeatEach pass writes is no limit of the card's own: the selector already says it.
+        const bool narrowed = !casterChooses && ((!of.isEmpty() && !isRememberedPlayer(of)) || !ownerOf.isEmpty() ||
+                                                 !controlledBy.isEmpty());
         if (narrowed || (!remembered && (!spec.library || !(owned && randomPick)))) {
             // The library is hidden: only remembered cards or a random pick of the caster's own cards are read.
             spec.library = false;
