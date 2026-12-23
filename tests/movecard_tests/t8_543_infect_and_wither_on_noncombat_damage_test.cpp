@@ -106,6 +106,15 @@ const char *kScripts[][2] = {
                 "ValidCounterType$ M1M1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
                 "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ M1M1 | Amount$ X\n"
                 "SVar:X:ReplaceCount$CounterNum/Twice\n"},
+    {"guard", "Name:Test Guard\nManaCost:2 W\nTypes:Creature Human\nPT:2/6\n"
+              "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgSelf | "
+              "DamageTarget$ Self\n"
+              "SVar:DmgSelf:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card\n"},
+    {"mirrorwall", "Name:Test Mirrorwall\nManaCost:2\nTypes:Artifact\n"
+                   "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Redir | "
+                   "Description$ redirect it\n"
+                   "SVar:Redir:DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | "
+                   "VarType$ Player\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -113,7 +122,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Ram", "Test Elf", "Test Blast", "Test Spray", "Test Venom",
-                             "Test Swarm", "Test Plague", "Test Doubler"}) {
+                             "Test Swarm", "Test Plague", "Test Doubler", "Test Guard", "Test Mirrorwall"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -401,6 +410,27 @@ TEST_F(T8_543Test, EachDamageFromAWitherCreatureToAPlayerIsOrdinaryDamage)
     EXPECT_EQ(castAndResolve("Test Plague", players[1]), QString());
     EXPECT_EQ(players[1]->getLifeTotal(), 39);
     EXPECT_EQ(poisonOf(players[1]), 0);
+}
+
+TEST_F(T8_543Test, RedirectedWitherDamageToACreatureIsMinusCounters)
+{
+    startGame();
+    Server_Card *guard = put(players[1], "Test Guard", ZoneNames::TABLE, "2/6");
+    ASSERT_NE(guard, nullptr);
+    EXPECT_EQ(castAndResolve("Test Blast", players[1]), QString());
+    EXPECT_EQ(countersOf(guard, "M1M1"), 3);
+    EXPECT_EQ(guard->getDamage(), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40) << "the damage went to the guard instead";
+}
+
+TEST_F(T8_543Test, RedirectedInfectDamageToAPlayerIsPoison)
+{
+    startGame();
+    put(players[1], "Test Mirrorwall");
+    EXPECT_EQ(castAndResolve("Test Spray", players[1]), QString());
+    EXPECT_EQ(poisonOf(players[0]), 2) << "the redirect sent the infect damage to the source's controller";
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
 } // namespace

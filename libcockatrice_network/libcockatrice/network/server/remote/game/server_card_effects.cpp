@@ -8081,8 +8081,11 @@ QString runResolveSegment(SegmentContext &seg,
                 if (keywordDamage.minusCounters) {
                     if (const Server_Card *replacer =
                             blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent)) {
-                        return QStringLiteral("%1 changes how counters are put; resolve it by hand")
-                            .arg(nameOf(replacer));
+                        const QString reason = QStringLiteral("%1 changes how counters are put; resolve it by hand")
+                                                   .arg(nameOf(replacer));
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
+                                          QStringLiteral("resolve"));
+                        return reason;
                     }
                     Server_Player *sourceController = findLivePlayer(game, effectDamageSourceController);
                     const int landing = effectsupport::replacedCounterCount(
@@ -8151,7 +8154,10 @@ QString runResolveSegment(SegmentContext &seg,
         if (keywordDamage.poison) {
             for (Server_Player *p : to) {
                 if (p->getPoisonCounterId() < 0) {
-                    return QStringLiteral("%1 has no poison counter").arg(p->getPlayerName());
+                    const QString reason = QStringLiteral("%1 has no poison counter").arg(p->getPlayerName());
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
+                                      QStringLiteral("resolve"));
+                    return reason;
                 }
                 const int landing = effectsupport::replacedPlayerCounterCount(library, players, p,
                                                                               QStringLiteral("poison"), hurt, caster);
@@ -11249,9 +11255,10 @@ QString runResolveSegment(SegmentContext &seg,
                         if (rest <= 0) {
                             continue;
                         }
-                        Step hurt{Step::Life, {hit[i].player}, -rest};
-                        hurt.dealsDamage = true;
-                        steps.append(hurt);
+                        const QString reason = applyPlayerDamage({hit[i].player}, rest);
+                        if (!reason.isEmpty()) {
+                            return reason;
+                        }
                     }
                 }
             } else if (targeted || earliertargets::names(defined)) {

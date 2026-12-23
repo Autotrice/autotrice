@@ -4,7 +4,8 @@
 // DefinedDamagers$ or ValidCards$; the recipients are the link's target, Defined$ cards, or with EachToItself$ each
 // damager itself. A planeswalker or battle recipient loses loyalty or defense counters instead of taking marked
 // damage. Damage is marked at once (like Fight) and undone through the ordinary Damage step. Damagers with
-// Lifelink, Infect, Wither or Deathtouch, damage replacement and prevention all send the link back to the player.
+// Lifelink or Deathtouch, damage replacement and prevention all send the link back to the player; Infect and
+// Wither are applied (T8-543): -1/-1 counters on a creature and, for Infect, poison counters on a player.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -403,7 +404,7 @@ public:
                 hit.damage = amount;
                 hit.source = damager.card;
                 hit.sourceControllerId = damager.controller->getPlayerId();
-                hit.asMinusCounters = keywordDamage.minusCounters;
+                hit.asMinusCounters = keywordDamage.minusCounters && !counterRecipient;
                 hit.unpreventable = effectsupport::damageCantBePrevented(ctx.game, *ctx.library, damager.card,
                                                                          damager.controller->getPlayerId(), false);
                 if (counterRecipient) {
