@@ -2550,8 +2550,24 @@ bool pausableChain(const rules::CardFace &face,
     }
     rules::ScriptAbility step = first;
     for (int i = 0; i < links.size(); ++i) {
-        if (!step.isValid() || step.api != links.at(i).api ||
-            (i + 1 < links.size() && !rules::plainBeforePause(step.api))) {
+        if (rules::isOptionalRepeat(step)) {
+            // #2900: its own targets, one pass as written, then the marker that asks for the next pass
+            if (step.has(QStringLiteral("ValidTgts")) && links.at(i++).api != QLatin1String("TargetOnly")) {
+                return false;
+            }
+            for (QString key = step.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty(); ++i) {
+                const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
+                if (!inPass.isValid() || i >= links.size() || inPass.api != links.at(i).api ||
+                    !rules::plainInOptionalPass(inPass.api)) {
+                    return false;
+                }
+                key = inPass.param(QStringLiteral("SubAbility")).trimmed();
+            }
+            if (i >= links.size() || links.at(i).api != QLatin1String("Repeat")) {
+                return false;
+            }
+        } else if (!step.isValid() || step.api != links.at(i).api ||
+                   (i + 1 < links.size() && !rules::plainBeforePause(step.api))) {
             return false;
         }
         const QString sub = step.param(QStringLiteral("SubAbility")).trimmed();
@@ -4793,8 +4809,6 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const qsizetype passStart = chain.size();
             bool lazy = false;
             EffectPlanContext repeatContext{game, caster, &library, card, &expandedSvars, sourcePermanent};
-            // T8-514: an optional Repeat asks between passes; the answer re-plans the loop from the start.
-            repeatContext.ask = ask;
             effectsupport::repeatPasses(
                 link, repeatContext, players, &halted, &prompts.refusal,
                 [&](const rules::ScriptAbility &pass) { self(self, pass, depth + 1); }, &lazy);
@@ -4822,6 +4836,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     return;
                 }
                 rules::ScriptAbility marker = link;
+                if (rules::isOptionalRepeat(link) && link.has(QStringLiteral("MaxRepeat"))) {
+                    // #2900: the count is worked out once, before any pass has changed what it counts
+                    repeatContext.players = players;
+                    int most = 0;
+                    if (effectsupport::amountOf(link, QStringLiteral("MaxRepeat"), repeatContext, &most)) {
+                        marker.params.removeIf(
+                            [](const auto &pair) { return pair.first == QLatin1String("MaxRepeat"); });
+                        marker.params.append({QStringLiteral("MaxRepeat"), QString::number(most)});
+                    }
+                }
                 for (const char *key : {"ValidTgts", "TargetMin", "TargetMax", "TgtPrompt", "ConditionCheckSVar",
                                         "ConditionSVarCompare", "OrOtherConditionSVarCompare"}) {
                     marker.params.removeIf([&](const auto &pair) { return pair.first == QLatin1String(key); });
@@ -6591,9 +6615,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             chainSvars.insert(it.key(), it.value());
         }
     }
-    for (const rules::ScriptAbility &link : chain) {
+    for (qsizetype at = 0; at < chain.size(); ++at) {
+        const rules::ScriptAbility &link = chain.at(at);
+        rules::ScriptAbility judged = link;
+        if (link.has(QStringLiteral("__RepeatPass"))) {
+            // #2900: the marker's own targets were moved to the TargetOnly link ahead of the first pass. It is judged
+            // with them, or a pass that reads Targeted looks as if it had no target and the loop ends after one pass.
+            const rules::ScriptAbility lead = chain.value(at - link.param(QStringLiteral("__RepeatLinks")).toInt());
+            if (lead.api == QLatin1String("TargetOnly") && lead.has(QStringLiteral("ValidTgts"))) {
+                judged.params.append({QStringLiteral("ValidTgts"), lead.param(QStringLiteral("ValidTgts"))});
+            }
+        }
         const QStringList linkReasons =
-            rules::checkAbilityLink(link, playerWasChosen, &chainSvars, triggerScope, !targetedIdx.isEmpty());
+            rules::checkAbilityLink(judged, playerWasChosen, &chainSvars, triggerScope, !targetedIdx.isEmpty());
         if (stoppedAtUnsupported) {
             skippedHasTarget = skippedHasTarget || link.has(QStringLiteral("ValidTgts"));
             if (link.api != QLatin1String("Cleanup") && link.api != QLatin1String("DamageResolve") &&
@@ -8729,6 +8763,8 @@ QString runResolveSegment(SegmentContext &seg,
         chainUse = armSnapshot->chainUse;
     };
     int pausedAtLink = -1;
+    bool optionalRepeatSeen = false;  // #2900: this segment holds a pass of an optional Repeat
+    bool repeatLimitHit = false;      // #2900: an optional Repeat stopped at kMaxOptionalPasses
     bool gateMeasuredAtPause = false; // P1a: the paused link's gate was read when the pause was planned
     QString pauseApiName;
     // TOKEN-MEMORY: whether @p link reads tokens an earlier Token link of this chain made (`Remembered`) or imprinted
@@ -8780,7 +8816,7 @@ QString runResolveSegment(SegmentContext &seg,
     QList<int> linkStarts; // where each link's steps begin
     const bool allowPause = prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() &&
                             !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
-                            pausableChain(face, firstLink, supportedLinks);
+                            (seg.isResume || pausableChain(face, firstLink, supportedLinks)); // judged once
     // The passes of one RepeatEach that only make tokens enter as one batch (CR 616.1: they are one event), so their
     // enter plans wait here and commit together once the last pass has made its tokens.
     QList<EnterPlan> deferredTokenPlans;
@@ -8991,15 +9027,37 @@ QString runResolveSegment(SegmentContext &seg,
             const int links = markerLink.param(QStringLiteral("__RepeatLinks")).toInt();
             QString why;
             effectsupport::RepeatVerdict verdict = effectsupport::RepeatVerdict::Refuse;
-            if (passes > 0) {
+            const bool optional = rules::isOptionalRepeat(markerLink);
+            optionalRepeatSeen = optionalRepeatSeen || optional;
+            if (markerLink.has(QStringLiteral("__RepeatAsk"))) {
+                verdict = effectsupport::RepeatVerdict::Again; // measured before the pause; the answer is due now
+            } else if (passes > 0) {
                 verdict = effectsupport::repeatVerdict(markerLink, handlerContext, passes, &why);
             } else {
                 why = QStringLiteral("repeat:Repeat.unspliced");
             }
-            if (verdict == effectsupport::RepeatVerdict::Again &&
-                markerLink.param(QStringLiteral("RepeatOptional")).trimmed() == QLatin1String("True")) {
-                // T8-514: the stop condition still allows a pass, so the caster decides ("you may roll again").
-                // A RepeatOptional$ without a stop asked the same question while its passes were planned.
+            if (optional && verdict == effectsupport::RepeatVerdict::Again &&
+                passes >= effectsupport::kMaxOptionalPasses) {
+                verdict = effectsupport::RepeatVerdict::Stop; // the passes made stay, and the players are told
+                repeatLimitHit = true;
+            }
+            if (optional && verdict == effectsupport::RepeatVerdict::Again && !steps.isEmpty()) {
+                // #2900: the pass is only planned here. "You may repeat this process" is decided on what it did, so
+                // it runs first and the question is asked when the resolve carries on at this marker.
+                if (!allowPause) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
+                                      QStringLiteral("Repeat"), QStringLiteral("repeat:optional-no-pause"),
+                                      QStringLiteral("resolve"));
+                    return QStringLiteral("whether to repeat this depends on what each pass does, and the server can't "
+                                          "stop here to ask; resolve it by hand");
+                }
+                seg.supportedLinks[linkIndex].params.append({QStringLiteral("__RepeatAsk"), QStringLiteral("1")});
+                pausedAtLink = linkIndex;
+                pauseApiName = QStringLiteral("Repeat");
+                break;
+            }
+            if (optional && verdict == effectsupport::RepeatVerdict::Again) {
+                // T8-514: the stop condition, if any, still allows a pass, so the caster decides.
                 PromptSpec spec;
                 spec.kind = PromptSpec::Confirm;
                 const QString text = markerLink.param(QStringLiteral("RepeatOptionalMessage")).trimmed();
@@ -9022,11 +9080,12 @@ QString runResolveSegment(SegmentContext &seg,
                     spliced.append(one);
                     key = one.param(QStringLiteral("SubAbility")).trimmed();
                 }
-                if (links + spliced.size() > 64) {
+                if (!optional && links + spliced.size() > 64) { // optional passes run one by one
                     verdict = effectsupport::RepeatVerdict::Refuse;
                     why = QStringLiteral("repeat:Repeat.too-many");
                 } else {
                     rules::ScriptAbility again = markerLink;
+                    again.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__RepeatAsk"); });
                     for (auto &pair : again.params) {
                         if (pair.first == QLatin1String("__RepeatPass")) {
                             pair.second = QString::number(passes + 1);
@@ -12202,8 +12261,8 @@ QString runResolveSegment(SegmentContext &seg,
     const bool pausing = pausedAtLink >= 0;
     seg.pausedOut = pausing;
 
-    if (seg.isResume || seg.planOnly) {
-        for (const Step &step : steps) {
+    if (seg.isResume || seg.planOnly || optionalRepeatSeen) {
+        for (Step &step : steps) {
             if (step.kind != Step::Discard || step.players.isEmpty()) {
                 continue;
             }
@@ -12215,6 +12274,16 @@ QString runResolveSegment(SegmentContext &seg,
                 const effectsupport::MoveVerdict verdict = moveVerdict(
                     library, players, c, picker, picker, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
                 const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
+                if (optionalRepeatSeen && !verdict.blocker && verdict.redirector && !madness &&
+                    verdict.zone == QLatin1String(ZoneNames::EXILE)) {
+                    // #2900: every pass of the loop follows a plain "exile it instead" (Rest in Peace), so the loop
+                    // isn't left half done after its first pass.
+                    resolvearms::DiscardRedirect redirect;
+                    redirect.zone = verdict.zone;
+                    redirect.madness = false;
+                    step.discardRedirects.insert(c->getId(), redirect);
+                    continue;
+                }
                 if (verdict.blocker || (verdict.redirector && !madness)) {
                     if (seg.paused) {
                         seg.paused->redirected = true;
@@ -12975,6 +13044,7 @@ QString runResolveSegment(SegmentContext &seg,
                     fromIds.append(c->getId());
                 }
                 const int before = int(record.steps.size());
+                step.holdMadness = pausing; // the resolve asks first; finishPausedResolve opens the madness question
                 resolvearms::executeDiscardStep(game, step, ges, record.steps);
                 if (record.steps.size() == before + 1 && record.steps.last().kind == ResolveUndoStep::Discard &&
                     record.steps.last().discardedCardIds.size() == fromIds.size()) {
@@ -13272,6 +13342,18 @@ QString runResolveSegment(SegmentContext &seg,
         notice.set_reason(flag.reason.toStdString());
         notices.append(notice);
     }
+    if (repeatLimitHit) {
+        gaplog::recordGap(game, QStringLiteral("partial:step-skipped"), card->getName(), {}, QStringLiteral("Repeat"),
+                          QStringLiteral("repeat:optional-limit"), QStringLiteral("resolve"));
+        Event_GameLogNotice limitNotice;
+        limitNotice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+        limitNotice.set_card_name(nameOf(card).toStdString());
+        limitNotice.set_value(0);
+        limitNotice.set_reason(QStringLiteral("it was repeated %1 times, the most the server runs; do any more by hand")
+                                   .arg(effectsupport::kMaxOptionalPasses)
+                                   .toStdString());
+        notices.append(limitNotice);
+    }
     if (seg.wardCountered) {
         // The Ward cost was not paid: the spell is countered, which is not a fizzle (the targets were legal).
         Event_GameLogNotice counteredNotice;
@@ -13345,7 +13427,8 @@ QString runResolveSegment(SegmentContext &seg,
         }
         seg.paused->discard = (pauseApiName == QLatin1String("Discard"));
         seg.paused->pauseApi = pauseApiName;
-        seg.paused->pauseNoun = pauseApiName.toLower();
+        seg.paused->pauseNoun =
+            pauseApiName == QLatin1String("Repeat") ? QStringLiteral("repeat choice") : pauseApiName.toLower();
         seg.paused->source = sourcePermanent;
         seg.paused->damageEvents.append(damageEvents);
         seg.paused->dealt.clear();
@@ -13428,6 +13511,10 @@ QString runResolveSegment(SegmentContext &seg,
         resume->remembered.chosenEvenOdd = remembered.chosenEvenOdd;
         resume->remembered.chosenNumber = remembered.chosenNumber;
         resume->remembered.svars = remembered.svars;
+        resume->remembered.playersProduced = remembered.playersProduced;
+        for (const Server_Player *each : std::as_const(remembered.players)) {
+            resume->remembered.playerIds.append(each->getPlayerId());
+        }
         resume->splicedSvars = seg.splicedSvars;
         for (const PreCardSnap &pre : preRememberedCards) {
             const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
@@ -13643,6 +13730,12 @@ QString resumeSegment(Server_Game *game,
     seg.remembered.chosenEvenOdd = st.remembered.chosenEvenOdd;
     seg.remembered.chosenNumber = st.remembered.chosenNumber;
     seg.remembered.svars = st.remembered.svars;
+    seg.remembered.playersProduced = st.remembered.playersProduced;
+    for (const int id : st.remembered.playerIds) {
+        if (Server_Player *each = findLivePlayer(game, id)) {
+            seg.remembered.players.append(each);
+        }
+    }
     seg.splicedSvars = st.splicedSvars;
     for (const SavedCardRef &ref : st.remembered.cards) {
         if (Server_Card *c = findCardByRef(game, ref)) {

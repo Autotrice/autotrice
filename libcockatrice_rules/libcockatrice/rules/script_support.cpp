@@ -4134,6 +4134,20 @@ static bool runsStraight(const CardFace &face, const ScriptAbility &ability)
     return false;
 }
 
+/// #2900: whether every link after @p ability but the last runs straight through, as pausableChain wants.
+static bool tailRunsStraight(const CardFace &face, const ScriptAbility &ability)
+{
+    QString key = ability.param(QStringLiteral("SubAbility")).trimmed();
+    for (int depth = 0; depth < 16 && !key.isEmpty(); ++depth) {
+        const ScriptAbility link = ScriptAbility::parse(face.svars.value(key));
+        key = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (!key.isEmpty() && !plainBeforePause(link.api) && !isOptionalRepeat(link)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
 /// links with targets; arrows can only supply one.
 void checkChain(const CardFace &face,
@@ -4180,6 +4194,11 @@ void checkChain(const CardFace &face,
                    !readsStoredMemory(face)) {
             linkReasons.append(QStringLiteral("newController:RememberedController"));
         }
+    }
+    if (isOptionalRepeat(ability) && (!flow.plain || !tailRunsStraight(face, ability))) {
+        // #2900: "you may repeat this process" is decided on what the last pass did, and the resolver only pauses to
+        // ask in a chain that runs straight through (Dance with Calamity's loop is inside a choice).
+        linkReasons.append(QStringLiteral("repeat:optional-no-pause"));
     }
     reasons.append(linkReasons);
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
