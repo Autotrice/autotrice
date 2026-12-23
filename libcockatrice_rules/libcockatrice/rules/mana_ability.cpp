@@ -905,6 +905,11 @@ ManaAbility parseGrantedMana(const CardFace &grantor, const ScriptAbility &line,
     if (!mana.riderSvar.isEmpty() || line.has(QStringLiteral("SubAbility"))) {
         mana.unsupported << QStringLiteral("grant:Mana.rider");
     }
+    // A granted mana line is one tap with no targeting step: a line that targets cannot be answered.
+    if (line.has(QStringLiteral("ValidTgts")) ||
+        line.param(QStringLiteral("Defined")).trimmed().contains(QLatin1String("Targeted"))) {
+        mana.unsupported << QStringLiteral("grant:Mana.target");
+    }
     if (mana.condition.conditional) {
         mana.unsupported << QStringLiteral("grant:Mana.condition");
     }
