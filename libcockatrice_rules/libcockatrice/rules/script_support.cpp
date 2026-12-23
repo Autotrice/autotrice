@@ -3751,7 +3751,10 @@ struct ChainFlow
     /// changes nothing by itself. A draw at the head of such a branch is planned from the library as it stands.
     bool branchRoot = false;
     linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
-    bool targetMoved = false; ///< an earlier link does more than pump or add counters, so the target may have left
+    /// The first earlier link that may move cards the planning board doesn't follow (linkfacts::movesCardsOffBoard).
+    QString movedOffBoard;
+    bool handRevealed = false; ///< an earlier link revealed a whole hand (RevealHand), so a count may look inside it
+    bool targetMoved = false;  ///< an earlier link does more than pump or add counters, so the target may have left
     /// H6/T5b: an earlier rememberer plans the cards themselves (the resolver's RememberedCards), so a later
     /// `ConditionDefined$ Remembered` gate reads the same set when its step is reached.
     bool rememberedPlanned = false;
@@ -4101,6 +4104,24 @@ ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
     return base;
 }
 
+/// True when @p ability and every link after it run straight through, so the resolver may pause before @p ability
+/// (pausableChain in server_card_effects.cpp, which reads the whole chain).
+static bool runsStraight(const CardFace &face, const ScriptAbility &ability)
+{
+    ScriptAbility link = ability;
+    for (int depth = 0; depth < 16; ++depth) {
+        if (!link.isValid() || !plainBeforePause(link.api)) {
+            return false;
+        }
+        const QString sub = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (sub.isEmpty()) {
+            return true;
+        }
+        link = ScriptAbility::parse(face.svars.value(sub));
+    }
+    return false;
+}
+
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
 /// links with targets; arrows can only supply one.
 void checkChain(const CardFace &face,
@@ -4383,6 +4404,23 @@ void checkChain(const CardFace &face,
             reasons.append(QStringLiteral("condition:Optional"));
         }
     }
+    // A count of remembered cards in a zone, behind a link that moves them: the resolver pauses and reads it once the
+    // cards are where they go. A chain it can't pause would count them where they were, so that stays manual.
+    if (!flow.movedOffBoard.isEmpty() && linkfacts::countsRememberedInZone(ability, chainSvars)) {
+        if (flow.plain && !ability.has(QStringLiteral("Optional")) && runsStraight(face, ability)) {
+            flow.paused = true;
+        } else {
+            reasons.append(QStringLiteral("amount:after-") + flow.movedOffBoard);
+        }
+    }
+    if (!flow.handRevealed &&
+        linkfacts::anyAmount(ability, chainSvars, [](const CountExpr &expr) { return expr.usesRevealedHand(); })) {
+        reasons.append(QStringLiteral("count:ValidHand")); // the cards of a hand nobody revealed are hidden
+    }
+    if (flow.movedOffBoard.isEmpty() && linkfacts::movesCardsOffBoard(ability)) {
+        flow.movedOffBoard = ability.api.toLower();
+    }
+    flow.handRevealed = flow.handRevealed || ability.api == QLatin1String("RevealHand");
     if (ability.api == QLatin1String("ChoosePlayer")) {
         playerChosen = true;
     }
