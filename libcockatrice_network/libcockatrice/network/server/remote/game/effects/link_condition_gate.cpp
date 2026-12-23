@@ -374,7 +374,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     }
     if (!gate.hasPresence && !gate.blessing && gate.named.named.isEmpty() &&
         gate.noDifferentColors.kind == rules::DefinedSpec::Kind::Unsupported && gate.lifeTotal.isEmpty() &&
-        gate.playerContains.isEmpty()) {
+        gate.playerContains.isEmpty() && gate.chosenColor.isEmpty()) {
         return {}; // only a turn, phase, combat or mana gate, and it holds
     }
     // LINK-FACTS-FIX: a type or colour test is only as good as the board's types. When a static ability on the board
@@ -429,6 +429,38 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             return manual;
         }
         if (holds == rules::Match::No) {
+            return skip();
+        }
+    }
+    // TOKEN-CHOSEN-COLOR: `ConditionChosenColor$` reads the colour the source permanent chose as it entered (a
+    // ChooseColor answer kept on the card). No chosen colour means the choice is unknown: manual, never a guess.
+    if (!gate.chosenColor.isEmpty()) {
+        const QString stored = ctx.sourcePermanent ? ctx.sourcePermanent->getChosenColor().trimmed() : QString();
+        if (stored.isEmpty()) {
+            return manual;
+        }
+        const auto names = [](const QString &text) {
+            QStringList out;
+            for (const QString &raw : text.split(QLatin1Char(','))) {
+                const QString word = raw.trimmed().toLower();
+                const QString name = word == QLatin1String("w")   ? QStringLiteral("white")
+                                     : word == QLatin1String("u") ? QStringLiteral("blue")
+                                     : word == QLatin1String("b") ? QStringLiteral("black")
+                                     : word == QLatin1String("r") ? QStringLiteral("red")
+                                     : word == QLatin1String("g") ? QStringLiteral("green")
+                                                                  : word;
+                if (!name.isEmpty() && !out.contains(name)) {
+                    out.append(name);
+                }
+            }
+            return out;
+        };
+        const QStringList have = names(stored);
+        bool any = false;
+        for (const QString &want : names(gate.chosenColor)) {
+            any = any || have.contains(want);
+        }
+        if (!any) {
             return skip();
         }
     }
