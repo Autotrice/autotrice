@@ -1,4 +1,4 @@
-# name: [Primer] Tyranid Hive - Magus Lucea Kane EDH (duplicated from Hydrax)
+# name: [Primer] Tyranid Hive - Magus Lucea Kane EDH
 # commander: Magus Lucea Kane
 # tier: seed
 1 Magus Lucea Kane
