@@ -165,6 +165,12 @@ QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString,
 /// value that mentions Remembered/Imprinted there changes no rule.
 bool isIgnoredParam(const QString &key);
 
+/// AUX-PLAYER-TARGET: the link names its own cards with `Defined$` and names only players with `ValidTgts$`. The two
+/// do not name two subjects: the handler acts on Defined$ and reads the player for a count or a cost
+/// (`TargetedPlayer$...`, `UnlessPayer$ Targeted`, a chooser). The support check and the handlers share this so they
+/// stay in step.
+bool definedBesidePlayerTarget(const ScriptAbility &ability);
+
 /// T5-TARGET-KEYS: `TargetValidTargeting$` narrows a link's target to a stack object whose own targets are named
 /// here: comma-separated player words (`You`, `Player`, ...) or card selectors (`Permanent`), a trailing
 /// `inRealZoneBattlefield` meaning the battlefield. @p reasonName is the key's own refusal for an empty filter; an
@@ -176,6 +182,17 @@ QStringList targetValidTargetingReasons(const QString &targeting, const QString 
 /// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
 /// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
 bool ignoreEffectCostReadable(const QString &text);
+
+/// ZONE-WORDS: one shared read of a static's zone parameter (@p key, usually `EffectZone`): a comma list of Forge
+/// zone words, defaulting to Battlefield. Every word not in @p allowedZones appends `zone:<word>` to @p reasons and
+/// makes the result false. `All` sets @p everyZone (when given) and is accepted; `Command` sets @p commandZone only
+/// when it is allowed. Readers pass what they can actually run, so a zone is refused once, the same way everywhere.
+bool staticZoneOk(const ScriptAbility &ability,
+                  const QSet<QString> &allowedZones,
+                  QStringList &reasons,
+                  const QString &key = QStringLiteral("EffectZone"),
+                  bool *everyZone = nullptr,
+                  bool *commandZone = nullptr);
 
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).

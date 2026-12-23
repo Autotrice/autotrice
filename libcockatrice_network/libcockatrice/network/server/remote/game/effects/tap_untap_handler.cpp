@@ -705,6 +705,9 @@ public:
                 rules::CardFacts facts =
                     serverrules::factsOf(*ctx.library, c, owner == ctx.caster, c == ctx.sourcePermanent);
                 effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
+                // A RepeatEach pass frames its player as the remembered one: `CardChoices$ ...RememberedPlayerCtrl`
+                // is that player's cards.
+                effectsupport::applyRememberedPlayers(facts, ctx.remembered, owner);
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 can be tapped by this; tap by hand").arg(nameOf(c));

@@ -51,6 +51,8 @@ using ArrowTargetPtr = QPointer<Server_ArrowTarget>;
     X(QString, offeredTriggerSvar)                                                                                     \
     X(ArrowTargetPtr, offeredTriggerSource)                                                                            \
     X(TriggerEventRecord, offeredEvent)                                                                                \
+    X(TriggerEventRecord, spawnerEvent)                                                                                \
+    X(bool, spawnerEventSet)                                                                                           \
     X(QList<OfferedMember>, offeredQueue)                                                                              \
     X(int, offeredOriginId)                                                                                            \
     X(int, offeredAbility)                                                                                             \

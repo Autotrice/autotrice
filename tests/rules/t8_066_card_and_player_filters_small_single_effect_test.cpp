@@ -88,16 +88,12 @@ TEST(T8_066Filters, PumpWithACardFilterIsRead)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
 
-// Combat relationships: who dealt combat damage this turn. The history keeps a per-source total, not whether it
-// was combat damage, and no per-source combat record per player.
-TEST(T8_066Filters, CombatDamageSelectorsStayManual)
+// Combat relationships: who dealt combat damage this turn. The history keeps the combat part per source, so the
+// card-side forms are read; the player-side form still needs a per-player record of who damaged them.
+TEST(T8_066Filters, CombatDamageSelectors)
 {
-    const ValidSelector dealt = ValidSelector::parse(QStringLiteral("Creature.!dealtCombatDamageThisTurn"));
-    EXPECT_TRUE(dealt.unsupported.contains(QStringLiteral("!dealtCombatDamageThisTurn")))
-        << dealt.unsupported.join(",").toStdString();
-    const ValidSelector any = ValidSelector::parse(QStringLiteral("Card.!dealtCombatDamagetoAny"));
-    EXPECT_TRUE(any.unsupported.contains(QStringLiteral("!dealtCombatDamagetoAny")))
-        << any.unsupported.join(",").toStdString();
+    EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Creature.!dealtCombatDamageThisTurn")).isSupported());
+    EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Card.!dealtCombatDamagetoAny")).isSupported());
     const ValidSelector player =
         ValidSelector::parse(QStringLiteral("Player.wasDealtCombatDamageThisTurnBy Creature.Pirate GE3"));
     EXPECT_FALSE(player.unsupported.isEmpty());
