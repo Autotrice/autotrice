@@ -107,7 +107,7 @@ TEST(T5CostUnless, DrawNamesThePlayerWhoDraws)
 
     // The server checks the payer's library, so the named player must be the payer.
     EXPECT_FALSE(specOf(QStringLiteral("Draw<1/Player.TriggeredPlayer>")).isSupported());
-    // `Player.targetedBy` is a player form no reader knows.
+    // The same for the targeted player: here the payer is somebody else.
     EXPECT_FALSE(specOf(QStringLiteral("Draw<4/Player.targetedBy>")).isSupported());
     // A counted Draw amount is worked out when planned.
     EXPECT_TRUE(specOf(QStringLiteral("Draw<X/You>"), "SVar:X:Count$Valid Artifact.YouCtrl\n").isSupported());

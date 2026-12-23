@@ -22,6 +22,9 @@ TEST(TurnFaceDownSpec, TheSourceOrATargetIsSupported)
     EXPECT_EQ(check("SP$ SetState | ValidTgts$ Creature.withMorph,Creature.withMegamorph | Mode$ TurnFaceDown"),
               QStringList{});
     EXPECT_EQ(check("SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceUp"), QStringList{});
+    // #2775: every targeted permanent is turned over.
+    EXPECT_EQ(check("DB$ SetState | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3 | Mode$ TurnFaceDown"),
+              QStringList{});
 }
 
 TEST(TurnFaceDownSpec, FaceDownOptions)
@@ -47,8 +50,11 @@ TEST(TurnFaceDownSpec, FaceDownOptions)
 TEST(TurnFaceDownSpec, OtherFormsStayManual)
 {
     EXPECT_TRUE(check("DB$ SetState | Defined$ Enchanted | Mode$ TurnFaceDown").contains("defined:Enchanted"));
+    // An impossible pair of bounds, and one the server can't count.
     EXPECT_FALSE(
-        check("DB$ SetState | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3 | Mode$ TurnFaceDown").isEmpty());
+        check("DB$ SetState | ValidTgts$ Creature | TargetMin$ 3 | TargetMax$ 2 | Mode$ TurnFaceDown").isEmpty());
+    EXPECT_FALSE(
+        check("DB$ SetState | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ Nope | Mode$ TurnFaceDown").isEmpty());
     EXPECT_TRUE(check("SP$ SetState | ValidTgts$ Creature | Mode$ Unspecialize").contains("mode:Unspecialize"));
 }
 
