@@ -17,7 +17,8 @@ namespace
 /// land"), optionally gated by `ConditionPresent$` / `ConditionCompare$` counted when the link runs.
 QStringList checkUntapRemembered(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Defined", "ConditionPresent", "ConditionCompare", "ConditionDefined"};
+    static const QSet<QString> allowed = {"Defined", "ConditionPresent", "ConditionCompare", "ConditionDefined",
+                                          "ConditionZone"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:Untap.Remembered")); // read here
     reasons.append(LinkCondition::parse(ability).reasons);
