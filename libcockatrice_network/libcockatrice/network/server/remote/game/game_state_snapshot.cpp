@@ -107,7 +107,7 @@ bool PlayerScalars::operator==(const PlayerScalars &other) const
 bool ManaState::operator==(const ManaState &other) const
 {
     return actionsRecorded == other.actionsRecorded && history.size() == other.history.size() &&
-           same(restricted, other.restricted) && persistent == other.persistent;
+           same(restricted, other.restricted) && persistent == other.persistent && combat == other.combat;
 }
 
 // ---- Access: reading and writing private state --------------------------------------------------------------------
@@ -188,6 +188,7 @@ PlayerState Access::capturePlayer(const Server_AbstractPlayer &player)
         state.mana.actionsRecorded = p->manaActionsRecorded;
         state.mana.restricted = p->restrictedLots;
         state.mana.persistent = p->persistentMana;
+        state.mana.combat = p->combatMana;
     }
     return state;
 }
@@ -268,6 +269,7 @@ void Access::restoreMana(Server_Player &p, const ManaState &state)
     p.manaActionsRecorded = state.actionsRecorded;
     p.restrictedLots = state.restricted;
     p.persistentMana = state.persistent;
+    p.combatMana = state.combat;
 }
 
 Server_Card *Access::stashOf(const Server_Card *card)

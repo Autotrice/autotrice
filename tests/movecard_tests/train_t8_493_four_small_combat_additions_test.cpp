@@ -341,7 +341,7 @@ TEST_F(FourCombatAdditionsTest, MeleeCountsThePlayersAttacked)
     EXPECT_EQ(handSize(players[0]), handBefore + 1);
 }
 
-TEST_F(FourCombatAdditionsTest, MeleeLeavesOutAPlaneswalker)
+TEST_F(FourCombatAdditionsTest, MeleeCountsAPlaneswalkerForItsController)
 {
     startGame();
     Server_Card *melee = put(players[0], "Test Melee");
@@ -350,8 +350,8 @@ TEST_F(FourCombatAdditionsTest, MeleeLeavesOutAPlaneswalker)
     declareAttack(players[0], melee, players[1]->getPlayerId(), walker->getId());
     Server_Card *offer = firstOffer(players[0]);
     ASSERT_NE(offer, nullptr);
-    EXPECT_EQ(offer->getOfferedEventOpponentsAttacked(), 0)
-        << "attacking a planeswalker is not attacking its controller";
+    EXPECT_EQ(offer->getOfferedEventOpponentsAttacked(), 1)
+        << "attacking a planeswalker attacks its controller, counted once";
 }
 
 TEST_F(FourCombatAdditionsTest, AttackVigilanceSkipsTheTapWhileItsSourceIsUntapped)
