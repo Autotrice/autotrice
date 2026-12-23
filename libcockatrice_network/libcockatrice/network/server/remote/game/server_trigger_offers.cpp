@@ -2979,6 +2979,12 @@ void offerAttackCosts(Server_Game *game,
             if (!cost.isSupported() || (!cost.triggerSvar.isEmpty() && !face->svars.contains(cost.triggerSvar))) {
                 continue;
             }
+            // OPT-ATTACK-COST: the gate ("if CARDNAME hasn't been exerted this turn") must provably hold before the
+            // cost is offered: a wrong offer is worse than none.
+            if (cost.condition.conditional && serverrules::gateConditionHolds(game, *library, cost.condition, *face,
+                                                                              controller, card) != rules::Match::Yes) {
+                continue;
+            }
             QString text = line.param(QStringLiteral("Description")).trimmed();
             text.replace(QLatin1String("CARDNAME"), card->getName());
             text = QStringLiteral("Exert: %1 Resolve to exert it and run the effect, or move it away to decline.")

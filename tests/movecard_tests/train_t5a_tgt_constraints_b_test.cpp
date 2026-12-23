@@ -166,7 +166,10 @@ TEST(T5TgtConstraintsB, UnreadTargetConstraintsStayManual)
     // MaxTotalTargetCMC on Destroy is read now (t8-130): the Destroy arm enforces the cap at plan time.
     expectSupported(head() + QStringLiteral("A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 4 | "
                                             "MaxTotalTargetCMC$ 6\n"));
+    // TargetValidTargeting$ on a copied spell is read now (#2686); a filter the selector reader can't judge is not.
+    expectSupported(head() + QStringLiteral("A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | "
+                                            "TargetType$ Spell | TargetValidTargeting$ You\n"));
     blocked(QStringLiteral("A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | "
-                           "TargetValidTargeting$ You"),
+                           "TargetValidTargeting$ Creature.Nowhere"),
             QStringLiteral("param:CopySpellAbility.TargetValidTargeting"));
 }

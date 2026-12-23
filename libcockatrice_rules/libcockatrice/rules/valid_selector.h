@@ -322,6 +322,10 @@ struct CardFacts
     bool surged = false;
     bool solvedKnown = false; ///< `IsSolved`: a Case's solved designation
     bool solved = false;
+    /// `exertedThisTurn` / `notExertedThisTurn`: the permanent was exerted this turn (the server's exert mark,
+    /// spent at its controller's next untap step). exertedKnown is false where the card state is not read.
+    bool exertedKnown = false;
+    bool exerted = false;
     /// KW-EVOKE: `evoked`: the spell was cast for its evoke cost (CR 702.74). evokedKnown is false where the server's
     /// card state is not read; on the server a card it never saw evoked is not evoked.
     bool evokedKnown = false;

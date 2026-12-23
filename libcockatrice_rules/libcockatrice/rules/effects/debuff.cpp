@@ -15,6 +15,8 @@
 #include "../protection_spec.h"
 #include "../target_spec.h"
 
+#include <algorithm>
+
 namespace rules
 {
 
@@ -67,9 +69,27 @@ bool keywordCanBeLost(const QString &keyword)
     return keyword == QLatin1String("Bands with other") || keyword.startsWith(QLatin1String("Bands with other:"));
 }
 
+/// The prefix a `AllSuffixKeywords$ <suffix>` loss is stored under: the shared keyword-removal matcher
+/// (rules::keywordRemovalMatches) takes every keyword ending with the suffix.
+const QString kAllSuffixKeywords = QStringLiteral("AllSuffixKeywords:");
+
+QStringList debuffKeywordList(const ScriptAbility &ability)
+{
+    QStringList keywords = debuffKeywords(ability.param(QStringLiteral("Keywords")));
+    for (const QString &raw :
+         ability.param(QStringLiteral("AllSuffixKeywords")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        const QString suffix = raw.trimmed();
+        if (!suffix.isEmpty()) {
+            keywords.append(kAllSuffixKeywords + suffix);
+        }
+    }
+    return keywords;
+}
+
 QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Keywords", "Duration"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin",         "TargetMax",
+                                          "Keywords",  "AllSuffixKeywords", "Duration"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
@@ -87,12 +107,18 @@ QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("defined:Debuff"));
         }
     }
-    const QStringList keywords = debuffKeywords(ability.param(QStringLiteral("Keywords")));
+    const QStringList keywords = debuffKeywordList(ability);
     if (keywords.isEmpty()) {
         reasons.append(QStringLiteral("param:Debuff.Keywords"));
     }
+    if (ability.has(QStringLiteral("AllSuffixKeywords")) &&
+        std::none_of(keywords.cbegin(), keywords.cend(),
+                     [](const QString &keyword) { return keyword.startsWith(kAllSuffixKeywords); })) {
+        reasons.append(QStringLiteral("param:Debuff.AllSuffixKeywords"));
+    }
     for (const QString &keyword : keywords) {
-        if (!keywordCanBeLost(keyword)) {
+        // An AllSuffixKeywords marker is matched against the target's live keywords by the shared removal matcher.
+        if (!keyword.startsWith(kAllSuffixKeywords) && !keywordCanBeLost(keyword)) {
             reasons.append(QStringLiteral("keyword:Debuff.%1").arg(keyword));
         }
     }
