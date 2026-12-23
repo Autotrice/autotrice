@@ -829,6 +829,9 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
     for (const QString &value : expr.usesTriggeredPlayerCounts()) {
         playerCounts = playerCounts &&
                        ((value == QLatin1String("TriggeredDefendingPlayer") && scope.hasTriggeredDefendingPlayer) ||
+                        // The declaration's attacked players are what the offer context carries, and only the
+                        // attack-declaration events (which count the opponents attacked) supply them.
+                        (value == QLatin1String("TriggeredAttackedTargetAndYou") && scope.hasOpponentsAttackedCount) ||
                         (value == QLatin1String("TriggeredCardOwner") && scope.hasTriggeredCardOwner) ||
                         (value == QLatin1String("TriggeredSourceController") && scope.hasTriggeredSourceController) ||
                         (value == QLatin1String("DefinedNonTriggeredTarget") && scope.hasTriggeredTarget));

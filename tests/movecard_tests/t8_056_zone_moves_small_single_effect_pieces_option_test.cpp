@@ -495,9 +495,11 @@ TEST_F(T8056ZoneMovesSmallSingleEffectPiecesOptionTest, UnhandledMoveOptionsStay
     // SacEachValid$: one sacrificed card of each valid type is not a pick the arm asks.
     EXPECT_FALSE(
         supportedLine(QStringLiteral("SP$ Sacrifice | Defined$ Opponent | SacValid$ Creature | SacEachValid$ True")));
-    // Destroy$ True: the arm sacrifices, it does not destroy.
-    EXPECT_FALSE(
+    // Destroy$: the arm destroys the pick since #2639; a value that isn't a plain boolean is refused.
+    EXPECT_TRUE(
         supportedLine(QStringLiteral("SP$ Sacrifice | ValidTgts$ Opponent | SacValid$ Creature | Destroy$ True")));
+    EXPECT_FALSE(
+        supportedLine(QStringLiteral("SP$ Sacrifice | ValidTgts$ Opponent | SacValid$ Creature | Destroy$ X")));
     // RaiseCost$ on a Draw: the extra cost is not priced.
     EXPECT_FALSE(supportedLine(QStringLiteral("AB$ Draw | Cost$ 3 T | NumCards$ 3 | RaiseCost$ X")));
     // DestAltSVar$: without the face's SVars the X of the alternative destination can't be worked out.
