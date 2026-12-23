@@ -4161,6 +4161,28 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 const int repeatGroup = repeatGroups++;
                 int pass = 0;
                 for (Server_Player *p : each) {
+                    if (plan.optionalForEachPlayer) {
+                        // REPEAT-OPTIONAL: each player of the loop may decline their pass. The pass player
+                        // answers, and a declined pass is simply not planned (its counter stays as it was).
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::Confirm;
+                        const QString text = link.param(QStringLiteral("RepeatOptionalMessage")).trimmed();
+                        spec.text =
+                            text.isEmpty() ? QStringLiteral("Do you want this effect to happen for you?") : text;
+                        spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                        {QStringLiteral("no"), QStringLiteral("No")}};
+                        spec.responderId = p->getPlayerId();
+                        QStringList keys;
+                        if (!ask(spec, keys)) {
+                            // Unanswered: the resolve pauses at the question and is planned again with the
+                            // answer. ask() set halted; this expansion lambda returns void, so the loop stops
+                            // and the halt check after it ends the expansion.
+                            break;
+                        }
+                        if (keys.value(0) != QLatin1String("yes")) {
+                            continue;
+                        }
+                    }
                     const int passFrom = int(chain.size());
                     const auto stat = [&](const QString &name) { return repeatPlayerStat(p, name); };
                     for (const rules::ScriptAbility &each_link : plan.instantiate(p->getPlayerId(), stat)) {
@@ -4171,6 +4193,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     tagPass(passFrom, int(chain.size()), repeatGroup, pass++);
                     repeatPassPlayers[repeatGroup].append(p);
+                }
+                if (halted) {
+                    return;
                 }
             }
         } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
@@ -6559,15 +6584,52 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const rules::ScriptAbility &producerLink = supportedLinks.at(producer);
         const QList<Target> found = linkTargets.value(producer);
-        QList<rules::ScriptAbility> spliced;
-        QList<std::pair<int, int>> passOf; // for each spliced link, its pass
-        int pass = 0;
         for (const Target &each : found) {
             if (!each.card || !each.controller) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.target-not-card"),
                                     QStringLiteral("this effect repeats for cards, but a target isn't one; resolve it "
                                                    "by hand"));
             }
+        }
+        QList<Target> subjects = found;
+        if (plan.chooseOrder && found.size() > 1) {
+            // ChooseOrder$ True: the caster orders the targets before the passes are planned (the same
+            // question a RepeatCards loop asks when its subject list is known).
+            PromptSpec spec;
+            spec.kind = PromptSpec::OrderCards;
+            spec.min = int(found.size());
+            spec.max = int(found.size());
+            spec.text = QStringLiteral("Choose the order to repeat the effect for these cards (first happens first)");
+            for (const Target &each : found) {
+                PromptOption o;
+                o.key = QStringLiteral("c%1_%2").arg(each.controller->getPlayerId()).arg(each.card->getId());
+                o.label = nameOf(each.card);
+                o.playerId = each.controller->getPlayerId();
+                o.zoneName = each.zone.isEmpty() ? QString(ZoneNames::TABLE) : each.zone;
+                o.cardId = each.card->getId();
+                spec.options.append(o);
+            }
+            QStringList order;
+            if (!ask(spec, order)) {
+                return QString();
+            }
+            subjects.clear();
+            for (const QString &key : order) {
+                for (const Target &each : found) {
+                    if (key == QStringLiteral("c%1_%2").arg(each.controller->getPlayerId()).arg(each.card->getId())) {
+                        subjects.append(each);
+                    }
+                }
+            }
+            if (subjects.size() != found.size()) {
+                return refuseRepeat(QStringLiteral("repeat:RepeatEach.order"),
+                                    QStringLiteral("the order given doesn't cover every card; resolve it by hand"));
+            }
+        }
+        QList<rules::ScriptAbility> spliced;
+        QList<std::pair<int, int>> passOf; // for each spliced link, its pass
+        int pass = 0;
+        for (const Target &each : subjects) {
             for (const rules::ScriptAbility &eachLink : plan.instantiateCard(each.controller->getPlayerId())) {
                 const QStringList reasons =
                     rules::checkAbilityLink(eachLink, playerWasChosen, &face.svars, triggerScope, true);
@@ -10642,9 +10704,18 @@ QString runResolveSegment(SegmentContext &seg,
             const int baseTokensPlanned = tokensPlanned;
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = tokensPlanned;
-            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan, &handlerContext);
+            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan, &handlerContext, true);
                 !reason.isEmpty()) {
                 return reason;
+            }
+            if (!tokenPlan.counterType.isEmpty() && tokenPlan.counterAmount > 0) {
+                // TOKEN-COUNTERS: the counters land as the token is made; a counter line the server can't read
+                // could apply to it, so refuse rather than put the wrong number (as the copy handler does).
+                if (const Server_Card *replacer =
+                        effectsupport::blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent)) {
+                    return QStringLiteral("%1 changes how counters are put on permanents; create the tokens by hand")
+                        .arg(nameOf(replacer));
+                }
             }
             if (tokenPlan.owner.kind == rules::PlayerSpec::Kind::TargetedController && !targetedController) {
                 return QStringLiteral("this effect needs a targeted permanent or spell's controller");
@@ -10809,6 +10880,8 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 step.tokens = perOwnerPlan.tokens;
                 step.tokenPt = perOwnerPlan.pt;
+                step.tokenCounterType = perOwnerPlan.counterType;
+                step.tokenCounterAmount = perOwnerPlan.counterAmount;
                 if (!perOwnerPlan.pumpKeywords.isEmpty()) {
                     // W11-TOKEN-PUMP: a template buff; the CreateTokens step gives each new token a copy.
                     EndOfTurnBuff grant;
@@ -11747,6 +11820,18 @@ QString runResolveSegment(SegmentContext &seg,
                             false, look.color, step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
                         if (step.tapped) {
                             mutators::setCardTapped(owner, ges, token->getId(), true, false);
+                        }
+                        // TOKEN-COUNTERS: `WithCountersType$`: the counters go on in this same step, before the
+                        // token is checked for lethal damage, so a 0/0 token with +1/+1 counters survives, and undo
+                        // removes them with the token.
+                        if (!step.tokenCounterType.isEmpty() && step.tokenCounterAmount > 0) {
+                            const int counters = effectsupport::replacedCounterCount(
+                                library, players, token, owner, step.tokenCounterType, step.tokenCounterAmount, owner,
+                                enteringWith(game, token));
+                            if (counters > 0) {
+                                (void)mutators::setCardCounterByType(ges, owner->getPlayerId(), table, token,
+                                                                     step.tokenCounterType, counters);
+                            }
                         }
                         undoStep.createdTokenIds.append(token->getId());
                         if (step.tokenGroup >= 0) {

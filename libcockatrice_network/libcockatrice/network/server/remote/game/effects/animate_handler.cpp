@@ -358,9 +358,12 @@ public:
                     return QStringLiteral("this Animate needs a permanent; animate it by hand");
                 }
             } else if (spec.defineTargeted) {
-                // The permanents an earlier link of the chain targeted (a Pump's, say).
-                if (const QString reason = definedresolver::resolveCards(
-                        rules::DefinedSpec::parse(QStringLiteral("Targeted")), ctx, ZoneNames::TABLE, subjects);
+                // The permanents an earlier link of the chain targeted (a Pump's, say); `ParentTarget` names the
+                // latest targeted link's own targets, however many it took.
+                const QString form =
+                    spec.defineTargetedForm.isEmpty() ? QStringLiteral("Targeted") : spec.defineTargetedForm;
+                if (const QString reason =
+                        definedresolver::resolveCards(rules::DefinedSpec::parse(form), ctx, ZoneNames::TABLE, subjects);
                     !reason.isEmpty()) {
                     return reason;
                 }

@@ -192,7 +192,8 @@ rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
 QString planTokens(const rules::CardScriptLibrary &library,
                    const rules::ScriptAbility &link,
                    TokenPlan &plan,
-                   const EffectPlanContext *ctx)
+                   const EffectPlanContext *ctx,
+                   bool countersHandled)
 {
     rules::TokenEffect effect = rules::TokenEffect::parse(link, ctx ? svarsOf(*ctx) : nullptr);
     if (!effect.unsupported.isEmpty()) {
@@ -208,6 +209,22 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.rememberTokens = effect.rememberTokens;
     plan.pumpKeywords = effect.pumpKeywords;
     plan.pumpUntilEndOfTurn = effect.pumpUntilEndOfTurn;
+    // TOKEN-COUNTERS: only the resolver's own Token step puts counters on the tokens it makes; every other maker
+    // refuses rather than dropping them.
+    if (!effect.counterType.isEmpty()) {
+        if (!countersHandled) {
+            return QStringLiteral("Token with counters is not resolved by this action yet");
+        }
+        if (!effect.counterAmountExpr.isEmpty()) {
+            int computed = 0;
+            if (!ctx || !amountOf(link, QStringLiteral("WithCountersAmount"), *ctx, &computed)) {
+                return QStringLiteral("Token with a computed counter amount is not resolved by the server yet");
+            }
+            effect.counterAmount = qMax(0, computed);
+        }
+        plan.counterType = effect.counterType;
+        plan.counterAmount = effect.counterAmount;
+    }
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;
         if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {

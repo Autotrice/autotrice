@@ -77,6 +77,12 @@ struct TokenEffect
     /// given together or the effect stays manual.
     QString powerExpr;
     QString toughnessExpr;
+    /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: the counters the tokens enter with, in Forge's
+    /// naming uppercased (`P1P1`, `CHARGE`). Without an amount the token gets one counter. `counterAmountExpr` is a
+    /// `Count$...` or SVar amount the server works out at resolve; `counterAmount` is then unused.
+    QString counterType;
+    int counterAmount = 0;
+    QString counterAmountExpr;
     /// W11-TOKEN-PUMP: `PumpKeywords$` the new tokens gain, normalised as `pumpKeywords` names them. Without a
     /// `PumpDuration$` (or with `Permanent`) they keep them; `EOT` / `EndOfTurn` ends them with the turn.
     QStringList pumpKeywords;

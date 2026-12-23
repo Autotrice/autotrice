@@ -71,12 +71,13 @@ TEST(T8PlayerChoicesPieces2, RepeatOptionalStaysManual)
                     .contains("param:Repeat.RepeatOptional"));
 }
 
-TEST(T8PlayerChoicesPieces2, RepeatEachOptionalPerPlayerStaysManual)
+TEST(T8PlayerChoicesPieces2, RepeatEachOptionalPerPlayerIsRead)
 {
-    EXPECT_TRUE(faceReasons("A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBX | "
-                            "RepeatOptionalForEachPlayer$ True\n"
-                            "SVar:DBX:DB$ Draw | NumCards$ 1\n")
-                    .contains("param:RepeatEach.RepeatOptionalForEachPlayer"));
+    // T8-456: the per-player "may" question is asked of each pass player by the resolver.
+    EXPECT_EQ(faceReasons("A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBX | "
+                          "RepeatOptionalForEachPlayer$ True\n"
+                          "SVar:DBX:DB$ Draw | NumCards$ 1\n"),
+              QString());
 }
 
 TEST(T8PlayerChoicesPieces2, PreventDamageRandomRecipientStaysManual)

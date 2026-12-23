@@ -120,6 +120,9 @@ struct RepeatEachPlan
     /// order. Empty when the script doesn't say.
     QString startingWith;
     bool chooseOrder = false; ///< `ChooseOrder$ True`: the caster orders the cards before the loop
+    /// `RepeatOptionalForEachPlayer$ True`: each player of a player loop is asked whether their pass runs
+    /// (the link's `RepeatOptionalMessage$` is the question). A declined pass simply does not run.
+    bool optionalForEachPlayer = false;
     /// A link says `DamageSource$ Remembered`: the card the iteration is on deals the damage. The parameter is dropped
     /// from the chain; the server refuses an iteration whose card has a keyword that changes damage.
     bool damageFromCard = false;
