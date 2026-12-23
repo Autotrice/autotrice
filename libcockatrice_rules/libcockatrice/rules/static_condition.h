@@ -93,6 +93,9 @@ struct StaticCondition
     /// they are the monarch, 5 or less life, they have the city's blessing), plus `Revolt`, `Bargain` and `Foretold`
     /// (cast flags) and `Evolve` (the entering creature against the source); empty for none.
     QString named;
+    /// A trigger's `CheckOnTriggeredCard$` gate: the expressions are counted for the card the event is about (the
+    /// land that entered), not for the trigger's host, so the evaluator reads that card as the source.
+    bool eventCardSource = false;
 
     [[nodiscard]] bool isSupported() const
     {

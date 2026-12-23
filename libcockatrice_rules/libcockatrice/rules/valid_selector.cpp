@@ -2078,6 +2078,7 @@ bool namesController(const PlayerSpec &spec)
         case PlayerSpec::Kind::You:
         case PlayerSpec::Kind::Each:
         case PlayerSpec::Kind::Opponents:
+        case PlayerSpec::Kind::SourceController:
         case PlayerSpec::Kind::ChosenPlayer:
         case PlayerSpec::Kind::TargetedPlayer:
         case PlayerSpec::Kind::TargetedController:
@@ -2236,6 +2237,10 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
             return facts.youControl ? Match::No : Match::Yes;
         case PlayerSpec::Kind::Each:
             return (facts.youControl || facts.controllerId >= 0) ? Match::Yes : Match::Unknown;
+        case PlayerSpec::Kind::SourceController:
+            // `CardController`: the controller of the card the count is on, which the facts carry as
+            // sourceControllerId.
+            return byId(facts.sourceControllerId);
         case PlayerSpec::Kind::ChosenPlayer:
             return known(facts.chosenPlayerKnown, facts.controlledByChosenPlayer);
         case PlayerSpec::Kind::TargetedPlayer:

@@ -79,6 +79,9 @@ std::optional<int> countMovesIn(const QList<TurnMove> &moves,
         }
         CardFacts facts = move.facts;
         facts.youControl = move.controllerId == viewerId;
+        // The count's source is the viewer's card (BoardView: "You" is the source's controller), so a
+        // `ControlledBy CardController` filter compares against that player, not the moved card's own controller.
+        facts.sourceControllerId = viewerId;
         facts.ownerKnown = move.ownerId >= 0;
         facts.youOwn = move.ownerId == viewerId;
         facts.ownedBy.targeted = targetedPlayerId;
@@ -157,6 +160,7 @@ TurnHistory::anyMove(const QString &to, const QString &from, const ValidSelector
         }
         CardFacts facts = move.facts;
         facts.youControl = move.controllerId == viewerId;
+        facts.sourceControllerId = viewerId; // as in countMovesIn: the source of the count is the viewer's card
         facts.ownerKnown = move.ownerId >= 0;
         facts.youOwn = move.ownerId == viewerId;
         overlayTriggeredObjects(facts, move.card, triggeredObjects);
