@@ -1260,7 +1260,8 @@ QString stackLeaveDestination(const EffectPlanContext &ctx, const Server_Card *c
     const bool graveyardKeyword =
         face &&
         (rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
-         rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None);
+         rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None ||
+         rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None);
     return graveyardKeyword || card->getExileInsteadOfGrave() ? QString(ZoneNames::EXILE) : destination;
 }
 
