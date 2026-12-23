@@ -102,10 +102,10 @@ struct CardFace
     /// `CopyFaceFrom:` names another card whose face this one reuses (some split cards). The
     /// face then has no Name: or abilities of its own.
     QString copyFaceFrom;
-    QStringList keywords;              ///< `K:` lines, verbatim.
-    QList<ScriptAbility> abilities;    ///< `A:` lines.
-    QList<ScriptAbility> triggers;     ///< `T:` lines.
-    QList<ScriptAbility> statics;      ///< `S:` lines.
+    QStringList keywords;          ///< `K:` lines, verbatim.
+    QList<ScriptAbility> abilities; ///< `A:` lines.
+    QList<ScriptAbility> triggers;  ///< `T:` lines.
+    QList<ScriptAbility> statics;   ///< `S:` lines.
     QList<ScriptAbility> replacements; ///< `R:` lines.
     /// `SVar:Name:Value`, value verbatim. Use ScriptAbility::parse on values that are abilities.
     QMap<QString, QString> svars;
