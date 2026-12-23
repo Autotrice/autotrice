@@ -179,7 +179,8 @@ TEST(ControlSpecExchange, UnsupportedShapes)
                     .reasons.contains("param:ExchangeControl.TargetsWithSharedCardType"));
     EXPECT_TRUE(ability(QStringLiteral("SP$ ExchangeControl | ValidTgts$ Creature"))
                     .reasons.contains("shape:exchangeTargetCount"));
-    // #2638 reads Defined$ Remembered; without a target the line is still refused, for the missing target alone.
+    // #2638 reads Defined$ Remembered, but the form cards use (two remembered cards, no target) is still refused for
+    // the missing target. That is a gap (#2644), not a rule: update this when the exchange of the pair is read.
     EXPECT_EQ(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Remembered | SubAbility$ DBCleanup")).reasons,
               QStringList{"shape:noTarget"});
     EXPECT_TRUE(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Sacrificed | SubAbility$ DBCleanup"))

@@ -51,8 +51,8 @@ TEST(CloneGainAbilitySpecTest, OtherFormsStayManual)
     // AddSVars$ would need the SVar copied over as well.
     EXPECT_FALSE(
         parseLine("AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ True | AddSVars$ X").isSupported());
-    // #2637: a temporary activated clone is read (the temp-copy record takes the ability back); the forms above stay
-    // refused with a duration too.
+    // #2637: a temporary activated clone is read (activating it again while it is a copy is #2643). The forms above
+    // stay refused with a duration too.
     EXPECT_TRUE(
         landSupported("AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ True | Duration$ UntilEndOfTurn"));
     EXPECT_EQ(parseLine("DB$ Clone | ValidTgts$ Land | GainThisAbility$ True | Duration$ UntilEndOfTurn").unsupported,
@@ -60,8 +60,11 @@ TEST(CloneGainAbilitySpecTest, OtherFormsStayManual)
     EXPECT_EQ(parseLine("AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ False | Duration$ UntilEndOfTurn")
                   .unsupported,
               reason);
-    EXPECT_FALSE(landSupported(
-        "AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ True | AddSVars$ X | Duration$ UntilEndOfTurn"));
+    CopySpec withSvar; // the SVar exists, so only the activated line's AddSVars$ is refused
+    ASSERT_TRUE(CopySpec::parse(ScriptAbility::parse("AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ True | "
+                                                     "AddSVars$ X | Duration$ UntilEndOfTurn"),
+                                {{"X", "Count$CardCounters.P1P1"}}, withSvar));
+    EXPECT_EQ(withSvar.unsupported, reason);
     // Without the parameter the activated Clone is unchanged.
     EXPECT_TRUE(landSupported("AB$ Clone | Cost$ T | ValidTgts$ Land"));
     EXPECT_FALSE(landSupported("DB$ Clone | ValidTgts$ Land | GainThisAbility$ True"));

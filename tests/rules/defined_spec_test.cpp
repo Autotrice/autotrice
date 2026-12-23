@@ -676,8 +676,9 @@ TEST(DefinedSpecTest, CopyPermanentValidSelectorSupportCheck)
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.Bogus$Prop"));
     // #2637: the selector's copies can enter attacking, but only for the caster.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True"));
-    EXPECT_FALSE(
-        supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True | Controller$ Opponent"));
+    EXPECT_TRUE(
+        reasonsOf("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True | Controller$ Opponent")
+            .contains("param:CopyPermanent.TokenAttacking"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent"));
     // #2508: the CopyPermanent handler copies the zone-scoped subjects too. Clone's Valid subject is read since #2222.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));
