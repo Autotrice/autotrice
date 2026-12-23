@@ -493,8 +493,7 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::TriggeredPlayer;
     } else if (f == QLatin1String("TriggeredActivator")) {
         spec.kind = K::TriggeredActivator;
-    } else if (f == QLatin1String("TriggeredCardController") ||
-               f == QLatin1String("TriggeredCardLKIController")) {
+    } else if (f == QLatin1String("TriggeredCardController") || f == QLatin1String("TriggeredCardLKIController")) {
         // TriggeredCardLKIController is Forge's last-known-information spelling of the same recorded controller.
         spec.kind = K::TriggeredCardController;
     } else if (f == QLatin1String("TriggeredCardOwner")) {

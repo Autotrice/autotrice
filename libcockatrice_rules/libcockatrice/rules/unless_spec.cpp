@@ -43,7 +43,7 @@ bool isDefinedPayer(const QString &payer)
         case K::Opponents:
         case K::ChosenPlayer:
         case K::TriggeredCardOwner:
-        case K::TriggeredCardController: // the card that triggered, also spelled TriggeredCardLKIController
+        case K::TriggeredCardController:    // the card that triggered, also spelled TriggeredCardLKIController
         case K::NonTriggeredCardController: // any player other than that card's controller (Ice Cave)
         case K::TriggeredDefendingPlayer:
         case K::TriggeredAttackerController:
@@ -722,9 +722,9 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         // S3a1: a cost per counter (`Cumulative upkeep: PayLife<N>`) is one part owed once per counter. t8-317:
         // the parts whose amount scales the same way (an opponent gains N life, N cards from one graveyard). t8-318:
         // an AddMana cost adds its mana once per counter.
-        const bool scalablePerCounter =
-            spec.hasPart && amountScalesPerCounter(spec.part) && spec.extraParts.isEmpty() && !spec.variable &&
-            !UnlessSpec::isVariableAmount(spec.part);
+        const bool scalablePerCounter = spec.hasPart && amountScalesPerCounter(spec.part) &&
+                                        spec.extraParts.isEmpty() && !spec.variable &&
+                                        !UnlessSpec::isVariableAmount(spec.part);
         if (spec.perCounter.isEmpty() || spec.variable || (spec.hasPart && !scalablePerCounter) ||
             spec.payer != Payer::You || spec.switched) {
             spec.unsupported.append(QStringLiteral("unless:per-counter"));

@@ -43,11 +43,12 @@ TEST(T8077ActingPlayerReaderPayer, TriggeredCardLkiControllerIsTheTriggeredCards
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_EQ(spec.payer, UnlessSpec::Payer::Defined);
     EXPECT_EQ(spec.payerText, QStringLiteral("TriggeredCardLKIController"));
-    EXPECT_TRUE(supported("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
-                          "Execute$ TrigToken | TriggerZones$ Battlefield\n"
-                          "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_vampire | UnlessCost$ 1 | "
-                          "UnlessPayer$ TriggeredCardLKIController",
-                          "Creature"));
+    EXPECT_TRUE(
+        supported("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
+                  "Execute$ TrigToken | TriggerZones$ Battlefield\n"
+                  "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_vampire | UnlessCost$ 1 | "
+                  "UnlessPayer$ TriggeredCardLKIController",
+                  "Creature"));
 }
 
 TEST(T8077ActingPlayerReaderPayer, TriggeredSpellAbilityControllerIsTheTriggeredSourcesController)
@@ -56,8 +57,7 @@ TEST(T8077ActingPlayerReaderPayer, TriggeredSpellAbilityControllerIsTheTriggered
     // triggering spell ability, which the trigger records as its source's controller.
     EXPECT_EQ(PlayerSpec::parse(QStringLiteral("TriggeredSpellAbilityController")).kind,
               PlayerSpec::Kind::TriggeredSourceController);
-    const UnlessSpec spec = parse(
-        "DB$ Draw | UnlessCost$ 2 | UnlessPayer$ TriggeredSpellAbilityController");
+    const UnlessSpec spec = parse("DB$ Draw | UnlessCost$ 2 | UnlessPayer$ TriggeredSpellAbilityController");
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_EQ(spec.payer, UnlessSpec::Payer::Defined);
     // A BecomesTarget trigger records the targeting spell ability's controller.
@@ -70,8 +70,7 @@ TEST(T8077ActingPlayerReaderPayer, TriggeredSpellAbilityControllerIsTheTriggered
 TEST(T8077ActingPlayerReaderPayer, RememberedControllerAndNonTriggeredCardControllerAreDefinedPayers)
 {
     for (const char *payer : {"RememberedController", "NonTriggeredCardController"}) {
-        const UnlessSpec spec =
-            parse((std::string("DB$ Draw | UnlessCost$ 1 | UnlessPayer$ ") + payer).c_str());
+        const UnlessSpec spec = parse((std::string("DB$ Draw | UnlessCost$ 1 | UnlessPayer$ ") + payer).c_str());
         EXPECT_TRUE(spec.isSupported()) << payer << ": " << spec.unsupported.join(",").toStdString();
         EXPECT_EQ(spec.payer, UnlessSpec::Payer::Defined) << payer;
     }
@@ -95,14 +94,14 @@ TEST(T8077ActingPlayerReaderPayer, PerCounterRepeatsEveryPartWhosePaymentReadsIt
 {
     // A cumulative upkeep cost is owed once per age counter. The server multiplies the part's amount and the mana,
     // so every part whose payment link reads the amount can repeat.
-    for (const char *cost : {"PayLife<1>", "B PayLife<1>", "Sac<1/Creature>", "Sac<1/Land>", "Draw<1/You>",
-                             "Discard<1/Card>", "AddCounter<1/M1M1>",
-                             "AddCounter<1/P1P1/Creature.OppCtrl/a creature an opponent controls>", "Mill<1>",
-                             "PutCardToLibFromSameGrave<2/-1/Card>", "AddMana<1/R>"}) {
-        const UnlessSpec spec = UnlessSpec::parse(ScriptAbility::parse(
-            QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ You | "
-                           "UnlessPerCounter$ AGE")
-                .arg(QString::fromLatin1(cost))));
+    for (const char *cost :
+         {"PayLife<1>", "B PayLife<1>", "Sac<1/Creature>", "Sac<1/Land>", "Draw<1/You>", "Discard<1/Card>",
+          "AddCounter<1/M1M1>", "AddCounter<1/P1P1/Creature.OppCtrl/a creature an opponent controls>", "Mill<1>",
+          "PutCardToLibFromSameGrave<2/-1/Card>", "AddMana<1/R>"}) {
+        const UnlessSpec spec = UnlessSpec::parse(
+            ScriptAbility::parse(QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ You | "
+                                                "UnlessPerCounter$ AGE")
+                                     .arg(QString::fromLatin1(cost))));
         EXPECT_TRUE(spec.isSupported()) << cost << ": " << spec.unsupported.join(",").toStdString();
         EXPECT_EQ(spec.perCounter, QStringLiteral("AGE")) << cost;
     }
@@ -113,16 +112,17 @@ TEST(T8077ActingPlayerReaderPayer, PerCounterRefusesShapesThatCannotRepeat)
     // Half a life total is not linear, the source is one card, and one counter of any type is a fixed one.
     for (const char *cost : {"LifeTotalHalfUp", "Sac<1/CARDNAME>", "RemoveAnyCounter<1/Any/Permanent>",
                              "ExileAnyGrave<1/Card.TriggeredCard>"}) {
-        const UnlessSpec spec = UnlessSpec::parse(ScriptAbility::parse(
-            QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ You | "
-                           "UnlessPerCounter$ AGE")
-                .arg(QString::fromLatin1(cost))));
+        const UnlessSpec spec = UnlessSpec::parse(
+            ScriptAbility::parse(QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ You | "
+                                                "UnlessPerCounter$ AGE")
+                                     .arg(QString::fromLatin1(cost))));
         EXPECT_FALSE(spec.isSupported()) << cost;
         EXPECT_TRUE(spec.unsupported.contains(QStringLiteral("unless:per-counter"))) << cost;
     }
     // Only the permanent's controller pays its upkeep.
-    EXPECT_FALSE(UnlessSpec::parse(ScriptAbility::parse(
-                      "DB$ Sacrifice | Defined$ Self | UnlessCost$ PayLife<1> | UnlessPayer$ TriggeredPlayer | "
-                      "UnlessPerCounter$ AGE"))
-                     .isSupported());
+    EXPECT_FALSE(
+        UnlessSpec::parse(ScriptAbility::parse(
+                              "DB$ Sacrifice | Defined$ Self | UnlessCost$ PayLife<1> | UnlessPayer$ TriggeredPlayer | "
+                              "UnlessPerCounter$ AGE"))
+            .isSupported());
 }

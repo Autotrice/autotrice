@@ -461,8 +461,8 @@ bool unlessOwed(const rules::UnlessSpec &unless,
         if (unless.hasPart) {
             // G9c: the mana (when the cost has some) and every part, as one cost.
             QStringList pieces;
-            const QList<rules::ManaShard> shards = ownManaCost || unless.hasMana ? cost.mana.shards
-                                                                               : QList<rules::ManaShard>();
+            const QList<rules::ManaShard> shards =
+                ownManaCost || unless.hasMana ? cost.mana.shards : QList<rules::ManaShard>();
             for (const rules::ManaShard &shard : shards) {
                 pieces.append(QStringLiteral("{%1}").arg(shard.text));
             }

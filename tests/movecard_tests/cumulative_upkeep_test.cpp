@@ -122,14 +122,16 @@ public:
 const char *kScripts[][2] = {
     {"wall", "Name:Test Aging Wall\nManaCost:1\nTypes:Enchantment\nK:Cumulative upkeep:1 G\n"},
     {"hurt", "Name:Test Aching Wall\nManaCost:1\nTypes:Enchantment\nK:Cumulative upkeep:PayLife<1>:Pay 1 life.\n"},
-    {"dark", "Name:Test Dark Wall\nManaCost:1\nTypes:Enchantment\nK:Cumulative upkeep:B PayLife<1>:Pay {B} and 1 life.\n"},
+    {"dark",
+     "Name:Test Dark Wall\nManaCost:1\nTypes:Enchantment\nK:Cumulative upkeep:B PayLife<1>:Pay {B} and 1 life.\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Aging Wall", "Test Aching Wall", "Test Dark Wall", "Mystic Remora", "Glacial Chasm"}) {
+    for (const char *name :
+         {"Test Aging Wall", "Test Aching Wall", "Test Dark Wall", "Mystic Remora", "Glacial Chasm"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
