@@ -76,7 +76,8 @@ const QString kAllSuffixKeywords = QStringLiteral("AllSuffixKeywords:");
 QStringList debuffKeywordList(const ScriptAbility &ability)
 {
     QStringList keywords = debuffKeywords(ability.param(QStringLiteral("Keywords")));
-    for (const QString &raw : ability.param(QStringLiteral("AllSuffixKeywords")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+    for (const QString &raw :
+         ability.param(QStringLiteral("AllSuffixKeywords")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString suffix = raw.trimmed();
         if (!suffix.isEmpty()) {
             keywords.append(kAllSuffixKeywords + suffix);
@@ -87,8 +88,8 @@ QStringList debuffKeywordList(const ScriptAbility &ability)
 
 QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Keywords", "AllSuffixKeywords",
-                                          "Duration"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin",         "TargetMax",
+                                          "Keywords",  "AllSuffixKeywords", "Duration"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
