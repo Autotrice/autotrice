@@ -4122,6 +4122,16 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
             }
             board.exileKnown = true;
         }
+        if (const Server_CardZone *command = player->getZones().value(ZoneNames::COMMAND)) {
+            for (const Server_Card *card : command->getCards()) {
+                rules::CardFacts facts =
+                    buildFacts(library, card, mine, card == source, false, source, true, &typesMutable);
+                facts.ownerKnown = true; // the command zone lists each card under its owner
+                facts.youOwn = mine;
+                board.commandZone.append(facts);
+            }
+            board.commandKnown = true;
+        }
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;
         if (mine) {
