@@ -79,6 +79,10 @@ struct PlayPermissionStatic
     /// FLASHBACK-GRANT: the line gives cards in a graveyard Flashback for their mana cost (`AddKeyword$ Flashback`). A
     /// card without a mana cost can't be cast this way (CR 118.6).
     bool flashback = false;
+    /// `ValidSA$ Spell.<mode>`: the permission is only for casting the card through that cast mode (Blitz, Surge,
+    /// ...). Empty for the plain `Spell` permission, which is any cast. The server keeps it with the permission so
+    /// the spell it cast is priced by that mode and not the normal cost.
+    QString castMode;
     QStringList reasons;
 
     /// True when the server has a permission to list.

@@ -552,6 +552,22 @@ public:
                 }
             }
         }
+        // RememberDiscarded$ True: the cards an earlier Discard link of this resolve remembered ride into the
+        // reflexive trigger like `RememberObjects$ Discarded` (the same branch above reads them).
+        if (link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
+            carriesCards = true;
+            if (ctx.remembered && ctx.remembered->produced) {
+                for (Server_Card *card : ctx.remembered->cards) {
+                    if (card && !carried.contains(card)) {
+                        carried.append(card);
+                    }
+                }
+            } else {
+                missing = true;
+                missingWhy = QStringLiteral("this reflexive trigger reads a discarded card the server did not "
+                                            "record; resolve it by hand");
+            }
+        }
         if (missing) {
             if (readsRemembered()) {
                 return refuse(missingWhy);

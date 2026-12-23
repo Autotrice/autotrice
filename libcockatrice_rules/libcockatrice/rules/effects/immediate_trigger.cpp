@@ -143,7 +143,7 @@ CarriedObjects carriedObjects(const QString &value)
 QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Execute", "ConditionDefined", "ConditionPresent", "ConditionCompare",
-                                          "RememberObjects", "TriggerAmount", "RememberSVarAmount",
+                                          "RememberObjects", "RememberDiscarded", "TriggerAmount", "RememberSVarAmount",
                                           // REMEMBER-EACH: one "when you do" trigger per remembered object; the
                                           // handler builds one offer per carried object.
                                           "RememberEach",
@@ -227,7 +227,16 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
         }
     }
 
-    if (ability.has(QStringLiteral("RememberObjects"))) {
+    // RememberDiscarded$ True: the cards an earlier Discard link of this resolve remembered ride into the reflexive
+    // trigger exactly like `RememberObjects$ Discarded`.
+    const QString rememberDiscarded = ability.param(QStringLiteral("RememberDiscarded")).trimmed();
+    const bool carriesDiscarded = rememberDiscarded == QLatin1String("True");
+    if (ability.has(QStringLiteral("RememberDiscarded")) && !carriesDiscarded &&
+        rememberDiscarded != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:ImmediateTrigger.RememberDiscarded"));
+    }
+
+    if (ability.has(QStringLiteral("RememberObjects")) || carriesDiscarded) {
         const QString rem = ability.param(QStringLiteral("RememberObjects")).trimmed();
         // TriggeredCardLKICopy carries the spell's mana value. Any other value is accepted only when the chain never
         // reads what would be carried, or when the server carries the named objects itself (DR2j): the remembered
@@ -235,8 +244,13 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
         // attacker that set the trigger off (TriggeredAttacker, TriggeredAttackerLKICopy), the card chosen earlier
         // (ChosenCard), the sacrificed / discarded cards and the named players (TargetedPlayer, TriggeredPlayer,
         // ChosenPlayer). Each is read back as `Remembered` / `TriggerRemembered$` in the chain.
+        // RememberDiscarded$ True is the same carried set as `RememberObjects$ Discarded`: the cards an earlier
+        // Discard link of this resolve remembered.
         // Remembered forms carry the remembered cards' mana value only with a condition on Remembered.
-        const CarriedObjects carried = carriedObjects(rem);
+        CarriedObjects carried = carriedObjects(rem);
+        if (carriesDiscarded) {
+            carried.cards = true;
+        }
         const bool carriesCmc = carried.allCarried && (carried.remembered ? hasCondDef : carried.cards);
         bool unread = true;
         if (svars) {
@@ -244,8 +258,10 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
             unread = reads.unsupported || (reads.cards && !(carried.allCarried && carried.cards)) ||
                      (reads.players && !(carried.allCarried && carried.players)) || (reads.cmc && !carriesCmc);
         }
-        if (rem != QLatin1String("TriggeredCardLKICopy") && unread) {
-            reasons.append(QStringLiteral("param:ImmediateTrigger.RememberObjects"));
+        if ((rem != QLatin1String("TriggeredCardLKICopy") || carriesDiscarded) && unread) {
+            reasons.append(ability.has(QStringLiteral("RememberObjects"))
+                               ? QStringLiteral("param:ImmediateTrigger.RememberObjects")
+                               : QStringLiteral("param:ImmediateTrigger.RememberDiscarded"));
         }
     }
 

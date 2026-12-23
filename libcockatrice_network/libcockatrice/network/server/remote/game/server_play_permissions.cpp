@@ -295,6 +295,7 @@ void collectCandidates(Server_Game *game,
                 p.ignoreType = spec.ignoreType;
                 p.exileAfter = spec.exileAfter;
                 p.withFlash = spec.withFlash;
+                p.castMode = spec.castMode;
                 if (group > 0) {
                     // LIVE-LIMIT: stored (ThisTurn, grouped) in the book itself, not appended here too: the
                     // caller (playPermissionsOf) already lists every stored grant of its own.
@@ -757,12 +758,13 @@ void PlayPermissionBook::setSpendOffers(Server_Game *game, int playerId, const Q
         }
     }
     for (const PlayPermission &p : permissions) {
-        const Server_Card *card = p.ignoreColor || p.ignoreType || p.withFlash || !p.altManaCost.isEmpty()
-                                      ? findCard(game, p.cardPlayerId, p.zone, p.cardId)
-                                      : nullptr;
+        const Server_Card *card =
+            p.ignoreColor || p.ignoreType || p.withFlash || !p.altManaCost.isEmpty() || !p.castMode.isEmpty()
+                ? findCard(game, p.cardPlayerId, p.zone, p.cardId)
+                : nullptr;
         if (card) {
             spendOffers.append({p.playerId, p.zone, const_cast<Server_Card *>(card), card->getZoneChanges(),
-                                p.ignoreType, p.ignoreColor || p.ignoreType, p.withFlash, p.altManaCost});
+                                p.ignoreType, p.ignoreColor || p.ignoreType, p.withFlash, p.altManaCost, p.castMode});
         }
     }
 }
@@ -823,6 +825,25 @@ QString PlayPermissionBook::castAltManaOf(int playerId, const Server_Card *spell
             card->getZone()->getName() == QLatin1String(ZoneNames::STACK) && card->getCastFromZone() == a.zone &&
             card->getZoneChanges() == a.zoneChanges + 1) {
             return a.altManaCost;
+        }
+    }
+    return {};
+}
+
+QString PlayPermissionBook::castModeOf(int playerId, const Server_Card *spell) const
+{
+    for (const SpendAllowance &a : castSpends) {
+        if (a.playerId == playerId && a.card == spell && !a.castMode.isEmpty()) {
+            return a.castMode;
+        }
+    }
+    // The cast may not have been noted yet (nothing pruned since): judge the outstanding offer the same way.
+    for (const SpendAllowance &a : spendOffers) {
+        const auto *card = qobject_cast<const Server_Card *>(a.card.data());
+        if (a.playerId == playerId && card == spell && !a.castMode.isEmpty() && card->getZone() &&
+            card->getZone()->getName() == QLatin1String(ZoneNames::STACK) && card->getCastFromZone() == a.zone &&
+            card->getZoneChanges() == a.zoneChanges + 1) {
+            return a.castMode;
         }
     }
     return {};
