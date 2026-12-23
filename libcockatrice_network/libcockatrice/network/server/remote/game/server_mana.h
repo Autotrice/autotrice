@@ -125,6 +125,9 @@ struct ManaRecord
         bool fromGrave = false;  ///< Escape: exiled from the graveyard (undone back to it), not from the hand
     };
     QList<AltExiled> altExiled;
+    /// TapForMana: the card pick was `CollectEvidence<N>`: the picks were exiled as collecting evidence, which the
+    /// `Mode$ CollectEvidence` trigger hears (the amount is their summed mana value).
+    bool collectEvidence = false;
     QList<ResolveUndoStep> altLeft;
     struct AltLifeGain
     {

@@ -136,7 +136,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
           (spec.duration == CopySpec::Duration::EndOfTurn || spec.duration == CopySpec::Duration::UntilYourNextTurn))) {
         reasons.append(QStringLiteral("duration:%1").arg(ability.api));
     }
-    if (targeted && !spec.targetsController() && spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
+    if (targeted && !spec.targetsController() && !spec.targetsPlayerOfDefined() &&
+        spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
         // A Clone whose own target is the permanent that becomes the copy (`CloneTarget$ ThisTargetedCard`) reads
         // `Defined$` as the card being copied: the two name different permanents, so it is not ambiguous. Keep this
         // in step with cloneTargetIsSupported in copy_permanent_handler.cpp.

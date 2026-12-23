@@ -92,6 +92,10 @@ struct Parser
     CopySpec &spec;
     const QMap<QString, QString> &svars;
     const QString api;
+    /// `ValidTgts$` as a card selector text (CopySpellAbility's Emblem dropped), judged after every parameter so the
+    /// player-target gate can read a `Defined$` written later in the line.
+    QString pendingValidTgts;
+    bool hasPendingValidTgts = false;
 
     void refuse(const QString &reason)
     {
@@ -602,6 +606,21 @@ struct Parser
         }
     }
 
+    /// Judges `ValidTgts$` once `Defined$` and `Controller$` are known.
+    void validTgts()
+    {
+        if (!hasPendingValidTgts) {
+            return;
+        }
+        hasPendingValidTgts = false;
+        // A player target is not a card selector: `Controller$ TargetedPlayer`, or a copy of the targeted player's
+        // cards (it would report `valid:Player`).
+        if (!spec.targetsController() && !spec.targetsPlayerOfDefined()) {
+            validOf(pendingValidTgts, spec.tgts, /*allowX=*/true,
+                    /*allowCombatRefs=*/spec.api == CopySpec::Api::CopyPermanent);
+        }
+    }
+
     void one(const QString &key, const QString &value)
     {
         if (key == QLatin1String("Defined")) {
@@ -617,11 +636,10 @@ struct Parser
                 parts.removeIf([](const QString &part) { return part.trimmed() == QLatin1String("Emblem"); });
                 cards = parts.join(QLatin1Char(','));
             }
-            // A player target (`Controller$ TargetedPlayer`) is not a card selector.
-            if (!spec.targetsController()) {
-                validOf(cards, spec.tgts, /*allowX=*/true,
-                        /*allowCombatRefs=*/spec.api == CopySpec::Api::CopyPermanent);
-            }
+            // A player target is not a card selector, but `Defined$` may be written after this parameter: both are
+            // judged once every parameter is read (validTgts below).
+            pendingValidTgts = cards;
+            hasPendingValidTgts = true;
         } else if (key == QLatin1String("Controller")) {
             // already read: ValidTgts$ depends on it
         } else if (key == QLatin1String("DefinedName")) {
@@ -820,6 +838,20 @@ bool CopySpec::isCopyApi(const QString &api)
            api == QLatin1String("CopySpellAbility");
 }
 
+/// COPY-PLAYER-TARGET: `ValidTgts$ Player | Defined$ Valid Creature.TargetedPlayerCtrl` targets a player and copies
+/// that player's cards. The arrow is a player, not a card, so the card selector never reads it; the copy handler
+/// matches the cards with the targeted player set.
+bool CopySpec::targetsPlayerOfDefined() const
+{
+    if (api != Api::CopyPermanent || !defined.startsWith(QLatin1String("Valid "))) {
+        return false;
+    }
+    const TargetSpec tgt = TargetSpec::parse(validTgts);
+    return tgt.players != TargetSpec::None && !tgt.hasCards && tgt.isSupported() &&
+           (defined.contains(QLatin1String("TargetedPlayerCtrl")) ||
+            defined.contains(QLatin1String("ControlledBy Targeted")));
+}
+
 bool CopySpec::isSubjectForm(const QString &value)
 {
     if (value == QLatin1String("Exiled")) {
@@ -948,6 +980,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     p.atEotTrig();
     p.targets();
     p.controller();
+    p.validTgts();
     if (!out.withCountersType.isEmpty() && out.withCountersAmount == 0) {
         out.withCountersAmount = 1; // `WithCountersType$` alone: one counter
     }

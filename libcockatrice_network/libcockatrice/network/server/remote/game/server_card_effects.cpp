@@ -663,6 +663,9 @@ void regenerateCard(Server_Game *game,
         }
         game->removeEotBuffs({shield});
     }
+    // REGEN-THIS-TURN: the shield was used (or the card regenerates itself), so this permanent regenerated once more
+    // this turn. The resolve's history snapshot puts it back if the resolve is undone.
+    game->noteRegenerated(qMakePair(quintptr(card), card->getZoneChanges()));
     ResolveUndoStep undoStep;
     undoStep.kind = ResolveUndoStep::Handler;
     undoStep.handler = QStringLiteral("Regenerate");
@@ -3894,8 +3897,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         return false;
     };
     // A player stat a RepeatEach iteration (or an EachVote$ vote) reads for player @p p: a count of their cards (read
-    // with them as the targeted player), their life total or a zone's size.
-    const auto repeatPlayerStat = [&](Server_Player *p, const QString &name) {
+    // with them as the targeted player), their life total or a zone's size. @p countSvars is the plan's rewritten
+    // SVar map: a count's named operand then reads the per-iteration form the support check judged, not chain state.
+    const auto repeatPlayerStat = [&](Server_Player *p, const QString &name,
+                                      const QMap<QString, QString> *countSvars = nullptr) {
         if (name.contains(QLatin1Char('$'))) {
             // REPEAT-COUNTS: a count of this player's cards, read with them as the targeted player.
             EffectPlanContext countContext;
@@ -3903,7 +3908,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             countContext.caster = caster;
             countContext.library = &library;
             countContext.spell = card;
-            countContext.svars = &face.svars;
+            countContext.svars = countSvars && !countSvars->isEmpty() ? countSvars : &face.svars;
+            countContext.resolveCardOwners = true; // the rewritten selector may read who owns the pass player's cards
             countContext.sourcePermanent = sourcePermanent;
             countContext.players = players;
             countContext.targetPlayer = p;
@@ -4337,7 +4343,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                     }
                     const int passFrom = int(chain.size());
-                    const auto stat = [&](const QString &name) { return repeatPlayerStat(p, name); };
+                    const auto stat = [&](const QString &name) { return repeatPlayerStat(p, name, &plan.countSvars); };
                     for (const rules::ScriptAbility &each_link : plan.instantiate(p->getPlayerId(), stat)) {
                         self(self, each_link, depth + 1);
                         if (halted) {
@@ -5299,7 +5305,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         const int passFrom = int(chain.size());
                         for (const rules::ScriptAbility &voted :
                              plan.instantiate(vote.voter->getPlayerId(), [&](const QString &name) {
-                                 return repeatPlayerStat(vote.voter, name);
+                                 return repeatPlayerStat(vote.voter, name, &plan.countSvars);
                              })) {
                             self(self, vote.votes >= 0 ? voteexpand::withVoteNum(voted, vote.votes) : voted, depth + 1);
                             if (halted) {
