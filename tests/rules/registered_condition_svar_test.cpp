@@ -133,6 +133,14 @@ TEST(RegisteredConditionSvar, AComputedAmountAfterAnEarlierLinkIsRefused)
         face, ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | "
                                    "SubAbility$ Gate"));
     EXPECT_TRUE(hasReason(reasons, "condition:after-"));
+    // An amount the counter can't change is the same before and after it (#2596) ...
+    face.svars.insert("Y", "Count$YourLifeTotal");
+    const QString counter = "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ Gate";
+    EXPECT_FALSE(hasReason(checkAbilityChain(face, ScriptAbility::parse(counter)), "condition:after-"));
+    // ... but not after a link that changes it.
+    EXPECT_TRUE(hasReason(
+        checkAbilityChain(face, ScriptAbility::parse("DB$ GainLife | Defined$ You | LifeAmount$ 2 | SubAbility$ Gate")),
+        "condition:after-"));
 }
 
 TEST(RegisteredConditionSvar, OptionalWithAConditionIsRefused)

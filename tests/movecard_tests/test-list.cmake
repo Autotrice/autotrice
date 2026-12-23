@@ -807,6 +807,7 @@ set(MOVECARD_STANDARD_TESTS
   t6u_choice_apis_b_test
   t8_008_zone_move_options_smaller_keys_part_1_test
   t8_279_static_abilities_small_single_effect_pieces_1_p1_test
+  t8_182_owner_on_the_battlefield_test
   t8_188_changex_and_drainmana_handlers_two_single_rule_test
   train_t8_031_effect_memory_small_single_effect_pieces_2_test
   t8_094_copies_and_tokens_small_single_effect_pieces_test
@@ -834,6 +835,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_407_damage_prevention_filters_test
   t8_417_zone_moves_that_leave_a_static_effect_test
   t8_412_turn_face_up_replacements_test
+  t8_420_target_count_and_target_forms_test
   train_t8_444_guards_after_damage_destroy_or_counter_test
   t8_434_effect_remembers_what_it_moved_test
   train_t8_415_face_down_options_on_dig_setstate_and_test
