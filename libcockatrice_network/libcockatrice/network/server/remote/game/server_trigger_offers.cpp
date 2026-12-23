@@ -1757,6 +1757,8 @@ void offerTriggers(Server_Game *game,
                     // watcher sees them.
                     context.declared.clear();
                     context.declaredAttacked.clear();
+                    context.attackedPlayerIds.clear();
+                    context.attackedPlayersKnown = true;
                     declaredEntries.clear();
                     for (const auto &other : event.declared) {
                         if (other.controllerId != event.controllerId ||
@@ -1775,6 +1777,12 @@ void offerTriggers(Server_Game *game,
                         fillAttacked(target, other.defenderPlayerId, other.defenderCardId, other.defenderIsPlaneswalker,
                                      other.defenderIsBattle);
                         context.declaredAttacked.append(rules::attackedFactsOf(target));
+                        // PlayerCountDefinedTriggeredAttackedTargetAndYou: the attacked players, once each (a
+                        // declaration can put several attackers on one player).
+                        if (other.defenderPlayerId >= 0 &&
+                            !context.attackedPlayerIds.contains(other.defenderPlayerId)) {
+                            context.attackedPlayerIds.append(other.defenderPlayerId);
+                        }
                         declaredEntries.append(&other);
                     }
                     if (event.kind == rules::TriggerSpec::Event::Attacks) {

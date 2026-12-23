@@ -428,9 +428,10 @@ public:
                         cards.append(card);
                     }
                 }
-            } else if (form == QLatin1String("TriggeredCardLKICopy")) {
+            } else if (form == QLatin1String("TriggeredCardLKICopy") && eventCmc < 0) {
                 // The event card of the trigger that offered this one (a permanent that entered). The offer
-                // re-checks it by zone-change count when the reflexive chain reads it (CR 400.7).
+                // re-checks it by zone-change count when the reflexive chain reads it (CR 400.7). A spell-cast
+                // trigger records no card: it carries the spell's mana value (eventCmc) instead.
                 carriesCards = true;
                 if (ctx.spell && ctx.spell->isOfferedTrigger()) {
                     if (Server_Card *card = ctx.spell->getOfferedEvent().cardPtr()) {

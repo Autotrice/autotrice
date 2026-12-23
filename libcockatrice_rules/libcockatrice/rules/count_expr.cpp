@@ -1277,6 +1277,16 @@ bool playerCountSet(const QString &set, const BoardView &board, QList<int> &ids)
     if (set == QLatin1String("TriggeredAttackedTarget")) {
         return one(board.triggeredAttackedTargetId);
     }
+    if (set == QLatin1String("TriggeredAttackedTargetAndYou")) {
+        if (!board.attackedPlayerIds || board.viewerId < 0) {
+            return false;
+        }
+        ids = *board.attackedPlayerIds;
+        if (!ids.contains(board.viewerId)) {
+            ids.append(board.viewerId);
+        }
+        return true;
+    }
     if (set == QLatin1String("TriggeredCardOwner")) {
         return one(board.triggeredCardOwnerId);
     }
@@ -1403,6 +1413,10 @@ std::optional<bool> playerTest(const Node &node, const BoardView &board, int id)
     if (test == QLatin1String("isMonarch")) {
         const PlayerStats *player = statsOf(id, board);
         return player ? std::optional<bool>(player->monarch) : std::nullopt;
+    }
+    if (test == QLatin1String("hasInitiative")) {
+        const PlayerStats *player = statsOf(id, board);
+        return player ? std::optional<bool>(player->initiative) : std::nullopt;
     }
     if (test == QLatin1String("Defending")) {
         if (!board.turnHistory) {
@@ -3247,6 +3261,7 @@ QString playerCountSetName(const QString &setText)
         {QStringLiteral("HasLost"), QStringLiteral("HasLost")},
         {QStringLiteral("DefinedNonTriggeredTarget"), QStringLiteral("DefinedNonTriggeredTarget")},
         {QStringLiteral("DefinedTriggeredAttackedTarget"), QStringLiteral("TriggeredAttackedTarget")},
+        {QStringLiteral("DefinedTriggeredAttackedTargetAndYou"), QStringLiteral("TriggeredAttackedTargetAndYou")},
         {QStringLiteral("DefinedTriggeredCardOwner"), QStringLiteral("TriggeredCardOwner")},
         {QStringLiteral("DefinedTriggeredSourceController"), QStringLiteral("TriggeredSourceController")},
         {QStringLiteral("DefinedPlayer.PlayerUID_RelativePlayerUID"), QStringLiteral("RelativePlayer")},
@@ -3313,8 +3328,9 @@ bool parsePlayerCountTest(const QString &test,
                           Node &node,
                           QStringList &reasons)
 {
-    static const QStringList plain = {"LostLifeThisTurn", "hasFewerCreaturesInPlayThanYou", "IsRememberedOrController",
-                                      "Defending", "isMonarch"};
+    static const QStringList plain = {
+        "LostLifeThisTurn", "hasFewerCreaturesInPlayThanYou", "IsRememberedOrController", "Defending", "isMonarch",
+        "hasInitiative"};
     if (plain.contains(test)) {
         node.listProp = test;
         return true;
@@ -5634,6 +5650,8 @@ QStringList CountExpr::usesTriggeredPlayerCounts() const
         QString value;
         if (node.listName == QLatin1String("TriggeredAttackedTarget")) {
             value = QStringLiteral("TriggeredDefendingPlayer");
+        } else if (node.listName == QLatin1String("TriggeredAttackedTargetAndYou")) {
+            value = QStringLiteral("TriggeredAttackedTargetAndYou");
         } else if (node.listName == QLatin1String("TriggeredCardOwner")) {
             value = QStringLiteral("TriggeredCardOwner");
         } else if (node.listName == QLatin1String("TriggeredSourceController")) {
