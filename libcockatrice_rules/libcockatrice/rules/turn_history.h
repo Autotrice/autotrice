@@ -47,6 +47,8 @@ struct TurnCast
     SpellFacts spell;
     /// The cast card's identity (only compared, never followed), for `CastSaSource`; 0 when not recorded.
     quintptr card = 0;
+    /// That card's zone-change count while it was this spell, so a later cast of the same card is told apart.
+    int cardZoneChanges = -1;
 };
 
 /// A permanent sacrificed this turn, as it was when sacrificed (last-known facts).
@@ -113,6 +115,7 @@ struct TurnHistory
 
     QHash<int, int> lifeGained; ///< by player id
     QHash<int, int> lifeLost;
+    QHash<int, int> diceRolled; ///< dice each player rolled this turn (RolledDie Number$: the Nth one)
     QHash<int, int> drawn;
     /// Each player's `drawn` count as the current draw step began: the first card drawn in the step is the next one
     /// (`FirstCardInDrawStep$`). Empty outside a draw step.

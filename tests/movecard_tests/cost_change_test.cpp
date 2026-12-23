@@ -167,6 +167,10 @@ const char *kScripts[][2] = {
                "S:Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Dash | Activator$ You | Amount$ 2\n"},
     {"blitzer", "Name:Test Blitzer\nManaCost:2\nTypes:Artifact\n"
                 "S:Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Blitz | Activator$ You | Amount$ 1\n"},
+    // Tithe Taker's own line: a tax on the opponents' spells and abilities.
+    {"tither", "Name:Test Tither\nManaCost:1 W\nTypes:Creature Human\nPT:2/1\n"
+               "S:Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | ValidSpell$ Spell,Activated.!ManaAbility | "
+               "Amount$ 1 | Condition$ PlayerTurn\n"},
 };
 
 std::string makeDeck(bool withBanner)
@@ -216,7 +220,8 @@ std::string makeDeck(bool withBanner)
                              "Curiosity Crafter",
                              "Test Morph Tax",
                              "Test Dasher",
-                             "Test Blitzer"}) {
+                             "Test Blitzer",
+                             "Test Tither"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -1221,4 +1226,37 @@ TEST_F(CostChangeTest, ADashOrBlitzDiscountIsLeftToThePayer)
         EXPECT_TRUE(planned.hasIssueContaining(source)) << source;
         EXPECT_EQ(planned.response.adjustments_size(), 0) << source;
     }
+}
+
+/// #2598: Tithe Taker taxes an opponent's spell, but nothing charges its tax on an ability: that payment is left to the
+/// payer instead of being priced without it.
+TEST_F(CostChangeTest, AUnionTaxPricesSpellsAndLeavesAbilitiesToThePayer)
+{
+    startGame();
+    Server_Player *owner = players[0]->getPlayerId() == game->getActivePlayer() ? players[0] : players[1];
+    Server_Player *opponent = owner == players[0] ? players[1] : players[0];
+    put(owner, "Test Tither");
+    auto preview = [](Server_Player *player, Server_Card *priced) {
+        GameEventStorage ges;
+        return pay(player, priced, ges, Pay{.preview = true});
+    };
+    const Paid taxed = preview(opponent, put(opponent, "Test Charm", ZoneNames::STACK));
+    ASSERT_EQ(taxed.code, Response::RespOk);
+    EXPECT_EQ(taxed.response.cost(), "3 W");
+    EXPECT_EQ(taxed.response.base_cost(), "2 W");
+    EXPECT_FALSE(taxed.hasIssueContaining("Test Tither"));
+    const Paid own = preview(owner, put(owner, "Test Charm", ZoneNames::STACK));
+    ASSERT_EQ(own.code, Response::RespOk);
+    EXPECT_EQ(own.response.cost(), "2 W");
+
+    Server_Card *tool = put(opponent, "Test Tool");
+    Command_ActivateAbility act;
+    act.set_card_id(tool->getId());
+    act.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(opponent->cmdActivateAbility(act, rc, ges), Response::RespOk);
+    const Paid ability = preview(opponent, zone(opponent, ZoneNames::STACK)->getCards().last());
+    ASSERT_EQ(ability.code, Response::RespOk);
+    EXPECT_TRUE(ability.hasIssueContaining("Test Tither"));
 }
