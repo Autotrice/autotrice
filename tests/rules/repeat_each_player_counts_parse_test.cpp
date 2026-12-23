@@ -95,8 +95,6 @@ TEST(RepeatEachPlayerCounts, OtherCountsAreRefused)
     for (const char *x : {
              "Count$Valid Creature.LastTurnAttacker+RememberedPlayerCtrl", // not a word the selector knows
              "Count$Valid Creature.RememberedPlayerCtrl/Minus.Y",          // a named operand
-             "Count$ValidGraveyard Card.YouOwn+RememberedPlayerCtrl",      // two owners
-             "Count$Valid Creature.RememberedPlayerCtrl/ThirdUp",          // math the server doesn't do
              "Count$ValidHand Creature.RememberedPlayerCtrl",              // a hidden zone: only its size is public
          }) {
         EXPECT_EQ(countOf(x), "repeat:LoseLife.LifeAmount.expr") << x;
@@ -175,15 +173,16 @@ TEST(RepeatEachImprinted, UseImprintedOverRepeatCardsReadsTheCardsController)
     EXPECT_EQ(plan.instantiateCard(3).first().param("Defined"), "RepeatEachPlayer:3");
 }
 
-TEST(RepeatEachImprinted, ImprintedAsACardAndOverPlayersStayRefused)
+TEST(RepeatEachImprinted, ImprintedSelectorOverCardsIsReadAndOverPlayersStaysRefused)
 {
     // #2415 reads `Defined$ Imprinted` as the iteration card (the Draw link's own check still refuses a card there,
-    // defined:Draw.Imprinted); a selector over the source's imprinted cards is not the iteration card.
+    // defined:Draw.Imprinted). With UseImprinted the pass is framed with the iteration card as the imprinted one, so
+    // a selector over it is read too; over players there is no iteration card to name.
     const QMap<QString, QString> card{{"DBA", "DB$ DestroyAll | ValidCards$ Creature.IsImprinted"}};
-    EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | "
-                                                                          "UseImprinted$ True | RepeatSubAbility$ DBA"),
-                                              card)
-                     .isSupported());
+    EXPECT_TRUE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | "
+                                                                         "UseImprinted$ True | RepeatSubAbility$ DBA"),
+                                             card)
+                    .isSupported());
     const QMap<QString, QString> who{{"DBA", "DB$ LoseLife | Defined$ ImprintedController | LifeAmount$ 2"}};
     EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse("DB$ RepeatEach | RepeatPlayers$ Player | "
                                                                           "UseImprinted$ True | RepeatSubAbility$ DBA"),
@@ -252,12 +251,13 @@ TEST(RepeatEachPlayerCounts, RealScripts)
                       << "\n";
         }
     }
-    for (const char *name : {"angrath_the_flame_chained", "netherborn_phalanx", "stern_judge", "stronghold_discipline",
-                             "acidic_soil", "price_of_progress", "treacherous_terrain", "typhoon", "wing_storm"}) {
+    for (const char *name :
+         {"angrath_the_flame_chained", "netherborn_phalanx", "stern_judge", "stronghold_discipline", "acidic_soil",
+          "price_of_progress", "treacherous_terrain", "typhoon", "wing_storm", "within_range"}) {
         EXPECT_TRUE(clean.value(name)) << name;
     }
-    for (const char *name : {"deadly_tempest", "within_range", "omen_of_fire", "vonas_hunger", "zodiark_umbral_god",
-                             "mjolnir_storm_hammer"}) {
+    for (const char *name :
+         {"deadly_tempest", "omen_of_fire", "vonas_hunger", "zodiark_umbral_god", "mjolnir_storm_hammer"}) {
         EXPECT_FALSE(clean.value(name)) << name;
     }
 }

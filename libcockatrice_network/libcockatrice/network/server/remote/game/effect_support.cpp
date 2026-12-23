@@ -481,12 +481,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             rules::CardFacts facts =
                 serverrules::factsOf(library, card, mine, card == source, source && source->getParentCard() == card);
-            if (ctx.resolveCardOwners && ctx.game) {
-                // The owner is the battlefield's player unless a control change left an `Owner:` annotation.
-                if (Server_Player *owner = cardOwner(ctx.game, card, const_cast<Server_Player *>(player))) {
+            if (ctx.resolveCardOwners && ctx.caster) {
+                // The owner is recorded on the card (a control change moves it, the owner stays).
+                if (const int ownerId = card->getOwnerPlayerId(); ownerId >= 0) {
                     facts.ownerKnown = true;
-                    facts.ownerId = owner->getPlayerId();
-                    facts.youOwn = owner == ctx.caster;
+                    facts.ownerId = ownerId;
+                    facts.youOwn = ownerId == ctx.caster->getPlayerId();
                 }
             }
             if (card->getFaceDown()) {
