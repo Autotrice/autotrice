@@ -102,10 +102,10 @@ struct CardFace
     /// `CopyFaceFrom:` names another card whose face this one reuses (some split cards). The
     /// face then has no Name: or abilities of its own.
     QString copyFaceFrom;
-    QStringList keywords;          ///< `K:` lines, verbatim.
-    QList<ScriptAbility> abilities; ///< `A:` lines.
-    QList<ScriptAbility> triggers;  ///< `T:` lines.
-    QList<ScriptAbility> statics;   ///< `S:` lines.
+    QStringList keywords;              ///< `K:` lines, verbatim.
+    QList<ScriptAbility> abilities;    ///< `A:` lines.
+    QList<ScriptAbility> triggers;     ///< `T:` lines.
+    QList<ScriptAbility> statics;      ///< `S:` lines.
     QList<ScriptAbility> replacements; ///< `R:` lines.
     /// `SVar:Name:Value`, value verbatim. Use ScriptAbility::parse on values that are abilities.
     QMap<QString, QString> svars;
@@ -127,6 +127,11 @@ bool spellTakesOneTarget(const CardFace &face);
 /// The same for activated ability @p abilityIndex of @p face (an `A:` line and its SubAbility chain): whether it can
 /// have one target at most, so the first target chosen is its only one.
 bool abilityTakesOneTarget(const CardFace &face, int abilityIndex);
+
+/// KW-FIREBENDING: the amount of a `K:Firebending` line: `Firebending:<N>` (a plain positive integer), `Firebending:X`
+/// or `Firebending:X:, where X is ...` (the text is for the reader only). X counts only when @p svars define it as a
+/// count the server reads. Returns `N` or `X`, or an empty string when the amount can't be read.
+QString firebendingAmount(const QString &line, const QMap<QString, QString> &svars);
 
 struct CardScript
 {

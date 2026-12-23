@@ -2971,7 +2971,7 @@ void checkParams(const ScriptAbility &ability,
                     continue;
                 }
                 const QStringList badParts = nameFilter ? QStringList()
-                                             : bindsX   ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
+                                             : bindsX ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
                                                       : ValidSelector::parse(set, false, false, combatRefs).unsupported;
                 for (const QString &part : badParts) {
                     reasons.append(QStringLiteral("valid:") + part);
@@ -7589,13 +7589,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Firebending")) {
             // KW-FIREBENDING: CardScript::parse expands `Firebending:<N>` into an Attacks trigger running
-            // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. X is read when the face
-            // defines it; any other shape stays manual by name.
+            // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. An amount the expansion can't
+            // read stays manual by name, here and on that trigger.
             entry.recognised = true;
-            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
-            bool ok = false;
-            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
-            if ((!ok || amount < 1) && !keywordXAmountReadable(line, face.svars)) {
+            if (firebendingAmount(line, face.svars).isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:Firebending.amount"));
             }
         } else if (line.trimmed().startsWith(QLatin1String("Partner with:"))) {
