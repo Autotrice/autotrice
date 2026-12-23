@@ -123,7 +123,8 @@ TEST(T8_201Choices, TheHarshMercyLoopIsSupported)
     EXPECT_TRUE(linkReasons("DB$ DestroyAll | ValidCards$ Creature.!IsRemembered | NoRegen$ True", &svars).isEmpty());
 }
 
-// The Mind Bomb shape: each player chooses how many cards to discard, and the number is the next link's amount.
+// The Mind Bomb shape: each player chooses how many cards to discard, discards them, and takes 3 minus that many
+// damage. The size of the remembered set includes the iteration player, which the script takes off.
 TEST(T8_201Choices, TheMindBombLoopIsSupported)
 {
     QMap<QString, QString> svars;
@@ -131,8 +132,13 @@ TEST(T8_201Choices, TheMindBombLoopIsSupported)
                  QStringLiteral("DB$ ChooseNumber | Defined$ Player.IsRemembered | Min$ 0 | Max$ 3 | SubAbility$ "
                                 "DBDiscard"));
     svars.insert(QStringLiteral("DBDiscard"),
-                 QStringLiteral("DB$ Discard | Defined$ Player.IsRemembered | NumCards$ X | Mode$ TgtChoose"));
+                 QStringLiteral("DB$ Discard | Defined$ Player.IsRemembered | NumCards$ X | Mode$ TgtChoose | "
+                                "RememberDiscarded$ True | SubAbility$ DBDamage"));
+    svars.insert(QStringLiteral("DBDamage"),
+                 QStringLiteral("DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ Z"));
     svars.insert(QStringLiteral("X"), QStringLiteral("Count$ChosenNumber"));
+    svars.insert(QStringLiteral("Y"), QStringLiteral("Count$RememberedSize/Minus.1"));
+    svars.insert(QStringLiteral("Z"), QStringLiteral("SVar$Y/NMinus.3"));
     const QStringList reasons =
         linkReasons("SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChoose", &svars);
     EXPECT_TRUE(reasons.isEmpty()) << joined(reasons).toStdString();

@@ -7856,7 +7856,9 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                     if (remembered.cards == savedCards) {
-                        remembered.produced = savedProduced; // the pass itself wrote nothing
+                        // The pass itself wrote no cards. A RememberAll that found none still produced a known
+                        // (empty) set: keep that knowledge for the links after the pass.
+                        remembered.produced = savedProduced || remembered.producedExplicitly;
                     }
                     savedCards.clear();
                 }
@@ -7872,7 +7874,8 @@ QString runResolveSegment(SegmentContext &seg,
                     remembered.playersProduced = savedPlayersProduced;
                 }
                 if (remembered.cards == savedCards) {
-                    remembered.produced = savedProduced; // the pass itself wrote nothing
+                    // A RememberAll that found nothing still produced a known (empty) set: keep that knowledge.
+                    remembered.produced = savedProduced || remembered.producedExplicitly;
                 }
                 savedPlayers.clear();
             }
@@ -8327,6 +8330,7 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.cards.clear();
                 remembered.amount.reset();
                 remembered.produced = false;
+                remembered.producedExplicitly = false;
                 remembered.pendingTokenGroups.clear();
                 remembered.highestDiscarded = -1;
                 // EFFECT-REMEMBERS-WHAT-IT-MOVED: a clash's remembered clasher is forgotten too.
@@ -8428,6 +8432,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (!remember.isEmpty() || !rememberAll.isEmpty()) {
                 remembered.produced = true;
+                remembered.producedExplicitly = true;
             }
             for (Server_Player *each : players) {
                 if (!remembered.players.contains(each)) {
@@ -9621,7 +9626,9 @@ QString runResolveSegment(SegmentContext &seg,
                     if (definedSpec.form.contains(QLatin1String("IsRemembered"))) {
                         if (remembered.produced) {
                             rememberedForSelector = remembered.cards;
-                        } else if (sourcePermanent) {
+                        } else if (sourcePermanent && sourcePermanent->isRememberedKnown()) {
+                            // An unknown memory (a chain resolved by hand, a missed write) is not an empty one:
+                            // leave the set unset so the selector is refused instead of judged against a guess.
                             rememberedForSelector = sourcePermanent->getRememberedCards();
                         }
                     }

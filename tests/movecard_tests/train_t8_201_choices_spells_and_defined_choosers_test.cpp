@@ -98,13 +98,15 @@ const char *kScripts[][2] = {
      "Player.IsRemembered | Type$ Creature | SubAbility$ DBRemember\nSVar:DBRemember:DB$ Bookkeeping | "
      "RememberAll$ Creature.ChosenType\nSVar:DBDestroyAll:DB$ DestroyAll | ValidCards$ Creature.!IsRemembered | "
      "NoRegen$ True | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    // Mind Bomb: each player chooses a number and discards that many cards.
-    {"tally",
-     "Name:Test Tally\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Opponent | "
-     "RepeatSubAbility$ DBChoose | SubAbility$ DBCleanup\nSVar:DBChoose:DB$ ChooseNumber | Defined$ "
-     "Player.IsRemembered | Min$ 1 | Max$ 3 | SubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ "
-     "Player.IsRemembered | NumCards$ X | Mode$ TgtChoose\nSVar:X:Count$ChosenNumber\nSVar:DBCleanup:DB$ Cleanup | "
-     "ClearRemembered$ True\n"},
+    // Mind Bomb: each player chooses a number and discards that many cards; the damage is 3 minus what they
+    // discarded. `Count$RememberedSize` counts the iteration player too, which `Minus.1` takes off.
+    {"tally", "Name:Test Tally\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Opponent | "
+              "RepeatSubAbility$ DBChoose | SubAbility$ DBCleanup\nSVar:DBChoose:DB$ ChooseNumber | Defined$ "
+              "Player.IsRemembered | Min$ 1 | Max$ 3 | SubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ "
+              "Player.IsRemembered | NumCards$ X | Mode$ TgtChoose | RememberDiscarded$ True | SubAbility$ DBDamage\n"
+              "SVar:DBDamage:DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ Z\nSVar:X:Count$ChosenNumber\n"
+              "SVar:Y:Count$RememberedSize/Minus.1\nSVar:Z:SVar$Y/NMinus.3\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     // Cross-resolve memory: the first activation stores creatures on the artifact, the second (a fresh resolve) reads
     // them back for `IsRemembered`.
     {"memo", "Name:Test Memory\nManaCost:B\nTypes:Artifact\n"
@@ -128,8 +130,12 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Council", "Test Tally", "Test Memory"}) {
+    for (const char *name : {"Test Council", "Test Memory"}) {
         deck.addCard(name, "main");
+    }
+    // Two tallies: the damage test resolves one for 3 discarded and one for 2.
+    for (int i = 0; i < 2; ++i) {
+        deck.addCard("Test Tally", "main");
     }
     for (const char *name : {"Test Bear", "Test Goblin"}) {
         deck.addCard(name, "main");
@@ -344,32 +350,68 @@ TEST_F(T8_201ChoicesTest, TheIterationPlayerAnswersTheTypeChoice)
     EXPECT_EQ(namesIn(players[1], ZoneNames::GRAVE), QStringList{});
 }
 
-// The opponent answers the number choice, and that number is the discard amount of the next link.
+// The opponent answers the number choice, that number is the discard amount of the next link, and the damage link
+// is 3 minus the discarded: the iteration player is in the remembered set, and `Minus.1` takes it off.
 TEST_F(T8_201ChoicesTest, TheIterationPlayerAnswersTheNumberChoice)
 {
     startGame();
     Server_Player *p = players[0];
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 8; ++i) {
         drawToHand(players[1]);
     }
-    Server_Card *spell = put(p, "Test Tally", ZoneNames::STACK);
+    const auto castAndDiscard = [&](unsigned option, std::initializer_list<unsigned> discarded) {
+        Server_Card *spell = put(p, "Test Tally", ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        const int hand = zone(players[1], ZoneNames::HAND)->getCards().size();
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+        const Event_PromptRequest ask = requestOf(ges);
+        ASSERT_TRUE(ask.has_prompt());
+        EXPECT_EQ(ask.prompt().responder_player_id(), players[1]->getPlayerId());
+        ASSERT_EQ(ask.prompt().options_size(), 3); // 1, 2 or 3
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[1], ask.prompt().prompt_id(), {option}, done), Response::RespOk);
+        const Event_PromptRequest discard = requestOf(done);
+        ASSERT_TRUE(discard.has_prompt());
+        EXPECT_EQ(discard.prompt().responder_player_id(), players[1]->getPlayerId());
+        EXPECT_EQ(discard.prompt().max(), discarded.size());
+        GameEventStorage discardDone;
+        ASSERT_EQ(answer(players[1], discard.prompt().prompt_id(), discarded, discardDone), Response::RespOk);
+        EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand - int(discarded.size()));
+    };
+    // Discard 3: no damage, 3 - (3 cards + the player - 1).
+    castAndDiscard(2, {0, 1, 2});
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    // Discard 2: 1 damage.
+    castAndDiscard(1, {0, 1});
+    EXPECT_EQ(players[1]->getLifeTotal(), 39);
+}
+
+// Harsh Mercy when no creature has the chosen type: the RememberAll ran and left a known empty set, so every
+// creature is destroyed (none is remembered) instead of the sweep being refused.
+TEST_F(T8_201ChoicesTest, AnEmptyChosenTypeStillSweepsEveryCreature)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Bear");
+    Server_Card *spell = put(p, "Test Council", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
-    const int before = zone(players[1], ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
     const Event_PromptRequest ask = requestOf(ges);
     ASSERT_TRUE(ask.has_prompt());
     EXPECT_EQ(ask.prompt().responder_player_id(), players[1]->getPlayerId());
-    ASSERT_EQ(ask.prompt().options_size(), 3); // 1, 2 or 3
+    int goblin = -1; // a type the scripts know, with no creature of it on the battlefield
+    for (int i = 0; i < ask.prompt().options_size(); ++i) {
+        if (ask.prompt().options(i).label() == "Goblin") {
+            goblin = i;
+        }
+    }
+    ASSERT_GE(goblin, 0);
     GameEventStorage done;
-    ASSERT_EQ(answer(players[1], ask.prompt().prompt_id(), {1}, done), Response::RespOk); // the number 2
-    const Event_PromptRequest discard = requestOf(done);
-    ASSERT_TRUE(discard.has_prompt());
-    EXPECT_EQ(discard.prompt().responder_player_id(), players[1]->getPlayerId());
-    EXPECT_EQ(discard.prompt().max(), 2u);
-    GameEventStorage discardDone;
-    ASSERT_EQ(answer(players[1], discard.prompt().prompt_id(), {0, 1}, discardDone), Response::RespOk);
-    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), before - 2);
+    ASSERT_EQ(answer(players[1], ask.prompt().prompt_id(), {unsigned(goblin)}, done), Response::RespOk);
+    EXPECT_EQ(namesIn(p, ZoneNames::TABLE), QStringList{});
+    EXPECT_EQ(namesIn(p, ZoneNames::GRAVE), (QStringList{"Test Bear", "Test Council"}));
 }
 
 // IsRemembered reads what an earlier resolve stored on the source permanent: the second activation is a fresh
