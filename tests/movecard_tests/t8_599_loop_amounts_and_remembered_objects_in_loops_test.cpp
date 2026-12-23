@@ -207,8 +207,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (!before.contains(moved)) {
                         return moved;
@@ -254,9 +253,9 @@ TEST_F(LoopAmountsTest, EachPlayerPutsAnyNumberOfMatchingCardsFromTheirHandAndUn
         put(p, "Test Bear", ZoneNames::HAND);
         ASSERT_EQ(count(p, ZoneNames::HAND, "Test Elf"), 2);
     }
-    const QList<int> bears{
-        count(players[0], ZoneNames::HAND, "Test Bear"), count(players[1], ZoneNames::HAND, "Test Bear"),
-        count(players[2], ZoneNames::HAND, "Test Bear")};
+    const QList<int> bears{count(players[0], ZoneNames::HAND, "Test Bear"),
+                           count(players[1], ZoneNames::HAND, "Test Bear"),
+                           count(players[2], ZoneNames::HAND, "Test Bear")};
     Server_Card *spell = put(players[0], "Test Each Hand", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);

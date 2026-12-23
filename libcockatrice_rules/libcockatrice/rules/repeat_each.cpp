@@ -514,7 +514,9 @@ bool takesCountAmount(const QString &api, const QString &key)
 /// the link's `DefinedPlayer$ Remembered` (the pass player). The number is only a cap ("any number" is the rule
 /// text), and the chooser sees their own hand or graveyard, so the link is planned with no cap (`ChangeNum$ All`)
 /// instead of baking a count that would need a hidden zone.
-bool countsOwnCandidates(const ScriptAbility &sub, const QString &key, const QString &value,
+bool countsOwnCandidates(const ScriptAbility &sub,
+                         const QString &key,
+                         const QString &value,
                          const QMap<QString, QString> &svars)
 {
     if (sub.api != QLatin1String("ChangeZone") || key != QLatin1String("ChangeNum") ||
@@ -552,9 +554,8 @@ bool countsOwnCandidates(const ScriptAbility &sub, const QString &key, const QSt
     QStringList counted;
     for (const QString &alternative : selector.split(QLatin1Char(','))) {
         const QString trimmed = alternative.trimmed();
-        if (trimmed.contains(QLatin1Char('!')) ||
-            (!trimmed.contains(QLatin1String("RememberedPlayerCtrl")) &&
-             !trimmed.contains(QLatin1String("RememberedPlayerOwn")))) {
+        if (trimmed.contains(QLatin1Char('!')) || (!trimmed.contains(QLatin1String("RememberedPlayerCtrl")) &&
+                                                   !trimmed.contains(QLatin1String("RememberedPlayerOwn")))) {
             return false;
         }
         counted << words(trimmed);

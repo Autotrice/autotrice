@@ -70,7 +70,7 @@ TEST(T8_599LoopAmounts, AGraveSiftersChangeNumIsTheCapOfItsOwnGraveyardPick)
     EXPECT_TRUE(plan.amounts.isEmpty());
     const QList<ScriptAbility> chain = plan.instantiate(3, [](const QString &) { return 0; });
     const auto pick = std::find_if(chain.cbegin(), chain.cend(),
-                                  [](const ScriptAbility &sub) { return sub.api == QLatin1String("ChangeZone"); });
+                                   [](const ScriptAbility &sub) { return sub.api == QLatin1String("ChangeZone"); });
     ASSERT_NE(pick, chain.cend());
     EXPECT_EQ(pick->param("ChangeNum"), "All");
     EXPECT_EQ(pick->param("ChangeType"), "Card.RememberedPlayerCtrl+ChosenType");

@@ -51,8 +51,8 @@
 #include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <optional>
 #include <limits>
+#include <optional>
 #include <set>
 
 using effecthandlers::findLivePlayer;
