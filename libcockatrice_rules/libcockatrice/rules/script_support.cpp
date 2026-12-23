@@ -921,6 +921,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasLifeAmount = true; // TriggerCount$LifeAmount
             break;
         case TriggerSpec::Event::Foretell:
+        case TriggerSpec::Event::CollectEvidence:
             scope.hasTriggeredPlayer = true;
             break;
         case TriggerSpec::Event::RingTemptsPlayer:
@@ -3950,6 +3951,9 @@ void checkChain(const CardFace &face,
          ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner"))) {
         reasons.append(QStringLiteral("param:Draw.Upto"));
     }
+    // Whether this link's gate can only be read after the earlier links ran (it reads what one of them may
+    // change): the resolver then needs a guard, which refuses an asking link, so an Optional$ one stays manual.
+    bool gateNeedsGuard = false;
     {
         // CONDITION-GATE: the gate is measured when the link is planned, before the earlier links have run.
         const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
@@ -3963,6 +3967,7 @@ void checkChain(const CardFace &face,
             const bool xMayChange = gate.selector.usesX() && !flow.earlier.isEmpty() &&
                                     !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar),
                                                             flow.earlierNotMove.isEmpty(), flow.writes);
+            gateNeedsGuard = disturbed || xMayChange;
             const bool remembered = !gate.onBattlefield && gate.defined.needsRemembered();
             // H6/T5b: a gate on the cards an earlier link remembered: the guard reads the planned set when the step
             // is reached (RememberedCards in game/effect_handler.h), so any producer that plans its cards works;
@@ -4108,9 +4113,6 @@ void checkChain(const CardFace &face,
             ((ability.api == QLatin1String("Dig") || ability.api == QLatin1String("DigMultiple")) &&
              ability.param(QStringLiteral("ChangeNum")) != QLatin1String("All")) ||
             picksOneOfEachFromGraveyard(ability);
-        if (ability.has(QStringLiteral("Optional")) && !optionalAskedByHandler) {
-            reasons.append(QStringLiteral("condition:Optional"));
-        }
         // H4a: a RepeatEach / GenericChoice measures its gate while the chain is expanded, where no trigger event,
         // target or remembered card is in hand yet; it reads the board alone.
         if (ability.api == QLatin1String("RepeatEach") || ability.api == QLatin1String("GenericChoice")) {
@@ -4155,6 +4157,17 @@ void checkChain(const CardFace &face,
             if (!pausesSvarHere && ((!reread && !allStable) || !amountReadable)) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }
+            // Whatever the guard could re-read, an asking link can't be guarded: a count that is not stable
+            // when the link is planned keeps the Optional manual too.
+            if (!flow.earlier.isEmpty() && (!allStable || !amountReadable)) {
+                gateNeedsGuard = true;
+            }
+        }
+        // The "may" is asked when the chain is expanded, before the gate is measured. That stands when the gate
+        // can be re-read by a guard (the link is not asking, or its family plans the ask itself); the guard refuses
+        // an asking link, so a gate that is only readable after the earlier links ran keeps the Optional manual.
+        if (ability.has(QStringLiteral("Optional")) && !optionalAskedByHandler && gateNeedsGuard && !reread) {
+            reasons.append(QStringLiteral("condition:Optional"));
         }
     }
     if (ability.api == QLatin1String("ChoosePlayer")) {
