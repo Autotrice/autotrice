@@ -36,6 +36,10 @@ struct ChooseSpec
     /// `ExcludeColorsFrom$ Valid Card.Self`: the source permanent's own colours are dropped from the options when
     /// the choice is made (Opulent Clomper). Only that one selector is read.
     bool excludeSourceColors = false;
+    /// EXCLUDE-CHOSEN: `ExcludeChosen$ True`: the names this permanent has already chosen are dropped from the
+    /// options. Only read on a fixed list of an activated ability (the permanent keeps the list); a spell, a
+    /// sub-ability chain, a typed name and a random pick stay `choose:name-excludechosen`.
+    bool excludeChosen = false;
     /// N1: `NameCard` with `ValidCards$` and no list: the player types the name (PICK_TEXT, no options).
     bool open = false;
     QString validCards;       ///< N1: the `ValidCards$` filter the typed name's card must pass (checkNameFilter)
