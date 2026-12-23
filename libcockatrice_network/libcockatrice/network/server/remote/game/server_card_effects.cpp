@@ -7406,8 +7406,9 @@ QString runResolveSegment(SegmentContext &seg,
     // their one loyalty or defense counter. Nothing in the chain moves the damaged cards before the end.
     // @p source: the permanent a link's DamageSource$ names, whose own keywords change the damage (null: the
     // spell/ability).
-    // S2b: a permanent-held redirect DamageBodyLine is planned by planDamageRedirectBody instead of the gate (which
-    // blocks every DamageBodyLine). An Effect-held one stays blocked: hasDamageRedirectBody then says false.
+    // S2b: a redirect DamageBodyLine is planned by planDamageRedirectBody instead of the gate (which blocks every
+    // DamageBodyLine). T8-402: an Effect-held one is planned too when it sends the damage to the remembered set or to
+    // the damage source's controller (hasDamageRedirectBody reads those).
     const bool bodyFirst = effecthandlers::hasDamageRedirectBody(game, library);
     auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true,
                              const QString &damageApi = {}) {
@@ -10393,7 +10394,7 @@ QString runResolveSegment(SegmentContext &seg,
                         // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
                         effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
                             game, library, players, handlerContext, effectDamageSource, effectDamageSourceController, p,
-                            hurtAmount);
+                            hurtAmount, false, effectDamageSource);
                         if (!body.refusal.isEmpty()) {
                             return body.refusal;
                         }
