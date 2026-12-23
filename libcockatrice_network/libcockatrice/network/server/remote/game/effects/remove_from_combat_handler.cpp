@@ -166,8 +166,7 @@ public:
                 return QStringLiteral("this effect needs an attacking creature as its target");
             }
             for (const EffectTarget &each : ctx.targets) {
-                if (!each.card || !each.card->getZone() ||
-                    each.card->getZone()->getName() != ZoneNames::TABLE) {
+                if (!each.card || !each.card->getZone() || each.card->getZone()->getName() != ZoneNames::TABLE) {
                     return QStringLiteral("this effect needs a creature on the battlefield as its target");
                 }
                 subjects.append(each);

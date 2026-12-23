@@ -511,8 +511,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         // the link for the source alone when no target was chosen (namesItselfBesideTargets in
         // server_card_effects.cpp). Two cards put into a library without a shuffle would need an order.
         static const QSet<QString> plain = {
-            QStringLiteral("Origin"),  QStringLiteral("Destination"),        QStringLiteral("LibraryPosition"),
-            QStringLiteral("Shuffle"), QStringLiteral("ThisDefinedAndTgts"), QStringLiteral("Tapped"),
+            QStringLiteral("Origin"),         QStringLiteral("Destination"),        QStringLiteral("LibraryPosition"),
+            QStringLiteral("Shuffle"),        QStringLiteral("ThisDefinedAndTgts"), QStringLiteral("Tapped"),
             QStringLiteral("RememberChanged")};
         auto atLeast = [&](const QString &key, int least) {
             bool ok = false;

@@ -23,8 +23,8 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -372,8 +372,8 @@ protected:
         return -1;
     }
 
-    static Response::ResponseCode answer(Server_Player *player, const Event_PromptRequest &prompt, int option,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, const Event_PromptRequest &prompt, int option, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(prompt.prompt().prompt_id());

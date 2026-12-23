@@ -2762,11 +2762,11 @@ public:
         // single-target fallback must not invent a targetless entry that would be refused as a player arrow.
         QList<EffectTarget> targets =
             useDefined ? named
-                       : (!ctx.targets.isEmpty() ? ctx.targets
-                                                : (spec.sourceMovesToo
-                                                       ? QList<EffectTarget>()
-                                                       : QList<EffectTarget>{{ctx.targetPlayer, ctx.targetCard,
-                                                                              ctx.targetController}}));
+                       : (!ctx.targets.isEmpty()
+                              ? ctx.targets
+                              : (spec.sourceMovesToo
+                                     ? QList<EffectTarget>()
+                                     : QList<EffectTarget>{{ctx.targetPlayer, ctx.targetCard, ctx.targetController}}));
         if (!spec.targetsController.isEmpty()) {
             // CHANGEZONE-V6: "target card in that player's graveyard": every target is in a named player's zone.
             if (!ctx.targeted || useDefined) {
@@ -2939,8 +2939,10 @@ public:
             } else {
                 Server_Card *source = ctx.sourcePermanent;
                 if (!source) {
-                    // A token that is gone, or an ability put back by an undo of this move: the two can't be told apart.
-                    return QStringLiteral("the server lost track of the card this ability came from; resolve it by hand");
+                    // A token that is gone, or an ability put back by an undo of this move: the two can't be told
+                    // apart.
+                    return QStringLiteral(
+                        "the server lost track of the card this ability came from; resolve it by hand");
                 }
                 Server_CardZone *zone = source->getZone();
                 auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
