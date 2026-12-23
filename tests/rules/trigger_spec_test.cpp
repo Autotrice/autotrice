@@ -331,8 +331,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             }
         }
     }
-    // #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and SearchedLibrary, and the
-    // AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of existing modes.
+    // #2793 added PayCumulativeUpkeep. #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and
+    // SearchedLibrary, and the AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of
+    // existing modes.
     EXPECT_EQ(lines(names), lines(QSet<QString>{"AbilityCast",
                                                 "Adapt",
                                                 "Always",
@@ -395,6 +396,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "ManaExpend",
                                                 "ManifestDread",
                                                 "Mutates",
+                                                "PayCumulativeUpkeep",
                                                 "PayLife",
                                                 "Phase",
                                                 "PhaseIn",
@@ -501,6 +503,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "MilledAll",
                                                "MilledOnce",
                                                "Mutates",
+                                               "PayCumulativeUpkeep",
                                                "PayLife",
                                                "Phase",
                                                "PhaseIn",

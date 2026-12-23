@@ -42,7 +42,7 @@ TEST(ZoneKeywordGrant, OtherKeywordsStayManualWithAReason)
 {
     // Miracle:<cost> is read since KW-MIRACLE (miracle_spec_test) and TypeCycling by the hand reader
     // (continuous_effect_zone_test).
-    for (const char *keyword : {"Foretell", "Embalm:3 W"}) {
+    for (const char *keyword : {"Madness:ManaCost", "Embalm:3 W"}) {
         const QString line =
             QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ ") +
             QString::fromLatin1(keyword);
@@ -99,10 +99,24 @@ TEST(ZoneKeywordGrant, GrantedInfoKeywordsPassInEveryZone)
     }
 }
 
+TEST(ZoneKeywordGrant, ForetellIsReadInHandOnly)
+{
+    // Dream Devourer (#2791): a card is foretold from the hand, for its mana cost reduced by {2}.
+    const QString line = QStringLiteral("Mode$ Continuous | Affected$ Card.nonLand+YouOwn+withoutForetell | "
+                                        "AffectedZone$ %1 | AddKeyword$ Foretell");
+    const ZoneKeywordGrant hand = ZoneKeywordGrant::parse(ScriptAbility::parse(line.arg(QStringLiteral("Hand"))));
+    EXPECT_TRUE(hand.supported()) << hand.unsupported.join(',').toStdString();
+    EXPECT_EQ(hand.keywords, QStringList({"Foretell"}));
+    for (const char *zone : {"Stack", "Graveyard"}) {
+        const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(line.arg(QString::fromLatin1(zone))));
+        EXPECT_TRUE(g.unsupported.contains(QStringLiteral("zone-keyword:Foretell"))) << zone;
+    }
+}
+
 TEST(ZoneKeywordGrant, KeywordsOutsideTheInfoSetStillRefuse)
 {
     for (const char *zone : {"Stack", "Graveyard", "Hand"}) {
-        for (const char *keyword : {"Foretell", "Embalm:3 W"}) {
+        for (const char *keyword : {"Madness:ManaCost", "Embalm:3 W"}) {
             const QString line = QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ ") +
                                  QString::fromLatin1(zone) + QStringLiteral(" | AddKeyword$ ") +
                                  QString::fromLatin1(keyword);

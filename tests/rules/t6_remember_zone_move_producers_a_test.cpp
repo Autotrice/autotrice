@@ -181,14 +181,25 @@ TEST(T6RememberZoneMoveProducersA, ForgetOtherRememberedOnATargetedPlayersHandPi
 
 // --- What stays manual ----------------------------------------------------------------------------------------------
 
-TEST(T6RememberZoneMoveProducersA, PlayCopyRememberPlayedStaysManual)
+TEST(T6RememberZoneMoveProducersA, PlayCopyRememberPlayedIsReadUnlessThePoolIsRemembered)
 {
-    // Kaervek, the Punisher: the copy is a token that does not exist while the chain is planned.
+    // Kaervek, the Punisher (#2791): the resolver pauses before the link that reads the copy, so the copy exists.
+    EXPECT_TRUE(noReason("Name:Test Kaervek\nManaCost:2 B\nTypes:Legendary Creature Human\nPT:3/3\n"
+                         "T:Mode$ CommitCrime | ValidPlayer$ You | Execute$ TrigExile\n"
+                         "SVar:TrigExile:DB$ ChangeZone | ValidTgts$ Card.Black+YouOwn | Origin$ Graveyard | "
+                         "Destination$ Exile | Imprint$ True | TargetMin$ 0 | TargetMax$ 1 | SubAbility$ DBCast\n"
+                         "SVar:DBCast:DB$ Play | Valid$ Card.IsImprinted | ValidZone$ Exile | CopyCard$ True | "
+                         "ValidSA$ Spell | Optional$ True | RememberPlayed$ True | SubAbility$ DBLoseLife\n"
+                         "SVar:DBLoseLife:DB$ LoseLife | LifeAmount$ 2 | ConditionDefined$ Remembered | "
+                         "ConditionPresent$ Card\n",
+                         "param:Play.RememberPlayed"));
+    // Copies of cards that are remembered themselves could not be told apart from them.
     EXPECT_TRUE(reasonsOf("Name:Test Kaervek\nManaCost:2 B\nTypes:Legendary Creature Human\nPT:3/3\n"
                           "T:Mode$ CommitCrime | ValidPlayer$ You | Execute$ TrigExile\n"
                           "SVar:TrigExile:DB$ ChangeZone | ValidTgts$ Card.Black+YouOwn | Origin$ Graveyard | "
-                          "Destination$ Exile | Imprint$ True | TargetMin$ 0 | TargetMax$ 1 | SubAbility$ DBCast\n"
-                          "SVar:DBCast:DB$ Play | Valid$ Card.IsImprinted | ValidZone$ Exile | CopyCard$ True | "
+                          "Destination$ Exile | RememberChanged$ True | TargetMin$ 0 | TargetMax$ 1 | "
+                          "SubAbility$ DBCast\n"
+                          "SVar:DBCast:DB$ Play | Valid$ Card.IsRemembered | ValidZone$ Exile | CopyCard$ True | "
                           "ValidSA$ Spell | Optional$ True | RememberPlayed$ True\n")
                     .contains(QStringLiteral("param:Play.RememberPlayed")));
 }
@@ -204,11 +215,16 @@ TEST(T6RememberZoneMoveProducersA, PlayFromAnotherResolvesMemoryStaysManual)
                     .contains(QStringLiteral("param:Play.nothing-remembered")));
 }
 
-TEST(T6RememberZoneMoveProducersA, ChangeZoneAllRememberedFilterStaysManual)
+TEST(T6RememberZoneMoveProducersA, ChangeZoneAllRememberedFilterMustBeReadable)
 {
-    // Collision of Realms: only the nontoken creatures stay remembered, a filter the sweep does not read.
+    // Collision of Realms (#2803): only the nontoken creatures stay remembered.
+    EXPECT_TRUE(noReason("Name:Test Collision\nManaCost:5 R\nTypes:Sorcery\n"
+                         "A:SP$ ChangeZoneAll | ChangeType$ Creature | RememberChanged$ Card.!token | "
+                         "Origin$ Battlefield | Destination$ Library | Shuffle$ True\n",
+                         "param:ChangeZoneAll.RememberChanged"));
+    // A filter nobody can read stays manual.
     EXPECT_TRUE(reasonsOf("Name:Test Collision\nManaCost:5 R\nTypes:Sorcery\n"
-                          "A:SP$ ChangeZoneAll | ChangeType$ Creature | RememberChanged$ Card.!token | "
+                          "A:SP$ ChangeZoneAll | ChangeType$ Creature | RememberChanged$ Card.noSuchFilter | "
                           "Origin$ Battlefield | Destination$ Library | Shuffle$ True\n")
                     .contains(QStringLiteral("param:ChangeZoneAll.RememberChanged")));
 }

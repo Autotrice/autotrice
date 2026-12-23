@@ -231,14 +231,16 @@ TEST(T6CountGameStateMisc, PresenceDragonReadsDragonsAndTheReveal)
 TEST(T6CountGameStateMisc, ReasonsThatNeedAnotherSeamStayManual)
 {
     // Each of these needs a record the count context does not carry yet: the activation history, the stack's peak over
-    // the turn, per-damage-event records, last turn's casts, a roll tally and the colours X was paid with.
-    for (const char *text :
-         {"Count$MaxDistinctOnStack", "Count$SingleMaxDamageThisTurn", "Count$YouRollThisTurn",
-          "Count$FinishedEndOfTurnsThisTurn", "Count$CastSinceBeginningOfYourLastTurn_Card.nonCreature+YouCtrl",
-          "Count$xColorPaid B", "Count$ThisTurnActivated_Activated.Cycling+YouCtrl",
-          "Count$DamageThisTurn Artifact You"}) {
+    // the turn, last turn's casts, a roll tally and the colours X was paid with.
+    for (const char *text : {"Count$MaxDistinctOnStack", "Count$YouRollThisTurn", "Count$FinishedEndOfTurnsThisTurn",
+                             "Count$CastSinceBeginningOfYourLastTurn_Card.nonCreature+YouCtrl", "Count$xColorPaid B",
+                             "Count$ThisTurnActivated_Activated.Cycling+YouCtrl"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
     // The scry tally now comes from the turn history.
     EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Count$YouScryThisTurn"), {}).isSupported());
+    // So do the damage counts since #2799 (Impact Resonance, Reverse Polarity), but not with no damaged side.
+    EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Count$SingleMaxDamageThisTurn"), {}).isSupported());
+    EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Count$DamageThisTurn Artifact You"), {}).isSupported());
+    EXPECT_FALSE(CountExpr::parseAmount(QStringLiteral("Count$DamageThisTurn Artifact"), {}).isSupported());
 }
