@@ -24,11 +24,13 @@
 #include "server_response_containers.h"
 
 #include <QSet>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/event_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -725,6 +727,34 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 .arg(unchecked.size())
                 .arg(considered)
                 .arg(want);
+        }
+        // `AtRandom$ True`: the server takes the cards itself instead of asking (the support check refused every
+        // pick a player would shape). Each card gets a rank kept on the spell, so planning again after a prompt
+        // answer takes the same cards instead of drawing anew.
+        if (spec.atRandom) {
+            if (!ctx.spell || !rng) {
+                return manual;
+            }
+            if (!unchecked.isEmpty()) {
+                return QStringLiteral("a card in the library can't be checked; search by hand");
+            }
+            QList<QPair<int, Server_Card *>> ranked;
+            for (Server_Card *card : candidates) {
+                // The keys are negative (dice rolls count from 0) and tell this pick apart from the zone pick's.
+                const int rollKey = -(7000000 + searcher->getPlayerId() * 100000 + card->getId() + 1);
+                std::optional<int> rank = ctx.spell->getRolledResult(rollKey);
+                if (!rank) {
+                    rank = int(rng->rand(0, 1000000));
+                    ctx.spell->setRolledResult(rollKey, *rank);
+                }
+                ranked.append({*rank, card});
+            }
+            std::stable_sort(ranked.begin(), ranked.end(),
+                             [](const auto &a, const auto &b) { return a.first < b.first; });
+            for (const auto &entry : ranked.mid(0, qMin(wanted, int(candidates.size())))) {
+                chosenCards.append(entry.second);
+            }
+            continue; // no prompt: the option limit below does not apply
         }
         if (candidates.size() > kMaxSearchOptions) {
             return QStringLiteral("more than %1 cards match; search by hand").arg(kMaxSearchOptions);
