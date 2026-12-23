@@ -21,6 +21,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
@@ -340,6 +341,22 @@ TEST_F(CleanupTriggerTest, AForcedPassGoesOn)
     EXPECT_FALSE(game->passTurn(/*force=*/true));
     EXPECT_NE(game->getActivePlayer(), activeId);
     EXPECT_EQ(offersOn(active), 1) << "the forced pass leaves the offer where it was";
+}
+
+TEST_F(CleanupTriggerTest, TheCleanupTriggerResolveIsOneUndoableUnit)
+{
+    startGame(/*commanderRules=*/false);
+    Server_Player *active = armDelayedCleanup();
+    game->endTurnToCleanup();
+    ASSERT_EQ(offersOn(active), 1);
+    ASSERT_EQ(resolve(active, firstOffer(active)), Response::RespOk);
+    ASSERT_EQ(active->getLifeTotal(), 42);
+
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(active->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_EQ(active->getLifeTotal(), 40) << "the resolve and the turn change undo together";
 }
 
 TEST_F(CleanupTriggerTest, CommanderHandSizeHoldsAfterTheTriggerResolves)
