@@ -688,6 +688,16 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
         (ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected"))) {
         return {};
     }
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        // MANA-TARGET: a mana ability that targets is not a mana ability (CR 605.1a); it goes on the stack as an
+        // activated ability. The cost parts that path cannot pay are still named, with the reasons the mana path
+        // gave before the routing, so the cards stay measured as manual until the payment reads them.
+        const CostShape shape = costShape(ability);
+        if (!shape.blocker.isEmpty()) {
+            return {QStringLiteral("mana-cost:") + shape.blocker};
+        }
+        return {};
+    }
     const CostShape shape = costShape(ability);
     if (!shape.blocker.isEmpty()) {
         // The cost has a part the mana path does not pay (tap another permanent, discard, exile from a graveyard, ...).
@@ -708,6 +718,12 @@ namespace
 /// @p face supplies the SVars the line names (the grantor's, for a granted line).
 bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QString &source, ManaAbility &mana)
 {
+    // MANA-TARGET: a mana ability that targets is not a mana ability (CR 605.1a): it uses the stack, where the
+    // target is chosen and the activation cost is paid like any activated ability's. Reading it here would run it
+    // at tap speed with no target. The Mana effect's stack path resolves it (mana_handler.cpp).
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        return false;
+    }
     // MANA-ACTIVATION-GATES: the mana path reads none of these limits (who may activate, in which phases, at sorcery
     // speed), so a line carrying one stays manual rather than run with the limit ignored. PlayerTurn$ is not listed: it
     // is read into mana.condition below, which the server checks on activation. InstantSpeed$ is not listed: it only

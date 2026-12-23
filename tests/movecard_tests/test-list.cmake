@@ -730,11 +730,13 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_490_combat_facts_of_a_creature_sacrificed_as_test
   t8_499_cumulative_upkeep_paid_or_not_paid_test
   t8_475_targeted_player_words_and_count_over_all_test
+  t8_522_attack_triggers_battle_cry_annihilator_afflict_test
   t8_503_six_one_card_casting_and_cost_pieces_test
   t8_512_after_the_shuffle_pause_test
   t8_513_loops_that_change_a_different_player_each_test
   train_t8_498_choices_inside_mana_ability_costs_test
   t8_525_provoke_test
+  train_t8_501_mana_abilities_that_target_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test

@@ -1161,6 +1161,101 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-ATTACK-TRIGGERS (CR 702.86 Annihilator, 702.91 Battle cry, 702.105 Dethrone, 702.130 Afflict,
+    // 702.133 Mentor, 702.149 Training): each `K:` line is the triggered ability it stands for, written the way Forge
+    // scripts it, so the generic Attacks / AttackerBlocked trigger paths and the effects they run play it. Only the
+    // exact keyword or a plain positive integer amount is expanded; anything else stays a bare keyword (checkKeywords
+    // reports it). Several instances are separate triggers, each with its own SVars.
+    for (CardFace &face : script.faces) {
+        QMap<QString, int> instances;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QString line = keyword.trimmed();
+            const QString family = line.section(QLatin1Char(':'), 0, 0).trimmed();
+            const QString amountText = line.section(QLatin1Char(':'), 1, 1).trimmed();
+            bool isInt = false;
+            const int amount = amountText.toInt(&isInt);
+            const bool bare = line == family;
+            const bool plainAmount = line.count(QLatin1Char(':')) == 1; // Annihilator:<N>, exactly one amount
+            QString prefix; // the SVar names: <prefix>Trig<N> and, for the power checks, <prefix>X<N>
+            QString trigger;
+            QString effect;
+            QString description;
+            QString extraText; // the value of the second SVar, when the trigger or effect reads the card's power
+            if (family == QLatin1String("Dethrone") && bare) {
+                prefix = QStringLiteral("Dethrone");
+                trigger = QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.withMostLife | "
+                                         "TriggerZones$ Battlefield | Execute$ %1Trig%2");
+                effect = QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1");
+                description = QStringLiteral("Dethrone (Whenever this creature attacks the player with the most life "
+                                             "or tied for most life, put a +1/+1 counter on it.)");
+            } else if (family == QLatin1String("Battle cry") && bare) {
+                prefix = QStringLiteral("BattleCry");
+                trigger = QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
+                                         "Execute$ %1Trig%2");
+                effect = QStringLiteral("DB$ PumpAll | ValidCards$ Creature.attacking+Other | NumAtt$ +1");
+                description = QStringLiteral("Battle cry (Whenever this creature attacks, each other attacking "
+                                             "creature gets +1/+0 until end of turn.)");
+            } else if (family == QLatin1String("Afflict") && plainAmount && isInt && amount >= 1) {
+                prefix = QStringLiteral("Afflict");
+                trigger = QStringLiteral("Mode$ AttackerBlocked | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
+                                         "Execute$ %1Trig%2");
+                effect =
+                    QStringLiteral("DB$ LoseLife | Defined$ TriggeredDefendingPlayer | LifeAmount$ %1").arg(amount);
+                description = QStringLiteral("Afflict %1 (Whenever this creature becomes blocked, defending player "
+                                             "loses %1 life.)")
+                                  .arg(amount);
+            } else if (family == QLatin1String("Annihilator") && plainAmount && isInt && amount >= 1) {
+                prefix = QStringLiteral("Annihilator");
+                trigger = QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
+                                         "Execute$ %1Trig%2");
+                effect = QStringLiteral("DB$ Sacrifice | Defined$ TriggeredDefendingPlayer | SacValid$ Permanent | "
+                                        "Amount$ %1")
+                             .arg(amount);
+                description = QStringLiteral("Annihilator %1 (Whenever this creature attacks, defending player "
+                                             "sacrifices %1 permanents.)")
+                                  .arg(amount);
+            } else if (family == QLatin1String("Training") && bare) {
+                prefix = QStringLiteral("Training");
+                trigger = QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | "
+                                         "IsPresent$ Creature.attacking+Other+powerGT%1X%2 | "
+                                         "TriggerZones$ Battlefield | Execute$ %1Trig%2");
+                effect = QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1");
+                extraText = QStringLiteral("Count$CardPower");
+                description = QStringLiteral("Training (Whenever this creature attacks with another creature with "
+                                             "greater power, put a +1/+1 counter on this creature.)");
+            } else if (family == QLatin1String("Mentor") && bare) {
+                prefix = QStringLiteral("Mentor");
+                // The target is an attacking creature with lesser power; the gate keeps the trigger from being
+                // offered when there is none (a trigger with no legal target is not put on the stack).
+                trigger = QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | "
+                                         "IsPresent$ Creature.attacking+Other+powerLT%1X%2 | "
+                                         "TriggerZones$ Battlefield | Execute$ %1Trig%2");
+                effect = QStringLiteral("DB$ PutCounter | ValidTgts$ Creature.attacking+powerLT%1X%2 | "
+                                        "TgtPrompt$ Select target attacking creature with lesser power | "
+                                        "CounterType$ P1P1 | CounterNum$ 1");
+                extraText = QStringLiteral("Count$CardPower");
+                description = QStringLiteral("Mentor (Whenever this creature attacks, put a +1/+1 counter on target "
+                                             "attacking creature with lesser power.)");
+            } else {
+                continue;
+            }
+            const int instance = instances.value(family);
+            instances.insert(family, instance + 1);
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            // %1 is the SVar prefix, %2 the instance suffix.
+            const auto fill = [&prefix, &suffix](QString text) {
+                text.replace(QLatin1String("%1"), prefix);
+                text.replace(QLatin1String("%2"), suffix);
+                return text;
+            };
+            face.triggers.append(
+                ScriptAbility::parse(fill(trigger) + QStringLiteral(" | TriggerDescription$ ") + description));
+            face.svars.insert(prefix + QStringLiteral("Trig") + suffix, fill(effect));
+            if (!extraText.isEmpty()) {
+                face.svars.insert(prefix + QStringLiteral("X") + suffix, extraText);
+            }
+        }
+    }
     // KW-CASCADE: each plain `K:Cascade` line is the triggered ability it stands for (CR 702.85): when this spell is
     // cast, its controller exiles from the top of their library until a nonland card with a lesser mana value, may cast
     // it for free, and puts the rest on the bottom at random. Several instances are separate triggers.
