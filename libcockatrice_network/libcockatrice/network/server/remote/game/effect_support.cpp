@@ -3289,7 +3289,16 @@ bool effectPreventsDamage(Server_Game *game,
                     granted = true;
                 }
             }
-            return granted;
+            if (granted) {
+                return true;
+            }
+            // PRINTED-PREVENT: the same sentences printed on the card (K:) or granted by a continuous static are read
+            // from the board like any other combat keyword. An unevaluated static (unknown) leaves the list
+            // incomplete: only a keyword that is certainly there counts, a missing one is not taken as "prevented"
+            // (the caller's refusal paths flag it).
+            bool unknown = false;
+            const QStringList keywords = combatKeywordsOf(library, card, &unknown);
+            return keywords.contains(any) || (combat && keywords.contains(combatOnly));
         };
         if (holds(victimCard, "to CARDNAME.") || holds(victimCard, "to and dealt by CARDNAME.") ||
             holds(source, "by CARDNAME.") || holds(source, "to and dealt by CARDNAME.")) {
