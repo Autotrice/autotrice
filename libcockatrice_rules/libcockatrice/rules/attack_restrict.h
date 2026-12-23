@@ -49,14 +49,11 @@ struct AttackRestrict
         result.reasons.append(result.condition.reasons);
         for (const auto &[key, value] : ability.params) {
             if (key == QLatin1String("Mode") || key == QLatin1String("MaxAttackers") ||
-                key == QLatin1String("Secondary") || isIgnoredParam(key) || StaticCondition::isGateKey(key)) {
+                key == QLatin1String("Secondary") || isIgnoredParam(key) || StaticCondition::isGateKey(key) ||
+                key == QLatin1String("EffectZone")) {
                 continue;
             }
-            if (key == QLatin1String("EffectZone")) {
-                if (value.trimmed() != QLatin1String("Battlefield") && value.trimmed() != QLatin1String("Command")) {
-                    result.reasons.append(QStringLiteral("zone:") + value.trimmed());
-                }
-            } else if (key == QLatin1String("ValidDefender")) {
+            if (key == QLatin1String("ValidDefender")) {
                 if (value.trimmed() == QLatin1String("You")) {
                     result.defender = Controller;
                 } else if (value.trimmed() == QLatin1String("Card.Self")) {
@@ -68,6 +65,8 @@ struct AttackRestrict
                 result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         }
+        // ZONE-WORDS: an attack restriction from the battlefield or the command zone (an emblem or effect) is read.
+        staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
         return result;
     }
 };
