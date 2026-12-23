@@ -343,7 +343,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                                  bool listLibrary,
                                  bool listExiledWith = false,
                                  int *unsure = nullptr,
-                                 bool placeUnsure = false)
+                                 bool placeUnsure = false,
+                                 const Server_Player *readableHand = nullptr)
 {
     const rules::CardScriptLibrary &library = *ctx.library;
     const bool typesMutable = serverrules::anyTypeChangingStatic(ctx.players, library);
@@ -646,7 +647,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.oppHandSizes.append(handSize);
         }
         // A hand an earlier link of this resolve revealed may be counted card by card, but only for the player a
-        // `TargetedPlayer` selector names and only while it still holds exactly the cards that were shown.
+        // `TargetedPlayer` selector names and only while it still holds exactly the cards that were shown. A hand
+        // the link itself reads (@p readableHand: a Discard picks from it) is listed as it is.
+        bool listTargetHand = false;
         if (ctx.remembered) {
             const auto revealed = ctx.remembered->revealedHands.constFind(player);
             const Server_Player *countedTarget = ctx.targetPlayer;
@@ -660,24 +663,49 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 for (const Server_Card *card : handCards) {
                     same = same && revealed->contains(card);
                 }
-                if (same) {
-                    QList<rules::CardFacts> targetFacts;
-                    for (const Server_Card *card : handCards) {
-                        rules::CardFacts facts = serverrules::factsOf(library, card, mine);
-                        placeFacts(facts, card, player, ZoneNames::HAND);
-                        facts.ownerKnown = true;
-                        facts.ownerId = player->getPlayerId();
-                        facts.youOwn = mine;
-                        facts.ownedBy.targeted = player->getPlayerId();
-                        facts.targetPlayerKnown = true;
-                        facts.controlledByTarget = true;
-                        facts.targetedControllerKnown = true;
-                        facts.controlledByTargetedController = true;
-                        targetFacts.append(facts);
+                listTargetHand = same;
+            }
+        }
+        if (readableHand == player) {
+            listTargetHand = true;
+        }
+        if (listTargetHand) {
+            QList<const Server_Card *> listed = handCards;
+            if (ctx.plannedDrawn) {
+                // PROMPT-AFTER: cards an earlier Draw link will have put here when this link runs.
+                for (const Server_Card *drawn : ctx.plannedDrawn->value(player)) {
+                    if (!listed.contains(drawn)) {
+                        listed.append(drawn);
                     }
-                    board.targetHand = targetFacts;
                 }
             }
+            QList<rules::CardFacts> targetFacts;
+            // PARENT-TARGET: the player the parent link's target belongs to (a card's controller, or the
+            // targeted player itself).
+            const Server_Player *parentTargetPlayer = ctx.parentTargetController;
+            for (const EffectTarget &each : ctx.parentTargets) {
+                if (parentTargetPlayer) {
+                    break;
+                }
+                parentTargetPlayer = each.card ? each.controller : each.player;
+            }
+            for (const Server_Card *card : listed) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+                placeFacts(facts, card, player, ZoneNames::HAND);
+                facts.ownerKnown = true;
+                facts.ownerId = card->getOwnerPlayerId() >= 0 ? card->getOwnerPlayerId() : player->getPlayerId();
+                facts.youOwn = mine;
+                facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+                facts.controlledByTarget = ctx.targetPlayer == player;
+                facts.targetedControllerKnown = ctx.targetedController != nullptr;
+                facts.controlledByTargetedController = ctx.targetedController == player;
+                // PARENT-TARGET: `Card.ControlledBy ParentTargetedController` names the parent link's target.
+                facts.parentTargetKnown = parentTargetPlayer != nullptr;
+                facts.controlledByParentTarget = parentTargetPlayer == player;
+                targetFacts.append(facts);
+            }
+            board.targetHand = targetFacts;
         }
     }
     serverrules::fillPlayerNumbers(board, ctx.players, ctx.caster);
@@ -1314,7 +1342,7 @@ static const QMap<QString, QString> *svarsOf(const EffectPlanContext &ctx)
     return svars;
 }
 
-bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out)
+bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out, const Server_Player *readableHand)
 {
     if (out) {
         *out = 0;
@@ -1356,14 +1384,15 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out)
         *ctx.readLibraryCards = true;
     }
     int unsure = 0;
-    std::optional<int> computed = expr.evaluate(boardFor(ctx, listLibrary, expr.usesExiledWith(), &unsure));
+    std::optional<int> computed =
+        expr.evaluate(boardFor(ctx, listLibrary, expr.usesExiledWith(), &unsure, false, readableHand));
     if (unsure > 1) {
         computed.reset();
     } else if (computed && unsure) {
         // #1909: a card an earlier link moves can't be placed faithfully; the number holds only when it doesn't
         // depend on that card (counted or not, the same).
         int ignored = 0;
-        if (expr.evaluate(boardFor(ctx, listLibrary, expr.usesExiledWith(), &ignored, true)) != computed) {
+        if (expr.evaluate(boardFor(ctx, listLibrary, expr.usesExiledWith(), &ignored, true, readableHand)) != computed) {
             computed.reset();
         }
     }
@@ -1379,7 +1408,10 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out)
     return true;
 }
 
-QString bindSelectorX(rules::ValidSelector &selector, const QString &valid, const EffectPlanContext &ctx)
+QString bindSelectorX(rules::ValidSelector &selector,
+                      const QString &valid,
+                      const EffectPlanContext &ctx,
+                      const Server_Player *readableHand)
 {
     if (!selector.usesX()) {
         return {};
@@ -1387,7 +1419,7 @@ QString bindSelectorX(rules::ValidSelector &selector, const QString &valid, cons
     int value = 0;
     // D4: the SVar the selector names (`cmcLEFoo` reads Foo); a selector parsed without allowNamedVar only names X.
     const QString var = selector.xVar.isEmpty() ? QStringLiteral("X") : selector.xVar;
-    if (!evalAmount(var, ctx, &value)) {
+    if (!evalAmount(var, ctx, &value, readableHand)) {
         return QStringLiteral("can't work out %1 for %2; resolve it by hand").arg(var, valid);
     }
     selector.bindX(value);

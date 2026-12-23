@@ -4897,6 +4897,29 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
             }
             board.commandKnown = true;
         }
+        // COMMANDERS-ONLY: a count limited to commanders you own (`Card.IsCommander+YouOwn`) reads your commanders
+        // from any zone. This board lists no hand or library card by card, so a commander there is carried in
+        // ownedCommanders (its owner knows where its commanders are); a board that lists those zones leaves it
+        // empty, so nothing is counted twice.
+        if (mine) {
+            for (const char *zoneName : {ZoneNames::HAND, ZoneNames::DECK}) {
+                const Server_CardZone *cards = player->getZones().value(zoneName);
+                if (!cards) {
+                    continue;
+                }
+                for (const Server_Card *card : cards->getCards()) {
+                    if (!card->isCommander()) {
+                        continue;
+                    }
+                    rules::CardFacts facts =
+                        buildFacts(library, card, true, card == source, false, source, true, &typesMutable);
+                    facts.ownerKnown = true;
+                    facts.youOwn = true;
+                    board.ownedCommanders.append(facts);
+                }
+            }
+            board.ownedCommandersKnown = true;
+        }
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;
         if (mine) {
