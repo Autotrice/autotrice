@@ -668,37 +668,6 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
                 result.presentZone = zones.join(QLatin1Char(','));
             }
         }
-        // The server doesn't track who owns a card on the battlefield (only off it), so an owner property there
-        // can never be measured. A static's count that includes the battlefield (the default zone) stays manual
-        // (#2295). A trigger gate is offered unless it is provably No, and the owner question leaves it Unknown, so a
-        // gate reads `YouOwn` only beside `YouCtrl` in the same alternative (Gisela's meld trigger, #2448): there the
-        // controller part can still say No, and the owner part differs only for a card you control but don't own (a
-        // stolen card), which is then offered for the players to judge. `YouDontOwn`, `OppOwn` and a bare `YouOwn`
-        // would decide the gate on the owner alone, so they stay manual there too.
-        const bool countsBattlefield =
-            !ability.has(QStringLiteral("PresentZone")) ||
-            zoneListContains(ability.param(QStringLiteral("PresentZone")), QStringLiteral("Battlefield"));
-        if (countsBattlefield) {
-            static const QRegularExpression separators(QStringLiteral("[+.]"));
-            for (const QString &alternative : selector.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                QStringList props;
-                for (const QString &part : alternative.split(separators, Qt::SkipEmptyParts)) {
-                    props.append(part.trimmed());
-                }
-                for (const QString &prop : props) {
-                    // Only for an at-least count: an Unknown owner answer can't make "at most" or "exactly" say No.
-                    const bool atLeast = result.presentCompare.op == ConditionCompare::GE ||
-                                         result.presentCompare.op == ConditionCompare::GT;
-                    const bool readInGate =
-                        atLeast && prop == QLatin1String("YouOwn") && props.contains(QStringLiteral("YouCtrl"));
-                    if ((prop == QLatin1String("YouOwn") || prop == QLatin1String("YouDontOwn") ||
-                         prop == QLatin1String("OppOwn")) &&
-                        !(triggerGate && readInGate) && !result.reasons.contains(QStringLiteral("selector:") + prop)) {
-                        result.reasons.append(QStringLiteral("selector:") + prop);
-                    }
-                }
-            }
-        }
         parsePresenceScope(ability, result, triggerGate);
     } else {
         for (const QString &key : {QStringLiteral("PresentCompare"), QStringLiteral("PresentZone"),

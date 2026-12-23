@@ -101,12 +101,24 @@ TEST(T8_226TriggerPlayers, AttacksCheckDefinedPlayerReadsMostLife)
               TriggerSpec::DesignationCondition::YouHaveMostLife);
 }
 
-TEST(T8_226TriggerPlayers, AttacksCheckDefinedPlayerDefenderMostLifeStaysManual)
+TEST(T8_226TriggerPlayers, AttacksCheckDefinedPlayerReadsDefenderMostLife)
 {
-    // "if it's attacking the player with the most life": the gate is judged for the watcher's controller, and the
-    // attacked player is not in it yet.
+    // "if it's attacking the player with the most life" (#2597): the attacked player's life, not the watcher's.
     const QString line =
         QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | CheckDefinedPlayer$ TriggeredDefender.withMostLife | "
                        "Execute$ TrigDraw");
-    EXPECT_EQ(reasonsOf(line), QStringList{"trigger-param:Attacks.CheckDefinedPlayer"});
+    EXPECT_TRUE(supported(line)) << joined(reasonsOf(line));
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse(line)).designation,
+              TriggerSpec::DesignationCondition::DefenderHasMostLife);
+}
+
+TEST(T8_226TriggerPlayers, AttacksCheckDefinedPlayerOtherWordsStayManual)
+{
+    for (const char *who :
+         {"TriggeredDefender.withLeastLife", "TriggeredDefender.isMonarch", "Opponent.withMostLife"}) {
+        const QString line =
+            QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | CheckDefinedPlayer$ %1 | Execute$ TrigDraw")
+                .arg(QLatin1String(who));
+        EXPECT_EQ(reasonsOf(line), QStringList{"trigger-param:Attacks.CheckDefinedPlayer"}) << who;
+    }
 }

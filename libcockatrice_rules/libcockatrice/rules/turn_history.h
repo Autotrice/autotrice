@@ -47,6 +47,8 @@ struct TurnCast
     SpellFacts spell;
     /// The cast card's identity (only compared, never followed), for `CastSaSource`; 0 when not recorded.
     quintptr card = 0;
+    /// That card's zone-change count while it was this spell, so a later cast of the same card is told apart.
+    int cardZoneChanges = -1;
 };
 
 /// A permanent sacrificed this turn, as it was when sacrificed (last-known facts).
