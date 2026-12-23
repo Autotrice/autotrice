@@ -1251,7 +1251,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         // A defined targeted player is carried by the entry like a remembered player, so the Phase filter reads it.
         r.append(checkEffectTriggerLine(scratch, trigger,
                                         link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber ||
-                                            spec.definedPlayer == QLatin1String("Targeted")));
+                                            spec.definedPlayer == QLatin1String("Targeted"),
+                                        true));
         // F3-10: a delayed trigger's `ValidPlayer$ Remembered` filter reads the players it carries: a player part of
         // `RememberObjects$` (ChosenPlayer, TargetedOwner, ...), a `Targeted` part (the target may be a player, as the
         // handler reads it), or DelayedTriggerDefinedPlayer$ Targeted. Without one the filter has nothing to read.

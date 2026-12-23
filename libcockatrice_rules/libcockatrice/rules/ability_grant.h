@@ -171,7 +171,11 @@ struct GainedAbilities
     bool hasTriggersFrom = false;
     FromDefined fromDefined = FromDefined::None;
     AbilityFilter filter;
-    QStringList zones; ///< Battlefield, Graveyard, Exile
+    QStringList zones; ///< Battlefield, Graveyard, Exile, Library (the top card only)
+    /// `TopCardOfLibraryIs$ <selector>`: the gate on the top card of the source controller's library, read from
+    /// the live top card like KeywordGrant's. hasTopCard is false when the line has no such gate.
+    bool hasTopCard = false;
+    ValidSelector topCard;
     StaticCondition condition;
     QStringList unsupported;
     /// The keys this parse did not read, each with the reason it left (an empty list: no reason more specific than

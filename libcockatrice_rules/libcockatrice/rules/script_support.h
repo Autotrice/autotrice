@@ -132,6 +132,9 @@ struct TriggerScope
     /// A delayed trigger carries a player (`RememberObjects$ RememberedController`): its chain reads it as
     /// `Remembered` for a player effect (Draw).
     bool hasRememberedPlayer = false;
+    /// SPAWNER-REF: the chain belongs to a delayed or reflexive trigger, whose offer keeps the record of the trigger
+    /// that made it: `Defined$ Spawner>Triggered...` has something to read.
+    bool hasSpawner = false;
     bool replacementBody = false; ///< C1-5: a `ReplaceWith$ <DB$>` body is being checked: Defined$ ReplacedPlayer names
                                   ///< the replaced player
 };

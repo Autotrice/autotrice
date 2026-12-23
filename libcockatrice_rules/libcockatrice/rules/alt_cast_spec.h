@@ -248,6 +248,10 @@ struct AlternativeCostStatic
     /// `ValidSA$` spell-property forms beyond `Spell` / `Spell.Self` (the shared selector): the spell being cast
     /// must match it. Empty when the line names no property.
     SpellAbilitySelector saSelector;
+    /// The line is not about its own card (neither `Spell.Self` nor `Card.Self`): a permanent that lets its controller
+    /// cast other spells for this cost (Rooftop Storm, Fist of Suns). The payment only reads the costs of the spell
+    /// being cast, so forSpell leaves these out and the support check keeps them manual (#2718).
+    bool forOtherSpells = false;
     StaticCondition condition; ///< the gate; not conditional when the static has none
     QStringList
         reasons; ///< why the server can't use it (`cost:Sac`, `param:ManaRestriction`, `validSA:Activated.Unearth`)
@@ -260,7 +264,8 @@ struct AlternativeCostStatic
     /// Parses @p line, a static of the card; valid is false when it is not an AlternativeCost static. @p svars resolves
     /// a CheckSVar$ gate.
     static AlternativeCostStatic parse(const ScriptAbility &line, const QMap<QString, QString> &svars);
-    /// The AlternativeCost statics of @p face that are for casting a spell (not an ability), in script order.
+    /// The AlternativeCost statics of @p face that are for casting that card (not an ability, and not the other spells
+    /// of forOtherSpells), in script order.
     static QList<AlternativeCostStatic> forSpell(const CardFace &face);
 };
 
