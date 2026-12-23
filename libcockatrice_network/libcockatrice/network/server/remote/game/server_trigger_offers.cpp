@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
@@ -1150,6 +1151,30 @@ void offerTriggers(Server_Game *game,
     auto zoneMatchesStatic = [](const QStringList &filter, const QString &zone) {
         return filter.isEmpty() || filter.contains(zone);
     };
+    // X binding (t8-191): a SpellCast ValidCard$ stat test against the watcher's SVar (`Card.cmcEQX` with
+    // `SVar:X:Count$CardCounters.DOOM`) reads that SVar now, with the watcher's own card as the source. No card
+    // (an Effect-hosted trigger) or no single X leaves the value unknown, so the test answers Unknown and the
+    // trigger is never offered on a guess.
+    auto bindSpellX = [&](rules::SpellFacts &spell, const rules::TriggerSpec &spec, const rules::CardFace &face,
+                          const Server_Card *source, const Server_Player *controller) {
+        spell.card.xValue.reset();
+        const QString xVar = spec.spellFilter.usesX() ? spec.spellFilter.xVar() : QString();
+        if (!source || xVar.isEmpty()) {
+            return;
+        }
+        const QList<Server_Player *> countPlayers = serverrules::livePlayers(game);
+        rules::BoardView board = serverrules::buildBoard(countPlayers, *library, controller, source,
+                                                         serverrules::anyTypeChangingStatic(countPlayers, *library));
+        const rules::CardFacts own = serverrules::factsOf(*library, source, true, true);
+        if (own.countersKnown) {
+            board.sourceCounters = own.counters;
+        }
+        if (own.powerKnown) {
+            board.sourcePower = own.power;
+            board.sourceToughness = own.toughness;
+        }
+        spell.card.xValue = rules::CountExpr::parseAmount(xVar, face.svars).evaluate(board);
+    };
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
         // What the event kind needs is in its rules::TriggerEventRule (R/triggers/<mode>.cpp), not here.
@@ -1835,6 +1860,10 @@ void offerTriggers(Server_Game *game,
                 if (!watcher.granted && watcher.effectId < 0 && !spec.watchesFrom(watcher.zone)) {
                     continue;
                 }
+                // X binding (t8-191): the spell filter's SVar test reads the watcher's value before matching.
+                if (rule->subjectIsSpell) {
+                    bindSpellX(context.spell, spec, *prep.face, watcher.card.data(), watcher.controller);
+                }
                 // ChangesZone `Phase$`: the card moved while the game is in one of those phases. A phase cannot end
                 // with this trigger waiting on the stack (CR 500.2), so the intervening-if of "if it's your main
                 // phase" (CR 603.4) holds again when it resolves and needs no second check. A Phase event announces
@@ -2476,8 +2505,11 @@ void offerTriggers(Server_Game *game,
         for (rules::SpellFacts &past : context.castHistory) {
             past.card.youControl = true;
         }
+        const Server_Card *selfSpell = qobject_cast<Server_Card *>(event.subject.data());
         for (int i = 0; i < prep.specs.size(); ++i) {
             const rules::TriggerSpec &spec = prep.specs[i];
+            // X binding (t8-191): a self-cast filter's SVar test reads the spell's own face.
+            bindSpellX(context.spell, spec, *prep.face, selfSpell, caster);
             if (!spec.selfOnly || !spec.matches(event.kind) || spec.hasTargetsValid || !rule->matches(spec, context)) {
                 continue;
             }
