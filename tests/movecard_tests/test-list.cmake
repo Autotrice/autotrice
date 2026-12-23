@@ -695,6 +695,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_380_trigger_parameters_game_long_counter_p2_test
   t8_405_damage_turned_into_tokens_exile_or_sacrifice_test
   t8_436_host_tied_durations_test
+  t8_461_remembered_cards_and_references_test
   t8_449_durations_and_effect_bookkeeping_test
   t8_455_small_statics_and_player_selectors_test
   taken_card_enters_test
@@ -871,6 +872,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_460_copies_clones_and_granted_pieces_test
   t8_458_moves_and_tokens_with_counters_and_after_test
   train_t8_456_choices_and_for_each_loop_keys_test
+  t8_463_later_steps_that_check_a_remembered_card_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test
