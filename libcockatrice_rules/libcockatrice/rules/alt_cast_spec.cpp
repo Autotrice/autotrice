@@ -79,7 +79,20 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Harmonize; // KW-HARMONIZE
     } else if (name == QLatin1String("Sneak")) {
         spec.kind = Sneak; // KW-SNEAK
+    } else if (name == QLatin1String("Retrace")) {
+        spec.kind = Retrace; // KW-RETRACE
+    } else if (name == QLatin1String("Jump-start")) {
+        spec.kind = JumpStart; // KW-JUMPSTART
     } else {
+        return spec;
+    }
+
+    if (spec.kind == Retrace || spec.kind == JumpStart) {
+        // KW-RETRACE / KW-JUMPSTART: bare keywords. The cost is the card's own (read from the face by the server)
+        // plus one discard, so there is no cost field to read here.
+        if (fields.size() > 1) {
+            spec.reasons.append(QStringLiteral("field:extra"));
+        }
         return spec;
     }
 
@@ -444,6 +457,23 @@ bool escapeExilePick(const AltCastSpec &spec, AltCostPick &out)
     part.raw = QStringLiteral("ExileFromGrave<%1/%2>").arg(part.amountText, spec.exileSelector);
     out = AltCostPick();
     out.kind = AltCostPick::ExileFromGrave;
+    QStringList reasons;
+    return readPickBody(part, out, reasons, false);
+}
+
+bool graveyardKeywordPick(const AltCastSpec &spec, AltCostPick &out)
+{
+    if (spec.kind != AltCastSpec::Retrace && spec.kind != AltCastSpec::JumpStart) {
+        return false;
+    }
+    CostPart part;
+    part.kind = QStringLiteral("Discard");
+    part.amountText = QStringLiteral("1");
+    part.amount = 1;
+    part.selector = spec.kind == AltCastSpec::Retrace ? QStringLiteral("Land") : QStringLiteral("Card");
+    part.raw = QStringLiteral("Discard<1/%1>").arg(part.selector);
+    out = AltCostPick();
+    out.kind = AltCostPick::Discard;
     QStringList reasons;
     return readPickBody(part, out, reasons, false);
 }
