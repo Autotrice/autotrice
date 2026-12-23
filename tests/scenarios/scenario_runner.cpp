@@ -12,6 +12,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_counter.h"
 #include "../sim/game_invariants.h"
 #include "game/server_player.h"
@@ -1325,6 +1326,20 @@ private:
             const int p = it.key().isEmpty() ? 0 : qBound(0, it.key()[0].unicode() - 'A', nPlayers - 1);
             if (life(p) != it.value().toInt()) {
                 return QString("%1's life is %2, expected %3").arg(it.key()).arg(life(p)).arg(it.value().toInt());
+            }
+        }
+        // {"A": {"r": 2}}: the seat's floating mana by colour (w u b r g c); colours not listed are not checked.
+        const QJsonObject poolExp = e["mana_pool"].toObject();
+        for (auto it = poolExp.begin(); it != poolExp.end(); ++it) {
+            const int p = it.key().isEmpty() ? 0 : qBound(0, it.key()[0].unicode() - 'A', nPlayers - 1);
+            const QJsonObject colours = it.value().toObject();
+            for (auto cit = colours.begin(); cit != colours.end(); ++cit) {
+                const QChar letter = cit.key().isEmpty() ? QChar('?') : cit.key()[0].toUpper();
+                const Server_Counter *ctr = players[p]->getCounters().value(ManaTapper::counterIdFor(players[p], letter), nullptr);
+                const int have = ctr ? ctr->getCount() : 0;
+                if (have != cit.value().toInt()) {
+                    return QString("%1's %2 mana is %3, expected %4").arg(it.key(), letter).arg(have).arg(cit.value().toInt());
+                }
             }
         }
         return {};

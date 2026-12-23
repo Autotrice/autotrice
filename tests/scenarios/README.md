@@ -64,3 +64,6 @@ and `controller` (the seat whose zone holds the card; same as `owner`, which it 
 `deal_combat_damage` takes `preview: true` (the server's damage plan, nothing changes) and `assignments` (the client's edited plan: `[{source, source_owner?,
 target_player, target?, target_owner?, amount, poison?, trample_over?, lifelink?, deathtouch?}]`). `expect.plan {can_deal, poison_delta {"B":3}, life_delta,
 assignments [{source, target?, amount, poison?, trample_over?}]}` checks the plan of the step's preview. A COMBAT_REFUSED notice now counts as a refusal reason.
+
+`expect.mana_pool` `{"A": {"r": 2, "g": 0}}` checks a seat's floating mana by colour (w u b r g c) from the pool counters; colours not listed are not
+checked, so list `"r": 0` to assert the mana is gone.
