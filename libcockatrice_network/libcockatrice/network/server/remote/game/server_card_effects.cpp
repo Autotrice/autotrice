@@ -3974,10 +3974,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         const Server_CardZone *zone = p->getZones().value(zoneName);
         return zone ? int(zone->getCards().size()) : 0;
     };
-    // CARD-VOTE: the cards one voter may vote for: on the battlefield (the only zone a card vote reads), the cards
-    // `VoteCard$` accepts, judged as that voter sees them ("you" is the voter, CR 701.38). A card the selector can't
-    // judge refuses the vote rather than leaving it out.
-    const auto votePool = [&](Server_Player *voter, const rules::ScriptAbility &link, QList<Server_Card *> &pool,
+    // CARD-VOTE: the cards one voter may vote for, judged as the effect's controller sees them ("you" is the
+    // controller, not the voter, CR 701.38): the battlefield, or the zone `Zone$` names (a graveyard). A card the
+    // selector can't judge refuses the vote rather than leaving it out.
+    const auto votePool = [&](Server_Player *, const rules::ScriptAbility &link, QList<Server_Card *> &pool,
                               QString &why) {
         const rules::ValidSelector selector =
             rules::ValidSelector::parseWithSVars(link.param(QStringLiteral("VoteCard")), &expandedSvars);
@@ -3985,11 +3985,27 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             why = QStringLiteral("this vote's cards can't be read; resolve it by hand");
             return false;
         }
+        const QString zoneWord = link.param(QStringLiteral("Zone")).trimmed();
+        const char *zoneName = zoneWord.isEmpty() || zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
+                              : zoneWord == QLatin1String("Graveyard")                       ? ZoneNames::GRAVE
+                                                                                            : nullptr;
+        if (!zoneName) {
+            why = QStringLiteral("this vote reads cards from a zone the server does not read; resolve it by hand");
+            return false;
+        }
+        const bool battlefield = QString::fromLatin1(zoneName) == QLatin1String(ZoneNames::TABLE);
         for (Server_Player *player : std::as_const(players)) {
-            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *each : table ? table->getCards() : QList<Server_Card *>()) {
-                const rules::CardFacts facts = serverrules::factsOf(library, each, player == voter,
-                                                                    each == sourcePermanent, false, sourcePermanent);
+            Server_CardZone *zone = player->getZones().value(zoneName);
+            const bool yours = player == caster;
+            for (Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, each, battlefield && yours, each == sourcePermanent, false,
+                                         sourcePermanent);
+                if (!battlefield) {
+                    facts.ownerKnown = true; // a graveyard (like a hand or exile) belongs to its owner
+                    facts.ownerId = player->getPlayerId();
+                    facts.youOwn = yours;
+                }
                 const rules::Match match = selector.matches(facts);
                 if (match == rules::Match::Unknown) {
                     why =
@@ -5607,6 +5623,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 bool paid = false;
                 int paidBy = -1;
+                int upkeepAgeCounters = 0; // the AGE counters this upkeep's cost was charged for, planned ones included
                 for (Server_Player *payer : std::as_const(payers)) {
                     if (payer->getConceded()) {
                         continue;
@@ -5695,6 +5712,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                 perCounterTimes += qMax(0, landing);
                             }
                         }
+                        upkeepAgeCounters = perCounterTimes;
                     }
                     // G9c: an amount named by an SVar (`PayLife<X>`, `Sac<X/Creature>`) is worked out now. A free X
                     // (`Count$xPaid`) is asked below, once the payer has said they pay, up to what they can pay.
@@ -5937,6 +5955,31 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         paidBy = payer->getPlayerId();
                         break;
                     }
+                }
+                if (link.has(QStringLiteral("CumulativeUpkeep")) && sourcePermanent && game->getAutomateCardEffects()) {
+                    // KW-CUMULATIVE-UPKEEP: the expanded upkeep link was answered (paid, declined, or a cost that
+                    // can't be paid, which counts as declined). Noted before a declined upkeep sacrifices the source,
+                    // so the offer keeps its last-known facts and AGE counters; a source that is gone by then is
+                    // matched through the leaver watcher. The mana is what this payment spent.
+                    TriggerEvent upkeepEvent;
+                    upkeepEvent.kind = rules::TriggerSpec::Event::PayCumulativeUpkeep;
+                    upkeepEvent.subject = sourcePermanent;
+                    upkeepEvent.subjectZoneChanges = sourcePermanent->getZoneChanges();
+                    upkeepEvent.name = nameOf(sourcePermanent);
+                    upkeepEvent.activeFace = sourcePermanent->getActiveFace();
+                    upkeepEvent.providerId = sourcePermanent->getProviderId();
+                    upkeepEvent.controllerId = paidBy >= 0        ? paidBy
+                                               : payers.isEmpty() ? caster->getPlayerId()
+                                                                  : payers.first()->getPlayerId();
+                    upkeepEvent.turnPlayerId = game->getActivePlayer();
+                    upkeepEvent.upkeepPaid = paid;
+                    upkeepEvent.facts = factsOf(library, sourcePermanent, true, true);
+                    if (upkeepEvent.facts.countersKnown && upkeepAgeCounters > 0) {
+                        // This upkeep's age counter is planned, not on the permanent yet: the unless cost already
+                        // counted it, and a Paid$ False trigger reads the counters as last known after the sacrifice.
+                        upkeepEvent.facts.counters.insert(QStringLiteral("AGE"), upkeepAgeCounters);
+                    }
+                    game->noteTriggerEvent(upkeepEvent);
                 }
                 if (paid && unless.hasPart) {
                     // UNLESS-COSTS: each part is paid through its own effect link, first; G9c: all of them, so the
@@ -8102,7 +8145,7 @@ QString runResolveSegment(SegmentContext &seg,
     // TOKEN-MEMORY: whether @p link reads tokens an earlier Token link of this chain made (`Remembered`) or imprinted
     // (`Imprinted`). The shapes already planned while the tokens are pending (a counter on them, the token-tail
     // attach, the sweeps and pumps that spare them) are left to those paths.
-    const auto readsPendingTokenMemory = [](const rules::ScriptAbility &link, bool imprintedPending) {
+    const auto readsPendingTokenMemory = [&face](const rules::ScriptAbility &link, bool imprintedPending) {
         bool reads = false;
         for (const auto &[key, value] : link.params) {
             if (rules::isIgnoredParam(key)) {
@@ -8110,6 +8153,19 @@ QString runResolveSegment(SegmentContext &seg,
             }
             reads = reads || value.contains(QLatin1String("Remembered")) ||
                     (imprintedPending && value.contains(QLatin1String("Imprinted")));
+        }
+        if (!reads) {
+            // A gate's SVar reads the same list under another name (`ConditionCheckSVar$ X`, `X:Remembered$Amount`).
+            for (const auto &[key, value] : link.params) {
+                if (rules::isIgnoredParam(key) || !key.startsWith(QLatin1String("Condition"))) {
+                    continue;
+                }
+                const QString svar = value.trimmed();
+                if (!svar.isEmpty() && face.svars.value(svar).contains(QLatin1String("Remembered"))) {
+                    reads = true;
+                    break;
+                }
+            }
         }
         if (!reads) {
             return false;
@@ -8672,7 +8728,7 @@ QString runResolveSegment(SegmentContext &seg,
             // refusing.
             if (!shouldPause && !seg.repeatPass.contains(linkIndex) &&
                 (!remembered.pendingTokenGroups.isEmpty() || tokenImprintPending) &&
-                readsPendingTokenMemory(link, tokenImprintPending)) {
+                readsPendingTokenMemory(linkGates.at(linkIndex), tokenImprintPending)) {
                 // The tokens an earlier Token link of this chain makes exist only once its steps run, so this link
                 // is planned in the resumed segment, on the real board (the remembered list then holds them).
                 shouldPause = true;
