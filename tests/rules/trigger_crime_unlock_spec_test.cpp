@@ -57,8 +57,12 @@ TEST(TriggerCrimeUnlock, CommitCrimeOddFormsStayManualWithAReason)
     EXPECT_TRUE(who.supported()) << who.unsupported.join(",").toStdString();
     const TriggerSpec extra = specOf("Mode$ CommitCrime | ValidPlayer$ You | ValidCause$ Card | Execute$ X");
     EXPECT_TRUE(extra.unsupported.contains("trigger-param:CommitCrime.ValidCause"));
-    const TriggerSpec zone = specOf("Mode$ CommitCrime | ValidPlayer$ You | TriggerZones$ Hand | Execute$ X");
-    EXPECT_FALSE(zone.supported());
+    // #2721 watches the hand; the ante zone has no watcher.
+    const TriggerSpec hand = specOf("Mode$ CommitCrime | ValidPlayer$ You | TriggerZones$ Hand | Execute$ X");
+    EXPECT_TRUE(hand.supported()) << hand.unsupported.join(",").toStdString();
+    const TriggerSpec zone = specOf("Mode$ CommitCrime | ValidPlayer$ You | TriggerZones$ Ante | Execute$ X");
+    EXPECT_TRUE(zone.unsupported.contains("trigger-param:CommitCrime.TriggerZones"))
+        << zone.unsupported.join(",").toStdString();
 }
 
 TEST(TriggerCrimeUnlock, CommitCrimeMatchesByWhoAndWhoseTurn)
