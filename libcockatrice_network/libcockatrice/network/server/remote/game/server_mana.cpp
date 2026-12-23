@@ -4542,7 +4542,7 @@ void applyAltPicks(Server_Game *game,
             sacFacts.typesKnown = false;
             sacFacts.types.clear();
         }
-        if (sacrifice && paidFacts) {
+        if ((sacrifice || pick.kind == rules::AltCostPick::ReturnToHand) && paidFacts) {
             if (card->getFaceDown()) {
                 sacFacts.powerKnown = false;
                 sacFacts.cmcKnown = false;
