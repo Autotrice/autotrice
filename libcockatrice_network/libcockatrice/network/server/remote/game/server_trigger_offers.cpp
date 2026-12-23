@@ -810,8 +810,7 @@ void offerTriggers(Server_Game *game,
         for (const auto &[zoneName, forgeZone] :
              {std::pair{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
               std::pair{ZoneNames::COMMAND, QStringLiteral("Command")},
-              std::pair{ZoneNames::EXILE, QStringLiteral("Exile")},
-              std::pair{ZoneNames::HAND, QStringLiteral("Hand")},
+              std::pair{ZoneNames::EXILE, QStringLiteral("Exile")}, std::pair{ZoneNames::HAND, QStringLiteral("Hand")},
               std::pair{ZoneNames::DECK, QStringLiteral("Library")},
               std::pair{ZoneNames::STACK, QStringLiteral("Stack")}}) {
             Server_CardZone *zone = player->getZones().value(zoneName);

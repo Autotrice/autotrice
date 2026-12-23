@@ -390,10 +390,9 @@ inline bool parsePhaseSteps(const QString &text, bool priorityOnly, QList<int> &
 /// TriggerSpec::watchZones carries the zones themselves.
 inline bool watchZonesSupported(const QString &triggerZones)
 {
-    static const QSet<QString> zones = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"),
-                                        QStringLiteral("Exile"),       QStringLiteral("Command"),
-                                        QStringLiteral("Hand"),        QStringLiteral("Library"),
-                                        QStringLiteral("Stack")};
+    static const QSet<QString> zones = {
+        QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Exile"), QStringLiteral("Command"),
+        QStringLiteral("Hand"),        QStringLiteral("Library"),   QStringLiteral("Stack")};
     for (const QString &raw : triggerZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         if (!zones.contains(raw.trimmed())) {
             return false;

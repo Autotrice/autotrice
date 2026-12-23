@@ -219,10 +219,8 @@ protected:
     }
 
     /// The cast event the server notes for a spell on the stack, offered as one command.
-    static int castAndOffer(Server_Game *game,
-                            const rules::CardScriptLibrary &library,
-                            Server_Player *caster,
-                            Server_Card *spell)
+    static int
+    castAndOffer(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *caster, Server_Card *spell)
     {
         TriggerEvent event;
         event.kind = rules::TriggerSpec::Event::SpellCast;
@@ -283,8 +281,7 @@ TEST_F(TriggerZonesTest, AWatcherOnlySeesFromItsOwnZone)
     EXPECT_EQ(castAndOffer(game, server.library, players[0], spell), 0)
         << "a TriggerZones$ Graveyard card in hand is not a watcher";
     ASSERT_NE(move(players[0], QStringLiteral("Test Grave Watch"), ZoneNames::HAND, ZoneNames::GRAVE), nullptr);
-    EXPECT_EQ(castAndOffer(game, server.library, players[0], spell), 1)
-        << "the same card in the graveyard is";
+    EXPECT_EQ(castAndOffer(game, server.library, players[0], spell), 1) << "the same card in the graveyard is";
 }
 
 } // namespace
