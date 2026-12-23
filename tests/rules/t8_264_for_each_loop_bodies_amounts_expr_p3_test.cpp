@@ -65,18 +65,20 @@ TEST(T8_264ForEachAmounts, ARememberedLastKnownChangeNumAndGate)
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
 }
 
-TEST(T8_264ForEachAmounts, AHandCountOfThePassPlayerWithACardFilterStaysManual)
+TEST(T8_264ForEachAmounts, AHandCountOfThePassPlayerThatCapsItsOwnPickIsPlannedWithoutACap)
 {
-    // Worlds Within Worlds (also Tempting Wurm, The Great Aurora): any number of matching cards from that hand.
-    // The server lists a hand only when a link of the resolve revealed it, so a filtered count of it is not read.
+    // Worlds Within Worlds (also Tempting Wurm): any number of matching cards from that hand. The count is exactly
+    // the link's own candidate pool, so it only caps the pick: the chooser sees their own hand and the link is
+    // planned with no cap (T8-599). A filtered hand count that is not the pick's own stays manual.
     const QMap<QString, QString> svars{
         {"DBA", "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Land | "
                 "DefinedPlayer$ Player.IsRemembered | ChangeNum$ X"},
         {"X", "Count$ValidHand Land.RememberedPlayerCtrl"},
     };
     const RepeatEachPlan plan = planOf(kPlayers, svars);
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(plan.reasons.contains("repeat:ChangeZone.ChangeNum.expr")) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.amounts.isEmpty());
+    EXPECT_EQ(plan.instantiate(2, [](const QString &) { return 0; }).first().param("ChangeNum"), "All");
 }
 
 TEST(T8_264ForEachAmounts, AManaCostSumOverTheRememberedLibraryCardsStaysManual)

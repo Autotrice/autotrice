@@ -826,6 +826,12 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         } else if (defined.kind == DefinedSpec::ExiledWith) {
             // EXILED-WITH: the cards the source exiled that are still in exile (the handler reads the record).
             spec.definedCards = QStringLiteral("ExiledWith");
+        } else if (defined.isEventObject() &&
+                   (defined.kind == DefinedSpec::TriggeredAttacker || defined.kind == DefinedSpec::TriggeredBlocker ||
+                    defined.kind == DefinedSpec::TriggeredCards)) {
+            // TRIGGER-POOL: the objects of the event that set the trigger off (an attacker, a blocker, a batch, a
+            // filtered batch), read by the shared Defined resolver from the offer's record.
+            spec.definedCards = cards;
         } else {
             spec.reasons.append(QStringLiteral("choosecard:definedcards.") + cards);
         }
@@ -972,15 +978,17 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     // Without Choices$ the pool is every card in the zone (Forge's fallback), narrowed only by the chooser's
     // ControlledByPlayer$ / the zone's own visibility.
     if (spec.zones.contains(QLatin1String("Library"))) {
+        // A card of a library is visible to the chooser when an earlier link remembered or revealed it, when it is
+        // the top card, or when the alternative names a card of their own hand (the hand pool reads it there).
+        const auto names = [](const QString &part, const char *word) {
+            return part.contains(QLatin1String(word)) && !part.contains(QLatin1String("!") + QLatin1String(word));
+        };
         bool remembered = !spec.choices.isEmpty();
-        bool imprinted = remembered;
-        bool top = remembered;
+        bool everyVisible = remembered;
         for (const QString &part : spec.choices.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            remembered = remembered && part.contains(QLatin1String("IsRemembered")) &&
-                         !part.contains(QLatin1String("!IsRemembered"));
-            imprinted = imprinted && part.contains(QLatin1String("IsImprinted")) &&
-                        !part.contains(QLatin1String("!IsImprinted"));
-            top = top && part.contains(QLatin1String("TopLibrary"));
+            remembered = remembered && names(part, "IsRemembered");
+            everyVisible = everyVisible && (names(part, "IsRemembered") || names(part, "IsImprinted") ||
+                                            names(part, "TopLibrary") || names(part, "inZoneHand"));
         }
         if (remembered) {
             spec.fromRemembered = true;
@@ -991,16 +999,16 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         const bool narrowed = !casterChooses && ((!of.isEmpty() && !isRememberedPlayer(of)) || !ownerOf.isEmpty() ||
                                                  !controlledBy.isEmpty());
         // A random pick reveals nothing (the server draws it), so any library and any controller word is read. A pick
-        // somebody answers is only shown a pool they may see: the cards an earlier link remembered, the cards it
-        // revealed (imprinted) or the top card.
+        // somebody answers is only shown a pool they may see: the cards an earlier link remembered or revealed, the
+        // top card, or their own hand.
         if (randomPick) {
             spec.library = true;
-        } else if (narrowed || (!remembered && !(imprinted || top)) || (!spec.library && !remembered)) {
-            // The library is hidden: only a revealed pool or the caster's own remembered cards are read.
+        } else if (narrowed || !everyVisible || (!spec.library && !remembered)) {
+            // The library is hidden: only a visible pool or the caster's own remembered cards are read.
             spec.library = false;
             spec.zones.removeAll(QStringLiteral("Library"));
             spec.reasons.append(QStringLiteral("choosecard:zone.Library"));
-        } else if (imprinted || top) {
+        } else {
             spec.library = true;
         }
     }
@@ -1172,10 +1180,7 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, con
         (ability.has(QStringLiteral("TargetMax")) || ability.has(QStringLiteral("TargetMin")))) {
         reasons.append(QStringLiteral("choosecard:targets")); // a target count is read only for DefinedCards$ Targeted
     }
-    if ((spec.hand || spec.zones.contains(QLatin1String("Library"))) &&
-        ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True")) {
-        reasons.append(QStringLiteral("choosecard:reveal")); // a hidden-zone choice emits no reveal
-    }
+    // `Reveal$ True` on a hidden-zone pick is read: the handler reveals the chosen cards after the pick.
     return reasons;
 }
 
