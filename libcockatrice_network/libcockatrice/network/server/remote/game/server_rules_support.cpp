@@ -1986,7 +1986,8 @@ bool mayReach(const AbilityChange &change, const Server_Card *card, const rules:
     if (change.pointer == AbilityChange::Host) {
         return change.source->getParentCard() == card;
     }
-    return change.cardTypes.isEmpty() || !facts.typesKnown || facts.typesMutable ||
+    // A line that changes types may be why the card has no such type any more.
+    return change.landTypes || change.cardTypes.isEmpty() || !facts.typesKnown || facts.typesMutable ||
            std::any_of(change.cardTypes.cbegin(), change.cardTypes.cend(),
                        [&facts](const QString &type) { return facts.types.contains(type); });
 }
