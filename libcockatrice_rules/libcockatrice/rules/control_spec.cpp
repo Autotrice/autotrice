@@ -630,6 +630,9 @@ bool isSinglePlayerRef(const QString &value)
         case PlayerSpec::Kind::LifeEquals:
         // The owner of the link's single target: definedresolver reads it from the target.
         case PlayerSpec::Kind::TargetedOwner:
+        // The player an earlier link remembered (Sudden Substitution's exchange): the handler takes it only when
+        // exactly one is named.
+        case PlayerSpec::Kind::IsRemembered:
         // The controller of the cards an earlier link of the chain remembered: script_support keeps it to a chain
         // with such a producer, and definedresolver reads the set at resolve.
         case PlayerSpec::Kind::RememberedController:

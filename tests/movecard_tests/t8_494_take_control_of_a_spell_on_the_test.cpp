@@ -336,6 +336,12 @@ TEST(ControlSpellSupportTest, ReadsTheTargetCardFormsAndRefusesTheRest)
     const rules::ControlSpec gain = rules::ControlSpec::parse(
         rules::ScriptAbility::parse("DB$ GainControl | Defined$ Remembered.Creature | NewController$ ImprintedController"));
     EXPECT_TRUE(gain.isSupported()) << gain.reasons.join(',').toStdString();
+    // Its ControlSpell half hands the spell to the player an earlier link remembered.
+    rules::ControlSpellSpec toRemembered;
+    ASSERT_TRUE(rules::ControlSpellSpec::parse(
+        rules::ScriptAbility::parse("DB$ ControlSpell | Defined$ Targeted | NewController$ Player.IsRemembered | Mode$ Gain"),
+        toRemembered));
+    EXPECT_TRUE(toRemembered.isSupported()) << toRemembered.reasons.join(',').toStdString();
 }
 
 TEST_F(ControlSpellTest, StealsASpellKeepingItsXAndArrows)
