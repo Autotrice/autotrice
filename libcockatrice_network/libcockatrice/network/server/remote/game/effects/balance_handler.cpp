@@ -77,7 +77,11 @@ public:
             step.destination = ZoneNames::GRAVE;
             step.cards = sacrificed;
             QList<Event_GameLogNotice> notices;
-            resolvearms::runLeaveStep(game, *library, step, [](Server_Card *) { return 0; }, ges, undoSteps, notices);
+            resolvearms::runLeaveStep(
+                game, *library, step, kFamily, [](Server_Card *) { return 0; }, ges, undoSteps, notices);
+            for (const Event_GameLogNotice &notice : notices) {
+                ges.enqueueGameEvent(notice, picks.first().holder->getPlayerId());
+            }
         }
         for (Server_Player *p : discarders) {
             resolvearms::Step step{resolvearms::Step::Discard, {p}, 0};

@@ -10,6 +10,7 @@
 #include <QSet>
 #include <QString>
 #include <functional>
+#include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -172,7 +173,10 @@ bool amountOf(const rules::ScriptAbility &link,
               const QString &fallback = {});
 
 /// Evaluates an amount string (plain integer, SVar name such as "X", or Count$ expression) against @p ctx.
-bool evalAmount(const QString &text, const EffectPlanContext &ctx, int *out);
+bool evalAmount(const QString &text,
+                const EffectPlanContext &ctx,
+                int *out,
+                const Server_Player *readableHand = nullptr);
 
 /// `Count$Devotion.Chosen` (Amount$ an SVar of that form): the amount depends on a colour a ChooseColor link ahead of
 /// this one stores only when the chain runs, so it can't be worked out at plan time. Returns a function that gives the
@@ -180,8 +184,12 @@ bool evalAmount(const QString &text, const EffectPlanContext &ctx, int *out);
 std::function<std::optional<int>(const QString &)> chosenColorAmount(const QString &text, const EffectPlanContext &ctx);
 
 /// VALID-TAIL: gives @p selector the value of SVar X when it has a `cmcLEX` style test. Returns the reason X can't be
-/// worked out (empty when it can, or when the selector has no X test).
-QString bindSelectorX(rules::ValidSelector &selector, const QString &valid, const EffectPlanContext &ctx);
+/// worked out (empty when it can, or when the selector has no X test). @p readableHand is a player whose hand the
+/// link itself reads (a Discard picks from it): its cards are listed for the count even without a reveal.
+QString bindSelectorX(rules::ValidSelector &selector,
+                      const QString &valid,
+                      const EffectPlanContext &ctx,
+                      const Server_Player *readableHand = nullptr);
 
 /// ALTER-REPEAT (effects/repeat_expand.cpp): runs @p pass on a `Repeat` link's RepeatSubAbility$ head once per pass,
 /// MaxRepeat$ (worked out through @p ctx and the live @p players) times in a row. Sets @p halted and @p refusal when
@@ -233,13 +241,15 @@ Server_Player *cardOwner(Server_Game *game, const Server_Card *card, Server_Play
 
 /// Moves @p cards from @p from to @p to (position @p x) through the ordinary move primitive. A non-empty
 /// @p activeFace is the face the cards enter the battlefield (or stack) showing; it is ignored for other zones.
-void moveCards(GameEventStorage &ges,
-               Server_Player *mover,
-               Server_CardZone *from,
-               const QList<Server_Card *> &cards,
-               Server_CardZone *to,
-               int x,
-               const QString &activeFace = QString());
+/// Returns the move's answer. One missing card stops the whole list (RespNameNotFound), so check it for a list whose
+/// cards something else may have moved.
+Response::ResponseCode moveCards(GameEventStorage &ges,
+                                 Server_Player *mover,
+                                 Server_CardZone *from,
+                                 const QList<Server_Card *> &cards,
+                                 Server_CardZone *to,
+                                 int x,
+                                 const QString &activeFace = QString());
 
 /// CHANGEZONE-V3: where a card put in a library at @p destinationX (0 top, -1 bottom, n from the top) sits now, in a
 /// library of @p size cards (the position clamps to the last card when the library was short).

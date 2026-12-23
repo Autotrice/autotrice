@@ -52,6 +52,12 @@ struct BoardView
     /// commandKnown, which the server sets once it lists them.
     QList<CardFacts> commandZone;
     bool commandKnown = false;
+    /// The viewer's commanders that no other list holds (the ones in their hand or library), for a count limited
+    /// to commanders they own: a static board does not list those zones card by card, but their owner knows where
+    /// their commanders are. Only meaningful when ownedCommandersKnown, which the server sets when it listed them
+    /// all; a board that lists the hand and library itself leaves this empty.
+    QList<CardFacts> ownedCommanders;
+    bool ownedCommandersKnown = false;
     /// Cards on the stack, every player's stack objects together (`Count$ValidStack <selector>`); the resolving
     /// spell itself is one of them.
     QList<CardFacts> stackCards;
@@ -505,6 +511,9 @@ public:
     /// The expression looks inside the caster's library (`Count$ValidLibrary <selector>`, `Count$TopOfLibraryCMC`), so
     /// the board needs it listed.
     [[nodiscard]] bool usesLibraryCards() const;
+    /// True when every library read of the expression is a `ValidAll` selector limited to commanders the viewer owns:
+    /// such a count is answered from the commanders a board lists from every zone, not from library cards.
+    [[nodiscard]] bool libraryReadsOnlyCommanders() const;
     /// The expression counts the remembered cards found in some zone (`Count$ValidGraveyard Land.IsRemembered`), so its
     /// answer changes when a remembered card moves. `Remembered$Amount` reads the list itself and is not one of these.
     [[nodiscard]] bool countsRememberedInZone() const;

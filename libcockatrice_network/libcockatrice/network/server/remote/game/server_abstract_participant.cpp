@@ -346,11 +346,12 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     auto *re = new Response_CardSupport;
     // The card the id names among the asker's own cards, when the name matches too. The command zone is where an
-    // Effect's emblem card (and a commander) keeps its activated abilities, so it is asked like the battlefield.
+    // Effect's emblem card (and a commander) keeps its activated abilities, so it is asked like the battlefield; a
+    // card kept in exile can hold abilities an Animate granted it (t8-507).
     const auto *asker = dynamic_cast<const Server_AbstractPlayer *>(this);
     Server_Card *ownCard = nullptr;
     if (cmd.has_card_id() && asker) {
-        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND, ZoneNames::EXILE}) {
             Server_CardZone *zone = asker->getZones().value(zoneName, nullptr);
             Server_Card *card = zone ? zone->getCard(static_cast<int>(cmd.card_id())) : nullptr;
             if (card && !card->getFaceDown() && card->getName() == QString::fromStdString(cmd.card_name())) {

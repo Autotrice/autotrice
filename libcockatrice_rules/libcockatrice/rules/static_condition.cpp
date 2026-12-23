@@ -311,6 +311,10 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
     if (name == QLatin1String("MostCardsInHand")) {
         return uniqueHighest(board.playerStats, false);
     }
+    if (name == QLatin1String("Night")) {
+        // CR 731: day and night are a game-wide state; a caller that did not fill it answers Unknown, never "day".
+        return board.isNight;
+    }
     if (name == QLatin1String("FatefulHour")) { // 5 or less life
         std::optional<int> life = board.yourLife;
         for (const PlayerStats &stats : board.playerStats) {
@@ -365,7 +369,8 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result, b
         }
     }
     for (const QString &zone : {QStringLiteral("Hand"), QStringLiteral("Library")}) {
-        // Both zones are only known by size, so the selector must be one every card in the counted zone meets.
+        // Both zones are hidden: only the player's own is read, and a size alone answers only a selector every
+        // card in the zone meets.
         if (!zoneListContains(result.presentZone, zone)) {
             continue;
         }
@@ -376,7 +381,17 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result, b
             }
             result.presentPlayer = QStringLiteral("You");
         } else if (selector != QLatin1String("Card")) {
-            result.reasons.append(QStringLiteral("zone:") + zone);
+            if (zone == QLatin1String("Hand") && result.presentSelector.unsupported.isEmpty()) {
+                // A hand is hidden, but the server knows the caster's own cards: a typed selector is matched
+                // against them (BoardView::yourHand). A caller that only knows the size leaves it Unknown.
+                result.presentHandNeedsFacts = true;
+                if (result.presentPlayer == QLatin1String("Opponent")) {
+                    result.reasons.append(QStringLiteral("zone:") + zone);
+                }
+                result.presentPlayer = QStringLiteral("You");
+            } else {
+                result.reasons.append(QStringLiteral("zone:") + zone);
+            }
         }
     }
 }
@@ -504,9 +519,9 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
 
     if (ability.has(QStringLiteral("Condition"))) {
         const QString name = ability.param(QStringLiteral("Condition")).trimmed();
-        static const QStringList known = {"PlayerTurn",    "NotPlayerTurn", "Threshold",      "Hellbent", "Metalcraft",
-                                          "Delirium",      "Monarch",       "FatefulHour",    "Blessing", "MaxSpeed",
-                                          "EnduringStory", "MostLife",      "MostCardsInHand"};
+        static const QStringList known = {"PlayerTurn",    "NotPlayerTurn", "Threshold",       "Hellbent", "Metalcraft",
+                                          "Delirium",      "Monarch",       "FatefulHour",     "Blessing", "MaxSpeed",
+                                          "EnduringStory", "MostLife",      "MostCardsInHand", "Night"};
         result.conditional = true;
         if (known.contains(name) || name == QLatin1String("Revolt") || name == QLatin1String("Bargain") ||
             name == QLatin1String("Evolve") || name == QLatin1String("Foretold") || kickedCount(name) > 0) {
@@ -863,7 +878,15 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
             for (const QString &raw : presentZone.split(QLatin1Char(','))) {
                 const QString zone = raw.trimmed();
                 if (zone == QLatin1String("Hand")) {
-                    total += yours ? board.yourHandSize : 0;
+                    if (yours) {
+                        if (board.yourHand) {
+                            scan(*board.yourHand); // the caster's own cards, when the caller listed them
+                        } else if (presentHandNeedsFacts) {
+                            known = false; // a size alone can't answer a typed selector
+                        } else {
+                            total += board.yourHandSize;
+                        }
+                    }
                     for (const int size : board.oppHandSizes) {
                         total += theirs ? size : 0;
                     }
