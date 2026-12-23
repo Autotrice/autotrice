@@ -708,7 +708,9 @@ set(MOVECARD_STANDARD_TESTS
   t8_470_graveyard_cards_that_gain_escape_or_unearth_test
   t8_480_pause_after_a_library_shuffle_test
   t8_474_several_targets_for_face_down_and_reveal_test
+  t8_482_damage_to_a_creature_replaced_by_other_test
   t8_520_combat_bonuses_exalted_bushido_rampage_flankin_test
+  t8_557_flash_for_a_price_mayflashcost_mayflashsac_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -735,6 +737,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_512_after_the_shuffle_pause_test
   t8_513_loops_that_change_a_different_player_each_test
   train_t8_498_choices_inside_mana_ability_costs_test
+  t8_525_provoke_test
   train_t8_501_mana_abilities_that_target_test
   t8_545_living_metal_creature_during_your_turn_test
   twisted_fates_test

@@ -3708,6 +3708,7 @@ struct CastFacts
     /// paid, so the price of the cast reads it from the request. kicksKnown is false when the payer did not say.
     bool kicksKnown = false;
     int kicks = 0;
+    bool altCost = false; ///< the cast pays an alternative cost (a Sneak cast at declare blockers needs no flash)
 };
 
 /// What is being priced: a spell, an activated ability, or a special action (turning a face-down permanent face up).
@@ -4099,7 +4100,23 @@ CostChanges costChanges(Server_Game *game,
             }
         }
     }
+    // FLASH-FOR-A-PRICE: MayFlashCost:<n> is charged only when the cast needs flash and the keyword is what allows
+    // it (another flash permission, such as an Orrery static, makes it free).
+    const bool mayFlash =
+        forSpell && caster &&
+        serverrules::mayFlashKeywordIsUsed(game, library, caster->getPlayerId(), spell, -1, castFacts.altCost);
     for (const QString &keyword : keywords) {
+        bool isMayFlash = false;
+        rules::CostModifier mayFlashCost = rules::CostModifier::fromMayFlashKeyword(keyword, mayFlash, &isMayFlash);
+        if (isMayFlash) {
+            if (!mayFlashCost.isSupported()) {
+                out.vetoer = spell->getName();
+            } else if (mayFlashCost.amount > 0) {
+                out.modifiers.append(mayFlashCost);
+                out.adjustments.append({spell->getId(), spell->getName(), true});
+            }
+            continue;
+        }
         // KW-UNDAUNTED (CR 702.125): the bare keyword makes the spell cost {1} less for each opponent.
         if (keyword.trimmed() == QLatin1String("Undaunted")) {
             int opponents = 0;
@@ -4831,6 +4848,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // the play book now.
     castFacts.kicksKnown = request.hasKicks;
     castFacts.kicks = request.kicks;
+    castFacts.altCost = request.altCost;
     if (library && !game->getPlayBook().castSourcesOf(spell).isEmpty()) {
         castFacts.modes.insert(QStringLiteral("MayPlaySource"));
     }
