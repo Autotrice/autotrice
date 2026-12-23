@@ -228,6 +228,14 @@ public:
                 return QStringLiteral("this reflexive trigger's condition (%1) is not automated; resolve it by hand")
                     .arg(present);
             }
+            // `Self.<filter>` / `Remembered.<filter>` name only the cards the filter matches. The unfiltered set is
+            // never judged in their place, so an unreadable filter is refused here.
+            const bool applyDefinedFilter = definedForm.contains(QLatin1Char('.'));
+            if (applyDefinedFilter && !defined.selector.isSupported()) {
+                return QStringLiteral("this reflexive trigger's condition filter (%1) isn't automated; resolve it by "
+                                      "hand")
+                    .arg(definedForm);
+            }
             int matched = 0;
             auto tally = [&](const Server_Card *card, bool isRemembered) -> QString {
                 Server_CardZone *cardZone = card->getZone();
@@ -246,6 +254,17 @@ public:
                 // The player a `ControlledBy <player>` property names, as the chain's context knows it.
                 facts.parentTargetKnown = ctx.parentTargetController != nullptr;
                 facts.controlledByParentTarget = ctx.parentTargetController == zoneOwner;
+                if (applyDefinedFilter) {
+                    const rules::Match f = defined.selector.matches(facts);
+                    if (f == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 meets this trigger's condition filter; "
+                                              "resolve it by hand")
+                            .arg(nameOf(card));
+                    }
+                    if (f == rules::Match::No) {
+                        return {};
+                    }
+                }
                 const rules::Match m = sel.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 meets this trigger's condition; resolve it by hand")
@@ -266,11 +285,15 @@ public:
                     }
                 }
             } else if (overSelf) {
-                if (!ctx.sourcePermanent) {
-                    return QStringLiteral("this reflexive trigger reads the source permanent, which has left; "
+                // The same object the shared Defined reader names: the source permanent, or the resolving spell.
+                const Server_Card *self =
+                    ctx.sourcePermanent ? ctx.sourcePermanent
+                                        : (ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : nullptr);
+                if (!self) {
+                    return QStringLiteral("this reflexive trigger reads the source card, which has left; "
                                           "resolve it by hand");
                 }
-                if (const QString reason = tally(ctx.sourcePermanent, false); !reason.isEmpty()) {
+                if (const QString reason = tally(self, false); !reason.isEmpty()) {
                     return reason;
                 }
             } else {

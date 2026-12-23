@@ -152,3 +152,18 @@ TEST(T8_089ConditionDefined, DelayedTriggerConditionDefinedStillRefusesAnotherCa
     EXPECT_FALSE(spec.supported());
     EXPECT_TRUE(spec.reasons.contains(QStringLiteral("delayed:Condition"))) << spec.reasons.join(',').toStdString();
 }
+
+TEST(T8_089ConditionDefined, DelayedTriggerConditionDefinedComparesMoreThanTheDefinedKind)
+{
+    // Same kind, different set: the filter narrows the remembered cards, so the unfiltered set must not be judged.
+    EXPECT_TRUE(delayed("Remembered", "ConditionDefined$ Remembered.Creature | ConditionPresent$ Artifact")
+                    .reasons.contains(QStringLiteral("delayed:Condition")));
+    // ParentTarget is the previous link's target, Targeted this link's.
+    EXPECT_TRUE(delayed("Targeted", "ConditionDefined$ ParentTarget | ConditionPresent$ Card")
+                    .reasons.contains(QStringLiteral("delayed:Condition")));
+    // The plural spelling names every object of the event, not the one.
+    EXPECT_TRUE(delayed("TriggeredAttackerLKICopy", "ConditionDefined$ TriggeredAttackers | ConditionPresent$ Card")
+                    .reasons.contains(QStringLiteral("delayed:Condition")));
+    // The LKI twin is the one spelling allowed to differ.
+    EXPECT_TRUE(delayed("Remembered", "ConditionDefined$ RememberedLKI | ConditionPresent$ Card").supported());
+}
