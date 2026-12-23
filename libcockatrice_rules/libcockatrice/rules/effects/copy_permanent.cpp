@@ -120,7 +120,9 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     // this turn only outlives the pump by an end step it doesn't survive); a pump with no `PumpDuration$` is a
     // permanent keyword on the token, the same exception `AddKeywords$` is. Otherwise it stays manual. A populate
     // copies with no exceptions (copy_permanent_handler.cpp modsOf), so its pump is never applied as keywords and
-    // the end-of-turn haste allowance never applies to it (pumpIsHasteUntilEot is false for a populate).
+    // the end-of-turn haste allowance never applies to it (pumpIsHasteUntilEot is false for a populate); a populate
+    // whose only pump is Haste and which has an end-step duty is exempted below (populatePumpsHasteAtEot) and the
+    // handler arms the Haste as a buff instead.
     const bool pumpAsKeywords = spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
                                 (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot() ||
                                  spec.pumpIsHasteUntilNextTurn() || spec.duration == CopySpec::Duration::Permanent) &&
@@ -176,7 +178,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         const bool tokenTarget = targeted && !spec.targetsController() && targetsOnlyTokens(spec);
         if ((tokenTarget && (exceptions || (!spec.pumpKeywords.isEmpty() && !spec.pumpIsHasteUntilEot() &&
                                             !spec.pumpIsHasteUntilNextTurn()))) ||
-            (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || (spec.populate && exceptions) ||
+            (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords && !spec.populatePumpsHasteAtEot()) ||
+            (spec.populate && exceptions) ||
             (!spec.definedName.isEmpty() && (exceptions || !spec.pumpKeywords.isEmpty()))) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }
