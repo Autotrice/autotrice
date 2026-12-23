@@ -32,6 +32,9 @@ inline bool plainBeforePause(const QString &api)
         "TargetOnly",    "BecomeMonarch", "TakeInitiative",
         "MakeCard",      "Seek",          "CopySpellAbility",
         "CopyPermanent", "ChooseCard",    "ImmediateTrigger",
+        // A Play that copies and casts a card makes a token the later links read (RememberPlayed): the resolver
+        // pauses before them once it exists, like a Token link's.
+        "Play",
     };
     return apis.contains(api);
 }

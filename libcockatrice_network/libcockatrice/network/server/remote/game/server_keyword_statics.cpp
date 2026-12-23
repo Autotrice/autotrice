@@ -943,12 +943,14 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     return finish();
 }
 
-GrantedKeywords
-grantedHandKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
+                                      const rules::CardScriptLibrary &library,
+                                      const Server_Card *card,
+                                      const Server_CardZone *asHand)
 {
     GrantedKeywords result;
-    const Server_CardZone *zone = card ? card->getZone() : nullptr;
-    if (!game || !zone || zone->getName() != ZoneNames::HAND || card->getFaceDown()) {
+    const Server_CardZone *zone = asHand ? asHand : (card ? card->getZone() : nullptr);
+    if (!game || !card || !zone || zone->getName() != ZoneNames::HAND || (!asHand && card->getFaceDown())) {
         return result;
     }
     ContinuousWalk walk(game, library, card);

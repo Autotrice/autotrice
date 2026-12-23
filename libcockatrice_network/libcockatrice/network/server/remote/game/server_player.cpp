@@ -106,6 +106,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/commander_pairing.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -985,6 +986,51 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
     }
     return out;
 }
+
+/// KW-FORETELL: the foretell cost a hand grant gives @p face (Dream Devourer / Edgin, Larcenous Lutenist: "its foretell
+/// cost is equal to its mana cost reduced by {2}"), empty when no static grants Foretell. A grant that names a cost is
+/// read as written.
+QString grantedForetellCostText(const GrantedKeywords &granted, const rules::CardFace &face)
+{
+    for (const QString &line : granted.keywords) {
+        const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
+        if (spec.kind != rules::AltCastSpec::Foretell) {
+            continue;
+        }
+        rules::ManaCost mana;
+        if (line.section(QLatin1Char(':'), 1).trimmed().isEmpty()) {
+            // A bare `Foretell`: the mana cost reduced by {2}. Only generic mana is reduced (CR 118.7a).
+            mana = rules::ManaCost::parse(face.manaCost);
+            if (mana.noCost || !mana.valid || mana.shards.isEmpty()) {
+                return {};
+            }
+            int left = 2;
+            for (rules::ManaShard &shard : mana.shards) {
+                if (shard.kind != rules::ManaShard::Generic || left <= 0) {
+                    continue;
+                }
+                const int take = qMin(shard.generic, left);
+                shard.generic -= take;
+                shard.text = QString::number(shard.generic);
+                left -= take;
+            }
+            mana.shards.removeIf([](const rules::ManaShard &shard) {
+                return shard.kind == rules::ManaShard::Generic && shard.generic == 0;
+            });
+        } else {
+            if (!spec.isSupported()) {
+                continue;
+            }
+            mana = spec.cost.mana;
+        }
+        QStringList parts;
+        for (const rules::ManaShard &shard : mana.shards) {
+            parts << shard.text;
+        }
+        return parts.join(QLatin1Char(' '));
+    }
+    return {};
+}
 } // namespace
 
 void Server_Player::onCardsMoved(GameEventStorage &ges,
@@ -1036,56 +1082,74 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         !card->isOfferedTrigger()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
-            if (choice &&
-                rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Foretell)
-                        .kind != rules::AltCastSpec::None) {
-                const ForetellStatics statics = foretellStaticsFor(game, *library, this);
-                // CR 702.143a: only during your own turn, unless a ForetellAnyTurn static says otherwise.
-                if (game->getActivePlayer() == playerId || statics.anyTurn) {
-                    card->setForetoldEpoch(game->getTurnEpoch());
-                    const int amount = qMax(0, 2 + statics.raise - statics.reduce);
-                    CostPayRequest request;
-                    request.hasCost = true;
-                    request.purposeKind = rules::SpendPurpose::Foretell; // a special action (CR 702.143a, 116.2h)
-                    request.cost = rules::Cost::parse(QString::number(amount));
-                    const CostPayResult paid =
-                        statics.unknown ? CostPayResult()
-                                        : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
-                    Event_GameLogNotice notice; // the card is face down: no notice names it
-                    notice.set_card_id(card->getId());
-                    notice.set_zone_name(ZoneNames::EXILE);
-                    if (paid.outcome == CostPayResult::Paid) {
-                        ManaRecord record = paid.record;
-                        record.cardId = card->getId();
-                        record.cardName.clear();
-                        record.foretoldRecorded = true;
-                        recordManaAction(record);
-                        notice.set_notice_type(Event_GameLogNotice::COST_PAID);
-                        notice.set_value(paid.spend.spend.total());
-                        notice.set_reason(
-                            QStringLiteral("foretold: %1").arg(paid.spend.spend.toString()).toStdString());
-                    } else {
-                        QStringList why = paid.issues;
-                        if (!paid.reason.isEmpty()) {
-                            why.prepend(paid.reason);
+            if (choice) {
+                const rules::CardFace &spellFace = choice.script->faces[choice.face];
+                QString grantedCost;
+                if (rules::AltCastSpec::firstSupported(spellFace, rules::AltCastSpec::Foretell).kind ==
+                    rules::AltCastSpec::None) {
+                    // The move already exiled the card face down: for this one look it is read as it was in hand,
+                    // where the grant applied.
+                    const bool faceDown = card->getFaceDown();
+                    card->setFaceDown(false);
+                    const GrantedKeywords granted = grantedHandKeywordsOf(game, *library, card, startzone);
+                    card->setFaceDown(faceDown);
+                    grantedCost = grantedForetellCostText(granted, spellFace);
+                }
+                const bool foretellable =
+                    rules::AltCastSpec::firstSupported(spellFace, rules::AltCastSpec::Foretell).kind !=
+                        rules::AltCastSpec::None ||
+                    !grantedCost.isEmpty();
+                if (foretellable) {
+                    const ForetellStatics statics = foretellStaticsFor(game, *library, this);
+                    // CR 702.143a: only during your own turn, unless a ForetellAnyTurn static says otherwise.
+                    if (game->getActivePlayer() == playerId || statics.anyTurn) {
+                        card->setForetoldEpoch(game->getTurnEpoch());
+                        card->setForetoldGrantedCost(grantedCost);
+                        const int amount = qMax(0, 2 + statics.raise - statics.reduce);
+                        CostPayRequest request;
+                        request.hasCost = true;
+                        request.purposeKind = rules::SpendPurpose::Foretell; // a special action (CR 702.143a, 116.2h)
+                        request.cost = rules::Cost::parse(QString::number(amount));
+                        const CostPayResult paid =
+                            statics.unknown ? CostPayResult()
+                                            : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+                        Event_GameLogNotice notice; // the card is face down: no notice names it
+                        notice.set_card_id(card->getId());
+                        notice.set_zone_name(ZoneNames::EXILE);
+                        if (paid.outcome == CostPayResult::Paid) {
+                            ManaRecord record = paid.record;
+                            record.cardId = card->getId();
+                            record.cardName.clear();
+                            record.foretoldRecorded = true;
+                            recordManaAction(record);
+                            notice.set_notice_type(Event_GameLogNotice::COST_PAID);
+                            notice.set_value(paid.spend.spend.total());
+                            notice.set_reason(
+                                QStringLiteral("foretold: %1").arg(paid.spend.spend.toString()).toStdString());
+                        } else {
+                            QStringList why = paid.issues;
+                            if (!paid.reason.isEmpty()) {
+                                why.prepend(paid.reason);
+                            }
+                            if (statics.unknown) {
+                                why << QStringLiteral("a foretelling cost change applies");
+                                // The server does not price every foretelling cost changer: a coverage gap. Too little
+                                // mana is the player's own state, not a gap.
+                                gaplog::recordGap(game, QStringLiteral("refused:foretell-cost"), card->getName(),
+                                                  QStringLiteral("foretell"), {}, why.last(),
+                                                  QStringLiteral("activate"));
+                            }
+                            notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                            notice.set_reason(QStringLiteral("foretold: pay {%1} by hand (%2)")
+                                                  .arg(amount)
+                                                  .arg(why.join(QStringLiteral("; ")))
+                                                  .toStdString());
                         }
-                        if (statics.unknown) {
-                            why << QStringLiteral("a foretelling cost change applies");
-                            // The server does not price every foretelling cost changer: a coverage gap. Too little
-                            // mana is the player's own state, not a gap.
-                            gaplog::recordGap(game, QStringLiteral("refused:foretell-cost"), card->getName(),
-                                              QStringLiteral("foretell"), {}, why.last(), QStringLiteral("activate"));
-                        }
-                        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                        notice.set_reason(QStringLiteral("foretold: pay {%1} by hand (%2)")
-                                              .arg(amount)
-                                              .arg(why.join(QStringLiteral("; ")))
-                                              .toStdString());
+                        ges.enqueueGameEvent(notice, playerId);
+                        // Mode$ Foretell: the card really was foretold (it sits face down in exile), whether the {2}
+                        // was taken from the pool or the notice asked the player to pay it by hand.
+                        game->notePlayerEvent(rules::TriggerSpec::Event::Foretell, playerId, 1);
                     }
-                    ges.enqueueGameEvent(notice, playerId);
-                    // Mode$ Foretell: the card really was foretold (it sits face down in exile), whether the {2}
-                    // was taken from the pool or the notice asked the player to pay it by hand.
-                    game->notePlayerEvent(rules::TriggerSpec::Event::Foretell, playerId, 1);
                 }
             }
         }
