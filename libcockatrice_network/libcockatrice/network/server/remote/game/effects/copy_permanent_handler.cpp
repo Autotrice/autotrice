@@ -632,8 +632,9 @@ QString planCloneDefinedSource(const rules::CopySpec &spec,
 }
 
 /// `CloneTarget$` the server acts on (Clone only): `Targeted` (this link's target becomes a copy of a `Choices$` pick),
-/// and the forms where this link's own target is what is copied: `Self` (the source becomes the copy), `ParentTarget`
-/// (the earlier link's target does) and `Valid <selector>` (every permanent it names does).
+/// and the forms where a target is what is copied: `Self` (the source becomes the copy), `ParentTarget` (the earlier
+/// link's target does) and `Valid <selector>` (every permanent it names does, copying this link's target or the one
+/// `Defined$ Targeted` inherits from the earlier link).
 /// Keep in step with copy_permanent.cpp's checkCopy.
 bool cloneTargetIsSupported(const rules::CopySpec &spec)
 {
@@ -643,7 +644,16 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
     if (spec.api == rules::CopySpec::Api::Clone && spec.clonesDefinedCard()) {
         return true; // Q5a: `CloneTarget$ Self` beside a `Defined$` card
     }
-    if (spec.api != rules::CopySpec::Api::Clone || spec.validTgts.isEmpty()) {
+    if (spec.api != rules::CopySpec::Api::Clone) {
+        return false;
+    }
+    if (spec.cloneTargetIsValid) {
+        // VALID-CLONE-TARGET: the copied card is named by `Defined$ Targeted` (an inherited target is handed over
+        // by planLink); the selector names the permanents that become copies.
+        return spec.defined == QLatin1String("Targeted") && spec.choices.isEmpty() && spec.targetMin != 0 &&
+               spec.cloneTargetSelector.isSupported();
+    }
+    if (spec.validTgts.isEmpty()) {
         return false;
     }
     if (spec.cloneTarget == QLatin1String("Targeted")) {
@@ -653,8 +663,7 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
     if (spec.cloneTarget == QLatin1String("Self") || spec.cloneTarget == QLatin1String("ParentTarget")) {
         return copiesTarget && spec.defined.isEmpty();
     }
-    return copiesTarget && spec.cloneTargetIsValid && spec.cloneTargetSelector.isSupported() &&
-           spec.defined == QLatin1String("Targeted");
+    return false;
 }
 
 /// Why @p card can't become a copy by the server, empty when it can.
@@ -1363,6 +1372,21 @@ QString planCloneOfTarget(const rules::CopySpec &spec, const EffectPlanContext &
         }
         if (ctx.isLeaving && ctx.isLeaving(becomer)) {
             return QStringLiteral("%1 is leaving the battlefield; copy by hand").arg(nameOf(becomer));
+        }
+    }
+    if (spec.optional && !becomers.isEmpty()) {
+        // "You may have them become copies": one yes/no for the whole set, like the single-permanent forms.
+        PromptSpec may;
+        may.kind = PromptSpec::Confirm;
+        may.responderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+        may.text = QStringLiteral("Do you want %1 to become a copy of %2?")
+                       .arg(becomers.size() == 1 ? nameOf(becomers.first())
+                                                 : QStringLiteral("each of %1 permanents").arg(becomers.size()),
+                            nameOf(copied));
+        may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+        QStringList keys;
+        if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
+            return {}; // asked (the resolver plans again with the answer) or declined
         }
     }
     for (Server_Card *becomer : becomers) {
