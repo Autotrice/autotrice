@@ -603,16 +603,28 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
         // Only the size of a hand is public, never its cards.
-        const int handSize = sizeIn(player, ZoneNames::HAND);
+        const QList<const Server_Card *> handCards = cardsIn(player, ZoneNames::HAND);
+        const int handSize = handCards.size();
         if (mine) {
             board.yourHandSize = handSize;
             QList<rules::CardFacts>
                 handFacts; // CHANGEZONE-NUM: the caster sees their own hand, so amounts may look inside it
-            for (const Server_Card *card : cardsIn(player, ZoneNames::HAND)) {
+            // `IsRemembered` over your own hand is exact only when the whole remembered set is here: otherwise a
+            // remembered card elsewhere could make a No a guess.
+            bool rememberedHere = true;
+            if (ctx.remembered) {
+                for (const Server_Card *card : ctx.remembered->cards) {
+                    rememberedHere = rememberedHere && handCards.contains(card);
+                }
+            }
+            for (const Server_Card *card : handCards) {
                 rules::CardFacts facts = serverrules::factsOf(library, card, true);
                 placeFacts(facts, card, player, ZoneNames::HAND);
                 facts.ownerKnown = true;
                 facts.youOwn = true;
+                if (rememberedHere) {
+                    applyRememberedFacts(facts, ctx.remembered, card, player);
+                }
                 handFacts.append(facts);
             }
             board.yourHand = handFacts;
@@ -630,6 +642,38 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         } else {
             board.oppHandSizes.append(handSize);
+        }
+        // A hand an earlier link of this resolve revealed may be counted card by card, but only for the player a
+        // `TargetedPlayer` selector names and only while it still holds exactly the cards that were shown.
+        if (ctx.remembered) {
+            const auto revealed = ctx.remembered->revealedHands.constFind(player);
+            const Server_Player *countedTarget = ctx.targetPlayer;
+            for (const EffectTarget &target : ctx.parentTargets) {
+                if (!countedTarget && target.player) {
+                    countedTarget = target.player;
+                }
+            }
+            if (revealed != ctx.remembered->revealedHands.cend() && countedTarget == player) {
+                bool same = revealed->size() == handCards.size();
+                for (const Server_Card *card : handCards) {
+                    same = same && revealed->contains(card);
+                }
+                if (same) {
+                    QList<rules::CardFacts> targetFacts;
+                    for (const Server_Card *card : handCards) {
+                        rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+                        placeFacts(facts, card, player, ZoneNames::HAND);
+                        facts.ownerKnown = true;
+                        facts.ownerId = player->getPlayerId();
+                        facts.youOwn = mine;
+                        facts.ownedBy.targeted = player->getPlayerId();
+                        facts.targetedControllerKnown = true;
+                        facts.controlledByTargetedController = true;
+                        targetFacts.append(facts);
+                    }
+                    board.targetHand = targetFacts;
+                }
+            }
         }
     }
     serverrules::fillPlayerNumbers(board, ctx.players, ctx.caster);
@@ -881,6 +925,18 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (source) {
         board.attachedHostCard = liveFacts(source->getParentCard());
+    }
+    // R6a: `Count$OriginalHost$...` reads the card that granted the resolving ability; a printed ability's host is
+    // its own source (or the spell itself), as definedresolver reads `Defined$ OriginalHost`.
+    if (ctx.spell) {
+        Server_Card *host = ctx.spell->getOriginalHost();
+        if (!host) {
+            host = ctx.sourcePermanent;
+        }
+        if (!host && !ctx.spell->isOfferedTrigger()) {
+            host = ctx.spell;
+        }
+        board.originalHostCard = liveFacts(host);
     }
     // TriggeredPlayer$: the player the trigger's event is about; script support gates the modes that name one.
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {

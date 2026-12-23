@@ -3649,7 +3649,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             if (const QStringList why = rules::checkEffectTriggerLine(
-                    face, triggerLine, rules::effectTriggerRemembers(face.svars.value(triggerSvar)));
+                    face, triggerLine, rules::effectTriggerRemembers(face.svars.value(triggerSvar)), entry->delayed);
                 !why.isEmpty()) {
                 return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
             }
@@ -3821,6 +3821,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         return result;
     };
 
+    triggerScope.hasSpawner = card->hasSpawnerEvent();
     triggerScope.hasGift = !card->isOfferedAbility() && !card->isOfferedTrigger() && rules::hasGiftKeyword(face);
     QStringList skippedWarnings;
     if (support.vetoed && !typeCyclingOffer && !wardOffer && !card->isOfferedAbility() && !card->isOfferedTrigger()) {

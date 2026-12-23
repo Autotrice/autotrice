@@ -786,7 +786,7 @@ void offerTriggers(Server_Game *game,
             if (!endsEffect) {
                 // P3b: an Effect's `Static$ True` line whose chain asks nothing is offered, then run at the end of the
                 // command (runStaticOffers), as a printed one is.
-                if (!rules::checkEffectTriggerLine(*source.face, line, remembers).isEmpty()) {
+                if (!rules::checkEffectTriggerLine(*source.face, line, remembers, source.delayed).isEmpty()) {
                     spec.unsupported.append(QStringLiteral("chain")); // never matches
                 } else if (rules::effectStaticTriggerRuns(*source.face, line, remembers)) {
                     spec.staticCleanup = false;
