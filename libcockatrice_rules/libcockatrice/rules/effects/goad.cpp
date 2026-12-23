@@ -40,11 +40,11 @@ QStringList checkGoad(const ScriptAbility &ability, bool playerChosen, const QMa
         // A player-only target beside a readable Defined$ names the cards through that player ("goad each creature
         // target player controls"): the handler resolves Defined$ with the targeted player. Defined$ Targeted would
         // name the player itself, which Goad can't goad.
-        const DefinedSpec defined =
-            ability.has(QStringLiteral("Defined")) ? DefinedSpec::parse(ability.param(QStringLiteral("Defined")))
-                                                   : DefinedSpec();
-        const bool playerNamesCards = target.players != TargetSpec::None && !target.hasCards &&
-                                      target.isSupported() && defined.kind != DefinedSpec::Targeted &&
+        const DefinedSpec defined = ability.has(QStringLiteral("Defined"))
+                                        ? DefinedSpec::parse(ability.param(QStringLiteral("Defined")))
+                                        : DefinedSpec();
+        const bool playerNamesCards = target.players != TargetSpec::None && !target.hasCards && target.isSupported() &&
+                                      defined.kind != DefinedSpec::Targeted &&
                                       defined.reasons(ability.api, true).isEmpty();
         if (target.players != TargetSpec::None && !playerNamesCards) {
             reasons.append(QStringLiteral("valid:Player"));

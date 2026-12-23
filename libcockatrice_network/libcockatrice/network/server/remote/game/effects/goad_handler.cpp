@@ -149,19 +149,17 @@ public:
             // A player-only target beside Defined$ names the cards through that player ("goad each creature target
             // player controls"): the player is the TargetedPlayer of the Defined$ selector.
             const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
-            const rules::DefinedSpec defined =
-                link.has(QStringLiteral("Defined")) ? rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")))
-                                                    : rules::DefinedSpec();
-            const bool playerNamesCards = spec.players != rules::TargetSpec::None && !spec.hasCards &&
-                                          ctx.targetPlayer && !ctx.targetCard;
-            if (playerNamesCards && defined.kind == rules::DefinedSpec::ValidCards &&
-                defined.selector.isSupported()) {
+            const rules::DefinedSpec defined = link.has(QStringLiteral("Defined"))
+                                                   ? rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")))
+                                                   : rules::DefinedSpec();
+            const bool playerNamesCards =
+                spec.players != rules::TargetSpec::None && !spec.hasCards && ctx.targetPlayer && !ctx.targetCard;
+            if (playerNamesCards && defined.kind == rules::DefinedSpec::ValidCards && defined.selector.isSupported()) {
                 // The shared Defined$ reader does not fill the targeted player's facts, so each card of that
                 // player's battlefield is matched here with the player known as the targeted one.
                 Server_CardZone *table = ctx.targetPlayer->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                    rules::CardFacts facts =
-                        serverrules::factsOf(*ctx.library, card, ctx.targetPlayer == ctx.caster);
+                    rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, ctx.targetPlayer == ctx.caster);
                     facts.targetPlayerKnown = true;
                     facts.controlledByTarget = true;
                     const rules::Match m = defined.selector.matches(facts);
@@ -174,8 +172,7 @@ public:
                     }
                 }
             } else if (playerNamesCards) {
-                if (const QString reason =
-                        definedresolver::resolveCards(defined, ctx, ZoneNames::TABLE, subjects);
+                if (const QString reason = definedresolver::resolveCards(defined, ctx, ZoneNames::TABLE, subjects);
                     !reason.isEmpty()) {
                     return reason;
                 }
