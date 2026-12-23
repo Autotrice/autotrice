@@ -136,7 +136,8 @@ TEST(DefinedKeyOnApisA, DefinedNamingOnePlayerIsRead)
 
 TEST(DefinedKeyOnApisA, HandlerLimitedDefinedFormsStayManual)
 {
-    // Forms these APIs' resolvers don't read: a word that names several players, or a key read with another meaning.
+    // Forms that stay refused: a word that names several players, or `Targeted` on a PumpAll with no target (read since
+    // #2977 when an earlier link has one).
     const auto refused = [](const QStringList &reasons, const QString &want) { return reasons.contains(want); };
     EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ TapAll | ValidCards$ Creature | Defined$ Player")),
                         QStringLiteral("param:TapAll.Defined")));

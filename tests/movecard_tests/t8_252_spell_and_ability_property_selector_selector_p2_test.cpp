@@ -126,7 +126,8 @@ TEST(T8252SpellAndAbilityPropertySelectorSelectorP2Test, FormsTheServerCannotRun
         EXPECT_TRUE(reasons(line.constData()).contains(QStringLiteral("validSpell:") + word)) << mode;
         EXPECT_FALSE(mod(line.constData()).isSupported()) << mode;
     }
-    // Blitz is offered since #2978, so its word is read.
+    // Blitz is offered since #2978, so its word is read. A price naming it is not applied yet (#2983;
+    // CostChangeTest.ADashOrBlitzDiscountIsLeftToThePayer covers it).
     EXPECT_TRUE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.Blitz")).isSupported());
     // A union of a spell and an ability filter is priced for a spell only; its ability half is paid by hand, so the
     // static stays manual (#2598).

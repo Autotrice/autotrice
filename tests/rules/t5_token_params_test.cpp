@@ -59,9 +59,9 @@ TEST(T5TokenParams, RememberingStaysManualWhenALaterLinkCantBePlannedOnTheTokens
 TEST(T5TokenParams, RememberSourceIsReadAndAnUnknownValueStaysManual)
 {
     // #2942: the token remembers the permanent that made it, so the token's own static can read its counters.
-    EXPECT_TRUE(supported("SP$ Token | TokenScript$ g_x_x_saproling | RememberSource$ True"))
-        << reasons("SP$ Token | TokenScript$ g_x_x_saproling | RememberSource$ True").toStdString();
-    EXPECT_TRUE(reasons("SP$ Token | TokenScript$ g_x_x_saproling | RememberSource$ Maybe")
+    EXPECT_TRUE(supported("AB$ Token | Cost$ 1 | TokenScript$ g_x_x_saproling | RememberSource$ True"))
+        << reasons("AB$ Token | Cost$ 1 | TokenScript$ g_x_x_saproling | RememberSource$ True").toStdString();
+    EXPECT_TRUE(reasons("AB$ Token | Cost$ 1 | TokenScript$ g_x_x_saproling | RememberSource$ Maybe")
                     .contains(QStringLiteral("token-param:Token.RememberSource")));
 }
 

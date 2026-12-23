@@ -35,9 +35,15 @@ TEST(CopySpellController, TriggeredCardControllerIsReadForATriggeredOrTargetedSp
 {
     const FaceSupport ok = judge("SP$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ TriggeredCardController");
     EXPECT_FALSE(mentions(ok, "CopySpellAbility.Controller")) << ok.abilities.value(0).reasons.join(",").toStdString();
-    const FaceSupport targeted =
-        judge("SP$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | Controller$ TriggeredCardController");
     // #2941: the trigger names the player, so the copied spell may be a target too.
+    const CardFace watcher =
+        CardScript::parse("Name:T\nManaCost:U\nTypes:Enchantment\n"
+                          "T:Mode$ SpellCast | ValidCard$ Instant | TriggerZones$ Battlefield | Execute$ TrigCopy\n"
+                          "SVar:TrigCopy:DB$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | "
+                          "Controller$ TriggeredCardController\n")
+            .faces.value(0);
+    const FaceSupport targeted = checkSupport(watcher);
+    ASSERT_EQ(targeted.abilities.size(), 1);
     EXPECT_FALSE(mentions(targeted, "CopySpellAbility.Controller"))
         << targeted.abilities.value(0).reasons.join(",").toStdString();
     const FaceSupport several =
