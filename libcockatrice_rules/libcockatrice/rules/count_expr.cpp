@@ -207,6 +207,9 @@ struct CountExpr::Node
     bool library = false; ///< `Valid...,Library <selector>`: count the caster's own library cards
     bool command = false; ///< `ValidCommand`: count the cards in the command zones (a public zone)
     bool oppHands = false;
+    /// `ValidHand ...TargetedPlayer...`: count the targeted player's hand, which the board lists only when an
+    /// earlier link of the resolve revealed it.
+    bool targetHand = false;
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
     QString namedCard;   ///< Cards: `Card.namedAncestral Anger`: only cards with exactly this name count
     QString keywordName; ///< ListProp `KeywordValue`: the keyword whose values are summed (`TotalValue Bushido`)
@@ -1084,14 +1087,15 @@ std::optional<int> highestControlled(const Node &node, const BoardView &board, c
 }
 
 /// CHANGEZONE-NUM: how many cards of the caster's hand match the selector; unknown when the server did not list the
-/// hand.
+/// hand. A `TargetedPlayer` count reads the targeted player's hand instead, which is listed only when it was shown.
 std::optional<int> countHandCards(const Node &node, const BoardView &board)
 {
-    if (!board.yourHand) {
+    const std::optional<QList<CardFacts>> &hand = node.targetHand ? board.targetHand : board.yourHand;
+    if (!hand) {
         return std::nullopt;
     }
     int total = 0;
-    for (const CardFacts &card : *board.yourHand) {
+    for (const CardFacts &card : *hand) {
         CardFacts inHand = card;
         inHand.offBattlefield = true;
         const Match m = node.selector.matches(inHand);
@@ -1995,6 +1999,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             } else if (node.listName == QLatin1String("Enchanted") || node.listName == QLatin1String("Equipped")) {
                 if (board.attachedHostCard) {
                     value = listProp(QList<CardFacts>{*board.attachedHostCard}, node);
+                }
+            } else if (node.listName == QLatin1String("OriginalHost")) {
+                // R6a: the card that granted the resolving ability; unset when it is gone, so the count stays manual.
+                if (board.originalHostCard) {
+                    value = listProp(QList<CardFacts>{*board.originalHostCard}, node);
                 }
             } else if (node.listName == QLatin1String("Sacrificed") || node.listName == QLatin1String("Discarded") ||
                        node.listName == QLatin1String("Exiled")) {
@@ -3041,6 +3050,9 @@ QString countListName(const QString &word)
             return QStringLiteral("ExiledWith");
         case DefinedSpec::DiscardedCards:
             return QStringLiteral("Discarded");
+        case DefinedSpec::OriginalHost:
+            // R6a: the card a granted ability was printed on (`OriginalHost$CardCounters.ALL`).
+            return QStringLiteral("OriginalHost");
         default:
             return {};
     }
@@ -3857,9 +3869,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     static const QString controlsHead = QStringLiteral("PlayerCountOpponents$HasPropertycontrols");
     if (head.startsWith(controlsHead)) {
         const QString selector = head.mid(controlsHead.size()).trimmed();
-        // an effect's remembered objects are not part of this count's facts
-        if (selector.isEmpty() || selector.contains(QLatin1String("Remembered")) ||
-            !parseCountSelector(selector, false, *node, reasons)) {
+        // `Permanent.IsRemembered` reads the remembered facts the board carries; without them the selector answers
+        // Unknown and the count stays manual, so it is safe to parse.
+        if (selector.isEmpty() || !parseCountSelector(selector, false, *node, reasons)) {
             if (reasons.isEmpty()) {
                 reasons.append(QStringLiteral("count:HasPropertycontrols"));
             }
@@ -4921,6 +4933,15 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->kind = Node::TargetHand; // the targeted player's hand size
             return node;
         }
+        // A filtered count of the targeted player's hand: the server lists that hand only when an earlier link of
+        // the resolve revealed it, so an unrevealed hand stays Unknown and the effect is refused.
+        if ((arg.contains(QLatin1String("TargetedPlayerCtrl")) ||
+             arg.contains(QLatin1String("TargetedPlayerOwn"))) &&
+            parseCountSelector(arg, true, *node, reasons)) {
+            node->kind = Node::HandCards;
+            node->targetHand = true;
+            return node;
+        }
         if (arg == QLatin1String("Card.DefenderCtrl")) {
             node->kind = Node::DefenderHand; // the attacked player's hand size
             return node;
@@ -4954,6 +4975,15 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         // CHANGEZONE-NUM: any other selector looks inside the caster's hand, which the server lists for the caster
         // only, so it must keep to the caster's own cards (#1909).
         if (!arg.isEmpty() && selectorLimitedToCaster(arg) && parseCountSelector(arg, true, *node, reasons)) {
+            node->kind = Node::HandCards;
+            return node;
+        }
+        // `ValidHand Creature.Legendary+IsRemembered`: the remembered cards of the caster's own hand. Only the
+        // caster's hand is listed; the server answers Unknown unless the whole remembered set is in it.
+        if (arg.contains(QLatin1String("IsRemembered")) && !arg.contains(QLatin1String("Targeted")) &&
+            !arg.contains(QLatin1String("RememberedPlayer")) && !arg.contains(QLatin1String("Opp")) &&
+            !arg.contains(QLatin1String("Chosen")) && !arg.contains(QLatin1String("Triggered")) &&
+            !arg.contains(QLatin1String("Defender")) && parseCountSelector(arg, true, *node, reasons)) {
             node->kind = Node::HandCards;
             return node;
         }
