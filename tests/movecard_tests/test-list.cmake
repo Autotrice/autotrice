@@ -817,6 +817,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_174_key_votecard_param_across_1_effects_test
   t8_181_hidden_rules_behind_started_slices_test
   train_t8_139_rest_of_mana_ability_predicates_on_a_test
+  train_t8_201_choices_spells_and_defined_choosers_test
   t8_204_repeat_loops_and_dice_remaining_options_test
   t8_202_choices_names_colours_types_sources_test
   t8_191_x_binding_in_trigger_filters_test
