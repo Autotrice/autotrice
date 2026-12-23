@@ -19,7 +19,9 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
@@ -108,6 +110,15 @@ const char *kScripts[][2] = {
                    "T:Mode$ DamageDone | ValidSource$ Creature.YouCtrl | ValidTarget$ Opponent | CombatDamage$ True | "
                    "TriggerZones$ Battlefield | Execute$ TrigCloak\n"
                    "SVar:TrigCloak:DB$ Cloak | Defined$ ValidLibrary Card.TopLibrary+OwnedBy TriggeredTarget\n"},
+    {"longnap", "Name:Test Long Nap\nManaCost:2 U\nTypes:Sorcery\n"
+                "A:SP$ TapAll | ValidTgts$ Player | ValidCards$ Creature | SubAbility$ DBPumpAll\n"
+                "SVar:DBPumpAll:DB$ PumpAll | Defined$ Targeted | ValidCards$ Creature | KW$ HIDDEN This card doesn't "
+                "untap during your next untap step. | Duration$ Permanent\n"},
+    {"rally", "Name:Test Rival Rally\nManaCost:2 R\nTypes:Sorcery\n"
+              "A:SP$ TapAll | ValidTgts$ Player | ValidCards$ Creature | SubAbility$ DBToken\n"
+              "SVar:DBToken:DB$ Token | TokenScript$ g_1_1_saproling | TokenAmount$ 1 | TokenOwner$ You | SubAbility$ "
+              "DBPumpAll\n"
+              "SVar:DBPumpAll:DB$ PumpAll | Defined$ Targeted | ValidCards$ Creature | NumAtt$ +1\n"},
 };
 
 std::string makeDeck()
@@ -142,6 +153,8 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("g_1_1_saproling", "Name:Saproling Token\nManaCost:no cost\nColors:green\n"
+                                                         "Types:Creature Saproling\nPT:1/1\nOracle:\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -238,6 +251,22 @@ protected:
         Command_UndoResolve cmd;
         ResponseContainer rc(0);
         return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    /// Player 0 casts @p name at player @p target and resolves it.
+    void castAt(const QString &name, int target)
+    {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(players[0]->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(players[target]->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     }
 
     static Server_Card *topOfLibrary(Server_Player *player)
@@ -365,6 +394,70 @@ TEST_F(ActingPlayerDefinedTest, OtherTopOfLibraryFormsStayManual)
     EXPECT_FALSE(reasons("Manifest", " | ValidTgts$ Player").isEmpty());
     EXPECT_FALSE(reasons("ManifestDread", "").isEmpty());
     EXPECT_FALSE(reasons("Draw", "").isEmpty());
+}
+
+// #2985: "tap all creatures target player controls. Those creatures don't untap during that player's next untap step."
+TEST_F(ActingPlayerDefinedTest, OnlyTheTargetPlayersCreaturesSkipTheirUntapStep)
+{
+    startGame();
+    Server_Card *bears[3];
+    for (int i = 0; i < 3; ++i) {
+        bears[i] = put(players[i], "Test Bear");
+        bears[i]->setTapped(true);
+    }
+    castAt("Test Long Nap", 1);
+    const auto untapAll = [this](int i) {
+        GameEventStorage ges;
+        players[i]->setCardAttrHelper(ges, players[i]->getPlayerId(), ZoneNames::TABLE, -1, AttrTapped, "0");
+    };
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(bears[i]->getDoesntUntapOnce(), i == 1) << "player " << i;
+        untapAll(i);
+        EXPECT_EQ(bears[i]->getTapped(), i == 1) << "player " << i;
+    }
+    untapAll(1);
+    EXPECT_FALSE(bears[1]->getTapped()) << "only the next untap step is skipped";
+}
+
+TEST_F(ActingPlayerDefinedTest, UndoTakesTheUntapMarkOffTheTargetPlayersCreatures)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[2], "Test Bear");
+    castAt("Test Long Nap", 2);
+    EXPECT_TRUE(theirs->getTapped());
+    EXPECT_TRUE(theirs->getDoesntUntapOnce());
+    EXPECT_FALSE(mine->getTapped());
+    EXPECT_FALSE(mine->getDoesntUntap());
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(theirs->getTapped());
+    EXPECT_FALSE(theirs->getDoesntUntap());
+}
+
+// The same restriction for a plain buff, and for a token the caster makes earlier in the same resolve.
+TEST_F(ActingPlayerDefinedTest, OnlyTheTargetPlayersCreaturesAreBuffed)
+{
+    startGame();
+    for (Server_Player *player : players) {
+        put(player, "Test Bear");
+    }
+    castAt("Test Rival Rally", 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2) << "the bear and the new token";
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().targetPlayerId, players[1]->getPlayerId());
+}
+
+// The graveyard keyword pumps are run by another handler, which reads no player.
+TEST_F(ActingPlayerDefinedTest, AGraveyardPumpForThatPlayerStaysManual)
+{
+    for (const char *keyword : {"Flashback", "Harmonize"}) {
+        const auto ability = rules::ScriptAbility::parse(
+            QStringLiteral("DB$ PumpAll | Defined$ Targeted | ValidCards$ Instant | PumpZone$ Graveyard | KW$ %1")
+                .arg(QLatin1String(keyword)));
+        EXPECT_TRUE(rules::checkAbilityLink(ability, false, nullptr, {}, true).contains("param:PumpAll.Defined"))
+            << keyword;
+    }
 }
 
 } // namespace

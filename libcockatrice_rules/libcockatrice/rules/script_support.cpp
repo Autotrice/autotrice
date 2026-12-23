@@ -2041,8 +2041,9 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("Defined") && !allowed.contains(key)) {
             // ACTING-PLAYER: a group effect that sweeps one player's permanents reads `Defined$` as that player
             // (TapAll / UntapAll: Power Sink's target spell controller, Sands of Time's upkeep player; the
-            // server's sweep loop is restricted to them). PumpAll reads only the target-player word: the pump
-            // arm already sweeps the targeted player's permanents, and the chain supplies that target.
+            // server's sweep loop is restricted to them). PumpAll reads only the target-player word, which the pump
+            // arm resolves to the chain's target. The graveyard keyword pumps have their own handler, which reads no
+            // player, so a PumpZone$ stays manual.
             const QString who = value.trimmed();
             const bool group = ability.api == QLatin1String("TapAll") || ability.api == QLatin1String("UntapAll");
             if (group && PlayerSpec::parse(who).namesOnePlayer()) {
@@ -2050,7 +2051,7 @@ void checkParams(const ScriptAbility &ability,
                 // Triggered* word names (definedresolver), and a word it can't name refuses rather than guesses.
                 continue;
             }
-            if (ability.api == QLatin1String("PumpAll") &&
+            if (ability.api == QLatin1String("PumpAll") && !ability.has(QStringLiteral("PumpZone")) &&
                 (who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer")) &&
                 chainTargetPlayerSupported(ability, who, hasTarget)) {
                 continue;
