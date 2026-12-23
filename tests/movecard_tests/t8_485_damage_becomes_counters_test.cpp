@@ -343,10 +343,11 @@ protected:
         return {};
     }
 
-    /// @p attacker (player 0's, made 2/2) attacks player 1 and @p blocker blocks it; then the combat damage.
+    /// @p attacker (player 0's, made 2/2) attacks player 1 and @p blocker (made 5/5) blocks it; then the combat damage.
     Response::ResponseCode fight(Server_Card *attacker, Server_Card *blocker, GameEventStorage &dealt)
     {
         attacker->setPT("2/2");
+        blocker->setPT("5/5");
         ResponseContainer rc(0);
         GameEventStorage ges;
         game->setActivePhase(5);
