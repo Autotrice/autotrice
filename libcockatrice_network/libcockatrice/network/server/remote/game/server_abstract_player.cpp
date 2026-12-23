@@ -723,6 +723,52 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                                                        bool undoingDraw,
                                                        bool isReversed)
 {
+    // CR 400.3 / 108.3: a card going to a hand, library or graveyard goes to its owner's. A permanent whose controller
+    // is not its owner carries an "Owner: name" line (noteOwnerAnnotation); those cards are moved on to the owner's
+    // zone of the same name, and the rest of the batch goes where it was sent.
+    {
+        const QString targetName = targetzone->getName();
+        if (targetName == ZoneNames::HAND || targetName == ZoneNames::DECK || targetName == ZoneNames::GRAVE) {
+            QList<const CardToMove *> stay;
+            QList<std::pair<Server_CardZone *, const CardToMove *>> redirected;
+            for (const CardToMove *cardToMove : _cards) {
+                const Server_Card *card = startzone->getCard(cardToMove->card_id());
+                Server_CardZone *ownerZone = nullptr;
+                if (card && card->getAnnotation().contains(QLatin1String("Owner:"))) {
+                    Server_Player *owner = effectsupport::cardOwner(
+                        game, card, qobject_cast<Server_Player *>(startzone->getPlayer()));
+                    if (owner && owner != targetzone->getPlayer()) {
+                        ownerZone = owner->getZones().value(targetName);
+                    }
+                }
+                if (ownerZone) {
+                    redirected.append({ownerZone, cardToMove});
+                } else {
+                    stay.append(cardToMove);
+                }
+            }
+            if (!redirected.isEmpty()) {
+                Response::ResponseCode result = Response::RespOk;
+                for (const auto &[ownerZone, cardToMove] : redirected) {
+                    const CrossOwnerMoves allowOwnerZone(this);
+                    const Response::ResponseCode code = moveCard(ges, startzone, {cardToMove}, ownerZone, xCoord,
+                                                                 yCoord, fixFreeSpaces, undoingDraw, isReversed);
+                    if (code != Response::RespOk && result == Response::RespOk) {
+                        result = code;
+                    }
+                }
+                if (!stay.isEmpty()) {
+                    const Response::ResponseCode code =
+                        moveCard(ges, startzone, stay, targetzone, xCoord, yCoord, fixFreeSpaces, undoingDraw, isReversed);
+                    if (code != Response::RespOk && result == Response::RespOk) {
+                        result = code;
+                    }
+                }
+                return result;
+            }
+        }
+    }
+
     // A move that changes the controller is only allowed onto the table, unless a judge or a server effect does it.
     const bool changesController = startzone->getPlayer() != targetzone->getPlayer();
     const bool targetIsTable = targetzone->getType() == ServerInfo_Zone::PublicZone && targetzone->hasCoords();
