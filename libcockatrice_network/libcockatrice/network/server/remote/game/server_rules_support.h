@@ -380,6 +380,10 @@ rules::Match gateConditionHolds(Server_Game *game,
 /// True while a Layer 4/5 type or colour walk is judging a selector (printed types/keywords only).
 bool isGrantingTypes();
 
+/// Facts read halfway through a keyword removal or a pair check: the card still has a keyword or a partner that it may
+/// be about to lose, and a selector can ask for either, so they (and what is judged from them) aren't kept.
+bool readingHalfway();
+
 /// True when any face-up permanent has a static that adds, removes or sets types. Then no type test
 /// on a battlefield card can be trusted.
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library);

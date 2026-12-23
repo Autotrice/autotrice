@@ -171,6 +171,11 @@ struct ReplacementSpec
         /// ("you can't lose the game", "your opponents can't lose the game"). The life-end handler leaves that player
         /// in the game when a `LosesGame` effect would make them lose. A `ValidLoseReason$` narrows it to one cause.
         GameLossShieldLine,
+        /// S5c: `Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$ CantHappen`
+        /// ("you can't win the game", "your opponents can't win the game"). The life-end handler drops that player
+        /// from the winners when a `WinsGame` effect would make them win, so the game does not end. A
+        /// `ValidWinReason$` narrows it to one cause.
+        GameWinShieldLine,
         /// S5c: `Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You[.lifeGE<n>] | Result$ LT<m> |
         /// IsDamage$ True | ReplaceWith$ ReduceLoss` where the body limits the loss to the player's life above a
         /// floor (Worship, Ali from Cairo, Elderscale Wurm, Angel of Grace). Applied by lifeReplace's loss path.
@@ -804,8 +809,9 @@ struct ReplacementSpec
         bool anyPlayer = false; ///< no ValidPlayer$ (or Player): every player's pool, else only the holder's controller
     } loseManaConvert;
 
-    /// S5c: a `GameLossShieldLine`: who does not lose the game while the holder is on the battlefield.
-    struct GameLossShield
+    /// S5c: a `GameLossShieldLine`/`GameWinShieldLine`: who does not lose (or win) the game while the holder is
+    /// active.
+    struct GameEndShield
     {
         bool present = false;
         enum class Who
@@ -815,14 +821,18 @@ struct ReplacementSpec
             Player,   ///< `ValidPlayer$ Player`: every player
         };
         Who who = Who::You;
-        /// `ValidLoseReason$` verbatim (`LifeReachedZero`, `Milled`, ...); empty = every way of losing. A caller that
-        /// knows the reason only applies the shield when it matches.
-        QString loseReason;
-        /// Whether a player @p playerId loses the game from @p reason while the holder is controlled by
+        /// `ValidLoseReason$` (or, for a win shield, `ValidWinReason$`) verbatim (`LifeReachedZero`, `Milled`, ...);
+        /// empty = every way of losing or winning. A caller that knows the reason only applies the shield when it
+        /// matches.
+        QString reason;
+        /// A gate the server measures before the shield applies (`IsPresent$ Planeswalker.Gideon+YouCtrl` on
+        /// Gideon of the Trials); unconditional when not conditional.
+        StaticCondition condition;
+        /// Whether a player @p playerId loses (or wins) the game from @p reason while the holder is controlled by
         /// @p holderPlayerId. @p reason empty means the caller can't tell: only a shield for every reason applies.
-        [[nodiscard]] bool shields(int playerId, int holderPlayerId, const QString &reason) const
+        [[nodiscard]] bool shields(int playerId, int holderPlayerId, const QString &why) const
         {
-            if (!present || (!loseReason.isEmpty() && (reason.isEmpty() || loseReason != reason))) {
+            if (!present || (!reason.isEmpty() && (why.isEmpty() || reason != why))) {
                 return false;
             }
             switch (who) {
@@ -835,7 +845,7 @@ struct ReplacementSpec
             }
             return false;
         }
-    } gameLoss;
+    } gameLoss, gameWin;
 
     /// S5c: a `LifeReducedLine`: a life loss is limited so the total does not drop below @ref floor.
     struct LifeReduced
@@ -1084,8 +1094,8 @@ struct ReplacementSpec
                kind == DrawAmountLine || kind == SelfCantBeCountered || kind == GrantedCantBeCountered ||
                kind == SelfRegeneration || kind == DamageRedirectLine || kind == DamageBodyLine ||
                kind == MoveBodyLine || kind == EnterDayTimeLine || kind == LoseManaConvertLine ||
-               kind == ManaProduceLine || kind == GameLossShieldLine || kind == LifeReducedLine ||
-               kind == EnterPromptLine;
+               kind == ManaProduceLine || kind == GameLossShieldLine || kind == GameWinShieldLine ||
+               kind == LifeReducedLine || kind == EnterPromptLine;
     }
     [[nodiscard]] QString reason() const
     {

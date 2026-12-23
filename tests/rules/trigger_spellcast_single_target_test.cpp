@@ -20,10 +20,14 @@ TEST(TriggerSpellCastSingleTarget, ParsesWithTargetsValid)
     EXPECT_EQ(s.unsupported, QStringList{});
 }
 
-TEST(TriggerSpellCastSingleTarget, WithoutTargetsValidOrNotTrueStaysManual)
+TEST(TriggerSpellCastSingleTarget, TargetsValidIsOptionalAndOnlyTrueIsRead)
 {
-    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | IsSingleTarget$ True | Execute$ X").unsupported,
-              (QStringList{"trigger-param:SpellCast.IsSingleTarget"}));
+    // Without TargetsValid$ the trigger still waits for the target event, which says whether the spell can take
+    // another target (#2687).
+    const TriggerSpec bare = specOf("Mode$ SpellCast | ValidCard$ Card | IsSingleTarget$ True | Execute$ X");
+    EXPECT_TRUE(bare.singleTarget);
+    EXPECT_FALSE(bare.hasTargetsValid);
+    EXPECT_EQ(bare.unsupported, QStringList{});
     EXPECT_EQ(specOf("Mode$ SpellCast | TargetsValid$ Creature | IsSingleTarget$ False | Execute$ X").unsupported,
               (QStringList{"trigger-param:SpellCast.IsSingleTarget"}));
 }

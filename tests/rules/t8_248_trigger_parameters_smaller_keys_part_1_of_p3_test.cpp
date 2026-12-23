@@ -1,7 +1,7 @@
 // t8-248: trigger parameters, smaller keys (part 3 of 5): Taps reads `Attacker$` (whether the tap was the declaration
 // of an attacker) and the `+Active` / `+!Active` qualifier of `ValidPlayer$`; TapsForMana reads `Activator$`'s turn
 // relation; SpellCast reads `IsSingleTarget$` from the target event even without `TargetsValid$`; and
-// `ConditionCheckSVar$` on a T: line is read as the intervening-if gate. The keys this part cannot judge
+// `ConditionCheckSVar$` on a trigger is not read as the intervening-if gate. The keys this part cannot judge
 // (Shuffled's ShuffleFromEffect$, SpellCast's CanTargetOtherCondition$) keep their reasons. Scripts are made-up cards
 // in Forge syntax; no card names are branched on.
 
@@ -147,31 +147,29 @@ TEST(T8248TriggerParameters, SpellCastReadsIsSingleTargetWithoutTargetsValid)
     EXPECT_TRUE(hasModeReason(bad, QStringLiteral("IsSingleTarget"))) << joined(bad.unsupported).toStdString();
 }
 
-// Howl of the Horde: `ConditionCheckSVar$ RaidTest` on a T: line is the intervening-if count, read as the gate with
-// Forge's default GE1 compare.
-TEST(T8248TriggerParameters, ConditionCheckSVarIsReadAsTheGate)
+// `ConditionCheckSVar$` is judged when the trigger resolves. Read as the gate, a count that fails at first but would
+// hold by then would stop the offer, so the trigger stays manual, with or without a compare (#2697).
+TEST(T8248TriggerParameters, ConditionCheckSVarIsNotReadAsTheGate)
 {
     const TriggerSpec spec = parseTrigger(
         "Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | ConditionCheckSVar$ RaidTest | "
         "Execute$ X");
-    EXPECT_TRUE(spec.gate.hasSVarCheck);
-    EXPECT_EQ(spec.gate.svarName, QStringLiteral("RaidTest"));
-    EXPECT_EQ(spec.gate.svarCompare.op, ConditionCompare::GE);
-    EXPECT_EQ(spec.gate.svarCompare.value, 1);
-    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("ConditionCheckSVar"))) << joined(spec.unsupported).toStdString();
+    EXPECT_FALSE(spec.gate.conditional);
+    EXPECT_FALSE(spec.gate.hasSVarCheck);
+    EXPECT_TRUE(hasModeReason(spec, QStringLiteral("ConditionCheckSVar"))) << joined(spec.unsupported).toStdString();
 
-    // An explicit compare is read instead of the default.
     const TriggerSpec ge2 = parseTrigger("Mode$ SpellCast | ConditionCheckSVar$ RaidTest | "
                                          "ConditionSVarCompare$ GE2 | Execute$ X");
-    EXPECT_TRUE(ge2.gate.hasSVarCheck);
-    EXPECT_EQ(ge2.gate.svarCompare.op, ConditionCompare::GE);
-    EXPECT_EQ(ge2.gate.svarCompare.value, 2);
-    EXPECT_FALSE(hasModeReason(ge2, QStringLiteral("ConditionSVarCompare"))) << joined(ge2.unsupported).toStdString();
+    EXPECT_FALSE(ge2.gate.hasSVarCheck);
+    EXPECT_TRUE(hasModeReason(ge2, QStringLiteral("ConditionCheckSVar"))) << joined(ge2.unsupported).toStdString();
+    EXPECT_TRUE(hasModeReason(ge2, QStringLiteral("ConditionSVarCompare"))) << joined(ge2.unsupported).toStdString();
 
-    // A compare the gate cannot parse keeps the reason.
-    const TriggerSpec bad =
-        parseTrigger("Mode$ SpellCast | ConditionCheckSVar$ RaidTest | ConditionSVarCompare$ Twice | Execute$ X");
-    EXPECT_TRUE(hasModeReason(bad, QStringLiteral("ConditionCheckSVar"))) << joined(bad.unsupported).toStdString();
+    // The trigger's own intervening-if is still the gate, and the condition beside it keeps its reason.
+    const TriggerSpec both =
+        parseTrigger("Mode$ SpellCast | CheckSVar$ Other | ConditionCheckSVar$ RaidTest | Execute$ X");
+    EXPECT_TRUE(both.gate.hasSVarCheck);
+    EXPECT_EQ(both.gate.svarName, QStringLiteral("Other"));
+    EXPECT_TRUE(hasModeReason(both, QStringLiteral("ConditionCheckSVar"))) << joined(both.unsupported).toStdString();
 }
 
 // Psychogenic Probe: `ShuffleFromEffect$ True` needs the Shuffled event to say whether a spell or ability caused the

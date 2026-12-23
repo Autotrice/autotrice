@@ -106,7 +106,7 @@ TEST(T8_140GrantedAbilitiesTest, AttachedByValidMatchesAnyAttachedCard)
 }
 
 // Tazri, Stalwart Survivor: `hasAbility Activated.otherAbility` asks whether the card has an activated ability
-// besides the granted one. The card's facts hold only its own abilities, so any activated ability is another one.
+// besides the granted one, which the card's facts count too (hasActivatedAbility).
 TEST(T8_140GrantedAbilitiesTest, HasAbilityOtherActivatedReadsTheCardsFacts)
 {
     const ValidSelector selector = ValidSelector::parse("Card.hasAbility Activated.otherAbility");
@@ -115,9 +115,12 @@ TEST(T8_140GrantedAbilitiesTest, HasAbilityOtherActivatedReadsTheCardsFacts)
     CardFacts card;
     card.activatedAbilitiesKnown = true;
     EXPECT_EQ(selector.matches(card), Match::No);
-    card.hasActivatedAbility = true;
+    card.hasActivatedAbility = true; // the granted one alone is no other ability
+    EXPECT_EQ(selector.matches(card), Match::No);
+    card.hasOtherActivatedAbility = true;
     EXPECT_EQ(selector.matches(card), Match::Yes);
     card.hasActivatedAbility = false;
+    card.hasOtherActivatedAbility = false;
     card.activatedAbilitiesKnown = false;
     EXPECT_EQ(selector.matches(card), Match::Unknown);
 }

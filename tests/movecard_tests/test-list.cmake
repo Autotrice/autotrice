@@ -187,6 +187,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_1940_tgt_constraints_enforcement_test
   fix_2106_archon_valor_cast_test
   fix_2121_charm_targets_test
+  fix_2579_mana_ability_facts_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test
@@ -817,6 +818,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_031_effect_memory_small_single_effect_pieces_2_test
   t8_094_copies_and_tokens_small_single_effect_pieces_test
   t8_089_condition_gates_conditiondefined_test
+  t8_040_replacement_bodies_smaller_keys_part_2_of_test
   train_t8_106_effect_that_carries_its_own_activated_abilitie_test
   t8_183_copypermanent_subjects_enchanted_exiled_imprin_test
   t8_184_copypermanent_subjects_sacrificed_remembered_z_test
@@ -851,9 +853,11 @@ set(MOVECARD_STANDARD_TESTS
   t8_407_damage_prevention_filters_test
   t8_417_zone_moves_that_leave_a_static_effect_test
   t8_412_turn_face_up_replacements_test
+  train_t8_355_for_each_loop_bodies_smaller_keys_part_p5_test
   train_t8_421_counts_over_this_turn_history_test
   train_t8_409_destroy_and_counter_replacements_test
   train_t8_425_new_controllers_and_token_owners_test
+  t8_430_attach_choices_and_targets_test
   train_t8_431_mana_ability_costs_with_x_test
   t8_420_target_count_and_target_forms_test
   t8_432_mana_ability_costs_with_fixed_parts_test
