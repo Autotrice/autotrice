@@ -67,6 +67,10 @@ inline bool playerFilter(const QString &text,
         base == QLatin1String("Player.ActivePlayer")) {
         base = QStringLiteral("Player");
         activeValue = 1;
+    } else if (base == QLatin1String("Player.!Active") || base == QLatin1String("NotActivePlayer")) {
+        // Price of Glory writes `Activator$ Player.!Active`: any player, when it is not their turn.
+        base = QStringLiteral("Player");
+        activeValue = -1;
     } else if (base == QLatin1String("Opponent.Active")) {
         base = QStringLiteral("Opponent");
         activeValue = 1;
@@ -326,17 +330,22 @@ inline bool readTriggerController(const ScriptAbility &trigger,
 /// there (a static, a delayed trigger) has a number. False when a name is unknown or a range runs backwards.
 inline bool parsePhaseSteps(const QString &text, bool priorityOnly, QList<int> &out)
 {
+    // Forge's own step names, plus the joined spellings its scripts also use ("BeginCombat").
     static const QHash<QString, int> numbers = {{"Untap", 0},
                                                 {"Upkeep", 1},
                                                 {"Draw", 2},
                                                 {"Main1", 3},
+                                                {"Precombat Main", 3},
+                                                {"Begin Combat", 4},
                                                 {"BeginCombat", 4},
                                                 {"Declare Attackers", 5},
                                                 {"Declare Blockers", 6},
                                                 {"First Strike Damage", 7},
                                                 {"Combat Damage", 7},
+                                                {"End Combat", 8},
                                                 {"EndCombat", 8},
                                                 {"Main2", 9},
+                                                {"Postcombat Main", 9},
                                                 {"End of Turn", 10},
                                                 {"End Of Turn", 10},
                                                 {"Cleanup", 11}};

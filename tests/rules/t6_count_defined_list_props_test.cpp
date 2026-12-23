@@ -73,6 +73,23 @@ TEST(T6CountDefinedListProps, SharesCardTypesCountsTheLargestTypeGroup)
     EXPECT_EQ(eval("Remembered$SharesCardTypes", board), std::nullopt);
 }
 
+TEST(T6CountDefinedListProps, RememberedSizeCountsTheRememberedPlayersToo)
+{
+    BoardView board;
+    board.remembered = QList<CardFacts>{card("A", 1, 1), card("B", 2, 2)};
+    board.rememberedPlayerCount = 1; // a RepeatEach pass player is in Forge's remembered set
+    EXPECT_EQ(eval("Count$RememberedSize", board), 3);
+    EXPECT_EQ(eval("Count$RememberedSize/Minus.1", board), 2);
+    // Remembered$Amount is cards-only (Dark Deal's script notes it does not consider the player), and so is a
+    // property of the cards.
+    EXPECT_EQ(eval("Remembered$Amount", board), 2);
+    EXPECT_EQ(eval("Remembered$DifferentCardNames", board), 2);
+    // Without a produced list the count stays unknown, never zero.
+    board.remembered.reset();
+    board.rememberedPlayerCount.reset();
+    EXPECT_EQ(eval("Count$RememberedSize", board), std::nullopt);
+}
+
 TEST(T6CountDefinedListProps, ValidLibraryCountsTheTargetedPlayersLibrary)
 {
     BoardView board;

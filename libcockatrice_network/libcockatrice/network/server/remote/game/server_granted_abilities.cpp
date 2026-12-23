@@ -106,6 +106,11 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
     const bool youControl = card->getZone() && card->getZone()->getPlayer() == line.player;
     rules::CardFacts facts = serverrules::factsOf(library, card, youControl, line.source == card,
                                                   line.source->getParentCard() == card, line.source);
+    // COMBAT-SELECTOR-PROPS: a keyword grant's Affected$ may name the source's combat relations
+    // (blockingSource / blockedBySource); the walk's own board is the one they are read from.
+    if (game) {
+        serverrules::fillCombatRelations(facts, card, line.source, nullptr, game->getCombat(), line.player);
+    }
     if (line.effect) {
         serverrules::markRemembered(facts, *line.effect, card);
     }

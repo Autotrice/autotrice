@@ -2178,6 +2178,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                                           "LibraryPosition",
                                           "TargetMin",
                                           "TargetMax",
+                                          "TargetValidTargeting",
                                           "ChangeNum",
                                           "Defined",
                                           "RememberChanged",
@@ -2325,9 +2326,25 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.append(QStringLiteral("targets:ChangeZone.TgtZone"));
     }
     if (ability.has(QStringLiteral("TargetType"))) {
-        // A spell only: moving an ability off the stack is not resolved.
-        if (!fromStack || ability.param(QStringLiteral("TargetType")).trimmed() != QLatin1String("Spell")) {
+        // A spell only: moving an ability off the stack is not resolved. The controller word (`Spell.OppCtrl`,
+        // `Spell.YouCtrl`) narrows which spells, and the server filters the offered stack cards by it.
+        const QString type = ability.param(QStringLiteral("TargetType")).trimmed();
+        const bool spellForm = type == QLatin1String("Spell") || type == QLatin1String("Spell.OppCtrl") ||
+                               type == QLatin1String("Spell.YouCtrl");
+        if (!fromStack || !spellForm) {
             reasons.append(QStringLiteral("targets:ChangeZone.TargetType"));
+        }
+    }
+    if (ability.has(QStringLiteral("TargetValidTargeting"))) {
+        // T5-TARGET-KEYS: the targeted spell must itself target what the filter names ("exile target instant or
+        // sorcery spell that targets you", Shell of the Last Kappa). Only a stack move has such a spell; the server
+        // checks the filter on every offered spell and on the drawn arrow.
+        const bool filterRead =
+            fromStack && targetValidTargetingReasons(ability.param(QStringLiteral("TargetValidTargeting")),
+                                                     QStringLiteral("param:ChangeZone.TargetValidTargeting"))
+                             .isEmpty();
+        if (!filterRead) {
+            reasons.append(QStringLiteral("param:ChangeZone.TargetValidTargeting"));
         }
     }
     if (!ability.has(QStringLiteral("ValidTgts"))) {

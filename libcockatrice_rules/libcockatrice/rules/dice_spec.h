@@ -73,6 +73,14 @@ inline QString rolledDiceParam()
     return QStringLiteral("RolledDice");
 }
 
+/// The comma-separated dice that count after the ignored ones are dropped (an advantage line's lowest die,
+/// `IgnoreLower$`), in roll order. A RolledDie event is noted only for these: an ignored roll never happened (CR
+/// 706.6), so it neither triggers nor advances the `Number$` ordinal.
+inline QString rolledKeptParam()
+{
+    return QStringLiteral("RolledKept");
+}
+
 /// The `name=value,name=value` SVars a roll stores for the links after it (the chosen die, the others, even/odd
 /// counts).
 inline QString rolledStoreParam()

@@ -75,7 +75,8 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
         // R2c2: a keyword on the same line is granted after the removal ("loses all other abilities and has defender")
         "AddKeyword",
         // layers 4/5 of the same line: TypeGrant and ColorStatic judge these
-        "AddType", "SetColor", "RemoveType", "RemoveCardTypes", "RemoveCreatureTypes", "RemoveArtifactTypes",
+        "AddType", "SetColor", "AddColor", "RemoveType", "RemoveCardTypes", "RemoveCreatureTypes",
+        "RemoveArtifactTypes",
         // CONT-BECOMES: a land-type removal rides on the same line (Alpine Moon); TypeGrant applies it first.
         "RemoveLandTypes"};
     // HIDDEN-KW: "loses all abilities and can't attack or block" - the combat restriction beside the removal is

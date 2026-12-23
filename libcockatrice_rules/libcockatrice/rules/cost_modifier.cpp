@@ -225,11 +225,12 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             mod.applies = Applies::SpecialAction;
         } else if (!spellOnly && !activatedOnly && !specialOnly && mod.applies == Applies::Any &&
                    mod.validSpellSelector.isSupported() && !xCost) {
-            // A union of a spell and an ability filter (`Spell,Activated.!ManaAbility`): the pricing seam judges it
-            // against the spell being priced, and vetoes an ability whose kind it cannot tell (paid by hand).
+            // A union of a spell and an ability filter (`Spell,Activated.!ManaAbility`, Tithe Taker): the pricing seam
+            // judges the spell half, but never charges the ability half (paid by hand), so the static stays manual.
+            mod.abilityHalfUnpriced = true;
+            mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
         } else {
-            // A filter the server can't test, or a union of a spell and an ability filter, would price every
-            // spell or ability: the static stays manual.
+            // A filter the server can't test would price every spell or ability: the static stays manual.
             mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
         }
     }

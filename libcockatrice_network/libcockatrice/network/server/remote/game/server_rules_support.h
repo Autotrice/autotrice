@@ -374,7 +374,8 @@ rules::Match gateConditionHolds(Server_Game *game,
                                 const rules::CardFace &face,
                                 const Server_Player *controller,
                                 const Server_Card *source,
-                                const Server_Card *triggeredCard = nullptr);
+                                const Server_Card *triggeredCard = nullptr,
+                                const rules::TriggerContext *context = nullptr);
 
 /// True while a Layer 4/5 type or colour walk is judging a selector (printed types/keywords only).
 bool isGrantingTypes();

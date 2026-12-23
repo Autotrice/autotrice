@@ -73,12 +73,16 @@ struct CopySpec
     }
 
     // CopyPermanent token flags.
-    bool tapped = false;      ///< `TokenTapped$ True`
-    bool attacking = false;   ///< `TokenAttacking$ True`
-    bool populate = false;    ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
-    QStringList pumpKeywords; ///< `PumpKeywords$ Haste & Flying`, in order
-    QStringList addTypes;     ///< `AddTypes$ Artifact & Legendary`, in order
-    QStringList addKeywords;  ///< `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
+    bool tapped = false;    ///< `TokenTapped$ True`
+    bool attacking = false; ///< `TokenAttacking$ True`
+    /// `TokenAttacking$ TriggeredAttackedTarget`: the tokens attack the player the trigger saw attacked (Echoing
+    /// Assault), read from the event record instead of asking or using the source's own attack.
+    bool attackingTriggeredTarget = false;
+    bool populate = false;      ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
+    QStringList pumpKeywords;   ///< `PumpKeywords$ Haste & Flying`, in order
+    QStringList addTypes;       ///< `AddTypes$ Artifact & Legendary`, in order
+    QStringList addKeywords;    ///< `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
+    QStringList removeKeywords; ///< `RemoveKeywords$ Soulbond & Flying`: the copy loses these keywords
     /// Clone `NewName$ <name>`: "except its name is X" (CR 707.9b). The copy keeps that name, and a copy of the copy
     /// has it too.
     QString newName;
@@ -104,6 +108,7 @@ struct CopySpec
     QStringList setCreatureTypes;   ///< the new creature types, in order; replace the copied creature subtypes
     bool setsColor = false; ///< CopyPermanent `SetColor$ Red[ & Blue]` or `Black,Green`: "except it's red" (CR 707.9b)
     QStringList setColors;  ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
+    QStringList addColors;  ///< CopyPermanent `AddColors$ Black & Red`: "in addition to its other colors"
     bool setsPower = false;
     bool setsToughness = false;
     int setPower = 0;     ///< `SetPower$`, valid when setsPower
@@ -113,9 +118,17 @@ struct CopySpec
     QString durationText;                    ///< as written, empty when absent
 
     // CopySpellAbility.
-    bool mayChooseTarget = false; ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
-    QString targetType;           ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
+    bool mayChooseTarget = false;    ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
+    QString targetType;              ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
     StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader
+    /// `TargetValidTargeting$`: what the targeted stack object must itself target (a player word or a card
+    /// selector). Empty when absent; the shared reader judges the value in effects/copy_spell.cpp.
+    QString targetValidTargeting;
+    /// `RememberNewCard$ True` / `RememberCopies$ True`: the copies this link makes join the resolve's remembered
+    /// set, so a later link names them (`Defined$ Remembered`). The server files them under one token group, the
+    /// way a Token link's tokens are filed, and the chain pauses before the first link that reads them.
+    bool rememberNewCard = false;
+    bool rememberCopies = false;
 
     // Clone.
     /// Q5a: a Clone whose `Defined$` names the card to copy (`Self`, `Remembered`, `Imprinted`, `ChosenCard`,
@@ -170,6 +183,17 @@ struct CopySpec
     {
         return api == Api::CopyPermanent && pumpKeywords == QStringList{QStringLiteral("Haste")} &&
                duration == Duration::UntilYourNextTurn && !populate;
+    }
+
+    /// COPY-POPULATE-HASTE: `Populate$ True` whose only pump is `Haste` and which also leaves the new token at the
+    /// next end step (`AtEOT$`). The Haste is not a copy exception there: it is applied as a buff on the token
+    /// (copy_permanent_handler.cpp armHaste) instead of a copy mod, so the populate stays automated. Any other
+    /// pump keyword, or a populate with no end-step duty, is still a copy exception (the token would keep the
+    /// keyword past the turn the pump covers).
+    [[nodiscard]] bool populatePumpsHasteAtEot() const
+    {
+        return api == Api::CopyPermanent && populate && pumpKeywords == QStringList{QStringLiteral("Haste")} &&
+               atEot != TokenEffect::EndStep::None;
     }
 
     /// Short reasons for the coverage report, deduplicated, in the order met.

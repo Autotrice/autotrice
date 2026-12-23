@@ -49,6 +49,10 @@ struct AnimateSpec
     /// Animate: the animated permanent. `Defined$ Self`.
     bool defineSelf = false;
     bool defineTargeted = false;   ///< `Defined$ Targeted`: the target chosen earlier in the chain
+    /// The exact target-naming form `defineTargeted` read (`Targeted`, or `ParentTarget` for the target of the
+    /// targeted link just before this one). The handler resolves this form, so a multi-target parent link names
+    /// every one of its permanents instead of the chain's whole target list.
+    QString defineTargetedForm;
     bool defineRemembered = false; ///< `Defined$ Remembered`: the cards an earlier link of the chain remembered
     bool defineTriggered = false;  ///< `Defined$ TriggeredCard[LKICopy]`: the permanent whose event set the trigger off
     /// LKI-TRIGGERED: the `Triggered<...>LKICopy` spelling `defineTriggered` read (empty: `TriggeredCard`). The
@@ -152,9 +156,13 @@ struct AnimateSpec
     QStringList statics;
     /// A `statics` line names an SVar of the face. Only read from that face, so it needs `Defined$ Self`.
     bool staticsNameSvars = false;
-    /// A StaticEffect$'s `AddReplacementEffect$`: if the permanent would leave the battlefield, it is exiled instead.
-    /// Set by ZoneMoveSpec::animateOfStaticEffect only; an Animate's own `Replacements$` stays unsupported.
+    /// A `Replacements$` line's Moved replacement: if the permanent would leave the battlefield, it is exiled instead.
+    /// Set by ZoneMoveSpec::animateOfStaticEffect (a StaticEffect$'s `AddReplacementEffect$`) and by an Animate's own
+    /// `Replacements$` when the event has no `Destination$`.
     bool exileIfLeaves = false;
+    /// The same `Replacements$` replacement limited to `Destination$ Graveyard`: if the permanent would die, it is
+    /// exiled instead (a bounce or a shuffle still moves it normally).
+    bool exileIfDies = false;
 
     /// Stable reasons: `param:<key>`, `grants:<key>`, `defined:<value>`, `duration:<value>`,
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,

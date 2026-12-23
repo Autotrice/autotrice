@@ -378,7 +378,7 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     readValidTgts(line, s);
     readTargetCounts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
-    if (!s.defined.isEmpty() && !isCardRef(s.defined)) {
+    if (!s.defined.isEmpty() && !isCardRef(s.defined) && s.defined != QLatin1String("Remembered")) {
         addReason(s, QStringLiteral("defined:") + s.defined);
     }
     // The shared-type keys compare this link's target with the card the exchange names beside it, so both must name
@@ -534,6 +534,9 @@ bool isSinglePlayerRef(const QString &value)
         case PlayerSpec::Kind::LifeEquals:
         // The owner of the link's single target: definedresolver reads it from the target.
         case PlayerSpec::Kind::TargetedOwner:
+        // The controller of the cards an earlier link of the chain remembered: script_support keeps it to a chain
+        // with such a producer, and definedresolver reads the set at resolve.
+        case PlayerSpec::Kind::RememberedController:
             return true;
         default:
             return false;

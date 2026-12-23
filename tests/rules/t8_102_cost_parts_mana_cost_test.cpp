@@ -87,10 +87,21 @@ TEST(T8CostPartsManaCost, FixedCounterFromTheSourceNamedByNicknameIsRun)
 TEST(T8CostPartsManaCost, OtherPartsStillNameTheirReason)
 {
     // The pack's other keys stay manual until a later slice of the mechanism pays them.
-    EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any"),
-              QStringList{QStringLiteral("mana-cost:CollectEvidence<3>")});
+    EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T CollectEvidence<X> | Produced$ Any"),
+              QStringList{QStringLiteral("mana-cost:CollectEvidence<X>")});
     EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T Forage | Produced$ Combo Any | Amount$ 2"),
               QStringList{QStringLiteral("mana-cost:Forage")});
     EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T untapYType<1/Land.OppCtrl/land> | Produced$ G"),
               QStringList{QStringLiteral("mana-cost:untapYType<1/Land.OppCtrl/land>")});
+}
+
+TEST(T8CostPartsManaCost, CollectEvidenceIsAGraveyardPickByManaValue)
+{
+    // t8-432: collect evidence N exiles any number of graveyard cards whose mana values total N.
+    const ManaAbility ability = abilityOf("AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any");
+    EXPECT_TRUE(ability.isSupported()) << ability.unsupported.join(',').toStdString();
+    EXPECT_EQ(ability.cardPick.kind, QStringLiteral("ExileFromGrave"));
+    EXPECT_EQ(ability.cardPick.amount, 3);
+    EXPECT_TRUE(ability.cardPick.totalManaValue);
+    EXPECT_FALSE(ability.cardPick.wholeHand);
 }

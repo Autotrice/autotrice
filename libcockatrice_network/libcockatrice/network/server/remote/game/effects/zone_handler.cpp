@@ -4379,10 +4379,13 @@ private:
                     ctx.game, card, holderOf(card), originOf(card), destination, x, spec.tapped, QString(), false,
                     spec.gainControl ? ctx.caster : nullptr, pickCounterType, pickCounterAmount));
             }
-            // Remembered once its move is planned: a card the plan does not move has no LKI to keep.
-            if ((spec.rememberChanged || spec.rememberTargets || spec.rememberLki) && ctx.remembered &&
-                !ctx.remembered->cards.contains(card)) {
-                ctx.remembered->cards.append(card);
+            // Remembered once its move is planned: a card the plan does not move has no LKI to keep. It marks the
+            // set produced so a later link of this resolve reads it (a `Remembered$Amount` gate included).
+            if ((spec.rememberChanged || spec.rememberTargets || spec.rememberLki) && ctx.remembered) {
+                if (!ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+                ctx.remembered->produced = true;
             }
             if (destination == QLatin1String(ZoneNames::TABLE)) {
                 enterItems.append(makePreMoveEnterItem(card, enterer, QString(), false, spec.tapped, pickCounterType,
