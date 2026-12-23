@@ -8565,6 +8565,22 @@ QString runResolveSegment(SegmentContext &seg,
         }
         const bool isNoOpLink = api == QLatin1String("Nothing") || api == QLatin1String("DamageResolve") ||
                                 api == QLatin1String("Cleanup") || link.isSpellSelfExile();
+        // A count of remembered cards in a zone is wrong while an earlier link's move of them is only planned. The
+        // planning board follows permanents that leave, nothing else.
+        handlerContext.rememberedMoved = false;
+        if (!steps.isEmpty()) {
+            bool moves = false;
+            for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
+                moves = moves || rules::linkfacts::movesCardsOffBoard(supportedLinks.at(earlier));
+            }
+            for (const Server_Card *each : std::as_const(remembered.cards)) {
+                handlerContext.rememberedMoved =
+                    handlerContext.rememberedMoved ||
+                    (moves && each &&
+                     (!each->getZone() || each->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+                      leaving.contains(each)));
+            }
+        }
         if (!steps.isEmpty() && allowPause && !isNoOpLink) {
             const QString definedParam = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
             const bool targetedLink = link.has(QStringLiteral("ValidTgts"));
@@ -8626,6 +8642,11 @@ QString runResolveSegment(SegmentContext &seg,
                 readsPendingTokenMemory(link, tokenImprintPending)) {
                 // The tokens an earlier Token link of this chain makes exist only once its steps run, so this link
                 // is planned in the resumed segment, on the real board (the remembered list then holds them).
+                shouldPause = true;
+            }
+            if (!shouldPause && handlerContext.rememberedMoved && !seg.repeatPass.contains(linkIndex) &&
+                rules::linkfacts::countsRememberedInZone(link, *handlerContext.svars)) {
+                // Planned in the resumed segment, once the remembered cards are where the earlier link puts them.
                 shouldPause = true;
             }
             if (shouldPause && !seg.isResume && !targetedLink) {

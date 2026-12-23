@@ -243,6 +243,9 @@ struct EffectPlanContext
     /// CR 702.131c: an instant/sorcery with Ascend whose caster controls 10+ permanents projects city's blessing
     /// during planning before the resolve grants it.
     bool plannedAscend = false;
+    /// An earlier link of this plan moves remembered cards to where the planning board doesn't show them, so an amount
+    /// that counts remembered cards in a zone can't be read yet: it is refused, never counted as zero.
+    bool rememberedMoved = false;
     /// Set to true when an amount counts cards inside a library (PromptCursor::readLibraryCards); may be null.
     bool *readLibraryCards = nullptr;
     /// Fill each battlefield card's owner (`Permanent.TargetedPlayerOwn` and the like) from the owner the server

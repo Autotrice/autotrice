@@ -289,7 +289,7 @@ TEST(T5CountDefinedListProps, HandAndLibrarySelectorsKeepToTheCastersOwnCards)
         EXPECT_TRUE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
     for (const char *text :
-         {"Count$ValidHand Card", "Count$ValidHand Card.nonLand",
+         {"Count$ValidHand Card", "Count$ValidHand Card.nonLand", "Count$ValidHand Creature.Legendary+IsRemembered",
           "Count$ValidLibrary Creature.IsRemembered", "Count$ValidLibrary Land.YourTeamCtrl",
           "Count$ValidLibrary Creature.YouOwn,Artifact", "Count$ValidHand Card.!YouOwn",
           "Count$ValidHand Card.YouDontOwn", "Count$ValidHand Card.nonYouOwn"}) {
