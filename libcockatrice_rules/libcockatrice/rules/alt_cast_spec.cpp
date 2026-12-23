@@ -473,11 +473,21 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     }
     const QString validSA = line.param(QStringLiteral("ValidSA")).trimmed();
     if (validSA != QLatin1String("Spell") && validSA != QLatin1String("Spell.Self")) {
-        out.reasons.append(QStringLiteral("validSA:") + validSA);
+        // The shared spell selector judges a `Spell.<prop>` form against the spell being cast (Spell.Samurai is a
+        // card property). A form it does not read, or one for an ability, keeps the reason.
+        out.saSelector = SpellAbilitySelector::parse(validSA);
+        if (!out.saSelector.isSupported() || !out.saSelector.namesSpell() || out.saSelector.namesActivated()) {
+            out.saSelector = SpellAbilitySelector();
+            out.reasons.append(QStringLiteral("validSA:") + validSA);
+        }
     }
     if (line.has(QStringLiteral("ValidCard")) &&
         line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
-        out.reasons.append(QStringLiteral("validCard:") + line.param(QStringLiteral("ValidCard")).trimmed());
+        out.validCardSelector = ValidSelector::parse(line.param(QStringLiteral("ValidCard")).trimmed());
+        if (!out.validCardSelector.isSupported()) {
+            out.validCardSelector = ValidSelector();
+            out.reasons.append(QStringLiteral("validCard:") + line.param(QStringLiteral("ValidCard")).trimmed());
+        }
     }
     if (line.has(QStringLiteral("ValidPlayer")) &&
         line.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {

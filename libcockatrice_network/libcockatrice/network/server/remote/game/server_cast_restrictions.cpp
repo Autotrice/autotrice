@@ -354,6 +354,18 @@ QString activationRefusal(Server_Game *game,
             (p.spec.sa == Sa::ActivatedTapCost && !hasTapCost)) {
             return false;
         }
+        if (!p.spec.saSelector.source.isEmpty()) {
+            // A compound `Activated.` filter (`Activated.!ManaAbility+!Loyalty`): the parser accepts only kinds read
+            // here, so every fact it names is known.
+            rules::SpellAbilityFacts facts;
+            facts.isActivatedAbility = true;
+            facts.isManaAbility = isMana;
+            facts.isLoyaltyAbility = isLoyalty;
+            facts.isTapCost = hasTapCost;
+            if (p.spec.saSelector.matches(facts) == rules::Match::No) {
+                return false;
+            }
+        }
         if (p.spec.combatOnly && (game->getActivePhase() < 4 || game->getActivePhase() > 8)) {
             return false; // W23-1: `Phases$ BeginCombat->EndCombat`
         }

@@ -33,9 +33,12 @@ TEST(CopyPumpKeywords, WithoutAtEot)
     EXPECT_FALSE(
         reasons("SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Flying | PumpDuration$ EOT").isEmpty());
     // A populate copies with no exceptions, so its pumped keywords stay manual: the handler refuses them (#2290).
-    EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste | AtEOT$ Sacrifice")
+    // Haste on a token that leaves at the next end step is the one it applies, as a buff (#2680).
+    EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste | AtEOT$ Sacrifice").isEmpty());
+    EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Flying | AtEOT$ Sacrifice")
                     .contains(QStringLiteral("copy:exceptions")));
-    // Haste until end of turn is no exception for a populate (pumpIsHasteUntilEot is false there), so it stays manual.
+    // Without the end-step duty the populate's Haste stays manual, even until end of turn (pumpIsHasteUntilEot is false
+    // there).
     EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste | PumpDuration$ EOT")
                     .contains(QStringLiteral("copy:exceptions")));
 }
