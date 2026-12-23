@@ -2106,6 +2106,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.timesKicked = qMax(0, card->getTimesKicked());
         facts.solvedKnown = true;
         facts.solved = card->isSolved();
+        // OPT-ATTACK-COST: the exert mark (Combat Celebrant's `notExertedThisTurn`), spent at the next untap step.
+        facts.exertedKnown = true;
+        facts.exerted = card->getExerted();
         facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
         facts.evoked = card->isEvoked();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
@@ -4118,6 +4121,16 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                 (mine ? board.yourExile : board.oppExiles).append(facts);
             }
             board.exileKnown = true;
+        }
+        if (const Server_CardZone *command = player->getZones().value(ZoneNames::COMMAND)) {
+            for (const Server_Card *card : command->getCards()) {
+                rules::CardFacts facts =
+                    buildFacts(library, card, mine, card == source, false, source, true, &typesMutable);
+                facts.ownerKnown = true; // the command zone lists each card under its owner
+                facts.youOwn = mine;
+                board.commandZone.append(facts);
+            }
+            board.commandKnown = true;
         }
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;

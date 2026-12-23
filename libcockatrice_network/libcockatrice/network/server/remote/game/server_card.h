@@ -670,6 +670,11 @@ private:
     // record. Filled where the offer is created (server_trigger_offers.cpp); read through getOfferedEvent() or the
     // per-field accessors below.
     TriggerEventRecord offeredEvent;
+    /// SPAWNER-REF: the event record of the trigger that spawned this link (a reflexive trigger's parent or a delayed
+    /// trigger's creator), for `Defined$ Spawner>...`. Kept beside @ref offeredEvent: the link's own event stays what
+    /// the bare `Triggered*` names read. Empty for every offer that was not spawned by one.
+    TriggerEventRecord spawnerEvent;
+    bool spawnerEventSet = false;
     /// G1a: the members of a grouped trigger offer after the current one (offeredEvent and offeredTriggerSource), in
     /// the order they resolve. Empty for every other token. Z: the token (gone with it, so declining declines the
     /// group); R: no (the count is offer_count in the card info); U: yes (the resolve record names the member it took).
@@ -690,8 +695,9 @@ private:
 public:
     /// Every field of this card (board attributes, links, offer data and the whole CardRulesState) as a value.
     [[nodiscard]] Server_CardState captureAll() const;
-    /// Puts back ALL of @p state in place, including what CardRulesState::restore() keeps live (activeFace, summoningSick,
-    /// damage, resolving, phasing). Writes the fields directly: no events, no triggers, no zone bookkeeping.
+    /// Puts back ALL of @p state in place, including what CardRulesState::restore() keeps live (activeFace,
+    /// summoningSick, damage, resolving, phasing). Writes the fields directly: no events, no triggers, no zone
+    /// bookkeeping.
     void restoreAll(const Server_CardState &state);
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
     ~Server_Card() override;
@@ -1777,6 +1783,20 @@ public:
     void setOfferedEvent(const TriggerEventRecord &event)
     {
         offeredEvent = event;
+    }
+    /// SPAWNER-REF: the spawning trigger's record, if this offer was made by one (a reflex or delayed trigger).
+    const TriggerEventRecord &getSpawnerEvent() const
+    {
+        return spawnerEvent;
+    }
+    bool hasSpawnerEvent() const
+    {
+        return spawnerEventSet;
+    }
+    void setSpawnerEvent(const TriggerEventRecord &event)
+    {
+        spawnerEvent = event;
+        spawnerEventSet = true;
     }
     /// G1a: how many members a trigger offer stands for (1 for an ungrouped offer).
     int getOfferCount() const
