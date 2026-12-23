@@ -9,6 +9,7 @@
 
 #include <QMap>
 #include <QRegularExpression>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
@@ -561,6 +562,61 @@ inline bool svarStableAfter(const QString &text, const Writes &writes)
 {
     Reads reads;
     return svarReads(text, reads) && !conflicts(reads, writes);
+}
+
+/// True when @p link may move a card that is not on the battlefield, or put one onto it. The board a later amount is
+/// planned against doesn't show such a move (it only models permanents that leave), so a remembered card is still read
+/// in its old zone. Unknown effects count as moving.
+inline bool movesCardsOffBoard(const ScriptAbility &link)
+{
+    static const QSet<QString> still = {"Animate",       "AnimateAll",    "BecomeMonarch", "ChooseCard", "ChooseColor",
+                                        "ChooseNumber",  "ChoosePlayer",  "ChooseType",    "Cleanup",    "DamageAll",
+                                        "DamageResolve", "DealDamage",    "Destroy",       "DestroyAll", "Effect",
+                                        "GainControl",   "GainLife",      "LookAt",        "LoseLife",   "NameCard",
+                                        "Nothing",       "PeekAndReveal", "Pump",          "PumpAll",    "PutCounter",
+                                        "PutCounterAll", "RemoveCounter", "Reveal",        "RevealHand", "Sacrifice",
+                                        "SacrificeAll",  "Shuffle",       "StoreSVar",     "Tap",        "TapAll",
+                                        "TargetOnly",    "Token",         "Untap",         "UntapAll"};
+    if (still.contains(link.api)) {
+        return false;
+    }
+    if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
+        return link.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield");
+    }
+    return true;
+}
+
+/// True when some amount or condition of @p link passes @p test. Text parameters and the next link are not amounts.
+template <typename Test>
+bool anyAmount(const ScriptAbility &link, const QMap<QString, QString> &svars, const Test &test)
+{
+    for (const auto &[key, value] : link.params) {
+        if (key == QLatin1String("SubAbility") || key.endsWith(QLatin1String("Description"))) {
+            continue;
+        }
+        QString text = value.trimmed();
+        if (key.endsWith(QLatin1String("SVarCompare"))) {
+            text = text.mid(2); // `GEX`: the operand after the two-letter operator
+        }
+        bool number = false;
+        text.toInt(&number);
+        if (text.isEmpty() || number ||
+            (!text.contains(QLatin1Char('$')) && !svars.contains(text) && !svars.contains(text.mid(1)))) { // `-X`, `+X`
+            continue;
+        }
+        const CountExpr expr = CountExpr::parseAmount(text, svars);
+        if (expr.isSupported() && test(expr)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// True when @p link counts remembered cards by the zone they are in, so it must be read after an earlier link moved
+/// them.
+inline bool countsRememberedInZone(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    return anyAmount(link, svars, [](const CountExpr &expr) { return expr.countsRememberedInZone(); });
 }
 
 } // namespace rules::linkfacts

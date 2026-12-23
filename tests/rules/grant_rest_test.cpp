@@ -54,7 +54,7 @@ TEST(GainedAbilitiesParse, EveryOtherFormStaysManual)
         {"GainsAbilitiesOf$ Card.IsImprinted | GainsAbilitiesOfZones$ Exile", "valid:Card.IsImprinted"},
         {"GainsAbilitiesOf$ Creature.IsImprinted+ExiledWithSource | GainsAbilitiesOfZones$ Exile",
          "valid:Creature.IsImprinted+ExiledWithSource"},
-        {"GainsAbilitiesOf$ Creature.TopLibrary+YouCtrl | GainsAbilitiesOfZones$ Library", "zone:Library"},
+        {"GainsAbilitiesOf$ Creature.YouCtrl | GainsAbilitiesOfZones$ Library", "zone:Library"}, // the whole library
         {"GainsAbilitiesOf$ Creature | GainsAbilitiesOfZones$ Graveyard,Hand", "zone:Hand"},
         {"GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1",
          "static-param:Continuous.GainsAbilitiesLimitPerTurn"},
@@ -65,6 +65,8 @@ TEST(GainedAbilitiesParse, EveryOtherFormStaysManual)
         const std::string reasons = reasonsOf(kGains + QLatin1String(rest));
         EXPECT_NE(reasons.find(expected), std::string::npos) << rest << " -> " << reasons;
     }
+    // Only the top card of a library is read.
+    EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Creature.TopLibrary+YouCtrl | GainsAbilitiesOfZones$ Library"), "");
     // #2722: Myr Welder's exiled cards are the ones the source keeps as imprinted.
     EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Card.IsImprinted+ExiledWithSource | GainsAbilitiesOfZones$ Exile"),
               "");
