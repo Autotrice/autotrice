@@ -247,6 +247,9 @@ struct CountExpr::Node
     /// ListProp: a filter from the list's Defined form (`Remembered.Creature$CardPower`): only matching cards count.
     ValidSelector listFilter;
     bool hasListFilter = false;
+    /// ListProp: `Count$RememberedSize` counts the remembered players too (Forge keeps them in the set; Mind Bomb's
+    /// `Minus.1` takes the iteration player off). `Remembered$Amount` stays cards-only (Dark Deal's script says so).
+    bool countsRememberedPlayers = false;
     /// ListProp: `CardMulticolor.<A>.<B>`'s two results (A for a multicoloured card, B for one with fewer colours).
     int multicolorTrue = 1;
     int multicolorFalse = 0;
@@ -1274,6 +1277,16 @@ bool playerCountSet(const QString &set, const BoardView &board, QList<int> &ids)
     if (set == QLatin1String("TriggeredAttackedTarget")) {
         return one(board.triggeredAttackedTargetId);
     }
+    if (set == QLatin1String("TriggeredAttackedTargetAndYou")) {
+        if (!board.attackedPlayerIds || board.viewerId < 0) {
+            return false;
+        }
+        ids = *board.attackedPlayerIds;
+        if (!ids.contains(board.viewerId)) {
+            ids.append(board.viewerId);
+        }
+        return true;
+    }
     if (set == QLatin1String("TriggeredCardOwner")) {
         return one(board.triggeredCardOwnerId);
     }
@@ -1400,6 +1413,10 @@ std::optional<bool> playerTest(const Node &node, const BoardView &board, int id)
     if (test == QLatin1String("isMonarch")) {
         const PlayerStats *player = statsOf(id, board);
         return player ? std::optional<bool>(player->monarch) : std::nullopt;
+    }
+    if (test == QLatin1String("hasInitiative")) {
+        const PlayerStats *player = statsOf(id, board);
+        return player ? std::optional<bool>(player->initiative) : std::nullopt;
     }
     if (test == QLatin1String("Defending")) {
         if (!board.turnHistory) {
@@ -1915,6 +1932,13 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                     // nothing recorded: unknown
                 } else if (board.remembered) {
                     value = listProp(*board.remembered, node);
+                    // Forge keeps remembered players in the same set as the cards, and `Count$RememberedSize`
+                    // counts both (Mind Bomb writes `Minus.1` for the iteration player). `Remembered$Amount` is
+                    // cards-only, as Dark Deal's script notes.
+                    if (value && node.countsRememberedPlayers && !node.hasListFilter &&
+                        board.rememberedPlayerCount.has_value()) {
+                        *value += *board.rememberedPlayerCount;
+                    }
                 }
             } else if (node.listName == QLatin1String("ChosenCard")) {
                 // CHOSEN-STATE: the cards a ChooseCard link chose, resolved like Defined$ ChosenCard.
@@ -3237,6 +3261,7 @@ QString playerCountSetName(const QString &setText)
         {QStringLiteral("HasLost"), QStringLiteral("HasLost")},
         {QStringLiteral("DefinedNonTriggeredTarget"), QStringLiteral("DefinedNonTriggeredTarget")},
         {QStringLiteral("DefinedTriggeredAttackedTarget"), QStringLiteral("TriggeredAttackedTarget")},
+        {QStringLiteral("DefinedTriggeredAttackedTargetAndYou"), QStringLiteral("TriggeredAttackedTargetAndYou")},
         {QStringLiteral("DefinedTriggeredCardOwner"), QStringLiteral("TriggeredCardOwner")},
         {QStringLiteral("DefinedTriggeredSourceController"), QStringLiteral("TriggeredSourceController")},
         {QStringLiteral("DefinedPlayer.PlayerUID_RelativePlayerUID"), QStringLiteral("RelativePlayer")},
@@ -3303,8 +3328,9 @@ bool parsePlayerCountTest(const QString &test,
                           Node &node,
                           QStringList &reasons)
 {
-    static const QStringList plain = {"LostLifeThisTurn", "hasFewerCreaturesInPlayThanYou", "IsRememberedOrController",
-                                      "Defending", "isMonarch"};
+    static const QStringList plain = {
+        "LostLifeThisTurn", "hasFewerCreaturesInPlayThanYou", "IsRememberedOrController", "Defending", "isMonarch",
+        "hasInitiative"};
     if (plain.contains(test)) {
         node.listProp = test;
         return true;
@@ -4197,6 +4223,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::ListProp;
         node->listName = QStringLiteral("Remembered");
         node->listProp = QStringLiteral("Amount");
+        // Forge's RememberedSize is the whole remembered set, players included.
+        node->countsRememberedPlayers = true;
         return node;
     }
     if (keyword == QLatin1String("ImprintedSize") && arg.isEmpty()) {
@@ -5622,6 +5650,8 @@ QStringList CountExpr::usesTriggeredPlayerCounts() const
         QString value;
         if (node.listName == QLatin1String("TriggeredAttackedTarget")) {
             value = QStringLiteral("TriggeredDefendingPlayer");
+        } else if (node.listName == QLatin1String("TriggeredAttackedTargetAndYou")) {
+            value = QStringLiteral("TriggeredAttackedTargetAndYou");
         } else if (node.listName == QLatin1String("TriggeredCardOwner")) {
             value = QStringLiteral("TriggeredCardOwner");
         } else if (node.listName == QLatin1String("TriggeredSourceController")) {

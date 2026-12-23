@@ -392,8 +392,18 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 }
                 pool = revealed;
             }
+            // t8-194: a Sacrifice's pool is on the battlefield, so its cards get the combat relations there. The
+            // attacker of an offered attack/block trigger is the one `blockingTriggeredAttacker` names.
+            const Server_Card *triggerAttacker = nullptr;
+            if (!discard && handlerContext.spell && handlerContext.spell->isOfferedTrigger()) {
+                triggerAttacker = handlerContext.spell->getOfferedEvent().attackerPtr();
+            }
             for (Server_Card *c : pool) {
                 rules::CardFacts pickFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
+                if (!discard) {
+                    serverrules::fillCombatRelations(pickFacts, c, sourcePermanent, triggerAttacker,
+                                                     handlerContext.game->getCombat(), yours ? p : caster);
+                }
                 // `SacValid$ ...ControlledByTargeted`: the affected player is the link's player target.
                 pickFacts.targetPlayerKnown = targeted && target.player != nullptr;
                 pickFacts.controlledByTarget = target.player != nullptr && p == target.player;
