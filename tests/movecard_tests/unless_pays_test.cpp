@@ -259,6 +259,10 @@ const char *kScripts[][2] = {
      "SVar:TrigDraw:DB$ Draw | UnlessCost$ tapXType<2/Creature;Treasure/creatures and/or Treasures> | "
      "UnlessPayer$ You | UnlessSwitched$ True | UnlessResolveSubs$ WhenNotPaid | SubAbility$ DBSac\n"
      "SVar:DBSac:DB$ Sacrifice | SacValid$ Self\n"},
+    {"blightunless", "Name:Test Blightunless\nManaCost:3 W\nTypes:Enchantment\n"
+                     "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Blight<1> | UnlessPayer$ "
+                     "TriggeredCardController\n"},
     // #2092: a trigger cost that sacrifices or returns the trigger's own source (Card.TriggeredSource).
     {"sacker", "Name:Test Sacker\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ TrigUnless\n"
@@ -306,7 +310,7 @@ std::string makeDeck()
         deck.addCard("Forest", "main");
     }
     // #2783
-    for (const char *name : {"Test Tapentering", "Test Taptide", "Test Taprent"}) {
+    for (const char *name : {"Test Tapentering", "Test Taptide", "Test Taprent", "Test Blightunless"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -2193,6 +2197,52 @@ TEST_F(UnlessPaysTest, AnOpponentPaysATapCostWithThePermanentThatEntered)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_FALSE(entered->getTapped());
     EXPECT_EQ(lifeOf(players[0]), life + 3);
+}
+
+// #2783: once the permanent has left it can't be tapped, so nobody is asked and the effect happens.
+TEST_F(UnlessPaysTest, ATapCostOfAPermanentThatLeftIsNotAsked)
+{
+    startGame();
+    place(players[0], "Test Tapentering", ZoneNames::TABLE);
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    const int life = lifeOf(players[0]);
+    for (Server_Card *early : offers(players[0])) {
+        ASSERT_EQ(moveCmd(players[0], {early}, ZoneNames::STACK, ZoneNames::GRAVE), Response::RespOk);
+    }
+    const QList<Server_Card *> before = zone(players[1], ZoneNames::TABLE)->getCards();
+    Server_Card *inHand = place(players[1], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    ASSERT_EQ(moveCmd(players[1], {inHand}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    for (Server_Card *card : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        if (!before.contains(card)) {
+            ASSERT_EQ(moveCmd(players[1], {card}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+            break;
+        }
+    }
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 3);
+}
+
+// #2783: a trigger's player is named by id in the payment, the only form Blight reads besides You and Opponent.
+TEST_F(UnlessPaysTest, TheTriggersPlayerPaysABlightCost)
+{
+    startGame();
+    place(players[0], "Test Blightunless", ZoneNames::TABLE);
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    payOrDecline(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    const int minus = bear->counterIdForType(QStringLiteral("M1M1"));
+    ASSERT_GE(minus, 0);
+    EXPECT_EQ(bear->getCounter(minus), 1);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
 }
 
 // #2783: any opponent may tap a creature of theirs; the first who does pays for all (Reservoir Kraken).
