@@ -236,6 +236,16 @@ bool cardMatches(const rules::CardScriptLibrary &library,
                                      p.card->getParentCard() == card, p.card);
     if (p.effect) {
         markRemembered(facts, *p.effect, card); // `Card.IsRemembered`: the set the hosting Effect holds
+        // 504: `Card.NamedCard` / `Card.ChosenColor` read the choice the Effect's spell made; the source card that
+        // hosts the line never had it.
+        if (!p.effect->chosenName.isEmpty()) {
+            facts.sourceChosenKnown = true;
+            facts.sourceChosenName = p.effect->chosenName;
+        }
+        if (!p.effect->chosenColor.isEmpty()) {
+            facts.sourceChosenKnown = true;
+            facts.sourceChosenColor = p.effect->chosenColor;
+        }
     }
     return p.spec.card.matches(facts) == rules::Match::Yes;
 }

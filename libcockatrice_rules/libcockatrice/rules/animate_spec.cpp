@@ -734,6 +734,15 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("Toughness")) {
             parsePtSide(spec, key, value, svars, spec.hasToughness, spec.toughness, spec.toughnessIsExpr,
                         spec.toughnessExpr);
+        } else if (key == QLatin1String("Name")) {
+            // NAME-IN-EFFECT: the animation renames the permanent. Only a plain name is kept: a name a choice or an
+            // imprint fills in can't be read here, and CARDNAME is the card's own name, which the buff need not set.
+            if (value.isEmpty() || value == QLatin1String("CARDNAME") || value.startsWith(QLatin1String("Chosen")) ||
+                value.startsWith(QLatin1String("Imprint")) || value.startsWith(QLatin1String("Remembered"))) {
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            } else {
+                spec.newName = value;
+            }
         } else if (key == QLatin1String("Types")) {
             for (const QString &raw : value.split(QLatin1Char(','))) {
                 const QString name = raw.trimmed();

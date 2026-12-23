@@ -3295,6 +3295,7 @@ public:
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = animate.keywords;
         buff.addTypes = animate.types + animate.subTypes + spec.faceDownSetType;
+        buff.newName = animate.newName;
         buff.duration = serverrules::Duration::permanent();
         buff.exileIfLeaves = animate.exileIfLeaves;
         buff.removeCardTypes = animate.removeCardTypes;

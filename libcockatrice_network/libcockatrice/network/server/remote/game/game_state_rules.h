@@ -404,9 +404,10 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.removeTypes, b.removeTypes) && rsame(a.removeLandTypes, b.removeLandTypes) &&
            rsame(a.allCreatureTypes, b.allCreatureTypes) && rsame(a.chosenType, b.chosenType) &&
            rsame(a.changesColors, b.changesColors) && rsame(a.overwriteColors, b.overwriteColors) &&
-           rsame(a.colors, b.colors) && rsame(a.duration, b.duration) && rsame(a.addTriggers, b.addTriggers) &&
-           rsame(a.addAbilities, b.addAbilities) && rsame(a.addStatics, b.addStatics) &&
-           rsame(a.grantProviderId, b.grantProviderId) && rsame(a.timestamp, b.timestamp);
+           rsame(a.colors, b.colors) && rsame(a.newName, b.newName) && rsame(a.duration, b.duration) &&
+           rsame(a.addTriggers, b.addTriggers) && rsame(a.addAbilities, b.addAbilities) &&
+           rsame(a.addStatics, b.addStatics) && rsame(a.grantProviderId, b.grantProviderId) &&
+           rsame(a.timestamp, b.timestamp);
 }
 
 /// ControlEffect: every field (13).
