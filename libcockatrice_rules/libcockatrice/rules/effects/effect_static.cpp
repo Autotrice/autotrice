@@ -1186,8 +1186,7 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         // TriggeredCardLKICopy): the one Defined form names the same cards. A different filter, plural spelling or
         // ParentTarget is a different set, which the handler would judge wrongly.
         const bool sameKind = !conditionDefined.isEmpty() && !spec.rememberObjects.isEmpty() &&
-                              LinkGate::definedForm(conditionDefined) &&
-                              LinkGate::definedForm(spec.rememberObjects) &&
+                              LinkGate::definedForm(conditionDefined) && LinkGate::definedForm(spec.rememberObjects) &&
                               sameDefinedCards(conditionDefined, spec.rememberObjects);
         if (present.isEmpty() || !(sameSet || sameKind || chainOnly || zoneOnly) || !compareOk || !zoneOk ||
             (present != QLatin1String("Card") && !selector.isSupported())) {

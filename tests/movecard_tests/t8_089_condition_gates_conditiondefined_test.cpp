@@ -35,7 +35,8 @@
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
-// RNG_Abstract *rng is declared by rng_abstract.h: this standalone test defines it (grouped tests share movecard_rng.cpp).
+// RNG_Abstract *rng is declared by rng_abstract.h: this standalone test defines it (grouped tests share
+// movecard_rng.cpp).
 RNG_Abstract *rng = nullptr;
 
 namespace

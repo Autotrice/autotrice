@@ -286,9 +286,9 @@ public:
                 }
             } else if (overSelf) {
                 // The same object the shared Defined reader names: the source permanent, or the resolving spell.
-                const Server_Card *self =
-                    ctx.sourcePermanent ? ctx.sourcePermanent
-                                        : (ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : nullptr);
+                const Server_Card *self = ctx.sourcePermanent
+                                              ? ctx.sourcePermanent
+                                              : (ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : nullptr);
                 if (!self) {
                     return QStringLiteral("this reflexive trigger reads the source card, which has left; "
                                           "resolve it by hand");
