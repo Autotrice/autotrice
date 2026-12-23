@@ -40,6 +40,15 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
     bool amountOk = true;
     const QString amountText = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
     int amount = amountText.toInt(&amountOk);
+    if (out.tapAmountIsX) {
+        // MANA-X-TAP: X is how many permanents the cost taps, so the amount must be that same X.
+        const bool paidX = amountText == QLatin1String("Count$xPaid") ||
+                           svars.value(amountText).trimmed() == QLatin1String("Count$xPaid");
+        if (!paidX) {
+            out.unsupported << QStringLiteral("mana-cost:tapXType<X/%1>").arg(out.tapValid);
+            return;
+        }
+    }
     if (!out.xCounter.isEmpty() && !out.xAddsBase) {
         // STORAGE-MANA: the amount is the X paid, so only an `Amount$` SVar that is `Count$xPaid`, of one fixed letter,
         // a choice of colours, or `Any`.
@@ -188,10 +197,10 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
             out.unsupported << QStringLiteral("valid:") + part;
         }
     }
-    for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
-        if (ability.has(key)) {
-            out.unsupported << QStringLiteral("param:%1.%2").arg(ability.api, key);
-        }
+    // RestrictValid is not refused here: parseManaLine reads it (ManaRestriction::parse) and the server's CostPayer
+    // enforces it when the mana is spent, for a reflected line as for any other.
+    if (ability.has(QStringLiteral("SubAbility"))) {
+        out.unsupported << QStringLiteral("param:%1.SubAbility").arg(ability.api);
     }
 }
 
@@ -210,9 +219,11 @@ struct CostShape
     /// MANA-SAC: `Sac<1/Valid>` of another permanent the player picks (Ashnod's Altar, Phyrexian Tower).
     QString sacValid;
     QString sacDescription;
-    /// MANA-TAPX: `tapXType<1/Valid>`, another untapped permanent the player picks (Springleaf Drum, Urza).
+    /// MANA-TAPX: `tapXType<N/Valid>`, another untapped permanent the player picks (Springleaf Drum, Urza). With `X`
+    /// for N the picks are also the amount (MANA-X-TAP).
     QString tapValid;
     int tapAmount = 1;
+    bool tapAmountIsX = false;
     QString tapDescription;
     /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` part: cards the
     /// player picks from their hand or graveyard. `CollectEvidence<N>` is read as an `ExileFromGrave` pick whose
@@ -337,11 +348,12 @@ CostShape costShape(const ScriptAbility &ability)
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             shape.sacValid = costSelector(part.selector);
             shape.sacDescription = part.description;
-        } else if (part.kind == QLatin1String("tapXType") && shape.tapValid.isEmpty() && !part.amountIsX &&
-                   part.amount >= 1 && !part.selector.isEmpty() && !part.targetsSelf() &&
+        } else if (part.kind == QLatin1String("tapXType") && shape.tapValid.isEmpty() &&
+                   (isXAmount(part) || part.amount >= 1) && !part.selector.isEmpty() && !part.targetsSelf() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             shape.tapValid = costSelector(part.selector);
-            shape.tapAmount = part.amount;
+            shape.tapAmountIsX = isXAmount(part);
+            shape.tapAmount = shape.tapAmountIsX ? 1 : part.amount;
             shape.tapDescription = part.description;
             tapRaw = part.raw;
         } else if (part.kind == QLatin1String("CollectEvidence") && shape.pickKind.isEmpty() && !part.amountIsX &&
@@ -737,6 +749,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         mana.tapValid = shape.tapValid;
         mana.tapSelector = ValidSelector::parse(shape.tapValid);
         mana.tapAmount = shape.tapAmount;
+        mana.tapAmountIsX = shape.tapAmountIsX;
         mana.tapDescription = shape.tapDescription;
     }
     if (!shape.pickKind.isEmpty()) {
@@ -1113,6 +1126,8 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         "AddAllCreatureTypes", "RemoveAllAbilities",
         // The colour layer reads AddColor$ beside the type change ("is a black Zombie").
         "AddColor",
+        // Goad$ is GoadStatic's; it judges the line's gate and affected set, so the type change still applies.
+        "Goad",
         // CDA-TYPE: the flag is a marker (AffectedZones reads a CDA as every zone); the type grant is the same.
         "CharacteristicDefining"};
     for (const auto &param : ability.params) {
