@@ -2024,8 +2024,13 @@ TEST(UnlessSpecTest, V3bReadsTheRemainingCostPartsAndPayers)
     EXPECT_EQ(spec.paymentLink().param(QStringLiteral("CardChoices")), QStringLiteral("Creature.YouCtrl"));
     EXPECT_EQ(spec.paymentLink().param(QStringLiteral("ChoiceExactly")), QStringLiteral("True"));
     EXPECT_EQ(spec.partText(), QStringLiteral("tap 2 Creature"));
-    // Tap asks the caster, so another payer stays manual.
-    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ tapXType<1/Creature> | UnlessPayer$ Opponent").isSupported());
+    // #2768: another payer is read too, and the payment link names them. The server can't run that link yet (#2783).
+    spec = parse("DB$ GainLife | UnlessCost$ tapXType<1/Creature> | UnlessPayer$ Opponent");
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
+    EXPECT_EQ(spec.paymentLink().param(QStringLiteral("Defined")), QStringLiteral("Opponent"));
+    // A counter on another permanent is picked by the caster, so another payer stays manual.
+    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ AddCounter<1/OIL/Bear/a bear you control> | UnlessPayer$ Opponent")
+                     .isSupported());
     // Reveal: the named player shows N cards of the type from their hand.
     spec = parse("DB$ GainLife | UnlessCost$ Reveal<1/Bear> | UnlessPayer$ Opponent");
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();

@@ -1071,7 +1071,15 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         // J5c: `blockingSource` / `blockedBySource` read the source's combat entry; unknown until blocks are settled.
         // TGT-SAC-SOURCE: the attacking forms read the caster, so they stay answerable after a cost sacrificed the
         // source (fillCombatRelations leaves the source-relative facts unknown without it).
-        serverrules::fillCombatRelations(facts, card, source, nullptr, caster->getGame()->getCombat(), caster);
+        // COMBAT-SAC-SOURCE: the block relations copied onto the ability before its cost was paid stand in for the
+        // source's entry once it is gone.
+        const CombatBlockSnapshot *snapshot = nullptr;
+        if (targeting) {
+            const std::optional<CombatBlockSnapshot> &stored = targeting->getCombatBlockSnapshot();
+            snapshot = stored ? &*stored : nullptr;
+        }
+        serverrules::fillCombatRelations(facts, card, source, nullptr, caster->getGame()->getCombat(), caster,
+                                         nullptr, snapshot);
     }
     const rules::Match m = spec.cards.matches(facts);
     if (m == rules::Match::No) {
@@ -8134,7 +8142,7 @@ QString runResolveSegment(SegmentContext &seg,
     // TOKEN-MEMORY: whether @p link reads tokens an earlier Token link of this chain made (`Remembered`) or imprinted
     // (`Imprinted`). The shapes already planned while the tokens are pending (a counter on them, the token-tail
     // attach, the sweeps and pumps that spare them) are left to those paths.
-    const auto readsPendingTokenMemory = [](const rules::ScriptAbility &link, bool imprintedPending) {
+    const auto readsPendingTokenMemory = [&face](const rules::ScriptAbility &link, bool imprintedPending) {
         bool reads = false;
         for (const auto &[key, value] : link.params) {
             if (rules::isIgnoredParam(key)) {
@@ -8142,6 +8150,19 @@ QString runResolveSegment(SegmentContext &seg,
             }
             reads = reads || value.contains(QLatin1String("Remembered")) ||
                     (imprintedPending && value.contains(QLatin1String("Imprinted")));
+        }
+        if (!reads) {
+            // A gate's SVar reads the same list under another name (`ConditionCheckSVar$ X`, `X:Remembered$Amount`).
+            for (const auto &[key, value] : link.params) {
+                if (rules::isIgnoredParam(key) || !key.startsWith(QLatin1String("Condition"))) {
+                    continue;
+                }
+                const QString svar = value.trimmed();
+                if (!svar.isEmpty() && face.svars.value(svar).contains(QLatin1String("Remembered"))) {
+                    reads = true;
+                    break;
+                }
+            }
         }
         if (!reads) {
             return false;
@@ -8704,7 +8725,7 @@ QString runResolveSegment(SegmentContext &seg,
             // refusing.
             if (!shouldPause && !seg.repeatPass.contains(linkIndex) &&
                 (!remembered.pendingTokenGroups.isEmpty() || tokenImprintPending) &&
-                readsPendingTokenMemory(link, tokenImprintPending)) {
+                readsPendingTokenMemory(linkGates.at(linkIndex), tokenImprintPending)) {
                 // The tokens an earlier Token link of this chain makes exist only once its steps run, so this link
                 // is planned in the resumed segment, on the real board (the remembered list then holds them).
                 shouldPause = true;

@@ -8,6 +8,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -170,6 +171,8 @@ public:
         if (!noted && !card->getActiveFace().isEmpty()) {
             copy->setActiveFace(card->getActiveFace());
         }
+        // PLAY-REMEMBER: only a copy that reached the stack was cast, so only that one is remembered.
+        madeCopy = copy;
 
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -181,12 +184,19 @@ public:
         undoSteps.append(undoStep);
     }
 
+    /// TOKEN-MEMORY: the cast copy, filed under tokenGroup so a later link of this resolve reads it as remembered.
+    [[nodiscard]] QList<Server_Card *> madeTokens() const override
+    {
+        return madeCopy ? QList<Server_Card *>{madeCopy.data()} : QList<Server_Card *>{};
+    }
+
 private:
     Server_Player *caster;
     QPointer<Server_Card> card;
     QStringList allowedZones;
     QString notedName;
     QString notedProviderId;
+    QPointer<Server_Card> madeCopy; ///< the copy execute() put on the stack, if any
 };
 
 class PlayCardEffect : public PlannedEffect
@@ -975,6 +985,25 @@ public:
             if (ctx.remembered && link.param(QStringLiteral("ForgetPlayed")).trimmed() == QLatin1String("True")) {
                 ctx.remembered->cards.removeAll(cand.card);
             }
+        }
+        // PLAY-REMEMBER: a cast copy exists only once the plan runs. All the copies this link makes join one token
+        // group, which the resolver turns into remembered cards when it resumes before the first link that reads
+        // them (TOKEN-MEMORY).
+        if (ctx.remembered && copyCard &&
+            link.param(QStringLiteral("RememberPlayed")).trimmed() == QLatin1String("True")) {
+            if (!ctx.nextTokenGroup) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                  QStringLiteral("the copy's new card has nowhere to be remembered"),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral("this copy's new card can't be remembered here; copy by hand");
+            }
+            const int group = (*ctx.nextTokenGroup)++;
+            for (const std::shared_ptr<PlannedEffect> &effect : out.effects) {
+                if (auto *copyEffect = dynamic_cast<PlayCopyEffect *>(effect.get())) {
+                    copyEffect->tokenGroup = group;
+                }
+            }
+            ctx.remembered->pendingTokenGroups.append(group);
         }
         return {};
     }

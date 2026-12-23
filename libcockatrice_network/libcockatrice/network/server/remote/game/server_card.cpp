@@ -211,6 +211,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // KW-FORETELL: a foretold card stays foretold in exile and while it is cast from there; any other move ends it.
     if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
         foretoldEpoch = -1;
+        foretoldGrantedCost.clear();
     }
     // KW-SUSPEND: a suspend cast lasts while the spell resolves onto the battlefield; any other move ends it.
     if (fromZone != toZone && !(fromZone == ZoneNames::STACK && toTable)) {
@@ -303,6 +304,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     }
     if (!resolving && fromZone == ZoneNames::STACK && !toStack) {
         exhaustKey.clear();
+    }
+    if (fromZone == ZoneNames::STACK && !toStack) {
+        combatBlockSnapshot.reset(); // COMBAT-SAC-SOURCE: the snapshot belongs to the stack entry
     }
 }
 

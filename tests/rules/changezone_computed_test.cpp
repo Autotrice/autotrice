@@ -38,10 +38,14 @@ TEST(ChangeZoneComputed, RandomPickStillRefusesWhatAPlayerWouldChoose)
                            "DefinedPlayer$ You"));
 }
 
-TEST(ChangeZoneComputed, RandomPickFromALibraryStaysManual)
+TEST(ChangeZoneComputed, RandomPickFromALibraryIsSupportedUnlessAPlayerShapesIt)
 {
-    // The search shuffles and its undo is refused, so a random library pick is not automated (yet).
-    EXPECT_FALSE(supported("Origin$ Library | Destination$ Hand | ChangeType$ Creature | AtRandom$ True | ChangeNum$ 1"));
+    // #2763: the server takes the found cards itself. A pick somebody else would choose is still not random.
+    EXPECT_TRUE(
+        supported("Origin$ Library | Destination$ Hand | ChangeType$ Creature | AtRandom$ True | ChangeNum$ 1"));
+    EXPECT_FALSE(
+        supported("Origin$ Library | Destination$ Hand | ChangeType$ Creature | AtRandom$ True | ChangeNum$ 1 | "
+                  "Chooser$ Opponent"));
 }
 
 TEST(ChangeZoneComputed, RandomPickReadsAComputedCountButNotAnUnreadableOne)
