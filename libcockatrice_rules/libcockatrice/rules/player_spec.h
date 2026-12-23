@@ -38,6 +38,9 @@ struct PlayerSpec
         /// `NonTargeted`: every player in the game except the player this link targets (Death by Dragons: "each player
         /// other than target player"). The link must take that player target itself (script_support checks it).
         NotTargetedPlayer,
+        /// `NonTargetedController`: every player except the controller of this link's target (Fractured Identity:
+        /// "each player other than its controller"). A targeted player counts as its own controller.
+        NonTargetedController,
         /// `.Chosen,You`: the player an earlier ChoosePlayer picked, then the caster ("you and that player each").
         ChosenAndYou,
         TargetedOrController, ///< `TargetedOrController`: the targeted player, or the targeted card's controller
@@ -136,6 +139,9 @@ struct PlayerSpec
         ActivePlayer,
         /// `NextPlayerToYourRight`: the seat to the caster's right (the seat before it in turn order).
         NextPlayerToYourRight,
+        /// `NextOpponentToYourLeft`: the seat to the caster's left (the seat after it in turn order), e.g. the
+        /// player who copies a spell in Barroom Brawl.
+        NextOpponentToYourLeft,
         /// `ChoosingPlayer`: the player making the choice, when the resolve records one; the caster otherwise.
         ChoosingPlayer,
         /// `Player.IsCorrupted` / `Opponent.IsCorrupted`: the players with three or more poison counters.

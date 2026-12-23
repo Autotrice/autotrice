@@ -13,6 +13,7 @@
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../defined_resolver.h"
 #include "../server_arrow.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -29,6 +30,7 @@
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -86,6 +88,40 @@ bool isPermanentSpellFace(const rules::CardFace &face)
         }
     }
     return false;
+}
+
+/// The players who make the copies (`Controller$`), through the shared player reader. A link with no target of its
+/// own reads the latest targeted link's target (`Defined$ Parent`): the copy of a targeted spell is usually such a
+/// link. Returns why the server can't tell, or an empty string.
+QString resolveCopyControllers(const rules::CopySpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out)
+{
+    out = {ctx.caster};
+    if (spec.controller.isEmpty()) {
+        return {};
+    }
+    const rules::PlayerSpec who = rules::PlayerSpec::parse(spec.controller);
+    if (who.kind == rules::PlayerSpec::Kind::You) {
+        return {};
+    }
+    EffectPlanContext read = ctx;
+    if (!ctx.targeted && ctx.parentTargets.size() == 1) {
+        // The earlier link's single target is the target a Targeted* controller form names.
+        const EffectTarget &parent = ctx.parentTargets.first();
+        read.targeted = true;
+        read.targets = ctx.parentTargets;
+        read.targetPlayer = parent.player;
+        read.targetCard = parent.card;
+        read.targetController = parent.controller;
+        read.targetedController = parent.controller;
+    }
+    out.clear();
+    if (const QString reason = definedresolver::resolvePlayers(who, read, out); !reason.isEmpty()) {
+        return reason;
+    }
+    if (out.isEmpty()) {
+        return QStringLiteral("this copy's controller is not known (%1); copy by hand").arg(spec.controller);
+    }
+    return {};
 }
 
 class CopySpellEffect : public PlannedEffect
@@ -282,19 +318,19 @@ public:
             spec.api != rules::CopySpec::Api::CopySpellAbility) {
             return QStringLiteral("this copy is made by hand");
         }
-        // CopySpec refuses every Controller$ here; `You` and `TriggeredCardController` (with a triggered spell) are
-        // read below, anything else keeps the copy manual.
-        const QString controller = link.param(QStringLiteral("Controller")).trimmed();
-        const bool controlledByOriginal = controller == QLatin1String("TriggeredCardController");
+        // PLAYER-SUBJECTS: the copy's controller goes through the shared player reader (the caster for `You`, the
+        // parent link's target for the targeted forms, the trigger's players, the seat to your left). A record the
+        // trigger doesn't carry names nobody there, and the plan refuses instead of copying for the wrong player.
+        QList<Server_Player *> controllers;
+        if (const QString reason = resolveCopyControllers(spec, ctx, controllers); !reason.isEmpty()) {
+            return reason;
+        }
+        // CopySpec refuses every Controller$ on this API; the reader above is what reads it.
+        spec.unsupported.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
         // SPAWNER-REF: the spell that spawned a reflex trigger, read from the spawning trigger's record.
         const rules::DefinedSpec definedSubject = rules::DefinedSpec::parse(spec.defined);
         const bool spawnerSubject = definedSubject.spawner && definedSubject.kind == rules::DefinedSpec::StackObject &&
                                     definedSubject.stackRef == rules::DefinedSpec::StackRef::TriggeredSpellAbility;
-        if (controller == QLatin1String("You") ||
-            (controlledByOriginal && spec.validTgts.isEmpty() &&
-             (spec.defined == QLatin1String("TriggeredSpellAbility") || spawnerSubject))) {
-            spec.unsupported.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
-        }
         if (!spec.isSupported()) {
             return QStringLiteral("this copy is made by hand");
         }
@@ -422,7 +458,7 @@ public:
         if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1"))) {
             return QStringLiteral("can't work out how many copies to make; copy by hand");
         }
-        if (amount > kMaxCopies || amount * originals.size() > kMaxCopies) {
+        if (amount > kMaxCopies || amount * originals.size() * controllers.size() > kMaxCopies) {
             return QStringLiteral("this would make more than %1 copies; copy by hand").arg(kMaxCopies);
         }
         for (Server_Card *original : originals) {
@@ -435,17 +471,15 @@ public:
             if (original->getFaceDown()) {
                 return QStringLiteral("a face-down spell is copied by hand");
             }
-            Server_Player *owner = ctx.caster;
-            if (controlledByOriginal) {
-                Server_CardZone *zone = original->getZone();
-                owner = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-                if (!owner || !owner->getZones().value(ZoneNames::STACK)) {
-                    return QStringLiteral("the spell to copy has no controller; copy by hand");
+        }
+        // One copy per controller: `Controller$ NonTriggeredCardController` ("each other player may copy") plans one
+        // for each player the reader named.
+        if (amount > 0) {
+            for (Server_Player *owner : std::as_const(controllers)) {
+                for (Server_Card *original : originals) {
+                    out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount,
+                                                                         spec.nonLegendary));
                 }
-            }
-            if (amount > 0) {
-                out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount,
-                                                                     spec.nonLegendary));
             }
         }
         if (spec.rememberNewCard || spec.rememberCopies) {
