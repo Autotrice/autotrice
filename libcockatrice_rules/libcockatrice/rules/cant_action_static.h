@@ -131,6 +131,9 @@ struct CantPutCounterStatic
     bool hasCard = false;
     ValidSelector::PlayerWord who = ValidSelector::PlayerWord::None; ///< ValidPlayer$: player counters (poison, ...)
     bool hasPlayer = false;
+    /// `ValidPlayer$ Player.IsRemembered`: the players the hosting Effect remembered (read where the Effect's held
+    /// set is known; a printed line has none).
+    bool rememberedPlayer = false;
     /// `CounterType$`: Forge counter names (P1P1, M1M1, POISON, ...), lower case; empty means every kind.
     QStringList counterTypes;
     StaticCondition condition;

@@ -386,15 +386,18 @@ bool canPutPlayerCounter(const Server_Player *player, const QString &counterName
     bool stopped = false;
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
-                  const Server_Card *source, const EffectStaticSource *) {
+                  const Server_Card *source, const EffectStaticSource *effect) {
                   const rules::CantPutCounterStatic spec = rules::CantPutCounterStatic::parse(ability);
                   if (!spec.isSupported() || !spec.hasPlayer || !spec.stopsCounter(counterName)) {
                       return false;
                   }
                   const bool controllerIsTarget = controller == player;
                   using W = rules::ValidSelector::PlayerWord;
-                  const bool whoMatches = spec.who == W::Player || (spec.who == W::You && controllerIsTarget) ||
-                                          (spec.who == W::Opponent && !controllerIsTarget);
+                  const bool whoMatches =
+                      spec.rememberedPlayer
+                          ? effect && effect->rememberedPlayers.contains(player->getPlayerId())
+                          : (spec.who == W::Player || (spec.who == W::You && controllerIsTarget) ||
+                             (spec.who == W::Opponent && !controllerIsTarget));
                   if (!whoMatches ||
                       !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
                       return false;
