@@ -105,6 +105,8 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                     term.manaAbility = Tri::No;
                 } else if (p == QLatin1String("Loyalty")) {
                     term.loyalty = Tri::Yes;
+                } else if (p == QLatin1String("!Loyalty")) {
+                    term.loyalty = Tri::No;
                 } else if (p == QLatin1String("hasTapCost")) {
                     term.tapCost = Tri::Yes;
                 } else if (p == QLatin1String("Equip")) {
@@ -115,6 +117,21 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                     out.unsupported.append(p);
                 }
             }
+            if (term.manaAbility != Tri::Unset) {
+                term.activatedKinds.insert(QStringLiteral("ManaAbility"));
+            }
+            if (term.loyalty != Tri::Unset) {
+                term.activatedKinds.insert(QStringLiteral("Loyalty"));
+            }
+            if (term.tapCost != Tri::Unset) {
+                term.activatedKinds.insert(QStringLiteral("hasTapCost"));
+            }
+            if (term.equip != Tri::Unset) {
+                term.activatedKinds.insert(QStringLiteral("Equip"));
+            }
+            if (term.cycling != Tri::Unset) {
+                term.activatedKinds.insert(QStringLiteral("Cycling"));
+            }
         } else if (term.base == QLatin1String("Static")) {
             for (const QString &prop : props) {
                 const QString p = prop.trimmed();
@@ -122,6 +139,8 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                     term.morphUp = true;
                 } else if (p == QLatin1String("Foretelling")) {
                     term.foretell = true;
+                } else if (p == QLatin1String("isTurnFaceUp")) {
+                    term.turnFaceUp = true;
                 } else {
                     out.unsupported.append(p);
                 }
@@ -166,6 +185,15 @@ bool SpellAbilitySelector::namesSpecialAction() const
         }
     }
     return false;
+}
+
+QSet<QString> SpellAbilitySelector::namedActivatedKinds() const
+{
+    QSet<QString> out;
+    for (const Term &term : terms) {
+        out.unite(term.activatedKinds);
+    }
+    return out;
 }
 
 Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
@@ -271,6 +299,9 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
                 // `Static.Foretelling`: only foretelling a card is that action; turning a permanent face up is not.
                 result = both(result, facts.specialAction == SpellAbilityFacts::SpecialAction::Foretell ? Match::Yes
                                                                                                         : Match::No);
+            }
+            if (term.turnFaceUp) {
+                result = both(result, turnFaceUp ? Match::Yes : Match::No);
             }
         } else {
             result = Match::Unknown;

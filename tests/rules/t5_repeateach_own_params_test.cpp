@@ -99,13 +99,23 @@ TEST(RepeatEachOwnParams, RepeatOptionalMessageAloneIsText)
 {
     const RepeatEachPlan text = planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalMessage$ Pick?"));
     EXPECT_TRUE(text.isSupported()) << text.reasons.join(",").toStdString();
-    // With the flag the message asks every player in turn, which the resolver does not do.
+    // On a player loop, the flag asks each player in turn (#2700).
     const RepeatEachPlan optional =
         planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalForEachPlayer$ True | "
                                "RepeatOptionalMessage$ Pick?"));
-    EXPECT_FALSE(optional.isSupported());
-    EXPECT_TRUE(reasonContains(optional.reasons, QStringLiteral("param:RepeatEach.RepeatOptionalForEachPlayer")))
-        << optional.reasons.join(",").toStdString();
+    EXPECT_TRUE(optional.isSupported()) << optional.reasons.join(",").toStdString();
+    EXPECT_TRUE(optional.optionalForEachPlayer);
+    // On a card loop or with an unrecognized value, RepeatOptionalForEachPlayer stays manual.
+    const RepeatEachPlan cardLoop =
+        planFor(QStringLiteral("RepeatCards$ Creature | RepeatOptionalForEachPlayer$ True"));
+    EXPECT_FALSE(cardLoop.isSupported());
+    EXPECT_TRUE(reasonContains(cardLoop.reasons, QStringLiteral("param:RepeatEach.RepeatOptionalForEachPlayer")))
+        << cardLoop.reasons.join(",").toStdString();
+    const RepeatEachPlan bogus =
+        planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalForEachPlayer$ Bogus"));
+    EXPECT_FALSE(bogus.isSupported());
+    EXPECT_TRUE(reasonContains(bogus.reasons, QStringLiteral("param:RepeatEach.RepeatOptionalForEachPlayer:Bogus")))
+        << bogus.reasons.join(",").toStdString();
 }
 
 TEST(RepeatEachOwnParams, PrecostDescIsTheOnlyBlockerOfTheShamanScript)
@@ -119,6 +129,19 @@ TEST(RepeatEachOwnParams, PrecostDescIsTheOnlyBlockerOfTheShamanScript)
                   "SVar:X:Count$Valid Creature.RememberedPlayerCtrl\n");
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachOwnParams, AReadableGateDoesNotHideAnUnreadableBody)
+{
+    // The gate is read by the shared pass; the chain the loop runs is still checked and keeps the line manual.
+    const FaceSupport s = supportOf("AB$ RepeatEach | Cost$ T | CheckSVar$ X | SVarCompare$ GE8 | "
+                                    "RepeatPlayers$ Player | RepeatSubAbility$ DBBad",
+                                    "SVar:X:Count$Valid Creature.YouCtrl\n"
+                                    "SVar:DBBad:DB$ NoSuchEffect | Defined$ You\n");
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_FALSE(s.abilities[0].reasons.contains(QStringLiteral("param:RepeatEach.CheckSVar")))
+        << s.abilities[0].reasons.join(",").toStdString();
 }
 
 TEST(RepeatEachOwnParams, RepeatPlayersFormsOutsideTheTwoGroupsStayManual)
