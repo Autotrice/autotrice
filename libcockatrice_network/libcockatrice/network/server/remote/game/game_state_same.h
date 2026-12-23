@@ -149,6 +149,9 @@ inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
 
 inline bool same(const CardRulesState &a, const CardRulesState &b)
 {
+    if (!same(a.chosenNames, b.chosenNames)) { // EXCLUDE-CHOSEN: the names a permanent has chosen
+        return false;
+    }
     return same(a.activeFace, b.activeFace) && same(a.summoningSick, b.summoningSick) &&
            same(a.hasteReported, b.hasteReported) && same(a.damage, b.damage) && same(a.copyOf, b.copyOf) &&
            same(a.departedCopyOf, b.departedCopyOf) && same(a.departedZoneChanges, b.departedZoneChanges) &&
