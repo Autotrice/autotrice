@@ -4162,6 +4162,107 @@ void fillDamagedByFacts(rules::CardFacts &facts,
     }
 }
 
+void fillSelectorRefFacts(rules::CardFacts &facts,
+                          const rules::ValidSelector &selector,
+                          Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          int youId)
+{
+    const QStringList refs = selector.shareValidRefs();
+    if (refs.isEmpty() || !game || youId < 0) {
+        return;
+    }
+    BoardEvalScope scope(game, library);
+    for (const QString &ref : refs) {
+        if (facts.selectorRefs.contains(ref)) {
+            continue;
+        }
+        // The nested selector after the `Valid ` / `ValidExile ` word: the cards it matches are the reference set.
+        const rules::ValidSelector nested = rules::ValidSelector::parse(ref.section(QLatin1Char(' '), 1));
+        rules::CardFacts::CardSetRef out;
+        bool namesKnown = true;
+        out.types.known = true;
+        out.colors.known = true;
+        out.names.manaValues.known = true;
+        for (const Server_Player *p : livePlayers(game)) {
+            const Server_CardZone *zone = p->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {
+                if (!exists(each)) {
+                    continue;
+                }
+                const rules::CardFacts cf =
+                    buildFacts(library, each, p->getPlayerId() == youId, false, false, nullptr, false, nullptr, false);
+                if (nested.matches(cf) != rules::Match::Yes) {
+                    continue;
+                }
+                if (cf.nameKnown) {
+                    if (!out.names.names.contains(cf.name)) {
+                        out.names.names.append(cf.name);
+                    }
+                } else if (!cf.nameless) {
+                    namesKnown = false;
+                }
+                if (cf.cmcKnown) {
+                    if (!out.names.manaValues.values.contains(cf.cmc)) {
+                        out.names.manaValues.values.append(cf.cmc);
+                    }
+                } else {
+                    out.names.manaValues.known = false;
+                }
+                out.types.known = out.types.known && cf.typesKnown;
+                out.types.typesMutable = out.types.typesMutable || cf.typesMutable;
+                out.types.changeling = out.types.changeling || cf.changeling;
+                for (const QString &type : cf.types) {
+                    if (!out.types.types.contains(type)) {
+                        out.types.types.append(type);
+                    }
+                }
+                out.colors.known = out.colors.known && cf.colorsKnown;
+                for (const QString &color : cf.colors) {
+                    if (!out.colors.colors.contains(color)) {
+                        out.colors.colors.append(color);
+                    }
+                }
+            }
+        }
+        out.names.known = namesKnown;
+        facts.selectorRefs.insert(ref, out);
+    }
+}
+
+QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host)
+{
+    QSet<const Server_Card *> out;
+    if (!game || !host) {
+        return out;
+    }
+    const QList<EffectStatic> entries = game->getEffectStatics();
+    // The host's id and zone-change count: its own while it is on a battlefield, else the last record it made.
+    int hostId = host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ? host->getId() : -1;
+    int hostChanges = hostId >= 0 ? host->getZoneChanges() : -1;
+    for (int i = entries.size() - 1; i >= 0 && hostId < 0; --i) {
+        if (entries[i].exiledWith && entries[i].sourceCard == host) {
+            hostId = entries[i].sourceCardId;
+            hostChanges = entries[i].sourceZoneChanges;
+        }
+    }
+    for (const EffectStatic &entry : entries) {
+        if (!entry.exiledWith || entry.remembered.isEmpty() || entry.sourceCard != host) {
+            continue;
+        }
+        const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
+                                    ? entry.sourceZoneChanges == hostChanges
+                                    : entry.sourceCardId == hostId;
+        if (!sameObject || !rememberedObjectPresent(game, entry.remembered.first())) {
+            continue;
+        }
+        if (const Server_Card *card = findCardByObject(game, entry.remembered.first().card)) {
+            out.insert(card);
+        }
+    }
+    return out;
+}
+
 namespace
 {
 

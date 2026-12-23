@@ -667,6 +667,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
         QList<Server_Card *> candidates;
         QSet<const Server_Card *> unchecked; // candidates the server couldn't check: offered by hand, marked
         int considered = 0;
+        // SHARES-VALID-REF: a filter that shares with a nested `Valid <selector>` reads that reference once.
+        rules::CardFacts selectorRefs;
+        serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
+                                          searcher ? searcher->getPlayerId() : -1);
         for (Server_Card *card : pool) {
             if (ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
                 continue; // an earlier link of this plan already takes it
@@ -679,6 +683,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             }
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
             facts.xValue = selectorX;
+            facts.selectorRefs = selectorRefs.selectorRefs;
             facts.ownerKnown = true; // a library is its owner's
             facts.youOwn = true;
             facts.rememberedKnown = ctx.remembered != nullptr;

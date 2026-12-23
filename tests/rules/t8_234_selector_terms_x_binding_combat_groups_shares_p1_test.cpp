@@ -6,6 +6,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <QFile>
 
 using namespace rules;
 
@@ -99,4 +100,30 @@ TEST(T8_234SelectorSharesP1, PlainExiledWithSourceReadsTheRecord)
     EXPECT_EQ(sel.matches(card), Match::No);
     // Unread record: unanswerable, never "no".
     EXPECT_EQ(sel.matches(typedCard({QStringLiteral("Creature")})), Match::Unknown);
+}
+
+// `GainsAbilitiesOf$ Creature.ExiledWithSource` with `GainsAbilitiesOfZones$ Exile` (Agatha's Soul Cauldron, Dark
+// Impostor): the server's exile record answers it, so the static is supported.
+TEST(T8_234SelectorSharesP1, GainsAbilitiesOfExiledWithSourceInExileIsSupported)
+{
+    const QString text =
+        QStringLiteral("Name:Test Vault\nManaCost:2\nTypes:Artifact\n"
+                       "S:Mode$ Continuous | AffectedDefined$ Self | EffectZone$ Battlefield | "
+                       "GainsAbilitiesOf$ Creature.ExiledWithSource | GainsAbilitiesOfZones$ Exile | Description$ x\n");
+    const FaceSupport s = check(text);
+    EXPECT_FALSE(s.vetoedByStatic) << s.vetoReasons.join(QStringLiteral(", ")).toStdString();
+}
+
+// The real Dark Impostor script reads the cards it exiled for their abilities: supported now that the exile record
+// answers ExiledWithSource.
+TEST(T8_234SelectorSharesP1, DarkImpostorScriptIsSupported)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    QFile file(folder + QStringLiteral("/d/dark_impostor.txt"));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << file.fileName().toStdString();
+    const FaceSupport s = checkSupport(CardScript::parse(QString::fromUtf8(file.readAll())).faces[0]);
+    EXPECT_FALSE(s.vetoedByStatic) << s.vetoReasons.join(QStringLiteral(", ")).toStdString();
 }
