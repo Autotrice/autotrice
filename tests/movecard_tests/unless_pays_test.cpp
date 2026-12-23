@@ -2001,7 +2001,7 @@ TEST(UnlessSpecTest, V3bReadsTheRemainingCostPartsAndPayers)
     EXPECT_EQ(spec.paymentLink().param(QStringLiteral("CardChoices")), QStringLiteral("Creature.YouCtrl"));
     EXPECT_EQ(spec.paymentLink().param(QStringLiteral("ChoiceExactly")), QStringLiteral("True"));
     EXPECT_EQ(spec.partText(), QStringLiteral("tap 2 Creature"));
-    // #2768: another payer is read too, and the payment link names them.
+    // #2768: another payer is read too, and the payment link names them. The server can't run that link yet (#2783).
     spec = parse("DB$ GainLife | UnlessCost$ tapXType<1/Creature> | UnlessPayer$ Opponent");
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
     EXPECT_EQ(spec.paymentLink().param(QStringLiteral("Defined")), QStringLiteral("Opponent"));

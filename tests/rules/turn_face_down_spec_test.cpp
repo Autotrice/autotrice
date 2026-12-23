@@ -77,7 +77,7 @@ TEST(TurnFaceDownSpec, RealCards)
          {Card{"b/backslide", true, true}, Card{"m/master_of_the_veil", true, true},
           Card{"m/mischievous_quanar", true, true}, Card{"o/obscuring_aether", true},
           Card{"w/wall_of_deceit", true, true}, Card{"v/vesuvan_shapeshifter", true}, Card{"c/cyber_conversion", true},
-          Card{"i/illithid_harvester_plant_tadpoles", false}, Card{"i/ixidron", false},
+          Card{"i/illithid_harvester_plant_tadpoles", true}, Card{"i/ixidron", false},
           Card{"m/mondassian_colony_ship", true}, Card{"w/weaver_of_lies", true}}) {
         QFile file(folder + "/" + card.file + ".txt");
         ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << card.file;

@@ -1,8 +1,8 @@
 /** @file t8_439_for_each_loop_bodies_test.cpp
  *  @brief T8-439: a RepeatEach loop body whose amount names the iteration's subject is left to the resolver, which
  *         reads it while the pass runs (the pass frame supplies the remembered player or card), instead of being
- *         refused when the plan cannot bake it. Covers Baki's Curse, Builder's Bane, Searing Rays and Olórin's Searing
- *         Light, and the shapes that stay manual.
+ *         refused when the plan cannot bake it. Covers Baki's Curse, Builder's Bane and Searing Rays, and the shapes
+ *         that stay manual.
  *  @ingroup Tests
  */
 
@@ -93,25 +93,6 @@ const QList<QPair<QString, QString>> &cards()
              "SVar:TrigDraw:DB$ Draw | Defined$ Remembered | NumCards$ X\n"
              "SVar:X:TriggeredCard$TotalDamageThisTurn Card.RememberedPlayerCtrl\n"
              "SVar:HasAttackEffect:TRUE\n")},
-        {QStringLiteral("Olórin's Searing Light"),
-         QStringLiteral(
-             "Name:Olórin's Searing Light\nManaCost:2 R W\nTypes:Instant\n"
-             "A:SP$ RepeatEach | RepeatPlayers$ Player.Opponent | RepeatSubAbility$ DBChooseCard | SubAbility$ "
-             "DBExile | SpellDescription$ Each opponent exiles a creature with the greatest power among creatures "
-             "that player controls. Spell mastery — If there are two or more instant and/or sorcery cards in your "
-             "graveyard, CARDNAME deals damage to each opponent equal to the power of the creature they exiled.\n"
-             "SVar:DBChooseCard:DB$ ChooseCard | Defined$ Player.IsRemembered | Choices$ "
-             "Creature.greatestPowerControlledByRemembered | ChoiceTitle$ Choose a creature you control with the "
-             "greatest power | Mandatory$ True | RememberChosen$ True\n"
-             "SVar:DBExile:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Battlefield | Destination$ "
-             "Exile | ForgetOtherRemembered$ True | RememberLKI$ True | SubAbility$ RepeatBis | StackDescription$ "
-             "Each opponent exiles a creature with the greatest power among creatures that player controls.\n"
-             "SVar:RepeatBis:DB$ RepeatEach | RepeatPlayers$ Player.Opponent | DamageMap$ True | RepeatSubAbility$ "
-             "DBDamage | ConditionZone$ Graveyard | ConditionPresent$ Instant.YouOwn,Sorcery.YouOwn | "
-             "ConditionCompare$ GE2 | SubAbility$ DBCleanup\n"
-             "SVar:DBDamage:DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ X\n"
-             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-             "SVar:X:RememberedLKI$Valid Card.RememberedPlayerCtrl$CardPower\n")},
         {QStringLiteral("Searing Rays"),
          QStringLiteral("Name:Searing Rays\nManaCost:2 R\nTypes:Sorcery\n"
                         "A:SP$ ChooseColor | Defined$ You | SubAbility$ DBDmgEach | AILogic$ "
@@ -189,8 +170,9 @@ TEST(T8_439ForEachLoopBodies, ShapesStillManual)
     // Grothama: the amount is this turn's damage on the triggering card per damage source's controller, which the
     // amount reader doesn't track.
     EXPECT_EQ(reasonsForCard(QStringLiteral("Grothama, All-Devouring")), QStringLiteral("repeat:Draw.NumCards.expr"));
-    // #2779 reads a property summed over a filtered remembered list (Olórin's Searing Light), so that card is no
-    // longer listed here. A property, or a filter, that nobody can read still keeps the amount manual.
+    // Olórin's Searing Light is no longer listed here: #2779 accepts a property summed over a filtered remembered
+    // list, but the sum ignores the filter (#2784), so nothing here says that its amount is right. A property, or a
+    // filter, that nobody can read still keeps the amount manual.
     for (const char *amount : {"RememberedLKI$Valid Card.RememberedPlayerCtrl$NoSuchProperty",
                                "RememberedLKI$Valid Card.noSuchFilter$CardPower"}) {
         const rules::RepeatEachPlan plan = planFor(
