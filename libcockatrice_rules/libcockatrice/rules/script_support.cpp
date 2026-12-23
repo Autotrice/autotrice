@@ -1009,6 +1009,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             // Defined$ TriggeredBlockers: the blocked attacker's blockers are all in the offer's record.
             scope.hasTriggeredBlockers =
                 event == TriggerSpec::Event::AttackerBlocked || event == TriggerSpec::Event::AttackerBlockedByCreature;
+            // Defined$ TriggeredAttackers: the blocked attacker itself (a BlockersDeclared offer merges every
+            // blocked attacker). An unblocked event's attacker is read only by the singular forms.
+            scope.hasTriggeredAttackers = scope.hasTriggeredBlockers;
             break;
         case TriggerSpec::Event::AttackersDeclared:
             scope.hasAttackerCount = true;
@@ -1017,6 +1020,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredAttackerController = true;
             // Defined$ TriggeredAttackers: the declaration's matched attackers, all in the offer's record.
             scope.hasTriggeredAttackers = true;
+            // Defined$ TriggeredAttackedTarget (PlayerSpec's TriggeredDefendingPlayer): the players the
+            // declaration attacked, which the offer records as the players the event was aimed at.
+            scope.hasTriggeredDefendingPlayer = true;
             break;
         case TriggerSpec::Event::AttackersDeclaredOneTarget:
             scope.hasAttackerCount = true;
