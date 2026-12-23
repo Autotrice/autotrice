@@ -4,8 +4,9 @@
 // Automated: the caster looks at the top N cards (N a number up to kMaxPeek) of their own library, or of each library
 // `Defined$` names, in private, reveals them to everyone (`NoPeek$ True`), or both, and the cards can be remembered
 // for the links after it. `RevealValid$` reveals (and remembers) only the matching cards, and `RevealOptional$ True`
-// lets the caster keep their own hidden. `ValidTgts$` names one target player and `ImprintRevealed$ True` keeps the
-// revealed cards on the source permanent (or in the resolve's memory when the source is a spell).
+// lets the caster keep their own hidden. `ValidTgts$` names the target players (each one's library) and
+// `ImprintRevealed$ True` keeps the revealed cards on the source permanent (or in the resolve's memory when the
+// source is a spell).
 
 #include "../count_expr.h"
 #include "../effect_registry.h"

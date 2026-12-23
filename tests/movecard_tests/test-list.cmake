@@ -705,6 +705,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_469_sacrificed_as_a_spell_cost_and_self_test
   t8_479_gate_counted_for_the_card_that_entered_test
   t8_470_graveyard_cards_that_gain_escape_or_unearth_test
+  t8_474_several_targets_for_face_down_and_reveal_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -713,8 +714,10 @@ set(MOVECARD_STANDARD_TESTS
   tap_untap_all_test
   t8_464_which_step_remembered_the_card_or_player_test
   t8_471_destroy_all_and_tap_all_relative_to_test
+  t8_476_piles_with_a_hidden_pile_test
   t8_473_mass_effects_read_the_chosen_type_or_test
   t8_478_one_when_you_do_trigger_per_remembered_test
+  t8_477_removing_counters_of_any_kind_from_chosen_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
