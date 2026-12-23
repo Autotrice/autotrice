@@ -7758,6 +7758,17 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-UMBRA (CR 702.88a): the server replaces the destruction of the enchanted permanent by destroying
             // the Aura (server_card_effects.cpp), so the line is understood and runs. Any other shape is manual.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Ingest") || entry.family == QLatin1String("Increment") ||
+                   entry.family == QLatin1String("Extort")) {
+            // KW-INGEST / KW-INCREMENT / KW-EXTORT: CardScript::parse expands Ingest and Increment into their
+            // triggers and SVars, judged by the `T:` and effect checks. Extort is not expanded: its gain-life amount
+            // (AFLifeLost, the life the drain took) has no server reader, so it stays manual with that reason.
+            entry.recognised = true;
+            if (line.trimmed() != entry.family) {
+                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+            } else if (entry.family == QLatin1String("Extort")) {
+                entry.reasons.append(QStringLiteral("keyword:Extort.aflifelost"));
+            }
         } else if (combatTextKeyword(face, line, reason)) {
             // KW-COMBAT-TEXT: the numbered combat families, `MustBeBlockedBy` and the sentence keywords. The line is
             // understood; what the keyword stands for (a trigger, a restriction, a shield) stays with the players.
