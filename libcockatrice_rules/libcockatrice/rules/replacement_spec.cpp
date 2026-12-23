@@ -2985,6 +2985,12 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
         static const QSet<QString> keys = {"Execute",    "TriggerAmount",    "RememberSVarAmount",
                                            "SubAbility", "SpellDescription", "StackDescription"};
         const QString execute = link.param(QStringLiteral("Execute")).trimmed();
+        // t8-482: a reflex that asks for a target of its own (Phyrexian Vindicator's "any other target") is not
+        // planned yet: the offer would need the target question answered as it resolves.
+        const ScriptAbility reflex = ScriptAbility::parse(face.svars.value(execute));
+        if (reflex.has(QStringLiteral("ValidTgts"))) {
+            return false;
+        }
         return onlyKeys(link, keys) && !execute.isEmpty() && face.svars.contains(execute) &&
                (!link.has(QStringLiteral("TriggerAmount")) ||
                 damageBodyAmountOk(face, link.param(QStringLiteral("TriggerAmount")), true)) &&
