@@ -532,10 +532,30 @@ void Server_Player::addPersistentMana(int type, int delta)
         return;
     }
     persistentMana.at(type) = qMax(0, persistentMana.at(type) + delta);
+    combatMana.at(type) = qMin(combatMana.at(type), persistentMana.at(type));
 }
 
-int Server_Player::takePersistentMana(int type, int spent, int counterBefore)
+void Server_Player::addCombatMana(int type, int delta)
 {
+    if (type < 0 || type >= rules::ManaPool::TypeCount) {
+        return;
+    }
+    combatMana.at(type) = qBound(0, combatMana.at(type) + delta, qMax(0, persistentMana.at(type)));
+}
+
+void Server_Player::endCombatMana()
+{
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        persistentMana.at(i) = qMax(0, persistentMana.at(i) - combatMana.at(i));
+    }
+    combatMana = rules::ManaPool{};
+}
+
+int Server_Player::takePersistentMana(int type, int spent, int counterBefore, int *combatSpent)
+{
+    if (combatSpent) {
+        *combatSpent = 0;
+    }
     if (type < 0 || type >= rules::ManaPool::TypeCount || spent <= 0) {
         return 0;
     }
@@ -543,6 +563,12 @@ int Server_Player::takePersistentMana(int type, int spent, int counterBefore)
     const int nonPersistent = qMax(0, counterBefore - keep);
     const int fromPersistent = qMin(keep, qMax(0, spent - nonPersistent));
     persistentMana.at(type) = keep - fromPersistent;
+    // The combat-bound mana is spent first: it is the part that would expire soonest.
+    const int fromCombat = qMin(qMax(0, combatMana.at(type)), fromPersistent);
+    combatMana.at(type) -= fromCombat;
+    if (combatSpent) {
+        *combatSpent = fromCombat;
+    }
     return fromPersistent;
 }
 
@@ -551,12 +577,14 @@ void Server_Player::syncPersistentMana()
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
         const Server_Counter *counter = counters.value(ManaTapper::counterIdFor(this, rules::ManaPool::letter(i)));
         persistentMana.at(i) = qMin(persistentMana.at(i), counter ? qMax(0, counter->getCount()) : 0);
+        combatMana.at(i) = qMin(combatMana.at(i), persistentMana.at(i));
     }
 }
 
 void Server_Player::clearPersistentMana()
 {
     persistentMana = rules::ManaPool{};
+    combatMana = rules::ManaPool{};
 }
 
 bool Server_Player::hasManaToEmpty(int retainedMask) const
@@ -626,6 +654,7 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
         // The dropped lots are gone (the counters win); a conversion puts them back under the target type below.
         restrictedLots.clamp(i, keep);
         persistentMana.at(i) = qMin(persistentMana.at(i), keep);
+        combatMana.at(i) = qMin(combatMana.at(i), persistentMana.at(i));
         deltas[counterId] -= drop;
         const int targetId = converts ? ManaTapper::counterIdFor(this, rules::ManaPool::letter(convertTo)) : -1;
         if (converts && counters.value(targetId, nullptr)) {
@@ -675,6 +704,7 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
         if (ManaTapper::counterIdFor(this, rules::ManaPool::letter(i)) == counterId) {
             restrictedLots.clamp(i, newValue);
             persistentMana.at(i) = qMin(persistentMana.at(i), qMax(0, newValue));
+            combatMana.at(i) = qMin(combatMana.at(i), persistentMana.at(i));
         }
     }
     if (!game->getCommanderRules()) {
@@ -2491,6 +2521,45 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
     pending.cardId = spell->getId();
     pending.cardName = spell->getName();
     pending.spec = cursor.needed;
+    // 20: an Entwine spell may take every mode at once by paying its entwine cost. The option is offered only when
+    // all modes are legal and the spell could not already choose them all; the answer records the marker.
+    const serverrules::FaceChoice faceChoice = serverrules::chooseFace(*library, spell);
+    if (faceChoice) {
+        const rules::CardFace &face = faceChoice.script->faces[faceChoice.face];
+        const rules::ModeOrTargetCost entwine =
+            rules::ModeOrTargetCost::firstSupported(face, rules::ModeOrTargetCost::Entwine);
+        if (entwine.kind != rules::ModeOrTargetCost::None) {
+            QStringList allModes;
+            for (const rules::ScriptAbility &ability : face.abilities) {
+                if (ability.kind == QLatin1String("SP") && ability.api == QLatin1String("Charm")) {
+                    allModes = ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+                    break;
+                }
+            }
+            bool everyModeLegal = !allModes.isEmpty();
+            for (const QString &mode : std::as_const(allModes)) {
+                bool offered = false;
+                for (const PromptOption &option : pending.spec.options) {
+                    offered = offered || option.key == mode.trimmed();
+                }
+                everyModeLegal = everyModeLegal && offered;
+            }
+            if (everyModeLegal && pending.spec.max < pending.spec.options.size()) {
+                QStringList shards;
+                for (const rules::ManaShard &shard : entwine.cost.mana.shards) {
+                    shards << shard.text;
+                }
+                for (const rules::CostPart &part : entwine.cost.parts) {
+                    shards << part.raw;
+                }
+                PromptOption option;
+                option.key = rules::kEntwineModeKey;
+                option.label = QStringLiteral("All modes (entwine %1)")
+                                   .arg(shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' ')));
+                pending.spec.options.append(option);
+            }
+        }
+    }
     pending.deadline = game->promptDeadline();
     pending.castChoice = PendingResolve::CastModes;
     game->openPrompt(pending, ges);
@@ -2505,8 +2574,23 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the spell is no longer on the stack"), ges);
         return Response::RespContextError;
     }
+    QStringList chosenKeys = keys;
+    if (keys.contains(rules::kEntwineModeKey)) {
+        // 20: the entwine option takes every mode. The marker stays last in the list: the resolver reads only the real
+        // mode names, the payment reads the marker and charges the entwine cost.
+        QStringList all;
+        for (const PromptOption &option : pending.spec.options) {
+            if (option.key != rules::kEntwineModeKey) {
+                all.append(option.key);
+            }
+        }
+        if (!all.isEmpty()) {
+            all.append(rules::kEntwineModeKey);
+            chosenKeys = all;
+        }
+    }
     QStringList texts;
-    for (const QString &key : keys) { // in the order picked, so a repeated mode is listed each time
+    for (const QString &key : chosenKeys) { // in the order picked, so a repeated mode is listed each time
         for (const PromptOption &option : pending.spec.options) {
             if (option.key == key) {
                 texts.append(option.label);
@@ -2536,7 +2620,7 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         return Response::RespOk;
     }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
-    spell->setCastModes(keys);
+    spell->setCastModes(chosenKeys);
     // The chosen modes are shown to everyone through the card's annotation (cleared with the card's other state when
     // it leaves the stack).
     static const QString prefix = QStringLiteral("Chosen mode: ");
@@ -2557,6 +2641,7 @@ enum class ChainManaPersistence
 {
     None,
     All,
+    Combat,
     Mixed,
 };
 
@@ -2599,7 +2684,8 @@ resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Car
         }
     }
     bool anyPersistent = false;
-    bool anyNonPersistent = false;
+    bool anyCombat = false;
+    bool anyPlain = false;
     QSet<QString> visited;
     constexpr int kMaxLinks = 64;
     for (int i = 0; i < queue.size() && i < kMaxLinks; ++i) {
@@ -2610,8 +2696,10 @@ resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Car
         if (link.api == QLatin1String("Mana")) {
             if (link.param(QStringLiteral("PersistentMana")).trimmed() == QLatin1String("True")) {
                 anyPersistent = true;
+            } else if (link.param(QStringLiteral("CombatMana")).trimmed() == QLatin1String("True")) {
+                anyCombat = true;
             } else {
-                anyNonPersistent = true;
+                anyPlain = true;
             }
         }
         for (const char *key : {"SubAbility", "TrueSubAbility", "FalseSubAbility", "Execute"}) {
@@ -2630,22 +2718,31 @@ resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Car
             }
         }
     }
-    if (!anyPersistent) {
-        return ChainManaPersistence::None;
+    if (anyPlain || (anyPersistent && anyCombat)) {
+        // A pool that mixes kept and unkept mana, or two kinds of keeping, can't be told apart in the one record:
+        // nothing is kept (as before).
+        return anyPersistent || anyCombat ? ChainManaPersistence::Mixed : ChainManaPersistence::None;
     }
-    return anyNonPersistent ? ChainManaPersistence::Mixed : ChainManaPersistence::All;
+    if (anyCombat) {
+        return ChainManaPersistence::Combat;
+    }
+    return anyPersistent ? ChainManaPersistence::All : ChainManaPersistence::None;
 }
 
 void recordPersistentManaFromResolve(Server_Game *game, ResolveRecord &record, ChainManaPersistence persistence)
 {
-    if (persistence != ChainManaPersistence::All) {
+    if (persistence != ChainManaPersistence::All && persistence != ChainManaPersistence::Combat) {
         return;
     }
+    const bool combat = persistence == ChainManaPersistence::Combat;
     for (ResolveUndoStep &step : record.steps) {
         if (step.kind != ResolveUndoStep::Handler || step.handler != QLatin1String("Mana")) {
             continue;
         }
         step.data.insert(QStringLiteral("persistent"), true);
+        if (combat) {
+            step.data.insert(QStringLiteral("combat"), true);
+        }
         auto *receiver = qobject_cast<Server_Player *>(game->getPlayers().value(step.playerId, nullptr));
         if (!receiver) {
             continue;
@@ -2655,6 +2752,9 @@ void recordPersistentManaFromResolve(Server_Game *game, ResolveRecord &record, C
             const int type = receiver->manaTypeForCounter(flat[i].toInt());
             if (type >= 0) {
                 receiver->addPersistentMana(type, flat[i + 1].toInt());
+                if (combat) {
+                    receiver->addCombatMana(type, flat[i + 1].toInt());
+                }
             }
         }
         receiver->syncPersistentMana();
@@ -3061,10 +3161,14 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
                 step.data.value(QStringLiteral("persistent")).toBool()) {
                 if (auto *receiver = qobject_cast<Server_Player *>(game->getPlayers().value(step.playerId, nullptr))) {
                     const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
+                    const bool combat = step.data.value(QStringLiteral("combat")).toBool();
                     for (int i = 0; i + 1 < flat.size(); i += 2) {
                         const int type = receiver->manaTypeForCounter(flat[i].toInt());
                         if (type >= 0) {
                             receiver->addPersistentMana(type, -flat[i + 1].toInt());
+                            if (combat) {
+                                receiver->addCombatMana(type, -flat[i + 1].toInt());
+                            }
                         }
                     }
                     receiver->syncPersistentMana();

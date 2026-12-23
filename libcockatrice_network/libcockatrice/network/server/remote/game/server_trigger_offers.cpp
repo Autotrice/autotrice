@@ -288,6 +288,11 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
             record.batchZoneChanges.append(card ? card->getZoneChanges() : -1);
         }
     }
+    // `SharesColorWith TriggeredProduced`: the mana the tap added, read from the event the trigger is about.
+    if (event.kind == rules::TriggerSpec::Event::TapsForMana) {
+        record.produced = event.produced;
+        record.producedKnown = true;
+    }
     return record;
 }
 
@@ -2174,11 +2179,12 @@ void offerTriggers(Server_Game *game,
                         opponentsAttacked = defenders.size();
                     } else if (event.kind == rules::TriggerSpec::Event::Attacks) {
                         // TriggeredPlayersDefenders$Amount (Melee), also read as
-                        // PlayerCountPropertyYou$OpponentsAttackedThisCombat: the distinct players attacked themselves
-                        // this combat. A planeswalker or battle counts for nothing: its controller was not attacked.
+                        // PlayerCountPropertyYou$OpponentsAttackedThisCombat: the distinct players attacked this
+                        // combat. An attacked planeswalker or battle counts for its controller, once (the turn
+                        // history records the defender the same way).
                         QSet<int> defenders;
                         for (const auto &declared : event.declared) {
-                            if (declared.controllerId == event.controllerId && declared.defenderCardId < 0) {
+                            if (declared.controllerId == event.controllerId) {
                                 defenders.insert(declared.defenderPlayerId);
                             }
                         }

@@ -222,6 +222,42 @@ AltCastSpec AltCastSpec::firstSupported(const CardFace &face, Kind wanted)
     return AltCastSpec();
 }
 
+ModeOrTargetCost ModeOrTargetCost::parse(const QString &keyword)
+{
+    ModeOrTargetCost spec;
+    const QStringList fields = keyword.split(QLatin1Char(':'));
+    const QString &name = fields.first().trimmed();
+    if (name == QLatin1String("Entwine")) {
+        spec.kind = Entwine;
+    } else if (name == QLatin1String("Escalate")) {
+        spec.kind = Escalate;
+    } else if (name == QLatin1String("Strive")) {
+        spec.kind = Strive;
+    } else {
+        return spec;
+    }
+    if (fields.size() < 2) {
+        spec.reasons.append(QStringLiteral("field:cost"));
+        return spec;
+    }
+    takeCost(fields.at(1), spec.cost, spec.reasons);
+    if (fields.size() > 2) {
+        spec.reasons.append(QStringLiteral("field:extra"));
+    }
+    return spec;
+}
+
+ModeOrTargetCost ModeOrTargetCost::firstSupported(const CardFace &face, Kind wanted)
+{
+    for (const QString &line : face.keywords) {
+        const ModeOrTargetCost spec = parse(line);
+        if (spec.kind == wanted && spec.isSupported()) {
+            return spec;
+        }
+    }
+    return ModeOrTargetCost();
+}
+
 ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
 {
     ExtraCostChoice out;

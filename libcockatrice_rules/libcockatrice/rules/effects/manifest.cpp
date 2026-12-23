@@ -5,6 +5,7 @@
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../target_spec.h"
 
 namespace rules
@@ -57,6 +58,10 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     if ((ability.api == QLatin1String("Manifest") || cloak) && defined == QLatin1String("Remembered")) {
         allowed.insert(QStringLiteral("Defined"));
     } else if (cloak && defined == QLatin1String("TopOfLibrary")) {
+        allowed.insert(QStringLiteral("Defined"));
+    } else if (incubate && !ability.has(QStringLiteral("ValidTgts")) && PlayerSpec::parse(defined).namesOnePlayer()) {
+        // ACTING-PLAYER: Incubate's `Defined$` names the player who incubates (Excise the Imperfect: the exiled
+        // permanent's controller). Only a form naming one player is read; the server plans the Incubator for them.
         allowed.insert(QStringLiteral("Defined"));
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
