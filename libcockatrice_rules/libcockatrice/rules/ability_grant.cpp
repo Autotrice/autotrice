@@ -365,7 +365,7 @@ bool GainedAbilities::ownsKey(const QString &key)
 {
     static const QSet<QString> owned = {"Affected",          "AffectedDefined",         "EffectZone",
                                         "GainsAbilitiesOf",  "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
-                                        "GainsTriggerAbsOf", "GainsValidAbilities"};
+                                        "GainsTriggerAbsOf", "GainsValidAbilities",     "TopCardOfLibraryIs"};
     return owned.contains(key) || StaticCondition::isGateKey(key);
 }
 
@@ -390,7 +390,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     // Everything else on such a line (a per-turn limit, loyalty-only, spend-any-colour, triggers, P/T) is not read.
     static const QSet<QString> allowed = {"Affected",          "AffectedDefined",         "EffectZone",
                                           "GainsAbilitiesOf",  "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
-                                          "GainsTriggerAbsOf", "GainsValidAbilities"};
+                                          "GainsTriggerAbsOf", "GainsValidAbilities",     "TopCardOfLibraryIs"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first)) {
@@ -409,6 +409,16 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
                     refuse(param.first, why); // every gate key of the line reads the same condition
                 }
             }
+        }
+    }
+    // TOP-CARD-GATE: "as long as the top card of your library is ..." is matched against the controller's live top
+    // card, like KeywordGrant and PtStatic.
+    if (ability.has(QStringLiteral("TopCardOfLibraryIs"))) {
+        result.hasTopCard = true;
+        result.topCard = ValidSelector::parse(ability.param(QStringLiteral("TopCardOfLibraryIs")).trimmed());
+        if (!result.topCard.unsupported.isEmpty()) {
+            refuse(QStringLiteral("TopCardOfLibraryIs"),
+                   {attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs"))});
         }
     }
     // EffectZone$ is where the line is hosted; the walk reads it from any zone it hosts statics in.
@@ -452,6 +462,9 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     const bool hasFrom = ability.has(QStringLiteral("GainsAbilitiesOf"));
     const bool hasDefined = ability.has(QStringLiteral("GainsAbilitiesOfDefined"));
     result.hasFrom = hasFrom || hasDefined;
+    // A library is read from its top card only, so `GainsAbilitiesOfZones$ Library` is accepted when the selector
+    // names `TopLibrary` (set below): the zone itself is then the link, not a missing one.
+    bool libraryTop = false;
     if (hasFrom && hasDefined) {
         refuse(QStringLiteral("GainsAbilitiesOfDefined"),
                {attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesOfDefined"))});
@@ -468,6 +481,10 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     } else if (hasFrom) {
         const QString from = ability.param(QStringLiteral("GainsAbilitiesOf")).trimmed();
         result.from = ValidSelector::parse(from);
+        libraryTop =
+            ability.param(QStringLiteral("GainsAbilitiesOfZones"), QStringLiteral("Battlefield")).trimmed() ==
+                QLatin1String("Library") &&
+            from.contains(QLatin1String("TopLibrary"));
         QStringList why;
         for (const QString &part : result.from.unsupported) {
             why.append(QStringLiteral("valid:") + part);
@@ -478,6 +495,9 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         // imprint record for a card sitting in exile.
         const bool imprintLink = from == QLatin1String("Card.IsImprinted+ExiledWithSource");
         for (const char *link : {"ExiledWith", "Imprinted", "Remembered", "TopLibrary"}) {
+            if (libraryTop && QLatin1String(link) == QLatin1String("TopLibrary")) {
+                continue; // the top card of a library is read from the Library zone
+            }
             if (!imprintLink && from.contains(QLatin1String(link))) {
                 why.append(QStringLiteral("valid:") + from);
                 break;
@@ -514,7 +534,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     for (const QString &raw : ability.param(QStringLiteral("GainsAbilitiesOfZones"), QStringLiteral("Battlefield"))
                                   .split(QLatin1Char(','))) {
         const QString zone = raw.trimmed();
-        if (readable.contains(zone)) {
+        if (readable.contains(zone) || (libraryTop && zone == QLatin1String("Library"))) {
             result.zones.append(zone);
         } else {
             zoneWhy.append(QStringLiteral("zone:") + zone);
