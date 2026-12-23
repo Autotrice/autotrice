@@ -310,8 +310,8 @@ TEST_F(LookZoneSmallTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ UnlockDoor | Mode$ LockOrUnlock | ValidTgts$ Room.YouCtrl | "
                                                     "SorcerySpeed$ True")),
               QStringList{});
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("DB$ UnlockDoor | Mode$ Unlock | Choices$ Room.YouCtrl")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ UnlockDoor | Mode$ Unlock | Choices$ Room.YouCtrl")),
+              QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ UnlockDoor | ValidTgts$ Room.YouCtrl")).isEmpty());
 }
 
