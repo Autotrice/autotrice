@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
@@ -102,6 +103,9 @@ const char *kScripts[][2] = {
                    "A:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | SubAbility$ DBTake\n"
                    "SVar:DBTake:DB$ ControlSpell | Defined$ Targeted | Mode$ Gain\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"snatchturn", "Name:Test Snatch Turn\nManaCost:4 U U\nTypes:Instant\n"
+                   "A:SP$ ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain | SubAbility$ DBChoose\n"
+                   "SVar:DBChoose:DB$ ChangeTargets | Defined$ Targeted | Optional$ True\n"},
     {"twinbolt", "Name:Test Twin Bolt\nManaCost:1 R\nTypes:Instant\n"
                  "A:SP$ DealDamage | ValidTgts$ Creature | TargetMin$ 1 | TargetMax$ 2 | NumDmg$ 3\n"},
     {"wardcounter", "Name:Test Ward Counter\nManaCost:1 U\nTypes:Instant\n"
@@ -115,7 +119,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear", "Test Exchanger",
-                             "Test Twin Bolt", "Test Ward Counter", "Test Bear"}) {
+                             "Test Twin Bolt", "Test Ward Counter", "Test Bear", "Test Snatch Turn"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -653,7 +657,50 @@ TEST_F(ControlSpellTest, TheTakersOwnPointerDoesNotBecomeATarget)
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), own);
 }
 
-// The other readers of a spell's targets look at its controller's arrows, so they see a stolen spell's too.
+// Aethersnatch, Commandeer: "gain control of target spell. You may choose new targets for it", in one resolve.
+TEST_F(ControlSpellTest, TakingASpellAndChoosingItsNewTargetInOneResolveAndUndo)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    Server_Card *snatch = place(players[0], "Test Snatch Turn", ZoneNames::HAND);
+    ASSERT_TRUE(bear && other && bolt && snatch);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], bolt, players[2], bear), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], snatch, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
+    // "You may" first (yes is option 0), then the new target.
+    for (int asked = 0; asked < 2 && game->getPendingResolve(); ++asked) {
+        const auto &options = game->getPendingResolve()->spec.options;
+        unsigned choice = 0;
+        for (int i = 0; i < options.size(); ++i) {
+            if (options[i].cardId == other->getId() && options[i].playerId == players[1]->getPlayerId()) {
+                choice = unsigned(i);
+            }
+        }
+        GameCommand command;
+        auto *answer = command.MutableExtension(Command_PromptResponse::ext);
+        answer->set_prompt_id(game->getPendingResolve()->promptId);
+        answer->add_option(choice);
+        ASSERT_EQ(send(players[0], command), Response::RespOk);
+    }
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(bolt->getZone()->getPlayer(), players[0]);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), other) << "the new target counts";
+    EXPECT_EQ(shownFrom(bolt), (QList<QPair<int, int>>{{players[0]->getPlayerId(), other->getId()}}));
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    ASSERT_EQ(bolt->getZone()->getPlayer(), players[1]);
+    EXPECT_TRUE(arrowsFrom(players[0], bolt).isEmpty());
+    ASSERT_EQ(arrowsFrom(players[1], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[1], bolt).first()->getTargetItem(), bear) << "back to the old target";
+    EXPECT_EQ(shownFrom(bolt), (QList<QPair<int, int>>{{players[1]->getPlayerId(), bear->getId()}}));
+}
+
+// TargetValidTargeting$ reads the arrows of the spell's controller, so it sees a stolen spell's targets too.
 TEST_F(ControlSpellTest, ACounterspellThatReadsTheTargetsStillSeesThemAfterTheSteal)
 {
     startGame();
