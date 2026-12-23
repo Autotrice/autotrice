@@ -51,9 +51,17 @@ TEST(CloneGainAbilitySpecTest, OtherFormsStayManual)
     // AddSVars$ would need the SVar copied over as well.
     EXPECT_FALSE(
         parseLine("AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ True | AddSVars$ X").isSupported());
-    // A temporary clone would have to give the ability back at cleanup.
-    EXPECT_FALSE(
+    // #2637: a temporary activated clone is read (the temp-copy record takes the ability back); the forms above stay
+    // refused with a duration too.
+    EXPECT_TRUE(
         landSupported("AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ True | Duration$ UntilEndOfTurn"));
+    EXPECT_EQ(parseLine("DB$ Clone | ValidTgts$ Land | GainThisAbility$ True | Duration$ UntilEndOfTurn").unsupported,
+              reason);
+    EXPECT_EQ(parseLine("AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ False | Duration$ UntilEndOfTurn")
+                  .unsupported,
+              reason);
+    EXPECT_FALSE(landSupported(
+        "AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ True | AddSVars$ X | Duration$ UntilEndOfTurn"));
     // Without the parameter the activated Clone is unchanged.
     EXPECT_TRUE(landSupported("AB$ Clone | Cost$ T | ValidTgts$ Land"));
     EXPECT_FALSE(landSupported("DB$ Clone | ValidTgts$ Land | GainThisAbility$ True"));

@@ -179,8 +179,11 @@ TEST(ControlSpecExchange, UnsupportedShapes)
                     .reasons.contains("param:ExchangeControl.TargetsWithSharedCardType"));
     EXPECT_TRUE(ability(QStringLiteral("SP$ ExchangeControl | ValidTgts$ Creature"))
                     .reasons.contains("shape:exchangeTargetCount"));
-    EXPECT_TRUE(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Remembered | SubAbility$ DBCleanup"))
-                    .reasons.contains("defined:Remembered"));
+    // #2638 reads Defined$ Remembered; without a target the line is still refused, for the missing target alone.
+    EXPECT_EQ(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Remembered | SubAbility$ DBCleanup")).reasons,
+              QStringList{"shape:noTarget"});
+    EXPECT_TRUE(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Sacrificed | SubAbility$ DBCleanup"))
+                    .reasons.contains("defined:Sacrificed"));
     EXPECT_TRUE(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Self | ValidTgts$ Creature | Optional$ True"))
                     .reasons.contains("param:ExchangeControl.Optional"));
 }

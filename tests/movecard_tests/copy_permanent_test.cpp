@@ -315,7 +315,11 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_FALSE(tokenSubjectReasons.isEmpty()) << tokenSubjectReasons.join(',').toStdString();
     EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl+token | TokenTapped$ True").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.Bogus$Prop").isEmpty());
-    EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True").isEmpty());
+    // #2637: the selector's copies can enter attacking, but only for the caster.
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True").isEmpty());
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True | "
+                        "Controller$ Opponent")
+                    .contains(QStringLiteral("param:CopyPermanent.TokenAttacking")));
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent").isEmpty());
     EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ ValidExile Card.YouOwn").isEmpty());
     // #2305: the shared subject reader knows more forms than this handler copies (ChosenCard). They stay manual with

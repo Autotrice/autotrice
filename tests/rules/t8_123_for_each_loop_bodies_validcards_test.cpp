@@ -107,12 +107,12 @@ TEST(T8_123ForEachLoopBodiesValidCards, CardPassReadsBlockingRemembered)
 
 TEST(T8_123ForEachLoopBodiesValidCards, ImprintedValidCardsStaysManualUntilTheSelectorReadsIt)
 {
-    // Maelstrom Archangel Avatar: a random card with the mana cost of the imprinted (iteration) card. The RepeatEach
-    // body cannot frame it yet: the shared selector reader does not read `ManaCost=<reference>`.
+    // Maelstrom Archangel Avatar: a random card with the mana cost of the imprinted (iteration) card. Since #2433 the
+    // RepeatEach body frames `Imprinted`, but the name filter still does not read `ManaCost=<reference>`.
     const QStringList reasons = reasonsOf(QStringLiteral(
         "A:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | RepeatSubAbility$ DBA\n"
         "SVar:DBA:DB$ NameCard | Defined$ You | AtRandom$ True | ValidCards$ Card.ManaCost=Imprinted\n"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:NameCard.ValidCards"))) << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("choose:name-validcards"))) << reasons.join(",").toStdString();
 }
 
 TEST(T8_123ForEachLoopBodiesValidCards, OtherChainStateInASelectorStaysManual)
