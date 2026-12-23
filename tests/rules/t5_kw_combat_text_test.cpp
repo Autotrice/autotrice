@@ -55,19 +55,23 @@ TEST(KwCombatText, NumberedFamiliesAreRecognised)
 
 TEST(KwCombatText, XAmountIsReadWhenTheScriptDefinesIt)
 {
-    EXPECT_TRUE(parsed("Annihilator:X", "SVar:X:Count$CardCounters.P1P1\n"));
+    EXPECT_TRUE(parsed("Bloodthirst:X", "SVar:X:Count$CardCounters.P1P1\n"));
     // Without the SVar the amount is not a number the game could ever read.
-    EXPECT_FALSE(parsed("Annihilator:X"));
+    EXPECT_FALSE(parsed("Bloodthirst:X"));
 }
 
-TEST(KwCombatText, BushidoXIsRefusedEvenWhenTheScriptDefinesIt)
+TEST(KwCombatText, XOnAKeywordThatBecomesATriggerIsRefused)
 {
-    // #2797 turns Bushido:<number> into its triggers. It leaves X out, so nothing would run it. No card prints it:
-    // Fumiko the Lowblood gets its Bushido:X from a static.
-    const KeywordSupport k = keywordOf("Bushido:X", "SVar:X:Count$Valid Creature.attacking\n");
-    EXPECT_TRUE(k.recognised);
-    EXPECT_FALSE(k.parsed);
-    EXPECT_TRUE(k.reasons.contains(QStringLiteral("keyword:Bushido.amount"))) << k.reasons.join(',').toStdString();
+    // Bushido (#2797) and Annihilator (#2808) with a number are turned into their triggers. X is left out, so nothing
+    // would run it. No card prints either: Fumiko the Lowblood and Ulamog, the Defiler get theirs from a static.
+    for (const char *family : {"Bushido", "Annihilator"}) {
+        const QByteArray line = QByteArray(family) + ":X";
+        const KeywordSupport k = keywordOf(line.constData(), "SVar:X:Count$CardCounters.P1P1\n");
+        EXPECT_TRUE(k.recognised) << family;
+        EXPECT_FALSE(k.parsed) << family;
+        EXPECT_TRUE(k.reasons.contains(QStringLiteral("keyword:%1.amount").arg(QLatin1String(family))))
+            << family << ": " << k.reasons.join(',').toStdString();
+    }
 }
 
 TEST(KwCombatText, MalformedAmountsStayManualWithAReason)

@@ -83,10 +83,16 @@ TEST(DamageRunchainSpecTest, UnsupportedBodiesStayUnsupported)
                                               "SVar:X:ReplaceCount$DamageAmount"))
                   .kind,
               ReplacementSpec::Unsupported);
-    // Damage to any target, or to a card, is not a player-only line.
-    EXPECT_EQ(
-        parseLine(QStringLiteral("Event$ DamageDone | ValidTarget$ Creature | ReplaceWith$ Hit"), kMillSvars).kind,
-        ReplacementSpec::Unsupported);
+    // Damage to a creature runs its body as a chain since #2810 (Weeping Angel). A filter nobody can read stays
+    // manual.
+    const ReplacementSpec creature =
+        parseLine(QStringLiteral("Event$ DamageDone | ValidTarget$ Creature | ReplaceWith$ Hit"), kMillSvars);
+    EXPECT_EQ(creature.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_EQ(creature.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    EXPECT_EQ(parseLine(QStringLiteral("Event$ DamageDone | ValidTarget$ Creature.noSuchFilter | ReplaceWith$ Hit"),
+                        kMillSvars)
+                  .kind,
+              ReplacementSpec::Unsupported);
 }
 
 TEST(DamageRunchainSpecTest, PutCountersOnTheHolderForTheAmountIsApplied)

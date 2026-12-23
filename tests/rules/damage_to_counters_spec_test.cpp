@@ -34,18 +34,27 @@ TEST(DamageToCounters, PlusAndMinusCounters)
     EXPECT_EQ(shrink.damageAmount.counterType, "-1/-1");
 }
 
-TEST(DamageToCounters, OtherShapesStayUnsupported)
+TEST(DamageToCounters, OtherShapesAreReadAsAPlainBody)
 {
-    EXPECT_EQ(parse("DB$ PutCounter | Defined$ Self | CounterType$ DEPLETION | CounterNum$ X").kind,
-              ReplacementSpec::Unsupported);
-    EXPECT_EQ(parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1").kind,
-              ReplacementSpec::Unsupported);
-    EXPECT_EQ(parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X", {}, "Count$Valid Card").kind,
-              ReplacementSpec::Unsupported);
+    // These are not the counter line above, but damage to a card runs its body as a chain since #2810.
+    for (const ReplacementSpec &spec :
+         {parse("DB$ PutCounter | Defined$ Self | CounterType$ DEPLETION | CounterNum$ X"),
+          parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1"),
+          parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X", {}, "Count$Valid Card"),
+          parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X",
+                " | ValidSource$ Card.YouCtrl")}) {
+        EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
+        EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    }
+}
+
+TEST(DamageToCounters, UnreadableShapesStayUnsupported)
+{
     EXPECT_EQ(parse("DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X").kind,
               ReplacementSpec::Unsupported);
-    EXPECT_EQ(parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X", " | ValidSource$ Card.YouCtrl")
-                  .kind,
+    EXPECT_EQ(parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X", {}, "Count$NoSuchThing").kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse("DB$ PutCounter | Defined$ Targeted | CounterType$ DEPLETION | CounterNum$ X").kind,
               ReplacementSpec::Unsupported);
 }
 
@@ -83,17 +92,26 @@ TEST(DamageToCounters, RemovalInsteadOfDamage)
     EXPECT_TRUE(many.damageRemoval.needsCounter);
 }
 
-TEST(DamageToCounters, OtherRemovalsStayUnsupported)
+TEST(DamageToCounters, OtherRemovalsAreReadAsAPlainBody)
 {
     const QString one = "DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1";
-    EXPECT_EQ(parseRemoval("Creature.YouCtrl", one).kind, ReplacementSpec::Unsupported);
-    EXPECT_EQ(parseRemoval("Card.Self", one, " | PreventionEffect$ True").kind, ReplacementSpec::Unsupported);
-    EXPECT_EQ(parseRemoval("Card.Self", one + " | SubAbility$ DBMore").kind, ReplacementSpec::Unsupported);
-    EXPECT_EQ(
-        parseRemoval("Card.Self", one, " | PreventionEffect$ True | AlwaysReplace$ True | ValidSource$ Creature").kind,
-        ReplacementSpec::Unsupported);
-    EXPECT_EQ(parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ Y").kind,
+    for (const ReplacementSpec &spec :
+         {parseRemoval("Creature.YouCtrl", one), parseRemoval("Card.Self", one, " | PreventionEffect$ True"),
+          parseRemoval("Card.Self", one, " | PreventionEffect$ True | AlwaysReplace$ True | ValidSource$ Creature"),
+          parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ Y"),
+          parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1")}) {
+        EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
+        EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    }
+}
+
+TEST(DamageToCounters, UnreadableRemovalsStayUnsupported)
+{
+    // A next link that doesn't exist, and a kind of counter somebody would have to choose.
+    EXPECT_EQ(parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | "
+                                        "SubAbility$ DBMore")
+                  .kind,
               ReplacementSpec::Unsupported);
-    EXPECT_EQ(parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1").kind,
+    EXPECT_EQ(parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ Any | CounterNum$ 1").kind,
               ReplacementSpec::Unsupported);
 }
