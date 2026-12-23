@@ -3320,6 +3320,11 @@ bool effectPreventsDamage(Server_Game *game,
                 if (effectName) {
                     *effectName = entry.card->getName();
                 }
+                // t8-487: a turn-long shield that gains life (Chant of Vitu-Ghazi) reports its controller for every
+                // prevented amount; the caller adds the life.
+                if (!retires && by && i < entry.gainsLife.size() && entry.gainsLife[i]) {
+                    by->gainLifePlayerId = entry.controller->getPlayerId();
+                }
                 return true;
             }
             if (by->spent.contains(entry.effectId)) {
@@ -3432,7 +3437,8 @@ DamageTokenPrevention tokenPreventionLine(Server_Game *game,
             if (line) {
                 *line = entry.card;
             }
-            return {entry.controller, spec.prevention.tokenScript, entry.card->getName()};
+            return {entry.controller, spec.prevention.tokenScript, entry.card->getName(),
+                    spec.prevention.retiresEffect ? entry.effectId : -1};
         }
     }
     return {};

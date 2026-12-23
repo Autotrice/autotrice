@@ -3202,10 +3202,21 @@ bool parseCardProp(const QString &prop,
         return true;
     }
     if (prop.startsWith(QLatin1String("Valid "))) {
+        // `Remembered$Valid <selector>$CardPower`: the selector narrows the list and the part after it is the
+        // property summed over the matching cards (the same trailing property a Count$Valid form carries).
+        QString selector = prop.mid(6).trimmed();
+        QString trailing;
+        if (const qsizetype dollar = selector.lastIndexOf(QLatin1Char('$')); dollar >= 0) {
+            trailing = selector.mid(dollar + 1).trimmed();
+            selector = selector.left(dollar).trimmed();
+        }
         node.listProp = QStringLiteral("Valid");
         QStringList sub;
-        if (!parseCountSelector(prop.mid(6).trimmed(), false, node, sub, svars, depth)) {
+        if (!parseCountSelector(selector, false, node, sub, svars, depth)) {
             reasons.append(sub);
+            return false;
+        }
+        if (!trailing.isEmpty() && !parseCardProp(trailing, node, reasons, svars, depth)) {
             return false;
         }
         return true;
@@ -5020,8 +5031,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         // A filtered count of the targeted player's hand: the server lists that hand only when an earlier link of
         // the resolve revealed it, so an unrevealed hand stays Unknown and the effect is refused.
-        if ((arg.contains(QLatin1String("TargetedPlayerCtrl")) ||
-             arg.contains(QLatin1String("TargetedPlayerOwn"))) &&
+        if ((arg.contains(QLatin1String("TargetedPlayerCtrl")) || arg.contains(QLatin1String("TargetedPlayerOwn"))) &&
             parseCountSelector(arg, true, *node, reasons)) {
             node->kind = Node::HandCards;
             node->targetHand = true;
@@ -5134,6 +5144,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             libraryZone = true;
         } else if (zone == QLatin1String("Command")) {
             commandZone = true;
+        } else if (zone == QLatin1String("All")) {
+            // VALID-ALL: Forge's ValidAll names every matching card of the game, whichever zone it is in (a
+            // commander may sit in the command zone, a graveyard or a library). The resolving board lists every
+            // zone; hand and library are listed for the caster only, which the guard below keeps.
+            battlefieldZone = graveyardZone = exileZone = stackZone = handZone = libraryZone = commandZone = true;
         } else {
             zonesKnown = false; // a zone the board does not carry (Sideboard, ...)
         }
@@ -5174,9 +5189,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->greatest = arg.mid(greatestAt + 9).trimmed();
         selectorText = arg.left(greatestAt).trimmed();
         static const QStringList stats = {"CardPower", "CardToughness", "CardManaCost"};
-        // The greatest value is read over any zone the board lists (battlefield, graveyard, exile together);
-        // the stack, hand and library keep their own counts manual.
-        if (!stats.contains(node->greatest) || selectorText.isEmpty() || stackZone || handZone || libraryZone) {
+        // The greatest value is read over any zone the board lists (battlefield, graveyard, exile, command and
+        // the stack together); the caster's hand and library only for a selector kept to the caster's own cards
+        // (VALID-ALL lists them too), so another player's cards there can't be missed.
+        const bool unlistedZone = (handZone || libraryZone) && !selectorLimitedToCaster(selectorText);
+        if (!stats.contains(node->greatest) || selectorText.isEmpty() || unlistedZone) {
             reasons.append(QStringLiteral("valid:") + arg.mid(greatestAt));
             return nullptr;
         }
