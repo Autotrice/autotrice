@@ -1011,6 +1011,13 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
 
     const bool tableControlChange = startzone != targetzone && startzone->getName() == ZoneNames::TABLE &&
                                     targetzone->getName() == ZoneNames::TABLE;
+    // CONTROL-SPELL (T8-494): a spell moved between players' stack zones changes controller and keeps its cast state
+    // and its arrows, exactly like a battlefield control change (the stack-to-stack reset clears neither, but the
+    // card-level reset would).
+    const bool stackControlChange = startzone != targetzone && startzone->getName() == ZoneNames::STACK &&
+                                    targetzone->getName() == ZoneNames::STACK &&
+                                    startzone->getPlayer() != targetzone->getPlayer();
+    const bool keepsArrows = tableControlChange || stackControlChange;
     QList<PreservedArrow> preservedArrows;
 
     if (startzone != targetzone) {
@@ -1048,7 +1055,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         if (!tableControlChange && startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
             game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), quintptr(card));
         }
-        if (tableControlChange) {
+        if (keepsArrows) {
             preservedArrows = collectAndDeleteArrowsBeforeMove(game, card, ges);
         } else {
             // Delete all arrows from and to the card
@@ -1123,7 +1130,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         }
         // The card's recorded owner, read before the reset below wipes the annotation that names it.
         const QString recordedOwner = ownerNameIn(card->getAnnotation());
-        if (!tableControlChange) {
+        if (!keepsArrows) {
             // The one place the card's per-card state is cleared for this move; a target without coordinates also wipes
             // the board attributes. Only a move between the stack and the battlefield keeps the active face.
             card->resetOnZoneChange(startzone->getName(), targetzone->getName(), !targetzone->hasCoords());
@@ -1168,8 +1175,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         enqueueMoveCardEvents(ges, playerId, startzone, targetzone, card, oldCardId, position, sourceBeingLookedAt,
                               sourceKnownToPlayer, targetHiddenToOthers, sourceHiddenToOthers, newX, yCoord, faceDown);
 
-        if (tableControlChange) {
+        if (keepsArrows) {
             emitPreservedArrows(ges, preservedArrows);
+        }
+        if (tableControlChange) {
             emitNativeAttachIfAttached(ges, card, targetzone);
             syncEotBuffsOnControlChange(game, startzone->getPlayer()->getPlayerId(), oldCardId,
                                         targetzone->getPlayer()->getPlayerId(), card->getId());

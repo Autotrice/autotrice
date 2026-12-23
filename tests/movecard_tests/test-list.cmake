@@ -727,6 +727,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_516_votes_who_voted_alike_and_votes_on_test
   train_t8_481_names_a_permanent_has_already_chosen_test
   t8_485_damage_becomes_counters_test
+  t8_483_damage_replacement_held_by_a_spell_or_test
   train_t8_487_prevention_that_gains_life_and_two_rewrites_test
   t8_477_removing_counters_of_any_kind_from_chosen_test
   train_t8_489_counters_on_players_gained_and_lost_test
@@ -739,10 +740,12 @@ set(MOVECARD_STANDARD_TESTS
   t8_503_six_one_card_casting_and_cost_pieces_test
   t8_512_after_the_shuffle_pause_test
   t8_513_loops_that_change_a_different_player_each_test
+  t8_494_take_control_of_a_spell_on_the_test
   train_t8_496_what_happened_this_turn_activations_land_plays_test
   train_t8_498_choices_inside_mana_ability_costs_test
   train_t8_504_what_an_effect_remembers_test
   t8_519_four_one_card_loop_and_choice_pieces_test
+  t8_523_cast_and_damage_triggers_ingest_extort_increme_test
   train_t8_546_umbra_armor_destroy_replacement_test
   train_t8_505_attach_to_where_a_sacrificed_aura_was_test
   t8_525_provoke_test
@@ -752,6 +755,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_545_living_metal_creature_during_your_turn_test
   t8_559_required_extra_cost_with_a_choice_stop_test
   t8_560_required_extra_cost_ask_which_cost_at_test
+  t8_554_cast_from_graveyard_with_an_extra_discard_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test

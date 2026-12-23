@@ -62,6 +62,9 @@ struct AltCastSpec
                      ///< power, and the spell is exiled instead of going to the graveyard
         Sneak,       ///< `Sneak:<cost>`: cast during the declare blockers step for the cost, returning an unblocked
                      ///< attacker you control to hand; a permanent enters tapped and attacking
+        Retrace,     ///< `Retrace`: cast from the graveyard for its own cost plus discarding a land (CR 702.81)
+        JumpStart,   ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
+                     ///< (CR 702.133)
     };
 
     Kind kind = None;
@@ -233,6 +236,10 @@ struct AltCostPick
 /// Escape: the card pick of a supported `Escape` line (exile its `exileCount` other cards from the graveyard) into
 /// @p out. False when the line is not Escape or its selector can't be read.
 bool escapeExilePick(const AltCastSpec &spec, AltCostPick &out);
+
+/// Retrace / Jump-start: the extra discard pick of the line (`Discard<1/Land>`, `Discard<1/Card>`) into @p out.
+/// False when the line is not one of those or the selector can't be read.
+bool graveyardKeywordPick(const AltCastSpec &spec, AltCostPick &out);
 
 struct AlternativeCostStatic
 {
