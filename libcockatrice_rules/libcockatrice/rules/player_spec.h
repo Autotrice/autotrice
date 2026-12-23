@@ -112,6 +112,9 @@ struct PlayerSpec
         OpponentOf,
         /// `Player.LostLifeThisTurn`: the players who lost life this turn, read from the turn history.
         LostLifeThisTurn,
+        /// `Player.TappedLandForManaThisTurn`: the players who tapped a land for mana this turn, read from the turn
+        /// history.
+        TappedLandForManaThisTurn,
         /// `Player.attackedBySourceThisTurn`: the players the ability's source attacked this turn, read from the
         /// turn history (an attacker is recorded by its identity and zone-change count).
         AttackedBySourceThisTurn,

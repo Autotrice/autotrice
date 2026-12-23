@@ -22,6 +22,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
@@ -689,6 +690,19 @@ public:
         const Server_Card *refTargeted = ctx.targetCard ? ctx.targetCard : ctx.parentTargetCard;
         const serverrules::RefCardsScope refCards(refTargeted, refTargeted != nullptr, ctx.triggeredCard,
                                                   ctx.triggeredCard != nullptr);
+        // `sharesNameWith ThisTurnCast` (Twinning Glass): the names of the spells cast this turn, from the turn
+        // history. A cast whose name cannot be read leaves the reference unknown rather than skipping it.
+        rules::CardFacts::NameRef thisTurnCastNames;
+        if (ctx.game && ctx.game->getTurnHistory() && !ctx.game->getTurnHistory()->castsTruncated) {
+            thisTurnCastNames.known = true;
+            for (const rules::TurnCast &cast : ctx.game->getTurnHistory()->casts) {
+                if (!cast.spell.card.nameKnown) {
+                    thisTurnCastNames.known = false;
+                    continue;
+                }
+                thisTurnCastNames.names.append(cast.spell.card.name);
+            }
+        }
         // The player-relative selector terms (`ControlledBy TriggeredTarget`, `TargetedPlayerCtrl`, ...) read whose
         // zone the card is in, answered from what this plan already knows.
         const auto fillPlayerFacts = [&](rules::CardFacts &facts, Server_Player *holder) {
@@ -777,6 +791,7 @@ public:
                 facts.xValue = x;
             }
             fillPlayerFacts(facts, owner);
+            facts.thisTurnCastNames = thisTurnCastNames;
             if (imprintedPool) {
                 facts.imprintedKnown = true;
                 facts.isImprinted = true; // every source is one the source (or an earlier link) imprinted

@@ -687,6 +687,9 @@ struct CardFacts
     NameRef roomYouCtrlNames;            ///< `Room.YouCtrl` (unlocked door names of Rooms you control)
     NameRef chosenCardNames;             ///< `ChosenCard` (names of the cards a ChooseCard link kept on the source)
     NameRef imprintedNames;              ///< `Imprinted` (names of the cards imprinted on the source)
+    /// `ThisTurnCast`: the names of the spells cast this turn, for a Play pool that casts a card sharing one's name
+    /// (Twinning Glass). The play handler supplies it; unknown where it did not.
+    NameRef thisTurnCastNames;
     CreatureTypeRef sourceTypeRef;       ///< bare / `Self`
     CreatureTypeRef attachedHostTypeRef; ///< `Enchanted` / `Equipped`
     /// `ChosenCard` / `Imprinted` for `sharesCreatureTypeWith`: the union over every such card (any shared subtype
