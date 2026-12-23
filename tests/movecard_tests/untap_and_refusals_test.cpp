@@ -331,12 +331,23 @@ protected:
         Server_Card *spell = place(players[0], "Test Awakening", ZoneNames::STACK);
         ASSERT_NE(spell, nullptr);
         spell->setXPaid(5);
+        // The test shuffle leaves the other cards on top of the library, so put three lands there.
+        for (int i = 0; i < 3; ++i) {
+            const Server_Card *forest = place(players[0], "Forest", ZoneNames::HAND);
+            ASSERT_NE(forest, nullptr);
+            CardToMove move;
+            move.set_card_id(forest->getId());
+            GameEventStorage ges;
+            ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move},
+                                           zone(players[0], ZoneNames::DECK), 0, 0),
+                      Response::RespOk);
+        }
         int lands = 0;
         const QList<Server_Card *> library = zone(players[0], ZoneNames::DECK)->getCards();
         for (const Server_Card *card : library.mid(0, 5)) {
             lands += card->getName() == QLatin1String("Forest") ? 1 : 0;
         }
-        ASSERT_GT(lands, 0);
+        ASSERT_GE(lands, 3);
         QString refusal;
         ASSERT_EQ(resolve(players[0], spell, &refusal), Response::RespOk) << refusal.toStdString();
         ASSERT_EQ(game->getPendingResolve(), nullptr);

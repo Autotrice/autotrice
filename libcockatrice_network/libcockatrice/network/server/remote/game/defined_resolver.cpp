@@ -1001,6 +1001,11 @@ QString resolveCards(const rules::DefinedSpec &spec,
     return resolveCardsIn(spec, ctx, zoneName, false, out);
 }
 
+std::optional<QList<int>> rememberedPlayerIds(const EffectPlanContext &ctx)
+{
+    return rememberedPlayerIdsOf(ctx);
+}
+
 QString resolvePartsBesideTargets(const rules::ScriptAbility &link,
                                   const EffectPlanContext &ctx,
                                   const QString &zoneName,

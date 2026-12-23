@@ -390,15 +390,12 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     }
     // `ConditionPlayerDefined$ Remembered` when nobody was remembered: the set contains no one, so the condition fails
     // (Mishra's War Machine after the discard: no damage, no tap). No earlier link can change that, so it is read
-    // before the writes are judged. The resolver refuses a memory the server doesn't know; after a damage link that a
-    // paid UnlessCost$ skipped, nobody was remembered.
+    // before the writes are judged. A memory the server doesn't know stays with the resolver below, except after a
+    // damage link that a paid UnlessCost$ skipped: that link remembered nobody.
     if (!gate.playerContains.isEmpty() &&
         rules::PlayerSpec::parse(gate.playerDefined).kind == rules::PlayerSpec::Kind::RememberedPlayers) {
-        QList<Server_Player *> rememberedPlayers;
-        const QString refusal = definedresolver::resolvePlayers(rules::PlayerSpec::parse(gate.playerDefined), ctx,
-                                                                rememberedPlayers);
-        const bool known = refusal.isEmpty() || (ctx.remembered && ctx.remembered->damageSkipped);
-        if (known && rememberedPlayers.isEmpty()) {
+        const std::optional<QList<int>> ids = definedresolver::rememberedPlayerIds(ctx);
+        if (ids ? ids->isEmpty() : (ctx.remembered && ctx.remembered->damageSkipped)) {
             return skip();
         }
     }
