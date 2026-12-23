@@ -2491,6 +2491,45 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
     pending.cardId = spell->getId();
     pending.cardName = spell->getName();
     pending.spec = cursor.needed;
+    // 20: an Entwine spell may take every mode at once by paying its entwine cost. The option is offered only when
+    // all modes are legal and the spell could not already choose them all; the answer records the marker.
+    const serverrules::FaceChoice faceChoice = serverrules::chooseFace(*library, spell);
+    if (faceChoice) {
+        const rules::CardFace &face = faceChoice.script->faces[faceChoice.face];
+        const rules::ModeOrTargetCost entwine =
+            rules::ModeOrTargetCost::firstSupported(face, rules::ModeOrTargetCost::Entwine);
+        if (entwine.kind != rules::ModeOrTargetCost::None) {
+            QStringList allModes;
+            for (const rules::ScriptAbility &ability : face.abilities) {
+                if (ability.kind == QLatin1String("SP") && ability.api == QLatin1String("Charm")) {
+                    allModes = ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+                    break;
+                }
+            }
+            bool everyModeLegal = !allModes.isEmpty();
+            for (const QString &mode : std::as_const(allModes)) {
+                bool offered = false;
+                for (const PromptOption &option : pending.spec.options) {
+                    offered = offered || option.key == mode.trimmed();
+                }
+                everyModeLegal = everyModeLegal && offered;
+            }
+            if (everyModeLegal && pending.spec.max < pending.spec.options.size()) {
+                QStringList shards;
+                for (const rules::ManaShard &shard : entwine.cost.mana.shards) {
+                    shards << shard.text;
+                }
+                for (const rules::CostPart &part : entwine.cost.parts) {
+                    shards << part.raw;
+                }
+                PromptOption option;
+                option.key = rules::kEntwineModeKey;
+                option.label = QStringLiteral("All modes (entwine %1)")
+                                   .arg(shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' ')));
+                pending.spec.options.append(option);
+            }
+        }
+    }
     pending.deadline = game->promptDeadline();
     pending.castChoice = PendingResolve::CastModes;
     game->openPrompt(pending, ges);
@@ -2505,8 +2544,23 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the spell is no longer on the stack"), ges);
         return Response::RespContextError;
     }
+    QStringList chosenKeys = keys;
+    if (keys.contains(rules::kEntwineModeKey)) {
+        // 20: the entwine option takes every mode. The marker stays last in the list: the resolver reads only the real
+        // mode names, the payment reads the marker and charges the entwine cost.
+        QStringList all;
+        for (const PromptOption &option : pending.spec.options) {
+            if (option.key != rules::kEntwineModeKey) {
+                all.append(option.key);
+            }
+        }
+        if (!all.isEmpty()) {
+            all.append(rules::kEntwineModeKey);
+            chosenKeys = all;
+        }
+    }
     QStringList texts;
-    for (const QString &key : keys) { // in the order picked, so a repeated mode is listed each time
+    for (const QString &key : chosenKeys) { // in the order picked, so a repeated mode is listed each time
         for (const PromptOption &option : pending.spec.options) {
             if (option.key == key) {
                 texts.append(option.label);
@@ -2536,7 +2590,7 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         return Response::RespOk;
     }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
-    spell->setCastModes(keys);
+    spell->setCastModes(chosenKeys);
     // The chosen modes are shown to everyone through the card's annotation (cleared with the card's other state when
     // it leaves the stack).
     static const QString prefix = QStringLiteral("Chosen mode: ");
