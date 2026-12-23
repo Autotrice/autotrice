@@ -145,8 +145,8 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
 {
     static const QSet<QString> allowed = {"Execute", "ConditionDefined", "ConditionPresent", "ConditionCompare",
                                           "ConditionZone", "IsPresent", "PresentCompare", "PresentZone",
-                                          "PresentDefined",
-                                          "RememberObjects", "RememberDiscarded", "TriggerAmount", "RememberSVarAmount",
+                                          "PresentDefined", "RememberObjects", "RememberDiscarded", "TriggerAmount",
+                                          "RememberSVarAmount",
                                           // REMEMBER-EACH: one "when you do" trigger per remembered object; the
                                           // handler builds one offer per carried object.
                                           "RememberEach",

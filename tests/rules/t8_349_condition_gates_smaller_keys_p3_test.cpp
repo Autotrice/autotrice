@@ -104,17 +104,16 @@ TEST(T8_349ConditionGatesSmallerKeysP3, ImmediateTriggerRefusesPresentZoneAlone)
 {
     const QStringList reasons =
         linkReasons(QStringLiteral("DB$ ImmediateTrigger | Execute$ Trig | PresentZone$ Graveyard"), kExecute);
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:ImmediateTrigger.IsPresent")))
-        << joined(reasons).toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:ImmediateTrigger.IsPresent"))) << joined(reasons).toStdString();
 }
 
 // MANA-ACTIVATION: Activation$ Metalcraft on a mana ability is read into the mana condition the server checks on
 // activation (Mox Opal, Urza's Workshop), instead of vetoing the whole line.
 TEST(T8_349ConditionGatesSmallerKeysP3, ManaActivationMetalcraftIsReadIntoTheCondition)
 {
-    const QStringList reasons = faceAbilityReasons(
-        QStringLiteral("Name:Test Mox\nManaCost:0\nTypes:Artifact\n"
-                       "A:AB$ Mana | Cost$ T | Produced$ Any | Activation$ Metalcraft\nOracle:x\n"));
+    const QStringList reasons =
+        faceAbilityReasons(QStringLiteral("Name:Test Mox\nManaCost:0\nTypes:Artifact\n"
+                                          "A:AB$ Mana | Cost$ T | Produced$ Any | Activation$ Metalcraft\nOracle:x\n"));
     EXPECT_TRUE(reasons.isEmpty()) << joined(reasons).toStdString();
     const StaticCondition gate = StaticCondition::parseParams(
         ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ Any | Activation$ Metalcraft")));
@@ -125,9 +124,9 @@ TEST(T8_349ConditionGatesSmallerKeysP3, ManaActivationMetalcraftIsReadIntoTheCon
 
 TEST(T8_349ConditionGatesSmallerKeysP3, ManaActivationUnknownWordStaysManual)
 {
-    const QStringList reasons = faceAbilityReasons(
-        QStringLiteral("Name:Test Mox\nManaCost:0\nTypes:Artifact\n"
-                       "A:AB$ Mana | Cost$ T | Produced$ Any | Activation$ NoSuchWord\nOracle:x\n"));
+    const QStringList reasons =
+        faceAbilityReasons(QStringLiteral("Name:Test Mox\nManaCost:0\nTypes:Artifact\n"
+                                          "A:AB$ Mana | Cost$ T | Produced$ Any | Activation$ NoSuchWord\nOracle:x\n"));
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:Mana.Activation"))) << joined(reasons).toStdString();
 }
 

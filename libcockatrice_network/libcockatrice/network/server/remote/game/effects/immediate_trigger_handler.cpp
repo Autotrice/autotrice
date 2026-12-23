@@ -201,7 +201,7 @@ public:
                    : zoneName == QLatin1String("Stack")   ? QString::fromLatin1(ZoneNames::STACK)
                    : zoneName == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
                    : zoneName == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
-                                                         : QString::fromLatin1(ZoneNames::TABLE);
+                                                          : QString::fromLatin1(ZoneNames::TABLE);
         };
         // One presence gate: the shared Condition* spelling or Forge's IsPresent* one. 1 = holds, 0 = fails (no
         // reflexive trigger), -1 = can't be read (*reason set).
@@ -318,7 +318,8 @@ public:
                     }
                     const rules::Match m = sel.matches(facts);
                     if (m == rules::Match::Unknown) {
-                        return QStringLiteral("can't tell whether %1 meets this trigger's condition; resolve it by hand")
+                        return QStringLiteral(
+                                   "can't tell whether %1 meets this trigger's condition; resolve it by hand")
                             .arg(nameOf(card));
                     }
                     if (m == rules::Match::Yes) {
@@ -374,8 +375,9 @@ public:
             }
             bool holds = false;
             if (!compareCount(compareText.isEmpty() ? QStringLiteral("GE1") : compareText, matched, holds)) {
-                *reason = QStringLiteral("this reflexive trigger's comparison (%1) is not automated; resolve it by hand")
-                              .arg(compareText);
+                *reason =
+                    QStringLiteral("this reflexive trigger's comparison (%1) is not automated; resolve it by hand")
+                        .arg(compareText);
                 return -1;
             }
             return holds ? 1 : 0;
