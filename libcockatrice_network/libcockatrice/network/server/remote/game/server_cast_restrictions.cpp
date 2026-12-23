@@ -477,6 +477,18 @@ QString castRestriction(Server_Game *game,
             !casterHasMore(game, library, p, casterId)) {
             return false;
         }
+        if (p.spec.casterMostPermanents) {
+            // `Caster$ Player.withMostPermanentInPlay`: only the unique leader in permanents is restricted.
+            Server_Player *caster = nullptr;
+            for (Server_Player *player : serverrules::livePlayers(game)) {
+                if (player->getPlayerId() == casterId) {
+                    caster = player;
+                }
+            }
+            if (!caster || serverrules::controlsMostPermanents(caster) != true) {
+                return false;
+            }
+        }
         if (p.spec.casterAttackedThisTurn) {
             // I1: only a caster who declared an attack with a creature this turn (a record is kept per attacking
             // player).
