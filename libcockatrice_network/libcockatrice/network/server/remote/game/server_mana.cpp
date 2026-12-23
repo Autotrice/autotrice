@@ -5578,6 +5578,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 if (targets == 0) {
                     // The target count is not known yet: never charge the printed cost for it.
+                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                      QStringLiteral("the targets are not drawn yet"), QStringLiteral("mana"));
                     costProblems << QStringLiteral("cost:targets");
                     result.issues << QStringLiteral("draw the targets first");
                     break;
@@ -5585,6 +5587,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 times = targets - 1;
             } else {
                 if (!spell->getCastModesChosen()) {
+                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                      QStringLiteral("the modes are not chosen yet"), QStringLiteral("mana"));
                     costProblems << QStringLiteral("cost:modes");
                     result.issues << QStringLiteral("choose the spell's modes first");
                     break;

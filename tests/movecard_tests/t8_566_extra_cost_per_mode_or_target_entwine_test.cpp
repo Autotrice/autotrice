@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -417,6 +418,13 @@ protected:
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
     }
+
+    static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoMana cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoMana(cmd, rc, ges);
+    }
 };
 
 TEST_F(ExtraCostPerModeOrTargetTest, EntwineOffersAllModesAndChargesTheEntwineCost)
@@ -479,6 +487,11 @@ TEST_F(ExtraCostPerModeOrTargetTest, EntwineIsNotChargedForASingleMode)
     EXPECT_TRUE(paid.response.paid()) << paid.response.DebugString();
     EXPECT_EQ(paid.response.cost(), "2 W");
     EXPECT_EQ(pool(p, "w") + pool(p, "g"), 0);
+
+    // The whole payment (the mode's cost included) is one undo unit.
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(p, undoGes), Response::RespOk);
+    EXPECT_EQ(pool(p, "w") + pool(p, "g"), 3);
 }
 
 TEST_F(ExtraCostPerModeOrTargetTest, EscalateChargesOncePerModeBeyondTheFirst)
