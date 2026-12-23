@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -288,6 +289,13 @@ protected:
         }
         return code;
     }
+
+    Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
 };
 
 TEST_F(T8503Test, WallOnlySpellCannotTargetWallOfShadows)
@@ -345,6 +353,8 @@ TEST_F(T8503Test, AWallOnlySpellResolvingAtWallOfShadowsDropsItsTarget)
     QString why;
     ASSERT_EQ(resolve(players[0], atPlain, &why), Response::RespOk) << why.toStdString();
     EXPECT_EQ(plain->getDamage(), 1) << "a plain Wall is a legal target";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(plain->getDamage(), 0) << "the resolve undoes as one unit";
 }
 
 } // namespace
