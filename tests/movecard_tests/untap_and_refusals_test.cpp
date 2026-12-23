@@ -384,7 +384,7 @@ TEST_F(UntapAndRefusalsTest, AwakeningUntapsTheLandsWithTwoSpellsInTheGraveyard)
 TEST_F(UntapAndRefusalsTest, AwakeningLeavesTheLandsTappedWithoutSpellMastery)
 {
     startGame();
-    // One of the caster's own, and two that another player owns: the resolving spell doesn't count itself.
+    // One of the caster's own, and two that another player owns.
     place(players[0], "Test Zap", ZoneNames::GRAVE);
     place(players[1], "Test Zap", ZoneNames::GRAVE);
     place(players[1], "Test Zap", ZoneNames::GRAVE);
