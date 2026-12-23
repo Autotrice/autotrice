@@ -526,7 +526,15 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         for (const QString &part : result.triggersFrom.unsupported) {
             why.append(QStringLiteral("valid:") + part);
         }
+        // EXILED-WITH: a card in exile answers ExiledWithSource from the server's exile record, which is made when
+        // the source's own script reads ExiledWith (the same read GainsAbilitiesOf allows for the Exile zone).
+        const bool exileZones = ability.param(QStringLiteral("GainsAbilitiesOfZones"), QStringLiteral("Battlefield"))
+                                    .split(QLatin1Char(','))
+                                    .contains(QLatin1String("Exile"));
         for (const char *link : {"ExiledWith", "Imprinted", "Remembered", "TopLibrary"}) {
+            if (QLatin1String(link) == QLatin1String("ExiledWith") && exileZones) {
+                continue;
+            }
             if (text.contains(QLatin1String(link))) {
                 why.append(QStringLiteral("valid:") + text);
                 break;
