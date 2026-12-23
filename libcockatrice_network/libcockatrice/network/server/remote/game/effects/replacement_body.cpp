@@ -579,9 +579,9 @@ public:
                 const rules::CardFacts facts =
                     serverrules::factsOf(*library, victimCard, victimPlayer == sourceController);
                 if (facts.typesKnown && facts.types.contains(QStringLiteral("Creature"))) {
-                    const int landing = effectsupport::replacedCounterCount(
-                        *library, livePlayers, victimCard, victimPlayer, QStringLiteral("M1M1"), remaining,
-                        sourceController);
+                    const int landing =
+                        effectsupport::replacedCounterCount(*library, livePlayers, victimCard, victimPlayer,
+                                                            QStringLiteral("M1M1"), remaining, sourceController);
                     effectsupport::putMinusOneCounters(ges, victimPlayer, victimCard, landing, undoSteps);
                     noteDamageDealt();
                     return;
@@ -662,8 +662,7 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
     if (Server_Card *damageSource = request.replacedSourceCard) {
         const rules::CardFace *sourceFace =
             request.outer.library ? serverrules::faceOf(*request.outer.library, damageSource) : nullptr;
-        keywordDamage =
-            effectsupport::keywordDamageOf(sourceFace ? sourceFace->keywords : QStringList());
+        keywordDamage = effectsupport::keywordDamageOf(sourceFace ? sourceFace->keywords : QStringList());
         if (damageSource->isCommander()) {
             return refuse(request, {},
                           QStringLiteral("this redirected damage from %1 is commander damage, which the server "
@@ -673,23 +672,21 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
     }
     const auto planFor = [&](Server_Player *player) -> QString {
         if (keywordDamage.poison && player->getPoisonCounterId() < 0) {
-            return refuse(request, {},
-                          QStringLiteral("%1 has no poison counter; deal the damage by hand")
-                              .arg(player->getPlayerName()));
+            return refuse(
+                request, {},
+                QStringLiteral("%1 has no poison counter; deal the damage by hand").arg(player->getPlayerName()));
         }
         out.append(std::make_shared<BodyEffect>(
             request.outer.game, std::make_shared<RedirectDamageEffect>(
                                     request.outer.game, request.outer.library, request.replacedSourceCard,
-                                    request.replacedSourceControllerId, player, send, request.combat,
-                                    keywordDamage)));
+                                    request.replacedSourceControllerId, player, send, request.combat, keywordDamage)));
         return {};
     };
     const auto planForCard = [&](Server_Card *card) {
         out.append(std::make_shared<BodyEffect>(
             request.outer.game, std::make_shared<RedirectDamageEffect>(
                                     request.outer.game, request.outer.library, request.replacedSourceCard,
-                                    request.replacedSourceControllerId, card, send, request.combat,
-                                    keywordDamage)));
+                                    request.replacedSourceControllerId, card, send, request.combat, keywordDamage)));
     };
     switch (request.spec.damageBody.redirectTo) {
         case Body::Holder:
@@ -908,8 +905,7 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         }
         effectsupport::KeywordDamage keywordDamage;
         if (request.outer.library && request.replacedSourceCard) {
-            const rules::CardFace *sourceFace =
-                serverrules::faceOf(*request.outer.library, request.replacedSourceCard);
+            const rules::CardFace *sourceFace = serverrules::faceOf(*request.outer.library, request.replacedSourceCard);
             keywordDamage = effectsupport::keywordDamageOf(sourceFace ? sourceFace->keywords : QStringList());
         }
         if (keywordDamage.poison && named.first()->getPoisonCounterId() < 0) {
@@ -917,10 +913,10 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                 .arg(named.first()->getPlayerName());
         }
         out.append(std::make_shared<BodyEffect>(
-            request.outer.game, std::make_shared<RedirectDamageEffect>(
-                                    request.outer.game, request.outer.library, request.replacedSourceCard,
-                                    request.replacedSourceControllerId, named.first(), amount, request.combat,
-                                    keywordDamage)));
+            request.outer.game,
+            std::make_shared<RedirectDamageEffect>(request.outer.game, request.outer.library,
+                                                   request.replacedSourceCard, request.replacedSourceControllerId,
+                                                   named.first(), amount, request.combat, keywordDamage)));
         return {};
     }
     if (link.api == QLatin1String("HealDamage")) {

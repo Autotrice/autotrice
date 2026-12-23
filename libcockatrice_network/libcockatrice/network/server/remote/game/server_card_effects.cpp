@@ -8091,8 +8091,8 @@ QString runResolveSegment(SegmentContext &seg,
                 if (keywordDamage.minusCounters) {
                     if (const Server_Card *replacer =
                             blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent)) {
-                        const QString reason = QStringLiteral("%1 changes how counters are put; resolve it by hand")
-                                                   .arg(nameOf(replacer));
+                        const QString reason =
+                            QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
                         gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
                                           QStringLiteral("resolve"));
                         return reason;
