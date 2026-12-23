@@ -4856,6 +4856,16 @@ rules::Match gateConditionHolds(Server_Game *game,
     }
     const QList<Server_Player *> players = livePlayers(game);
     rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    // `TriggeredCard$CastTotalManaSpent` in a gate: the triggering spell records what was paid for it, the same live
+    // read the effects do (effect_support). Without it the gate is Unknown and the trigger runs on.
+    if (triggeredCard && triggeredCard->getZone() && triggeredCard->getZone()->getName() == ZoneNames::STACK &&
+        !triggeredCard->getManaSpent().isEmpty()) {
+        int total = 0;
+        for (const int spent : triggeredCard->getManaSpent()) {
+            total += spent;
+        }
+        board.triggeredSpellManaSpent = total;
+    }
     // The attacked players of the declaration, for `PlayerCountDefinedTriggeredAttackedTargetAndYou$`. Only an
     // attack declaration context knows them; elsewhere the set stays unknown (the condition runs on as Unknown).
     if (context && context->attackedPlayersKnown) {

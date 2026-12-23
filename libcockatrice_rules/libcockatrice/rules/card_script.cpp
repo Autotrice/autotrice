@@ -1000,6 +1000,58 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-INGEST (CR 701.13): each plain `K:Ingest` line is the combat-damage trigger it stands for: that player
+    // exiles the top card of their library. Written the way Forge scripts it, so the generic DamageDone trigger path
+    // and Dig play it. Several instances are separate triggers, each with its own SVar.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Ingest")) {
+                continue;
+            }
+            const QString svar =
+                instance == 0 ? QStringLiteral("IngestTrig") : QStringLiteral("IngestTrig%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True "
+                               "| TriggerZones$ Battlefield | Execute$ %1 | TriggerDescription$ Ingest (Whenever "
+                               "this creature deals combat damage to a player, that player exiles the top card of "
+                               "their library.)")
+                    .arg(svar)));
+            face.svars.insert(svar, QStringLiteral("DB$ Dig | Defined$ TriggeredTarget | DigNum$ 1 | ChangeNum$ All "
+                                                   "| DestinationZone$ Exile"));
+            ++instance;
+        }
+    }
+    // KW-EXTORT: not expanded. The drain is a SpellCast trigger whose unless cost is {W/B}, but the matching gain
+    // reads AFLifeLost (the life the drain took), which no server reader fills; checkKeywords reports it.
+    // KW-INCREMENT: each plain `K:Increment` line is the spell-cast trigger it stands for: when you cast a spell that
+    // cost more mana than this creature's power (the threshold capped at its toughness), put a +1/+1 counter on it.
+    // Written the way Forge scripts it, so the generic SpellCast trigger path, the CheckSVar gate and PutCounter play
+    // it. Several instances are separate triggers, each with its own SVars.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Increment")) {
+                continue;
+            }
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ SpellCast | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+                               "CheckSVar$ IncMana%1 | SVarCompare$ GTIncMin%1 | Execute$ IncTrig%1 | "
+                               "TriggerDescription$ Increment (Whenever you cast a spell, if the amount of mana spent "
+                               "to cast it was greater than this creature's power, put a +1/+1 counter on this "
+                               "creature.)")
+                    .arg(suffix)));
+            face.svars.insert(QStringLiteral("IncMana") + suffix,
+                              QStringLiteral("TriggeredCard$CastTotalManaSpent"));
+            face.svars.insert(QStringLiteral("IncTough") + suffix, QStringLiteral("Count$CardToughness"));
+            face.svars.insert(QStringLiteral("IncMin") + suffix,
+                              QStringLiteral("Count$CardPower/LimitMax.IncTough") + suffix);
+            face.svars.insert(QStringLiteral("IncTrig") + suffix,
+                              QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1"));
+            ++instance;
+        }
+    }
     // KW-BUSHIDO: `K:Bushido:<N>` is "whenever this creature blocks or becomes blocked, it gets +N/+N
     // until end of turn". Both events share one Pump SVar; AttackerBlocked is offered once per attacker however
     // many creatures block it. Only a plain positive N is expanded; an X amount stays a bare keyword (manual).

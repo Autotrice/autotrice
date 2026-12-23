@@ -3799,6 +3799,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // gate (the other expressions were conditions of triggering). Without a name the whole gate is judged,
             // unless NoResolvingCheck$ True.
             const Server_Card *triggeredCard = card->getOfferedEvent().cardPtr();
+            if (!triggeredCard) {
+                // A SpellCast offer keeps the cast spell as its event spell, not as the event card.
+                triggeredCard = card->getOfferedEventSpell();
+            }
             if (!offeredSpec.resolvingCheckKey.isEmpty() && offeredSpec.supported()) {
                 const rules::Match gate =
                     serverrules::gateConditionHolds(game, library, offeredSpec.resolvingGate, face,
