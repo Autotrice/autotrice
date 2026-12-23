@@ -87,8 +87,11 @@ struct DamageDoneSpec
     DamageParty source; ///< `ValidSource$`
     DamageParty target; ///< `ValidTarget$`
     Combat combat = Combat::Any;
-    QString amountCompare; ///< `DamageAmount$` operator (EQ, NE, GE, GT, LE, LT); empty when absent
-    int amountOperand = 0; ///< `DamageAmount$` number
+    /// `DamageAmount$` (or, on DamageDealtOnce, `AtLeastOneInstance$`) operator (EQ, NE, GE, GT, LE, LT); empty when
+    /// absent. AtLeastOneInstance$ is judged per damage instance, which the per-event match already does before
+    /// DamageDealtOnce folds the instances of one source into one offer.
+    QString amountCompare;
+    int amountOperand = 0; ///< `DamageAmount$` / `AtLeastOneInstance$` number
     /// `DamageAmount$` compares with the damaged card's toughness instead of a number (`EQTargetToughness`).
     bool amountTargetToughness = false;
     QString execute; ///< the `Execute$` SVar name

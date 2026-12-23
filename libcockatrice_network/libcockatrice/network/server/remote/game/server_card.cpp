@@ -253,10 +253,14 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castModes.clear();
         castModesChosen = false;
         extraCostChoice = -1;
+        splicedCardIds.clear();
+        spliceChosen = false;
     } else if (!toStack) {
         castModes.clear();
         castModesChosen = false;
         extraCostChoice = -1;
+        splicedCardIds.clear();
+        spliceChosen = false;
         castFromZone.clear();
         castTaxOwed = 0;
         castInOwnMainPhase = -1;
