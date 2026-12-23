@@ -92,14 +92,12 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     // The plain shape: a mana ability whose cost is `T` plus collecting evidence.
-    {"evidencealtar",
-     "Name:Test Evidence Altar\nManaCost:2\nTypes:Artifact\n"
-     "A:AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ C\n"},
+    {"evidencealtar", "Name:Test Evidence Altar\nManaCost:2\nTypes:Artifact\n"
+                      "A:AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ C\n"},
     // The printed shape (Cryptex): any colour, with a counter rider after the mana.
-    {"evidenceany",
-     "Name:Test Evidence Any\nManaCost:2\nTypes:Artifact\n"
-     "A:AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any | SubAbility$ DBPutCounter\n"
-     "SVar:DBPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ charge | CounterNum$ 1\n"},
+    {"evidenceany", "Name:Test Evidence Any\nManaCost:2\nTypes:Artifact\n"
+                    "A:AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any | SubAbility$ DBPutCounter\n"
+                    "SVar:DBPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ charge | CounterNum$ 1\n"},
     // Evidence fodder with a known mana value: 1, 2 and 4.
     {"fodderone", "Name:Test Fodder One\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"},
     {"foddertwo", "Name:Test Fodder Two\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"},
@@ -109,8 +107,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Evidence Altar", "Test Evidence Any", "Test Fodder One", "Test Fodder Two",
-                             "Test Fodder Four"}) {
+    for (const char *name :
+         {"Test Evidence Altar", "Test Evidence Any", "Test Fodder One", "Test Fodder Two", "Test Fodder Four"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -222,8 +220,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (!before.contains(moved)) {
                         return moved;
@@ -276,7 +273,10 @@ protected:
         Response_TapForMana response;
     };
 
-    static Tapped tap(Server_Player *player, const Server_Card *card, GameEventStorage &ges, int ability = 0,
+    static Tapped tap(Server_Player *player,
+                      const Server_Card *card,
+                      GameEventStorage &ges,
+                      int ability = 0,
                       const QStringList &choice = {})
     {
         Command_TapForMana cmd;
@@ -435,8 +435,8 @@ TEST_F(CollectEvidenceTest, AnyColourWithACounterRiderRuns)
     const int charge = altar->counterIdForType(QStringLiteral("charge"));
 
     GameEventStorage ges;
-    ASSERT_EQ(tap(players[0], altar, ges, 0, {QStringLiteral("R"), QString::number(one->getId()),
-                                              QString::number(two->getId())})
+    ASSERT_EQ(tap(players[0], altar, ges, 0,
+                  {QStringLiteral("R"), QString::number(one->getId()), QString::number(two->getId())})
                   .code,
               Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 1);

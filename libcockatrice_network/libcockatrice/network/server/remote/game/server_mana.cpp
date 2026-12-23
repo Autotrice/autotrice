@@ -1858,9 +1858,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                 return refused(QStringLiteral("pick %1 card(s) for this cost, not %2").arg(need).arg(pickIds.size()));
             }
             if (byManaValue && !cardPickChosen.isEmpty() && cardPickChosenValue < need) {
-                return refused(QStringLiteral("those cards' mana values total %1, not %2")
-                                   .arg(cardPickChosenValue)
-                                   .arg(need));
+                return refused(
+                    QStringLiteral("those cards' mana values total %1, not %2").arg(cardPickChosenValue).arg(need));
             }
         }
         // The move each pick makes is judged now: a replacement the server can't apply refuses the tap.
