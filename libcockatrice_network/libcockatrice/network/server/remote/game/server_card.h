@@ -430,6 +430,11 @@ struct CardRulesState
     /// 17b: the `K:AlternateAdditionalCost` option the caster chose at cast (index into
     /// rules::ExtraCostChoice::options), asked with the modes; -1 when not chosen. Z, R, U as castModes.
     int extraCostChoice = -1;
+    /// SPLICE (CR 702.46), server-only: the ids of the cards spliced onto this spell at cast, and whether the offer
+    /// was answered (an empty list is a real "no splice"). The cards stay in hand. Z: as castModes; R: no (the
+    /// annotation names them); U: yes (whole-struct snapshot; the cards never move, so undoing the cast restores it).
+    QList<int> splicedCardIds;
+    bool spliceChosen = false;
     /// ALT-S2, server-only: the permanent came back with Unearth. Z: on any move off the battlefield; R: no; U: yes.
     bool unearthed = false;
     /// X-PAID, server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
@@ -1055,6 +1060,20 @@ public:
     void setExtraCostChoice(int index)
     {
         rules.extraCostChoice = index;
+    }
+    /// SPLICE: the cards spliced onto this spell at cast (empty: none), and whether the offer was answered.
+    const QList<int> &getSplicedCardIds() const
+    {
+        return rules.splicedCardIds;
+    }
+    bool getSpliceChosen() const
+    {
+        return rules.spliceChosen;
+    }
+    void setSplicedCardIds(const QList<int> &ids)
+    {
+        rules.splicedCardIds = ids;
+        rules.spliceChosen = true;
     }
     int getForetoldEpoch() const
     {
