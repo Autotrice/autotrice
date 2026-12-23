@@ -91,9 +91,8 @@ TEST(T8425NewControllersAndTokenOwnersSpecTest, NonTargetedTokenOwnerNeedsTheLin
         "A:SP$ Token | ValidTgts$ Player | TokenScript$ r_5_5_dragon_flying | TokenOwner$ NonTargeted\n";
     const QStringList reasons = reasonsOf(withTarget.constData());
     EXPECT_TRUE(reasons.isEmpty()) << joined(reasons);
-    const QByteArray withoutTarget =
-        "Name:Test Dragons\nManaCost:4 R R\nTypes:Sorcery\n"
-        "A:SP$ Token | TokenScript$ r_5_5_dragon_flying | TokenOwner$ NonTargeted\n";
+    const QByteArray withoutTarget = "Name:Test Dragons\nManaCost:4 R R\nTypes:Sorcery\n"
+                                     "A:SP$ Token | TokenScript$ r_5_5_dragon_flying | TokenOwner$ NonTargeted\n";
     EXPECT_TRUE(reasonsOf(withoutTarget.constData()).contains(QStringLiteral("token-owner:NonTargeted")));
 }
 

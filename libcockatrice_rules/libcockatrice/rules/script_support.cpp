@@ -3891,8 +3891,8 @@ void checkChain(const CardFace &face,
             if (flow.remembersPlayers) {
                 linkReasons.removeAll(QStringLiteral("newController:Remembered"));
             }
-        } else if (PlayerSpec::parse(newController).kind == PlayerSpec::Kind::RememberedController &&
-                   !flow.remembers && !readsStoredMemory(face)) {
+        } else if (PlayerSpec::parse(newController).kind == PlayerSpec::Kind::RememberedController && !flow.remembers &&
+                   !readsStoredMemory(face)) {
             linkReasons.append(QStringLiteral("newController:RememberedController"));
         }
     }
