@@ -176,8 +176,8 @@ public:
         }
         EffectPlanContext tapContext = ctx;
         tapContext.sourcePermanent = chosen;
-        if (const QString reason = tap->plan(rules::ScriptAbility::parse(QStringLiteral("DB$ Tap | Defined$ Self")),
-                                            tapContext, out);
+        if (const QString reason =
+                tap->plan(rules::ScriptAbility::parse(QStringLiteral("DB$ Tap | Defined$ Self")), tapContext, out);
             !reason.isEmpty()) {
             return reason;
         }

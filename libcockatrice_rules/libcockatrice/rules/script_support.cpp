@@ -7617,9 +7617,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 entry.reasons.append(QStringLiteral("keyword:Exalted.shape"));
             }
         } else if (entry.family == QLatin1String("Enlist")) {
-            // KW-ENLIST: CardScript::parse expands the plain keyword into an `OptionalAttackCost | Cost$ Enlist` static,
-            // which the `S:` check judges; the server's offer resolves it as `DB$ AttackEnlist`. A parameter is another
-            // shape and stays manual.
+            // KW-ENLIST: CardScript::parse expands the plain keyword into an `OptionalAttackCost | Cost$ Enlist`
+            // static, which the `S:` check judges; the server's offer resolves it as `DB$ AttackEnlist`. A parameter is
+            // another shape and stays manual.
             entry.recognised = true;
             if (line.trimmed() != QLatin1String("Enlist")) {
                 entry.reasons.append(QStringLiteral("keyword:Enlist.shape"));

@@ -57,8 +57,8 @@ TEST(T8_527Enlist, TheEnlistLinkIsASupportedEffect)
 
 TEST(T8_527Enlist, TheCostIsOnlyThePlainEnlistForm)
 {
-    EXPECT_TRUE(attackCost(QStringLiteral("Mode$ OptionalAttackCost | ValidCard$ Card.Self | Cost$ Enlist"))
-                    .isSupported());
+    EXPECT_TRUE(
+        attackCost(QStringLiteral("Mode$ OptionalAttackCost | ValidCard$ Card.Self | Cost$ Enlist")).isSupported());
     // Anything else is another cost shape and stays manual by the stable reason.
     const OptionalAttackCost odd =
         attackCost(QStringLiteral("Mode$ OptionalAttackCost | ValidCard$ Card.Self | Cost$ Enlist<1/CARDNAME>"));

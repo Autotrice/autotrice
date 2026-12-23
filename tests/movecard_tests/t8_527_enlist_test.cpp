@@ -22,8 +22,8 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -297,10 +297,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    Response::ResponseCode answer(Server_Player *player,
-                                  const Event_PromptRequest &request,
-                                  int option,
-                                  GameEventStorage &ges)
+    Response::ResponseCode
+    answer(Server_Player *player, const Event_PromptRequest &request, int option, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(request.prompt().prompt_id());

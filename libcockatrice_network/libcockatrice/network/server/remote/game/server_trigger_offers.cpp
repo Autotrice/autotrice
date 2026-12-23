@@ -3049,7 +3049,8 @@ void offerAttackCosts(Server_Game *game,
             // KW-ENLIST: the same offer carries the Enlist cost, whose effect taps another creature.
             const QString what =
                 cost.enlist
-                    ? QStringLiteral("Enlist: %1 Resolve to tap a creature and add its power, or move it away to decline.")
+                    ? QStringLiteral(
+                          "Enlist: %1 Resolve to tap a creature and add its power, or move it away to decline.")
                     : QStringLiteral("Exert: %1 Resolve to exert it and run the effect, or move it away to decline.");
             text = what.arg(text).left(MAX_TEXT_LENGTH);
             Server_Card *offer = controller->createTokenCard(
