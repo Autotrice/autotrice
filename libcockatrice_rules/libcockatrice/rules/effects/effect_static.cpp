@@ -999,7 +999,9 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         // ability shape, the original controller of a changed permanent, the
                                         // attackers, the damage, and the zones the trigger watches.
                                         "ValidSA", "ValidOriginalController", "AttackingPlayer", "CombatDamage",
-                                        "ValidSource", "ValidTarget", "TriggerZones", "UpcomingTurn"};
+                                        "ValidSource", "ValidTarget", "TriggerZones", "UpcomingTurn",
+                                        // A second identical delayed trigger from the same source is not made.
+                                        "Stackable"};
     // T5A-VALIDTGTS-CARRIED: the link's own target is read by the trigger it sets up. RememberObjects$ carries it
     // as `Targeted` (the handler gathers it like any other remembered subject), or DelayedTriggerDefinedPlayer$
     // names it. Only then are ValidTgts$ and its count the ability's, judged here, and left out of the trigger line.
@@ -1082,6 +1084,15 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     };
     spec.thisTurn = isTrueParam("ThisTurn");
     spec.nextTurn = isTrueParam("NextTurn");
+    // `Stackable$ False`: the handler keeps one identical delayed trigger from the same source; `True` is the default.
+    if (link.has(QStringLiteral("Stackable"))) {
+        const QString value = link.param(QStringLiteral("Stackable")).trimmed();
+        if (value == QLatin1String("False")) {
+            spec.stackable = false;
+        } else if (value != QLatin1String("True")) {
+            r << QStringLiteral("param:DelayedTrigger.Stackable.") + value;
+        }
+    }
     // DelayedTriggerDefinedPlayer$: whose phase the delayed trigger waits for. Only a Phase trigger has a player.
     if (link.has(QStringLiteral("DelayedTriggerDefinedPlayer"))) {
         const QString defined = link.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed();
