@@ -299,7 +299,10 @@ TEST_F(PopulateTest, SupportCheck)
     };
     EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True").isEmpty());
     EXPECT_TRUE(reasons("SP$ CopyPermanent | Populate$ True | TokenTapped$ True").isEmpty());
-    EXPECT_FALSE(reasons("SP$ CopyPermanent | Populate$ True | TokenTapped$ True | TokenAttacking$ True").isEmpty());
+    // #2637: a populated token can enter attacking, but only for the caster.
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | Populate$ True | TokenTapped$ True | TokenAttacking$ True").isEmpty());
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | Populate$ True | TokenAttacking$ True | Controller$ Opponent")
+                    .contains(QStringLiteral("param:CopyPermanent.TokenAttacking")));
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Populate$ True | PumpKeywords$ Haste").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Populate$ True | Defined$ Self").isEmpty());
     // Without Populate$ nothing says what is copied.

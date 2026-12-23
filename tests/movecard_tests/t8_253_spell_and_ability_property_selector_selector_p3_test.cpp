@@ -92,14 +92,22 @@ TEST(T8253SpellAndAbilityPropertySelectorSelectorP3Test, TapPowerValueReadsTheSt
     EXPECT_FALSE(tapPowerReasons("Activated.Station+Bogus").isEmpty());
 }
 
-TEST(T8253SpellAndAbilityPropertySelectorSelectorP3Test, AUnionOfSpellAndAbilityIsRead)
+TEST(T8253SpellAndAbilityPropertySelectorSelectorP3Test, AUnionOfSpellAndAbilityPricesOnlyItsSpellHalf)
 {
     using rules::CostModifier;
     const CostModifier tithe =
         mod("Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | ValidSpell$ Spell,Activated.!ManaAbility | "
             "Amount$ 1 | Condition$ PlayerTurn");
-    EXPECT_TRUE(tithe.isSupported()) << tithe.reasons.join(',').toStdString();
+    // The ability half is never charged, so the static stays manual; the spell half is still priced.
+    EXPECT_FALSE(tithe.isSupported());
+    EXPECT_EQ(tithe.reasons, QStringList{QStringLiteral("validSpell:Spell,Activated.!ManaAbility")});
+    EXPECT_TRUE(tithe.pricesSpells());
     EXPECT_EQ(tithe.applies, CostModifier::Applies::Any);
+    // Anything else unread stops the spell half too.
+    const CostModifier unread =
+        mod("Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | ValidSpell$ Spell,Activated.!ManaAbility | "
+            "Amount$ Nonsense");
+    EXPECT_FALSE(unread.pricesSpells());
 }
 
 } // namespace

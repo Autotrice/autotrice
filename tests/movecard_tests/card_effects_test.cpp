@@ -136,6 +136,15 @@ const char *kScripts[][2] = {
               "A:SP$ Destroy | ValidTgts$ Creature\n"},
     {"sequester", "Name:Test Sequester\nManaCost:1 U U\nTypes:Instant\n"
                   "A:SP$ Counter | TargetType$ Spell,Activated,Triggered | ValidTgts$ Card\n"},
+    {"spelljack", "Name:Test Spelljack\nManaCost:1 U\nTypes:Instant\n"
+                  "A:SP$ ChangeZone | Origin$ Stack | Destination$ Exile | TargetType$ Spell.OppCtrl | "
+                  "TgtZone$ Stack | ValidTgts$ Card\n"},
+    {"spellmine", "Name:Test Spellmine\nManaCost:1 U\nTypes:Instant\n"
+                  "A:SP$ ChangeZone | Origin$ Stack | Destination$ Exile | TargetType$ Spell.YouCtrl | "
+                  "TgtZone$ Stack | ValidTgts$ Card\n"},
+    {"shellk", "Name:Test Shellk\nManaCost:2 U\nTypes:Instant\n"
+               "A:SP$ ChangeZone | Origin$ Stack | Destination$ Exile | TargetValidTargeting$ You | "
+               "ValidTgts$ Card.Instant,Card.Sorcery\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2\n"},
     {"bargain", "Name:Test Bargain\nManaCost:1 B\nTypes:Sorcery\n"
                 "A:SP$ GainLife | LifeAmount$ 3 | SubAbility$ DBDrain\n"
@@ -656,6 +665,9 @@ std::string makeDeck()
                              "Test Lapse",
                              "Test Decay",
                              "Test Sequester",
+                             "Test Spelljack",
+                             "Test Spellmine",
+                             "Test Shellk",
                              "Test Volley",
                              "Test Lash",
                              "Test Siphon",
@@ -2482,6 +2494,42 @@ TEST_F(CardEffectsTest, CounterspellValidTargetsListStackCardsWithTheirZone)
     ASSERT_EQ(query(players[0], negate, noncreature), Response::RespOk);
     EXPECT_TRUE(hasCard(noncreature.legal_cards(), players[1], insight));
     EXPECT_FALSE(hasCard(noncreature.legal_cards(), players[2], beastSpell));
+}
+
+// ChangeZone off the stack offers only the spells its TargetType$ controller word (Spell.YouCtrl / Spell.OppCtrl)
+// and TargetValidTargeting$ filter take: the offer is where a player picks, so the shared filters run there too.
+TEST_F(CardEffectsTest, ChangeZoneStackTargetsReadTheControllerAndWhatTheSpellTargets)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bargain", ZoneNames::STACK);
+    Server_Card *theirs = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *theirBolt = put(players[1], "Test Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[1], theirBolt, players[0]), Response::RespOk);
+    Server_Card *theirBearSpell = put(players[2], "Test Bear", ZoneNames::STACK);
+
+    // Spell.OppCtrl: only the opponents' spells.
+    Server_Card *jack = put(players[0], "Test Spelljack", ZoneNames::STACK);
+    Response_ValidTargets opp;
+    ASSERT_EQ(query(players[0], jack, opp), Response::RespOk);
+    EXPECT_EQ(opp.status(), Response_ValidTargets::OK);
+    EXPECT_TRUE(hasCard(opp.legal_cards(), players[1], theirs));
+    EXPECT_TRUE(hasCard(opp.legal_cards(), players[2], theirBearSpell));
+    EXPECT_FALSE(hasCard(opp.legal_cards(), players[0], mine)) << "not the caster's own spell";
+
+    // Spell.YouCtrl: only the caster's own spells.
+    Server_Card *mineJack = put(players[0], "Test Spellmine", ZoneNames::STACK);
+    Response_ValidTargets own;
+    ASSERT_EQ(query(players[0], mineJack, own), Response::RespOk);
+    EXPECT_TRUE(hasCard(own.legal_cards(), players[0], mine));
+    EXPECT_FALSE(hasCard(own.legal_cards(), players[1], theirs));
+
+    // TargetValidTargeting$ You: only an instant or sorcery spell that targets the caster.
+    Server_Card *shell = put(players[0], "Test Shellk", ZoneNames::STACK);
+    Response_ValidTargets shellOut;
+    ASSERT_EQ(query(players[0], shell, shellOut), Response::RespOk);
+    EXPECT_TRUE(hasCard(shellOut.legal_cards(), players[1], theirBolt));
+    EXPECT_FALSE(hasCard(shellOut.legal_cards(), players[1], theirs)) << "it targets nothing";
+    EXPECT_FALSE(hasCard(shellOut.legal_cards(), players[2], theirBearSpell)) << "not an instant or sorcery";
 }
 
 TEST_F(CardEffectsTest, UndoCounterspellPutsBothSpellsBackInTheirStackSlots)
