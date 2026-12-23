@@ -19,7 +19,6 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -94,17 +93,17 @@ public:
 };
 
 // The Dig shape of Isolated Watchtower / Doors of Durin: one optional reveal, remembered, then filtered by
-// `IsRemembered`.
-const char *kWatchtower =
-    "Name:Test Watchtower\nManaCost:no cost\nTypes:Artifact\n"
-    "A:AB$ Dig | Cost$ 0 | DigNum$ 1 | RevealOptional$ True | RememberRevealed$ True | "
+// `IsRemembered`. Cast as a spell so the test does not depend on the cost-payment path.
+const char *kWatchDig =
+    "Name:Test Watch Dig\nManaCost:0\nTypes:Sorcery\n"
+    "A:SP$ Dig | DigNum$ 1 | RevealOptional$ True | RememberRevealed$ True | "
     "ChangeValid$ Land.Basic+IsRemembered | ChangeNum$ All | DestinationZone$ Battlefield | Tapped$ True | "
     "DestinationZone2$ Library | LibraryPosition2$ 0 | SubAbility$ DBCleanup\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"watchtower", kWatchtower},
+    {"watchdig", kWatchDig},
     {"plains", "Name:Test Plains\nTypes:Basic Land Plains\n"},
     {"tower", "Name:Test Tower\nTypes:Land\n"},
     {"creativity",
@@ -118,7 +117,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    deck.addCard("Test Watchtower", "main");
+    deck.addCard("Test Watch Dig", "main");
     deck.addCard("Test Creativity", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Plains", "main");
@@ -220,30 +219,6 @@ protected:
         return player->getZones().value(name, nullptr);
     }
 
-    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
-    {
-        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
-            const QList<Server_Card *> cards = zone(player, from)->getCards();
-            for (int i = 0; i < cards.size(); ++i) {
-                if (cards[i]->getName() == name) {
-                    const QList<Server_Card *> before = zone(player, to)->getCards();
-                    CardToMove move;
-                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
-                    GameEventStorage ges;
-                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                              Response::RespOk);
-                    for (Server_Card *moved : zone(player, to)->getCards()) {
-                        if (!before.contains(moved)) {
-                            return moved;
-                        }
-                    }
-                }
-            }
-        }
-        ADD_FAILURE() << "no " << name.toStdString();
-        return nullptr;
-    }
-
     /// Puts the first @p name of the library on top, so the Dig reads a known card.
     static bool topOfLibrary(Server_Player *player, const QString &name)
     {
@@ -272,23 +247,6 @@ protected:
             }
         }
         return nullptr;
-    }
-
-    static Response::ResponseCode activate(Server_Player *player, Server_Card *card, int index,
-                                           GameEventStorage &ges)
-    {
-        Command_ActivateAbility cmd;
-        cmd.set_card_id(card ? card->getId() : 12345);
-        cmd.set_ability_index(index);
-        cmd.set_pay_cost(true);
-        ResponseContainer rc(0);
-        return player->cmdActivateAbility(cmd, rc, ges);
-    }
-
-    Server_Card *stackTop()
-    {
-        const QList<Server_Card *> cards = zone(players[0], ZoneNames::STACK)->getCards();
-        return cards.isEmpty() ? nullptr : cards.last();
     }
 
     /// Moves the first card called @p name from the library to the stack, as a cast spell.
@@ -409,20 +367,18 @@ TEST(T8461Support, DrawRememberedLetsTheTargetedPlayerDiscard)
 TEST_F(T8461RememberedCardsAndReferencesTest, RevealYesMovesTheBasicLandTappedAndUndoPutsItBack)
 {
     startGame();
-    Server_Card *tower = put(players[0], "Test Watchtower");
-    ASSERT_NE(tower, nullptr);
     ASSERT_TRUE(topOfLibrary(players[0], "Test Plains"));
     Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
-    const int deckSize = deck->getCards().size();
 
-    GameEventStorage activated;
-    ASSERT_EQ(activate(players[0], tower, 0, activated), Response::RespOk);
+    Server_Card *spell = cast("Test Watch Dig");
+    ASSERT_NE(spell, nullptr);
+    const int deckSize = deck->getCards().size(); // after the cast took the spell out
     GameEventStorage asked;
-    ASSERT_EQ(resolve(players[0], stackTop(), asked), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
     const Event_PromptRequest reveal = requestOf(asked);
     ASSERT_EQ(reveal.prompt().kind(), ServerInfo_Prompt::CONFIRM);
     GameEventStorage done;
-    ASSERT_EQ(answer(players[0], reveal.prompt().prompt_id(), {0}, done), Response::RespOk);
+    ASSERT_EQ(answer(players[0], reveal.prompt().prompt_id(), {0}, done), Response::RespOk); // yes
 
     Server_Card *land = find(ZoneNames::TABLE, "Test Plains");
     ASSERT_NE(land, nullptr);
@@ -438,16 +394,14 @@ TEST_F(T8461RememberedCardsAndReferencesTest, RevealYesMovesTheBasicLandTappedAn
 TEST_F(T8461RememberedCardsAndReferencesTest, RevealNoLeavesTheBasicLandInTheLibrary)
 {
     startGame();
-    Server_Card *tower = put(players[0], "Test Watchtower");
-    ASSERT_NE(tower, nullptr);
     ASSERT_TRUE(topOfLibrary(players[0], "Test Plains"));
     Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
-    const int deckSize = deck->getCards().size();
 
-    GameEventStorage activated;
-    ASSERT_EQ(activate(players[0], tower, 0, activated), Response::RespOk);
+    Server_Card *spell = cast("Test Watch Dig");
+    ASSERT_NE(spell, nullptr);
+    const int deckSize = deck->getCards().size(); // after the cast took the spell out
     GameEventStorage asked;
-    ASSERT_EQ(resolve(players[0], stackTop(), asked), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
     const Event_PromptRequest reveal = requestOf(asked);
     ASSERT_EQ(reveal.prompt().kind(), ServerInfo_Prompt::CONFIRM);
     GameEventStorage done;
@@ -460,16 +414,14 @@ TEST_F(T8461RememberedCardsAndReferencesTest, RevealNoLeavesTheBasicLandInTheLib
 TEST_F(T8461RememberedCardsAndReferencesTest, RevealedNonbasicLandIsNotMoved)
 {
     startGame();
-    Server_Card *tower = put(players[0], "Test Watchtower");
-    ASSERT_NE(tower, nullptr);
     ASSERT_TRUE(topOfLibrary(players[0], "Test Tower"));
     Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
-    const int deckSize = deck->getCards().size();
 
-    GameEventStorage activated;
-    ASSERT_EQ(activate(players[0], tower, 0, activated), Response::RespOk);
+    Server_Card *spell = cast("Test Watch Dig");
+    ASSERT_NE(spell, nullptr);
+    const int deckSize = deck->getCards().size(); // after the cast took the spell out
     GameEventStorage asked;
-    ASSERT_EQ(resolve(players[0], stackTop(), asked), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
     const Event_PromptRequest reveal = requestOf(asked);
     ASSERT_EQ(reveal.prompt().kind(), ServerInfo_Prompt::CONFIRM);
     GameEventStorage done;
