@@ -454,6 +454,9 @@ struct CardRulesState
     /// The cards an ExileFromGrave cost exiled from a graveyard (`Exiled$CardManaCost`), as they were when paid. Z, R,
     /// U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidExiled;
+    /// The cards a `Return<N/...>` cost returned to hand, as they were on the battlefield
+    /// (`ConditionDefined$ Returned`). Z, R, U: as paidSacrificed.
+    std::optional<QList<rules::CardFacts>> paidReturned;
     /// DR2j: the same cards as objects, so a reflexive trigger's `RememberObjects$ Sacrificed|Discarded` can carry
     /// them. Recorded after the cost moved them. Z, R, U: as paidSacrificed.
     QList<RememberedObject> paidSacrificedObjects;
@@ -1227,6 +1230,14 @@ public:
     const std::optional<QList<rules::CardFacts>> &getPaidExiled() const
     {
         return rules.paidExiled;
+    }
+    const std::optional<QList<rules::CardFacts>> &getPaidReturned() const
+    {
+        return rules.paidReturned;
+    }
+    void setPaidReturned(std::optional<QList<rules::CardFacts>> returned)
+    {
+        rules.paidReturned = std::move(returned);
     }
     void setPaidCards(std::optional<QList<rules::CardFacts>> sacrificed,
                       std::optional<QList<rules::CardFacts>> discarded,
