@@ -132,11 +132,15 @@ TEST(T5LibposShuffle, ChangeZoneAllShuffleThenDrawIsSupported)
 
 TEST(T5LibposShuffle, ChangeZoneAllShuffleBeforeALibraryReadStaysManual)
 {
-    // The dig after the shuffle is planned against the library as it was before it.
+    // #2803: the resolver pauses before a dig, so it reads the shuffled library (Diminishing Returns).
+    EXPECT_TRUE(supported("ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | "
+                          "Shuffle$ True | SubAbility$ DBDig",
+                          "SVar:DBDig:DB$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | "
+                          "DestinationZone$ Exile\n"));
+    // A scry is not on the support check's list of links that may follow the shuffle.
     const QStringList r = reasons("ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | "
-                                  "Shuffle$ True | SubAbility$ DBDig",
-                                  "SVar:DBDig:DB$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | "
-                                  "DestinationZone$ Exile\n");
+                                  "Shuffle$ True | SubAbility$ DBScry",
+                                  "SVar:DBScry:DB$ Scry | ScryNum$ 1\n");
     EXPECT_TRUE(r.contains(QStringLiteral("param:ChangeZoneAll.Shuffle"))) << r.join(',').toStdString();
 }
 
