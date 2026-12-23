@@ -337,6 +337,7 @@ void Server_Game::pingClockTimeout()
                              ges);
         }
     }
+    syncSpliceOffers(ges);
 
     bool allPlayersInactive = true;
     int playerCount = 0;
@@ -502,7 +503,7 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
             caster->drawThenManual(pending, why, ges);
         }
     }
-    resendSpliceOffers(ges);
+    rules->spliceOfferHidden = true;
 }
 
 const PendingResolve *Server_Game::spliceOfferById(int promptId) const
@@ -528,24 +529,10 @@ const PendingResolve *Server_Game::spliceOfferFor(int casterId, int cardId) cons
 void Server_Game::sendSpliceOffer(const PendingResolve &offer, GameEventStorage &ges)
 {
     rules->sentSpliceOffers.insert(offer.promptId, offer.responderId);
+    rules->spliceOfferSent = true;
     Event_PromptRequest request;
     fillPrompt(request.mutable_prompt(), offer, true);
-    ges.enqueueGameEvent(request, offer.casterId, GameEventStorageItem::SendToPrivate, offer.responderId);
-}
-
-void Server_Game::resendSpliceOffers(GameEventStorage &ges)
-{
-    // A client shows one question at a time, so another one took the place of an offer that is still open.
-    if (rules->pendingResolve) {
-        return;
-    }
-    QMap<int, int> newest; // responder -> index
-    for (int i = 0; i < rules->spliceOffers.size(); ++i) {
-        newest.insert(rules->spliceOffers.at(i).responderId, i);
-    }
-    for (const int index : std::as_const(newest)) {
-        sendSpliceOffer(rules->spliceOffers.at(index), ges);
-    }
+    ges.enqueuePrivateAside(request, offer.casterId, offer.responderId);
 }
 
 void Server_Game::openSpliceOffer(PendingResolve offer, GameEventStorage &ges)
@@ -567,20 +554,30 @@ void Server_Game::closeSpliceOffer(int promptId, int reason, const QString &why,
     Event_PromptClosed closed;
     closed.set_prompt_id(promptId);
     closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
-    ges.enqueueGameEvent(closed, offer.casterId, GameEventStorageItem::SendToPrivate, offer.responderId);
+    ges.enqueuePrivateAside(closed, offer.casterId, offer.responderId);
     if (!why.isEmpty()) {
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         notice.set_card_name(offer.cardName.toStdString());
         notice.set_reason(why.toStdString());
-        ges.enqueueGameEvent(notice, offer.casterId, GameEventStorageItem::SendToPrivate, offer.responderId);
+        ges.enqueuePrivateAside(notice, offer.casterId, offer.responderId);
     }
-    resendSpliceOffers(ges);
+    rules->spliceOfferHidden = true;
+    // Turned down or run out: it is settled, so no undo of something else asks it again.
+    const Server_AbstractPlayer *caster = getPlayers().value(offer.casterId, nullptr);
+    Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+    Server_Card *spell = stack ? stack->getCard(offer.cardId) : nullptr;
+    if (spell && !spell->getSpliceChosen() &&
+        (reason == Event_PromptClosed::CANCELLED || reason == Event_PromptClosed::TIMEOUT)) {
+        spell->setSplicedCardIds({});
+    }
 }
 
 void Server_Game::syncSpliceOffers(GameEventStorage &ges)
 {
     if (rules->spliceOffers.isEmpty() && rules->sentSpliceOffers.isEmpty()) {
+        rules->spliceOfferSent = false;
+        rules->spliceOfferHidden = false;
         return;
     }
     const QList<PendingResolve> offers = rules->spliceOffers;
@@ -600,14 +597,39 @@ void Server_Game::syncSpliceOffers(GameEventStorage &ges)
             Event_PromptClosed closed;
             closed.set_prompt_id(it.key());
             closed.set_reason(Event_PromptClosed::CANCELLED);
-            ges.enqueueGameEvent(closed, it.value(), GameEventStorageItem::SendToPrivate, it.value());
+            ges.enqueuePrivateAside(closed, it.value(), it.value());
         }
     }
-    for (const PendingResolve &offer : std::as_const(rules->spliceOffers)) {
+    for (PendingResolve &offer : rules->spliceOffers) {
         if (!rules->sentSpliceOffers.contains(offer.promptId)) { // an undo restored it
+            offer.deadline = promptDeadline();
             sendSpliceOffer(offer, ges);
         }
     }
+    // A client shows only the newest question it was sent. The table's question goes on top of an offer, and an open
+    // offer is sent again once nothing hides it any more.
+    if (rules->pendingResolve) {
+        const PendingResolve &pending = *rules->pendingResolve;
+        const bool covered =
+            rules->spliceOfferSent &&
+            std::any_of(rules->spliceOffers.cbegin(), rules->spliceOffers.cend(),
+                        [&pending](const PendingResolve &offer) { return offer.responderId == pending.responderId; });
+        if (covered) {
+            Event_PromptRequest request;
+            fillPrompt(request.mutable_prompt(), pending, true);
+            ges.enqueuePrivateAside(request, pending.casterId, pending.responderId);
+        }
+    } else if (rules->spliceOfferHidden) {
+        QMap<int, int> newest; // responder -> index
+        for (int i = 0; i < rules->spliceOffers.size(); ++i) {
+            newest.insert(rules->spliceOffers.at(i).responderId, i);
+        }
+        for (const int index : std::as_const(newest)) {
+            sendSpliceOffer(rules->spliceOffers.at(index), ges);
+        }
+    }
+    rules->spliceOfferSent = false;
+    rules->spliceOfferHidden = false;
 }
 
 void Server_Game::cancelPromptFor(int playerId, GameEventStorage &ges)

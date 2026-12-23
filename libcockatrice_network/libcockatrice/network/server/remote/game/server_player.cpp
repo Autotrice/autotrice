@@ -2246,7 +2246,7 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         event.set_card_name(card->getName().toStdString());
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason("answer the splice offer first");
-        ges.enqueueGameEvent(event, playerId, GameEventStorageItem::SendToPrivate, playerId);
+        ges.enqueuePrivateAside(event, playerId, playerId);
         return Response::RespContextError;
     }
     if (const PendingResolve *pending = game->getPendingResolve()) {

@@ -22,6 +22,7 @@
 #include <functional>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -623,6 +624,10 @@ struct Table
             {"echo",
              "Name:Test Quiet Echo\nManaCost:R\nTypes:Instant Arcane\n" + arcane + "A:SP$ GainLife | LifeAmount$ 3\n"},
             {"reply", "Name:Test Quiet Reply\nManaCost:G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 4\n"},
+            {"asks", "Name:Test Quiet Asks\nManaCost:G\nTypes:Instant\n"
+                     "A:SP$ Draw | NumCards$ 1 | SubAbility$ First\n"
+                     "SVar:First:DB$ ChoosePlayer | Defined$ You | Choices$ Player | SubAbility$ Second\n"
+                     "SVar:Second:DB$ ChoosePlayer | Defined$ You | Choices$ Player\n"},
             {"meadow", "Name:Test Quiet Meadow\nTypes:Land\n"},
         };
         for (const auto &script : scripts) {
@@ -647,7 +652,7 @@ struct Table
         game->addPlayer(uis[1].get(), rc, GameRoleInfo{}, false);
         game->addPlayer(uis[2].get(), rc, GameRoleInfo{.isSpectator = true}, false);
         DeckList deck;
-        for (const char *name : {"Test Quiet Host", "Test Quiet Reply"}) {
+        for (const char *name : {"Test Quiet Host", "Test Quiet Reply", "Test Quiet Asks"}) {
             for (int i = 0; i < 4; ++i) {
                 deck.addCard(name, "main");
             }
@@ -672,6 +677,7 @@ struct Table
             toHand(caster, name);
         }
         toHand(opponent, "Test Quiet Reply");
+        toHand(opponent, "Test Quiet Asks");
         for (auto &ui : uis) {
             ui->received.clear();
         }
@@ -846,6 +852,17 @@ protected:
             // The opponent can act as if there were no question.
             EXPECT_EQ(table->cast(table->opponent, "Test Quiet Reply"), Response::RespOk);
             EXPECT_EQ(table->resolve(table->opponent, "Test Quiet Reply"), Response::RespOk);
+            // ... and answer questions of their own, which take the offer's place on the caster's screen for a while.
+            EXPECT_EQ(table->cast(table->opponent, "Test Quiet Asks"), Response::RespOk);
+            EXPECT_EQ(table->resolve(table->opponent, "Test Quiet Asks"), Response::RespOk);
+            for (int question = 0; question < 2; ++question) {
+                const ServerInfo_Prompt theirs = table->uis[1]->openPrompt();
+                ASSERT_GT(theirs.options_size(), 0) << "question " << question;
+                EXPECT_EQ(table->respond(table->opponent, theirs.prompt_id(), {0}), Response::RespOk);
+            }
+            if (hasOffer) {
+                EXPECT_EQ(table->uis[0]->openPrompt().prompt_id(), prompt.prompt_id()); // asked again
+            }
             if (hasOffer) {
                 turnDown(*table, prompt.prompt_id());
                 EXPECT_EQ(table->uis[0]->openPrompt().prompt_id(), 0u);
@@ -950,6 +967,44 @@ TEST_F(SpliceSecrecyTest, UndoingTheAnswerAsksAgain)
     ASSERT_EQ(table.undo(table.caster), Response::RespOk);
     EXPECT_FALSE(Table::find(table.caster, ZoneNames::STACK, "Test Quiet Host")->getSpliceChosen());
     EXPECT_EQ(table.uis[0]->openPrompt().prompt_id(), promptId);
+}
+
+TEST_F(SpliceSecrecyTest, AnOfferRestoredByUndoHasItsFullTime)
+{
+    Table table(true);
+    ASSERT_EQ(table.cast(table.caster, "Test Quiet Host"), Response::RespOk);
+    const quint32 promptId = table.uis[0]->openPrompt().prompt_id();
+    ASSERT_EQ(table.respond(table.caster, promptId, {0}), Response::RespOk);
+    table.tick(table.server.getPromptTimeoutSeconds() + 1);
+    ASSERT_EQ(table.undo(table.caster), Response::RespOk);
+    table.tick(1);
+    EXPECT_EQ(table.uis[0]->openPrompt().prompt_id(), promptId);
+}
+
+TEST_F(SpliceSecrecyTest, ConcedingEndsTheOfferWithoutAWord)
+{
+    Table offered(true);
+    Table plain(false);
+    for (Table *table : {&offered, &plain}) {
+        ASSERT_EQ(table->cast(table->caster, "Test Quiet Host"), Response::RespOk);
+        GameCommand command;
+        command.MutableExtension(Command_Concede::ext);
+        EXPECT_EQ(table->run(table->caster, command), Response::RespOk);
+        EXPECT_EQ(table->uis[0]->openPrompt().prompt_id(), 0u);
+    }
+    EXPECT_EQ(offered.uis[1]->text(), plain.uis[1]->text());
+    EXPECT_EQ(offered.uis[2]->text(), plain.uis[2]->text());
+}
+
+TEST_F(SpliceSecrecyTest, ACancelledOfferIsNotAskedAgain)
+{
+    Table table(true);
+    ASSERT_EQ(table.cast(table.caster, "Test Quiet Host"), Response::RespOk);
+    const quint32 promptId = table.uis[0]->openPrompt().prompt_id();
+    ASSERT_EQ(table.cast(table.caster, "Test Quiet Echo"), Response::RespOk);
+    ASSERT_EQ(table.respond(table.caster, promptId, {}, true), Response::RespOk);
+    ASSERT_EQ(table.undo(table.caster), Response::RespOk); // takes back the second cast
+    EXPECT_EQ(table.uis[0]->openPrompt().prompt_id(), 0u);
 }
 
 TEST_F(SpliceSecrecyTest, AnOfferHiddenByANewerOneIsAskedAgain)

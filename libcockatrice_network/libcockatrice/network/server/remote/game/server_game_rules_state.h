@@ -85,6 +85,8 @@ struct Server_Game::RulesState
     /// refuses other resolves, holds triggers and undo entries): only the caster may know an offer was made.
     QList<PendingResolve> spliceOffers;
     QMap<int, int> sentSpliceOffers;    ///< the offers the clients were sent: prompt id -> responder (not snapshotted)
+    bool spliceOfferSent = false;       ///< this command sent one: a question of the table's may have to go on top
+    bool spliceOfferHidden = false;     ///< another question closed: the client may have lost an open offer
     int nextSpliceOfferId = 0x40000000; ///< ids of their own: a gap in nextPromptId would give an offer away
     CombatState combatState;
     QList<StackRef> stackOrder;

@@ -1022,8 +1022,10 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         // follow-ups (an undo entry in the history, a rewind request or draw offer called off).
         const Command_PromptResponse &answer = command.GetExtension(Command_PromptResponse::ext);
         const PendingResolve *offer = game->spliceOfferById(int(answer.prompt_id()));
-        if (offer && offer->responderId == playerId && (answer.cancel() || answer.option_size() == 0)) {
-            return cmdPromptResponse(answer, rc, ges);
+        if (offer && (offer->responderId == playerId || isJudge()) && (answer.cancel() || answer.option_size() == 0)) {
+            const Response::ResponseCode response = cmdPromptResponse(answer, rc, ges);
+            game->syncSpliceOffers(ges);
+            return response;
         }
     }
     QElapsedTimer totalTimer;

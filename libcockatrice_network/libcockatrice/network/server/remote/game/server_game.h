@@ -550,7 +550,8 @@ public:
     void openSpliceOffer(PendingResolve offer, GameEventStorage &ges);
     /// @p reason is an Event_PromptClosed::Reason; a non-empty @p why also logs a notice, for the caster only.
     void closeSpliceOffer(int promptId, int reason, const QString &why, GameEventStorage &ges);
-    /// Drops the offers whose spell has left the stack, and tells the casters what an undo took back or restored.
+    /// At the end of a command: drops the offers whose spell has left the stack, tells the casters what an undo took
+    /// back or restored, and sends an offer again that another question had hidden.
     void syncSpliceOffers(GameEventStorage &ges);
     void fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pending, bool withOptions) const;
     CombatState &getCombat();
@@ -1247,8 +1248,6 @@ public:
 
     bool rewindResyncPending = false;
     void sendSpliceOffer(const PendingResolve &offer, GameEventStorage &ges);
-    /// Sends each caster their newest open offer again once no other question is open.
-    void resendSpliceOffers(GameEventStorage &ges);
     void sendGameStateToPlayers();
     void sendGameEventContainer(GameEventContainer *cont,
                                 GameEventStorageItem::EventRecipients recipients = GameEventStorageItem::SendToPrivate |
