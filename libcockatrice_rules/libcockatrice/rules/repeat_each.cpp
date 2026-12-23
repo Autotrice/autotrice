@@ -122,6 +122,23 @@ bool isImprintedCardForm(const QString &value)
     return v == QLatin1String("Imprinted") || v.startsWith(QLatin1String("Imprinted."));
 }
 
+/// The `Imprinted` words a condition may use while the pass itself imprints the iteration card: the card reference
+/// (`sharesNameWith Imprinted`) and the exclusion of that same card (`!IsImprinted`). A positive `IsImprinted` or a
+/// stored-set suffix asks about the source's own imprinted cards, which the pass does not change.
+bool readsPassImprint(const QString &value)
+{
+    static const QRegularExpression word(QStringLiteral("!?[A-Za-z]*Imprinted[A-Za-z.]*"));
+    bool any = false;
+    for (auto it = word.globalMatch(value); it.hasNext();) {
+        const QString found = it.next().captured(0);
+        if (found != QLatin1String("Imprinted") && found != QLatin1String("!IsImprinted")) {
+            return false;
+        }
+        any = true;
+    }
+    return any;
+}
+
 /// Every `Remembered` word in @p value with its `!` and the letters around it: `RememberedPlayerCtrl`,
 /// `!IsRemembered`, `Remembered` alone.
 QStringList rememberedWords(const QString &value)
@@ -149,8 +166,20 @@ bool playerPassWords(const QString &value)
 /// Inner keys whose value is a card selector a player pass reads through the framed remembered player.
 bool readsIterationPlayerSelector(const QString &key)
 {
-    static const QSet<QString> keys = {"ValidCards", "ChangeType", "ChangeValid", "SacValid"};
+    // CardChoices / Choices: the picker effects (Tap any number, PutCounter, GainControl) read their pool from
+    // these, and a player pass frames its player as the remembered one the selector names.
+    static const QSet<QString> keys = {"ValidCards", "ChangeType", "ChangeValid", "SacValid", "CardChoices", "Choices"};
     return keys.contains(key);
+}
+
+/// The selector a player pass reads: `Player.IsRemembered` names the pass's own player, which the selector reader
+/// knows as the remembered one (Forge's word for the loop's player). A form with a longer player word
+/// (`TriggeredPlayer.IsRemembered`) is left alone.
+QString iterationPlayerSelector(QString value)
+{
+    static const QRegularExpression word(QStringLiteral("(?<![A-Za-z])Player\\.IsRemembered"));
+    value.replace(word, QStringLiteral("Remembered"));
+    return value;
 }
 
 /// The `Remembered` words a card pass frames as the iteration card: the bare set and the combat relations that read
@@ -206,7 +235,7 @@ bool namesIterationCard(const QString &key)
     // CloneTarget$ is not here (#2465): the server copies onto a CloneTarget$ only beside a ValidTgts$ (or `Self`
     // beside a Defined$ card), so a remembered iteration card there is refused at resolve.
     static const QSet<QString> keys = {"AttachedTo",  "Object",         "ConditionDefined", "ValidCard",
-                                       "CardChoices", "TokenAttacking", "TokenBlocking"};
+                                       "CardChoices", "TokenAttacking", "TokenBlocking",    "DefinedName"};
     return keys.contains(key);
 }
 
@@ -452,7 +481,9 @@ bool takesCountAmount(const QString &api, const QString &key)
            (api == QLatin1String("Mana") && key == QLatin1String("Amount")) ||
            (api == QLatin1String("PeekAndReveal") && key == QLatin1String("PeekAmount")) ||
            (api == QLatin1String("ChooseCard") && key == QLatin1String("Amount")) ||
-           (api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum"));
+           (api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum")) ||
+           // T8-355: the tap-any-number pool size, read per pass like the other counts.
+           (api == QLatin1String("Tap") && key == QLatin1String("ChoiceAmount"));
 }
 
 /// REPEAT-REMEMBERED-AMOUNT: an amount that the resolver works out from the remembered set while it plans the link
@@ -525,12 +556,17 @@ bool iterationScopedCount(const RepeatEachPlan::Amount &amount)
 }
 
 /// True when @p sub acts on the iteration player alone: Defined$/UnlessPayer$ (or a key the iteration supplies the
-/// player for) names that player, which the parser wrote as the remembered player.
+/// player for) names that player, which the parser wrote as the remembered player, or the cards it picks are all that
+/// player's (`CardChoices$ ...RememberedPlayerCtrl`).
 bool actsOnIterationPlayer(const ScriptAbility &sub)
 {
     for (const auto &[key, value] : sub.params) {
         if ((key == QLatin1String("Defined") || key == QLatin1String("UnlessPayer") || namesIterationPlayer(key)) &&
             value.trimmed() == QLatin1String(kRememberedPlayer)) {
+            return true;
+        }
+        if (readsIterationPlayerSelector(key) && value.contains(QLatin1String("RememberedPlayerCtrl")) &&
+            !value.contains(QLatin1String("!RememberedPlayerCtrl"))) {
             return true;
         }
     }
@@ -1137,6 +1173,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                             (plan.useImprinted && trimmed == QLatin1String("Imprinted")))) {
                     plan.damageFromCard = true;
                     continue;
+                } else if (plan.useImprinted && key == QLatin1String("ConditionPresent") && readsPassImprint(value)) {
+                    // CONDITION-GATE: the gate is measured while the pass runs, and the pass imprints the
+                    // iteration card, so `sharesNameWith Imprinted` / `!IsImprinted` read that card. The link's
+                    // own check judges the selector.
                 } else if (plan.useImprinted && value.contains(QLatin1String("Imprinted"))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key); // the source's own imprinted cards, not ours
                 } else if (key.startsWith(QLatin1String("Remember")) || key.startsWith(QLatin1String("Forget"))) {
@@ -1300,12 +1340,16 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 amount.key = key;
                 plan.amounts.append(amount);
             } else if ((key == QLatin1String("DefinedCards") ||
-                        (readsIterationPlayerSelector(key) && ValidSelector::parse(value).isSupported())) &&
+                        (readsIterationPlayerSelector(key) &&
+                         ValidSelector::parse(iterationPlayerSelector(value)).isSupported())) &&
                        playerPassWords(value)) {
                 // A card set picked from the iteration player's cards (`ValidCards$ Creature.RememberedPlayerCtrl` /
                 // `ChangeType$ ...Player.IsRemembered`): the pass frames its player as the remembered one, and the
                 // handler's selector reads it while the pass runs. A selector the shared reader cannot judge keeps the
                 // link manual here, so its reason is not renamed into a valid: one.
+                if (readsIterationPlayerSelector(key)) {
+                    value = iterationPlayerSelector(value);
+                }
             } else if (value.contains(QLatin1String("Remembered"))) {
                 r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
             } else if (svars.contains(value.trimmed()) &&
