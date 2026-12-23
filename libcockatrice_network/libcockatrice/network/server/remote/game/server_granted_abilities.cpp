@@ -625,6 +625,13 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             if (!table) {
                 facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
                 facts.youOwn = player == line.player;
+                // MYR-WELDER: a card in exile that the source imprinted was exiled with it. Only the imprint record
+                // is kept, so other off-battlefield zones leave `ExiledWithSource` unanswerable.
+                if (from->getZone() && from->getZone()->getName() == QLatin1String(ZoneNames::EXILE) &&
+                    facts.imprintedKnown) {
+                    facts.exiledWithSourceKnown = true;
+                    facts.exiledWithSource = facts.isImprinted;
+                }
             }
             bool gainsActivated = gains.hasFrom;
             if (gainsActivated) {

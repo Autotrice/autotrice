@@ -474,8 +474,11 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         }
         // The links between the source and a card (exiled with it, imprinted, remembered, the top of a library) are
         // not recorded for these statics. Chosen* properties are: factsOf reads the source's chosen cards and state.
+        // MYR-WELDER: `Card.IsImprinted+ExiledWithSource` is the one link readFrom can answer, from the source's
+        // imprint record for a card sitting in exile.
+        const bool imprintLink = from == QLatin1String("Card.IsImprinted+ExiledWithSource");
         for (const char *link : {"ExiledWith", "Imprinted", "Remembered", "TopLibrary"}) {
-            if (from.contains(QLatin1String(link))) {
+            if (!imprintLink && from.contains(QLatin1String(link))) {
                 why.append(QStringLiteral("valid:") + from);
                 break;
             }
