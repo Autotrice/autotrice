@@ -29,6 +29,11 @@ QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QSt
         return reasons;
     }
     const QString text = ability.param(QStringLiteral("ChangeNum")).trimmed();
+    if (text == QLatin1String("All") || text == QLatin1String("Any")) {
+        // T8-599: every card the pick offers. A RepeatEach pass plans its own pick this way when the
+        // count is only the size of that pick's pool, and the handler caps the pick at the pool.
+        return reasons;
+    }
     bool ok = false;
     const int n = text.toInt(&ok);
     if (ok) {

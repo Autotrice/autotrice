@@ -788,6 +788,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_567_splice_offer_the_splice_and_charge_it_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
+  t8_599_loop_amounts_and_remembered_objects_in_loops_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
