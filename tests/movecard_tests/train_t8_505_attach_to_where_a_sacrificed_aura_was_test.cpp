@@ -390,13 +390,16 @@ protected:
     }
 
     /// Resolves @p search and picks the one card it offers. @p after holds what came next (a host question, a notice).
-    void pickTheFoundCard(Server_Player *player, Server_Card *search, GameEventStorage &after)
+    void pickTheFoundCard(Server_Player *player,
+                          Server_Card *search,
+                          GameEventStorage &after,
+                          Response::ResponseCode expected = Response::RespOk)
     {
         GameEventStorage picked;
         ASSERT_EQ(resolve(player, search, picked), Response::RespOk) << noticeText(picked).toStdString();
         const Event_PromptRequest cardPick = requestOf(picked);
         ASSERT_EQ(cardPick.prompt().options_size(), 1);
-        ASSERT_EQ(answer(player, cardPick, 0, after), Response::RespOk);
+        ASSERT_EQ(answer(player, cardPick, 0, after), expected);
     }
 
     /// The option index that names @p card, or -1.
@@ -740,7 +743,7 @@ TEST_F(T8505AttachTest, AHostTheServerCantJudgeRefusesTheSearch)
     ASSERT_NE(quest, nullptr);
 
     GameEventStorage asked;
-    pickTheFoundCard(p, quest, asked);
+    pickTheFoundCard(p, quest, asked, Response::RespContextError);
     const QString notice = noticeText(asked);
     EXPECT_TRUE(notice.contains(QStringLiteral("Test Unclear"))) << notice.toStdString();
     EXPECT_FALSE(notice.contains(QStringLiteral("Test Sword"))) << "the found card is private";
