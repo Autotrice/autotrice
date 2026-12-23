@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_cast_restrictions.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -100,8 +101,16 @@ const char *kStrands = "Name:Test Strands\nManaCost:1 W\nTypes:Instant\n"
                        "ValidSource$ Card.ChosenColor | Description$ Prevent all damage a source of the chosen "
                        "colour would deal this turn.\n";
 
+// Comply: the spell chooses a card name, and the Effect it makes bans casting spells with that name.
+const char *kComply = "Name:Test Comply\nManaCost:U\nTypes:Instant\n"
+                      "A:SP$ NameCard | Defined$ You | ChooseFromList$ Test Bolt,Test Green Bolt | SubAbility$ DBEffect\n"
+                      "SVar:DBEffect:DB$ Effect | StaticAbilities$ STBan\n"
+                      "SVar:STBan:Mode$ CantBeCast | ValidCard$ Card.NamedCard | Caster$ Opponent | "
+                      "Description$ No player may cast a spell with the chosen name.\n";
+
 const char *kScripts[][2] = {
     {"strands", kStrands},
+    {"comply", kComply},
     {"bolt", "Name:Test Bolt\nManaCost:R\nColors:red\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"greenbolt", "Name:Test Green Bolt\nManaCost:G\nColors:green\nTypes:Instant\n"
                   "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
@@ -110,7 +119,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Strands", "Test Bolt", "Test Green Bolt"}) {
+    for (const char *name : {"Test Strands", "Test Bolt", "Test Green Bolt", "Test Comply"}) {
         for (int i = 0; i < 20; ++i) {
             deck.addCard(name, "main");
         }
@@ -324,10 +333,10 @@ protected:
     }
 };
 
-/// Reasons the support check gives the strand script: empty when the whole face is automated.
-QStringList strandsReasons()
+/// Reasons the support check gives a script: empty when the whole face is automated.
+QStringList reasonsOf(const char *script)
 {
-    const rules::CardScript parsed = rules::CardScript::parse(QString::fromLatin1(kStrands));
+    const rules::CardScript parsed = rules::CardScript::parse(QString::fromLatin1(script));
     if (parsed.faces.isEmpty()) {
         return {QStringLiteral("no face")};
     }
@@ -341,7 +350,15 @@ QStringList strandsReasons()
 // The spell chooses a colour and the Effect it makes reads it: the reader check knows the Effect keeps it.
 TEST(T8504Support, AnEffectThatReadsTheSpellsChosenColourIsSupported)
 {
-    const QStringList reasons = strandsReasons();
+    const QStringList reasons = reasonsOf(kStrands);
+    EXPECT_FALSE(reasons.contains(QStringLiteral("choose:spell-reader"))) << reasons.join(',').toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
+}
+
+// Same for the chosen name, read by the Effect's cast restriction (`ValidCard$ Card.NamedCard`).
+TEST(T8504Support, AnEffectThatReadsTheSpellsChosenNameIsSupported)
+{
+    const QStringList reasons = reasonsOf(kComply);
     EXPECT_FALSE(reasons.contains(QStringLiteral("choose:spell-reader"))) << reasons.join(',').toStdString();
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
@@ -395,6 +412,35 @@ TEST_F(RememberedEffectTest, UndoOfThePreventedDamageBringsTheShieldBack)
     EXPECT_EQ(life(players[1]), 40);
     ASSERT_NO_FATAL_FAILURE(fireBolt("Test Bolt", players[1]));
     EXPECT_EQ(life(players[1]), 40) << "the shield is still there";
+}
+
+// The Effect keeps the chosen name: the named spell can't be cast while it runs, another one can, and the ban ends
+// with the turn.
+TEST_F(RememberedEffectTest, TheChosenNameBansCastingOnlyThatName)
+{
+    startGame();
+    Server_Card *named = put(players[1], "Test Bolt", ZoneNames::HAND);
+    Server_Card *other = put(players[1], "Test Green Bolt", ZoneNames::HAND);
+    ASSERT_TRUE(named && other);
+    Server_Card *comply = put(players[0], "Test Comply", ZoneNames::STACK);
+    ASSERT_NE(comply, nullptr);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(comply, {QStringLiteral("Test Bolt")}));
+    ASSERT_EQ(count(players[0], ZoneNames::GRAVE, "Test Comply"), 1) << "the spell left before the ban is read";
+
+    EXPECT_FALSE(serverrules::castRestriction(game, server.library, players[1]->getPlayerId(), named,
+                                              ZoneNames::HAND)
+                     .isEmpty())
+        << "the named spell is banned";
+    EXPECT_TRUE(serverrules::castRestriction(game, server.library, players[1]->getPlayerId(), other,
+                                            ZoneNames::HAND)
+                    .isEmpty())
+        << "another name is not";
+
+    game->nextTurn();
+    EXPECT_TRUE(serverrules::castRestriction(game, server.library, players[1]->getPlayerId(), named,
+                                            ZoneNames::HAND)
+                    .isEmpty())
+        << "the Effect lapsed with the turn";
 }
 
 } // namespace

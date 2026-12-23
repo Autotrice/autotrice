@@ -410,7 +410,7 @@ QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap
     // Q3a: the dig, the dig-until, the discard pick and the draw amount read it too.
     static const QSet<QString> readers = {"DestroyAll",    "ChangeZoneAll", "PumpAll",  "ChangeZone", "Cleanup",
                                           "MakeCard",      "Dig",           "DigUntil", "Discard",    "Draw",
-                                          "CopyPermanent", "Clone",         "Play"};
+                                          "CopyPermanent", "Clone",         "Play",     "Effect"};
     QStringList reasons;
     if (choose.api != QLatin1String("NameCard") || !svars) {
         return reasons;
