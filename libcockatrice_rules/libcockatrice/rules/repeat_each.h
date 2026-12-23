@@ -182,6 +182,9 @@ struct RepeatEachPlan
     /// True when a count amount (Amount::count) may no longer be what the board says now once @p earlier has run: the
     /// links of this resolve that come before the RepeatEach.
     [[nodiscard]] bool countsDisturbedBy(const QList<ScriptAbility> &earlier) const;
+    /// #2451: a pass over players has an @p api link (Discard or Sacrifice) whose cards somebody picks. The server
+    /// can't ask it once an earlier link of the spell has changed every player's hand or board.
+    [[nodiscard]] bool asksForPick(const QString &api) const;
     /// The value of @p stat for a player with these numbers, rounded as @p round says.
     static int rounded(int value, const QString &round);
 };

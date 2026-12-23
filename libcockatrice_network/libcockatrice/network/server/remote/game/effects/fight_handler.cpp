@@ -82,6 +82,8 @@ public:
         bool removesCounters = false;
         int countersRemoved = 0;
         QString counterType;
+        /// t8-484: the rest of the removal line's body, run after the counters come off.
+        QList<std::shared_ptr<PlannedEffect>> followUp;
     };
 
     FightEffect(const Fighter &_first, const Fighter &_second) : first(_first), second(_second)
@@ -95,6 +97,9 @@ public:
         for (const Fighter *fighter : {&first, &second}) {
             if (fighter->removesCounters) {
                 removeCounters(*fighter, ges, undoSteps);
+                for (const std::shared_ptr<PlannedEffect> &effect : fighter->followUp) {
+                    effect->execute(ges, undoSteps);
+                }
                 if (fighter->damage <= 0) {
                     continue; // what was left of the damage was prevented
                 }
@@ -337,6 +342,7 @@ public:
                 victim.removesCounters = true;
                 victim.countersRemoved = removals[i].removed;
                 victim.counterType = removals[i].counterType;
+                victim.followUp = removals[i].followUp;
                 if (!unpreventable[i]) {
                     victim.damage = 0; // prevented: no damage was dealt, so no lifelink for it
                     continue;

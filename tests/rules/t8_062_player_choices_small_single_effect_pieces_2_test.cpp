@@ -64,11 +64,12 @@ TEST(T8PlayerChoicesPieces2, DrawRememberedWithADefinedDiscardIsRead)
               QString());
 }
 
-TEST(T8PlayerChoicesPieces2, RepeatOptionalStaysManual)
+TEST(T8PlayerChoicesPieces2, RepeatOptionalIsRead)
 {
-    EXPECT_TRUE(faceReasons("A:SP$ Repeat | MaxRepeat$ 2 | RepeatSubAbility$ DBX | RepeatOptional$ True\n"
-                            "SVar:DBX:DB$ Draw | NumCards$ 1\n")
-                    .contains("param:Repeat.RepeatOptional"));
+    // T8-514: the resolver asks between passes (the question is planned, not a refusal).
+    EXPECT_EQ(faceReasons("A:SP$ Repeat | MaxRepeat$ 2 | RepeatSubAbility$ DBX | RepeatOptional$ True\n"
+                          "SVar:DBX:DB$ Draw | NumCards$ 1\n"),
+              QString());
 }
 
 TEST(T8PlayerChoicesPieces2, RepeatEachOptionalPerPlayerIsRead)

@@ -94,11 +94,12 @@ TEST(RepeatUntilLoopSpec, SplicedPassStaysRefused)
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:until.spliced-pass"))) << r.join(',').toStdString();
 }
 
-TEST(RepeatUntilLoopSpec, RepeatOptionalStaysRefused)
+TEST(RepeatUntilLoopSpec, RepeatOptionalWithoutAStopIsSupported)
 {
+    // T8-514: a pass, then a yes/no question between passes; MaxRepeat caps how many passes are offered.
     const QStringList r =
         reasonsOf("Repeat | RepeatSubAbility$ DBLose | RepeatOptional$ True | MaxRepeat$ 2", kLosePass);
-    EXPECT_TRUE(r.contains(QStringLiteral("param:Repeat.RepeatOptional"))) << r.join(',').toStdString();
+    EXPECT_TRUE(r.isEmpty()) << r.join(',').toStdString();
 }
 
 TEST(RepeatUntilLoopSpec, RepeatOptionalDeciderStaysRefused)

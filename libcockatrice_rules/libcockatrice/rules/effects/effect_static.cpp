@@ -2061,7 +2061,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             // the body and retires the Effect after it.
             const bool onceOnlyDrawBody = read.retiresEffect && parsed.runChain &&
                                           (parsed.events & ReplacementSpec::DrawEvent) && parsed.bodySupported(scratch);
-            if (onceOnlyDrawBody) {
+            // t8-483: an Effect-held DamageDone chain body the damage chain planner can run (Soul Echo's
+            // "remove an echo counter instead").
+            const bool heldDamageBody = parsed.kind == ReplacementSpec::DamageBodyLine && parsed.bodySupported(scratch);
+            if (onceOnlyDrawBody || heldDamageBody) {
                 // kept below
             } else if (parsed.prevention.present) {
                 if (!parsed.prevention.supported()) {
