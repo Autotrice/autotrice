@@ -104,14 +104,17 @@ TEST(ZoneAllRestSpecTest, ShuffleAndMultiOriginVariants)
                           "SVar:DBDraw:DB$ Draw | NumCards$ 7 | SubAbility$ DBSetLife\n"
                           "SVar:DBSetLife:DB$ SetLife | Defined$ Player | LifeAmount$ 20"));
 
-    // A Mill after the shuffle is planned once the shuffle has run (the resolver pauses before it).
+    // A Mill or a Dig after the shuffle is planned once the shuffle has run (the resolver pauses before it).
     EXPECT_TRUE(supported("ChangeZoneAll | ChangeType$ Card.YouOwn | Origin$ Graveyard | Destination$ Library | "
                           "Shuffle$ True | SubAbility$ DBMill",
                           "SVar:DBMill:DB$ Mill | NumCards$ 2 | Defined$ You"));
-    // Shuffle$ True followed by another library-reading link stays manual.
+    EXPECT_TRUE(supported("ChangeZoneAll | ChangeType$ Card.YouOwn | Origin$ Graveyard | Destination$ Library | "
+                          "Shuffle$ True | SubAbility$ DBDig",
+                          "SVar:DBDig:DB$ Dig | DigNum$ 3 | ChangeNum$ 1"));
+    // Another library-reading link stays manual.
     EXPECT_FALSE(supported("ChangeZoneAll | ChangeType$ Card.YouOwn | Origin$ Graveyard | Destination$ Library | "
-                           "Shuffle$ True | SubAbility$ DBDig",
-                           "SVar:DBDig:DB$ Dig | DigNum$ 3 | ChangeNum$ 1"));
+                           "Shuffle$ True | SubAbility$ DBScry",
+                           "SVar:DBScry:DB$ Scry | ScryNum$ 1"));
 
     // Shuffle$ True on non-Library origin/destination stays manual.
     EXPECT_FALSE(supported("ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Hand | Shuffle$ True"));

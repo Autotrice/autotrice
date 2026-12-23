@@ -446,7 +446,7 @@ protected:
 };
 
 // The support side: a ChangeZoneAll that shuffles the library may be followed by a Mill (the resolver pauses, so
-// the Mill is planned on the shuffled library), but not by the other library readers.
+// the Mill is planned on the shuffled library), but not by every other library reader (t8_512 covers the Digs).
 TEST_F(T8480PauseAfterALibraryShuffleTest, ShuffleBeforeMillIsSupported)
 {
     const QString text =
@@ -470,8 +470,7 @@ TEST_F(T8480PauseAfterALibraryShuffleTest, ShuffleBeforeOtherLibraryReadersStays
         const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
         return s.abilities.size() == 1 && s.abilities[0].supported;
     };
-    EXPECT_FALSE(supported("DB$ Dig | DigNum$ 2")) << "the pause does not accept Dig yet";
-    EXPECT_FALSE(supported("DB$ DigUntil | Valid$ Card.Land")) << "the pause does not accept DigUntil yet";
+    EXPECT_FALSE(supported("DB$ Scry | ScryNum$ 2")) << "the pause does not accept Scry yet";
     EXPECT_FALSE(supported("DB$ Play | Defined$ You")) << "the pause does not accept Play yet";
 }
 
