@@ -325,7 +325,7 @@ TEST_F(Fix1927ShuffleWalkTest, RememberedPermanentLeavingTheBattlefieldShufflesO
     EXPECT_TRUE(hand.contains(QStringLiteral("param:ChangeZone.Shuffle"))) << hand.join(',').toStdString();
 }
 
-// The other origins planCards shuffles for.
+// Hand and exile are shuffled from as well.
 TEST_F(Fix1927ShuffleWalkTest, RememberedCardsFromHandOrExileShuffleIntoALibrary)
 {
     for (const char *origin : {"Hand", "Exile"}) {

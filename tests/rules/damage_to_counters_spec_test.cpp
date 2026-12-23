@@ -40,7 +40,6 @@ TEST(DamageToCounters, OtherShapesAreReadAsAPlainBody)
     for (const ReplacementSpec &spec :
          {parse("DB$ PutCounter | Defined$ Self | CounterType$ DEPLETION | CounterNum$ X"),
           parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1"),
-          parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X", {}, "Count$Valid Card"),
           parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X",
                 " | ValidSource$ Card.YouCtrl")}) {
         EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
@@ -50,9 +49,11 @@ TEST(DamageToCounters, OtherShapesAreReadAsAPlainBody)
 
 TEST(DamageToCounters, UnreadableShapesStayUnsupported)
 {
+    // A removal naming the victim without preventing the damage, an amount that is not the damage, and a card the
+    // body cannot name.
     EXPECT_EQ(parse("DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X").kind,
               ReplacementSpec::Unsupported);
-    EXPECT_EQ(parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X", {}, "Count$NoSuchThing").kind,
+    EXPECT_EQ(parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X", {}, "Count$Valid Card").kind,
               ReplacementSpec::Unsupported);
     EXPECT_EQ(parse("DB$ PutCounter | Defined$ Targeted | CounterType$ DEPLETION | CounterNum$ X").kind,
               ReplacementSpec::Unsupported);
