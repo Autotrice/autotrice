@@ -240,6 +240,13 @@ public:
                 persistent << i << keptPersistent.at(i);
             }
         }
+        QVariantList combat;
+        const rules::ManaPool keptCombat = player->getCombatMana();
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            if (keptCombat.at(i) > 0) {
+                combat << i << keptCombat.at(i);
+            }
+        }
         player->clearPersistentMana();
         if (pool.isEmpty() && lotList.isEmpty() && persistent.isEmpty()) {
             return;
@@ -255,6 +262,9 @@ public:
         }
         if (!persistent.isEmpty()) {
             step.data.insert(QStringLiteral("persistent"), persistent);
+        }
+        if (!combat.isEmpty()) {
+            step.data.insert(QStringLiteral("combat"), combat);
         }
         undoSteps.append(step);
     }
@@ -483,6 +493,10 @@ public:
             const QVariantList persistent = step.data.value(QStringLiteral("persistent")).toList();
             for (int i = 0; i + 1 < persistent.size(); i += 2) {
                 player->addPersistentMana(persistent[i].toInt(), persistent[i + 1].toInt());
+            }
+            const QVariantList combat = step.data.value(QStringLiteral("combat")).toList();
+            for (int i = 0; i + 1 < combat.size(); i += 2) {
+                player->addCombatMana(combat[i].toInt(), combat[i + 1].toInt());
             }
             return;
         }

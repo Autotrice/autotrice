@@ -1000,8 +1000,12 @@ grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &li
     }
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     const QString ownCost = face ? face->manaCost.trimmed() : QString();
-    // `CardManaCost` in a granted keyword is the graveyard card's own mana cost (CR 118.6 without one).
+    // `CardManaCost` in a granted keyword is the graveyard card's own mana cost (CR 118.6 without one). A bare
+    // Harmonize is the same: the keyword as granted has no cost of its own.
     const auto addKeyword = [&result, &ownCost](QString keyword) {
+        if (keyword == QLatin1String("Harmonize")) {
+            keyword = QStringLiteral("Harmonize:CardManaCost");
+        }
         if (keyword.contains(QStringLiteral("CardManaCost"))) {
             if (!rules::hasPayableManaCost(ownCost)) {
                 return;

@@ -3426,6 +3426,83 @@ parseTurnFaceUpCounters(const CardFace &face, const ScriptAbility &r, Replacemen
     return true;
 }
 
+/// T8-511: `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar>` where the SVar asks the controller a
+/// question as the permanent turns up: which form of itself it becomes (Aquamorph Entity's `GenericChoice` of
+/// Clone branches), what it attaches to (Gift of Doom's `Attach`), or what it copies (Vesuvan Shapeshifter's
+/// `Clone | Duration$ UntilFacedown`).
+static bool parseTurnFaceUpPrompt(const CardFace &face, const ScriptAbility &r, ReplacementSpec::TurnFaceUpPrompt &out)
+{
+    static const QSet<QString> lineKeys = {"ValidCard", "ReplaceWith", "ActiveZones",       "Secondary",
+                                           "Optional",  "Description", "ReplacementResult", "Layer"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("TurnFaceUp") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+        return false;
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const QString svarName = r.param(QStringLiteral("ReplaceWith")).trimmed();
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(svarName));
+    if (svarName.isEmpty() || !body.isValid() || body.kind != QLatin1String("DB")) {
+        return false;
+    }
+    const bool optional =
+        r.param(QStringLiteral("Optional")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    if (body.api == QLatin1String("GenericChoice")) {
+        static const QSet<QString> keys = {"Defined", "Choices"};
+        if (!onlyKeys(body, keys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+            return false;
+        }
+        for (const QString &raw : body.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString name = raw.trimmed();
+            CopySpec branch;
+            if (name.isEmpty() || !CopySpec::parse(ScriptAbility::parse(face.svars.value(name)), face.svars, branch) ||
+                !branch.isSupported() || branch.api != CopySpec::Api::Clone ||
+                branch.defined != QLatin1String("Self") || !branch.choices.isEmpty()) {
+                return false;
+            }
+            out.branches.append(name);
+        }
+        if (out.branches.size() < 2) {
+            return false;
+        }
+        out.optional = optional;
+        out.kind = ReplacementSpec::TurnFaceUpPrompt::Kind::Branch;
+        return true;
+    }
+    if (body.api == QLatin1String("Attach")) {
+        static const QSet<QString> keys = {"Choices", "ChoiceTitle", "Object", "Optional", "AILogic", "Defined"};
+        const QString choices = body.param(QStringLiteral("Choices")).trimmed();
+        if (!onlyKeys(body, keys) || choices.isEmpty() ||
+            body.param(QStringLiteral("Object")).trimmed() != QLatin1String("Self") ||
+            !ValidSelector::parse(choices).isSupported()) {
+            return false;
+        }
+        out.choices = choices;
+        out.choiceTitle = body.param(QStringLiteral("ChoiceTitle")).trimmed();
+        out.optional =
+            optional ||
+            body.param(QStringLiteral("Optional")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+        out.kind = ReplacementSpec::TurnFaceUpPrompt::Kind::Attach;
+        return true;
+    }
+    if (body.api == QLatin1String("Clone")) {
+        CopySpec clone;
+        if (!CopySpec::parse(body, face.svars, clone) || !clone.isSupported() || clone.api != CopySpec::Api::Clone ||
+            clone.choices.isEmpty() || !clone.cloneTarget.isEmpty() ||
+            (clone.duration != CopySpec::Duration::Permanent && clone.duration != CopySpec::Duration::UntilFaceDown)) {
+            return false;
+        }
+        out.clone = clone;
+        out.choices = clone.choices;
+        out.optional = optional || clone.optional;
+        out.kind = ReplacementSpec::TurnFaceUpPrompt::Kind::Clone;
+        return true;
+    }
+    return false;
+}
+
 namespace
 {
 /// The ManaPool index (0..5 = WUBRGC) of a `ReplaceType$`/`ReplaceColor$`/`ReplaceOnly$` value: a colour letter or a
@@ -4071,6 +4148,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseTurnFaceUpCounters(face, line, spec.turnFaceUpCounters)) {
         spec.kind = TurnFaceUpCounterLine;
+        return spec;
+    }
+
+    if (parseTurnFaceUpPrompt(face, line, spec.turnFaceUpPrompt)) {
+        spec.kind = TurnFaceUpPromptLine;
         return spec;
     }
 
