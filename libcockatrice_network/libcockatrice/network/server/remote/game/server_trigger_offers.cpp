@@ -265,8 +265,12 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         addBlocker((event.kind == rules::TriggerSpec::Event::Blocks ? event.subject : event.blockerCard).data());
     }
     if (event.kind == rules::TriggerSpec::Event::Attacks ||
-        event.kind == rules::TriggerSpec::Event::AttackerUnblocked) {
-        addAttacker(event.subject.data()); // Defined$ TriggeredAttackers: the one attacker of this offer
+        event.kind == rules::TriggerSpec::Event::AttackerUnblocked ||
+        event.kind == rules::TriggerSpec::Event::AttackerBlocked ||
+        event.kind == rules::TriggerSpec::Event::AttackerBlockedByCreature) {
+        // Defined$ TriggeredAttackers: the one attacker of this offer (a blocked-attacker event's subject is the
+        // attacker; a merged BlockersDeclared offer adds the rest).
+        addAttacker(event.subject.data());
     }
     if (event.kind == rules::TriggerSpec::Event::SpellCast || event.kind == rules::TriggerSpec::Event::SpellCopy) {
         record.spell = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSpellAbility

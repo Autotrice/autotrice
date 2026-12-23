@@ -1009,6 +1009,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             // Defined$ TriggeredBlockers: the blocked attacker's blockers are all in the offer's record.
             scope.hasTriggeredBlockers =
                 event == TriggerSpec::Event::AttackerBlocked || event == TriggerSpec::Event::AttackerBlockedByCreature;
+            // Defined$ TriggeredAttackers: the blocked attacker itself (a BlockersDeclared offer merges every
+            // blocked attacker). An unblocked event's attacker is read only by the singular forms.
+            scope.hasTriggeredAttackers = scope.hasTriggeredBlockers;
             break;
         case TriggerSpec::Event::AttackersDeclared:
             scope.hasAttackerCount = true;
