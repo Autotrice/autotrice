@@ -100,6 +100,8 @@ const char *kScripts[][2] = {
                       "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
     {"wall_pinger", "Name:Test Wall Pinger\nManaCost:2\nTypes:Artifact\n"
                     "A:AB$ DealDamage | Cost$ 0 | ValidTgts$ Wall | NumDmg$ 1\n"},
+    {"wall_bogus_bolt", "Name:Test Bogus Wall Bolt\nManaCost:B\nTypes:Instant\n"
+                        "A:SP$ DealDamage | ValidTgts$ Wall.Bogus | NumDmg$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -121,7 +123,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Wall of Shadows", "Test Plain Wall", "Test Wall Bolt", "Test Wall Bolt",
-                             "Test Creature Bolt", "Test Wall Pinger"}) {
+                             "Test Creature Bolt", "Test Wall Pinger", "Test Bogus Wall Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -318,6 +320,17 @@ TEST_F(T8503Test, SpellThatCanTargetAnyCreatureStillTargetsWallOfShadows)
     Server_Card *bolt = castAt(players[0], "Test Creature Bolt", wall);
     ASSERT_NE(bolt, nullptr);
     EXPECT_TRUE(serverrules::cantTargetCardRefusal(game, server.library, players[0], bolt, wall).isEmpty());
+}
+
+TEST_F(T8503Test, AnUnreadableTargetLineDoesNotCountAsWallOnly)
+{
+    startGame();
+    Server_Card *wall = place(players[0], "Test Wall of Shadows", ZoneNames::TABLE);
+    ASSERT_NE(wall, nullptr);
+    Server_Card *bolt = castAt(players[0], "Test Bogus Wall Bolt", wall);
+    ASSERT_NE(bolt, nullptr);
+    EXPECT_TRUE(serverrules::cantTargetCardRefusal(game, server.library, players[0], bolt, wall).isEmpty())
+        << "target text the parser can't read must not count as only Walls";
 }
 
 TEST_F(T8503Test, WallOnlyAbilityCannotTargetWallOfShadows)

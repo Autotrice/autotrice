@@ -103,10 +103,16 @@ bool targetsOnly(const rules::CardScriptLibrary &library,
         return false;
     }
     for (const QString &line : lines) {
-        if (rules::TargetSpec::parse(line).players != rules::TargetSpec::None) {
+        const rules::TargetSpec target = rules::TargetSpec::parse(line);
+        if (target.players != rules::TargetSpec::None || !target.unsupported.isEmpty()) {
+            return false; // a player alternative, or a target line the parser can't fully read
+        }
+        const rules::ValidSelector selector = rules::ValidSelector::parse(line);
+        if (!selector.unsupported.isEmpty()) {
+            // `Wall.Bogus` still requires Wall, but the unreadable part could target anything: never "only Wall".
             return false;
         }
-        const QStringList words = rules::ValidSelector::parse(line).requiredWords();
+        const QStringList words = selector.requiredWords();
         for (const QString &word : required) {
             if (!words.contains(word)) {
                 return false;
