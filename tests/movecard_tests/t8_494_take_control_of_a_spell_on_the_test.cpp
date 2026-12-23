@@ -17,15 +17,21 @@
 #include "server_test_helpers.h"
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
@@ -97,6 +103,13 @@ const char *kScripts[][2] = {
                    "A:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | SubAbility$ DBTake\n"
                    "SVar:DBTake:DB$ ControlSpell | Defined$ Targeted | Mode$ Gain\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"snatchturn", "Name:Test Snatch Turn\nManaCost:4 U U\nTypes:Instant\n"
+                   "A:SP$ ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain | SubAbility$ DBChoose\n"
+                   "SVar:DBChoose:DB$ ChangeTargets | Defined$ Targeted | Optional$ True\n"},
+    {"twinbolt", "Name:Test Twin Bolt\nManaCost:1 R\nTypes:Instant\n"
+                 "A:SP$ DealDamage | ValidTgts$ Creature | TargetMin$ 1 | TargetMax$ 2 | NumDmg$ 3\n"},
+    {"wardcounter", "Name:Test Ward Counter\nManaCost:1 U\nTypes:Instant\n"
+                    "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature\n"},
     {"exchanger", "Name:Test Exchanger\nManaCost:2 U\nTypes:Creature Human Wizard\nPT:2/2\n"
                   "A:AB$ ControlSpell | Cost$ T | ValidTgts$ Card | TargetType$ Spell | Mode$ Exchange | "
                   "Remember$ True\n"},
@@ -105,7 +118,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear", "Test Exchanger"}) {
+    for (const char *name : {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear", "Test Exchanger",
+                             "Test Twin Bolt", "Test Ward Counter", "Test Bear", "Test Snatch Turn"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -125,6 +139,8 @@ protected:
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
     ResponseContainer rc{0};
+    /// The arrows a client shows, from the events sent by send(): per player, by arrow id.
+    QMap<int, QMap<int, ServerInfo_Arrow>> shown;
 
     void SetUp() override
     {
@@ -220,6 +236,15 @@ protected:
     {
         GameEventStorage ges;
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_CreateArrow::ext)) {
+                const ServerInfo_Arrow &info = event.GetExtension(Event_CreateArrow::ext).arrow_info();
+                shown[event.player_id()].insert(info.id(), info);
+            } else if (event.HasExtension(Event_DeleteArrow::ext)) {
+                shown[event.player_id()].remove(event.GetExtension(Event_DeleteArrow::ext).arrow_id());
+            }
+        }
         ges.sendToGame(game);
         return response;
     }
@@ -281,6 +306,71 @@ protected:
             }
         }
         return result;
+    }
+
+    /// The arrows a client shows that start at @p card where it is now, as (player whose arrow it is, target card id).
+    QList<QPair<int, int>> shownFrom(const Server_Card *card) const
+    {
+        QList<QPair<int, int>> result;
+        for (auto player = shown.cbegin(); player != shown.cend(); ++player) {
+            for (const ServerInfo_Arrow &info : player.value()) {
+                if (info.start_player_id() == card->getZone()->getPlayer()->getPlayerId() &&
+                    info.start_card_id() == card->getId()) {
+                    result.append({player.key(), info.target_card_id()});
+                }
+            }
+        }
+        return result;
+    }
+
+    int shownCount() const
+    {
+        int total = 0;
+        for (const auto &arrows : shown) {
+            total += int(arrows.size());
+        }
+        return total;
+    }
+
+    /// An arrow @p drawer draws from a spell on @p holder's stack to the card @p target.
+    Response::ResponseCode
+    pointFrom(Server_Player *drawer, Server_Player *holder, Server_Card *spell, Server_Card *target)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(holder->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(spell->getId());
+        cmd->set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd->set_target_zone(target->getZone()->getName().toStdString());
+        cmd->set_target_card_id(target->getId());
+        return send(drawer, command);
+    }
+
+    Response::ResponseCode deleteArrowCmd(Server_Player *player, int arrowId)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_DeleteArrow::ext)->set_arrow_id(arrowId);
+        return send(player, command);
+    }
+
+    static bool inGrave(Server_Player *player, Server_Card *card)
+    {
+        return zone(player, ZoneNames::GRAVE)->getCards().contains(card);
+    }
+
+    /// player 1 casts Test Bolt at @p target and player 0 takes it with Test Snatch; the stolen bolt.
+    Server_Card *stolenBolt(Server_Card *target)
+    {
+        Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+        Server_Card *snatch = place(players[0], "Test Snatch", ZoneNames::HAND);
+        EXPECT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+        EXPECT_EQ(arrowTo(players[1], bolt, players[2], target), Response::RespOk);
+        EXPECT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+        EXPECT_EQ(arrowTo(players[0], snatch, players[0], bolt), Response::RespOk);
+        EXPECT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
+        EXPECT_EQ(bolt->getZone()->getPlayer(), players[0]);
+        return bolt;
     }
 
     static int tableSize(Server_Player *player)
@@ -361,9 +451,13 @@ TEST_F(ControlSpellTest, StealsASpellKeepingItsXAndArrows)
     ASSERT_EQ(bolt->getZone()->getName(), QString(ZoneNames::STACK));
     EXPECT_EQ(bolt->getZone()->getPlayer(), players[0]) << "the spell is on the taker's stack";
     EXPECT_EQ(bolt->getXPaid(), 3) << "a stolen X spell keeps X";
-    const QList<Server_Arrow *> arrows = arrowsFrom(players[1], bolt);
-    ASSERT_EQ(arrows.size(), 1) << "the spell keeps its arrow";
+    const QList<Server_Arrow *> arrows = arrowsFrom(players[0], bolt);
+    ASSERT_EQ(arrows.size(), 1) << "the spell keeps its arrow, now its new controller's";
     EXPECT_EQ(arrows.first()->getTargetItem(), bear);
+    EXPECT_TRUE(arrowsFrom(players[1], bolt).isEmpty()) << "the old controller no longer has it";
+
+    ASSERT_EQ(resolveCmd(players[0], bolt), Response::RespOk);
+    EXPECT_TRUE(zone(players[2], ZoneNames::GRAVE)->getCards().contains(bear)) << "it still hits the same target";
 }
 
 TEST_F(ControlSpellTest, TheStolenSpellGoesToItsOwnersGraveyard)
@@ -476,4 +570,146 @@ TEST_F(ControlSpellTest, ExchangeSwapsTheSpellAndThePermanentAndUndoRestoresBoth
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(bolt->getZone()->getPlayer(), players[1]);
     EXPECT_EQ(exchanger->getZone()->getPlayer(), players[0]);
+}
+
+// #2853: another player's arrow from your spell is only a pointer.
+TEST_F(ControlSpellTest, AnotherPlayersArrowIsNeitherTheTargetNorASecondOne)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *own = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *twin = place(players[0], "Test Twin Bolt", ZoneNames::HAND);
+    ASSERT_TRUE(bear && own && twin);
+    ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(pointFrom(players[1], players[0], twin, own), Response::RespOk);
+    EXPECT_NE(resolveCmd(players[0], twin), Response::RespOk) << "the caster chose no target";
+    EXPECT_FALSE(inGrave(players[0], own));
+
+    ASSERT_EQ(arrowTo(players[0], twin, players[2], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk);
+    EXPECT_TRUE(inGrave(players[2], bear));
+    EXPECT_FALSE(inGrave(players[0], own)) << "the opponent's pick is not the second target";
+
+    // Undo draws each arrow again for the player who drew it.
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    ASSERT_EQ(arrowsFrom(players[0], twin).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], twin).first()->getTargetItem(), bear);
+    ASSERT_EQ(arrowsFrom(players[1], twin).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[1], twin).first()->getTargetItem(), own);
+}
+
+TEST_F(ControlSpellTest, ClientsShowOneArrowAfterTheStealAndAfterUndo)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *bolt = stolenBolt(bear);
+    EXPECT_EQ(shownCount(), 1);
+    EXPECT_EQ(shownFrom(bolt), (QList<QPair<int, int>>{{players[0]->getPlayerId(), bear->getId()}}));
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    ASSERT_EQ(bolt->getZone()->getPlayer(), players[1]);
+    EXPECT_EQ(shownFrom(bolt), (QList<QPair<int, int>>{{players[1]->getPlayerId(), bear->getId()}}));
+    EXPECT_TRUE(arrowsFrom(players[0], bolt).isEmpty());
+    ASSERT_EQ(resolveCmd(players[1], bolt), Response::RespOk);
+    EXPECT_TRUE(inGrave(players[2], bear));
+}
+
+TEST_F(ControlSpellTest, TheNewControllerCanChangeTheTarget)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(bear && other);
+    Server_Card *bolt = stolenBolt(bear);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    const int arrowId = arrowsFrom(players[0], bolt).first()->getId();
+    EXPECT_NE(deleteArrowCmd(players[1], arrowId), Response::RespOk) << "no longer the old controller's";
+    ASSERT_EQ(deleteArrowCmd(players[0], arrowId), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], other), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], bolt), Response::RespOk);
+    EXPECT_TRUE(inGrave(players[1], other));
+    EXPECT_FALSE(inGrave(players[2], bear));
+}
+
+// The taker pointed at something with the spell before taking it: that never was a target and doesn't become one.
+TEST_F(ControlSpellTest, TheTakersOwnPointerDoesNotBecomeATarget)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *own = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    Server_Card *snatch = place(players[0], "Test Snatch", ZoneNames::HAND);
+    ASSERT_TRUE(bear && own && bolt && snatch);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], bolt, players[2], bear), Response::RespOk);
+    ASSERT_EQ(pointFrom(players[0], players[1], bolt, own), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], snatch, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), bear);
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    ASSERT_EQ(arrowsFrom(players[1], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[1], bolt).first()->getTargetItem(), bear);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), own);
+}
+
+// Aethersnatch, Commandeer: "gain control of target spell. You may choose new targets for it", in one resolve.
+TEST_F(ControlSpellTest, TakingASpellAndChoosingItsNewTargetInOneResolveAndUndo)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    Server_Card *snatch = place(players[0], "Test Snatch Turn", ZoneNames::HAND);
+    ASSERT_TRUE(bear && other && bolt && snatch);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], bolt, players[2], bear), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], snatch, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
+    // "You may" first (yes is option 0), then the new target.
+    for (int asked = 0; asked < 2 && game->getPendingResolve(); ++asked) {
+        const auto &options = game->getPendingResolve()->spec.options;
+        unsigned choice = 0;
+        for (int i = 0; i < options.size(); ++i) {
+            if (options[i].cardId == other->getId() && options[i].playerId == players[1]->getPlayerId()) {
+                choice = unsigned(i);
+            }
+        }
+        GameCommand command;
+        auto *answer = command.MutableExtension(Command_PromptResponse::ext);
+        answer->set_prompt_id(game->getPendingResolve()->promptId);
+        answer->add_option(choice);
+        ASSERT_EQ(send(players[0], command), Response::RespOk);
+    }
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(bolt->getZone()->getPlayer(), players[0]);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), other) << "the new target counts";
+    EXPECT_EQ(shownFrom(bolt), (QList<QPair<int, int>>{{players[0]->getPlayerId(), other->getId()}}));
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    ASSERT_EQ(bolt->getZone()->getPlayer(), players[1]);
+    EXPECT_TRUE(arrowsFrom(players[0], bolt).isEmpty());
+    ASSERT_EQ(arrowsFrom(players[1], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[1], bolt).first()->getTargetItem(), bear) << "back to the old target";
+    EXPECT_EQ(shownFrom(bolt), (QList<QPair<int, int>>{{players[1]->getPlayerId(), bear->getId()}}));
+}
+
+// TargetValidTargeting$ reads the arrows of the spell's controller, so it sees a stolen spell's targets too.
+TEST_F(ControlSpellTest, ACounterspellThatReadsTheTargetsStillSeesThemAfterTheSteal)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *counter = place(players[2], "Test Ward Counter", ZoneNames::HAND);
+    ASSERT_TRUE(bear && counter);
+    Server_Card *bolt = stolenBolt(bear);
+    ASSERT_EQ(moveCmd(players[2], {counter}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[2], counter, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[2], counter), Response::RespOk);
+    EXPECT_TRUE(inGrave(players[1], bolt)) << "countered, to its owner's graveyard";
 }

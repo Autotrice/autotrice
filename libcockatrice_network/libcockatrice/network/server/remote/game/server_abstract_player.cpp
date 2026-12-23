@@ -174,6 +174,11 @@ void Server_AbstractPlayer::updateArrowId(int id)
     arrows.insert(arrow->getId(), arrow);
 }
 
+Server_Arrow *Server_AbstractPlayer::takeArrow(int arrowId)
+{
+    return arrows.take(arrowId);
+}
+
 bool Server_AbstractPlayer::deleteArrow(int arrowId)
 {
     Server_Arrow *arrow = arrows.value(arrowId, 0);
