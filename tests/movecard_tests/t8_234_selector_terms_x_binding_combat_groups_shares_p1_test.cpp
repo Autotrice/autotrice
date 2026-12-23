@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -290,6 +291,14 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    static Response::ResponseCode undo(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
     Server_Card *stackTop()
     {
         const QList<Server_Card *> cards = zone(players[0], ZoneNames::STACK)->getCards();
@@ -318,6 +327,10 @@ TEST_F(T8_234SelectorSharesP1Test, DigReadsTheCreatureTypesOfTheCreaturesYouCont
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], digger, ges), Response::RespOk);
     EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, QStringLiteral("Test Elf")));
+    // Undo takes the whole action back: the Elf returns to the library.
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_FALSE(inZone(players[0], ZoneNames::HAND, QStringLiteral("Test Elf")));
+    EXPECT_TRUE(inZone(players[0], ZoneNames::DECK, QStringLiteral("Test Elf")));
 }
 
 TEST_F(T8_234SelectorSharesP1Test, DigKeepsACardThatSharesACreatureTypeWithYourCreature)
@@ -389,6 +402,16 @@ TEST_F(T8_234SelectorSharesP1Test, GainsAbilitiesOfExiledWithSourceCards)
         granted = granted || ability.printedOn == beast;
     }
     EXPECT_TRUE(granted);
+
+    // Undo takes the exile and the record back as one unit.
+    const int beastId = beast->getId();
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(beastId), nullptr);
+    bool stillGranted = false;
+    for (const GainedAbility &ability : gainedAbilitiesOf(game, server.library, vault)) {
+        stillGranted = stillGranted || ability.printedOn == beast;
+    }
+    EXPECT_FALSE(stillGranted);
 }
 
 int main(int argc, char **argv)
