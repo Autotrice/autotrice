@@ -1563,7 +1563,15 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
     }
     const RepeatEachPlan plan = RepeatEachPlan::parse(ability, *svars);
     QStringList reasons = plan.reasons;
-    if (!reasons.isEmpty()) {
+    // The loop's own gate and target keys are judged by the shared pass after this check, which may clear them: the
+    // body still has to be read then, or a gated loop with an unreadable body would count as supported.
+    const auto judgedLater = [](const QString &reason) {
+        static const QString prefix = QStringLiteral("param:RepeatEach.");
+        static const QSet<QString> gates = {"CheckSVar", "SVarCompare", "ConditionCheckSVar", "ConditionSVarCompare"};
+        const QString key = reason.startsWith(prefix) ? reason.mid(prefix.size()) : QString();
+        return gates.contains(key) || key.startsWith(QLatin1String("Target"));
+    };
+    if (!std::all_of(reasons.cbegin(), reasons.cend(), judgedLater)) {
         reasons.removeDuplicates();
         return reasons;
     }

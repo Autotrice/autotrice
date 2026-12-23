@@ -55,8 +55,12 @@ BlockVerdict blockVerdict(Server_Game *game,
                           const Server_Card *blocker);
 
 /// Whether a face-up `Mode$ IgnoreLandWalk` static makes creatures with @p keyword (`Landwalk:Mountain`,
-/// `Mountainwalk`) blockable as though they didn't have it.
-bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library, const QString &keyword);
+/// `Mountainwalk`) blockable as though they didn't have it. A `ValidBlocker$` line only helps @p blocker, the
+/// creature that would block (null for the attacker-only advisory checks).
+bool landwalkIgnored(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     const QString &keyword,
+                     const Server_Card *blocker = nullptr);
 
 /// DECLARES-COMBAT: the player who declares @p ownerId's attackers (@p attackers true) or blockers because of a
 /// `DeclaresAttackers$` / `DeclaresBlockers$` static, or @p ownerId itself when none applies. `You` makes the
