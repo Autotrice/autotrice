@@ -7500,6 +7500,17 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks
             // judge like any other (a non-mana cost shows there as `unless:cost:<cost>`).
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Vanishing") || entry.family == QLatin1String("Fading")) {
+            // KW-VANISHING / KW-FADING: CardScript::parse expands the keyword into an etbCounter (judged as its own
+            // `K:` line), an Upkeep trigger and the sacrifice, which the `T:` checks judge. A line it could not expand
+            // has no such trigger.
+            entry.recognised = true;
+            const bool expanded = entry.family == QLatin1String("Vanishing")
+                                      ? face.svars.contains(QStringLiteral("VanishingRemove"))
+                                      : face.svars.contains(QStringLiteral("FadingRemove"));
+            if (!expanded) {
+                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+            }
         } else if (entry.family == QLatin1String("Affinity")) {
             entry.recognised = true;
             prefixed(CostModifier::fromAffinityKeyword(line).reasons);

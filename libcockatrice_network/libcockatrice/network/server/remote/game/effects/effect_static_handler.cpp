@@ -651,6 +651,12 @@ public:
                 ctx.remembered->chosenNumber = chosen;
             }
         }
+        if (ctx.remembered) {
+            // The colour or name a ChooseColor / NameCard link of this resolve chose: the spell is gone by the time
+            // the effect's lines are read, so the Effect keeps them (read as `ChosenColor` / `NamedCard`).
+            entry.chosenColor = ctx.remembered->spellChosenColor.value_or(QString());
+            entry.chosenName = ctx.remembered->plannedChosenName.value_or(QString());
+        }
         if (ctx.chosenPlayer) {
             // The player an earlier ChoosePlayer link picked: a combat static reads it as `MustAttack$ ChosenPlayer`.
             entry.chosenPlayerId = ctx.chosenPlayer->getPlayerId();

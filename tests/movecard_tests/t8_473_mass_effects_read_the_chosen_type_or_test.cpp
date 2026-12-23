@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -105,7 +106,7 @@ const char *kScripts[][2] = {
                  "SVar:Mine:Count$Valid Creature.ChosenType+YouCtrl\n"
                  "SVar:Y:PlayerCountOther$HighestValid Creature.ChosenType+YouCtrl\n"},
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
-    // Prismatic Strands / Comply: the choice must outlive the spell (an Effect reads it later), so it stays manual.
+    // Prismatic Strands: the choice outlives the spell; the Effect keeps it (504).
     {"strands", "Name:Test Strands\nManaCost:1 W\nTypes:Instant\n"
                 "A:SP$ ChooseColor | Defined$ You | SubAbility$ DBEffect\n"
                 "SVar:DBEffect:DB$ Effect | ReplacementEffects$ RPrevent\n"
@@ -320,9 +321,8 @@ TEST_F(MassChoiceEffectsTest, TheMassEffectsLeaveTheSpellReaderReasonBehind)
     EXPECT_TRUE(reasons("Test Demise").isEmpty()) << reasons("Test Demise").join(',').toStdString();
     EXPECT_TRUE(reasons("Test Turnabout").isEmpty()) << reasons("Test Turnabout").join(',').toStdString();
     EXPECT_TRUE(reasons("Test Pressure").isEmpty()) << reasons("Test Pressure").join(',').toStdString();
-    // The choice must outlive the spell: an Effect reads it after the resolve, so it stays manual.
-    EXPECT_TRUE(reasons("Test Strands").contains("choose:spell-reader"))
-        << reasons("Test Strands").join(',').toStdString();
+    // The choice outlives the spell: an Effect keeps it for the lines it hosts (504).
+    EXPECT_TRUE(reasons("Test Strands").isEmpty()) << reasons("Test Strands").join(',').toStdString();
 }
 
 TEST_F(MassChoiceEffectsTest, DamageAllDamagesOnlyTheChosenColourAndUndoes)
@@ -426,14 +426,14 @@ TEST_F(MassChoiceEffectsTest, AGainControlMassDoesNothingWhenAThirdPlayerLeads)
     EXPECT_TRUE(controls(players[2], third2)) << "the third player is compared too, not only the second";
 }
 
-TEST_F(MassChoiceEffectsTest, AChoiceThatMustOutliveTheSpellIsRefusedBeforeAsking)
+TEST_F(MassChoiceEffectsTest, AChoiceThatMustOutliveTheSpellIsKeptByTheEffect)
 {
     startGame();
     Server_Card *spell = put(players[0], "Test Strands", ZoneNames::STACK);
-    GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(pendingId(), 0u) << "nothing is asked for a choice nobody can keep";
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, {QStringLiteral("Red")}));
+    const QList<EffectStatic> effects = game->getEffectStatics();
+    ASSERT_FALSE(effects.isEmpty()) << "the Effect outlives the spell";
+    EXPECT_EQ(effects.first().chosenColor, QStringLiteral("Red")) << "it kept the spell's choice";
 }
 
 } // namespace
