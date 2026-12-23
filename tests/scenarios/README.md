@@ -54,3 +54,13 @@ removal stays only if the failing verb and the normalized error are unchanged (a
 An `activate` with `pay_cost` first checks the server's payment: if the ability's notice says "cost not paid" (pool short, choice needed), the step fails
 with `payment failed: ...` before any other expectation, so a shrinker cannot drop the mana sources. `tap_for_mana` with a bare card name
 (no `#k`) taps an untapped copy when the first match is tapped.
+
+Setup features (scenarios `setup-*.json`): a battlefield (or any zone) entry may carry `"damage": n` (damage marked),
+`"attach_to": "Name"` with optional `"attach_owner": "B"` (an Aura, Umbra or Equipment attached through the server's own
+Command_AttachCard once everything is placed), and `"owner": "C"` (the card is C's, placed in this seat's zone with the "Owner: C" annotation
+the server uses for a change of control). A seat may set `"poison": n` and `"life": n`. `players` 3 or 4 seats several actors (`by`).
+Expectations added: `poison {"B":3}`; in `cards[]` `damage`, `pt` ("2/2"), `annotation` (substring), `attached_to` (host name; "" for none)
+and `controller` (the seat whose zone holds the card; same as `owner`, which it overrides).
+`deal_combat_damage` takes `preview: true` (the server's damage plan, nothing changes) and `assignments` (the client's edited plan: `[{source, source_owner?,
+target_player, target?, target_owner?, amount, poison?, trample_over?, lifelink?, deathtouch?}]`). `expect.plan {can_deal, poison_delta {"B":3}, life_delta,
+assignments [{source, target?, amount, poison?, trample_over?}]}` checks the plan of the step's preview. A COMBAT_REFUSED notice now counts as a refusal reason.
