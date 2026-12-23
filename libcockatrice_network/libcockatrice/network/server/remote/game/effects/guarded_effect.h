@@ -238,7 +238,7 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
     const QString condition = conditionOf(links.at(index));
     for (int later = index + 1; later < links.size(); ++later) {
         const rules::ScriptAbility &next = links.at(later);
-        if (rules::linkfacts::Writes::isNeutral(next.api)) {
+        if (rules::linkfacts::Writes::tailNeutral(next)) {
             continue;
         }
         if (condition.isEmpty() || !canGuard(next, svars, rememberedGate) ||

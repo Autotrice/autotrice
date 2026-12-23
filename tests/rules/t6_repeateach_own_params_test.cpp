@@ -119,11 +119,18 @@ TEST(RepeatEachOwnParamsT6, LoopSourcesTheResolverCannotPlanStayManual)
                                "RepeatPlayers$ Player | RepeatSpellAbilities$ Spell.OppCtrl",
                                "RepeatPlayers$ Player | RepeatTargeted$ True",
                                "RepeatPlayers$ Player | AmountFromVotes$ True",
-                               "RepeatPlayers$ Player | NextTurnForEachPlayer$ True",
-                               "RepeatPlayers$ Player | RepeatOptionalForEachPlayer$ True"}) {
+                               "RepeatPlayers$ Player | NextTurnForEachPlayer$ True"}) {
         const RepeatEachPlan plan = planFor(QString::fromLatin1(header));
         EXPECT_FALSE(plan.isSupported()) << header;
     }
+}
+
+TEST(RepeatEachOwnParamsT6, AnOptionalPassPerPlayerIsPlanned)
+{
+    // Each player is asked about their own pass (#2700).
+    const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalForEachPlayer$ True"));
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.optionalForEachPlayer);
 }
 
 TEST(RepeatEachOwnParamsT6, NestedRepeatEachStaysManual)

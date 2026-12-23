@@ -24,6 +24,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "life_replace.h"
 #include "replacement_body.h"
 
 #include <QMutexLocker>
@@ -103,16 +104,27 @@ const Server_Card *lifeReplacer(const EffectPlanContext &ctx, const Server_Playe
 }
 
 /// S5c: true when a `GameLoss | Layer$ CantHappen` line shields @p player from losing the game for @p reason (empty
-/// when the caller can't tell). Reads the battlefield permanents and the resolved Effects, like the other gates.
-bool gameLossShielded(const EffectPlanContext &ctx, const Server_Player *player, const QString &reason)
+/// when the caller can't tell), or, with @p win, a `GameWin` line stops them from winning. Reads the battlefield
+/// permanents and the resolved Effects, like the other gates.
+bool gameEndShielded(const EffectPlanContext &ctx, const Server_Player *player, const QString &reason, bool win)
 {
     if (!ctx.library || !player) {
         return false;
     }
-    const auto shields = [&](const rules::CardFace &face, const rules::ScriptAbility &line,
-                             const Server_Player *holder) {
+    const auto shields = [&](const rules::CardFace &face, const rules::ScriptAbility &line, const Server_Player *holder,
+                             const Server_Card *source) {
         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, line);
-        return spec.gameLoss.shields(player->getPlayerId(), holder ? holder->getPlayerId() : -1, reason);
+        const rules::ReplacementSpec::GameEndShield &shield = win ? spec.gameWin : spec.gameLoss;
+        if (!shield.shields(player->getPlayerId(), holder ? holder->getPlayerId() : -1, reason)) {
+            return false;
+        }
+        if (!shield.condition.conditional) {
+            return true;
+        }
+        // A gate (`IsPresent$ Planeswalker.Gideon+YouCtrl`) is measured from the holder's board; an unreadable one
+        // does not shield.
+        return effectsupport::lifeReplacementCondition(shield.condition, face, ctx.players, holder, source,
+                                                       *ctx.library) == rules::Match::Yes;
     };
     for (Server_Player *holder : ctx.players) {
         const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
@@ -122,7 +134,7 @@ bool gameLossShielded(const EffectPlanContext &ctx, const Server_Player *player,
             }
             const rules::CardFace *face = serverrules::faceOf(*ctx.library, permanent);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                if (shields(*face, line, holder)) {
+                if (shields(*face, line, holder, permanent)) {
                     return true;
                 }
             }
@@ -132,7 +144,7 @@ bool gameLossShielded(const EffectPlanContext &ctx, const Server_Player *player,
         for (const serverrules::EffectReplacementSource &source :
              serverrules::effectReplacementSources(ctx.game, *ctx.library)) {
             for (const rules::ScriptAbility &line : source.lines) {
-                if (shields(*source.face, line, source.controller)) {
+                if (shields(*source.face, line, source.controller, source.card)) {
                     return true;
                 }
             }
@@ -1070,23 +1082,32 @@ private:
                                const QList<Server_Player *> &affected,
                                bool wins)
     {
+        // S5c: a GameWin shield stops that player from winning: the win does nothing for them. With no winner left
+        // there is no notice and no concede offer.
+        QList<Server_Player *> winners = affected;
+        if (wins) {
+            winners.removeIf([&](Server_Player *p) { return gameEndShielded(ctx, p, {}, true); });
+            if (winners.isEmpty()) {
+                return {};
+            }
+        }
         // Who may be offered a concede: the players who lose.
         QList<Server_Player *> losers;
         if (wins) {
             for (Server_Player *p : ctx.players) {
-                if (!affected.contains(p)) {
+                if (!winners.contains(p)) {
                     losers.append(p);
                 }
             }
         } else {
-            losers = affected;
+            losers = winners;
         }
         // S5c: a `GameLoss | Layer$ CantHappen` line keeps its player in the game: no notice and no concede offer for
         // them. An effect that says "lose the game" names no reason, so only a shield for every reason applies.
-        losers.removeIf([&](Server_Player *p) { return gameLossShielded(ctx, p, {}); });
+        losers.removeIf([&](Server_Player *p) { return gameEndShielded(ctx, p, {}, false); });
         QList<Server_Player *> notified;
         if (wins) {
-            notified = affected;
+            notified = winners;
         } else {
             notified = losers;
             if (notified.isEmpty()) {
@@ -1100,9 +1121,10 @@ private:
             PromptSpec prompt;
             prompt.kind = PromptSpec::Confirm;
             prompt.responderId = p->getPlayerId();
-            prompt.text = wins ? QStringLiteral("%1 says %2 wins the game. Concede?")
-                                     .arg(source, affected.first()->getPlayerName())
-                               : QStringLiteral("%1 says you lose the game. Concede?").arg(source);
+            prompt.text =
+                wins
+                    ? QStringLiteral("%1 says %2 wins the game. Concede?").arg(source, winners.first()->getPlayerName())
+                    : QStringLiteral("%1 says you lose the game. Concede?").arg(source);
             prompt.options = {{QStringLiteral("yes"), QStringLiteral("Concede")},
                               {QStringLiteral("no"), QStringLiteral("Keep playing")}};
             QStringList keys;

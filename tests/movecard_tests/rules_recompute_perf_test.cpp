@@ -24,6 +24,7 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <chrono>
@@ -61,6 +62,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
+#include <tuple>
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
@@ -207,6 +209,16 @@ const char *kScripts[][2] = {
     {"test_move_stopper", "Name:Test Move Stopper\nManaCost:2 B\nTypes:Enchantment\n"
                           "R:Event$ Moved | ValidCard$ Creature | Destination$ Graveyard | ReplaceWith$ Mystery\n"
                           "SVar:Mystery:DB$ Dig | DigNum$ 1\n"},
+    // Cryptolith Rite, and an Aura-shaped line that only its own permanent can meet
+    {"test_ability_rite", "Name:Test Ability Rite\nManaCost:1 G\nTypes:Enchantment\n"
+                          "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ AnyMana\n"
+                          "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"},
+    {"test_self_pinger", "Name:Test Self Pinger\nManaCost:1 R\nTypes:Creature Goblin\nPT:1/1\n"
+                         "S:Mode$ Continuous | Affected$ Card.Self | AddAbility$ Ping\n"
+                         "SVar:Ping:AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1\n"},
+    {"test_taint", "Name:Test Taint\nManaCost:2 B\nTypes:Enchantment\n"
+                   "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land | ReplaceWith$ ProduceB\n"
+                   "SVar:ProduceB:DB$ ReplaceMana | ReplaceMana$ B\n"},
     {"test_move_effect", "Name:Test Move Effect\nManaCost:1 U\nTypes:Sorcery\n"
                          "A:SP$ Effect | ReplacementEffects$ Odd | Duration$ EOT\n"
                          "SVar:Odd:Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Away\n"
@@ -258,6 +270,11 @@ std::string makeDeck()
         deck.addCard("Test Move Stopper", "main");
     }
     deck.addCard("Test Move Effect", "main");
+    for (int i = 0; i < 10; ++i) {
+        deck.addCard("Test Self Pinger", "main");
+    }
+    deck.addCard("Test Ability Rite", "main");
+    deck.addCard("Test Taint", "main");
     deck.addCard("Test Ag2 Marshal", "main");
     deck.addCard("Test Ag2 Compel", "main");
     return deck.writeToString_Native().toStdString();
@@ -1099,6 +1116,83 @@ TEST_F(RulesRecomputePerfTest, ConditionalTypeGrantAndBoardViewCacheParity)
         EXPECT_FALSE(p2God1Cached.types.contains(QStringLiteral("Creature")));
         EXPECT_FALSE(p2God2Cached.types.contains(QStringLiteral("Creature")));
     }
+}
+
+// The ability facts (BoardEvalCache::abilityFacts, parsedAbilityChanges, manaTypeReplaced, anyAbilityChange): the same
+// with and without the cache, whichever card is asked first, on a board with many lines that change abilities.
+TEST_F(RulesRecomputePerfTest, AbilityFactsParityAndLatency)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    QList<Server_Card *> lands;
+    QList<Server_Card *> flyers;
+    Server_Card *bolt = nullptr;
+    populateLargeBoard(lands, flyers, bolt);
+    for (Server_Player *player : players) {
+        for (int i = 0; i < 10; ++i) {
+            ASSERT_NE(putQuiet(player, QStringLiteral("Test Self Pinger")), nullptr);
+        }
+    }
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Ability Rite")), nullptr);
+
+    QList<Server_Card *> cards;
+    for (Server_Player *player : players) {
+        cards.append(zone(player, ZoneNames::TABLE)->getCards());
+    }
+    using Row = std::tuple<bool, bool, QStringList, bool, bool, bool, bool, bool, bool>;
+    // Reads without a shared cache are slow, so they take a sample: every tenth card and the ones named below.
+    QList<Server_Card *> sample = {flyers.first(), flyers.last(), lands.first()};
+    for (qsizetype i = 0; i < cards.size(); i += 10) {
+        sample.append(cards[i]);
+    }
+    const auto read = [&](const QList<Server_Card *> &from, bool backwards) {
+        QHash<const Server_Card *, Row> rows;
+        for (qsizetype i = 0; i < from.size(); ++i) {
+            const Server_Card *card = from[backwards ? from.size() - 1 - i : i];
+            const rules::CardFacts f = serverrules::factsOf(server.library, card, true);
+            rows.insert(card, Row{f.hasManaAbility, f.manaFactsKnown, f.producedMana, f.producedManaKnown,
+                                  f.hasActivatedAbility, f.hasTapAbility, f.hasNonTapActivatedAbility,
+                                  f.activatedAbilitiesKnown, f.hasOtherActivatedAbility});
+        }
+        return rows;
+    };
+    const auto check = [&] {
+        serverrules::setEvalCacheEnabledForTest(false);
+        const auto uncached = read(sample, false);
+        serverrules::setEvalCacheEnabledForTest(true);
+        const auto unscopedStart = std::chrono::steady_clock::now();
+        const auto unscoped = read(sample, false); // each read outside a scope
+        const double unscopedMs =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - unscopedStart).count();
+        std::cout << "[PERF] ability facts of " << sample.size() << " permanents outside a scope: " << unscopedMs
+                  << " ms\n";
+        EXPECT_EQ(unscoped, uncached);
+        EXPECT_LT(unscopedMs, 1000.0); // 2100 ms on CI while the type and keyword walks ran without a board index
+        serverrules::BoardEvalScope scope(game, server.library);
+        const auto start = std::chrono::steady_clock::now();
+        const auto cached = read(cards, true);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        std::cout << "[PERF] ability facts of " << cards.size() << " permanents: " << ms << " ms\n";
+        for (const Server_Card *card : sample) {
+            EXPECT_EQ(cached.value(card), uncached.value(card)) << card->getName().toStdString();
+        }
+        EXPECT_LT(ms, 500.0);
+        return cached;
+    };
+    const auto before = check();
+    EXPECT_TRUE(std::get<0>(before.value(flyers.first()))); // the Rite's ability
+    EXPECT_FALSE(std::get<0>(before.value(flyers.last())));
+    EXPECT_EQ(std::get<2>(before.value(lands.first())), QStringList{QStringLiteral("G")});
+
+    ASSERT_NE(putQuiet(players[1], QStringLiteral("Test Taint")), nullptr);
+    const auto tainted = check();
+    EXPECT_TRUE(std::get<2>(tainted.value(lands.first())).isEmpty());
+    EXPECT_FALSE(std::get<3>(tainted.value(lands.first())));
 }
 
 TEST_F(RulesRecomputePerfTest, ShocklandPromptSnapshotAndTurnLatency)
