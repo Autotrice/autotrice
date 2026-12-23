@@ -183,6 +183,22 @@ struct TriggerEventRecord
                                                           const QList<int> &zoneChanges);
 };
 
+/// COMBAT-SAC-SOURCE: the block relations of a permanent at the moment an ability that may sacrifice it as a cost
+/// was activated. A pair names a card by (player id, card id) and keeps the card's zoneChanges, so a card that left
+/// the battlefield and came back is not mistaken for the one that blocked.
+struct CombatBlockSnapshot
+{
+    struct CardRef
+    {
+        int playerId = -1;
+        int cardId = -1;
+        int zoneChanges = -1;
+    };
+    CardRef source;
+    QList<CardRef> blockersOfSource; ///< the cards blocking the source (`blockingSource`)
+    QList<CardRef> blockedBySource;  ///< the attackers the source blocks (`blockedBySource`)
+};
+
 /// Per-card rules state: everything the rules engine tracks on a Server_Card beyond its board attributes (tapped,
 /// counters, P/T, annotation...). Server-only except what fillInfo() sends. Grouped so that clearing on a zone
 /// change, serialising for a client and capturing for undo each have one place (docs/forge-rules.md, "Card state
@@ -369,6 +385,11 @@ struct CardRulesState
     /// its foretell cost on a later turn. Z: cleared on any zone change except exile -> stack (the spell stays foretold
     /// while it is cast); R: no (server-only; the face-down card is all a client sees); U: yes (whole-struct snapshot).
     int foretoldEpoch = -1;
+    /// KW-FORETELL, server-only: the foretell cost a hand grant gave the card when it was foretold (Dream Devourer:
+    /// its mana cost reduced by {2}), empty when the printed face carries the keyword. Stored because the granting
+    /// permanent may be gone when the card is cast. Z: cleared with foretoldEpoch; R: no; U: yes (whole-struct
+    /// snapshot).
+    QString foretoldGrantedCost;
     /// KW-CLOAK (CR 701.58), server-only: this card was put onto the battlefield face down by `DB$ Cloak`, so it is a
     /// 2/2 creature and its controller may turn it face up for its mana cost if it is a creature card. Its ward {2}
     /// is read where a face-down permanent's keywords are (#1986). A manual face-down flip clears it. Read only while
@@ -451,6 +472,10 @@ struct CardRulesState
     /// battlefield); R: no (server-only, nothing the client shows); U: yes (undoing the PayCost clears them).
     std::optional<QList<rules::CardFacts>> paidSacrificed;
     std::optional<QList<rules::CardFacts>> paidDiscarded;
+    /// COMBAT-SAC-SOURCE, server-only, on an ability token: the source's block relations copied before a cost
+    /// sacrificed it, so a target check after it left the battlefield reads them like a live combat entry. Z:
+    /// cleared when the token leaves the stack; R: no (server-only); U: yes (whole-struct snapshot).
+    std::optional<CombatBlockSnapshot> combatBlockSnapshot;
     /// The cards an ExileFromGrave cost exiled from a graveyard (`Exiled$CardManaCost`), as they were when paid. Z, R,
     /// U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidExiled;
@@ -1014,6 +1039,15 @@ public:
     {
         return rules.foretoldEpoch;
     }
+    /// KW-FORETELL: the foretell cost a hand grant gave the card when it was foretold, empty for a printed one.
+    const QString &getForetoldGrantedCost() const
+    {
+        return rules.foretoldGrantedCost;
+    }
+    void setForetoldGrantedCost(const QString &cost)
+    {
+        rules.foretoldGrantedCost = cost;
+    }
     /// KW-CLOAK: this face-down permanent was cloaked (CR 701.58); it has ward {2} while face down and may be turned
     /// face up for its mana cost if it is a creature card.
     bool isCloaked() const
@@ -1222,6 +1256,14 @@ public:
     const std::optional<QList<rules::CardFacts>> &getPaidSacrificed() const
     {
         return rules.paidSacrificed;
+    }
+    const std::optional<CombatBlockSnapshot> &getCombatBlockSnapshot() const
+    {
+        return rules.combatBlockSnapshot;
+    }
+    void setCombatBlockSnapshot(std::optional<CombatBlockSnapshot> snapshot)
+    {
+        rules.combatBlockSnapshot = std::move(snapshot);
     }
     const std::optional<QList<rules::CardFacts>> &getPaidDiscarded() const
     {

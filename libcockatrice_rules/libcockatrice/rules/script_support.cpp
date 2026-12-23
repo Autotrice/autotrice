@@ -2970,11 +2970,14 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("ValidTgts") && allowed.contains(key)) {
             // J5c: a single-card target is judged with the source's combat entry (cardTargetLegality fills the
             // relations for a battlefield card), so every API may read the combat-reference forms. An ability whose
-            // cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal - except for
-            // the attacking forms, which read the target's attack and the resolving player (TGT-SAC-SOURCE).
+            // cost sacrifices its source keeps the old refusal, except for the attacking forms, which read the
+            // target's attack and the resolving player (TGT-SAC-SOURCE).
+            // COMBAT-SAC-SOURCE: an activated ability's token carries the source's block relations, copied before the
+            // cost is paid (serverrules::snapshotCombatRelations), so the source-relative forms are readable too.
             const QString cost = ability.param(QStringLiteral("Cost"));
             const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
-            const bool combatRefs = !sacSource;
+            const bool snapshotCombat = sacSource && ability.kind == QLatin1String("AB");
+            const bool combatRefs = !sacSource || snapshotCombat;
             // SELX: X, Y and named-value stat tests are read like the Valid group's: the server binds the variable
             // the selector names (valid_selector's shared reader) when it works out the legal targets.
             for (const QString &part : TargetSpec::parseWithSVars(value, svars, combatRefs, sacSource).unsupported) {
@@ -7193,16 +7196,16 @@ QString attributedParamReason(const QString &api, const QString &reason)
 }
 
 /// KW-COMBAT-TEXT: the `K:` families whose line is combat text rather than a parameter the server resolves: the
-/// numbered families (`K:Bushido:<N|X>`, `K:Bloodthirst:<N>`, `K:Annihilator:<N|X>`, `K:Firebending:<N>`,
-/// `K:Soulshift:<N>`, `K:Toxic:<N>`), the `MustBeBlockedBy <ValidCard>` restriction and the sentence forms
-/// (`Living Weapon`, `Umbra armor`, `Prevent all ... damage ... CARDNAME.`). True when the line belongs to one of
-/// them; @p reason names a shape the parser cannot read. `X` is an amount only when the script defines it.
+/// numbered families (`K:Bloodthirst:<N>`, `K:Annihilator:<N|X>`, `K:Firebending:<N>`, `K:Soulshift:<N>`,
+/// `K:Toxic:<N>`), the `MustBeBlockedBy <ValidCard>` restriction and the sentence forms (`Living Weapon`,
+/// `Umbra armor`, `Prevent all ... damage ... CARDNAME.`). True when the line belongs to one of them; @p reason names
+/// a shape the parser cannot read. `X` is an amount only when the script defines it. Bushido is expanded
+/// (`CardScript::parse`), so its unexpanded shapes are reported by checkKeywords instead.
 static bool combatTextKeyword(const CardFace &face, const QString &line, QString &reason)
 {
     const QString text = line.trimmed();
     const QString family = text.section(QLatin1Char(':'), 0, 0).trimmed();
-    static const QSet<QString> numbered = {"Annihilator", "Bloodthirst", "Bushido",
-                                           "Firebending", "Soulshift",   "Toxic"};
+    static const QSet<QString> numbered = {"Annihilator", "Bloodthirst", "Firebending", "Soulshift", "Toxic"};
     if (numbered.contains(family)) {
         const QStringList parts = text.split(QLatin1Char(':'));
         const QString amount = parts.size() == 2 ? parts[1].trimmed() : QString();
@@ -7536,6 +7539,41 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the
             // `T:` checks judge like any other trigger.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Exalted")) {
+            // KW-EXALTED: CardScript::parse expands the plain keyword into an Attacks trigger (Alone$ True) running
+            // a Pump, which the `T:` and effect checks judge. Any parameter is another shape.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Exalted")) {
+                entry.reasons.append(QStringLiteral("keyword:Exalted.shape"));
+            }
+        } else if (entry.family == QLatin1String("Bushido")) {
+            // KW-BUSHIDO: CardScript::parse expands Bushido:<N> (a plain positive integer) into Blocks and
+            // AttackerBlocked triggers sharing one Pump SVar, which the `T:` and effect checks judge. X or any
+            // other shape is not expanded and stays manual by name.
+            entry.recognised = true;
+            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (!ok || amount < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Bushido.amount"));
+            }
+        } else if (entry.family == QLatin1String("Rampage")) {
+            // KW-RAMPAGE: CardScript::parse expands Rampage:<N> (a plain positive integer) into an AttackerBlocked
+            // trigger whose Pump counts the blockers beyond the first. X or another shape stays manual by name.
+            entry.recognised = true;
+            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (!ok || amount < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Rampage.amount"));
+            }
+        } else if (entry.family == QLatin1String("Flanking")) {
+            // KW-FLANKING: CardScript::parse expands the plain keyword into an AttackerBlockedByCreature trigger
+            // running a Pump on the blocker, which the `T:` and effect checks judge. Any parameter is another shape.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Flanking")) {
+                entry.reasons.append(QStringLiteral("keyword:Flanking.shape"));
+            }
         } else if (line.trimmed() == QLatin1String("Start your engines")) {
             // SPEED: the server gives the controller speed 1 when the permanent enters and they have none
             // (Server_AbstractPlayer::moveCard); the speed rises in Server_Player::noteLifeLost.

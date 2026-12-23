@@ -8,6 +8,7 @@
 #include <libcockatrice/rules/valid_selector.h>
 
 class Server_Card;
+class Server_CardZone;
 class Server_Player;
 class Server_Game;
 class GameEventStorage;
@@ -45,11 +46,13 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
  * ZONE-KEYWORDS: the `Cycling:<cost>` keywords the battlefield's `AffectedZone$ Hand` statics give @p card while it is
  * in its owner's hand (empty for a card anywhere else or face down). Computed from the live board on every call and
  * never stored, so the grant ends the moment its source leaves. A grant or selector the server can't decide sets
- * `unknown`.
+ * `unknown`. @p asHand reads the card as if it were still in that hand (the foretell action reads the grant on the
+ * move out, after the card has already left the hand and been turned face down).
  */
 GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
-                                        const rules::CardScriptLibrary &library,
-                                        const Server_Card *card);
+                                      const rules::CardScriptLibrary &library,
+                                      const Server_Card *card,
+                                      const Server_CardZone *asHand = nullptr);
 
 /**
  * GRAVEYARD-KEYWORDS: the keywords the battlefield's `AffectedZone$ Graveyard` statics (`Unearth:<cost>`,

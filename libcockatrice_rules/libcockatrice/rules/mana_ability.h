@@ -83,6 +83,9 @@ struct ManaAbility
     /// MANA-X-TAP: the N is `X` (`tapXType<X/Valid>`): the player picks at least one permanent and X is how many they
     /// picked. The amount must then be that same X (`Amount$ X` with `SVar:X:Count$xPaid`).
     bool tapAmountIsX = false;
+    /// MANA-UNTAP-PICK: the pick is `untapYType<N/Valid>`: the permanents must be tapped already (they may be an
+    /// opponent's) and become untapped, instead of the reverse.
+    bool tapUntaps = false;
     QString tapDescription; ///< the cost's own words (`untapped legendary creature`), empty when it has none
     QString tapRaw;         ///< the whole cost part as written, for naming it in a reason
     /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` cost part. The
@@ -147,6 +150,11 @@ struct ManaAbility
     /// `Valid$ Defined.ExiledWith` with `ReflectProperty$ Is` (Pit of Offerings): the colours of the cards the
     /// source's own exiled-with records hold, read by the server at tap time. reflectValid is then unused.
     bool reflectExiledWith = false;
+    /// MANA-REFLECT-PICK: `Valid$ Defined.Sacrificed` / `Defined.Untapped`: the colours of the permanent the cost
+    /// sacrifices or untaps (Squandered Resources, Benthic Explorers). The server reads the pick; before it is made it
+    /// offers the colours of every candidate. reflectValid is then unused.
+    bool reflectSacrificed = false;
+    bool reflectUntapped = false;
     ValidSelector reflectValid;
     /// MANA-EACHCOLOR: `Produced$ Special EachColorAmong_Valid <sel>`: one mana of each colour among the permanents
     /// matching `eachColorValid`, read from the board at tap time (colourless does not count).
