@@ -138,6 +138,7 @@ struct CountExpr::Node
                            ///< `statName` tally summed over the `listName` players (PropertyYou, Opponents, Players)
         HistoryNonCombatDamage, ///< Count$NonCombatDamageThisTurn <source> Any
         HistoryCounters,        ///< Count$CountersAddedThisTurn <listProp> <listName> <selector>
+        HistoryRemovedCounters, ///< Count$CountersRemovedThisTurn <kind> <player>: counters taken off players
         HistoryDamageTaken,     ///< damage to players; `listName` says whose, `listProp` Combat / NonCombat / empty
         HistorySourceDamage,    ///< Count$TotalDamage{DoneBy,Received}ThisTurn (listProp DoneBy / Received)
         HistoryDamageSum,       ///< Count$DamageThisTurn <source> <damaged>: the damage they dealt to them
@@ -2728,6 +2729,13 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                                                          node.selector, board.viewerId, board.sourceKey);
             }
             break;
+        case Node::HistoryRemovedCounters:
+            if (board.turnHistory) {
+                value = node.listName == QLatin1String("You")
+                            ? board.turnHistory->countersRemovedOf(board.viewerId, node.listProp)
+                            : board.turnHistory->countersRemovedOfAll(node.listProp);
+            }
+            break;
         case Node::HistoryDamageTaken:
             if (board.turnHistory) {
                 auto taken = [&](int id) {
@@ -4790,6 +4798,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (!parseCountSelector(parts.at(2), false, *node, reasons)) {
             return nullptr;
         }
+        return node;
+    }
+    if (keyword == QLatin1String("CountersRemovedThisTurn")) {
+        // `Count$CountersRemovedThisTurn ENERGY You`: the kind, then whose counters were taken off (PaidEnergy).
+        const QStringList parts = arg.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() != 2 || (parts.at(1) != QLatin1String("You") && parts.at(1) != QLatin1String("Player"))) {
+            reasons.append(QStringLiteral("count:CountersRemovedThisTurn"));
+            return nullptr;
+        }
+        node->kind = Node::HistoryRemovedCounters;
+        node->listProp = parts.at(0).toUpper();
+        node->listName = parts.at(1);
         return node;
     }
     if (keyword == QLatin1String("MaxCombatDamageThisTurn") && arg.isEmpty()) {

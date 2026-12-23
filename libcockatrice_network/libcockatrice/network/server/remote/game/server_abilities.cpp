@@ -21,6 +21,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -180,6 +181,27 @@ QString phaseRefusal(const Server_Game *game,
     }
     return {};
 }
+
+/// MANA-TARGET: whether ability @p abilityIndex of @p face is one the mana path runs: a `Mana`/`ManaReflected` line
+/// that rules::manaAbilities lists. A mana ability that targets is not a mana ability (CR 605.1a), so it is
+/// activated on the stack like any other ability.
+bool isManaAbilityLine(const rules::CardFace &face, int abilityIndex)
+{
+    if (abilityIndex < 0 || abilityIndex >= face.abilities.size()) {
+        return false;
+    }
+    const QString &api = face.abilities[abilityIndex].api;
+    if (api != QLatin1String("Mana") && api != QLatin1String("ManaReflected")) {
+        return false;
+    }
+    const QString source = QStringLiteral("A:%1").arg(abilityIndex);
+    for (const rules::ManaAbility &mana : rules::manaAbilities(face)) {
+        if (mana.source == source) {
+            return true;
+        }
+    }
+    return false;
+}
 } // namespace
 
 QString spellPhaseRefusal(const Server_Game *game, const rules::CardFace &face, const QString &cardName)
@@ -216,8 +238,9 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
         }
         return r;
     }
-    if (face.abilities[abilityIndex].api == QLatin1String("Mana") ||
-        face.abilities[abilityIndex].api == QLatin1String("ManaReflected")) {
+    if (isManaAbilityLine(face, abilityIndex)) {
+        // MANA-TARGET: a mana ability that targets is not one (CR 605.1a), so isManaAbilityLine leaves it out and it
+        // is activated on the stack like any other ability, where its target is chosen and its cost paid.
         r.mana = true;
         r.unsupported = true;
         r.reason = QStringLiteral("a mana ability: tap it for mana instead");
@@ -349,7 +372,7 @@ void recordActivationGap(Server_Player *player,
         const rules::CardFace &face = choice.script->faces[choice.face];
         if (abilityIndex >= 0 && abilityIndex < face.abilities.size()) {
             const QString api = face.abilities[abilityIndex].api;
-            if (api == QLatin1String("Mana") || api == QLatin1String("ManaReflected")) {
+            if (isManaAbilityLine(face, abilityIndex)) {
                 return; // a mana ability is tapped for mana; not a gap
             }
             const rules::FaceSupport support = rules::checkSupport(face);
