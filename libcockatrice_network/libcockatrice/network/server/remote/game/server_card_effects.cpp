@@ -9180,6 +9180,10 @@ QString runResolveSegment(SegmentContext &seg,
             // UnlessCost$ on a pass body: the links were spliced after the expansion's unless step ran, so each pass
             // asks its payer here, the same question and the same payment links, and the link reaches its handler
             // stripped. A cost or payer the reduced form can't ask (mana, a free X, other payers) stays as written.
+            // The passes are asked up front, so life an earlier pass paid is taken off before a later pass is asked;
+            // a payer asked to pay any other part twice stays manual (what is left of it is not tracked yet).
+            QHash<Server_Player *, int> lifePaid;
+            QSet<Server_Player *> otherPaid;
             for (int at = 0; at < spliced.size(); ++at) {
                 const rules::ScriptAbility withUnless = spliced.at(at);
                 rules::UnlessSpec unless = rules::UnlessSpec::parse(withUnless, &face.svars);
@@ -9203,8 +9207,23 @@ QString runResolveSegment(SegmentContext &seg,
                 if (!amountsLiteral) {
                     continue;
                 }
+                QList<rules::CostPart> parts{unless.part};
+                parts.append(unless.extraParts);
+                int lifeCost = 0;
+                bool otherCost = false;
+                for (const rules::CostPart &part : std::as_const(parts)) {
+                    if (part.kind == QLatin1String("PayLife")) {
+                        lifeCost += part.amount;
+                    } else {
+                        otherCost = true;
+                    }
+                }
+                if (payer && otherCost && otherPaid.contains(payer)) {
+                    continue;
+                }
                 bool paid = false;
-                if (payer && !payer->getConceded()) {
+                if (payer && !payer->getConceded() &&
+                    (lifeCost == 0 || payer->getLifeTotal() - lifePaid.value(payer) >= lifeCost)) {
                     const TriggerEventRecord *offerEvent =
                         card->isOfferedTrigger() ? &card->getOfferedEvent() : nullptr;
                     const QString costText = unless.partText();
@@ -9228,6 +9247,10 @@ QString runResolveSegment(SegmentContext &seg,
                 const int passNo = passOf.at(at);
                 QList<rules::ScriptAbility> replacement;
                 if (paid) {
+                    lifePaid[payer] += lifeCost;
+                    if (otherCost) {
+                        otherPaid.insert(payer);
+                    }
                     const int named = unless.payer == rules::UnlessSpec::Payer::You ? -1 : payer->getPlayerId();
                     for (const rules::ScriptAbility &payment : unless.paymentLinks(named)) {
                         replacement.append(payment);

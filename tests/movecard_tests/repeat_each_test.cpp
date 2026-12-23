@@ -1170,3 +1170,51 @@ TEST_F(RepeatEachTest, SylvanLibraryOrdersTheChosenCardsThenPaysOrPutsBack)
     EXPECT_EQ(p->getLifeTotal(), 40);
     EXPECT_EQ(handSize(p), handBefore);
 }
+
+TEST_F(RepeatEachTest, SylvanLibraryAtLowLifeOffersOnlyThePaymentLeft)
+{
+    // The passes are asked up front: at 5 life, paying 4 for the first card leaves too little for the second, so the
+    // second is not offered and goes back on top of the library.
+    NEED_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Sylvan Library");
+    GameEventStorage lifeEvents;
+    p->changeLife(5 - p->getLifeTotal(), lifeEvents);
+    game->setActivePlayer(p->getPlayerId());
+    game->setActivePhase(2); // draw step
+    GameEventStorage earlyDraw;
+    ASSERT_EQ(p->drawCards(earlyDraw, 1), Response::RespOk);
+    Server_CardZone *stack = zone(p, ZoneNames::STACK);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, stack->getCards().last(), ges), Response::RespOk);
+
+    Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
+    GameEventStorage next;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, next), Response::RespOk);
+    ask = requestOf(next);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    const int firstId = ask.prompt().options(0).card_id();
+    const int secondId = ask.prompt().options(1).card_id();
+    GameEventStorage afterChoose;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0, 1}, afterChoose), Response::RespOk);
+    ask = requestOf(afterChoose);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::ORDER_CARDS);
+    GameEventStorage afterOrder;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0, 1}, afterOrder), Response::RespOk);
+    ask = requestOf(afterOrder);
+
+    // Pay 4 life for the first; the second is not asked.
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
+    GameEventStorage afterPay;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, afterPay), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(p->getLifeTotal(), 1);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(firstId), nullptr);
+    EXPECT_EQ(zone(p, ZoneNames::HAND)->getCard(secondId), nullptr);
+    const QList<Server_Card *> library = zone(p, ZoneNames::DECK)->getCards();
+    ASSERT_FALSE(library.isEmpty());
+    EXPECT_EQ(library.first()->getId(), secondId);
+}
