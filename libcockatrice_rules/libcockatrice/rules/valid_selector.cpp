@@ -1154,21 +1154,14 @@ enum class SharesKind
 /// alike. A kind adds only the words it alone can answer.
 const QSet<QString> &sharedShareRefs()
 {
-    static const QSet<QString> refs = {QStringLiteral("Self"),
-                                       QStringLiteral("Enchanted"),
-                                       QStringLiteral("Equipped"),
-                                       QStringLiteral("ChosenCard"),
-                                       QStringLiteral("Imprinted"),
-                                       QStringLiteral("Targeted"),
-                                       QStringLiteral("TriggeredCard"),
-                                       QStringLiteral("TriggeredCardLKICopy"),
-                                       QStringLiteral("TriggeredAttacker"),
-                                       QStringLiteral("TriggeredAttackerLKICopy"),
-                                       QStringLiteral("TriggeredCards"),
-                                       QStringLiteral("Remembered"),
-                                       QStringLiteral("Sacrificed"),
-                                       QStringLiteral("Exiled"),
-                                       QStringLiteral("Discarded")};
+    static const QSet<QString> refs = {
+        QStringLiteral("Self"), QStringLiteral("Enchanted"), QStringLiteral("Equipped"), QStringLiteral("ChosenCard"),
+        QStringLiteral("Imprinted"), QStringLiteral("Targeted"), QStringLiteral("TriggeredCard"),
+        QStringLiteral("TriggeredCardLKICopy"), QStringLiteral("TriggeredAttacker"),
+        QStringLiteral("TriggeredAttackerLKICopy"), QStringLiteral("TriggeredCards"), QStringLiteral("Remembered"),
+        QStringLiteral("Sacrificed"),
+        // CONNECT: the host a sacrificed Aura was on.
+        QStringLiteral("AttachedBy Sacrificed"), QStringLiteral("Exiled"), QStringLiteral("Discarded")};
     return refs;
 }
 
@@ -1538,6 +1531,10 @@ const CardFacts::CreatureTypeRef *typeRefFor(const CardFacts &card, const QStrin
     }
     if (ref == QLatin1String("Sacrificed")) {
         return &card.sacrificedRef.types;
+    }
+    if (ref == QLatin1String("AttachedBy Sacrificed")) {
+        // CONNECT: the creature types of the host a sacrificed Aura was on.
+        return &card.attachedBySacrificedTypeRef;
     }
     if (ref == QLatin1String("Exiled")) {
         return &card.exiledRef.types;
@@ -1953,7 +1950,7 @@ bool faceColors(const QString &colorsLine, const QString &manaCost, QStringList 
 ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
 {
     const PlayerTerm term = parsePlayerTerm(text);
-    if (term.moreLandsThanYou) {
+    if (term.moreLandsThanYou || term.mostPermanents) {
         return PlayerWord::None; // the callers of the plain word can't judge the property
     }
     switch (term.base) {
@@ -1977,9 +1974,12 @@ ValidSelector::PlayerTerm ValidSelector::parsePlayerTerm(const QString &text)
     // `Opponent.withMoreLandsThanYou` writes the property after a dot. `Player.Opponent` has a dot of its own, so only
     // a known property is split off.
     const int lastDot = base.lastIndexOf(QLatin1Char('.'));
-    if (lastDot > 0 && base.mid(lastDot + 1) == QLatin1String("withMoreLandsThanYou")) {
-        words.prepend(base.mid(lastDot + 1));
-        base = base.left(lastDot);
+    if (lastDot > 0) {
+        const QString property = base.mid(lastDot + 1);
+        if (property == QLatin1String("withMoreLandsThanYou") || property == QLatin1String("withMostPermanentInPlay")) {
+            words.prepend(property);
+            base = base.left(lastDot);
+        }
     }
     if (base == QLatin1String("You") || base == QLatin1String("Player.You")) {
         term.base = PlayerTerm::Base::You;
@@ -1993,6 +1993,8 @@ ValidSelector::PlayerTerm ValidSelector::parsePlayerTerm(const QString &text)
         const QString prop = raw.trimmed();
         if (prop == QLatin1String("withMoreLandsThanYou")) {
             term.moreLandsThanYou = true;
+        } else if (prop == QLatin1String("withMostPermanentInPlay")) {
+            term.mostPermanents = true;
         } else if (!prop.isEmpty()) {
             term.base = PlayerTerm::Base::None; // a property this reader does not know: never guess
         }
@@ -2491,6 +2493,17 @@ Match ValidSelector::PlayerTerm::moreLands(std::optional<bool> hasMoreLands) con
     return *hasMoreLands ? Match::Yes : Match::No;
 }
 
+Match ValidSelector::PlayerTerm::mostPermanentsMatch(std::optional<bool> hasMost) const
+{
+    if (!mostPermanents) {
+        return Match::Yes;
+    }
+    if (!hasMost) {
+        return Match::Unknown;
+    }
+    return *hasMost ? Match::Yes : Match::No;
+}
+
 ValidSelector ValidSelector::parseWithSVars(const QString &text,
                                             const QMap<QString, QString> *svars,
                                             bool allowCombatRefs,
@@ -2586,7 +2599,7 @@ Match matchCountersReceived(const CardFacts &card, const QString &op, int number
                        : op == QLatin1String("EQ") ? total == number
                        : op == QLatin1String("NE") ? total != number
                        : op == QLatin1String("LE") ? total <= number
-                                                  : total < number;
+                                                   : total < number;
     return holds ? Match::Yes : Match::No;
 }
 
@@ -2825,7 +2838,8 @@ ValidSelector ValidSelector::parse(const QString &text,
                    parseControlledByProp(p, controlledWho, controlledNegated) ||
                    parseEnteredUnderProp(p, enteredUnderWho, enteredUnderNegated) || isColorProp(p) ||
                    typeProps().contains(p) || subtypeProps().contains(p) || p == QLatin1String("equalPT") ||
-                   parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) || parseCountersReceivedProp(p, o, n, k) ||
+                   parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) ||
+                   parseCountersReceivedProp(p, o, n, k) ||
                    (allowCombatRefs && parseAttackedThisCombatCount(p, o, n)) || parseManaSpentProp(p, o, n) ||
                    isManaCostShapeProp(p) || parseManaCostProp(p, n) || parsePowerVsToughness(p, o) ||
                    parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||

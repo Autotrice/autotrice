@@ -31,12 +31,17 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     // COMBINED-STATIC: a `Continuous`-led line hosts one static per mode; the Continuous part's Affected$ keys
     // belong to it, not to this reader.
     const bool hosted = combined && modes.contains(QLatin1String("Continuous"));
+    // The CantPlayLand part of the same line reads Player$ itself.
+    const bool landPart = combined && modes.contains(QLatin1String("CantPlayLand"));
     if (combined) {
-        // Only `...CantBeActivated` is read: the combat part belongs to CombatRestriction.
-        if (!modes.contains(QLatin1String("CantBeActivated"))) {
+        // `...CantBeCast` and `...CantBeActivated` are read; the combat part belongs to CombatRestriction.
+        if (modes.contains(QLatin1String("CantBeCast"))) {
+            out.kind = CantBeCast;
+        } else if (modes.contains(QLatin1String("CantBeActivated"))) {
+            out.kind = CantBeActivated;
+        } else {
             return out;
         }
-        out.kind = CantBeActivated;
     } else if (ability.api == QLatin1String("CantBeCast")) {
         out.kind = CantBeCast;
     } else if (ability.api == QLatin1String("CantBeActivated")) {
@@ -62,6 +67,9 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         if (!plain.contains(key) && !conditionKeys.contains(key)) {
             if (hosted && (key == QLatin1String("Affected") || key == QLatin1String("AffectedDefined"))) {
                 continue; // judged above
+            }
+            if (landPart && key == QLatin1String("Player")) {
+                continue; // the CantPlayLand part's player
             }
             if (hosted && key == QLatin1String("IgnoreEffectCost")) {
                 // The optional payment to ignore the static is not offered; only its shape is judged.
@@ -212,6 +220,9 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                             out.who == ValidSelector::PlayerWord::You) &&
                            word == QLatin1String("attackedWithCreaturesThisTurn")) {
                     out.casterAttackedThisTurn = true;
+                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
+                           word == QLatin1String("withMostPermanentInPlay")) {
+                    out.casterMostPermanents = true;
                 } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
                            word == QLatin1String("EnchantedBy")) {
                     out.casterSuffix = CasterSuffix::EnchantedBy;

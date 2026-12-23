@@ -408,6 +408,11 @@ std::optional<bool> controlsMoreLandsThanYou(const rules::CardScriptLibrary &lib
                                              const Server_Player *player,
                                              const Server_Player *you);
 
+/// Whether @p player controls strictly more permanents than each other live player: the
+/// `Player.withMostPermanentInPlay` word (Forge's "more permanents than each other player"; a tie names nobody).
+/// Unset without a board to read.
+std::optional<bool> controlsMostPermanents(const Server_Player *player);
+
 /// Whether @p player has more (or, with @p fewer, fewer) of @p count than @p reference: the comparison a
 /// `Player.OpponentOf TriggeredPlayer+withMoreCreaturesThanTriggeredPlayer` target form carries. Unset when a count
 /// can't be read (a hidden or type-mutable permanent, a graveyard card whose types are hidden): the caller answers

@@ -324,6 +324,13 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("AttachedTo") && !spec.all && !value.isEmpty()) {
             spec.attachedTo = value;
+        } else if (key == QLatin1String("AttachAfter") && !spec.all) {
+            // The host is chosen after the found card is picked (library_search_handler); an empty value names nothing.
+            if (value.isEmpty()) {
+                refuse(QStringLiteral("param:ChangeZone.AttachAfter"));
+            } else {
+                spec.attachAfter = value;
+            }
         } else if (key == QLatin1String("AttachedToPlayer") && !spec.all && !value.isEmpty()) {
             spec.attachedToPlayer = value;
         } else if (key == QLatin1String("Transformed") && !spec.all) {
@@ -456,7 +463,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("ThisDefinedAndTgts") && !spec.all &&
                    (value == QLatin1String("Self") || value == QLatin1String("ParentTarget"))) {
-            spec.sourceMovesToo = true; // the shape is checked below, once everything is read
+            spec.sourceMovesToo = true;      // the shape is checked below, once everything is read
             spec.sourceMovesTooForm = value; // Self: the ability's source; ParentTarget: the parent link's target
         } else if (key == QLatin1String("AtRandom") && !spec.all) {
             isTrue(key, value, spec.atRandom);
