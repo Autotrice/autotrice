@@ -326,6 +326,9 @@ struct BoardView
     std::optional<CardFacts> triggeredBlocker;             ///< TriggeredBlocker$...
     std::optional<CardFacts> triggeredSource;              ///< TriggeredSource$...
     std::optional<QList<CardFacts>> triggeredObjectsCards; ///< TriggerObjectsCards$...
+    /// The triggering spell ability's targets (`TriggerObjectsSpellAbilityTargets$Valid <selector>`), read from its
+    /// arrows on the stack; unset when the server could not read them, so the amount stays manual.
+    std::optional<QList<CardFacts>> triggeredSpellAbilityTargets;
     /// One player the trigger names and their public numbers, for `Triggered<Object>$<prop>`; unset when the
     /// trigger has no such player.
     struct TriggeredPlayerView
@@ -485,6 +488,8 @@ public:
     /// The expression reads the player a DamageDone trigger hit (`TriggeredTarget$LifeTotal`); also reported by
     /// usesTriggeredPlayer().
     [[nodiscard]] bool usesTriggeredTargetPlayer() const;
+    /// The expression reads the triggering spell ability's targets (`TriggerObjectsSpellAbilityTargets$...`).
+    [[nodiscard]] bool usesTriggeredSpellAbilityTargets() const;
     /// The trigger values a `PlayerCount<set>$` set reads (`DefinedTriggeredAttackedTarget` needs the attacked player,
     /// ...), as the TriggerScope names them, for the support check.
     [[nodiscard]] QStringList usesTriggeredPlayerCounts() const;
