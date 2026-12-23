@@ -92,8 +92,9 @@ TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaLineWithATargetStaysManual)
 
 TEST(T8_310ContinuousStaticKeysPart2, GrantedActivatedAbilityWithSacrificeCostRuns)
 {
-    const QStringList veto = vetoOfLine(granted(QStringLiteral("AB$ GainLife | Cost$ 2 T Sac<1/CARDNAME/this artifact> | "
-                                                              "LifeAmount$ 3")));
+    const QStringList veto =
+        vetoOfLine(granted(QStringLiteral("AB$ GainLife | Cost$ 2 T Sac<1/CARDNAME/this artifact> | "
+                                          "LifeAmount$ 3")));
     EXPECT_TRUE(veto.isEmpty()) << veto.join(',').toStdString();
 }
 
@@ -128,10 +129,10 @@ TEST(T8_310ContinuousStaticKeysPart2, AGrantRunsWhenEveryGrantedAbilityRuns)
     const QString line =
         QStringLiteral("Mode$ Continuous | Affected$ Token.YouCtrl | AddType$ Food & Clue | AddAbility$ G1 & G2 | "
                        "AddSVar$ X");
-    const QString extra = QStringLiteral(
-        "SVar:G1:AB$ GainLife | Cost$ 2 T Sac<1/CARDNAME/this artifact> | LifeAmount$ 3\n"
-        "SVar:G2:AB$ Mana | Cost$ T | Produced$ Any\n"
-        "SVar:X:Count$CardPower\n");
+    const QString extra =
+        QStringLiteral("SVar:G1:AB$ GainLife | Cost$ 2 T Sac<1/CARDNAME/this artifact> | LifeAmount$ 3\n"
+                       "SVar:G2:AB$ Mana | Cost$ T | Produced$ Any\n"
+                       "SVar:X:Count$CardPower\n");
     const QStringList veto = vetoOfLine(line, extra);
     EXPECT_TRUE(veto.isEmpty()) << veto.join(',').toStdString();
 }
@@ -158,7 +159,7 @@ TEST(T8_310ContinuousStaticKeysPart2, GrantedManaWithRiderStaysManual)
 {
     // Under-Construction Skyscraper: the rider's SVar lives on the grantor, so the mana path cannot resolve it.
     const QStringList veto = vetoOfLine(granted(QStringLiteral("AB$ Mana | Cost$ T | Produced$ Combo W B G C | "
-                                                                "SubAbility$ DBScry"),
+                                                               "SubAbility$ DBScry"),
                                                 QStringLiteral("SVar:DBScry:DB$ Scry | ScryNum$ 1\n")));
     EXPECT_TRUE(veto.contains(QStringLiteral("static-param:Continuous.AddAbility.Mana")))
         << veto.join(',').toStdString();
