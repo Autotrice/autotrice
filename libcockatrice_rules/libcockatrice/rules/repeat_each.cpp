@@ -946,8 +946,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     }
                 } else if (readsIterationCard(key) &&
                            (isRememberedCardForm(trimmed) ||
-                            (plan.useImprinted && (key == QLatin1String("Defined") ||
-                                                   key == QLatin1String("DefinedCards")) &&
+                            (plan.useImprinted &&
+                             (key == QLatin1String("Defined") || key == QLatin1String("DefinedCards")) &&
                              isImprintedCardForm(trimmed)) ||
                             (plan.useImprinted && key != QLatin1String("Defined") &&
                              trimmed.contains(QLatin1String("Imprinted"))) ||
@@ -1357,10 +1357,8 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
 namespace
 {
 
-QStringList checkRepeatEach(const ScriptAbility &ability,
-                            bool playerChosen,
-                            const QMap<QString, QString> *svars,
-                            bool hasTarget)
+QStringList
+checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars, bool hasTarget)
 {
     if (!svars) {
         return {QStringLiteral("param:RepeatEach.svars")};
