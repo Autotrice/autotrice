@@ -3013,6 +3013,8 @@ QString CombatResolver::deal(Server_Player *dealer,
     int preventedTotal = 0;
     // PREVENT-TOKEN: tokens owed for prevented damage, per (player, script); made once all the damage is dealt.
     QMap<QPair<int, QString>, int> tokensOwed;
+    // t8-487: the Effects whose token line retires after it prevented: used up once, after the whole event.
+    QSet<int> tokenEffectsUsed;
     for (int assignmentIndex = 0; assignmentIndex < plan.assignment_size(); ++assignmentIndex) {
         const CombatAssignment &a = plan.assignment(assignmentIndex);
         if (a.amount() <= 0) {
@@ -3058,6 +3060,9 @@ QString CombatResolver::deal(Server_Player *dealer,
                                                      tokens.effectName);
                 preventedTotal += a.amount();
                 tokensOwed[{tokens.controller->getPlayerId(), tokens.tokenScript}] += a.amount();
+                if (tokens.effectId >= 0) {
+                    tokenEffectsUsed.insert(tokens.effectId);
+                }
                 continue;
             }
             // API-SMALL-1: Fog. "Prevent all combat damage that would be dealt this turn."
@@ -3086,14 +3091,14 @@ QString CombatResolver::deal(Server_Player *dealer,
                     if (effectsupport::retireEffectStatic(game, once.effectId, retired)) {
                         record.steps.append(retired);
                     }
-                    // RX2: "you gain life equal to the damage prevented this way".
-                    if (once.gainLifePlayerId >= 0) {
-                        if (auto *gainer =
-                                qobject_cast<Server_Player *>(game->getPlayers().value(once.gainLifePlayerId))) {
-                            ResolveUndoStep lifeStep;
-                            mutators::changeLife(gainer, ges, a.amount(), &lifeStep);
-                            record.steps.append(lifeStep);
-                        }
+                }
+                // RX2: "you gain life equal to the damage prevented this way". t8-487: a turn-long shield has no
+                // Effect to retire but still gains the life.
+                if (once.gainLifePlayerId >= 0) {
+                    if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(once.gainLifePlayerId))) {
+                        ResolveUndoStep lifeStep;
+                        mutators::changeLife(gainer, ges, a.amount(), &lifeStep);
+                        record.steps.append(lifeStep);
                     }
                 }
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(), byEffect);
@@ -3409,6 +3414,13 @@ QString CombatResolver::deal(Server_Player *dealer,
     for (auto it = tokensOwed.cbegin(); it != tokensOwed.cend(); ++it) {
         makeOwedTokens(game, library, findLivePlayer(game, it.key().first), it.key().second, it.value(), record, ges,
                        summary);
+    }
+    // t8-487: the token line's Effect is used up after the event, once however many victims it covered.
+    for (int effectId : tokenEffectsUsed) {
+        ResolveUndoStep retired;
+        if (effectsupport::retireEffectStatic(game, effectId, retired)) {
+            record.steps.append(retired);
+        }
     }
     // DamageDone offers come before the deaths: every source is still on its battlefield for the watchers.
     record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
