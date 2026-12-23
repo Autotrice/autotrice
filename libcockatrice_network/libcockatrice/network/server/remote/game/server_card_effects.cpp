@@ -3856,7 +3856,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             if (!cost.isSupported() || (!cost.triggerSvar.isEmpty() && !face.svars.contains(cost.triggerSvar))) {
-                return QStringLiteral("this exert is no longer on the card; move it away");
+                return QStringLiteral("this attack cost is no longer on the card; move it away");
             }
             firstLink = cost.resolveLink();
             triggerScope = rules::triggerScopeFor(rules::TriggerSpec::Event::Attacks);
