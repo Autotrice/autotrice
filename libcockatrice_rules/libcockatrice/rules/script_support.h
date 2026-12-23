@@ -177,6 +177,17 @@ QStringList targetValidTargetingReasons(const QString &targeting, const QString 
 /// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
 bool ignoreEffectCostReadable(const QString &text);
 
+/// ZONE-WORDS: one shared read of a static's zone parameter (@p key, usually `EffectZone`): a comma list of Forge
+/// zone words, defaulting to Battlefield. Every word not in @p allowedZones appends `zone:<word>` to @p reasons and
+/// makes the result false. `All` sets @p everyZone (when given) and is accepted; `Command` sets @p commandZone only
+/// when it is allowed. Readers pass what they can actually run, so a zone is refused once, the same way everywhere.
+bool staticZoneOk(const ScriptAbility &ability,
+                  const QSet<QString> &allowedZones,
+                  QStringList &reasons,
+                  const QString &key = QStringLiteral("EffectZone"),
+                  bool *everyZone = nullptr,
+                  bool *commandZone = nullptr);
+
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
 bool changesTypes(const ScriptAbility &ability);

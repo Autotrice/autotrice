@@ -6816,6 +6816,34 @@ bool ignoreEffectCostReadable(const QString &text)
     return !cost.empty && cost.unknownTokens.isEmpty();
 }
 
+bool staticZoneOk(const ScriptAbility &ability,
+                  const QSet<QString> &allowedZones,
+                  QStringList &reasons,
+                  const QString &key,
+                  bool *everyZone,
+                  bool *commandZone)
+{
+    bool ok = true;
+    const QString text = ability.param(key, QStringLiteral("Battlefield"));
+    for (const QString &raw : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = raw.trimmed();
+        if (everyZone && zone.compare(QLatin1String("All"), Qt::CaseInsensitive) == 0) {
+            *everyZone = true; // active in every zone: no single zone to refuse
+            continue;
+        }
+        const bool allowed = std::any_of(allowedZones.cbegin(), allowedZones.cend(), [&zone](const QString &word) {
+            return word.compare(zone, Qt::CaseInsensitive) == 0;
+        });
+        if (!allowed) {
+            reasons.append(QStringLiteral("zone:") + zone);
+            ok = false;
+        } else if (commandZone && zone.compare(QLatin1String("Command"), Qt::CaseInsensitive) == 0) {
+            *commandZone = true;
+        }
+    }
+    return ok;
+}
+
 QString attributedParamReason(const QString &api, const QString &reason)
 {
     // A parameter reason is `<family>param:<detail>`: `param:` itself or a family prefix (`token-param:`).

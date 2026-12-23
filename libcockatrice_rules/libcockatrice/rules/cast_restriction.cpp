@@ -74,14 +74,15 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         }
     }
 
-    const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (effectZone == QLatin1String("All")) {
-        out.everyZone = true;
-    } else if (effectZone == QLatin1String("Command") && out.kind == CastWithFlash) {
-        out.commandZone = true;
-    } else if (effectZone != QLatin1String("Battlefield")) {
-        out.reasons.append(QStringLiteral("zone:") + effectZone);
+    // ZONE-WORDS: the zones the static is active in, read by the one shared helper. A flash grant from an emblem or
+    // effect in the command zone is read; `All` (every zone) is kept as a flag.
+    QSet<QString> activeZones = {QStringLiteral("Battlefield")};
+    if (out.kind == CastWithFlash) {
+        activeZones.insert(QStringLiteral("Command"));
     }
+    bool commandZone = false;
+    staticZoneOk(ability, activeZones, out.reasons, QStringLiteral("EffectZone"), &out.everyZone, &commandZone);
+    out.commandZone = out.commandZone || commandZone;
 
     if (ability.has(QStringLiteral("ValidCard"))) {
         QString validCard = ability.param(QStringLiteral("ValidCard"));
