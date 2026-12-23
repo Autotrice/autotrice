@@ -280,6 +280,7 @@ protected:
         Command_ActivateAbility cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         cmd.set_ability_index(index);
+        cmd.set_pay_cost(true);
         ResponseContainer rc(0);
         return player->cmdActivateAbility(cmd, rc, ges);
     }
@@ -516,6 +517,29 @@ TEST_F(T8461RememberedCardsAndReferencesTest, TargetPlayerDrawsThenDiscardsAsMan
     }
     EXPECT_EQ(hand->getCards().size(), handBefore); // drew that many, discarded that many
     EXPECT_EQ(grave->getCards().size(), graveBefore + handBefore);
+}
+
+// --- Returned: the card a Return cost returned -----------------------------------------------------
+
+TEST(T8461Support, ReturnedReadsTheCardAReturnCostReturned)
+{
+    const auto reasons = [](const char *text) {
+        const rules::CardFace face = rules::CardScript::parse(QString::fromUtf8(text)).faces.value(0);
+        return rules::checkSupport(face).abilities.value(0).reasons;
+    };
+    // Wonderscape Sage: the returned land pays for the draw, and the discard is gated on it.
+    EXPECT_FALSE(reasons("Name:Test Sage\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/3\n"
+                         "A:AB$ Draw | Cost$ T Return<1/Land> | NumCards$ 1 | SubAbility$ DBDiscard\n"
+                         "SVar:DBDiscard:DB$ Discard | ConditionDefined$ Returned | ConditionPresent$ "
+                         "Land.hasANonBasicLandType | ConditionCompare$ EQ0 | Defined$ You | NumCards$ 1 | "
+                         "Mode$ TgtChoose\n")
+                         .contains(QStringLiteral("defined:Returned")));
+    // A cost that returns nothing: there is no returned card to read.
+    EXPECT_TRUE(reasons("Name:Test Sage Two\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/3\n"
+                        "A:AB$ Draw | Cost$ T | NumCards$ 1 | SubAbility$ DBDiscard\n"
+                        "SVar:DBDiscard:DB$ Discard | ConditionDefined$ Returned | ConditionPresent$ Land | "
+                        "Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n")
+                    .contains(QStringLiteral("defined:Returned")));
 }
 
 } // namespace
