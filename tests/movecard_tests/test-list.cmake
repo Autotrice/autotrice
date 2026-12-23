@@ -725,6 +725,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_478_one_when_you_do_trigger_per_remembered_test
   tap_untap_chosen_test
   t8_516_votes_who_voted_alike_and_votes_on_test
+  t8_234_selector_terms_x_binding_combat_groups_shares_p1_test
   train_t8_481_names_a_permanent_has_already_chosen_test
   t8_485_damage_becomes_counters_test
   train_t8_484_damage_removes_counters_then_something_happens_test
