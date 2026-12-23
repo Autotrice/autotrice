@@ -5229,7 +5229,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                           QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
                           QStringLiteral("mana"));
         return refusedPayment(result, QStringLiteral("cast it with the %1 mode: the permission does not allow its "
-                                                     "normal cost").arg(permissionMode));
+                                                     "normal cost")
+                                          .arg(permissionMode));
     }
     std::optional<rules::AltCostPick> altPickSpec;
     QList<int> altChosen;
@@ -5260,8 +5261,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // KW-MAYHEM / KW-HARMONIZE / KW-BLITZ: a card in a graveyard may be cast for one of those costs. The other
         // alternative costs were priced before this (Flashback, Escape), so they are not combined with a graveyard
         // cast.
-        const bool graveyardAltOffered = std::any_of(
-            alts.cbegin(), alts.cend(), [&](const rules::AlternativeCostStatic &alt) {
+        const bool graveyardAltOffered =
+            std::any_of(alts.cbegin(), alts.cend(), [&](const rules::AlternativeCostStatic &alt) {
                 return alt.mayhem || alt.harmonize || alt.isCastMode(permissionMode);
             });
         if (fromGraveyard && !graveyardAltOffered) {

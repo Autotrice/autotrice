@@ -4387,11 +4387,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         // ALT-S3: `Condition$ Kicked` runs the link only when the server recorded a kick; an unknown count is manual.
         const bool kickedGate = rules::hasKickedCondition(rawLink);
-        const rules::ScriptAbility link =
-            kickedGate || rules::hasEvokedCondition(rawLink) || rules::hasSurgedCondition(rawLink) ||
-                    rules::hasBlitzedCondition(rawLink)
-                ? rules::withoutKickedCondition(rawLink)
-                : rawLink;
+        const rules::ScriptAbility link = kickedGate || rules::hasEvokedCondition(rawLink) ||
+                                                  rules::hasSurgedCondition(rawLink) ||
+                                                  rules::hasBlitzedCondition(rawLink)
+                                              ? rules::withoutKickedCondition(rawLink)
+                                              : rawLink;
         if (kickedGate) {
             if (card->getTimesKicked() < 0) {
                 halted = true;

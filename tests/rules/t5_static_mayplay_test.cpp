@@ -153,8 +153,8 @@ TEST(T5StaticMayplayTest, ValidSAReadsAPlainSpellAndARunningCastMode)
         playOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell");
     EXPECT_FALSE(names(plain.reasons, "mayplay:valid-sa")) << joined(plain.reasons).toStdString();
 
-    const PlayPermissionStatic blitz =
-        playOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell.Blitz");
+    const PlayPermissionStatic blitz = playOf(
+        "Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell.Blitz");
     EXPECT_FALSE(names(blitz.reasons, "mayplay:valid-sa")) << joined(blitz.reasons).toStdString();
     EXPECT_EQ(blitz.castMode, QStringLiteral("Blitz"));
 

@@ -66,8 +66,8 @@ TurnCast castBy(int playerId, quintptr card, int zoneChanges)
 // The permission field: `Spell.<mode>` is read for a mode the server runs, and kept on the permission.
 TEST(T8_495CastingWithBlitzOrSurgeFromOther, MayPlayValidSAReadsARunningCastMode)
 {
-    const PlayPermissionStatic blitz =
-        playOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell.Blitz");
+    const PlayPermissionStatic blitz = playOf(
+        "Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell.Blitz");
     EXPECT_TRUE(blitz.isSupported()) << blitz.reasons.join(' ').toStdString();
     EXPECT_FALSE(names(blitz.reasons, "mayplay:valid-sa")) << blitz.reasons.join(' ').toStdString();
     EXPECT_EQ(blitz.castMode, QStringLiteral("Blitz"));
@@ -92,7 +92,8 @@ TEST(T8_495CastingWithBlitzOrSurgeFromOther, MayPlayValidSAKeepsAnUnrunModeManua
                                  QLatin1String(mode))
                                     .toUtf8();
         const PlayPermissionStatic manual = playOf(text.constData());
-        EXPECT_TRUE(names(manual.reasons, "mayplay:valid-sa")) << mode << ": " << manual.reasons.join(' ').toStdString();
+        EXPECT_TRUE(names(manual.reasons, "mayplay:valid-sa"))
+            << mode << ": " << manual.reasons.join(' ').toStdString();
         EXPECT_TRUE(manual.castMode.isEmpty()) << mode;
     }
 }
@@ -111,8 +112,8 @@ TEST(T8_495CastingWithBlitzOrSurgeFromOther, SurgeKeywordIsAnAlternativeCost)
 
     EXPECT_EQ(AltCastSpec::parse(QStringLiteral("Surge:1 U")).kind, AltCastSpec::Surge);
     // Only a mana cost: the condition is read from the turn's history.
-    EXPECT_TRUE(AltCastSpec::parse(QStringLiteral("Surge:Sac<1/Creature>")).reasons.contains(
-        QStringLiteral("surge:cost:Sac")));
+    EXPECT_TRUE(
+        AltCastSpec::parse(QStringLiteral("Surge:Sac<1/Creature>")).reasons.contains(QStringLiteral("surge:cost:Sac")));
 }
 
 TEST(T8_495CastingWithBlitzOrSurgeFromOther, SurgeHoldsAfterAnotherSpellThisTurn)
@@ -144,8 +145,8 @@ TEST(T8_495CastingWithBlitzOrSurgeFromOther, SurgeIsUnknownWhenTheHistoryWasTrun
 // K:Blitz expands like Evoke: the alternative cost plus the three riders, each gated on the cast flag.
 TEST(T8_495CastingWithBlitzOrSurgeFromOther, BlitzKeywordExpandsIntoCostAndRiders)
 {
-    const CardScript script = CardScript::parse(
-        QStringLiteral("Name:Test Blitz\nManaCost:2 R\nTypes:Creature Human\nPT:2/1\nK:Blitz:1 R\n"));
+    const CardScript script =
+        CardScript::parse(QStringLiteral("Name:Test Blitz\nManaCost:2 R\nTypes:Creature Human\nPT:2/1\nK:Blitz:1 R\n"));
     const CardFace &face = script.faces[0];
 
     bool foundAlt = false;
@@ -182,10 +183,11 @@ TEST(T8_495CastingWithBlitzOrSurgeFromOther, SurgeAndBlitzedConditionsAreCastFla
     EXPECT_FALSE(LinkGate::hasNamedCondition(link("DB$ Draw | Condition$ Blitzed")));
 
     // checkSupport judges the effect without the flag: no `param:<api>.Condition` reason for it.
-    const FaceSupport s = support(QStringLiteral("Name:Test\nManaCost:2 U\nTypes:Sorcery\n"
-                                                 "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBToken\n"
-                                                 "SVar:DBToken:DB$ Token | TokenScript$ u_8_8_octopus | TokenOwner$ You "
-                                                 "| Condition$ Surge\nK:Surge:1 U\n"));
+    const FaceSupport s =
+        support(QStringLiteral("Name:Test\nManaCost:2 U\nTypes:Sorcery\n"
+                               "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBToken\n"
+                               "SVar:DBToken:DB$ Token | TokenScript$ u_8_8_octopus | TokenOwner$ You "
+                               "| Condition$ Surge\nK:Surge:1 U\n"));
     EXPECT_FALSE(hasReason(s, QStringLiteral("param:Token.Condition")))
         << (s.abilities.isEmpty() ? QString() : s.abilities[0].reasons.join(' ')).toStdString();
 }

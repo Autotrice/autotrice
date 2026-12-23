@@ -758,10 +758,10 @@ void PlayPermissionBook::setSpendOffers(Server_Game *game, int playerId, const Q
         }
     }
     for (const PlayPermission &p : permissions) {
-        const Server_Card *card = p.ignoreColor || p.ignoreType || p.withFlash || !p.altManaCost.isEmpty() ||
-                                           !p.castMode.isEmpty()
-                                       ? findCard(game, p.cardPlayerId, p.zone, p.cardId)
-                                       : nullptr;
+        const Server_Card *card =
+            p.ignoreColor || p.ignoreType || p.withFlash || !p.altManaCost.isEmpty() || !p.castMode.isEmpty()
+                ? findCard(game, p.cardPlayerId, p.zone, p.cardId)
+                : nullptr;
         if (card) {
             spendOffers.append({p.playerId, p.zone, const_cast<Server_Card *>(card), card->getZoneChanges(),
                                 p.ignoreType, p.ignoreColor || p.ignoreType, p.withFlash, p.altManaCost, p.castMode});
