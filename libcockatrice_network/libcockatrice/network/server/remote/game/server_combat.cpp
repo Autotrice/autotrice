@@ -2887,8 +2887,9 @@ QString CombatResolver::deal(Server_Player *dealer,
                 outer.library = &library;
                 outer.players = players;
                 outer.ask = [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); };
-                effecthandlers::DamageRedirectBodyPlan planned = effecthandlers::planDamageRedirectBody(
-                    game, library, players, outer, hit.holder, controller->getPlayerId(), victim, a.amount(), true);
+                effecthandlers::DamageRedirectBodyPlan planned =
+                    effecthandlers::planDamageRedirectBody(game, library, players, outer, hit.holder,
+                                                           controller->getPlayerId(), victim, a.amount(), true, source);
                 if (!planned.refusal.isEmpty()) {
                     return planned.refusal;
                 }

@@ -1360,7 +1360,8 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
     // Effect-held redirect stays manual: the damage gate blocks it, so the caller must not bypass the gate.
     bool effectRedirect = false;
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
-        for (const rules::ScriptAbility &line : entry.lines) {
+        for (int i = 0; i < entry.lines.size(); ++i) {
+            const rules::ScriptAbility &line = entry.lines[i];
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, line);
             if (!(spec.events & rules::ReplacementSpec::DamageEvent)) {
                 continue;
@@ -1368,7 +1369,12 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
             const bool effectRead = spec.isInert() || (spec.kind == rules::ReplacementSpec::DamagePrevention &&
                                                        spec.prevention.supported());
             if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect) {
-                if (spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered) {
+                // S5b: a redirect to the remembered set is planned; T8-402: so is one to the damage source's
+                // controller when that source is the set the Effect remembers (Mirror Strike, Reverberation).
+                const bool sourceRemembered = entry.needsRemembered[i].first;
+                if (spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered ||
+                    (spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::SourceController &&
+                     sourceRemembered)) {
                     effectRedirect = true;
                     continue;
                 }
@@ -1415,16 +1421,20 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               int sourceControllerId,
                                               Server_Player *victim,
                                               int amount,
-                                              bool combat)
+                                              bool combat,
+                                              const Server_Card *damageSource)
 {
     DamageRedirectBodyPlan out;
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
         return out;
     }
+    // T8-402: an Effect-held line's holder is the Effect's card, not the card dealing the damage; the held-set
+    // selectors (ValidSource$ ...IsRemembered) are matched against the damage's own source.
+    const Server_Card *const matchingSource = damageSource ? damageSource : source;
     // The existing scan matches the filters, the remembered/imprinted sets and the other effects that would change
     // this damage; it refuses a card victim and a second line, which is what non-combat damage does today.
     const effectsupport::DamageBodyHit hit =
-        effectsupport::damageBody(game, library, source, sourceControllerId, victim, nullptr, amount, combat);
+        effectsupport::damageBody(game, library, matchingSource, sourceControllerId, victim, nullptr, amount, combat);
     if (!hit.refusal.isEmpty()) {
         out.refusal = hit.refusal;
         return out;
@@ -1457,7 +1467,7 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     request.replacedAmount = amount;
     request.replacedPlayer = victim;
     request.replacedSourceControllerId = sourceControllerId;
-    request.replacedSourceCard = source;
+    request.replacedSourceCard = const_cast<Server_Card *>(matchingSource);
     request.combat = combat;
     if (hit.effectId >= 0) {
         request.rememberedCards = hit.rememberedCards;
