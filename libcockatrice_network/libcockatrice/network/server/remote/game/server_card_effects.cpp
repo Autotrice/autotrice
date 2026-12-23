@@ -14061,6 +14061,25 @@ void withoutTakenFromLibrary(ResolveUndoStep &step, const QList<ResolveUndoStep>
     step.data.insert(QStringLiteral("cards"), kept);
 }
 
+/// #2790: the cards a ChangeZoneAll took out of a hand or graveyard. Undoing it puts them back there first, so an
+/// earlier draw or mill of the same resolve is checked without them.
+void addSweptCards(const ResolveUndoStep &step, QSet<CardIdKey> &restored)
+{
+    const QString from = step.data.value(QStringLiteral("from")).toString();
+    if (step.kind != ResolveUndoStep::Handler || step.handler != QLatin1String("ZoneAll") || step.cardId >= 0 ||
+        (from != QLatin1String(ZoneNames::GRAVE) && from != QLatin1String(ZoneNames::HAND))) {
+        return;
+    }
+    const bool gainControl = step.data.value(QStringLiteral("gainControl")).toBool();
+    const QVariantList cards = step.data.value(QStringLiteral("cards")).toList(); // owner, card id, old position
+    for (int i = 0; i + 2 < cards.size(); i += 3) {
+        const int owner = cards.at(i).toInt();
+        if (!gainControl || owner == step.playerId) { // another player's zone gave the card a new id
+            restored.insert(cardKey(owner, from, cards.at(i + 1).toInt()));
+        }
+    }
+}
+
 /// The step with the ids of cards an undone move put back under a new id replaced by the new ones.
 void remapRestoredIds(ResolveUndoStep &step, const QHash<CardIdKey, int> &remap)
 {
@@ -14212,6 +14231,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             restoredByLater.insert(restoredKeyOf(record.steps.at(i)));
         }
         const ResolveUndoStep &later = record.steps.at(i);
+        addSweptCards(later, restoredByLater);
         if (later.kind == ResolveUndoStep::Discard) { // F1-4: a discard of cards an earlier step put in hand
             for (const QVariant &id : later.data.value(QStringLiteral("fromIds")).toList()) {
                 restoredByLater.insert(cardKey(later.playerId, QString::fromLatin1(ZoneNames::HAND), id.toInt()));
