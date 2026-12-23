@@ -810,8 +810,7 @@ CardScript CardScript::parse(const QString &text)
                                                 "creature token, then attach this to it.)"));
         expandAttachTokenKeyword(face, QStringLiteral("For Mirrodin"), QStringLiteral("ForMirrodin"),
                                  QStringLiteral("r_2_2_rebel"),
-                                 QStringLiteral("For Mirrodin! (When this Equipment enters, create a 2/2 red Rebel "
-                                                "creature token, then attach this to it.)"));
+                                 QStringLiteral("For Mirrodin! On entering, make a 2/2 red Rebel and attach this Equipment to it."));
     }
     // KW-LIVING-METAL (CR 702.148): "During your turn, this permanent is a creature in addition to its other types."
     // The printed type line stays and the existing AddType static adds Creature while its controller's turn it is, so
