@@ -441,7 +441,7 @@ inline bool rsame(const serverrules::PlayPermission &a, const serverrules::PlayP
            rsame(a.altManaCost, b.altManaCost) && rsame(a.lapseEpoch, b.lapseEpoch) &&
            rsame(a.exileAfter, b.exileAfter) && rsame(a.withFlash, b.withFlash) &&
            rsame(a.cardZoneChanges, b.cardZoneChanges) && rsame(a.source, b.source) &&
-           rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.gate, b.gate);
+           rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.gate, b.gate) && rsame(a.castMode, b.castMode);
 }
 
 /// CastKeyword: every field (7).
@@ -456,7 +456,7 @@ inline bool rsame(const serverrules::SpendAllowance &a, const serverrules::Spend
 {
     return rsame(a.playerId, b.playerId) && rsame(a.zone, b.zone) && rsame(a.card, b.card) &&
            rsame(a.zoneChanges, b.zoneChanges) && rsame(a.anyType, b.anyType) && rsame(a.convert, b.convert) &&
-           rsame(a.flash, b.flash) && rsame(a.altManaCost, b.altManaCost);
+           rsame(a.flash, b.flash) && rsame(a.altManaCost, b.altManaCost) && rsame(a.castMode, b.castMode);
 }
 
 /// CombatAttack: every field (7).

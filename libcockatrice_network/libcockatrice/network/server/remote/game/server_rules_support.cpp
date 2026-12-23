@@ -2718,6 +2718,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.exerted = card->getExerted();
         facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
         facts.evoked = card->isEvoked();
+        facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
+        facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
         facts.castFromZone = card->getCastFromZone();
         // CAST-RECORD: flags the card keeps from the cast. madness is 2 only while the spell on the stack was cast

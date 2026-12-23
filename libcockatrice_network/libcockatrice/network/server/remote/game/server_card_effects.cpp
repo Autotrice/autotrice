@@ -4388,7 +4388,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         // ALT-S3: `Condition$ Kicked` runs the link only when the server recorded a kick; an unknown count is manual.
         const bool kickedGate = rules::hasKickedCondition(rawLink);
         const rules::ScriptAbility link =
-            kickedGate || rules::hasEvokedCondition(rawLink) ? rules::withoutKickedCondition(rawLink) : rawLink;
+            kickedGate || rules::hasEvokedCondition(rawLink) || rules::hasSurgedCondition(rawLink) ||
+                    rules::hasBlitzedCondition(rawLink)
+                ? rules::withoutKickedCondition(rawLink)
+                : rawLink;
         if (kickedGate) {
             if (card->getTimesKicked() < 0) {
                 halted = true;
@@ -4407,6 +4410,24 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const Server_Card *evokeSource =
                 card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
             if (!evokeSource->isEvoked()) {
+                followSubAbility(rawLink);
+                return;
+            }
+        }
+        // KW-SURGE: `Condition$ Surge` runs the link only when the spell was cast for its surge cost.
+        if (rules::hasSurgedCondition(rawLink)) {
+            const Server_Card *surgeSource =
+                card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
+            if (!surgeSource->isSurged()) {
+                followSubAbility(rawLink);
+                return;
+            }
+        }
+        // KW-BLITZ: `Condition$ Blitzed` runs the link only when the card was cast for its blitz cost.
+        if (rules::hasBlitzedCondition(rawLink)) {
+            const Server_Card *blitzSource =
+                card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
+            if (!blitzSource->isBlitzed()) {
                 followSubAbility(rawLink);
                 return;
             }

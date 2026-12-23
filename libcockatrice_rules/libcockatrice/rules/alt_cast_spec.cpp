@@ -728,9 +728,19 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     return out;
 }
 
-QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &face)
+bool AlternativeCostStatic::isCastMode(const QString &mode) const
 {
-    QList<AlternativeCostStatic> result;
+    if (mode == QLatin1String("Blitz")) {
+        return blitz;
+    }
+    if (mode == QLatin1String("Surge")) {
+        return surge;
+    }
+    return false;
+}
+
+QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &face)
+{    QList<AlternativeCostStatic> result;
     for (const ScriptAbility &line : face.statics) {
         const AlternativeCostStatic parsed = parse(line, face.svars);
         if (parsed.valid && !parsed.forOtherSpells &&

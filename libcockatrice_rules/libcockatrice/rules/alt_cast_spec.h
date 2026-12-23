@@ -351,6 +351,9 @@ struct AlternativeCostStatic
         return valid && reasons.isEmpty();
     }
 
+    /// Whether this alternative cost is the one a `ValidSA$ Spell.<mode>` permission names (`Blitz`, `Surge`).
+    [[nodiscard]] bool isCastMode(const QString &mode) const;
+
     /// Parses @p line, a static of the card; valid is false when it is not an AlternativeCost static. @p svars resolves
     /// a CheckSVar$ gate.
     static AlternativeCostStatic parse(const ScriptAbility &line, const QMap<QString, QString> &svars);
