@@ -99,10 +99,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // EXCESS-DAMAGE: ExcessSVar$ stores the damage beyond lethal in an SVar later links read,
         // ExcessSVarCondition$ gates that store, ExcessDamage$ sends the excess to a player instead, and
         // RememberRedirectedExcess$ remembers it as a number.
+        // XAnnounceTitle$ is the prompt title for the X the cost announces (like ImmediateTrigger's): display text,
+        // read by the UI that asks for X, so the server ignores it.
         {"DealDamage",
          {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "DamageSource", "DamageMap", "ReplaceDyingDefined", "RememberDamaged", "ExcessSVar", "ExcessSVarCondition",
-          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess"}},
+          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess", "XAnnounceTitle"}},
         {"DamageAll",
          {"ValidCards", "ValidPlayers", "ValidTgts", "NumDmg", "NoPrevention", "DamageSource", "DamageMap",
           "ReplaceDyingDefined", "RememberDamaged"}},
