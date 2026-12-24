@@ -33,11 +33,13 @@ QString doomCard(const QString &definedPlayer)
 TEST(T8_632PlayerFilters, AddOrRemoveCounterDefinedPlayerTriggeredPlayerIsRead)
 {
     const QStringList reasons = reasonsOf(doomCard(QStringLiteral("TriggeredPlayer")));
-    EXPECT_FALSE(reasons.contains(QStringLiteral("param:AddOrRemoveCounter.DefinedPlayer"))) << reasons.join(",").toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("param:AddOrRemoveCounter.DefinedPlayer")))
+        << reasons.join(",").toStdString();
 }
 
 TEST(T8_632PlayerFilters, AddOrRemoveCounterOtherDefinedPlayerStaysManual)
 {
     const QStringList reasons = reasonsOf(doomCard(QStringLiteral("Remembered")));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:AddOrRemoveCounter.DefinedPlayer"))) << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:AddOrRemoveCounter.DefinedPlayer")))
+        << reasons.join(",").toStdString();
 }
