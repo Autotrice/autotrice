@@ -1,6 +1,7 @@
 #ifndef COCKATRICE_SERVER_KEYWORD_STATICS_H
 #define COCKATRICE_SERVER_KEYWORD_STATICS_H
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -27,6 +28,8 @@ struct GrantedKeywords
     bool repeated = false;         ///< a stack grant gave the same Affinity keyword twice (it stacks; not summed)
     /// STACK-CASCADE: the permanents whose `AffectedZone$ Stack` static gives the spell Cascade, one per grant line.
     QList<const Server_Card *> cascadeGrantors;
+    /// Newest Layer 6 timestamp seen for each granted keyword (0 when unknown/printed).
+    QHash<QString, quint64> keywordTimestamps;
 };
 
 /**

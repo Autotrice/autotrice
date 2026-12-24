@@ -463,6 +463,7 @@ public:
         // ("if it would die, exile it instead": a bounce still moves it normally).
         buff.exileIfLeaves = spec.exileIfLeaves;
         buff.exileIfDies = spec.exileIfDies;
+        buff.untapHeldCounter = spec.untapHeldCounter;
         buff.addTypes = spec.types + spec.subTypes;
         buff.newName = spec.newName;
         if (spec.duration == rules::AnimateSpec::Permanent) {

@@ -405,25 +405,62 @@ namespace rules
 {
 namespace statics
 {
-bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness, int &bonus, QStringList &reasons);
+bool readTapPowerValue(const ScriptAbility &ability,
+                       int &kinds,
+                       bool &toughness,
+                       int &bonus,
+                       QStringList &reasons,
+                       const QMap<QString, QString> *svars,
+                       QString *validCard,
+                       int *powerMultiple);
 } // namespace statics
 } // namespace rules
 
 int tapPowerValueBonus(const rules::CardScriptLibrary &library, const Server_Card *card, int kinds, bool &toughness)
 {
-    const rules::CardFace *face = serverrules::faceOf(library, card);
-    if (!face) {
-        return 0;
+    // The statics that speak for @p card: its own, and those of the creatures on its controller's battlefield that
+    // name `Creature.YouCtrl` (every paying creature here is controlled by the player paying).
+    QList<const Server_Card *> sources;
+    sources.append(card);
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    for (const Server_Card *other : zone ? zone->getCards() : QList<Server_Card *>()) {
+        if (other != card && !other->getFaceDown() && serverrules::exists(other)) {
+            sources.append(other);
+        }
     }
     int bonus = 0;
-    for (const rules::ScriptAbility &ability : face->statics) {
-        int readKinds = 0;
-        int add = 0;
-        bool tough = false;
-        QStringList unread;
-        if (ability.api == QLatin1String("TapPowerValue") &&
-            rules::statics::readTapPowerValue(ability, readKinds, tough, add, unread) && (readKinds & kinds)) {
+    for (const Server_Card *source : sources) {
+        const rules::CardFace *face = serverrules::faceOf(library, source);
+        if (!face) {
+            continue;
+        }
+        for (const rules::ScriptAbility &ability : face->statics) {
+            if (ability.api != QLatin1String("TapPowerValue")) {
+                continue;
+            }
+            int readKinds = 0;
+            int add = 0;
+            int multiple = 0;
+            bool tough = false;
+            QString validCard;
+            QStringList unread;
+            if (!rules::statics::readTapPowerValue(ability, readKinds, tough, add, unread, &face->svars, &validCard,
+                                                   &multiple) ||
+                !(readKinds & kinds)) {
+                continue;
+            }
+            const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
+            if (validCard == QLatin1String("Card.Self")) {
+                if (source != card) {
+                    continue;
+                }
+            } else if (rules::ValidSelector::parse(validCard).matches(facts) != rules::Match::Yes) {
+                continue;
+            }
             bonus += add;
+            if (multiple > 0 && facts.powerKnown) {
+                bonus += multiple * qMax(0, facts.power);
+            }
             toughness = toughness || tough;
         }
     }

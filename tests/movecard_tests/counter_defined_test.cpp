@@ -456,7 +456,11 @@ TEST_F(CounterDefinedTest, RemoveCounterAllSupport)
               QStringList{});
     EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Permanent | AllCounterTypes$ True"), QStringList{});
     EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 2"), QStringList{});
-    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Exile | CounterType$ TIME | "
+    // Cards in exile are read since #3062; another zone is not.
+    EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Exile | CounterType$ TIME | "
+                      "CounterNum$ 1"),
+              QStringList{});
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Graveyard | CounterType$ TIME | "
                          "CounterNum$ 1")
                      .isEmpty());
     // #2235: CounterNum$ defaults to one (Corrosion); an amount below one is still refused.
