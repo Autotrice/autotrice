@@ -135,6 +135,12 @@ const char *kScripts[][2] = {
     {"tetherfx", "Name:Test Tether Fx\nManaCost:2\nTypes:Artifact\nA:AB$ Effect | Cost$ 0 | StaticAbilities$ Pump | "
                  "Duration$ UntilHostLeavesPlay\n"
                  "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    // CR 114.3: an emblem made by an MDFC's back face (Lukka, Wayward Bonder) outlives the card leaving the battlefield
+    {"emblemmdfc", "Name:Test Emblem Front\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+                   "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Emblem Back\nTypes:Legendary Planeswalker\n"
+                   "Loyalty:7\nSVar:EntersTrig:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                   "ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Ping\n"
+                   "SVar:Ping:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -142,7 +148,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bond", "Test Charter", "Test Lease", "Test Gift", "Test Totem", "Test Idol",
                              "Test Shrine", "Test Relay", "Test Dawn", "Test Skirmish", "Test Tether", "Test Relay Fx",
-                             "Test Dawn Fx", "Test Tether Fx"}) {
+                             "Test Dawn Fx", "Test Tether Fx", "Test Emblem Front"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -503,6 +509,29 @@ TEST_F(DurationEffectsTest, AnEmblemSurvivesEveryTurnEnd)
     advance(7);
     EXPECT_TRUE(hasStatic(emblem));
     EXPECT_FALSE(hasStatic(plain));
+}
+
+TEST_F(DurationEffectsTest, AnEmblemKeepsTheBackFaceOfAnMdfcSourceThatLeftTheBattlefield)
+{
+    startGame();
+    Server_Card *walker = put(players[0], "Test Emblem Front", ZoneNames::GRAVE);
+    ASSERT_NE(walker, nullptr);
+    ASSERT_TRUE(walker->getActiveFace().isEmpty()); // leaving the battlefield reset the face
+    EffectStatic unrecorded = staticEmblem(walker, 0);
+    unrecorded.triggers = {"EntersTrig"};
+    EffectStatic recorded = unrecorded;
+    recorded.faceScript = "Test Emblem Front";
+    recorded.faceName = "Test Emblem Back";
+    const rules::CardScriptLibrary &library = server.library;
+
+    const int first = game->addEffectStatic(unrecorded);
+    EXPECT_TRUE(serverrules::effectTriggerSources(game, library).isEmpty())
+        << "the front face has no such trigger: the emblem is lost without the recorded face";
+    game->removeEffectStaticById(first);
+    game->addEffectStatic(recorded);
+    const auto sources = serverrules::effectTriggerSources(game, library);
+    ASSERT_EQ(sources.size(), 1);
+    EXPECT_EQ(sources.first().face->name, QString("Test Emblem Back"));
 }
 
 TEST_F(DurationEffectsTest, UndoOfAnEffectTakesBackEntriesOfEveryLifetime)

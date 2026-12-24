@@ -215,7 +215,7 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
         if (!controller || controller->getConceded() || (!card && !detached)) {
             continue;
         }
-        const rules::CardFace *face = card ? printedFaceOf(library, card) : detachedFaceOf(library, entry);
+        const rules::CardFace *face = card ? entryFaceOf(library, card, entry) : detachedFaceOf(library, entry);
         const QString displayName = card ? card->getName() : entry.sourceName;
         for (const QString &name : entry.statics) {
             if (!face || !face->svars.contains(name)) {
@@ -325,7 +325,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         if (!controller || controller->getConceded() || !card) {
             continue;
         }
-        const rules::CardFace *face = printedFaceOf(library, card);
+        const rules::CardFace *face = entryFaceOf(library, card, entry);
         EffectReplacementSource source{controller, card, face, {}, {}, {}, {}, {}};
         source.effectId = entry.id;
         source.chosenNumber = entry.chosenNumber;
@@ -465,6 +465,22 @@ Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry)
     return findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
 }
 
+const rules::CardFace *entryFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card,
+                                   const EffectStatic &entry)
+{
+    if (!entry.faceName.isEmpty() && !entry.faceScript.isEmpty()) {
+        const auto lookup = library.find(entry.faceScript);
+        if (lookup) {
+            for (const rules::CardFace &face : lookup.script->faces) {
+                if (face.name == entry.faceName) {
+                    return &face;
+                }
+            }
+        }
+    }
+    return printedFaceOf(library, card);
+}
+
 const rules::CardFace *detachedFaceOf(const rules::CardScriptLibrary &library, const EffectStatic &entry)
 {
     if (!entry.detachedSource) {
@@ -510,7 +526,7 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
         if (!controller || controller->getConceded() || (!card && !detached)) {
             continue;
         }
-        const rules::CardFace *face = card ? printedFaceOf(library, card) : detachedFaceOf(library, entry);
+        const rules::CardFace *face = card ? entryFaceOf(library, card, entry) : detachedFaceOf(library, entry);
         bool complete = face != nullptr;
         for (const QString &name : entry.triggers) {
             complete = complete && face->svars.contains(name);
@@ -708,7 +724,7 @@ effectAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
             continue;
         }
         Server_Card *card = effectSourceCard(game, entry);
-        const rules::CardFace *face = card ? serverrules::faceOf(library, card) : nullptr;
+        const rules::CardFace *face = card ? entryFaceOf(library, card, entry) : nullptr;
         if (!face) {
             continue;
         }

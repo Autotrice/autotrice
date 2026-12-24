@@ -650,6 +650,39 @@ public:
         }
         const rules::CardFace *sourceFace = detachedParent ? serverrules::detachedFaceOf(*ctx.library, *detachedParent)
                                                            : serverrules::printedFaceOf(*ctx.library, source);
+        // An MDFC's back face (a planeswalker whose `-7` sends it to the graveyard before this resolves) has lost its
+        // `activeFace` by now, so the printed face falls back to the front one: look for the face of the source's
+        // script that holds the lines this effect names instead, and record it on the entry (CR 114.3).
+        QString recordedScript;
+        QString recordedFace;
+        if (!detachedParent && source && source->getCopyOf().isEmpty() && source->getTokenScript().isEmpty()) {
+            const QStringList names = spec.triggers + spec.statics + spec.replacements + spec.effectAbilities;
+            auto holdsLines = [&](const rules::CardFace &face) {
+                for (const QString &name : names) {
+                    if (face.svars.value(name) != svars->value(name)) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            const auto lookup = ctx.library->find(source->getName());
+            if (lookup && lookup.script->faces.size() > 1 && !names.isEmpty()) {
+                const rules::CardFace *chosen = sourceFace && holdsLines(*sourceFace) ? sourceFace : nullptr;
+                if (!chosen) {
+                    for (const rules::CardFace &face : lookup.script->faces) {
+                        if (holdsLines(face)) {
+                            chosen = &face;
+                            break;
+                        }
+                    }
+                }
+                if (chosen) {
+                    sourceFace = chosen;
+                    recordedScript = source->getName();
+                    recordedFace = chosen->name;
+                }
+            }
+        }
         if (!sourceFace) {
             return QStringLiteral("the face this effect comes from is not known; apply it by hand");
         }
@@ -662,6 +695,8 @@ public:
             return QStringLiteral("nobody controls this effect; apply it by hand");
         }
         EffectStatic entry;
+        entry.faceScript = recordedScript;
+        entry.faceName = recordedFace;
         if (detachedParent) {
             entry.detachedSource = true;
             entry.sourceName = detachedParent->sourceName;

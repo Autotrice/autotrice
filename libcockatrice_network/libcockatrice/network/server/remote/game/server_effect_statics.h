@@ -117,6 +117,12 @@ struct EffectStatic
     QString sourceActiveFace;
     QString sourceCopyOf;
     QString sourceTokenScript;
+    /// MDFC / transforming source: the script and face the effect's lines were read from when it resolved. The card's
+    /// `activeFace` is cleared once it leaves the battlefield (a planeswalker's own `-7` can take it to the graveyard
+    /// first), so a permanent effect (an emblem) keeps reading the face it was made by (CR 114.3). Empty: use the
+    /// source card's printed face.
+    QString faceScript;
+    QString faceName;
     /// SPAWNER-REF: the event record of the trigger that made this delayed trigger, read by `Spawner>` subjects of
     /// its chain when the offer resolves. Null for an effect no trigger spawned.
     std::shared_ptr<const TriggerEventRecord> spawnerEvent;
@@ -163,7 +169,8 @@ struct EffectStatic
                extraTurnDelayed == o.extraTurnDelayed && delayedExecute == o.delayedExecute &&
                detachedSource == o.detachedSource && sourceName == o.sourceName &&
                sourceProviderId == o.sourceProviderId && sourceActiveFace == o.sourceActiveFace &&
-               sourceCopyOf == o.sourceCopyOf && sourceTokenScript == o.sourceTokenScript;
+               sourceCopyOf == o.sourceCopyOf && sourceTokenScript == o.sourceTokenScript &&
+               faceScript == o.faceScript && faceName == o.faceName;
     }
 };
 Q_DECLARE_METATYPE(EffectStatic) // STATIC-ENDS: an ended effect rides in its undo step
@@ -184,6 +191,11 @@ Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry);
 /// The card's printed face from @p entry's captured metadata when @ref EffectStatic::detachedSource is set and the
 /// source card itself has been retired (CR 707.10 / 603.7).
 const rules::CardFace *detachedFaceOf(const rules::CardScriptLibrary &library, const EffectStatic &entry);
+
+/// The face @p entry's lines are read from while its source @p card still exists: the face recorded when the effect
+/// resolved (@ref EffectStatic::faceName), else @p card's printed face.
+const rules::CardFace *entryFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card,
+                                   const EffectStatic &entry);
 
 /// An active effect static with its card and script resolved.
 struct EffectStaticSource
