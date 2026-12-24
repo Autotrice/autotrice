@@ -297,6 +297,11 @@ TEST_F(T8628Test, SearchedCardEntersUnderTheTargetedPlayersControl)
     }
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), before + 1);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    for (const Server_Card *card : players[1]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Bear")) {
+            EXPECT_TRUE(card->getTapped()); // Tapped$ True survives the cross-player move's new card id
+        }
+    }
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), before);
