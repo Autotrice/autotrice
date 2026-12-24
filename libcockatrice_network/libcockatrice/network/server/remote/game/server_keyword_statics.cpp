@@ -1132,7 +1132,14 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
 
 bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    for (const QString &keyword : grantedStackKeywordsOf(game, library, card).keywords) {
+    QStringList keywords = grantedStackKeywordsOf(game, library, card).keywords;
+    // A perpetual pump gave it to the card in hand (Riveteers Provocateur) and follows it here.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.duration.card.data() == card) {
+            keywords += buff.addKeywords;
+        }
+    }
+    for (const QString &keyword : std::as_const(keywords)) {
         if (!keyword.startsWith(QLatin1String("Blitz:"))) {
             continue;
         }

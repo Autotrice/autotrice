@@ -736,6 +736,28 @@ TEST_F(BlitzTest, ABlitzGivenByAnotherCardIsLeftToThePlayer)
     EXPECT_TRUE(enter(p, bear).isEmpty());
 }
 
+TEST_F(BlitzTest, ABlitzGivenForGoodInHandIsLeftToThePlayer)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *ogre = put(p, "Test Ogre", ZoneNames::STACK);
+    ASSERT_NE(ogre, nullptr);
+    // What the perpetual pump of Riveteers Provocateur leaves on the card it chose.
+    EndOfTurnBuff buff;
+    buff.targetPlayerId = p->getPlayerId();
+    buff.targetCardId = EndOfTurnBuff::kOffBattlefield;
+    buff.duration = serverrules::Duration::perpetualOn(ogre);
+    buff.addKeywords = {"Blitz:CardManaCost:Spell.Creature"};
+    game->addEotBuffs({buff});
+    const Response_PayCost refused = pay(p, ogre, true, 4);
+    EXPECT_FALSE(refused.paid());
+    ASSERT_GT(refused.issues_size(), 0);
+    EXPECT_NE(refused.issues(0).find("blitz"), std::string::npos) << refused.issues(0);
+    const QStringList notices = enter(p, ogre);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_TRUE(notices.first().contains("blitz cost")) << notices.first().toStdString();
+}
+
 TEST_F(BlitzTest, ACreatureGivenBlitzButPaidForNormallyGetsNoNotice)
 {
     startGame();
