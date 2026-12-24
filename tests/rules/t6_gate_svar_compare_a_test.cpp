@@ -113,7 +113,7 @@ TEST(T6GateSvarCompareA, BranchLegacyCountFormsStayManual)
     // The dotless legacy SVar forms (a count head with no dot, a list head followed by `Valid`) are not read by
     // CountExpr yet: they need the count-expression / selector seams, not the gate. Listed in the PR's Still manual.
     for (const char *body :
-         {"Count$ChosenSize", "Count$Foretold.1.0", "Count$Intensity",
+         {"Count$ChosenSize", "Count$Intensity",
           "PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn",
           "Count$ValidCommand Effect.YouCtrl+namedWandering Effect", "Remembered$Valid Card.cmcLEY"}) {
         CardFace face;
@@ -124,6 +124,12 @@ TEST(T6GateSvarCompareA, BranchLegacyCountFormsStayManual)
                               QStringLiteral("param:Branch.BranchConditionSVar")))
             << body;
     }
+    // Whether the spell was foretold is read since #3253.
+    CardFace foretold;
+    foretold.svars.insert(QStringLiteral("X"), QStringLiteral("Count$Foretold.1.0"));
+    foretold.svars.insert(QStringLiteral("Side"), QStringLiteral("DB$ Draw | NumCards$ 1"));
+    EXPECT_EQ(chainReasons(foretold, QStringLiteral("DB$ Branch | BranchConditionSVar$ X | TrueSubAbility$ Side")),
+              QStringList{});
 }
 
 TEST(T6GateSvarCompareA, RuntimeStoredSVarGates)
