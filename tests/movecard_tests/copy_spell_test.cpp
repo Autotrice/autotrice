@@ -160,6 +160,8 @@ const char *kScripts[][2] = {
     {"spiritmimic", "Name:Test Spirit Mimic\nManaCost:U U\nTypes:Instant\n"
                     "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Spell | SetPower$ 1 | SetToughness$ 1 | "
                     "AddTypes$ Spirit | SetColor$ Red\n"},
+    {"fork", "Name:Test Fork\nManaCost:1 R R\nTypes:Instant\n"
+             "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | SetColor$ Red\n"},
 };
 
 std::string makeDeck()
@@ -167,7 +169,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bolt", "Test Twin", "Test Twin Instant", "Test Twin Instant", "Test Rite",
                              "Test Twin Ctrl", "Test Mimic", "Test Spirit Mimic", "Test Echo", "Test Gainer",
-                             "Test Resonator", "Test Herald", "Test Bear"}) {
+                             "Test Resonator", "Test Herald", "Test Bear", "Test Fork"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -699,6 +701,31 @@ TEST_F(CopySpellTest, CopyExceptionsSetPowerToughnessTypesAndColour)
     Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
     ASSERT_EQ(table->getCards().size(), 1);
     EXPECT_EQ(table->getCards().first()->getPT(), QString("1/1"));
+}
+
+// T8-152: Fork ("except the copy is red") copies an instant: the colour rides the copy's mods, the original's don't
+// change.
+TEST_F(CopySpellTest, ForkCopyOfAnInstantIsRedAndLeavesTheOriginalAlone)
+{
+    startGame();
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *fork = place(players[0], "Test Fork", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {fork}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], fork, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], fork), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    const CardRulesState::CopyMods mods = copies.first()->getCopyMods();
+    EXPECT_TRUE(mods.setsColor);
+    EXPECT_EQ(mods.colors, QStringList{"Red"});
+    EXPECT_FALSE(mods.setsPower);
+    EXPECT_FALSE(mods.setsToughness);
+    EXPECT_TRUE(mods.addTypes.isEmpty());
+    const CardRulesState::CopyMods original = bolt->getCopyMods();
+    EXPECT_FALSE(original.setsColor);
+    EXPECT_TRUE(original.colors.isEmpty());
 }
 
 // COPY-SPELL: the copy keeps the choices made for the original: X and the chosen modes (707.10).
