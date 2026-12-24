@@ -22,6 +22,55 @@
 namespace serverrules
 {
 
+bool ignoresTargetProtection(Server_Game *game,
+                             const rules::CardScriptLibrary &library,
+                             const Server_Player *caster,
+                             const Server_Card *card,
+                             const Server_Player *player,
+                             bool hexproof)
+{
+    if (!game || !game->getAutomateCardEffects() || !caster || (!card && !player)) {
+        return false;
+    }
+    for (const EffectStaticSource &entry : effectStaticSources(game, library)) {
+        if (!entry.controller) {
+            continue;
+        }
+        const rules::IgnoreProtectionStatic spec = rules::IgnoreProtectionStatic::parse(entry.ability);
+        if (!spec.isSupported() || spec.hexproof != hexproof) {
+            continue;
+        }
+        const bool casterControls = caster->getPlayerId() == entry.controller->getPlayerId();
+        if (spec.rememberedActivator ? !entry.rememberedPlayers.contains(caster->getPlayerId())
+                                     : !spec.activatorMatches(casterControls)) {
+            continue;
+        }
+        if (player) {
+            if (spec.playerMatches(player->getPlayerId() == entry.controller->getPlayerId())) {
+                return true;
+            }
+            continue;
+        }
+        if (!spec.hasCard || !card->getZone()) {
+            continue;
+        }
+        if (spec.effectSource) {
+            if (entry.card && card == entry.card) {
+                return true;
+            }
+            continue;
+        }
+        const int cardControllerId = card->getZone()->getPlayer()->getPlayerId();
+        rules::CardFacts facts = factsOf(library, card, cardControllerId == entry.controller->getPlayerId(),
+                                         card == entry.card, false, entry.card);
+        markRemembered(facts, entry, card);
+        if (spec.card.matches(facts) == rules::Match::Yes) {
+            return true;
+        }
+    }
+    return false;
+}
+
 namespace
 {
 
@@ -242,6 +291,9 @@ QString playerKeywordRefusal(Server_Game *game,
     const Server_Card *source = targeting->isOfferedTrigger() ? targeting->getOfferedTriggerSource() : targeting;
     const bool opponent = caster->getPlayerId() != player->getPlayerId();
     const QList<Server_Player *> players = livePlayers(game);
+    // IGNORE-PROTECTION: an Effect lets the caster target this player as though it had no shroud / hexproof.
+    const bool ignoreShroud = ignoresTargetProtection(game, library, caster, nullptr, player, false);
+    const bool ignoreHexproof = ignoresTargetProtection(game, library, caster, nullptr, player, true);
     // Whether the static @p ability, held by @p card of the player, applies now and stops this targeting.
     const auto stops = [&](const rules::ScriptAbility &ability, const Server_Card *card, const rules::CardFace *face,
                            Server_Player *controller) {
@@ -252,7 +304,7 @@ QString playerKeywordRefusal(Server_Game *game,
         if (!spec.supported()) {
             return false;
         }
-        bool blocks = spec.shroud || (spec.hexproof && opponent);
+        bool blocks = (spec.shroud && !ignoreShroud) || (spec.hexproof && opponent && !ignoreHexproof);
         if (!blocks && source) {
             const rules::CardFacts facts = factsOf(library, source, caster->getPlayerId() == controller->getPlayerId(),
                                                    source == card, false, card);
@@ -327,10 +379,10 @@ QString playerKeywordRefusal(Server_Game *game,
             return QStringLiteral("that player has protection from everything %1").arg(until);
         }
         // CR 702.18a shroud stops everyone; CR 702.11c hexproof only the opponents of its player.
-        if (buff.addKeywords.contains(QStringLiteral("Shroud"))) {
+        if (!ignoreShroud && buff.addKeywords.contains(QStringLiteral("Shroud"))) {
             return QStringLiteral("that player has shroud %1").arg(until);
         }
-        if (opponent) {
+        if (opponent && !ignoreHexproof) {
             for (const QString &keyword : buff.addKeywords) {
                 if (keyword == QLatin1String("Hexproof")) {
                     return QStringLiteral("that player has hexproof %1").arg(until);
