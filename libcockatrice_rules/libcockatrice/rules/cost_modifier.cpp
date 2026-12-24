@@ -595,6 +595,15 @@ CostModifier CostModifier::fromHarmonizeTap(int power)
     return mod;
 }
 
+CostModifier CostModifier::fromEmergeSacrifice(int manaValue)
+{
+    CostModifier mod;
+    mod.kind = Kind::Reduce;
+    mod.applies = Applies::Spell;
+    mod.amount = qMax(0, manaValue);
+    return mod;
+}
+
 QString CostModifier::castAffinityOf(const ScriptAbility &ability)
 {
     if (ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {

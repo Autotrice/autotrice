@@ -7543,7 +7543,9 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
                                             "Prevent all combat damage that would be dealt to CARDNAME.",
                                             "Prevent all combat damage that would be dealt by CARDNAME.",
                                             "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
-    if (sentences.contains(text)) { return true; }
+    if (sentences.contains(text)) {
+        return true;
+    }
     // ISSUE-3154: OPTIONAL-UNTAP - the server does not prompt in untap step, so flag manual
     if (text == QLatin1String("You may choose not to untap CARDNAME during your untap step.")) {
         reason = QStringLiteral("keyword:%1.manual").arg(family);
