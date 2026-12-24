@@ -2401,6 +2401,23 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             continue;
         }
+        // IGNORE-PROTECTION-EFFECT: `Mode$ IgnoreHexproof | IgnoreShroud` hosted by an effect, read by
+        // serverrules::ignoresTargetProtection on every targeting check. A remembered Activator$ needs the players
+        // this link remembered.
+        if (ability.api == QLatin1String("IgnoreHexproof") || ability.api == QLatin1String("IgnoreShroud")) {
+            const IgnoreProtectionStatic ignore = IgnoreProtectionStatic::parse(ability);
+            if (ignore.isSupported() && (!ignore.rememberedActivator || readsRememberedPlayer)) {
+                continue;
+            }
+            spec.reasons.append(QStringLiteral("static:mode.") + ability.api);
+            for (const QString &why : ignore.reasons) {
+                spec.reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + why);
+            }
+            if (ignore.isSupported()) {
+                spec.reasons.append(QStringLiteral("static:") + ability.api + QStringLiteral(":remembered"));
+            }
+            continue;
+        }
         bool usable = false;
         bool anyReason = false;
         // CANT-TARGET-EFFECT: a `Mode$ CantTarget` static hosted by an effect ("spells can't target that creature this

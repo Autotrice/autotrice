@@ -4178,7 +4178,7 @@ static bool riotBranchesOnly(const rules::CardFace &face, const rules::EtbChoose
 {
     for (const QString &name : spec.branchSvars) {
         const QString api = rules::ScriptAbility::parse(face.svars.value(name)).api;
-        if (api != QLatin1String("PutCounter") && api != QLatin1String("Animate")) {
+        if (api != QLatin1String("PutCounter") && api != QLatin1String("Animate") && api != QLatin1String("Pump")) {
             return false;
         }
     }
