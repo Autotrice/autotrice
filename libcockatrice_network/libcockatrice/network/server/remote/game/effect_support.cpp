@@ -3085,7 +3085,8 @@ bool askMoveChoice(MoveVerdict &verdict,
 
 void retireSpentPreventShields(Server_Game *game, ResolveRecord &record)
 {
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    const QList<EndOfTurnBuff> buffs = game->getEotBuffs(); // a copy: the loop removes from the live list
+    for (const EndOfTurnBuff &buff : buffs) {
         if (!buff.preventSpent) {
             continue;
         }
@@ -3115,7 +3116,10 @@ int usePreventShields(Server_Game *game,
     const int cardId = card ? card->getId() : -1; // no card: a shield on the player
     int remaining = amount;
     QStringList sources;
-    const QList<EndOfTurnBuff> buffs = game->getEotBuffs();
+    // A shield already spent by this damage event covers the event's other victims first (CR 615.7): taking it out and
+    // re-adding it moves it to the back of the list, so walk the spent ones ahead of the rest.
+    QList<EndOfTurnBuff> buffs = game->getEotBuffs();
+    std::stable_partition(buffs.begin(), buffs.end(), [](const EndOfTurnBuff &b) { return b.preventSpent; });
     for (const EndOfTurnBuff &buff : buffs) {
         if (remaining <= 0) {
             break;

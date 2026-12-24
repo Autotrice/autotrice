@@ -338,4 +338,42 @@ TEST_F(T8589PreventionTest, OnceOnlyShieldCoversEveryVictimOfOneEventThenIsUsedU
     EXPECT_EQ(game->preventShieldOf(0, bearA->getId(), nullptr), 0);
 }
 
+TEST_F(T8589PreventionTest, SpentShieldIsReusedBeforeASecondShieldOnTheSameSource)
+{
+    startGame();
+    Server_Card *bearA = put(players[0], "Test Bear");
+    Server_Card *bearB = put(players[1], "Test Bear");
+    Server_Card *sweepA = put(players[1], "Test Sweep", ZoneNames::STACK);
+    Server_Card *penance1 = put(players[0], "Test Penance", ZoneNames::STACK);
+    Server_Card *penance2 = put(players[2], "Test Penance", ZoneNames::STACK);
+    ASSERT_TRUE(bearA && bearB && sweepA && penance1 && penance2);
+    for (Server_Player *caster : {players[0], players[2]}) {
+        Server_Card *penance = caster == players[0] ? penance1 : penance2;
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(caster, penance, ges), Response::RespOk);
+        if (game->getPendingResolve()) {
+            GameEventStorage picked;
+            ASSERT_EQ(pick(game, caster, sweepA, picked), Response::RespOk);
+        }
+    }
+    auto anyVictimShields = [&]() {
+        int count = 0;
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            count += buff.preventAnyVictim ? 1 : 0;
+        }
+        return count;
+    };
+    ASSERT_EQ(anyVictimShields(), 2);
+
+    // One event, two victims: the first shield covers both, so the second shield is not consumed.
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[1], sweepA, g2), Response::RespOk);
+    EXPECT_EQ(bearA->getDamage(), 0);
+    EXPECT_EQ(bearB->getDamage(), 0);
+    EXPECT_EQ(anyVictimShields(), 1);
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        EXPECT_FALSE(buff.preventSpent);
+    }
+}
+
 } // namespace
