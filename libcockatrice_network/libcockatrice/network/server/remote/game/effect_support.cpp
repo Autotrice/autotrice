@@ -3698,7 +3698,8 @@ int replacedDamageAmount(Server_Game *game,
                          int shield,
                          int *shieldUsed,
                          bool forceUnpreventable,
-                         QString *refusal)
+                         QString *refusal,
+                         QList<int> *retire)
 {
     if (prevented) {
         *prevented = 0;
@@ -3876,7 +3877,9 @@ int replacedDamageAmount(Server_Game *game,
                            spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventAllButN)))) {
                         continue;
                     }
+                    // t8-588: a once-only line belongs to an Effect (it retires it); a permanent's copy never applies.
                     if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
+                        spec.damageAmount.filter.retiresEffect ||
                         !damageLineHits(library, spec.damageAmount.filter, holder, holderPlayer->getPlayerId(), source,
                                         sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
                                         game->getCombat())) {
@@ -3905,6 +3908,14 @@ int replacedDamageAmount(Server_Game *game,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
+            }
+            // t8-588: a once-only amount line (Desperate Gambit) changes one damage event; the caller that passes
+            // @p retire uses the Effect up, and an Effect already listed there is spent.
+            if (retire && spec.damageAmount.filter.retiresEffect) {
+                if (retire->contains(entry.effectId)) {
+                    continue;
+                }
+                retire->append(entry.effectId);
             }
             applyLine(*entry.face, entry.card, entry.controller, entry.lines[i], spec, entry.chosenNumber);
         }
