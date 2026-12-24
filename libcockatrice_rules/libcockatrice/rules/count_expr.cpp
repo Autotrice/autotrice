@@ -6519,6 +6519,13 @@ bool CountExpr::usesRevealedHand() const
     return root && anyNode(*root, [](const Node &node) { return node.targetHand; });
 }
 
+bool CountExpr::usesOwnHandCards() const
+{
+    return root && anyNode(*root, [](const Node &node) {
+               return (node.kind == Node::HandCards && !node.targetHand) || (node.kind == Node::Cards && node.hand);
+           });
+}
+
 bool CountExpr::usesExiledWith() const
 {
     return root && anyNode(*root, [](const Node &node) {

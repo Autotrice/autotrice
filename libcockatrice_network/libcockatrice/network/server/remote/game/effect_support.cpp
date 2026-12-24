@@ -414,14 +414,34 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
+    // #3109: the cards earlier Draw links of this resolve take off @p player's library, which this link finds in the
+    // hand. One that is no longer in the library has been drawn for real and is found where it is.
+    const auto drawnBy = [&](const Server_Player *player) {
+        QList<const Server_Card *> drawn;
+        for (const Server_Card *card : ctx.plannedDrawn ? ctx.plannedDrawn->value(player) : QList<Server_Card *>()) {
+            if (card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::DECK)) {
+                drawn.append(card);
+            }
+        }
+        return drawn;
+    };
     // The cards in @p player's zone @p zoneName once the planned moves above are made.
     const auto cardsIn = [&](const Server_Player *player, const QString &zoneName) {
+        const bool hand = zoneName == QLatin1String(ZoneNames::HAND);
+        const QList<const Server_Card *> drawn =
+            hand || zoneName == QLatin1String(ZoneNames::DECK) ? drawnBy(player) : QList<const Server_Card *>();
         QList<const Server_Card *> cards;
         if (const Server_CardZone *zone = player->getZones().value(zoneName)) {
             for (const Server_Card *card : zone->getCards()) {
-                if (!departed.contains(card)) {
+                if (!departed.contains(card) && !drawn.contains(card)) {
                     cards.append(card);
                 }
+            }
+        }
+        if (hand) {
+            cards += drawn;
+            if (ctx.plannedDiscarded) {
+                cards.removeIf([&](const Server_Card *card) { return ctx.plannedDiscarded->contains(card); });
             }
         }
         cards += arriving.value(player).value(zoneName);
@@ -680,8 +700,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
             }
             if (revealed != ctx.remembered->revealedHands.cend() && countedTarget == player) {
-                bool same = revealed->size() == handCards.size();
-                for (const Server_Card *card : handCards) {
+                // The hand as it is now: the cards an earlier Draw link adds to it are listed too.
+                const Server_CardZone *handZone = player->getZones().value(ZoneNames::HAND);
+                const QList<Server_Card *> shown = handZone ? handZone->getCards() : QList<Server_Card *>();
+                bool same = revealed->size() == shown.size();
+                for (const Server_Card *card : shown) {
                     same = same && revealed->contains(card);
                 }
                 listTargetHand = same;
@@ -691,15 +714,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             listTargetHand = true;
         }
         if (listTargetHand) {
-            QList<const Server_Card *> listed = handCards;
-            if (ctx.plannedDrawn) {
-                // PROMPT-AFTER: cards an earlier Draw link will have put here when this link runs.
-                for (const Server_Card *drawn : ctx.plannedDrawn->value(player)) {
-                    if (!listed.contains(drawn)) {
-                        listed.append(drawn);
-                    }
-                }
-            }
             QList<rules::CardFacts> targetFacts;
             // PARENT-TARGET: the player the parent link's target belongs to (a card's controller, or the
             // targeted player itself).
@@ -710,7 +724,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
                 parentTargetPlayer = each.card ? each.controller : each.player;
             }
-            for (const Server_Card *card : listed) {
+            for (const Server_Card *card : handCards) { // PROMPT-AFTER: with the cards an earlier Draw link adds
                 rules::CardFacts facts = serverrules::factsOf(library, card, mine);
                 placeFacts(facts, card, player, ZoneNames::HAND);
                 facts.ownerKnown = true;
@@ -1401,7 +1415,10 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out, 
         return false;
     }
     const bool listLibrary = expr.usesLibraryCards();
-    if (listLibrary && ctx.readLibraryCards) {
+    // #3109: a hand counted card by card may hold cards an earlier Draw link of this plan takes: still library cards.
+    const bool countsDrawn =
+        expr.usesOwnHandCards() && ctx.plannedDrawn && !ctx.plannedDrawn->value(ctx.caster).isEmpty();
+    if ((listLibrary || countsDrawn) && ctx.readLibraryCards) {
         *ctx.readLibraryCards = true;
     }
     int unsure = 0;
