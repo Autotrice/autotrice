@@ -1135,6 +1135,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
         case TriggerSpec::Event::Exploited:
+        case TriggerSpec::Event::Devoured: // the devoured creature's facts ride on the event (noted with them)
         case TriggerSpec::Event::ZoneChanged:
             scope.hasTriggeredCardFacts = true; // a hidden move carries none, and then the amount stays manual
             scope.hasTriggeredCardController = true;
