@@ -3009,6 +3009,76 @@ public:
                         attachHost = card;
                     }
                 }
+            } else if (ctx.targeted && targets.size() == 1 && targets.first().card && ctx.caster &&
+                       rules::ValidSelector::parse(spec.attachedTo).isSupported()) {
+                // CARD-HOST: `AttachedTo$ Creature.YouCtrl`: the caster picks, among the permanents the selector names
+                // that can host the returning card, the one it enters attached to. One host is taken unasked.
+                const rules::ValidSelector hostSelector = rules::ValidSelector::parse(spec.attachedTo);
+                Server_Card *returning = targets.first().card;
+                struct HostChoice
+                {
+                    Server_Card *card;
+                    Server_Player *controller;
+                };
+                QMap<QString, HostChoice> byKey;
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickCards;
+                prompt.responderId = ctx.caster->getPlayerId();
+                prompt.min = 1;
+                prompt.max = 1;
+                prompt.text = QStringLiteral("Choose a permanent to attach %1 to").arg(nameOf(returning));
+                for (Server_Player *p : ctx.players) {
+                    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                        if (permanent->isOfferedTrigger() || permanent->getFaceDown() || permanent == returning) {
+                            continue;
+                        }
+                        const rules::Match m =
+                            hostSelector.matches(serverrules::factsOf(*ctx.library, permanent, p == ctx.caster));
+                        if (m == rules::Match::Unknown) {
+                            return QStringLiteral("can't tell whether %1 can host the card; attach it by hand")
+                                .arg(nameOf(permanent));
+                        }
+                        if (m != rules::Match::Yes) {
+                            continue;
+                        }
+                        bool unsure = false;
+                        if (!effecthandlers::attachedToRefusal(ctx, returning, targets.first().controller, permanent, p,
+                                                               nullptr, &unsure)
+                                 .isEmpty()) {
+                            if (unsure) {
+                                return QStringLiteral("can't tell whether %1 can host the card; attach it by hand")
+                                    .arg(nameOf(permanent));
+                            }
+                            continue;
+                        }
+                        PromptOption option;
+                        option.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(permanent->getId());
+                        option.label = nameOf(permanent);
+                        option.playerId = p->getPlayerId();
+                        option.zoneName = ZoneNames::TABLE;
+                        option.cardId = permanent->getId();
+                        prompt.options.append(option);
+                        byKey.insert(option.key, {permanent, p});
+                        if (prompt.options.size() > 40) {
+                            return QStringLiteral("too many permanents can host the card; attach it by hand");
+                        }
+                    }
+                }
+                if (prompt.options.isEmpty()) {
+                    return QStringLiteral("no permanent can host %1; resolve it by hand").arg(nameOf(returning));
+                }
+                QString chosenKey;
+                if (prompt.options.size() == 1) {
+                    chosenKey = prompt.options.first().key;
+                } else {
+                    QStringList keys;
+                    if (!ctx.ask(prompt, keys)) {
+                        return {}; // the question is pending
+                    }
+                    chosenKey = keys.first();
+                }
+                attachHost = byKey.value(chosenKey).card;
             }
             attachController = attachHost && attachHost->getZone() &&
                                        attachHost->getZone()->getName() == QLatin1String(ZoneNames::TABLE)
