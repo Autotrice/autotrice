@@ -3033,9 +3033,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
             facts.manaCostKnown = true;
             facts.manaCost = face->manaCost;
-            for (const rules::ScriptAbility &line : face->statics) {
-                if (line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion")) {
-                    ++facts.devotionBonus;
+            // Devotion statics work on the battlefield only, and not once the card has lost its abilities.
+            if (card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
+                const rules::CardFace *effective = faceOf(library, card);
+                for (const rules::ScriptAbility &line : effective ? effective->statics : face->statics) {
+                    if (line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion")) {
+                        ++facts.devotionBonus;
+                    }
                 }
             }
             facts.keywordsKnown = true;

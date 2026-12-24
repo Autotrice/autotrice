@@ -107,4 +107,8 @@ TEST(T8280SpendRules, DevotionStaticAddsOneToEveryColour)
     altar.devotionBonus = 1;
     board.battlefield.append(altar);
     EXPECT_EQ(red.evaluate(board), 3);
+    // Chroma counts the same symbols but is not devotion: the bonus never reaches it.
+    const CountExpr chroma = CountExpr::parseAmount("Count$Chroma.Red", {});
+    ASSERT_TRUE(chroma.isSupported());
+    EXPECT_EQ(chroma.evaluate(board), 2);
 }

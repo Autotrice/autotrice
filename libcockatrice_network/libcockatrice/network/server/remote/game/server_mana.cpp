@@ -6381,6 +6381,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (checked.status == ManaTapResult::Refused) {
             return refusedPayment(result, QStringLiteral("%1: %2").arg(source->getName(), checked.reason));
         }
+        if (!pickTap && checked.status == ManaTapResult::Done && !purpose.sourceRules.isEmpty()) {
+            // ManaRestriction on the spell being paid: mana from a source a rule doesn't allow can't pay for it.
+            const rules::CardFacts sourceFacts = serverrules::factsOf(*library, source, true, false, false, nullptr);
+            for (const rules::SpendSourceRule &rule : purpose.sourceRules) {
+                if (rule.allows(sourceFacts) != rules::Match::Yes) {
+                    return refusedPayment(result, QStringLiteral("%1: this spell can't be paid with mana from that source")
+                                                      .arg(source->getName()));
+                }
+            }
+        }
         if (!pickTap && checked.status == ManaTapResult::Done && checked.restricted) {
             // F4-S2: a tap the caster asked for still works; mana that may not pay for this is an issue.
             const rules::Match answer = checked.restrictionMixed
