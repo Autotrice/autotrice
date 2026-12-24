@@ -94,8 +94,8 @@ const char *kScripts[][2] = {
                  "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigExplore\n"
                  "SVar:TrigExplore:DB$ Explore\n"},
     {"lord", "Name:Test Merfolk Lord\nManaCost:2 U\nTypes:Creature Merfolk\nPT:1/1\n"
-                "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigExplore\n"
-                "SVar:TrigExplore:DB$ Explore | Defined$ Valid Creature.Merfolk+YouCtrl\n"},
+             "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigExplore\n"
+             "SVar:TrigExplore:DB$ Explore | Defined$ Valid Creature.Merfolk+YouCtrl\n"},
     {"twice", "Name:Test Twice Explorer\nManaCost:2 G\nTypes:Creature Scout\nPT:1/1\n"
               "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigExplore\n"
               "SVar:TrigExplore:DB$ Explore | Num$ 2\n"},
@@ -371,7 +371,8 @@ TEST_F(ExploreTest, NumTwoExploresTwiceInOneResolve)
     ASSERT_EQ(request.prompt().options_size(), 2) << "the second explore reveals the nonland Bear";
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {0}, done), Response::RespOk);
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore + 1) << "the first was a land";
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore + 1)
+        << "the first was a land";
     EXPECT_EQ(plusCounters(explorer), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore);
