@@ -67,7 +67,9 @@ TEST(DiscardedAllSpec, UntrackedFormsStayManual)
     EXPECT_TRUE(
         specOf(QStringLiteral("Mode$ DiscardedAll | ValidPlayer$ You | FirstTime$ True | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ DiscardedAll | ValidPlayer$ You | Random$ True | Execute$ X")).supported());
-    EXPECT_FALSE(specOf(QStringLiteral("Mode$ DiscardedAll | ValidCard$ Card.YouCtrl | ValidCause$ Card.YouCtrl | Execute$ X")).supported());
+    EXPECT_FALSE(
+        specOf(QStringLiteral("Mode$ DiscardedAll | ValidCard$ Card.YouCtrl | ValidCause$ Card.YouCtrl | Execute$ X"))
+            .supported());
 }
 
 TEST(DiscardedAllSpec, ActivationLimitIsTheGenericGate)
@@ -77,8 +79,8 @@ TEST(DiscardedAllSpec, ActivationLimitIsTheGenericGate)
 
 TEST(DiscardedAllSpec, ValidCauseJudgesTheCommandsController)
 {
-    const TriggerSpec opp = specOf(QStringLiteral(
-        "Mode$ DiscardedAll | ValidPlayer$ You | ValidCause$ SpellAbility.OppCtrl | Execute$ X"));
+    const TriggerSpec opp =
+        specOf(QStringLiteral("Mode$ DiscardedAll | ValidPlayer$ You | ValidCause$ SpellAbility.OppCtrl | Execute$ X"));
     ASSERT_TRUE(opp.supported());
     EXPECT_TRUE(opp.validCauseSpellAbility);
     EXPECT_EQ(opp.validCausePlayer, TriggerSpec::PlayerFilter::Opponent);
@@ -95,8 +97,8 @@ TEST(DiscardedAllSpec, ValidCauseJudgesTheCommandsController)
     context.sourceIsController = false;
     EXPECT_FALSE(rule->matches(opp, context));
 
-    const TriggerSpec mine = specOf(QStringLiteral(
-        "Mode$ DiscardedAll | ValidPlayer$ Player | ValidCause$ SpellAbility.YouCtrl | Execute$ X"));
+    const TriggerSpec mine = specOf(
+        QStringLiteral("Mode$ DiscardedAll | ValidPlayer$ Player | ValidCause$ SpellAbility.YouCtrl | Execute$ X"));
     ASSERT_TRUE(mine.supported());
     context.sourceKnown = true;
     context.sourceIsController = true;

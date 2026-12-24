@@ -4,9 +4,9 @@
 // known), ValidPlayer$ against whoever discarded. ValidCause$ is read for the spell or ability that made them discard
 // (`SpellAbility[.YouCtrl|.OppCtrl]`), whose controller an effect's discard records; any other cause keeps it manual.
 // Mode$ DiscardedAll: the cards one player discarded in one command, as one batch (judged like ChangesZoneAll's).
-// ValidCause$ is read the same way (the batch carries its command's cause). Not judged, so manual: Random$; "that many" amounts are not yet read. The server notes the event for
-// the Discard effect and for cycling; a card a player moves from hand to graveyard by hand is not a discard to the
-// server.
+// ValidCause$ is read the same way (the batch carries its command's cause). Not judged, so manual: Random$; "that many"
+// amounts are not yet read. The server notes the event for the Discard effect and for cycling; a card a player moves
+// from hand to graveyard by hand is not a discard to the server.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
