@@ -32,40 +32,59 @@ bool ignoresTargetProtection(Server_Game *game,
     if (!game || !game->getAutomateCardEffects() || !caster || (!card && !player)) {
         return false;
     }
-    for (const EffectStaticSource &entry : effectStaticSources(game, library)) {
-        if (!entry.controller) {
-            continue;
-        }
-        const rules::IgnoreProtectionStatic spec = rules::IgnoreProtectionStatic::parse(entry.ability);
+    // One line of a static: @p entry is the Effect hosting it (null for a printed line on a permanent), @p controller
+    // the player who controls the host and @p host the card carrying it.
+    const auto lineIgnores = [&](const rules::ScriptAbility &line, const Server_Player *controller,
+                                 const Server_Card *host, const EffectStaticSource *entry) {
+        const rules::IgnoreProtectionStatic spec = rules::IgnoreProtectionStatic::parse(line);
         if (!spec.isSupported() || spec.hexproof != hexproof) {
-            continue;
+            return false;
         }
-        const bool casterControls = caster->getPlayerId() == entry.controller->getPlayerId();
-        if (spec.rememberedActivator ? !entry.rememberedPlayers.contains(caster->getPlayerId())
-                                     : !spec.activatorMatches(casterControls)) {
-            continue;
+        const bool casterControls = caster->getPlayerId() == controller->getPlayerId();
+        if (spec.rememberedActivator) {
+            if (!entry || !entry->rememberedPlayers.contains(caster->getPlayerId())) {
+                return false;
+            }
+        } else if (!spec.activatorMatches(casterControls)) {
+            return false;
         }
         if (player) {
-            if (spec.playerMatches(player->getPlayerId() == entry.controller->getPlayerId())) {
-                return true;
-            }
-            continue;
+            return spec.playerMatches(player->getPlayerId() == controller->getPlayerId());
         }
         if (!spec.hasCard || !card->getZone()) {
-            continue;
+            return false;
         }
         if (spec.effectSource) {
-            if (entry.card && card == entry.card) {
-                return true;
-            }
-            continue;
+            return host && card == host;
         }
         const int cardControllerId = card->getZone()->getPlayer()->getPlayerId();
-        rules::CardFacts facts = factsOf(library, card, cardControllerId == entry.controller->getPlayerId(),
-                                         card == entry.card, false, entry.card);
-        markRemembered(facts, entry, card);
-        if (spec.card.matches(facts) == rules::Match::Yes) {
+        rules::CardFacts facts =
+            factsOf(library, card, cardControllerId == controller->getPlayerId(), card == host, false, host);
+        if (entry) {
+            markRemembered(facts, *entry, card);
+        }
+        return spec.card.matches(facts) == rules::Match::Yes;
+    };
+    for (const EffectStaticSource &entry : effectStaticSources(game, library)) {
+        if (entry.controller && lineIgnores(entry.ability, entry.controller, entry.card, &entry)) {
             return true;
+        }
+    }
+    // A printed `S:Mode$ IgnoreHexproof | IgnoreShroud` line on a face-up permanent (Glaring Spotlight, Kaya, Bane of
+    // the Dead, Nowhere to Run) applies while that permanent is on the battlefield.
+    for (Server_Player *controller : livePlayers(game)) {
+        for (const Server_Card *host : permanentsOf(controller)) {
+            if (host->getFaceDown() || !exists(host)) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, host);
+            for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+                if (line.api == QLatin1String("IgnoreHexproof") || line.api == QLatin1String("IgnoreShroud")) {
+                    if (lineIgnores(line, controller, host, nullptr)) {
+                        return true;
+                    }
+                }
+            }
         }
     }
     return false;

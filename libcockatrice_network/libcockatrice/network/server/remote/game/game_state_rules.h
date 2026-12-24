@@ -233,7 +233,7 @@ inline bool rsame(const rules::SpentProvenance &a, const rules::SpentProvenance 
            std::equal(std::begin(a.high), std::end(a.high), std::begin(b.high)) &&
            std::equal(std::begin(a.snowLow), std::end(a.snowLow), std::begin(b.snowLow)) &&
            std::equal(std::begin(a.snowHigh), std::end(a.snowHigh), std::begin(b.snowHigh)) &&
-           a.unknownHigh == b.unknownHigh;
+           a.unknownHigh == b.unknownHigh && a.phyrexianLife == b.phyrexianLife;
 }
 
 inline bool rsame(const rules::SpellFacts &a, const rules::SpellFacts &b)

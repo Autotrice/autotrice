@@ -78,11 +78,11 @@ TEST(T8IgnoreProtection, EffectHostedAutumnWillowFormNeedsTheRememberedPlayer)
     EXPECT_FALSE(bare.supported());
 }
 
-TEST(T8IgnoreProtection, PrintedLineStaysManual)
+TEST(T8IgnoreProtection, PrintedRememberedActivatorStaysManual)
 {
-    const CardScript script =
-        CardScript::parse(QStringLiteral("Name:Test\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
-                                         "S:Mode$ IgnoreHexproof | Activator$ You | ValidEntity$ Opponent\n"));
+    const CardScript script = CardScript::parse(
+        QStringLiteral("Name:Test\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
+                       "S:Mode$ IgnoreHexproof | Activator$ Player.IsRemembered | ValidEntity$ Opponent\n"));
     const FaceSupport s = checkSupport(script.faces[0]);
     EXPECT_TRUE(s.vetoedByStatic);
     bool named = false;
