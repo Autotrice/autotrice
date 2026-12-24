@@ -716,10 +716,14 @@ TEST_F(ZoneEffectTest, HandOriginSupportCheck)
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ Remembered"))
                     .isEmpty());
+    // #2979: a card picked from the hand may go to the graveyard.
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Graveyard | ChangeType$ Card")),
+              QStringList{});
     // What stays manual.
-    EXPECT_FALSE(checkAbilityLink(
-                     ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Graveyard | ChangeType$ Card"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Hand | ChangeType$ Card"))
+            .isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse(
                              "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature.cmcLEX"))
