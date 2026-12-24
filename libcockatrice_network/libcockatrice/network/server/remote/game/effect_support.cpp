@@ -4507,6 +4507,20 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
             }
         }
     }
+    // An Animate-granted "doesn't untap during your untap step while it has a <type> counter" line.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.untapHeldCounter.isEmpty() || buff.targetPlayerId != activePlayerId) {
+            continue;
+        }
+        for (const Server_Card *card : activeTable->getCards()) {
+            const int counterId = card->counterIdForType(buff.untapHeldCounter);
+            const std::pair<int, int> entry{activePlayerId, card->getId()};
+            if (card->getId() == buff.targetCardId && card->getTapped() && counterId >= 0 &&
+                card->getCounter(counterId) > 0 && !out.contains(entry)) {
+                out.append(entry);
+            }
+        }
+    }
     // C4: an Effect's `Event$ Untap | ValidCard$ <selector>.IsRemembered` line holds the cards it remembers.
     for (const serverrules::EffectReplacementSource &effect : serverrules::effectReplacementSources(game, library)) {
         for (int i = 0; i < effect.lines.size(); ++i) {

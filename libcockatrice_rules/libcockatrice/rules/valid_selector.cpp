@@ -2773,7 +2773,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         "!EnchantedBy", "!AttachedBy", "!FortifiedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf", "attacking",
         "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl", "nonToken",
         "copiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "Kicked", "evoked",
-        "blitzed", "dashed", "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou",
+        "blitzed", "dashed", "impended", "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou",
         "!wasCastFromYourHand", "wasCastFromExile", "wasCastFromGraveyard", "wasCast", "wasCastByYou",
         "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou",
         "wasCastFromTheirHand", "wasCastFromYourLibrary", "wasCastFromCommand", "hasXCost", "IsCommander",
@@ -4435,6 +4435,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.activatedKnown ? Match::Unknown : card.activatedThisTurn ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("blitzed")) {
         m = !card.blitzedKnown ? Match::Unknown : card.blitzed ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("impended")) {
+        m = !card.impendedKnown ? Match::Unknown : card.impended ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("dashed")) {
         m = !card.dashedKnown ? Match::Unknown : card.dashed ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("evoked")) {

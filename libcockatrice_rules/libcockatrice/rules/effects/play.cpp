@@ -57,6 +57,11 @@ QString playSASelector(const QString &part)
     const QString text = part.trimmed();
     const int dot = int(text.indexOf(QLatin1Char('.')));
     const QString base = dot < 0 ? text : text.left(dot);
+    // `SpellAbility.Land`: playing a land is the one non-spell play, so the card must be a land. Any other property
+    // of a bare SpellAbility (an ability kind, not a card fact) is not read.
+    if (base == QLatin1String("SpellAbility")) {
+        return dot >= 0 && text.mid(dot + 1) == QLatin1String("Land") ? QStringLiteral("Card.Land") : QString();
+    }
     if (!bases.contains(base)) {
         return {};
     }

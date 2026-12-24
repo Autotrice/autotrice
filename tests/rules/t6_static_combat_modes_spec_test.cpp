@@ -83,11 +83,10 @@ TEST(T6StaticCombatModes, CanAttackIfHasteValidTargetStaysManual)
     expectManual(QStringLiteral("Mode$ CanAttackIfHaste | ValidTarget$ Opponent,Planeswalker.OppCtrl"));
 }
 
-// Angelic Arbiter: "each opponent who cast a spell this turn can't attack with creatures" - the selector property
-// `castSpellThisTurn` is not one the server judges on a player.
-TEST(T6StaticCombatModes, CantAttackOpponentWhoCastSpellStaysManual)
+// Angelic Arbiter: "each opponent who cast a spell this turn can't attack with creatures", read since #3220.
+TEST(T6StaticCombatModes, CantAttackOpponentWhoCastSpellIsRead)
 {
-    expectManual(QStringLiteral("Mode$ CantAttack | ValidCard$ Creature.ControlledBy Opponent.castSpellThisTurn"));
+    expectSupported(QStringLiteral("Mode$ CantAttack | ValidCard$ Creature.ControlledBy Opponent.castSpellThisTurn"));
 }
 
 // Pramikon, Sky Rampart / Mystic Barrier: only the nearest opponent in the chosen direction may be attacked; the

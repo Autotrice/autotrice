@@ -179,11 +179,14 @@ TEST(RepeatEachOwnParams, LoopChangingHeaderParamsStayManual)
     for (const char *header :
          {"RepeatPlayers$ Player | RepeatTypesFrom$ Card", "RepeatPlayers$ Player | RepeatTargeted$ True",
           "RepeatPlayers$ Player | AmountFromVotes$ True", "RepeatPlayers$ Player | NextTurnForEachPlayer$ True",
-          "RepeatPlayers$ Player | Optional$ True | OptionPrompt$ Clone them?",
           "RepeatPlayers$ Player | LoseLifeMap$ True", "RepeatPlayers$ Player | RepeatSpellAbilities$ Spell.OppCtrl"}) {
         const RepeatEachPlan plan = planFor(QString::fromLatin1(header));
         EXPECT_FALSE(plan.isSupported()) << header;
     }
+    // One question to the caster before the first pass is read since #3168.
+    const RepeatEachPlan may =
+        planFor(QStringLiteral("RepeatPlayers$ Player | Optional$ True | OptionPrompt$ Clone them?"));
+    EXPECT_TRUE(may.isSupported()) << may.reasons.join(",").toStdString();
 }
 
 TEST(RepeatEachOwnParams, NestedRepeatEachStaysManual)
@@ -204,7 +207,12 @@ TEST(RepeatEachOwnParams, DefinedCardsFormsTheIterationCanNotNameStayManual)
     const RepeatEachPlan chosen = planFor(QStringLiteral("DefinedCards$ ChosenCard"));
     EXPECT_TRUE(chosen.isSupported()) << chosen.reasons.join(",").toStdString();
     EXPECT_TRUE(chosen.fromChosen);
-    for (const char *defined : {"RememberedCard", "RememberedLKI", "Remembered.Plains", "DirectRemembered.Land"}) {
+    // Remembered cards as they last were, and those of a type, are read since #3223.
+    for (const char *defined : {"RememberedLKI", "Remembered.Plains"}) {
+        const RepeatEachPlan plan = planFor(QStringLiteral("DefinedCards$ %1").arg(QString::fromLatin1(defined)));
+        EXPECT_TRUE(plan.isSupported()) << defined << ": " << plan.reasons.join(",").toStdString();
+    }
+    for (const char *defined : {"RememberedCard", "DirectRemembered.Land"}) {
         const RepeatEachPlan plan = planFor(QStringLiteral("DefinedCards$ %1").arg(QString::fromLatin1(defined)));
         EXPECT_FALSE(plan.isSupported()) << defined;
         EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.DefinedCards:")))
