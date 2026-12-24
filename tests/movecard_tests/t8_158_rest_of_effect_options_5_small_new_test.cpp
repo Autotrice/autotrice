@@ -349,17 +349,62 @@ TEST_F(EffectOptionsTest, YourLastCombatBarsTheLastCombatAcrossTurnsAndOnlyForIt
     game->setActivePhase(4);
     CardRulesState::CharmPick pick;
     pick.ability = "DBDraw,DBGain,DBHurt";
-    pick.epoch = game->getTurnEpoch() - 1; // a combat in an earlier turn
+    pick.epoch = game->getTurnEpoch();
     pick.combat = 1;
     pick.playerId = p->getPlayerId();
     pick.modes = {"DBDraw"};
     echo->charmPicks().append(pick);
+    game->nextTurn(true);
+    game->nextTurn(true);
+    ASSERT_EQ(game->getActivePlayer(), p->getPlayerId());
+    ASSERT_NE(game->getTurnEpoch(), pick.epoch);
+    game->setActivePhase(4); // a combat in a later turn
     const rules::ScriptAbility charm =
         rules::ScriptAbility::parse("DB$ Charm | Choices$ DBDraw,DBGain,DBHurt | ChoiceRestriction$ YourLastCombat");
     EXPECT_TRUE(effecthandlers::charmModeBarred(echo, game, p->getPlayerId(), charm, "DBDraw"));
     EXPECT_FALSE(effecthandlers::charmModeBarred(echo, game, p->getPlayerId(), charm, "DBGain"));
     // Another player's combat memory is not "yours".
     EXPECT_FALSE(effecthandlers::charmModeBarred(echo, game, players[1]->getPlayerId(), charm, "DBDraw"));
+}
+
+TEST_F(EffectOptionsTest, YourLastCombatIsTheLastCombatEvenWhenNothingWasPickedInIt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePlayer(p->getPlayerId());
+    Server_Card *echo = put(p, "Test Echo", ZoneNames::TABLE);
+    ASSERT_NE(echo, nullptr);
+    const rules::ScriptAbility charm =
+        rules::ScriptAbility::parse("DB$ Charm | Choices$ DBDraw,DBGain,DBHurt | ChoiceRestriction$ YourLastCombat");
+    const auto barred = [&](const char *mode) {
+        return effecthandlers::charmModeBarred(echo, game, p->getPlayerId(), charm, mode);
+    };
+    game->setActivePhase(4);
+    CardRulesState::CharmPick pick;
+    pick.ability = "DBDraw,DBGain,DBHurt";
+    pick.epoch = game->getTurnEpoch();
+    pick.combat = 1;
+    pick.playerId = p->getPlayerId();
+    pick.modes = {"DBDraw"};
+    echo->charmPicks().append(pick);
+
+    // After that combat, in the same turn's second main phase, it is the last combat: Draw is barred.
+    game->setActivePhase(9);
+    EXPECT_TRUE(barred("DBDraw"));
+    EXPECT_FALSE(barred("DBGain"));
+
+    // The next combat: the pick was made in its previous combat, so Draw is barred.
+    game->setActivePhase(4);
+    ASSERT_EQ(game->getTurnHistory()->combatsBegun, 2);
+    EXPECT_TRUE(barred("DBDraw"));
+
+    // The combat after that: nothing was picked in combat 2, so every mode is offered again.
+    game->setActivePhase(9);
+    game->setActivePhase(4);
+    ASSERT_EQ(game->getTurnHistory()->combatsBegun, 3);
+    EXPECT_FALSE(barred("DBDraw"));
+    EXPECT_FALSE(barred("DBGain"));
+    EXPECT_FALSE(barred("DBHurt"));
 }
 
 TEST_F(EffectOptionsTest, StackableFalseKeepsEffectsThatRememberDifferentCards)

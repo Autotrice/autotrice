@@ -7,13 +7,13 @@
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_game.h"
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <limits>
 
 namespace
 {
@@ -32,16 +32,37 @@ bool knownRestriction(const QString &restriction)
 /// orders one player's combats; `combat` is 0 for a pick made outside combat, which is never a combat pick.
 using CombatId = QPair<int, int>;
 
-/// The combat being played right now, as the picks record it. Outside combat (or when @p casterId is not the active
-/// player, whose combat it would be) there is none, so `combat` is 0; a later pick then treats the newest recorded
-/// combat as the last one.
+/// Whether @p casterId is in a combat of theirs right now: the active player, between beginning of combat and end of
+/// combat. After combat (the second main phase) there is none; the combat that just ended is then their last one.
+bool inOwnCombat(const Server_Game *game, int casterId)
+{
+    return game && casterId == game->getActivePlayer() && game->getActivePhase() >= combat::FIRST_PHASE - 1 &&
+           game->getActivePhase() <= combat::LAST_PHASE;
+}
+
+/// The combat being played right now, as the picks record it. Outside combat there is none, so `combat` is 0.
 CombatId currentCombat(const Server_Game *game, int casterId)
 {
-    if (!game || casterId != game->getActivePlayer()) {
+    if (!inOwnCombat(game, casterId)) {
         return {game ? game->getTurnEpoch() : -1, 0};
     }
     const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
     return {game->getTurnEpoch(), history ? history->combatsBegun : 0};
+}
+
+/// The player's last combat before the current one, from the combats recorded as each began (not from the picks, so a
+/// combat in which nothing was picked still counts); {-1, 0} when there is none.
+CombatId lastCombatOf(const Server_Game *game, int casterId)
+{
+    const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+    if (!history) {
+        return {-1, 0};
+    }
+    QList<QPair<int, int>> log = history->combatLog.value(casterId);
+    if (inOwnCombat(game, casterId) && !log.isEmpty() && log.last() == currentCombat(game, casterId)) {
+        log.removeLast(); // the combat in progress is not the last one
+    }
+    return log.isEmpty() ? CombatId{-1, 0} : log.last();
 }
 
 /// The permanent that remembers (the source, while it is on a battlefield), or nullptr.
@@ -201,25 +222,10 @@ bool effecthandlers::charmModeBarred(const Server_Card *source,
     }
     const QString ability = charm.param(QStringLiteral("Choices"));
     const QList<CardRulesState::CharmPick> &picks = source->getCharmPicks();
-    // YourLastCombat: "choose one that wasn't chosen during your last combat". The last combat is the newest one
-    // this player picked in before the current combat; picks made in the current combat don't count (the Oracle
-    // wording asks about the previous one), and a pick made outside combat is not a combat pick at all.
-    CombatId lastCombat{-1, 0};
-    if (restriction == kYourLastCombat) {
-        CombatId now = currentCombat(game, casterId);
-        if (now.second <= 0) {
-            now.second = std::numeric_limits<int>::max(); // outside combat every recorded combat is in the past
-        }
-        for (const CardRulesState::CharmPick &pick : picks) {
-            if (pick.ability != ability || pick.playerId != casterId || pick.combat <= 0) {
-                continue;
-            }
-            const CombatId id{pick.epoch, pick.combat};
-            if (id < now && id > lastCombat) {
-                lastCombat = id;
-            }
-        }
-    }
+    // YourLastCombat: "choose one that wasn't chosen during your last combat". The last combat is the one before the
+    // current combat in this player's record of combats (picks made in the current combat don't count, and a pick made
+    // outside combat is not a combat pick at all).
+    const CombatId lastCombat = restriction == kYourLastCombat ? lastCombatOf(game, casterId) : CombatId{-1, 0};
     for (const CardRulesState::CharmPick &pick : picks) {
         if (pick.ability != ability) {
             continue;
