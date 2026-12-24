@@ -729,6 +729,8 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
     state.setAttacks(after);
     state.setIssues(issues);
     clearDroppedAttackers(game, ges, before, -1, -1);
+    // A static that reads "attacking" no longer applies to the dropped attacker.
+    game->recomputeStatics(ges);
     lockBlocksIfAllConfirmed(game, ges);
     sendChanged(game, ges);
     return true;
@@ -756,6 +758,8 @@ void reset(Server_Game *game, GameEventStorage &ges)
             }
         }
     }
+    // CR 506.4 / 511.3: statics that read "attacking" stop applying once combat ends.
+    game->recomputeStatics(ges);
     if (active) {
         sendChanged(game, ges);
     }

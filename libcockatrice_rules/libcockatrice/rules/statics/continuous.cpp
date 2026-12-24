@@ -350,7 +350,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             const bool combatAffected = grant.present && grant.zones.names(QStringLiteral("Battlefield"));
             // `Creature.attacking ChosenPlayer`: a P/T static reads the attack's defender from the combat state and
             // the chosen player from its source card (PtStatic::parse reads the same selector the same way).
-            const bool attackingAffected = !pt.defining && pt.kind != PtStatic::None;
+            // Goad$ and RemoveAllAbilities$ skip valid: reasons in their own readers, so a line carrying either (or an
+            // unsupported P/T line) keeps the refusal here.
+            const bool attackingAffected = ptOnOthers && !goad.present && !loseAbilities.present;
             for (const QString &part :
                  ValidSelector::parse(selector, false, false, combatAffected, false, false, false, attackingAffected)
                      .unsupported) {

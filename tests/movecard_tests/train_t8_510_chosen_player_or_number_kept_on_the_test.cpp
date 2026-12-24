@@ -346,4 +346,33 @@ TEST_F(ChosenAttackTest, WithoutAChoiceNobodyGetsThePump)
     EXPECT_EQ(bear->getPT(), "2/2");
 }
 
+TEST_F(ChosenAttackTest, ThePumpEndsWithTheCombat)
+{
+    startGame();
+    Server_Card *wisp = put(players[0], "Test Wisp");
+    ASSERT_NE(wisp, nullptr);
+    wisp->setChosenPlayerId(players[1]->getPlayerId());
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *bear = attackWith(players[1]->getPlayerId());
+    EXPECT_EQ(bear->getPT(), "3/2");
+    game->setActivePhase(9); // second main phase: CR 506.4 / 511.3
+    EXPECT_EQ(bear->getPT(), "2/2");
+}
+
+TEST_F(ChosenAttackTest, MixedLinesKeepTheirRefusals)
+{
+    for (const char *extra : {"RemoveAllAbilities$ True", "Goad$ True"}) {
+        const QString text = QStringLiteral("Name:Test\nManaCost:2\nTypes:Creature Spirit\nPT:1/1\n"
+                                            "S:Mode$ Continuous | Affected$ Creature.attacking ChosenPlayer | "
+                                            "AddPower$ 1 | ") +
+                             QString::fromLatin1(extra) + QLatin1Char('\n');
+        const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+        bool refused = !support.vetoReasons.isEmpty();
+        for (const rules::AbilitySupport &ability : support.abilities) {
+            refused = refused || !ability.supported;
+        }
+        EXPECT_TRUE(refused) << extra;
+    }
+}
+
 } // namespace
