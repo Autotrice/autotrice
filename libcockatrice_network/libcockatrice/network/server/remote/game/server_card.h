@@ -510,6 +510,9 @@ struct CardRulesState
     /// KW-DASH, server-only: CostPayer charged the card's dash cost (CR 702.109), so its haste and return to hand
     /// apply. Z, R, U as evoked.
     bool dashed = false;
+    /// KW-IMPENDING, server-only: CostPayer charged the card's impending cost (CR 702.176), so it enters with time
+    /// counters and is not a creature while it has one. Z, R, U as evoked; kept on the battlefield.
+    bool impended = false;
     /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
     /// text. Z, R, U as evoked.
     bool overloaded = false;
@@ -1383,6 +1386,14 @@ public:
     void setDashed(bool value)
     {
         rules.dashed = value;
+    }
+    bool isImpended() const
+    {
+        return rules.impended;
+    }
+    void setImpended(bool value)
+    {
+        rules.impended = value;
     }
     void setBlitzed(bool value)
     {

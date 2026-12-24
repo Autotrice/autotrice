@@ -641,6 +641,18 @@ void parseReplacements(AnimateSpec &spec, const QString &value, const QMap<QStri
         refuse(spec, QStringLiteral("svar-missing:") + name);
         return;
     }
+    // "Doesn't untap during your untap step while it has a <TYPE> counter" (Glyph of Delusion, Mindbender Spores).
+    {
+        const QMap<QString, QString> untap = lineParams(svars, name, "Event", "Untap");
+        static const QRegularExpression held(QStringLiteral("^Card\\.Self\\+counters_GE1_([A-Za-z0-9_]+)$"));
+        const QRegularExpressionMatch m = held.match(untap.value(QStringLiteral("ValidCard")));
+        if (!untap.isEmpty() && m.hasMatch() && untap.size() == 3 &&
+            untap.value(QStringLiteral("ValidStepTurnToController")) == QLatin1String("You") &&
+            untap.value(QStringLiteral("Layer")) == QLatin1String("CantHappen")) {
+            spec.untapHeldCounter = m.captured(1);
+            return;
+        }
+    }
     QMap<QString, QString> event = lineParams(svars, name, "Event", "Moved");
     const QString bodyName = event.take(QStringLiteral("ReplaceWith"));
     if (event.value(QStringLiteral("ActiveZones")) == QLatin1String("Battlefield")) {
