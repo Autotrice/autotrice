@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_attach.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -1493,8 +1494,9 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         const QString castFrom =
             !item.card->getEnteredCastFrom().isEmpty() ? item.card->getEnteredCastFrom() : item.card->getCastFromZone();
         if (!castFrom.isEmpty()) {
-            facts.teamworkKnown = true;
-            facts.teamwork = false;
+            const std::optional<bool> teamwork = rules::teamworkPaid(facts.keywords, item.card->getTeamwork());
+            facts.teamworkKnown = teamwork.has_value();
+            facts.teamwork = teamwork.value_or(false);
             facts.escapedKnown = true;
             bool hasEscape = false;
             for (const QString &keyword : facts.keywords) {
@@ -1633,8 +1635,9 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     if (!castZone.isEmpty()) {
         // T6U-CAST-FLAGS: the server never offers the teamwork additional cost, so a cast it saw was not cast
         // that way; an escape is a graveyard cast of a card with the Escape ability (CR 702.138b).
-        facts.teamworkKnown = true;
-        facts.teamwork = false;
+        const std::optional<bool> teamwork = rules::teamworkPaid(facts.keywords, card->getTeamwork());
+        facts.teamworkKnown = teamwork.has_value();
+        facts.teamwork = teamwork.value_or(false);
         facts.escapedKnown = true;
         bool hasEscape = false;
         for (const QString &keyword : facts.keywords) {

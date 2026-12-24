@@ -1275,9 +1275,13 @@ public:
                 keywordIds.append(QString::number(game->getPlayBook().addCastKeyword(grant)));
                 continue;
             }
-            const rules::CardFace *face = serverrules::faceOf(*library, card);
-            // A card without a mana cost has a Flashback nobody can pay (CR 118.6): it isn't offered.
-            if (!face || !rules::hasPayableManaCost(face->manaCost)) {
+            // FLASHBACK-GRANT: a `Flashback:<plain mana>` prices the cast instead of the card's own cost; a bare
+            // Flashback uses the card's mana cost (CR 118.6: no payable mana cost -> not offered; split cards in the
+            // graveyard check either half via canFlashbackForManaCost).
+            const QString keyword = link.param(QStringLiteral("KW")).trimmed();
+            const QString altCost =
+                keyword.startsWith(QLatin1String("Flashback:")) ? keyword.mid(10).trimmed() : QString();
+            if (altCost.isEmpty() && !serverrules::canFlashbackForManaCost(*library, card)) {
                 continue;
             }
             serverrules::PlayPermission g;
@@ -1290,11 +1294,7 @@ public:
             g.duration = serverrules::PlayDuration::ThisTurn;
             g.epoch = game->getTurnHistoryEpoch();
             g.exileAfter = true;
-            // FLASHBACK-GRANT: a `Flashback:<plain mana>` prices the cast instead of the card's own cost.
-            const QString keyword = link.param(QStringLiteral("KW")).trimmed();
-            if (keyword.startsWith(QLatin1String("Flashback:"))) {
-                g.altManaCost = keyword.mid(10).trimmed();
-            }
+            g.altManaCost = altCost;
             g.card = card;
             g.cardZoneChanges = card->getZoneChanges();
             const QString key = grantKey(g);

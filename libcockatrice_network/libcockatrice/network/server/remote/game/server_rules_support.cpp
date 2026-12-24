@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/ability_change.h>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -3215,8 +3216,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             const QString &castFrom =
                 zone->getName() == ZoneNames::STACK ? card->getCastFromZone() : card->getEnteredCastFrom();
             if (!castFrom.isEmpty()) {
-                facts.teamworkKnown = true;
-                facts.teamwork = false;
+                const std::optional<bool> teamwork = rules::teamworkPaid(facts.keywords, card->getTeamwork());
+                facts.teamworkKnown = teamwork.has_value();
+                facts.teamwork = teamwork.value_or(false);
                 facts.escapedKnown = true;
                 bool hasEscape = false;
                 for (const QString &keyword : facts.keywords) {
@@ -5044,6 +5046,23 @@ rules::Match phaseGateHolds(Server_Game *game,
             return rules::Match::Unknown;
         }
         if (!context->attackedHasMostLife) {
+            return rules::Match::No;
+        }
+    } else if (spec.designation == rules::TriggerSpec::DesignationCondition::AttackerHasUnattackedOpponent) {
+        // `Player.OpponentOf TriggeredAttackingPlayer+!Defending`: some other player in the game is not among the
+        // players this declaration attacks. Only the attack event names the attacker and the attacked players.
+        if (!context || !context->attackedPlayersKnown || context->attackerPlayerId < 0) {
+            return rules::Match::Unknown;
+        }
+        bool found = false;
+        for (const Server_Player *other : livePlayers(game)) {
+            if (other->getPlayerId() != context->attackerPlayerId &&
+                !context->attackedPlayerIds.contains(other->getPlayerId())) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
             return rules::Match::No;
         }
     } else if (spec.designation != rules::TriggerSpec::DesignationCondition::None) {

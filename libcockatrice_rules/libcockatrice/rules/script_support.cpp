@@ -7521,14 +7521,17 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
         }
         return true;
     }
-    static const QSet<QString> markers = {"Living Weapon"};
+    // SPLIT-SECOND: CardScript::parse expands the keyword into the two stack-zone statics the `S:` checks judge.
+    // OPTIONAL-UNTAP: the player keeps the card tapped with the doesn't-untap toggle the untap step already honours.
+    static const QSet<QString> markers = {"Living Weapon", "Split second"};
     if (markers.contains(family)) {
         if (text != family) {
             reason = QStringLiteral("keyword:%1.shape").arg(family);
         }
         return true;
     }
-    static const QSet<QString> sentences = {"Prevent all damage that would be dealt to CARDNAME.",
+    static const QSet<QString> sentences = {"You may choose not to untap CARDNAME during your untap step.",
+                                            "Prevent all damage that would be dealt to CARDNAME.",
                                             "Prevent all damage that would be dealt by CARDNAME.",
                                             "Prevent all damage that would be dealt to and dealt by CARDNAME.",
                                             "Prevent all combat damage that would be dealt to CARDNAME.",
@@ -8302,6 +8305,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             if (line.trimmed() != QLatin1String("Bargain")) {
                 entry.reasons.append(QStringLiteral("keyword:Bargain.shape"));
+            }
+        } else if (entry.family == QLatin1String("Teamwork")) {
+            // CR 702.194 Teamwork N: the optional tap-creatures additional cost is asked as the spell is cast
+            // (ExtraCostChoice); the spell reads whether it was paid through Card.Self+Teamwork / Count$Teamwork.
+            entry.recognised = true;
+            if (!ExtraCostChoice::forFace(face).isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Teamwork.shape"));
             }
         } else if (entry.family == QLatin1String("Dredge")) {
             // KW-DREDGE: `K:Dredge:N` (integer N >= 1). The server (planDrawReplacement) leaves any draw manual

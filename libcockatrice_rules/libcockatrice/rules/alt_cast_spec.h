@@ -13,6 +13,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -156,8 +157,11 @@ inline const QString kEntwineModeKey = QStringLiteral("$entwine$");
  */
 struct ExtraCostChoice
 {
-    bool has = false;    ///< the face has the keyword
+    bool has = false;      ///< the face has the keyword
     bool optional = false; ///< `K:Bargain`: the last option is "Don't pay" (an empty cost); the sacrifice is option 0
+    /// `K:Teamwork:N` (CR 702.194): optional too; option 0 taps any number of creatures (the cost holds a one-creature
+    /// tap pick that the payment widens) whose total power is at least this. Zero for every other choice.
+    int teamworkPower = 0;
     QList<Cost> options; ///< one per cost field, in script order (an unusable field is kept so indexes stay aligned)
     QStringList texts;   ///< each option as written, for the prompt
     QStringList reasons; ///< why an option can't be used (`cost:Blight`, `cost:two-picks`, `cost:X`); none when all can
@@ -170,6 +174,11 @@ struct ExtraCostChoice
     /// The choice of @p face's first `AlternateAdditionalCost` line; has is false when it has none.
     static ExtraCostChoice forFace(const CardFace &face);
 };
+
+/// KW-TEAMWORK: whether a spell was cast with the teamwork additional cost, from the answer the server recorded
+/// (@p recorded: -1 not asked, 0 no, 1 yes) and the spell's keyword lines. A spell without `K:Teamwork` was not cast
+/// that way; one with it and no record (a manual cast) stays unknown.
+[[nodiscard]] std::optional<bool> teamworkPaid(const QStringList &keywords, int recorded);
 
 /// ALT-S3: `Condition$ Kicked` on an ability link ("if this spell was kicked"). Other Condition$ values and
 /// `Condition$ Kicked <n>` are not this.
@@ -261,6 +270,10 @@ struct AltCostPick
     /// `GainLife<N/Player.Other>`: every other player gains the life (not just one opponent of the payer's choice).
     bool eachOther = false;
     int count = 1;
+    /// Teamwork: any number of cards (at least one) may be picked, not exactly `count`; the picked cards' total power
+    /// must reach minTotalPower. Set by the payment, never by the parser.
+    bool anyCount = false;
+    int minTotalPower = 0;
     ValidSelector selector; ///< the cards that may be picked (card kinds), without the colour words
     /// Forge writes `;` for "or" (`Sac<1/Creature.Other;Artifact>`): the further card kinds that may be picked.
     QList<ValidSelector> alternates;

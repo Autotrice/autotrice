@@ -3262,9 +3262,16 @@ QString CombatResolver::deal(Server_Player *dealer,
                 removal.applies && !removal.useShield
                     ? 0
                     : game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
-            amount = effectsupport::replacedDamageAmount(
-                game, library, source, controller->getPlayerId(), victim, victimCard, a.amount(), true, &stoppedByLines,
-                &linesBy, removal.applies ? nullptr : &countersOwed, &counterKind, shield, &shieldUsed);
+            // t8-588: a fresh list per assignment, so every assignment of the one damage event is changed; the Effects
+            // it names are used up once, after the event.
+            QList<int> amountEffectsUsed;
+            amount = effectsupport::replacedDamageAmount(game, library, source, controller->getPlayerId(), victim,
+                                                         victimCard, a.amount(), true, &stoppedByLines, &linesBy,
+                                                         removal.applies ? nullptr : &countersOwed, &counterKind,
+                                                         shield, &shieldUsed, false, nullptr, &amountEffectsUsed);
+            for (int effectId : amountEffectsUsed) {
+                tokenEffectsUsed.insert(effectId);
+            }
             if (removal.applies && amount > 0 &&
                 !effectsupport::damageCantBePrevented(game, library, source, controller->getPlayerId(), true)) {
                 // F2-7: prevented; the counters come off once, after all the damage of the step.

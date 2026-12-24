@@ -2758,7 +2758,11 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         if (const serverrules::FaceChoice chosenFace =
                 serverrules::chooseFace(*game->getRoom()->getServer()->getCardScriptLibrary(), spell)) {
             // KW-BARGAIN: the answer is the bargained state; the resolve does not ask it again.
-            if (rules::ExtraCostChoice::forFace(chosenFace.script->faces[chosenFace.face]).optional) {
+            const rules::ExtraCostChoice answered =
+                rules::ExtraCostChoice::forFace(chosenFace.script->faces[chosenFace.face]);
+            if (answered.teamworkPower > 0) {
+                spell->setTeamwork(index == 0 ? 1 : 0); // KW-TEAMWORK: the tap is charged with the payment
+            } else if (answered.optional) {
                 spell->setBargained(index == 0 ? 1 : 0);
             }
         }
@@ -3424,6 +3428,19 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         ges.enqueueGameEvent(event, playerId);
         return check.unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
     }
+    // CAST-RESTRICT: cycling is an activated ability, so CantBeActivated (split second) reaches it in the hand.
+    {
+        static const rules::ScriptAbility cyclingAbility = rules::ScriptAbility::parse(QStringLiteral("AB$ Cycling"));
+        if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &cyclingAbility);
+            !forbidden.isEmpty()) {
+            gaplog::recordGap(game, QStringLiteral("refused:cycling"), cardName, {}, QStringLiteral("CantBeActivated"),
+                              forbidden, QStringLiteral("activate"));
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason(forbidden.toStdString());
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
+    }
 
     QStringList issues;
     if (cmd.pay_cost()) {
@@ -3630,6 +3647,19 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         event.set_reason(refusal.toStdString());
         ges.enqueueGameEvent(event, playerId);
         return unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
+    }
+    // CAST-RESTRICT: unearth is an activated ability, so CantBeActivated (split second) reaches it in the graveyard.
+    {
+        static const rules::ScriptAbility unearthAbility = rules::ScriptAbility::parse(QStringLiteral("AB$ Unearth"));
+        if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &unearthAbility);
+            !forbidden.isEmpty()) {
+            gaplog::recordGap(game, QStringLiteral("refused:unearth"), cardName, {}, QStringLiteral("CantBeActivated"),
+                              forbidden, QStringLiteral("activate"));
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason(forbidden.toStdString());
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
     }
 
     QStringList issues;
@@ -4461,7 +4491,9 @@ bool Server_Player::openCostPrompt(Server_Card *spell,
     pending.cardId = spell->getId();
     pending.cardName = result.cardName;
     pending.spec.kind = result.altPick.players ? PromptSpec::PickMode : PromptSpec::PickCards;
-    pending.spec.min = result.altPick.convoke ? 0 : result.altPick.count; // convoke: any number, none included
+    pending.spec.min = result.altPick.convoke
+                           ? 0
+                           : (result.altPick.anyCount ? 1 : result.altPick.count); // convoke: any number, none included
     pending.spec.max = result.altPick.count;
     pending.spec.text = result.altPick.text;
     for (const CostPayResult::AltPickOption &option : result.altPick.options) {

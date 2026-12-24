@@ -85,10 +85,21 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     // ZONE-WORDS: the zones the static is active in, read by the one shared helper. A flash grant from an emblem or
     // effect in the command zone is read; `All` (every zone) is kept as a flag.
     QSet<QString> activeZones = {QStringLiteral("Battlefield")};
-    if (out.kind == CastWithFlash) {
+    if (out.kind == CastWithFlash || out.kind == CantBeCast) {
         activeZones.insert(QStringLiteral("Command"));
     }
     bool commandZone = false;
+    // SPLIT-SECOND: `EffectZone$ Stack` on a cast or activation restriction is active while the card is on the stack.
+    if (out.kind == CantBeCast || out.kind == CantBeActivated) {
+        const QStringList zoneWords =
+            ability.param(QStringLiteral("EffectZone")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (const QString &zone : zoneWords) {
+            if (zone.trimmed().compare(QLatin1String("Stack"), Qt::CaseInsensitive) == 0) {
+                out.stackZone = true;
+                activeZones.insert(QStringLiteral("Stack"));
+            }
+        }
+    }
     // A `Card.Self` CantBeCast on a list of off-battlefield zones (Haakon: `EffectZone$ Graveyard,Hand,Library,Command,
     // Stack`) restricts the card itself wherever it is cast from, so it reads as the every-zone self static.
     bool selfZoneList = false;

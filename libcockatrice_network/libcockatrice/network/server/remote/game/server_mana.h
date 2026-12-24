@@ -221,6 +221,10 @@ struct ManaRecord
     /// MANA-SAC: the cost sacrificed this other permanent (a `Sac<1/Valid>` cost), not the one tapped; -1: none or
     /// self.
     int sacrificedCardId = -1;
+    /// MANA-X-SAC: every permanent a `Sac<X/Valid>` cost sacrificed (sacrificedCardId is the first); empty otherwise.
+    QList<int> sacrificedCardIds;
+    /// MANA-X-SAC: X for the rider's `Count$xPaid`; -1 when the cost has no X.
+    int xPaid = -1;
     ResolveUndoStep leftStep;
     /// TurnHistory snapshot before a sacrificed mana tap so Command_UndoMana restores it.
     std::shared_ptr<const rules::TurnHistory> turnHistoryBefore;
@@ -496,8 +500,9 @@ struct CostPayResult
     struct AltPickNeeded
     {
         bool needed = false;
-        bool players = false; ///< pick an opponent, not cards
-        bool convoke = false; ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
+        bool players = false;  ///< pick an opponent, not cards
+        bool convoke = false;  ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
+        bool anyCount = false; ///< KW-TEAMWORK: choose one to count of them (the total power is checked)
         int count = 1;
         QString text;
         QList<AltPickOption> options;

@@ -1189,6 +1189,7 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
     pending.spec.kind = PromptSpec::PickCards;
     pending.spec.min = 0;
     pending.spec.max = candidates.size();
+    pending.spec.hidesAmounts = devour.reveal; // how many cards of the type are in hand is hidden information
     pending.spec.text =
         devour.reveal
             ? QStringLiteral("Reveal any number of cards from your hand that share a creature type with %1 (%2 +1/+1 "

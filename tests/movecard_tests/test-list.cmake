@@ -317,6 +317,7 @@ set(MOVECARD_STANDARD_TESTS
   double_token_test
   draw_numcards_test
   defender_hand_draw_test
+  hand_count_after_draw_test
   draw_params_test
   draw_then_land_test
   duration_effects_test
@@ -751,6 +752,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_231_cast_and_cost_statics_remaining_forms_reducec_p2_test
   train_t8_200_statics_counts_cast_bans_command_zone_test
   t8_419_zone_filters_on_mass_effects_test
+  train_t8_229_trigger_parameters_player_filters_and_decider_p4_test
   train_t8_377_amount_and_count_reader_announce_p1_test
   train_t8_443_trigger_flags_test
   train_t8_481_names_a_permanent_has_already_chosen_test
@@ -821,7 +823,9 @@ set(MOVECARD_STANDARD_TESTS
   t8_555_aftermath_test
   train_t8_558_spell_copy_and_cast_triggers_demonstrate_grave_test
   t8_562_optional_non_mana_extra_cost_bargain_and_test
+  t8_563_optional_non_mana_extra_cost_teamwork_test
   train_t8_579_printed_combat_sentences_that_the_hidden_keywo_test
+  train_t8_581_optional_untap_and_split_second_test
   train_t8_580_creatures_that_need_companions_to_attack_or_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
@@ -831,6 +835,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_588_damage_replacement_bodies_test
   train_t8_594_choices_votes_and_chosen_numbers_test
   train_t8_595_selector_words_and_target_shapes_test
+  t8_598_costs_with_exile_sacrifice_forage_and_evidence_test
   train_t8_601_zone_moves_with_shuffles_and_defined_players_test
   twisted_fates_test
   tap_untap_chosen_test
