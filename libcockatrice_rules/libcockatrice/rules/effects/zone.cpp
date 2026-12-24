@@ -220,8 +220,11 @@ QStringList graveyardCounterReasons(const ScriptAbility &ability, const QMap<QSt
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Exile")) {
         return {QStringLiteral("param:ChangeZone.WithCounters")};
     }
+    // T8-629: a targeted card in exile returns to the battlefield with counters (the server's planFromExile puts them
+    // on).
     if (origin == QLatin1String("Graveyard") || origin == QLatin1String("Battlefield") ||
-        origin == QLatin1String("Stack")) {
+        origin == QLatin1String("Stack") ||
+        (origin == QLatin1String("Exile") && destination == QLatin1String("Battlefield"))) {
         return counterShapeReasons(ability, {origin}, destination, svars);
     }
     return {QStringLiteral("param:ChangeZone.WithCounters")};
@@ -1280,9 +1283,13 @@ QStringList
 checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {
-        "Origin",       "Destination",    "LibraryPosition", "ChangeNum",       "ChangeType",  "Mandatory", "Hidden",
-        "SelectPrompt", "ChangeTypeDesc", "DefinedPlayer",   "RememberChanged", "RememberLKI", "Optional"};
+        "Origin",          "Destination", "LibraryPosition", "ChangeNum",        "ChangeType",
+        "Mandatory",       "Hidden",      "SelectPrompt",    "ChangeTypeDesc",   "DefinedPlayer",
+        "RememberChanged", "RememberLKI", "Optional",        "WithCountersType", "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    // T8-629: the picked permanents are exiled with counters on them ("exile a creature you control and put a takeover
+    // counter on it"); the server's pick puts them on in the same step (planChosen). Another destination stays manual.
+    reasons.append(counterShapeReasons(ability, {QStringLiteral("Battlefield")}, QStringLiteral("Exile"), svars));
     // Q6b: the picked permanents are remembered for the later links of the resolve ("return it to your hand, then
     // draw a card for each card returned this way").
     for (const char *key : {"RememberChanged", "RememberLKI"}) {
