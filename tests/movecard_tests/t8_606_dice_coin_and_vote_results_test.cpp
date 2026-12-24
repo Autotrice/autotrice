@@ -346,9 +346,9 @@ TEST(T8_606Rules, AmountFromVotesNeedsAVoteThatRememberedItsObjects)
                                         "SVar:P:DB$ PutCounter | Defined$ Imprinted | CounterType$ STUN | "
                                         "CounterNum$ Votes\n");
     EXPECT_FALSE(faceReasons(head.arg(QStringLiteral("Draw | SubAbility$ R")) + loop).isEmpty());
-    EXPECT_FALSE(faceReasons(head.arg(QStringLiteral("Vote | Defined$ Player | VoteCard$ Creature | SubAbility$ R")) +
-                             loop)
-                     .isEmpty());
+    EXPECT_FALSE(
+        faceReasons(head.arg(QStringLiteral("Vote | Defined$ Player | VoteCard$ Creature | SubAbility$ R")) + loop)
+            .isEmpty());
 }
 
 // ---- server side: Trap the Trespassers ---------------------------------------------------------------------

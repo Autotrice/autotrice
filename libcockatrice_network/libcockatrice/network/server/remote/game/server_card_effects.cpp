@@ -3754,7 +3754,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool delayedRemembers = false;          // DELAY-S1: the offered trigger is a delayed one that carries cards
     QList<Server_Card *> delayedCards;
     QHash<const Server_Card *, int> delayedVoteCounts; // VOTE-COUNTS: votes per remembered card (cardVote)
-    QList<int> delayedPlayers;          // DR2j: the players a reflexive trigger carries
+    QList<int> delayedPlayers;                         // DR2j: the players a reflexive trigger carries
     QList<Server_Card *> delayedChosen; // DR2j: the `RememberObjects$ ChosenCard` cards a reflexive trigger carries
     std::optional<int> delayedAmount;   // RememberNumber$: the number a delayed trigger carries
     // The number a resolved Effect stamped with `SetChosenNumber$`: an Effect's own trigger reads it back as
@@ -9250,11 +9250,10 @@ QString runResolveSegment(SegmentContext &seg,
                 // links before it hold no producer; its counts say the cards were remembered, and they stay where
                 // they were voted for (the vote reads the battlefield or a graveyard, and nothing has run yet).
                 const bool votedCards = plan.amountFromVotes && !remembered.voteCounts.isEmpty();
-                blocker = !remembered.pendingTokenGroups.isEmpty()
-                              ? QStringLiteral("repeat:RepeatEach.remembered-tokens")
-                          : votedCards
-                              ? QString()
-                              : effectsupport::rememberedRepeatBlocker(supportedLinks, linkIndex, remembered.cards);
+                blocker =
+                    !remembered.pendingTokenGroups.isEmpty() ? QStringLiteral("repeat:RepeatEach.remembered-tokens")
+                    : votedCards                             ? QString()
+                                 : effectsupport::rememberedRepeatBlocker(supportedLinks, linkIndex, remembered.cards);
             }
             if (!blocker.isEmpty()) {
                 return refuseRepeat(blocker, QStringLiteral("the cards this effect repeats for can't be worked out "
@@ -12369,9 +12368,10 @@ QString runResolveSegment(SegmentContext &seg,
                         bool allTokensAreCreatures = true;
                         for (const auto &made : perOwnerPlan.tokens) {
                             const auto tokScript = library.findToken(made.first);
-                            if (made.second > 0 &&
-                                (!tokScript || tokScript->faces.isEmpty() ||
-                                 !tokScript->faces[0].types.split(QLatin1Char(' ')).contains(QStringLiteral("Creature")))) {
+                            if (made.second > 0 && (!tokScript || tokScript->faces.isEmpty() ||
+                                                    !tokScript->faces[0]
+                                                         .types.split(QLatin1Char(' '))
+                                                         .contains(QStringLiteral("Creature")))) {
                                 allTokensAreCreatures = false;
                                 break;
                             }
@@ -12379,8 +12379,8 @@ QString runResolveSegment(SegmentContext &seg,
                         if (allTokensAreCreatures) {
                             canBlock = true;
                         } else {
-                             // If tokens are not creatures, log a gap but do not fail the whole effect.
-                             gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                            // If tokens are not creatures, log a gap but do not fail the whole effect.
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
                                               "only creature tokens can block", "resolve");
                         }
                     }
@@ -12390,10 +12390,10 @@ QString runResolveSegment(SegmentContext &seg,
                         step.blockAttackerPlayerId = attackerCtrl->getPlayerId();
                         step.blockAttackerCardId = attacker->getId();
                     } else {
-                         // If we cannot block for any reason, ensure tokens are created but don't block.
-                         // This handles the case where the attacker is gone or invalid.
-                         // We might want to log this specific case too if needed, but the main goal is not to fail.
-                         // The existing logic already ensures tokens are created in the step.
+                        // If we cannot block for any reason, ensure tokens are created but don't block.
+                        // This handles the case where the attacker is gone or invalid.
+                        // We might want to log this specific case too if needed, but the main goal is not to fail.
+                        // The existing logic already ensures tokens are created in the step.
                     }
                 }
                 step.tokens = perOwnerPlan.tokens;

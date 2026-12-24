@@ -4757,7 +4757,8 @@ void checkChain(const CardFace &face,
         // StoreVoteNum$ True: a Choices$ branch reads its own vote count as `VoteNum`; the server inlines the number
         // into the branch's link, so here it is judged as a number. The tie ability has no count of its own.
         const bool storesVotes = ability.param(QStringLiteral("StoreVoteNum")).trimmed() == QLatin1String("True");
-        const bool keepsVotes = ability.param(QStringLiteral("RememberVotedObjects")).trimmed() == QLatin1String("True");
+        const bool keepsVotes =
+            ability.param(QStringLiteral("RememberVotedObjects")).trimmed() == QLatin1String("True");
         if (voteCard && (!choices.isEmpty() || eachVote || (storesVotes && !keepsVotes))) {
             // CARD-VOTE: a card vote runs one sub-ability on the winners it remembers. The Choices$/tie
             // branches, the per-vote passes and the inlined counts belong to a player vote, so they stay manual

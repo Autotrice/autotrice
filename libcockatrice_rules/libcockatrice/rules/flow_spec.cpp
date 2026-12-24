@@ -16,9 +16,12 @@ struct ApiEntry
 };
 
 const ApiEntry kApis[] = {
-    {"DelayedTrigger", FlowSpec::Kind::DelayedTrigger}, {"ImmediateTrigger", FlowSpec::Kind::ImmediateTrigger},
-    {"RepeatEach", FlowSpec::Kind::RepeatEach},         {"Branch", FlowSpec::Kind::Branch},
-    {"GenericChoice", FlowSpec::Kind::GenericChoice},   {"FlipCoin", FlowSpec::Kind::FlipCoin},
+    {"DelayedTrigger", FlowSpec::Kind::DelayedTrigger},
+    {"ImmediateTrigger", FlowSpec::Kind::ImmediateTrigger},
+    {"RepeatEach", FlowSpec::Kind::RepeatEach},
+    {"Branch", FlowSpec::Kind::Branch},
+    {"GenericChoice", FlowSpec::Kind::GenericChoice},
+    {"FlipCoin", FlowSpec::Kind::FlipCoin},
     {"RollDice", FlowSpec::Kind::RollDice},
 };
 
@@ -94,17 +97,11 @@ bool isPositiveInt(const QString &text)
 const QStringList &triggerSideExclusions()
 {
     // Ability-level keys that are not part of the trigger the delayed ability creates.
-    static const QStringList keys = {QStringLiteral("Mode"),
-                                     QStringLiteral("Execute"),
-                                     QStringLiteral("Cost"),
-                                     QStringLiteral("SubAbility"),
-                                     QStringLiteral("SpellDescription"),
-                                     QStringLiteral("StackDescription"),
-                                     QStringLiteral("AILogic"),
-                                     QStringLiteral("Planeswalker"),
-                                     QStringLiteral("Ultimate"),
-                                     QStringLiteral("TgtPrompt"),
-                                     QStringLiteral("TriggerDescription")};
+    static const QStringList keys = {
+        QStringLiteral("Mode"),       QStringLiteral("Execute"),           QStringLiteral("Cost"),
+        QStringLiteral("SubAbility"), QStringLiteral("SpellDescription"),  QStringLiteral("StackDescription"),
+        QStringLiteral("AILogic"),    QStringLiteral("Planeswalker"),      QStringLiteral("Ultimate"),
+        QStringLiteral("TgtPrompt"),  QStringLiteral("TriggerDescription")};
     return keys;
 }
 } // namespace
@@ -166,8 +163,10 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
             } else {
                 // The "when you do" trigger fires at once; only the remembered values travel with it.
                 for (const auto &pair : line.params) {
-                    if (pair.first == QLatin1String("RememberObjects") || pair.first == QLatin1String("TriggerAmount") ||
-                        pair.first == QLatin1String("RememberSVarAmount") || pair.first == QLatin1String("RememberEach")) {
+                    if (pair.first == QLatin1String("RememberObjects") ||
+                        pair.first == QLatin1String("TriggerAmount") ||
+                        pair.first == QLatin1String("RememberSVarAmount") ||
+                        pair.first == QLatin1String("RememberEach")) {
                         out.triggerParams.append({pair.first, pair.second.trimmed()});
                     }
                 }
@@ -217,9 +216,8 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
                          line.api, r);
             // VOTE-COUNTS: AmountFromVotes$ is read only on a loop over the cards a card vote remembered
             // (`DefinedCards$ Remembered` with `UseImprinted$ True`); RepeatEachPlan checks the rest.
-            if (line.has(QStringLiteral("AmountFromVotes")) &&
-                (out.repeatDefined != QLatin1String("Remembered") ||
-                 p(line, "UseImprinted") != QLatin1String("True"))) {
+            if (line.has(QStringLiteral("AmountFromVotes")) && (out.repeatDefined != QLatin1String("Remembered") ||
+                                                                p(line, "UseImprinted") != QLatin1String("True"))) {
                 r << QStringLiteral("param:RepeatEach.AmountFromVotes");
             }
             if (line.has(QStringLiteral("RepeatTargeted")) && !targetedCards) {
