@@ -50,6 +50,9 @@ struct SpendPurpose
     Kind kind = Other;
     CardFacts facts;            ///< the spell, or the ability's source
     bool onBattlefield = false; ///< Ability: the source is a permanent
+    /// Set by a caller that found this spell among the cards the hosting Effect remembers: a ManaConvert line about
+    /// `IsRemembered` / `Spell.MayPlaySource` covers it only then.
+    bool rememberedChecked = false;
     /// F4-S7 TurnFaceUp: which keyword the face-down card is turned up with ("Morph" or "Disguise"; empty = not said).
     /// `Static.MorphUp` is Yes only for Morph. Never the card's name or any other part of its hidden face.
     QString turnUpKeyword;

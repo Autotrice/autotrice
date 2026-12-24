@@ -2836,6 +2836,9 @@ void Server_Game::pruneEffectStatics()
                 }
                 continue;
             }
+            if (entry.forgetOnMoved && serverrules::rememberedObjectCast(this, entry.remembered[r])) {
+                continue; // cast from the remembered zone: kept while the spell is on the stack (it pays then)
+            }
             if (entry.exileOnMoved) {
                 rules->effectStatics.removeAt(i);
                 ended = true;
