@@ -41,6 +41,11 @@ struct LandPlayStatic
     /// `Player$ Player.IsRemembered`: only the players the hosting Effect remembered (read by @ref forEffect; a
     /// printed line keeps its reason).
     bool rememberedPlayer = false;
+    /// `ValidCard$ Card.NamedCard` (Conjurer's Ban): only the lands with the name the hosting Effect's spell chose are
+    /// forbidden. Read by @ref forEffect; a printed line keeps its reason. @ref namedCard is the selector the played
+    /// land is matched against, with the chosen name supplied by the Effect.
+    bool namedCardOnly = false;
+    ValidSelector namedCard;
     ValidSelector::PlayerTerm target;
     /// `...attackedWithCreaturesThisTurn` in the Player$/Affected$ term: the player must have declared an attack
     /// with a creature this turn. The shared PlayerTerm reader keeps to the player words, so this static takes the

@@ -257,8 +257,13 @@ constexpr int kUnlimitedLandPlays = -1;
 /// lifts the limit. @p fromZone is the Forge zone word of the zone the land is played from ("Hand", "Graveyard", ...,
 /// see affectedZoneWordOf) for a `CantPlayLand | Origin$` static: one is counted only when the zone is known and
 /// matches (the notice after a play passes it; the zone-less play state does not). Always 1 with automation off,
-/// where nothing is enforced anyway.
-int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone = QString());
+/// where nothing is enforced anyway. @p played is the land being played, for an Effect's `CantPlayLand | ValidCard$
+/// Card.NamedCard` static: it forbids only the land with the name the Effect's spell chose, and is not counted
+/// without a card.
+int maxLandPlays(Server_Game *game,
+                 int playerId,
+                 const QString &fromZone = QString(),
+                 const Server_Card *played = nullptr);
 
 /// Everything @p playerId may play from another zone right now: statics read from the board plus stored grants that
 /// are still valid (card still in its zone, source still in place, duration not over). Expired grants are dropped.
