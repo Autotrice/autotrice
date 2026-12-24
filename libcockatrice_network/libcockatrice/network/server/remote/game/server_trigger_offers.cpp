@@ -1468,6 +1468,11 @@ void offerTriggers(Server_Game *game,
                 context.originZone = event.originZone;
                 context.destinationZone = event.destinationZone;
                 context.controllerIsTurnPlayer = watcherId == event.turnPlayerId;
+                if (event.kind == rules::TriggerSpec::Event::DiscardedAll) {
+                    // ValidCause$: the spell or ability that made the discard, and whose controller that was.
+                    context.sourceKnown = event.sourceControllerId >= 0;
+                    context.sourceIsController = event.sourceControllerId == watcherId;
+                }
                 context.batch.clear();
                 for (int b = 0; b < event.batch.size(); ++b) {
                     const ZoneBatchCard &entry = event.batch[b];
