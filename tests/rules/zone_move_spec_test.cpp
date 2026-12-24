@@ -338,6 +338,10 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
         {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
          "WithCountersType$ STUN\n",
          ""},
+        // #3216: the found card enters under the targeted player's control
+        {"A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ D\nSVar:D:DB$ ChangeZone | Origin$ Library | "
+         "Destination$ Battlefield | ChangeType$ Forest | ChangeNum$ 1 | GainControl$ Targeted | Tapped$ True\n",
+         ""},
         // already worked before J4d: the other condition readers and the commander moves
         {"A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Hand | ConditionDefined$ "
          "Targeted | ConditionPresent$ Card.Green,Card.Red | ConditionCompare$ EQ0\n",
@@ -364,9 +368,6 @@ TEST(ZoneMoveJ4d, FormsThatStayManualKeepTheirReason)
         // the steal-from-hand pick onto the battlefield is automated by #1813; to another zone it stays manual
         {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Exile | ValidTgts$ Opponent | ChangeType$ Creature | "
          "GainControl$ True | RememberChanged$ True\n",
-         "GainControl"},
-        {"A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ D\nSVar:D:DB$ ChangeZone | Origin$ Library | "
-         "Destination$ Battlefield | ChangeType$ Forest | ChangeNum$ 1 | GainControl$ Targeted | Tapped$ True\n",
          "GainControl"},
         {"A:AB$ ChangeZoneAll | Cost$ 2 T | ChangeType$ Card.IsCommander+YouOwn | Origin$ Command,Graveyard | "
          "Destination$ Hand\n",

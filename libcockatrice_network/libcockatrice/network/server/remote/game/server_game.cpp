@@ -1111,6 +1111,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     rules->initiativeId = -1;
     rules->pendingDesignations.clear();
     rules->citysBlessingHolders.clear();
+    rules->notedPlayers.clear();
     clearResolveHistory();
     rules->turnHistory = std::make_shared<rules::TurnHistory>(); // nothing carries over from the game before
     combat::discard(this);
@@ -1307,6 +1308,7 @@ void Server_Game::stopGameIfFinished()
     rules->initiativeId = -1;
     rules->pendingDesignations.clear();
     rules->citysBlessingHolders.clear();
+    rules->notedPlayers.clear();
     clearResolveHistory();
     combat::discard(this);
 
@@ -5364,6 +5366,24 @@ void Server_Game::clearAllCitysBlessing(GameEventStorage &ges)
     for (int id : holders) {
         setCitysBlessing(id, false, ges);
     }
+}
+
+QSet<int> Server_Game::notedPlayers(const QString &name) const
+{
+    QMutexLocker locker(&gameMutex);
+    return rules->notedPlayers.value(name);
+}
+
+void Server_Game::notePlayer(const QString &name, int playerId)
+{
+    QMutexLocker locker(&gameMutex);
+    rules->notedPlayers[name].insert(playerId);
+}
+
+void Server_Game::clearNotedPlayers(const QString &name)
+{
+    QMutexLocker locker(&gameMutex);
+    rules->notedPlayers.remove(name);
 }
 
 void Server_Game::runEndStepHooks()

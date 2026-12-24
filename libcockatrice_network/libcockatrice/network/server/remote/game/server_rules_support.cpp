@@ -2733,6 +2733,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.blitzed = card->isBlitzed();
         facts.dashedKnown = true;
         facts.dashed = card->isDashed();
+        facts.impendedKnown = true;
+        facts.impended = card->isImpended();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
@@ -4476,6 +4478,8 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
     if (controller->getGame() && controller->getGame()->getAutomateCardEffects()) {
         board.youAreMonarch =
             controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) == controller->getPlayerId();
+        board.youHaveInitiative = controller->getGame()->getDesignationHolder(Command_SetDesignation::INITIATIVE) ==
+                                  controller->getPlayerId();
         board.youHaveCitysBlessing = controller->getGame()->hasCitysBlessing(controller->getPlayerId());
         board.completedDungeons = controller->getCompletedDungeons();
         board.yourSpeed = controller->getSpeed();
