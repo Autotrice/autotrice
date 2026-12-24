@@ -112,6 +112,13 @@ const char *kScripts[][2] = {
                    "S:Mode$ Continuous | Affected$ Land.nonBasic | AddType$ Mountain | RemoveLandTypes$ True\n"},
     {"urborg", "Name:Test Urborg\nManaCost:no cost\nTypes:Legendary Land\n"
                "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp\n"},
+    {"all_zone_swamp", "Name:Test All Zone Swamp\nManaCost:2 B\nTypes:Enchantment\n"
+                       "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp | AffectedZone$ All\n"},
+    {"all_types_nexus", "Name:Test All Types Nexus\nManaCost:2\nTypes:Artifact\n"
+                        "S:Mode$ Continuous | Affected$ Enchantment | AddType$ Creature | AddAllCreatureTypes$ True | "
+                        "AffectedZone$ All\n"},
+    {"goblin_remover", "Name:Test Goblin Remover\nManaCost:2 W\nTypes:Enchantment\n"
+                       "S:Mode$ Continuous | Affected$ Creature.Goblin | RemoveAllAbilities$ True\n"},
     {"lattice", "Name:Test Lattice\nManaCost:6\nTypes:Artifact\n"
                 "S:Mode$ Continuous | Affected$ Card | AddType$ Artifact\n"},
     {"dress_down", "Name:Test Dress Down\nManaCost:1 U\nTypes:Enchantment\n"
@@ -538,6 +545,38 @@ TEST_F(EnterStaticLookaheadTest, UrborgAppliesSwampToEnteringLandsAndItself)
     resolve(putUrborg);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(urborg0));
     EXPECT_TRUE(urborg0->getTapped());
+}
+
+// An AffectedZone$ All grant goes through the one timestamp-ordered Layer 4 pass and honours Affected$: it makes an
+// entering Forest a Swamp but leaves an entering creature alone, and applying it is not an uncertainty.
+TEST_F(EnterStaticLookaheadTest, AllZoneTypeGrantRespectsAffectedSelector)
+{
+    startGame();
+    put(players[1], "Test All Zone Swamp");
+    put(players[1], "Test Swamp Tapper");
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::GRAVE);
+    resolve(aim("Test Raise One", {forest}));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(forest));
+    EXPECT_TRUE(forest->getTapped());
+
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    resolve(aim("Test Raise One", {bear}));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
+    EXPECT_FALSE(bear->getTapped());
+}
+
+// An existing permanent made a changeling by an AffectedZone$ All grant (AddAllCreatureTypes$) is a Goblin, so a
+// Goblin-only ability remover strips its ETB tapper.
+TEST_F(EnterStaticLookaheadTest, AllZoneAllCreatureTypesMakesExistingHolderAChangeling)
+{
+    startGame();
+    put(players[1], "Test All Types Nexus");
+    put(players[1], "Test Goblin Remover");
+    put(players[1], "Test Kismet");
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    resolve(bear);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
+    EXPECT_FALSE(bear->getTapped());
 }
 
 // 3. Mycosynth Lattice projects Artifact onto entering permanents for external tappers and Artifact RemoveAllAbilities.
