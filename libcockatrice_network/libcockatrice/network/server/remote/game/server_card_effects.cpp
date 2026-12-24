@@ -5902,7 +5902,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 rules::movesRememberedFromLibraryIf(link) ||
                 // M374: each scrying player's own "may" is asked by the Scry handler.
                 rules::scryAsksEachPlayer(link);
-            if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
+            // T8-371: a DealDamage whose OptionalDecider$ is the target's controller asks that player the "may".
+            const bool targetControllerDecides = rules::dealDamageTargetControllerDecider(link);
+            if (linkCheck.isEmpty() &&
+                (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") ||
+                 targetControllerDecides) &&
                 // G9a: a trigger's own cost is the one question ("you may pay ..."), not asked twice.
                 !link.has(QStringLiteral("UnlessTriggerCost")) &&
                 !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) && !askedByHandler &&
@@ -5915,6 +5919,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 PromptSpec spec;
                 spec.kind = PromptSpec::Confirm;
                 const bool forTargetCtrl =
+                    targetControllerDecides ||
                     link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") ||
                     link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController");
                 if (forTargetCtrl) {
