@@ -704,7 +704,9 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
             // t8-318: an AddCounter on another permanent is paid by the trigger's player too, since its ChooseCard
             // link names that payer (`Defined$ TriggeredCardController`).
             const bool addCounterByTriggerPlayer = otherPermanent && spec.payer == Payer::Triggering;
-            if ((otherPermanent && !addCounterByTriggerPlayer) || picksAtPayment) {
+            // "Opponent" is read against the caster, so an opponent-permanent pick is only right for the caster.
+            const bool opponentPick = otherPermanent && where.contains(QLatin1String("OppCtrl"));
+            if ((otherPermanent && !addCounterByTriggerPlayer) || opponentPick || picksAtPayment) {
                 spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
                 break;
             }
@@ -885,9 +887,13 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
                 // (ControlledByPlayer$ Chooser). A YouCtrl filter would exclude them for any other payer.
                 choices.remove(QLatin1String(".YouCtrl"));
             }
-            text = QStringLiteral("DB$ ChooseCard | Defined$ %1 | Choices$ %2 | ControlledByPlayer$ Chooser | "
+            // An opponent's permanent (`Creature.OppCtrl`, Sheltering Ancient) is not in the chooser's own pool: the
+            // selector alone narrows the battlefield, "opponent" read against the caster, who is the payer here.
+            const QString pool =
+                where.contains(QLatin1String("OppCtrl")) ? QString() : QStringLiteral(" | ControlledByPlayer$ Chooser");
+            text = QStringLiteral("DB$ ChooseCard | Defined$ %1 | Choices$ %2%4 | "
                                   "Mandatory$ True | RememberChosen$ True | ChoiceTitle$ Choose %3")
-                       .arg(who, choices, words.isEmpty() ? where : words);
+                       .arg(who, choices, words.isEmpty() ? where : words, pool);
         }
     } else if (part.kind == QLatin1String("AddMana")) {
         // t8-318: paying is adding the mana (Braid of Fire's cumulative upkeep), so the payment gives it to the payer.

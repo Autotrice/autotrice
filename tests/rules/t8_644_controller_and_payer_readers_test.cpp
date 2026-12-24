@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
 
 using namespace rules;
 
@@ -41,6 +42,27 @@ TEST(T8644ControllerPayerTest, CumulativeUpkeepAddCounterOnOtherPermanentSupport
         "Name:Test\nManaCost:1 G\nTypes:Creature Treefolk\nPT:5/5\n"
         "K:Cumulative upkeep:AddCounter<1/P1P1/Creature.OppCtrl/creature an opponent controls>:Put a counter.\n",
         QStringLiteral("T:")));
+}
+
+// The pick is of an opponent's permanent: the pool must not be narrowed to the chooser's own cards.
+TEST(T8644ControllerPayerTest, OpponentPermanentPickIsNotLimitedToTheChoosersOwnCards)
+{
+    const QString cost = QStringLiteral("AddCounter<1/P1P1/Creature.OppCtrl/creature an opponent controls>");
+    const UnlessSpec spec = UnlessSpec::parse(ScriptAbility::parse(
+        QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessPayer$ You | UnlessPerCounter$ AGE | UnlessCost$ ") +
+        cost));
+    ASSERT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    const QList<ScriptAbility> links = spec.paymentLinks();
+    ASSERT_FALSE(links.isEmpty());
+    EXPECT_EQ(links[0].api, QStringLiteral("ChooseCard"));
+    EXPECT_EQ(links[0].param(QStringLiteral("Choices")), QStringLiteral("Creature.OppCtrl"));
+    EXPECT_FALSE(links[0].has(QStringLiteral("ControlledByPlayer")));
+
+    const UnlessSpec own = UnlessSpec::parse(
+        ScriptAbility::parse(QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessPayer$ You | UnlessCost$ "
+                                            "AddCounter<1/P1P1/Creature.YouCtrl/a creature you control>")));
+    ASSERT_TRUE(own.isSupported());
+    EXPECT_EQ(own.paymentLinks()[0].param(QStringLiteral("ControlledByPlayer")), QStringLiteral("Chooser"));
 }
 
 TEST(T8644ControllerPayerTest, CumulativeUpkeepOtherCostsStillSupported)
