@@ -6,9 +6,9 @@
 
 #include "game/game_config.h"
 #include "game/server_arrow.h"
+#include "game/server_cant_actions.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
-#include "game/server_cant_actions.h"
 #include "game/server_combat_restrictions.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -117,8 +117,8 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
-        for (const char *name :
-             {"Test Compel", "Test Ward", "Test Strip", "Test Marshal", "Test Noregen", "Test Nosac", "Test Shield", "Test Doom"}) {
+        for (const char *name : {"Test Compel", "Test Ward", "Test Strip", "Test Marshal", "Test Noregen", "Test Nosac",
+                                 "Test Shield", "Test Doom"}) {
             deck.addCard(name, "main");
         }
     }

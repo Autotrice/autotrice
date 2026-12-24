@@ -5,9 +5,9 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
-#include "server_granted_abilities.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 

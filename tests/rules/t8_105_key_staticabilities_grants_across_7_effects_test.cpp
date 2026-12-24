@@ -33,25 +33,25 @@ bool grantRefused(const QStringList &reasons)
 
 TEST(T8105, CantSacrificeGrantedToTheReceiverIsRead)
 {
-    EXPECT_FALSE(grantRefused(reasonsOf(
-        "SP$ Animate | ValidTgts$ Creature | staticAbilities$ SCantSac | Duration$ Permanent",
-        "SVar:SCantSac:Mode$ CantSacrifice | ValidCard$ Card.Self | Description$ x\n")));
-    EXPECT_FALSE(grantRefused(reasonsOf(
-        "SP$ Animate | ValidTgts$ Creature | staticAbilities$ SCantSac | Duration$ UntilTheEndOfYourNextTurn",
-        "SVar:SCantSac:Mode$ CantSacrifice | ValidCard$ Card.Self | Description$ x\n")));
+    EXPECT_FALSE(
+        grantRefused(reasonsOf("SP$ Animate | ValidTgts$ Creature | staticAbilities$ SCantSac | Duration$ Permanent",
+                               "SVar:SCantSac:Mode$ CantSacrifice | ValidCard$ Card.Self | Description$ x\n")));
+    EXPECT_FALSE(grantRefused(
+        reasonsOf("SP$ Animate | ValidTgts$ Creature | staticAbilities$ SCantSac | Duration$ UntilTheEndOfYourNextTurn",
+                  "SVar:SCantSac:Mode$ CantSacrifice | ValidCard$ Card.Self | Description$ x\n")));
 }
 
 TEST(T8105, CantSacrificeOfOtherCardsStaysManual)
 {
-    EXPECT_TRUE(grantRefused(reasonsOf(
-        "SP$ Animate | ValidTgts$ Creature | staticAbilities$ SCantSac",
-        "SVar:SCantSac:Mode$ CantSacrifice | ValidCause$ Triggered.YouCtrl\n")));
+    EXPECT_TRUE(grantRefused(reasonsOf("SP$ Animate | ValidTgts$ Creature | staticAbilities$ SCantSac",
+                                       "SVar:SCantSac:Mode$ CantSacrifice | ValidCause$ Triggered.YouCtrl\n")));
 }
 
 TEST(T8105, ConditionedAndLandPlayGrantsStayManual)
 {
     // Restless Spire: "during your turn" would apply on the opponent's turn too if read as a plain buff.
-    EXPECT_TRUE(grantRefused(reasonsOf(
-        "AB$ Animate | Cost$ U R | Defined$ Self | Power$ 2 | Toughness$ 1 | staticAbilities$ STFirstStrike",
-        "SVar:STFirstStrike:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | Condition$ PlayerTurn\n")));
+    EXPECT_TRUE(grantRefused(
+        reasonsOf("AB$ Animate | Cost$ U R | Defined$ Self | Power$ 2 | Toughness$ 1 | staticAbilities$ STFirstStrike",
+                  "SVar:STFirstStrike:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | Condition$ "
+                  "PlayerTurn\n")));
 }
