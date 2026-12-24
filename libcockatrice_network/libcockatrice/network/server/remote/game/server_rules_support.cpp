@@ -4481,6 +4481,8 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
         board.youHaveInitiative = controller->getGame()->getDesignationHolder(Command_SetDesignation::INITIATIVE) ==
                                   controller->getPlayerId();
         board.youHaveCitysBlessing = controller->getGame()->hasCitysBlessing(controller->getPlayerId());
+        board.youHaveInitiative =
+            controller->getGame()->getDesignationHolder(Command_SetDesignation::INITIATIVE) == controller->getPlayerId();
         board.completedDungeons = controller->getCompletedDungeons();
         board.yourSpeed = controller->getSpeed();
     }
