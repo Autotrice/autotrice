@@ -123,6 +123,13 @@ const char *kScripts[][2] = {
     {"champion",
      "Name:Test Champion\nManaCost:2 R\nTypes:Creature Dwarf\nPT:2/2\nS:Mode$ AlternativeCost | ValidSA$ Spell | "
      "ValidCard$ Card.Rune | ValidPlayer$ You | Cost$ 1 | Description$ x\n"},
+    // A spell filter that a changeling can't be judged by (Token is an unsure word).
+    {"tokens", "Name:Test Tokens\nManaCost:3\nTypes:Artifact\nS:Mode$ AlternativeCost | ValidSA$ Spell | "
+               "ValidCard$ Creature.Token | ValidPlayer$ You | Cost$ 0\n"},
+    {"shifter", "Name:Test Shifter\nManaCost:2 B\nTypes:Creature Shapeshifter\nPT:2/2\nK:Changeling\n"},
+    // A granted cost the payer can't read (Dream Halls).
+    {"halls", "Name:Test Halls\nManaCost:3 U U\nTypes:Enchantment\nS:Mode$ AlternativeCost | ValidSA$ Spell | "
+              "ValidPlayer$ You | Cost$ Discard<1/Hand>\n"},
     // Another source zone is still read by nothing here.
     {"avatar",
      "Name:Test Avatar\nManaCost:3\nTypes:Artifact\nS:Mode$ AlternativeCost | ValidSA$ Spell | ValidPlayer$ You | "
@@ -141,7 +148,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Zombie", "Test Rune", "Test Evoker", "Test Fist", "Test Storm",
-                             "Test Champion", "Test Avatar"}) {
+                             "Test Champion", "Test Avatar", "Test Halls", "Test Shifter", "Test Tokens"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -657,6 +664,42 @@ TEST_F(T8641Test, ACostGrantedBesideTheSpellsOwnStaysByHand)
     const Paid paid = pay(p, evoker, ges, {.alt = true});
     EXPECT_NE(paid.code, Response::RespOk);
     EXPECT_TRUE(paid.hasIssueContaining("pay by hand"));
+}
+
+TEST_F(T8641Test, SeveralGrantedCostsStayByHand)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Fist");
+    put(p, "Test Storm");
+    Server_Card *zombie = put(p, "Test Zombie", ZoneNames::STACK);
+    GameEventStorage ges;
+    const Paid paid = pay(p, zombie, ges, {.alt = true});
+    EXPECT_NE(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.hasIssueContaining("pay by hand"));
+}
+
+TEST_F(T8641Test, AGrantedCostThatCannotBeReadStaysByHand)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Fist");
+    put(p, "Test Halls");
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::STACK);
+    GameEventStorage ges;
+    const Paid paid = pay(p, bear, ges, {.alt = true});
+    EXPECT_NE(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.hasIssueContaining("pay by hand"));
+}
+
+TEST_F(T8641Test, ASpellTheFilterCannotJudgeIsNotGrantedTheCost)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Tokens");
+    Server_Card *spell = put(p, "Test Shifter", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_NE(pay(p, spell, ges, {.alt = true}).code, Response::RespOk);
 }
 
 } // namespace

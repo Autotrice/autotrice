@@ -253,13 +253,13 @@ QList<rules::AlternativeCostStatic> grantedAltCostsFor(Server_Game *game,
                 const rules::CardFacts spellFacts = serverrules::factsOf(library, spell, true);
                 rules::Match holds = alt.validCardSelector.source.isEmpty() ? rules::Match::Yes
                                                                             : alt.validCardSelector.matches(spellFacts);
-                if (holds != rules::Match::No && !alt.saSelector.source.isEmpty()) {
+                if (holds == rules::Match::Yes && !alt.saSelector.source.isEmpty()) {
                     rules::SpellAbilityFacts saFacts;
                     saFacts.isSpell = true;
                     saFacts.spell = spellFacts;
                     holds = alt.saSelector.matches(saFacts);
                 }
-                if (holds == rules::Match::No) {
+                if (holds != rules::Match::Yes) { // No, or Unknown (not scripted): not granted
                     continue;
                 }
                 alt.effectZone = QStringLiteral("All"); // the spell's own zone is what the cast cares about
@@ -3546,8 +3546,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
          record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.mutateRecorded ||
-         record.kickRecorded ||
-         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
+         record.kickRecorded || record.paidRecorded || record.giftRecorded || record.manaSpentRecorded ||
+         record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -3670,9 +3670,15 @@ void grantSpentManaKeywords(Server_Game *game,
 const QStringList kCostKeywords = {
     // Convoke, Improvise and Delve are priced by CostPayer itself (KW-CONVOKE, KW-IMPROVISE, KW-DELVE): the
     // objects tapped or exiled are chosen with the payment.
-    QStringLiteral("Affinity"),        QStringLiteral("Kicker"),       QStringLiteral("Multikicker"),
-    QStringLiteral("Buyback"),         QStringLiteral("Flashback"),    QStringLiteral("Escape"),
-    QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"), QStringLiteral("AlternateAdditionalCost"),
+    QStringLiteral("Affinity"),
+    QStringLiteral("Kicker"),
+    QStringLiteral("Multikicker"),
+    QStringLiteral("Buyback"),
+    QStringLiteral("Flashback"),
+    QStringLiteral("Escape"),
+    QStringLiteral("AlternativeCost"),
+    QStringLiteral("OptionalCost"),
+    QStringLiteral("AlternateAdditionalCost"),
     // CR 702.132: another player pays part of the generic cost; CostPayer has no second payer, so auto-pay is refused.
     QStringLiteral("Assist"),
 };
@@ -4391,8 +4397,9 @@ CostChanges costChanges(Server_Game *game,
             }
         }
     }
-    // STACK-AFFINITY: plus the Affinity a battlefield static gives this spell while it is on the stack. Affinity or Undaunted from
-    // two grantors adds up (CR 702.41b) but the granted list names each keyword once, so a repeat is left to the payer.
+    // STACK-AFFINITY: plus the Affinity a battlefield static gives this spell while it is on the stack. Affinity or
+    // Undaunted from two grantors adds up (CR 702.41b) but the granted list names each keyword once, so a repeat is
+    // left to the payer.
     if (forSpell && !spell->getFaceDown()) {
         const GrantedKeywords granted = grantedStackKeywordsOf(game, library, spell);
         if (granted.unknown || granted.repeated) {
@@ -5585,11 +5592,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
                                           QStringLiteral("aftermath half cast from the wrong zone"),
                                           QStringLiteral("mana"));
-                        return refusedPayment(
-                            result,
-                            QStringLiteral("%1 can't be cast from the graveyard: only the Aftermath "
-                                           "half of the card can")
-                                .arg(spellFace->name));
+                        return refusedPayment(result,
+                                              QStringLiteral("%1 can't be cast from the graveyard: only the Aftermath "
+                                                             "half of the card can")
+                                                  .arg(spellFace->name));
                     }
                 }
                 // MAYPLAY-ALT: a `MayPlayAltManaCost$` static swaps the mana part; other costs and increases still
@@ -5678,6 +5684,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                   QStringLiteral("mana"));
                 return refusedPayment(result, QStringLiteral("alt-cost: a granted alternative cost and the spell's "
                                                              "own are both possible: pay by hand"));
+            }
+            // Several sources (Fist of Suns + Rooftop Storm), or one whose cost can't be read (Dream Halls): which
+            // one the payer means is not known, and an unreadable one can't be paid.
+            if (granted.size() > 1 || !granted.first().isSupported()) {
+                gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
+                                  QStringLiteral("several granted alternative costs, or one that can't be read"),
+                                  QStringLiteral("mana"));
+                return refusedPayment(result, QStringLiteral("alt-cost: several granted alternative costs or one "
+                                                             "that isn't automated: pay by hand"));
             }
             alts = granted;
         }
@@ -6096,7 +6111,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (extra.isSupported()) {
             const int chosen = spell->getExtraCostChoice();
             // Bargain is an optional additional cost: when unanswered (-1), treat it as "don't pay" for pricing.
-            // This allows paying mana to succeed without sacrificing, and leaves extraCostChoice unset (-1) so resolve can ask again.
+            // This allows paying mana to succeed without sacrificing, and leaves extraCostChoice unset (-1) so resolve
+            // can ask again.
             const bool isOptional = extra.optional;
             teamworkMin = (chosen == 0 && extra.teamworkPower > 0) ? extra.teamworkPower : 0;
             if (chosen < 0 || chosen >= extra.options.size()) {
