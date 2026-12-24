@@ -510,6 +510,62 @@ public:
         return {};
     }
 
+    /// EACH-EXISTING-PLAYER: `EachExistingCounter$ True` aimed at a player: @p count more of every player counter kind
+    /// (poison, energy, experience, ticket, radiation) the player already holds. Other named counters (life) are not
+    /// counters in the rules sense and stay untouched.
+    QString planExistingOnPlayer(const rules::ScriptAbility &link,
+                                 const EffectPlanContext &ctx,
+                                 Server_Player *target,
+                                 int count,
+                                 bool rememberAmount,
+                                 EffectPlan &out) const
+    {
+        QStringList kinds;
+        for (const char *kind : {"poison", "energy", "experience", "ticket", "radiation"}) {
+            const QString name = QString::fromLatin1(kind);
+            const int id = name == QLatin1String("poison") ? target->getPoisonCounterId()
+                                                           : PlayerCounterEffect::idByName(target, name);
+            const Server_Counter *have = id >= 0 ? target->getCounters().value(id, nullptr) : nullptr;
+            if (have && have->getCount() > 0) {
+                kinds.append(name);
+            }
+        }
+        if (kinds.isEmpty()) {
+            if (rememberAmount && ctx.remembered) {
+                ctx.remembered->produced = true;
+                if (!ctx.remembered->amount) {
+                    ctx.remembered->amount = 0;
+                }
+            }
+            return {}; // no kind of counter to copy: nothing happens
+        }
+        if (ctx.library) {
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+            }
+        }
+        Server_Player *placer = nullptr;
+        if (const QString why = definedresolver::resolvePlacer(link, ctx, placer); !why.isEmpty()) {
+            return why;
+        }
+        int total = 0;
+        for (const QString &kind : kinds) {
+            const int amount = ctx.library
+                                   ? effectsupport::replacedPlayerCounterCount(*ctx.library, ctx.players, target, kind,
+                                                                               count, placer ? placer : ctx.caster)
+                                   : count;
+            total += amount;
+            out.effects.append(std::make_shared<PlayerCounterEffect>(
+                QList<Server_Player *>{target}, kind, QList<int>{amount}, placer ? placer->getPlayerId() : -1));
+        }
+        if (rememberAmount && ctx.remembered) {
+            ctx.remembered->produced = true;
+            ctx.remembered->amount = ctx.remembered->amount.value_or(0) + total;
+        }
+        return {};
+    }
+
     /// The toughness the server's own checks (zero toughness, lethal damage) use: the P/T recomputeStatics keeps on the
     /// card (base, statics, counters, until-end-of-turn changes). Before the first recompute it is the base toughness
     /// plus the net +1/+1 and -1/-1 counters. A permanent whose P/T a static changes in a way the server can't work out
@@ -920,6 +976,9 @@ public:
             QList<EffectTarget> named = ctx.targets;
             if (named.isEmpty() && ctx.targetCard) {
                 named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
+            }
+            if (eachExisting && named.size() == 1 && named.first().player && !named.first().card) {
+                return planExistingOnPlayer(link, ctx, named.first().player, count, rememberAmount, out);
             }
             for (const EffectTarget &each : named) {
                 if (!each.card || !each.controller) {
