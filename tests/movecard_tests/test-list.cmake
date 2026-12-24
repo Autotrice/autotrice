@@ -874,6 +874,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_636_announced_amounts_and_damage_ranges_test
   train_t8_669_combat_and_other_static_restrictions_test
   train_t8_664_phasing_and_play_filters_test
+  t8_670_trigger_source_and_parameter_filters_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test

@@ -448,8 +448,8 @@ checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode
 /// The combat-reference properties a trigger selector may name but no server path fills a fact for yet (goad,
 /// enlist, the attack requirement: CardFacts::combat goadedKnown / enlistedKnown / hadToAttackKnown). The matcher
 /// answers them Unknown in every real game, so a trigger reading one would be counted automated and never offered:
-/// it keeps a reason until the facts are filled (#2426).
-inline QStringList unfilledCombatProps(const ValidSelector &selector)
+/// it keeps a reason until the facts are filled (#2426). @p goadFilled: the caller fills `IsGoaded` (damage sources).
+inline QStringList unfilledCombatProps(const ValidSelector &selector, bool goadFilled = false)
 {
     static const QSet<QString> unfilled = {QStringLiteral("IsGoaded"), QStringLiteral("enlisted"),
                                            QStringLiteral("enlistedThisCombat"),
@@ -460,6 +460,11 @@ inline QStringList unfilledCombatProps(const ValidSelector &selector)
         QString token = raw.trimmed();
         if (token.startsWith(QLatin1Char('!'))) {
             token = token.mid(1); // the negation of an Unknown answer is Unknown too
+        }
+        // `goadFilled`: the caller's facts carry `IsGoaded` (a damage source's facts do, from the goad buffs and
+        // statics).
+        if (goadFilled && token == QLatin1String("IsGoaded")) {
+            continue;
         }
         if (unfilled.contains(token) && !out.contains(token)) {
             out.append(token);

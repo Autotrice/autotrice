@@ -1955,6 +1955,22 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
     return restrictionPass(ctx, attacks, blockersDeclared);
 }
 
+bool creatureIsGoaded(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    const Server_Player *owner = zone ? qobject_cast<const Server_Player *>(zone->getPlayer()) : nullptr;
+    if (!game || !owner || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        return false;
+    }
+    Context ctx{game, library, {}, 0};
+    for (const auto &goaded : goadedCreatures(ctx, owner->getPlayerId())) {
+        if (goaded.first == card->getId()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// blockVerdict; @p needsPayment (when given) tells whether the block is allowed only if a cost is paid.
 static BlockVerdict judgeBlock(Server_Game *game,
                                const rules::CardScriptLibrary &library,

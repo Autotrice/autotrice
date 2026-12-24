@@ -4,6 +4,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_combat_restrictions.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
@@ -2597,6 +2598,18 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.activatedAbilityOnStack = facts.abilityOnStack && card->isOfferedAbility(); // STACK-OBJECTS
         for (const Server_Card *attached : card->getAttachedCards()) {
             facts.attachedBy.append(reinterpret_cast<quintptr>(attached)); // identity only, safe after the card is gone
+        }
+        // COMBAT-REFS: `IsGoaded`. Judging a goad static reads the facts of the permanents it could affect, so a read
+        // made while one is under way is left unknown rather than looping.
+        if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
+            card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            thread_local bool judgingGoad = false;
+            if (!judgingGoad) {
+                judgingGoad = true;
+                facts.combat.goadedKnown = true;
+                facts.combat.goaded = creatureIsGoaded(card->getZone()->getPlayer()->getGame(), library, card);
+                judgingGoad = false;
+            }
         }
         facts.attacking = card->getAttacking();
         if (card->getAttacking() && card->getZone() && card->getZone()->getPlayer() &&
