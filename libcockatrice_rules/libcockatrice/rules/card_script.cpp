@@ -1006,6 +1006,82 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-HAND-SELF-COST (CR 702.87, 702.53, 702.57, 702.95): `Level up`, `Transmute`, `Transfigure` and `Reinforce` are
+    // activated abilities whose cost discards or sacrifices this card. Written as the ability each stands for; the
+    // paid card's mana value is read back through the cost-paid record (`Discarded$` / `Sacrificed$`). A cost that is
+    // not plain mana is left for checkKeywords.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const int colon = keyword.indexOf(QLatin1Char(':'));
+            if (colon < 0) {
+                continue;
+            }
+            const QString name = keyword.left(colon);
+            QString rest = keyword.mid(colon + 1).trimmed();
+            const bool oneCost = name == QLatin1String("Level up") || name == QLatin1String("Transmute") ||
+                                 name == QLatin1String("Transfigure");
+            const bool reinforce = name == QLatin1String("Reinforce");
+            if (!oneCost && !reinforce) {
+                continue;
+            }
+            QString amount;
+            if (reinforce) {
+                const int split = rest.indexOf(QLatin1Char(':'));
+                if (split < 1) {
+                    continue;
+                }
+                amount = rest.left(split).trimmed();
+                rest = rest.mid(split + 1).trimmed();
+            }
+            if (rest.isEmpty() || rest.contains(QLatin1Char('|')) || rest.contains(QLatin1Char('$')) ||
+                rest.contains(QLatin1Char(':'))) {
+                continue;
+            }
+            const QString cost = rest;
+            if (name == QLatin1String("Level up")) {
+                face.abilities.append(ScriptAbility::parse(
+                    QStringLiteral("AB$ PutCounter | Cost$ %1 | Defined$ Self | CounterType$ LEVEL | CounterNum$ 1 | "
+                                   "SorcerySpeed$ True | PrecostDesc$ Level up")
+                        .arg(cost)));
+            } else if (name == QLatin1String("Transmute") || name == QLatin1String("Transfigure")) {
+                const bool transmute = name == QLatin1String("Transmute");
+                const QString svar = transmute ? QStringLiteral("TransmuteX") : QStringLiteral("TransfigureX");
+                if (face.svars.contains(svar)) {
+                    continue; // a second instance reads the first one's value; leave it for checkKeywords
+                }
+                face.svars.insert(svar, transmute ? QStringLiteral("Discarded$CardManaCost")
+                                                  : QStringLiteral("Sacrificed$CardManaCost"));
+                face.abilities.append(ScriptAbility::parse(
+                    transmute ? QStringLiteral("AB$ ChangeZone | Cost$ %1 Discard<1/CARDNAME> | ActivationZone$ Hand | "
+                                               "SorcerySpeed$ True | Origin$ Library | Destination$ Hand | "
+                                               "ChangeType$ Card.cmcEQ%2 | ChangeNum$ 1 | Reveal$ True | "
+                                               "PrecostDesc$ Transmute")
+                                    .arg(cost, svar)
+                              : QStringLiteral("AB$ ChangeZone | Cost$ %1 Sac<1/CARDNAME> | SorcerySpeed$ True | "
+                                               "Origin$ Library | Destination$ Battlefield | "
+                                               "ChangeType$ Creature.cmcEQ%2 | ChangeNum$ 1 | PrecostDesc$ Transfigure")
+                                    .arg(cost, svar)));
+            } else {
+                const bool xAmount = amount == QLatin1String("X");
+                bool isInt = false;
+                const int number = amount.toInt(&isInt);
+                if (!xAmount && (!isInt || number < 1)) {
+                    continue;
+                }
+                if (xAmount) {
+                    if (face.svars.contains(QStringLiteral("ReinforceX"))) {
+                        continue;
+                    }
+                    face.svars.insert(QStringLiteral("ReinforceX"), QStringLiteral("Count$xPaid"));
+                }
+                face.abilities.append(ScriptAbility::parse(
+                    QStringLiteral("AB$ PutCounter | Cost$ %1 Discard<1/CARDNAME> | ActivationZone$ Hand | "
+                                   "ValidTgts$ Creature | TgtPrompt$ Select target creature | CounterType$ P1P1 | "
+                                   "CounterNum$ %2 | PrecostDesc$ Reinforce")
+                        .arg(cost, xAmount ? QStringLiteral("ReinforceX") : amount)));
+            }
+        }
+    }
     // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put
     // this card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written
     // as the ChangeZone it stands for; the Return cost part is paid with the usual cost pick (and only an unblocked

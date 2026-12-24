@@ -7909,6 +7909,32 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (etb.unsupported.isEmpty() && !etb.isValid()) {
                 entry.reasons.append(QStringLiteral("keyword:etbCounter.shape"));
             }
+        } else if (entry.family == QLatin1String("Level up") || entry.family == QLatin1String("Transmute") ||
+                   entry.family == QLatin1String("Transfigure") || entry.family == QLatin1String("Reinforce")) {
+            // KW-HAND-SELF-COST: CardScript::parse expands the keyword into an activated ability (judged by the `A:`
+            // checks) whose cost discards or sacrifices this card. A line it could not expand (a cost with a
+            // parameter, a bad amount, a second Transmute reading the first one's SVar) stays manual.
+            entry.recognised = true;
+            const QStringList parts = line.split(QLatin1Char(':'));
+            const bool reinforce = entry.family == QLatin1String("Reinforce");
+            bool shape = parts.size() == (reinforce ? 3 : 2) && !parts.last().trimmed().isEmpty() &&
+                         !parts.last().contains(QLatin1Char('$')) && !parts.last().contains(QLatin1Char('|'));
+            if (shape && reinforce) {
+                bool isInt = false;
+                const int number = parts[1].trimmed().toInt(&isInt);
+                shape = parts[1].trimmed() == QLatin1String("X")
+                            ? !face.svars.value(QStringLiteral("ReinforceX")).isEmpty()
+                            : (isInt && number >= 1);
+            }
+            if (shape && entry.family == QLatin1String("Transmute")) {
+                shape = face.svars.value(QStringLiteral("TransmuteX")) == QLatin1String("Discarded$CardManaCost");
+            }
+            if (shape && entry.family == QLatin1String("Transfigure")) {
+                shape = face.svars.value(QStringLiteral("TransfigureX")) == QLatin1String("Sacrificed$CardManaCost");
+            }
+            if (!shape) {
+                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+            }
         } else if (entry.family == QLatin1String("Class")) {
             // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
             entry.recognised = true;
