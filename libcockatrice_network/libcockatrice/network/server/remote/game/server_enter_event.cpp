@@ -88,8 +88,8 @@ struct ExistingLossResult
 
 bool hasBattlefieldEffectZone(const rules::ScriptAbility &ability)
 {
-    // `AffectedZone$ All` (Conspiracy) includes the battlefield.
-    if (!rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
+    if (ability.has(QStringLiteral("AffectedZone")) &&
+        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
         return false;
     }
     if (ability.has(QStringLiteral("EffectZone")) &&
@@ -2892,6 +2892,40 @@ QList<Server_Card *> preMoveDevourCandidates(const rules::CardScriptLibrary &lib
     return candidates;
 }
 
+/// Whether a type line that works in several zones (`AffectedZone$ All`: Conspiracy, Maskwood Nexus) could apply to the
+/// entering permanent. evaluateEnterLookahead leaves those lines out, so its creature types can't be relied on then.
+bool typeLineInSeveralZonesMayApply(Server_Game *game,
+                                    const rules::CardScriptLibrary &library,
+                                    const EnterLookahead &lookahead,
+                                    const Server_Player *controller,
+                                    const Server_Card *entering,
+                                    const QSet<const Server_Card *> &excludedFromBoard)
+{
+    for (const Server_Player *player : serverrules::livePlayers(game)) {
+        for (const Server_Card *holder : serverrules::permanentsOf(player)) {
+            const rules::CardFace *face = excludedFromBoard.contains(holder) || holder->getFaceDown()
+                                              ? nullptr
+                                              : serverrules::printedFaceOf(library, holder);
+            for (const rules::ScriptAbility &ability : face ? face->statics : QList<rules::ScriptAbility>()) {
+                if (!rules::changesTypes(ability) || hasBattlefieldEffectZone(ability) ||
+                    !rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
+                    continue;
+                }
+                rules::CardFacts facts =
+                    holderFactsForLookahead(lookahead, library, controller, player, entering, holder);
+                facts.typesMutable = true;
+                QStringList why;
+                const rules::ValidSelector affected =
+                    rules::ValidSelector::parse(rules::continuousAffectedSelector(ability, why));
+                if (!why.isEmpty() || !affected.isSupported() || matchQuietly(affected, facts) != rules::Match::No) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 bool evaluatePreMoveTapAndUntap(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const PreMoveEnterItem &item,
@@ -4562,7 +4596,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             {devourSeveral ? QStringLiteral("more than one Devour keyword") : devourUnreadable,
                              devourWhat, QStringLiteral("enter-copy")});
                         break;
-                    } else if (devour.reveal && lookahead.typesUncertain) {
+                    } else if (devour.reveal && (lookahead.typesUncertain ||
+                                                 typeLineInSeveralZonesMayApply(game, library, lookahead, controller,
+                                                                                item.card, boardExcluded))) {
                         plan.usedLines.insert(devourKey);
                         plan.manualFallback = true;
                         plan.deferredNotices.append({QStringLiteral("its creature types are not known"), devourWhat,

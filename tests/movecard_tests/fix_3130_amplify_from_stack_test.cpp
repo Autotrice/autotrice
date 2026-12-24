@@ -129,6 +129,14 @@ const char *kScripts[][2] = {
     {"uncertain", "Name:Test Uncertain Type\nManaCost:2 U\nTypes:Enchantment\n"
                   "S:Mode$ Continuous | Affected$ Creature | AddType$ Artifact | CheckSVar$ Bogus | "
                   "SVarCompare$ GE1\nSVar:Bogus:Count$BogusUnsupported\n"},
+    {"maskwood", "Name:Maskwood Nexus\nManaCost:4\nTypes:Artifact\n"
+                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddAllCreatureTypes$ True\n"},
+    {"urborg", "Name:Urborg, Tomb of Yawgmoth\nManaCost:no cost\nTypes:Legendary Land\n"
+               "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp\n"},
+    {"authority", "Name:Authority of the Consuls\nManaCost:W\nTypes:Enchantment\n"
+                  "R:Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped | "
+                  "ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
+                  "SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard\n"},
     {"beast", "Name:Test Beast\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\n"},
     {"soldier", "Name:Test Soldier\nManaCost:1 W\nTypes:Creature Soldier\nPT:1/1\n"},
     {"shifter", "Name:Test Shifter\nManaCost:1\nTypes:Creature Shapeshifter\nPT:1/1\nK:Changeling\n"},
@@ -137,9 +145,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Canopy Crawler", "Canopy Crawler", "Kilnmouth Dragon", "Thunder-Thrash Elder", "Clone",
-                             "Test Nail", "Arcane Adaptation", "Conspiracy", "Hardened Scales", "Test Uncertain Type",
-                             "Test Beast", "Test Beast", "Test Shifter"}) {
+    for (const char *name :
+         {"Canopy Crawler", "Canopy Crawler", "Kilnmouth Dragon", "Thunder-Thrash Elder", "Clone", "Test Nail",
+          "Arcane Adaptation", "Conspiracy", "Hardened Scales", "Test Uncertain Type", "Maskwood Nexus",
+          "Urborg, Tomb of Yawgmoth", "Authority of the Consuls", "Test Beast", "Test Beast", "Test Shifter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -303,6 +312,20 @@ protected:
     static int count(Server_Player *player, const char *zoneName)
     {
         return int(zone(player, zoneName)->getCards().size());
+    }
+
+    /// What the last send() told the players to do by hand.
+    std::string refusals() const
+    {
+        QStringList reasons;
+        for (const auto *item : last->getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                reasons.append(QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason()));
+            }
+        }
+        return reasons.join("; ").toStdString();
     }
 
     /// The number of the open question's option called @p name.
@@ -522,27 +545,66 @@ TEST_F(AmplifyStackTest, CardsEnteringTogetherDoNotRevealEachOther)
     EXPECT_NE(named(players[0], ZoneNames::HAND, "Canopy Crawler"), nullptr);
 }
 
-/// "Creatures you control are the chosen type ... the same is true for creature cards you own" (AffectedZone$ All): the
-/// entering card and the hand cards both have the type, from the stack as by hand.
-TEST_F(AmplifyStackTest, ATypeGivenInEveryZoneIsShared)
+/// Type lines that work in every zone (AffectedZone$ All) aren't read for a card about to enter, so its creature types
+/// are not known and the player is told. After a move by hand they are read, and the question is asked.
+TEST_F(AmplifyStackTest, ATypeGivenInEveryZoneLeavesItToThePlayerWithANotice)
 {
-    for (const char *enchantment : {"Arcane Adaptation", "Conspiracy"}) {
+    for (const char *changer : {"Arcane Adaptation", "Conspiracy", "Maskwood Nexus"}) {
         for (const bool fromStack : {true, false}) {
-            SCOPED_TRACE(std::string(enchantment) + (fromStack ? ", from the stack" : ", by hand"));
+            SCOPED_TRACE(std::string(changer) + (fromStack ? ", from the stack" : ", by hand"));
             startAgain();
-            Server_Card *changer = move(players[0], toHand(players[0], enchantment), ZoneNames::TABLE);
-            ASSERT_NE(changer, nullptr);
-            changer->setChosenType("Zombie");
+            Server_Card *holder = move(players[0], toHand(players[0], changer), ZoneNames::TABLE);
+            ASSERT_NE(holder, nullptr);
+            holder->setChosenType("Zombie");
             Server_Card *crawler = toHand(players[0], "Canopy Crawler");
             toHand(players[0], "Test Soldier");
             Server_Card *moved = move(players[0], crawler, fromStack ? ZoneNames::STACK : ZoneNames::TABLE);
-            if (fromStack) {
-                ASSERT_EQ(resolve(players[0], moved), Response::RespOk);
+            if (!fromStack) {
+                expectRevealOffer(players[0], {"Test Soldier"});
+                continue;
             }
-            expectRevealOffer(players[0], {"Test Soldier"});
-            ASSERT_NE(game->getPendingResolve(), nullptr);
-            ASSERT_EQ(answer(players[0], {0}), Response::RespOk);
-            EXPECT_EQ(p1p1(named(players[0], ZoneNames::TABLE, "Canopy Crawler")), 1);
+            ASSERT_EQ(resolve(players[0], moved), Response::RespOk);
+            EXPECT_EQ(game->getPendingResolve(), nullptr);
+            EXPECT_EQ(refusals(), "amplifies by hand: its creature types are not known");
+            EXPECT_EQ(p1p1(named(players[0], ZoneNames::TABLE, "Canopy Crawler")), 0);
+        }
+    }
+}
+
+/// Another player's Conspiracy doesn't touch the creature, so the question is asked as usual.
+TEST_F(AmplifyStackTest, AnotherPlayersTypeLineDoesNotMatter)
+{
+    Server_Card *holder = move(players[1], toHand(players[1], "Conspiracy"), ZoneNames::TABLE);
+    ASSERT_NE(holder, nullptr);
+    holder->setChosenType("Zombie");
+    Server_Card *spell = move(players[0], toHand(players[0], "Canopy Crawler"), ZoneNames::STACK);
+    toHand(players[0], "Test Beast");
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    expectRevealOffer(players[0], {"Test Beast"});
+}
+
+/// Only Amplify is left to the player: what enters tapped still does by itself on such a board.
+TEST_F(AmplifyStackTest, EntersTappedStaysAutomaticWithTypeLines)
+{
+    for (const bool fromStack : {true, false}) {
+        for (const char *creature : {"Test Beast", "Canopy Crawler"}) {
+            SCOPED_TRACE(std::string(creature) + (fromStack ? ", from the stack" : ", by hand"));
+            startAgain();
+            ASSERT_NE(move(players[0], toHand(players[0], "Urborg, Tomb of Yawgmoth"), ZoneNames::TABLE), nullptr);
+            Server_Card *holder = move(players[0], toHand(players[0], "Arcane Adaptation"), ZoneNames::TABLE);
+            ASSERT_NE(holder, nullptr);
+            holder->setChosenType("Zombie");
+            ASSERT_NE(move(players[1], toHand(players[1], "Authority of the Consuls"), ZoneNames::TABLE), nullptr);
+            Server_Card *card =
+                move(players[0], toHand(players[0], creature), fromStack ? ZoneNames::STACK : ZoneNames::TABLE);
+            if (fromStack) {
+                ASSERT_EQ(resolve(players[0], card), Response::RespOk);
+            }
+            EXPECT_EQ(game->getPendingResolve(), nullptr); // nothing else is in the hand
+            Server_Card *entered = named(players[0], ZoneNames::TABLE, creature);
+            ASSERT_NE(entered, nullptr);
+            EXPECT_TRUE(entered->getTapped());
+            EXPECT_EQ(refusals().find("tapped"), std::string::npos) << refusals();
         }
     }
 }
@@ -567,15 +629,7 @@ TEST_F(AmplifyStackTest, UnknownCreatureTypesLeaveItToThePlayerWithANotice)
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(p1p1(named(players[0], ZoneNames::TABLE, "Canopy Crawler")), 0);
-    QStringList reasons;
-    for (const auto *item : last->getGameEventList()) {
-        const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_GameLogNotice::ext) &&
-            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
-            reasons.append(QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason()));
-        }
-    }
-    EXPECT_EQ(reasons.join("; "), "amplifies by hand: its creature types are not known");
+    EXPECT_EQ(refusals(), "amplifies by hand: its creature types are not known");
 }
 
 /// A Clone that becomes a copy as it enters amplifies with the copied creature types.
