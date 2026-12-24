@@ -176,6 +176,8 @@ struct CountExpr::Node
         PlayersControl,  ///< PlayerCountOpponents$HasPropertycontrols<sel>: opponents controlling a match
         OppPoison,       ///< Count$TotalOppPoisonCounters
         Monarch,         ///< Count$Monarch.A.B
+        Initiative,      ///< Count$Initiative.A.B
+        UrzaLands,       ///< Count$UrzaLands.A.B: you control Urza's Mine, Tower and Power Plant
         Blessing,        ///< Count$Blessing.A.B
         DefenderHand,    ///< TriggeredDefendingPlayer$CardsInHand
         TriggeredPlayerProp, ///< Triggered<Object>$LifeTotal / $CardsInHand / $Counters.<Kind>: a named player's number
@@ -1719,6 +1721,37 @@ std::optional<int> countDomain(const BoardView &board)
     return static_cast<int>(seen.size());
 }
 
+/// CR 205.3i: whether you control a Land with each of the subtypes Urza's Mine, Urza's Tower and Urza's Power-Plant.
+/// Read from the battlefield facts, so a copy (CR 707.2) is judged by what it is now. A face-down permanent has no
+/// types (CR 708.2) and so counts for nothing; a permanent whose types are not known, or that a static may change,
+/// leaves the answer unknown unless the full set is already there.
+std::optional<bool> controlsUrzaSet(const BoardView &board)
+{
+    bool mine = false, tower = false, plant = false, unknown = false;
+    for (const CardFacts &card : board.battlefield) {
+        if (!card.youControl || (card.faceDownKnown && card.faceDown)) {
+            continue;
+        }
+        if (!card.typesKnown || card.typesMutable) {
+            unknown = true;
+            continue;
+        }
+        if (!card.types.contains(QLatin1String("Land")) || !card.types.contains(QLatin1String("Urza's"))) {
+            continue;
+        }
+        mine = mine || card.types.contains(QLatin1String("Mine"));
+        tower = tower || card.types.contains(QLatin1String("Tower"));
+        plant = plant || card.types.contains(QLatin1String("Power-Plant"));
+    }
+    if (mine && tower && plant) {
+        return true; // the full set among the known lands holds whatever the unknown permanents are
+    }
+    if (unknown) {
+        return std::nullopt;
+    }
+    return false;
+}
+
 std::optional<int> applyOp(const Node::Op &op, int value, const BoardView &board)
 {
     int n = op.n;
@@ -2303,6 +2336,16 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::Monarch:
             if (board.youAreMonarch) {
                 value = *board.youAreMonarch ? node.number : node.number2;
+            }
+            break;
+        case Node::Initiative:
+            if (board.youHaveInitiative) {
+                value = *board.youHaveInitiative ? node.number : node.number2;
+            }
+            break;
+        case Node::UrzaLands:
+            if (const std::optional<bool> set = controlsUrzaSet(board)) {
+                value = *set ? node.number : node.number2;
             }
             break;
         case Node::Blessing:
@@ -5246,6 +5289,20 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::Monarch;
         node->number = crown.captured(1).toInt();
         node->number2 = crown.captured(2).toInt();
+        return node;
+    }
+    static const QRegularExpression initiativeForm{QStringLiteral("^Initiative\\.(\\d+)\\.(\\d+)$")};
+    if (const auto hold = initiativeForm.match(keyword); hold.hasMatch() && arg.isEmpty()) {
+        node->kind = Node::Initiative;
+        node->number = hold.captured(1).toInt();
+        node->number2 = hold.captured(2).toInt();
+        return node;
+    }
+    static const QRegularExpression urzaForm{QStringLiteral("^UrzaLands\\.(\\d+)\\.(\\d+)$")};
+    if (const auto tron = urzaForm.match(keyword); tron.hasMatch() && arg.isEmpty()) {
+        node->kind = Node::UrzaLands;
+        node->number = tron.captured(1).toInt();
+        node->number2 = tron.captured(2).toInt();
         return node;
     }
     static const QRegularExpression blessingForm{QStringLiteral("^Blessing\\.(\\d+)\\.(\\d+)$")};

@@ -1182,7 +1182,7 @@ bool selectorTestsNoType(const QString &selector, bool keepsCreature = false)
     // which cards it names.
     static const QSet<QString> props = {"Self", "Other", "Enchanted", "EnchantedBy", "EquippedBy", "YouCtrl", "OppCtrl",
                                         "tapped", "untapped", "attacking", "token", "YouDontOwn", "YouOwn",
-                                        "IsRemembered",
+                                        "IsRemembered", "impended",
                                         // Supertypes and the controller/owner references are not card types: a
                                         // layer-4 change leaves them as they were.
                                         "nonLegendary", "EnchantedPlayerCtrl", "EnchantedOwnerCtrl"};
