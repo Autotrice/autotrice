@@ -27,6 +27,8 @@
 #include "token_replace.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/copy_spec.h>
@@ -1623,7 +1625,7 @@ public:
             (spec.numCopiesIsExpr && !countIsComputable(spec)) || !cloneTargetIsSupported(spec) ||
             (spec.api == rules::CopySpec::Api::Clone && (spec.intoPlayTapped || !spec.choiceZone.isEmpty())) ||
             (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
-            (!spec.definedName.isEmpty() &&
+            ((!spec.definedName.isEmpty() || !spec.validSupportedCopy.isEmpty()) &&
              (spec.attacking || !modsOf(spec).isEmpty() || !spec.pumpKeywords.isEmpty())) ||
             (spec.attacking &&
              (spec.api != rules::CopySpec::Api::CopyPermanent || inheritsTarget(spec) || spec.targetsController() ||
@@ -1736,6 +1738,40 @@ public:
                 return {}; // no copies: nothing happens
             }
             spec.numCopies = computed;
+        }
+        if (spec.api == rules::CopySpec::Api::CopyPermanent && !spec.validSupportedCopy.isEmpty()) {
+            // POOL-COPY: a random card of the scripts whose front face passes the selector; the copy is then the named
+            // card's token. The draw is kept on the spell, so a replan or an undo plans the same card again.
+            const auto refuse = [&](const QString &reason) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            };
+            if (!ctx.spell || !rng || !ctx.library) {
+                return refuse(QStringLiteral("the server can't draw a random card here; copy by hand"));
+            }
+            QHash<QString, int> variables;
+            for (const QString &variable : rules::nameFilterVariables(spec.validSupportedCopy)) {
+                int amount = 0;
+                if (!effectsupport::evalAmount(variable, ctx, &amount)) {
+                    return refuse(QStringLiteral("can't work out %1 for the card to copy; copy by hand").arg(variable));
+                }
+                variables.insert(variable, amount);
+            }
+            const QStringList pool = rules::randomNameCandidates(*ctx.library, spec.validSupportedCopy, variables);
+            if (pool.isEmpty()) {
+                return refuse(QStringLiteral("no card matches %1; copy by hand").arg(spec.validSupportedCopy));
+            }
+            const QString shape = QStringLiteral("pool|") + spec.validSupportedCopy + QLatin1Char('#') +
+                                  QString::number(ctx.plannedLinkIndex);
+            const int key = -(9000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
+            std::optional<int> rank = ctx.spell->getRolledResult(key);
+            if (!rank) {
+                rank = static_cast<int>(rng->rand(0, 1000000));
+                ctx.spell->setRolledResult(key, *rank);
+            }
+            spec.definedName = pool.at(*rank % int(pool.size()));
+            return planNamedCopy(spec, ctx, out);
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && !spec.definedName.isEmpty()) {
             return planNamedCopy(spec, ctx, out);

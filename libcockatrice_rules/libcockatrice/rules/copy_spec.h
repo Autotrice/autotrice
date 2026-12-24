@@ -68,6 +68,10 @@ struct CopySpec
     /// CopyPermanent `Controller$`: who creates the tokens; empty = the caster. `You`, `Opponent` (each of them),
     /// `TriggeredCardController`, or `Targeted` / `TargetedPlayer` (the player the ability targets).
     QString controller;
+    /// CopyPermanent `ValidSupportedCopy$ <selector>` + `RandomCopied$ True`: the token copies a card picked at random
+    /// from the card scripts whose front face passes the selector (`Creature.cmcEQX`; a mana value test reads its SVar).
+    QString validSupportedCopy;
+    bool randomCopied = false;
     QString definedName; ///< CopyPermanent `DefinedName$ <card name>`: a token copy of that card (no permanent copied)
     /// True when `Controller$` is the targeted player: `ValidTgts$` then names a player, not what is copied.
     [[nodiscard]] bool targetsController() const
