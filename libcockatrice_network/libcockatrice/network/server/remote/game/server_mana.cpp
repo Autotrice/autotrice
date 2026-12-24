@@ -5433,6 +5433,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         }
                     }
                 }
+                if (request.altCost) {
+                    // Dash is the only alternative cost the payment can tell here (dash beside another alternative
+                    // cost is refused below), so a price that names `Spell.Dash` reads it.
+                    const QList<rules::AlternativeCostStatic> dashAlts =
+                        rules::AlternativeCostStatic::forSpell(*spellFace);
+                    if (dashAlts.size() == 1 && dashAlts.first().dash) {
+                        castFacts.modes.insert(QStringLiteral("Dash"));
+                    }
+                }
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
                                       PricedFor::Spell, castFacts);
                 if (!changes.vetoer.isEmpty()) {

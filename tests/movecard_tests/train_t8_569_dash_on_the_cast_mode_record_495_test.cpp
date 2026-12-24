@@ -122,13 +122,15 @@ const char *kScripts[][2] = {
     {"rival", "Name:Test Rival\nManaCost:2 R\nTypes:Creature Rat\nPT:2/2\nK:Dash:1 R\n"
               "S:Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | Cost$ 0 | "
               "EffectZone$ Hand | Description$ free\n"},
+    {"warbringer", "Name:Test Warbringer\nManaCost:2 R\nTypes:Creature Orc\nPT:3/3\n"
+                   "S:Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Dash | Activator$ You | Amount$ 2\n"},
     {"kill", "Name:Test Kill\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Creature\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Dasher", "Test Dasher", "Test Storm", "Test Rival", "Test Kill"}) {
+    for (const char *name : {"Test Dasher", "Test Dasher", "Test Storm", "Test Rival", "Test Warbringer", "Test Kill"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -481,6 +483,27 @@ TEST_F(DashTest, TwoColourDashCostIsChargedExactly)
     EXPECT_EQ(pool(p, "r") + pool(p, "b"), 0) << "{3}{B}{R} is exactly the five mana in the pool";
 }
 
+// Warbringer: "Dash costs you pay cost {2} less" reads the dash cast, and only that cast.
+TEST_F(DashTest, ADashCostReductionAppliesToTheDashCastOnly)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Warbringer"), nullptr);
+    Server_Card *card = put(p, "Test Storm", ZoneNames::STACK);
+    ASSERT_NE(card, nullptr);
+    setPool(p, "r", 2);
+    setPool(p, "b", 1);
+    setPool(p, "g", 0);
+    Command_PayCost cmd;
+    cmd.set_card_id(card->getId());
+    cmd.set_alt_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    p->cmdPayCost(cmd, rc, ges);
+    EXPECT_TRUE(card->isDashed());
+    EXPECT_EQ(pool(p, "r") + pool(p, "b"), 0) << "{3}{B}{R} less {2} is the three mana in the pool";
+}
+
 TEST_F(DashTest, DashBesideAnotherAlternativeCostIsRefused)
 {
     startGame();
@@ -505,12 +528,12 @@ TEST_F(DashTest, DashedItHasHasteAndOneCastNormallyHasNone)
     EXPECT_FALSE(combatKeywordsOf(server.library, plain).contains(QStringLiteral("Haste")));
 }
 
-// The server never reports Dash as a cast mode a price can read (castFacts.modes), so `Spell.Dash` (Warbringer's
-// "Dash costs you pay cost {2} less") stays a reason and the card stays manual.
-TEST(DashSelectorTest, SpellDashStaysUnsupportedUntilTheServerReportsIt)
+// The server reports Dash as a cast mode a price can read (castFacts.modes), so `Spell.Dash` (Warbringer's
+// "Dash costs you pay cost {2} less") is a read selector.
+TEST(DashSelectorTest, SpellDashIsASupportedCastMode)
 {
-    EXPECT_FALSE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.Dash")).isSupported());
-    EXPECT_FALSE(rules::castModeIsRun(QStringLiteral("Dash")));
+    EXPECT_TRUE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.Dash")).isSupported());
+    EXPECT_TRUE(rules::castModeIsRun(QStringLiteral("Dash")));
 }
 
 } // namespace
