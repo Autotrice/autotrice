@@ -39,6 +39,7 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// The global `RNG_Abstract *rng` is defined once in movecard_rng.cpp (movecard_rng_obj), not here.
 namespace
 {
 
@@ -109,6 +110,9 @@ const char *kScripts[][2] = {
                 "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any\n"},
     {"toggle", "Name:Test Toggle\nManaCost:U\nTypes:Sorcery\n"
                "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ OIL | CounterNum$ 1\n"},
+    {"toggletrig", "Name:Test Toggle Trig\nManaCost:U\nTypes:Sorcery\n"
+                   "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ OIL | CounterNum$ 1 | "
+                   "DefinedPlayer$ TriggeredPlayer | Optional$ True\n"},
     {"toggleplus", "Name:Test Toggle Plus\nManaCost:U\nTypes:Sorcery\n"
                    "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"toggletwo", "Name:Test Toggle Two\nManaCost:1 U\nTypes:Sorcery\n"
@@ -127,7 +131,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Strip", "Test Strip", "Test Strip One", "Test Mover", "Test Keeper", "Test Shifter",
-                                  "Test Toggle", "Test Toggle", "Test Toggle Plus", "Test Toggle Two",
+                                  "Test Toggle", "Test Toggle", "Test Toggle Trig", "Test Toggle Plus", "Test Toggle Two",
                                   "Test Toggle Pick", "Test Toggle Pick", "Test Counter Doubler"}) {
         deck.addCard(name, "main");
     }
@@ -528,6 +532,26 @@ TEST_F(CounterPickTest, AddOrRemoveFixedKindAsksAddOrRemoveAndRemoveUndoes)
     EXPECT_EQ(countOf(bear2, "oil"), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(bear2, "oil"), 1);
+}
+
+TEST_F(CounterPickTest, OptionalAddOrRemoveConfirmGoesToTheDefinedTriggeredPlayer)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[1], bear, "oil", 2);
+    Server_Card *spell = put(players[0], "Test Toggle Trig", ZoneNames::STACK);
+    spell->setOfferedEventPlayer(players[1]->getPlayerId());
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::CONFIRM);
+    // The triggered player's "may" is theirs to answer, not the caster's.
+    GameEventStorage wrong;
+    EXPECT_NE(answer(players[0], ask.prompt().prompt_id(), {0}, wrong), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "oil"), 2);
+    GameEventStorage right;
+    EXPECT_EQ(answer(players[1], ask.prompt().prompt_id(), {0}, right), Response::RespOk);
 }
 
 TEST_F(CounterPickTest, AddOrRemoveRemovesTheChosenKindAndUndoes)

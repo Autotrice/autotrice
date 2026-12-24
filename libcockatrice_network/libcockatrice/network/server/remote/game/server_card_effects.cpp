@@ -6129,6 +6129,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     } else {
                         spec.responderId = responder->getPlayerId();
                     }
+                } else if (link.api == QLatin1String("AddOrRemoveCounter") &&
+                           link.has(QStringLiteral("DefinedPlayer"))) {
+                    // T8-632: the DefinedPlayer$ (the triggered player) decides, so the "may" goes to them too.
+                    const QList<Server_Player *> deciders =
+                        definedPlayers(link.param(QStringLiteral("DefinedPlayer")).trimmed());
+                    if (deciders.size() != 1 || !deciders.first()) {
+                        halted = true;
+                        prompts.refusal = QStringLiteral("can't tell who chooses the counters; do it by hand");
+                        return;
+                    }
+                    spec.responderId = deciders.first()->getPlayerId();
                 }
                 // A declined optional link never becomes its Remember producer: Forge adds nothing, so the memory
                 // stays as the earlier links left it. Note it here so the segment starts with that state known
