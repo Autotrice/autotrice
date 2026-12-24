@@ -65,9 +65,9 @@
 #include "server_abstract_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_arrow.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
-#include "server_cant_actions.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_control_statics.h"
@@ -102,10 +102,10 @@ bool changeController(Server_Game *game,
 } // namespace serverrules
 
 #include <QDebug>
-#include <QRandomGenerator>
 #include <QElapsedTimer>
 #include <QMetaObject>
 #include <QMutexLocker>
+#include <QRandomGenerator>
 #include <QReadWriteLock>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
@@ -4285,6 +4285,12 @@ void Server_Game::setActivePlayer(int _activePlayer)
     if (!rules->pendingDesignations.isEmpty()) {
         GameEventStorage ges;
         for (int designation : rules->pendingDesignations.values()) {
+            // A CantBecomeMonarch static naming the active player leaves the monarch unclaimed (it stays pending).
+            if (designation == int(Command_SetDesignation::MONARCH) &&
+                !serverrules::canBecomeMonarch(
+                    qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr)))) {
+                continue;
+            }
             setDesignationHolder(designation, activePlayer, ges);
         }
         ges.sendToGame(this);

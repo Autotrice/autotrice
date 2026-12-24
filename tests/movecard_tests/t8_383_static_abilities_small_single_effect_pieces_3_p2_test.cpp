@@ -326,6 +326,22 @@ TEST_F(MonarchPiecesTest, MonarchLeavingDoesNotPassToAPlayerTheStaticNames)
     EXPECT_NE(game->getDesignationHolder(Command_SetDesignation::MONARCH), keeper->getPlayerId());
 }
 
+// A pending monarch is not claimed by the next turn's active player while a static names them (CR 724.4).
+TEST_F(MonarchPiecesTest, PendingMonarchIsNotClaimedByANamedNextActivePlayer)
+{
+    startGame();
+    GameEventStorage ges;
+    put(players[0], "Test Monarch Lock");
+    put(players[1], "Test Monarch Lock");
+    const int active = game->getActivePlayer();
+    Server_Player *leaver = players[active == players[0]->getPlayerId() ? 1 : 0];
+    game->setDesignationHolder(Command_SetDesignation::MONARCH, leaver->getPlayerId(), ges);
+    game->passDesignationsFrom(leaver->getPlayerId(), ges);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), -1);
+    game->nextTurn(true);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), -1);
+}
+
 // Screaming Nemesis shape: the damaged player is remembered and the Effect's CantGainLife names only them.
 TEST_F(MonarchPiecesTest, RememberedDamagedPlayerCantGainLifeAfterTheSpellResolves)
 {
