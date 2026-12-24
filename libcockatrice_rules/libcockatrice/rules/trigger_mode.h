@@ -120,6 +120,8 @@ struct TriggerContext
     /// AttackerUnblocked / AttackerBlocked events: the watcher's controller controls the attacker
     /// (`ValidAttackingPlayer$ You/Opponent`).
     bool attackerIsController = false;
+    /// Attack events: the attacking player (-1 when the event names none).
+    int attackerPlayerId = -1;
     /// AttackersDeclared / AttackersDeclaredOneTarget: every attacker of the same declaration (OneTarget: of the same
     /// attacked target), as the watcher sees them. ValidAttackersAmount$ counts the ones passing ValidAttackers$.
     QList<CardFacts> declared;

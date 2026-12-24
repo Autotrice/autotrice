@@ -5050,6 +5050,23 @@ rules::Match phaseGateHolds(Server_Game *game,
         if (!context->attackedHasMostLife) {
             return rules::Match::No;
         }
+    } else if (spec.designation == rules::TriggerSpec::DesignationCondition::AttackerHasUnattackedOpponent) {
+        // `Player.OpponentOf TriggeredAttackingPlayer+!Defending`: some other player in the game is not among the
+        // players this declaration attacks. Only the attack event names the attacker and the attacked players.
+        if (!context || !context->attackedPlayersKnown || context->attackerPlayerId < 0) {
+            return rules::Match::Unknown;
+        }
+        bool found = false;
+        for (const Server_Player *other : livePlayers(game)) {
+            if (other->getPlayerId() != context->attackerPlayerId &&
+                !context->attackedPlayerIds.contains(other->getPlayerId())) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return rules::Match::No;
+        }
     } else if (spec.designation != rules::TriggerSpec::DesignationCondition::None) {
         const bool initiative = spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
         const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE

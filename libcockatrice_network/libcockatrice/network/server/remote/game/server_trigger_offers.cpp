@@ -1835,6 +1835,7 @@ void offerTriggers(Server_Game *game,
                                  event.defenderIsBattle);
                     context.attackAlone = event.attackAlone;
                     context.attackerIsController = event.controllerId == watcherId;
+                    context.attackerPlayerId = event.controllerId;
                     context.attackerControllerIsEnchantedPlayer =
                         watcher.card && watcher.card->getEnchantedPlayerId() == event.controllerId;
                     // ValidAttackersAmount$: the declaration's attackers (OneTarget: those at this target) as this
