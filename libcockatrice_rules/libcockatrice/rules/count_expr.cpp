@@ -6701,6 +6701,9 @@ std::optional<int> CountExpr::evaluate(const BoardView &board) const
         // (`SpellTargeted$`), so `Targeted$` keeps meaning that spell (Illumination, Essence Backlash).
         BoardView withSpell = board;
         withSpell.targetedCard = board.spellTargetedCard;
+        if (board.spellTargetedCard->powerKnown) {
+            withSpell.targetPower = board.spellTargetedCard->power;
+        }
         return evaluateNode(*root, withSpell);
     }
     return evaluateNode(*root, board);
