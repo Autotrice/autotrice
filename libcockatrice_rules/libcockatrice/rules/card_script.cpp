@@ -1504,11 +1504,13 @@ CardScript CardScript::parse(const QString &text)
     }
     // KW-RIOT (CR 702.136): "this creature enters with your choice of a +1/+1 counter or haste", written the way Forge
     // scripts it: an enters replacement asking a GenericChoice whose branches put the counter or grant haste. Written
-    // for the first plain `Riot` line only, and only while the face has none of the SVar names (otherwise manual).
+    // for a face with exactly one plain `Riot` line, and only while the face has none of the SVar names (otherwise manual).
     for (CardFace &face : script.faces) {
         auto free = [&face](const char *name) { return !face.svars.contains(QLatin1String(name)); };
-        const bool plain = std::any_of(face.keywords.cbegin(), face.keywords.cend(),
-                                       [](const QString &k) { return k.trimmed() == QLatin1String("Riot"); });
+        // Several Riot lines (CR 702.136b) are not expanded; they stay manual.
+        const bool plain = std::count_if(face.keywords.cbegin(), face.keywords.cend(), [](const QString &k) {
+                               return k.trimmed() == QLatin1String("Riot");
+                           }) == 1;
         if (!plain || !free("RiotChoice") || !free("RiotCounter") || !free("RiotHaste")) {
             continue;
         }

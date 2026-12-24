@@ -332,8 +332,14 @@ TEST_F(RiotTest, ASecondRiotOrAClashingSvarStaysManual)
 {
     const auto twice = server.library.find(QStringLiteral("Test Riot Twice"));
     ASSERT_NE(twice.script, nullptr);
-    EXPECT_FALSE(rules::EtbChooseSpec::parse(twice.script->faces[twice.face]).isReadable() &&
-                 rules::EtbChooseSpec::parse(twice.script->faces[twice.face]).branchSvars.isEmpty());
+    const rules::CardFace &twiceFace = twice.script->faces[twice.face];
+    EXPECT_FALSE(rules::EtbChooseSpec::parse(twiceFace).present);
+    EXPECT_FALSE(twiceFace.svars.contains(QStringLiteral("RiotChoice")));
+    for (const rules::KeywordSupport &kw : rules::checkSupport(twiceFace).keywordLines) {
+        if (kw.family == QLatin1String("Riot")) {
+            EXPECT_TRUE(kw.reasons.contains(QStringLiteral("keyword:Riot.shape")));
+        }
+    }
     const auto clash = server.library.find(QStringLiteral("Test Riot Clash"));
     ASSERT_NE(clash.script, nullptr);
     EXPECT_FALSE(rules::EtbChooseSpec::parse(clash.script->faces[clash.face]).present);

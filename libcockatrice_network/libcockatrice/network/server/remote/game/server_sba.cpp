@@ -616,9 +616,14 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
         }
     }
     if (faceReason.isEmpty()) {
+        const bool riotDone = card->getEtbReplacementApplied() && rules::EtbChooseSpec::parse(*face).isReadable();
         bool suspicious = false;
         for (auto it = face->svars.cbegin(); it != face->svars.cend(); ++it) {
             if (etbCopyDone && it.key() == etbCopy.svar) {
+                continue;
+            }
+            // RIOT: the haste branch (a permanent Animate granting only haste) the server applied on entering.
+            if (riotDone && it.key() == QLatin1String("RiotHaste")) {
                 continue;
             }
             suspicious = suspicious || mentionsUnmodelledPt(it.value());

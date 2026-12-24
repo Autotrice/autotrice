@@ -8125,7 +8125,11 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                            (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
                             spec.enterPrompt.svar == QLatin1String("RiotChoice") && spec.enterPrompt.reasons.isEmpty());
             }
-            if (line.trimmed() != QLatin1String("Riot") || !expanded) {
+            int riotLines = 0;
+            for (const QString &k : face.keywords) {
+                riotLines += k.trimmed() == QLatin1String("Riot") ? 1 : 0;
+            }
+            if (line.trimmed() != QLatin1String("Riot") || riotLines != 1 || !expanded) {
                 entry.reasons.append(QStringLiteral("keyword:Riot.shape"));
             }
         } else if (entry.family == QLatin1String("Hideaway")) {
