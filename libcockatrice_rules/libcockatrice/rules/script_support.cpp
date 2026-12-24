@@ -1697,6 +1697,9 @@ bool costPickFillsX(const Cost &cost)
             fillsX = (kind == QLatin1String("Sac") || kind == QLatin1String("Discard") ||
                       kind == QLatin1String("ExileFromGrave") || kind == QLatin1String("ExileFromHand")) &&
                      part.amountText.trimmed() == QLatin1String("1") && part.selector.contains(QLatin1String("cmcEQX"));
+            if (kind == QLatin1String("Unattach") && part.amountText.contains(QLatin1String("cmcEQX"))) {
+                fillsX = true; // UNATTACH-PICK: the picked attachment's mana value is X
+            }
         }
     }
     return picks == 1 && fillsX;
