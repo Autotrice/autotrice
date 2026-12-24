@@ -398,6 +398,7 @@ private:
                     -1; // outlives its source card (a spell goes to the graveyard): the card's zone is the limit
                 g.sourceZone = QString();
                 g.duration = m.duration;
+                g.reason = serverrules::PlayReason::Impulse;
                 if (m.host) {
                     // UntilHostLeavesPlay: the host itself, by identity and zone-change count; sourceCardId stays -1
                     // so the lapse needs no controller and no zone.
@@ -1294,6 +1295,7 @@ public:
             g.duration = serverrules::PlayDuration::ThisTurn;
             g.epoch = game->getTurnHistoryEpoch();
             g.exileAfter = true;
+            g.reason = serverrules::PlayReason::Flashback;
             g.altManaCost = altCost;
             g.card = card;
             g.cardZoneChanges = card->getZoneChanges();

@@ -120,6 +120,7 @@ public:
             grant.duration = serverrules::PlayDuration::WhileSource;
             grant.epoch = game->getTurnHistoryEpoch();
             grant.altManaCost = QStringLiteral("2");
+            grant.reason = serverrules::PlayReason::Other;
             grant.card = card;
             grant.cardZoneChanges = card->getZoneChanges();
             game->getPlayBook().add(grant);
