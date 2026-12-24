@@ -6980,7 +6980,8 @@ static bool costBearingPumpKeyword(const QString &keyword)
                Cost::parse(parts[1]).isSupported();
     }
     if (family == QLatin1String("Rebound") || family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
-        family == QLatin1String("Jump-start") || family == QLatin1String("Storm")) {
+        family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
+        family == QLatin1String("Gravestorm")) {
         return noParam; // these have no parameter of their own
     }
     if (family == QLatin1String("Vanishing")) {
@@ -7724,9 +7725,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-NINJUTSU: CardScript::parse expands `Ninjutsu:<cost>` into an activated ChangeZone from the hand,
             // which the `A:` checks judge; `Ninjutsu:<cost>:Commander` adds the same ability from the command zone.
             entry.recognised = true;
-        } else if (line.trimmed() == QLatin1String("Storm")) {
-            // KW-STORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell; the trigger and
-            // its SVars are checked as ordinary lines, so the keyword itself is recognised.
+        } else if (line.trimmed() == QLatin1String("Storm") || line.trimmed() == QLatin1String("Gravestorm")) {
+            // KW-STORM / KW-GRAVESTORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell;
+            // the trigger and its SVars are checked as ordinary lines, so the keyword itself is recognised.
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Devoid")) {
             entry.recognised = true; // KW-DEVOID: colourless in all zones, applied where colours are read (factsOf)

@@ -858,9 +858,9 @@ CardScript CardScript::parse(const QString &text)
                                  QStringLiteral("c_1_1_hero"),
                                  QStringLiteral("Job select (When this Equipment enters, create a 1/1 colorless Hero "
                                                 "creature token, then attach this to it.)"));
-        expandAttachTokenKeyword(face, QStringLiteral("For Mirrodin"), QStringLiteral("ForMirrodin"),
-                                 QStringLiteral("r_2_2_rebel"),
-                                 QStringLiteral("For Mirrodin! On entering, make a 2/2 red Rebel and attach this Equipment to it."));
+        expandAttachTokenKeyword(
+            face, QStringLiteral("For Mirrodin"), QStringLiteral("ForMirrodin"), QStringLiteral("r_2_2_rebel"),
+            QStringLiteral("For Mirrodin! On entering, make a 2/2 red Rebel and attach this Equipment to it."));
     }
     // KW-LIVING-METAL (CR 702.148): "During your turn, this permanent is a creature in addition to its other types."
     // The printed type line stays and the existing AddType static adds Creature while its controller's turn it is, so
@@ -1359,6 +1359,24 @@ CardScript CardScript::parse(const QString &text)
         face.triggers.append(
             ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ StormCopy | "
                                                 "TriggerDescription$ Storm")));
+    }
+    // KW-GRAVESTORM (CR 702.69a): `K:Gravestorm` is "when you cast this spell, copy it for each permanent put into a
+    // graveyard from the battlefield this turn". Storm's SpellCast trigger with the count read from this turn's moves
+    // (read when the trigger resolves, so a permanent that dies in response to the trigger adds a copy too).
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QLatin1String("Gravestorm")) ||
+            face.svars.contains(QStringLiteral("GravestormCopy"))) {
+            continue;
+        }
+        face.svars.insert(
+            QStringLiteral("GravestormCopy"),
+            QStringLiteral("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ GravestormCount | "
+                           "MayChooseTarget$ True"));
+        face.svars.insert(QStringLiteral("GravestormCount"),
+                          QStringLiteral("Count$ThisTurnEntered_Graveyard_from_Battlefield_Permanent"));
+        face.triggers.append(
+            ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ GravestormCopy | "
+                                                "TriggerDescription$ Gravestorm")));
     }
     // KW-CLASS: each Class face's levels become a gated level-up ability and gated triggers and statics (class_spec.h).
     for (CardFace &face : script.faces) {
