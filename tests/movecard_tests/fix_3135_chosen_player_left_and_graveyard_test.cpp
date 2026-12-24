@@ -37,8 +37,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-extern RNG_Abstract *rng; // provided by movecard_rng
-
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
@@ -478,6 +476,37 @@ TEST_F(ChosenPlayerRealCardsTest, TheOtherCardsWithSuchALine)
     EXPECT_EQ(pt(named(players[0], ZoneNames::TABLE, "Sewer Nemesis")), "4/4");
 }
 
+/// Three graveyards that differ in size and in green creatures, so counting the wrong one shows. Sewer Nemesis may also
+/// choose its own controller.
+TEST_F(ChosenPlayerRealCardsTest, OnlyTheChosenPlayersGraveyardCounts)
+{
+    const int bears[3] = {1, 3, 0};
+    const int forests[3] = {4, 0, 1};
+    for (int p = 0; p < 3; ++p) {
+        putSeveral(players[p], bears[p], "Test Bear", ZoneNames::GRAVE);
+        putSeveral(players[p], forests[p], "Forest", ZoneNames::GRAVE);
+    }
+    const auto size = [](int n) { return std::to_string(n) + "/" + std::to_string(n); };
+    for (int p = 0; p < 3; ++p) {
+        SCOPED_TRACE(p);
+        const int all = bears[p] + forests[p];
+        Server_Card *nemesis = enter("Sewer Nemesis", players[p]);
+        EXPECT_EQ(pt(nemesis), size(all));
+        Server_Card *apparition = p == 0 ? nullptr : enter("Haunting Apparition", players[p]);
+        if (apparition) {
+            EXPECT_EQ(pt(apparition), std::to_string(bears[p] + 1) + "/2");
+        }
+        ASSERT_NE(put(players[p], "Test Bear", ZoneNames::GRAVE), nullptr);
+        EXPECT_EQ(pt(nemesis), size(all + 1));
+        if (apparition) {
+            EXPECT_EQ(pt(apparition), std::to_string(bears[p] + 2) + "/2");
+            ASSERT_NE(move(players[0], apparition, ZoneNames::DECK), nullptr);
+        }
+        ASSERT_NE(nemesis, nullptr);
+        ASSERT_NE(move(players[0], nemesis, ZoneNames::DECK), nullptr);
+    }
+}
+
 /// Another player taking the creature doesn't change who was chosen, even when that is the chosen player.
 TEST_F(ChosenPlayerRealCardsTest, AControlChangeKeepsTheChosenPlayer)
 {
@@ -545,6 +574,7 @@ TEST_F(ChosenPlayerRealCardsTest, AChosenPlayerWhoLeftCountsAsNothing)
     EXPECT_EQ(pt(named(players[0], ZoneNames::TABLE, "Nyxathid")), "7/7");
     EXPECT_EQ(pt(named(players[0], ZoneNames::TABLE, "Lost Order of Jarkeld")), "1/1");
     EXPECT_EQ(pt(named(players[0], ZoneNames::TABLE, "Haunting Apparition")), "1/2");
+    // These two stay on the battlefield: the server leaves a 0/0 with an "as it enters" choice to the player.
     EXPECT_EQ(pt(named(players[0], ZoneNames::TABLE, "Entropic Specter")), "0/0");
     EXPECT_EQ(pt(named(players[0], ZoneNames::TABLE, "Sewer Nemesis")), "0/0");
 }
