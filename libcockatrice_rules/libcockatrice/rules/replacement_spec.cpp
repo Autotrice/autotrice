@@ -1131,7 +1131,9 @@ void readMovedSubject(const ScriptAbility &r,
         reasons.append(QStringLiteral("param.ValidLKI"));
     }
     QString subject = r.param(lki ? QStringLiteral("ValidLKI") : QStringLiteral("ValidCard")).trimmed();
-    if (subject == QLatin1String("Card.CastSa Spell.MayPlaySource")) {
+    // CAST-VIA-MAYPLAY: only a `ValidLKI$` names the spell's last-known state ("if a spell cast this way ...");
+    // the LKI of a resolving spell is the spell itself, so the move verdict reads the cast's sources.
+    if (lki && subject == QLatin1String("Card.CastSa Spell.MayPlaySource")) {
         castMayPlay = true;
         return;
     }
@@ -1354,16 +1356,20 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     }
     static const QSet<QString> lineKeys = {"Event",       "ValidCard",         "ValidLKI",          "Origin",
                                            "Destination", "ReplaceWith",       "ReplacementResult", "ActiveZones",
-                                           "Cycling",     "ExcludeDestination"};
+                                           "Cycling",     "ExcludeDestination", "EffectZone"};
     if (!onlyKeys(r, lineKeys)) {
         return false;
     }
-    const QString activeZones = r.param(QStringLiteral("ActiveZones")).trimmed();
     // An Effect-held line may name the Command zone as where its source sits (Yawgmoth's Will and the like); only the
     // Effect that holds it decides when it is active, and the server reads it from there. A permanent's own line is
     // only read on the battlefield.
+    const QString activeZones = r.param(QStringLiteral("ActiveZones")).trimmed();
     if (!activeZones.isEmpty() && activeZones != QLatin1String("Battlefield") &&
         activeZones != QLatin1String("Command")) {
+        return false;
+    }
+    if (r.has(QStringLiteral("EffectZone")) &&
+        r.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Command")) {
         return false;
     }
     if (r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed() != QLatin1String("Updated")) {
