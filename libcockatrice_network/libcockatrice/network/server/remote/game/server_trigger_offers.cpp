@@ -636,8 +636,7 @@ void offerTriggers(Server_Game *game,
                     }
                     // M1-3: Untap has no priority, so a line there that the runner cannot run is never an
                     // ordinary offer either.
-                    if (spec.event == rules::TriggerSpec::Event::Phase && spec.phase == 0 &&
-                        !spec.staticRuns) {
+                    if (spec.event == rules::TriggerSpec::Event::Phase && spec.phase == 0 && !spec.staticRuns) {
                         spec.unsupported.append(QStringLiteral("chain"));
                     }
                     // GAP-LOG: a trigger the server offers only as a manual reminder, or not at all.
@@ -1555,7 +1554,11 @@ void offerTriggers(Server_Game *game,
                 }
                 // `Player.Active` / `+Active` / `+!Active`: the player it happened to is (not) the turn player.
                 context.subjectIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
-                context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
+                // LandPlayed carries which land play of the turn this is (NotFirstLand$).
+                context.drawNumber = (event.kind == rules::TriggerSpec::Event::Drawn ||
+                                      event.kind == rules::TriggerSpec::Event::LandPlayed)
+                                         ? event.eventAmount
+                                         : -1;
                 context.firstCardInDrawStep =
                     event.kind == rules::TriggerSpec::Event::Drawn ? event.firstCardInDrawStep : -1;
                 context.priorLifeGained =
