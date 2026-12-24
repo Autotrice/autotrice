@@ -3483,8 +3483,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
          record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.mutateRecorded ||
-         record.kickRecorded ||
-         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
+         record.kickRecorded || record.paidRecorded || record.giftRecorded || record.manaSpentRecorded ||
+         record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -4573,7 +4573,8 @@ QList<Server_Card *> altPickCards(Server_Game *game,
             }
             // CR 602.2 / `Other`: an ability's own permanent is the source, so "other creature" never names it.
             const Server_Card *abilityHost = spell ? spell->getOfferedTriggerSource() : nullptr;
-            rules::CardFacts facts = serverrules::factsOf(library, card, true, abilityHost && card == abilityHost, false, spell);
+            rules::CardFacts facts =
+                serverrules::factsOf(library, card, true, abilityHost && card == abilityHost, false, spell);
             facts.ownerKnown = !tableZone;
             facts.youOwn = true;
             if (!pick.accepts(facts)) {
@@ -6034,7 +6035,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (extra.isSupported()) {
             const int chosen = spell->getExtraCostChoice();
             // Bargain is an optional additional cost: when unanswered (-1), treat it as "don't pay" for pricing.
-            // This allows paying mana to succeed without sacrificing, and leaves extraCostChoice unset (-1) so resolve can ask again.
+            // This allows paying mana to succeed without sacrificing, and leaves extraCostChoice unset (-1) so resolve
+            // can ask again.
             const bool isOptional = extra.optional;
             teamworkMin = (chosen == 0 && extra.teamworkPower > 0) ? extra.teamworkPower : 0;
             if (chosen < 0 || chosen >= extra.options.size()) {
