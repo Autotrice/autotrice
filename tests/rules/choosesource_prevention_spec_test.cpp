@@ -163,14 +163,13 @@ QString onceLine(const QString &source, const QString &target = QString())
 const QString kChosen = QStringLiteral("Card.ChosenCardStrict,Emblem.ChosenCard");
 } // namespace
 
-TEST(EffectOnceShieldSpec, ChosenSourceNoVictimStaysRefused)
+TEST(EffectOnceShieldSpec, ChosenSourceNoVictimIsRead)
 {
     // Penance / Pilgrim of Justice: no ValidTarget (any victim). One event can hit several victims at once and the
-    // once-only shield would be used up by the first, so it stays manual (the turn-long form is read, see
-    // ChoosesourcePreventionSpec.PlainPreventAllThisTurn).
+    // once-only shield covers all of them and is used up after the event (#3290).
     const EffectStaticSpec spec =
         effectSpec("", onceLine("Card.ChosenCardStrict+BlackSource,Card.ChosenCardStrict+RedSource"));
-    EXPECT_FALSE(spec.supported());
+    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
     const EffectReplacementLine read =
         effectReplacementLine(onceLine("Card.ChosenCardStrict+RedSource"), {{"ExileEffect", kTail}});
     EXPECT_TRUE(read.retiresEffect);
@@ -179,7 +178,7 @@ TEST(EffectOnceShieldSpec, ChosenSourceNoVictimStaysRefused)
     const ReplacementSpec parsed = ReplacementSpec::parse(face, read.line);
     EXPECT_TRUE(parsed.prevention.chosenSource);
     EXPECT_TRUE(parsed.prevention.nextOnly) << "the rewritten line must still be a once-only shield";
-    EXPECT_FALSE(parsed.prevention.supported());
+    EXPECT_TRUE(parsed.prevention.supported());
 }
 
 TEST(EffectOnceShieldSpec, ChosenSourceImprintedCardVictim)
