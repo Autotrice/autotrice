@@ -4594,7 +4594,7 @@ QList<Server_Card *> altPickCards(Server_Game *game,
     return result;
 }
 
-/// KW-IMPROVISE (CR 702.127): @p card is an untapped artifact @p player controls, so it may be tapped to pay {1}
+/// KW-IMPROVISE (CR 702.126): @p card is an untapped artifact @p player controls, so it may be tapped to pay {1}
 /// generic of a spell's cost. It adds no mana: it can never pay a coloured or {C} pip.
 bool canImprovise(Server_Player *player, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -6449,7 +6449,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     QList<ManaTapResult> taps;
     QSet<int> tapIds;
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    // KW-CONVOKE (CR 702.51) / KW-IMPROVISE (CR 702.127) / KW-DELVE (CR 702.65): each object picked pays part of the
+    // KW-CONVOKE (CR 702.51) / KW-IMPROVISE (CR 702.126) / KW-DELVE (CR 702.66): each object picked pays part of the
     // cost. Convoke taps a creature and adds {1} or one mana of its colour to the pool; Improvise taps an artifact and
     // Delve exiles a graveyard card, each paying exactly {1} generic (never a coloured or {C} pip). All three arrive
     // as picks in convokePicks, through the convoke-shaped optional prompt.
@@ -6781,8 +6781,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // ignored.
     const int countPicks = int(delvePickIds.size() + improvisePickIds.size());
     if (countPicks > 0 && costProblems.isEmpty()) {
-        const int genericLeft =
-            rules::planPayment(cost, sure, result.commanderTax, changes.modifiers).effectiveCost.mana.genericAmount();
+        const int genericLeft = rules::mostGenericOwed(
+            rules::planPayment(cost, sure, result.commanderTax, changes.modifiers).effectiveCost);
         if (countPicks > genericLeft) {
             return refusedPayment(result, QStringLiteral("%1 pays {1} only: %2 object(s) picked, %3 generic left")
                                               .arg(result.cardName)

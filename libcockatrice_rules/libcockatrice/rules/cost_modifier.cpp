@@ -682,14 +682,14 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
     }
     if (result.mana.manaValue() < floor) {
         addGeneric(result.mana, floor - result.mana.manaValue());
-        changed = true;
     }
     // The total cost is known now: what pays part of it (Delve, Improvise) also pays part of the minimum.
     for (const CostModifier &mod : modifiers) {
         if (mod.paysGeneric) {
             changed = true;
-            removeGeneric(result.mana, mod.amount);
-            result.minimumMana = qMax(0, result.minimumMana - mod.amount);
+            const int removed = removeGeneric(result.mana, mod.amount);
+            result.minimumMana = qMax(0, result.minimumMana - removed);
+            result.genericPaid += mod.amount - removed; // left to generic mana that depends on how symbols are paid
         }
     }
     if (changed && !result.mana.isEmpty()) {

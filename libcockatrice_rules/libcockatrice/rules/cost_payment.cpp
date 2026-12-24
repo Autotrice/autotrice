@@ -76,7 +76,7 @@ QList<Alt> colorOptions(const QString &colors, bool &valid)
     return options;
 }
 
-ManaNeeds needsOf(const ManaCost &mana, int minimumMana = 0)
+ManaNeeds needsOf(const ManaCost &mana, int minimumMana = 0, int genericPaid = 0)
 {
     ManaNeeds needs;
     for (const ManaShard &s : mana.shards) {
@@ -148,6 +148,16 @@ ManaNeeds needsOf(const ManaCost &mana, int minimumMana = 0)
             }
         }
         needs.alts = raised;
+    }
+    if (genericPaid > 0) {
+        QList<Alt> left;
+        for (Alt a : std::as_const(needs.alts)) {
+            a.generic -= genericPaid;
+            if (a.generic >= 0 && !left.contains(a)) {
+                left.append(a);
+            }
+        }
+        needs.alts = left;
     }
     return needs;
 }
@@ -466,6 +476,15 @@ bool ManaPool::operator==(const ManaPool &other) const
     return w == other.w && u == other.u && b == other.b && r == other.r && g == other.g && c == other.c;
 }
 
+int mostGenericOwed(const Cost &effectiveCost)
+{
+    int most = 0;
+    for (const Alt &alt : needsOf(effectiveCost.mana, effectiveCost.minimumMana, effectiveCost.genericPaid).alts) {
+        most = qMax(most, alt.generic);
+    }
+    return most;
+}
+
 PaymentPlan planPayment(const Cost &cost,
                         const ManaPool &pool,
                         int commanderTax,
@@ -495,7 +514,7 @@ PaymentPlan planPayment(const Cost &cost,
     }
     plan.payment.life = lifeOf(effective);
 
-    const ManaNeeds needs = needsOf(effective.mana, effective.minimumMana);
+    const ManaNeeds needs = needsOf(effective.mana, effective.minimumMana, effective.genericPaid);
     if (needs.snow) {
         plan.notes.append(QStringLiteral("{S} must be paid with mana from a snow source; the server does not track "
                                          "where mana came from, so pay it from one"));
@@ -639,7 +658,7 @@ QString checkPayment(const Cost &effectiveCost,
         return QStringLiteral("negative life payment");
     }
 
-    const ManaNeeds needs = needsOf(effectiveCost.mana, effectiveCost.minimumMana);
+    const ManaNeeds needs = needsOf(effectiveCost.mana, effectiveCost.minimumMana, effectiveCost.genericPaid);
     const int paid = chosen.spend.total();
     // The readings that take exactly the mana paid; if none does, report against the nearest.
     QList<Alt> sameCount;

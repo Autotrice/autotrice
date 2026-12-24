@@ -102,9 +102,11 @@ struct Cost
     QStringList unknownTokens;
     bool empty = true; ///< no cost text at all (a `Cost$ 0`-less free ability)
     /// SetCost RaiseTo: the mana actually paid is at least this, whichever hybrid/Phyrexian reading the payer picks
-    /// (CR 601.2f: that choice comes before the floor applies). Less what Delve or Improvise already paid. 0 when no
-    /// such floor.
+    /// (CR 601.2f: that choice comes before the floor applies). 0 when no such floor.
     int minimumMana = 0;
+    /// Generic mana already paid (Delve, Improvise) that `mana` has no generic shard for: only a reading that owes this
+    /// much generic mana, such as `{2/B}` paid with two or `{R/P}` paid with life under a minimum, can be picked.
+    int genericPaid = 0;
 
     /// Parses a `Cost$` value.
     static Cost parse(const QString &text);

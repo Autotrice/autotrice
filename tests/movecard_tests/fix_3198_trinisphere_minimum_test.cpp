@@ -306,14 +306,14 @@ protected:
         return ids;
     }
 
-    static void tap(Server_Player *player, const Server_Card *card)
+    static void tap(Server_Player *player, const Server_Card *card, bool tapped = true)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
         cmd->set_zone(ZoneNames::TABLE);
         cmd->set_card_id(card->getId());
         cmd->set_attribute(AttrTapped);
-        cmd->set_attr_value("1");
+        cmd->set_attr_value(tapped ? "1" : "0");
         ASSERT_EQ(send(player, command), Response::RespOk);
     }
 
@@ -346,6 +346,15 @@ protected:
         spell->getZone()->getPlayer()->processGameCommand(command, rc, ges);
         const auto *response = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
         return response ? *response : Response_PayCost();
+    }
+
+    static std::string issuesOf(const Response_PayCost &response)
+    {
+        std::string all;
+        for (const std::string &issue : response.issues()) {
+            all += (all.empty() ? "" : "; ") + issue;
+        }
+        return all;
     }
 
     static std::string priced(const Server_Card *spell)
@@ -466,6 +475,45 @@ TEST_F(TrinisphereTest, PhyrexianAndHybridCostsMeetTheMinimumInMana)
     EXPECT_EQ(hybrid.issues_size(), 0) << hybrid.DebugString();
 }
 
+/// How the symbols are paid decides how much generic mana is left for artifacts to pay: life for {R/P} leaves three
+/// under the minimum, {R} only two, and {2/B} paid with two leaves those two.
+TEST_F(TrinisphereTest, ImproviseFollowsHowPhyrexianAndHybridSymbolsArePaid)
+{
+    Server_Card *sphere = put(players[0], "Trinisphere", ZoneNames::TABLE);
+    Server_Card *statuary = put(players[0], "Inspiring Statuary", ZoneNames::TABLE);
+    Server_Card *equipment = put(players[0], "Bonesplitter", ZoneNames::TABLE);
+    ASSERT_TRUE(sphere && statuary && equipment);
+    const QList<int> artifacts = {sphere->getId(), statuary->getId(), equipment->getId()};
+    const QList<int> mountain = putSeveral(players[0], 1, "Mountain", ZoneNames::TABLE);
+    const QList<int> swamps = putSeveral(players[0], 3, "Swamp", ZoneNames::TABLE);
+    ServerInfo_ManaPool none;
+    none.set_r(0);
+    ServerInfo_ManaPool red;
+    red.set_r(1);
+    ServerInfo_ManaPool black;
+    black.set_b(3);
+
+    Server_Card *shot = put(players[0], "Gut Shot", ZoneNames::STACK);
+    const Response_PayCost withRed = pay(shot, mountain, artifacts.mid(0, 2), 0, &red, true);
+    EXPECT_EQ(issuesOf(withRed), "2 object(s) pay {1} each");
+    const Response_PayCost overpaid = pay(shot, mountain, artifacts, 0, &red, true);
+    EXPECT_NE(issuesOf(overpaid).find("overpaid"), std::string::npos) << overpaid.DebugString();
+    const Response_PayCost withLife = pay(shot, {}, artifacts, 2, &none);
+    EXPECT_TRUE(withLife.paid()) << withLife.DebugString();
+    EXPECT_EQ(issuesOf(withLife), "3 object(s) pay {1} each");
+    ASSERT_NE(move(players[0], shot, ZoneNames::GRAVE), nullptr);
+
+    for (const int id : artifacts) {
+        tap(players[0], zone(players[0], ZoneNames::TABLE)->getCard(id), false);
+    }
+    // Two artifacts pay one {2/B}, and {B}{B} the others: two mana, and the total was four.
+    Server_Card *beseech = put(players[0], "Beseech the Queen", ZoneNames::STACK);
+    black.set_b(2);
+    const Response_PayCost hybrid = pay(beseech, swamps.mid(0, 2), artifacts.mid(0, 2), 0, &black);
+    EXPECT_TRUE(hybrid.paid()) << hybrid.DebugString();
+    EXPECT_EQ(issuesOf(hybrid), "2 object(s) pay {1} each");
+}
+
 /// Commander tax is in the total before the minimum, and Improvise can't pay more than that total's generic mana.
 TEST_F(TrinisphereTest, CommanderTaxCountsTowardTheMinimum)
 {
@@ -483,7 +531,10 @@ TEST_F(TrinisphereTest, CommanderTaxCountsTowardTheMinimum)
     EXPECT_EQ(taxed.cost(), "W 2"); // {W} and {2} tax are three already
     const QList<int> artifacts = {sphere->getId(), statuary->getId(), equipment->getId()};
     EXPECT_EQ(pay(dog, {}, artifacts.mid(0, 2), 0, nullptr, true).cost(), "W");
-    EXPECT_EQ(pay(dog, {}, artifacts, 0, nullptr, true).cost(), ""); // refused: only {2} is generic
+    const Response_PayCost tooMany = pay(dog, {}, artifacts, 0, nullptr, true);
+    ASSERT_GE(tooMany.issues_size(), 1);
+    EXPECT_NE(tooMany.issues(tooMany.issues_size() - 1).find("2 generic left"), std::string::npos)
+        << tooMany.DebugString();
 }
 
 } // namespace
