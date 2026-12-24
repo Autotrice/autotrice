@@ -14,8 +14,9 @@ QMap<QString, QString> graveSvars()
 {
     return {
         {"DBChooseNum", "DB$ ChooseNumber | Defined$ Player.IsRemembered | Min$ 0 | Max$ X | SubAbility$ DBChooseCard"},
-        {"DBChooseCard", "DB$ ChooseCard | Defined$ Player.IsRemembered | Amount$ Y | Choices$ Card.RememberedPlayerCtrl "
-                         "| ChoiceZone$ Graveyard | Mandatory$ True | RememberChosen$ True"},
+        {"DBChooseCard",
+         "DB$ ChooseCard | Defined$ Player.IsRemembered | Amount$ Y | Choices$ Card.RememberedPlayerCtrl "
+         "| ChoiceZone$ Graveyard | Mandatory$ True | RememberChosen$ True"},
         {"DBExile", "DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Graveyard | Destination$ Exile | "
                     "SubAbility$ DBRepeat"},
         {"DBRepeat", "DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLoseLife | SubAbility$ DBDraw"},
@@ -31,7 +32,8 @@ TEST(T8_665Choices, AGraveyardBoundChosenByEachPlayerIsStableThroughThePick)
 {
     const QMap<QString, QString> svars = graveSvars();
     const RepeatEachPlan plan = RepeatEachPlan::parse(
-        ScriptAbility::parse("SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChooseNum | SubAbility$ DBExile"),
+        ScriptAbility::parse(
+            "SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChooseNum | SubAbility$ DBExile"),
         svars);
     EXPECT_FALSE(plan.reasons.contains(QStringLiteral("repeat:ChooseNumber.Max.after-iteration")))
         << plan.reasons.join(",").toStdString();
@@ -43,7 +45,8 @@ TEST(T8_665Choices, AnIterationLinkThatMovesGraveyardCardsStillBlocksTheBound)
     svars.insert("DBChooseCard", "DB$ ChangeZone | Defined$ Player.IsRemembered | Origin$ Graveyard | "
                                  "Destination$ Exile | ChangeType$ Card.RememberedPlayerCtrl");
     const RepeatEachPlan plan = RepeatEachPlan::parse(
-        ScriptAbility::parse("SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChooseNum | SubAbility$ DBExile"),
+        ScriptAbility::parse(
+            "SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChooseNum | SubAbility$ DBExile"),
         svars);
     EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:ChooseNumber.Max.after-iteration")))
         << plan.reasons.join(",").toStdString();
