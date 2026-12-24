@@ -651,6 +651,16 @@ QString planCloneDefinedSource(const rules::CopySpec &spec,
     return {};
 }
 
+/// `CloneTarget$ Remembered` / `Imprinted` beside a `Defined$` card (Clone, no target, no `Choices$`): the one
+/// remembered (or imprinted) card becomes a copy of the `Defined$` card. Inside a RepeatEach pass the resolver frames
+/// the iteration card as that remembered (or, with UseImprinted$, imprinted) card, so one pass copies onto one card.
+bool namesFramedBecomer(const rules::CopySpec &spec)
+{
+    return spec.api == rules::CopySpec::Api::Clone &&
+           (spec.cloneTarget == QLatin1String("Remembered") || spec.cloneTarget == QLatin1String("Imprinted")) &&
+           !spec.cloneTargetIsValid && !spec.defined.isEmpty() && spec.validTgts.isEmpty() && spec.choices.isEmpty();
+}
+
 /// `CloneTarget$` the server acts on (Clone only): `Targeted` (this link's target becomes a copy of a `Choices$` pick),
 /// and the forms where a target is what is copied: `Self` (the source becomes the copy), `ParentTarget` (the earlier
 /// link's target does) and `Valid <selector>` (every permanent it names does, copying this link's target or the one
@@ -672,6 +682,9 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
         // by planLink); the selector names the permanents that become copies.
         return spec.defined == QLatin1String("Targeted") && spec.choices.isEmpty() && spec.targetMin != 0 &&
                spec.cloneTargetSelector.isSupported();
+    }
+    if (namesFramedBecomer(spec)) {
+        return rules::DefinedSpec::parse(spec.defined).isSupported();
     }
     if (spec.validTgts.isEmpty()) {
         return false;
@@ -1306,6 +1319,51 @@ QString planChoicesCopy(const rules::CopySpec &spec, const EffectPlanContext &ct
     return planCopiesOfCards(spec, ctx, out, {copied}, false);
 }
 
+/// `CloneTarget$ Remembered` / `Imprinted`: see namesFramedBecomer. Both cards are checked before anything changes.
+QString planFramedBecomer(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    const QString subject = spec.cloneTarget;
+    if (subject == QLatin1String("Remembered") &&
+        (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty())) {
+        return QStringLiteral("the server doesn't know which card was remembered; copy it by hand");
+    }
+    QList<EffectTarget> found;
+    for (const QString &zone : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE}) {
+        QList<EffectTarget> here;
+        if (!definedresolver::resolveCards(rules::DefinedSpec::parse(subject), ctx, zone, here).isEmpty()) {
+            continue;
+        }
+        found.append(here);
+    }
+    if (found.isEmpty()) {
+        return {}; // nothing named: nothing becomes a copy
+    }
+    if (found.size() > 1) {
+        return QStringLiteral("this Clone names more than one card to change; copy it by hand");
+    }
+    Server_Card *const becomer = found.first().card;
+    if (const QString reason = becomeCopyBlock(becomer); !reason.isEmpty()) {
+        return reason;
+    }
+    Server_Card *copied = nullptr;
+    bool lastKnown = false;
+    bool checked = false;
+    if (const QString reason = planCloneDefinedSource(spec, ctx, ctx.sourcePermanent, copied, lastKnown, checked);
+        !reason.isEmpty()) {
+        return reason;
+    }
+    if (!copied) {
+        return {};
+    }
+    if (ctx.isLeaving && (ctx.isLeaving(copied) || ctx.isLeaving(becomer))) {
+        return QStringLiteral("%1 is leaving the battlefield; copy by hand")
+            .arg(nameOf(ctx.isLeaving(copied) ? copied : becomer));
+    }
+    out.effects.append(std::make_shared<CloneEffect>(
+        becomer, qobject_cast<Server_Player *>(becomer->getZone()->getPlayer()), copied->getName(), spec));
+    return {};
+}
+
 /// `CloneTarget$ Targeted` (Clone): who becomes a copy of what, on top of the `Duration$` forms the
 /// CloneEffect already applies. Every permanent is checked before any changes, so a refusal changes nothing.
 QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
@@ -1808,6 +1866,9 @@ public:
                 subject.kind == rules::DefinedSpec::ValidZone) {
                 return planValidCopy(spec, ctx, out);
             }
+        }
+        if (namesFramedBecomer(spec)) {
+            return planFramedBecomer(spec, ctx, out);
         }
         if (spec.cloneTarget == QLatin1String("ParentTarget") || spec.cloneTargetIsValid) {
             return planCloneOfTarget(spec, ctx, out);

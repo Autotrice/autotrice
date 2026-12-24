@@ -872,6 +872,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_619_voting_test
   train_t8_635_counts_over_hands_libraries_and_statics_test
   train_t8_636_announced_amounts_and_damage_ranges_test
+  train_t8_660_zone_move_and_copy_selection_options_test
   train_t8_669_combat_and_other_static_restrictions_test
   train_t8_664_phasing_and_play_filters_test
   twisted_fates_test
