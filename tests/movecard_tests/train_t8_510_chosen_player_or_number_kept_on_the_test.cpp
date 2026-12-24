@@ -89,7 +89,6 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"wisp", "Name:Test Wisp\nManaCost:2 W\nTypes:Creature Spirit\nPT:1/3\nK:Flying\n"
@@ -290,7 +289,6 @@ protected:
         return response;
     }
 
-
     /// Wisp and a bear for player 0; a bear attacks @p defender.
     Server_Card *attackWith(int defender)
     {
@@ -308,7 +306,8 @@ TEST_F(ChosenAttackTest, TheStaticParsesAndStaysAutomated)
     EXPECT_TRUE(support.vetoReasons.isEmpty()) << support.vetoReasons.join(",").toStdString();
     EXPECT_FALSE(support.vetoedByStatic);
     for (const rules::AbilitySupport &ability : support.abilities) {
-        EXPECT_TRUE(ability.supported) << ability.source.toStdString() << ": " << ability.reasons.join(",").toStdString();
+        EXPECT_TRUE(ability.supported) << ability.source.toStdString() << ": "
+                                       << ability.reasons.join(",").toStdString();
     }
 }
 
@@ -347,4 +346,4 @@ TEST_F(ChosenAttackTest, WithoutAChoiceNobodyGetsThePump)
     EXPECT_EQ(bear->getPT(), "2/2");
 }
 
-}
+} // namespace

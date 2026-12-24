@@ -546,7 +546,8 @@ void recomputePtStatics(Server_Game *game,
                         serverrules::markRemembered(facts, *source.effect, card);
                     }
                     facts.typesMutable = typesMutable;
-                    // The player the static's source card kept (ChoosePlayer on the permanent): `attacking ChosenPlayer`.
+                    // The player the static's source card kept (ChoosePlayer on the permanent): `attacking
+                    // ChosenPlayer`.
                     if (source.card->getChosenPlayerId() >= 0) {
                         facts.ownedBy.chosen = source.card->getChosenPlayerId();
                     }

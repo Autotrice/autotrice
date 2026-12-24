@@ -351,9 +351,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             // `Creature.attacking ChosenPlayer`: a P/T static reads the attack's defender from the combat state and
             // the chosen player from its source card (PtStatic::parse reads the same selector the same way).
             const bool attackingAffected = !pt.defining && pt.kind != PtStatic::None;
-            for (const QString &part : ValidSelector::parse(selector, false, false, combatAffected, false, false, false,
-                                                            attackingAffected)
-                                           .unsupported) {
+            for (const QString &part :
+                 ValidSelector::parse(selector, false, false, combatAffected, false, false, false, attackingAffected)
+                     .unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
         } else if (key == QLatin1String("RemoveKeyword")) {
