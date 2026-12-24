@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
@@ -34,9 +35,14 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_create_token.pb.h>
+#include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -83,9 +89,13 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &item) override
     {
+        for (const GameEvent &event : item.event_list()) {
+            seen.append(event);
+        }
     }
+    QList<GameEvent> seen; ///< every game event this client was sent
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -124,6 +134,15 @@ const char *kScripts[][2] = {
     {"clone", "Name:Test Twin\nManaCost:3 U\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature\n"},
     {"echo", "Name:Test Echo\nManaCost:U\nTypes:Instant\n"
              "A:SP$ CopySpellAbility | ValidTgts$ Creature | TargetType$ Spell\n"},
+    {"wash", "Name:Test Wash\nManaCost:2 U\nTypes:Sorcery\n"
+             "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Hand\n"},
+    {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Sorcery\n"
+             "A:SP$ Animate | ValidTgts$ Creature | Power$ 4 | Toughness$ 4 | Duration$ Permanent | AtEOT$ Destroy\n"},
+    {"altar", "Name:Test Altar\nManaCost:3\nTypes:Artifact\n"
+              "A:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
+    {"offering", "Name:Test Offering\nManaCost:4 B\nTypes:Instant\n"
+                 "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ Sac<1/Creature> | "
+                 "Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"giver", "Name:Test Giver\nManaCost:2 R\nTypes:Creature Devil\nPT:3/3\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl+wasCast | AffectedZone$ Stack | "
               "AddKeyword$ Blitz:CardManaCost:Spell.Creature+cmcGE4\n"},
@@ -132,9 +151,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Ogre", "Test Blitzer", "Test Omen", "Test Bounce", "Test Tuck", "Test Purge", "Test Kill",
-          "Test Bolt", "Test Exile", "Test Steal", "Test Twin", "Test Echo", "Test Giver"}) {
+    for (const char *name : {"Test Bear", "Test Ogre", "Test Blitzer", "Test Omen", "Test Bounce", "Test Tuck",
+                             "Test Purge", "Test Kill", "Test Bolt", "Test Exile", "Test Steal", "Test Twin",
+                             "Test Echo", "Test Giver", "Test Wash", "Test Doom", "Test Altar", "Test Offering"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -287,7 +306,9 @@ protected:
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
         GameEventStorage ges;
-        return send(player, command, ges);
+        const Response::ResponseCode code = send(player, command, ges);
+        ges.sendToGame(game);
+        return code;
     }
 
     /// Pays for @p spell from a pool of @p green green mana; @p alt picks the blitz cost.
@@ -428,6 +449,80 @@ protected:
             }
         }
         return nullptr;
+    }
+
+    /// Player 1 takes control of @p card.
+    void steal(Server_Card *card)
+    {
+        castAt(players[1], "Test Steal", card);
+        ASSERT_TRUE(in(players[1], ZoneNames::TABLE, card));
+        for (auto *ui : uis) {
+            ui->seen.clear();
+        }
+    }
+
+    /// A token copy of player 0's "Test Omen" that player 1 has taken control of. The Omen itself is put away.
+    Server_Card *stolenToken()
+    {
+        Server_Card *omen = put(players[0], "Test Omen");
+        if (!omen) {
+            return nullptr;
+        }
+        castAt(players[0], "Test Twin", omen);
+        Server_Card *token = tokenOn(players[0], ZoneNames::TABLE);
+        move(players[0], omen, ZoneNames::TABLE, ZoneNames::EXILE);
+        if (token) {
+            steal(token);
+        }
+        return token;
+    }
+
+    /// Every client was told once that a card was destroyed: @p cardId on @p holder's battlefield.
+    void expectDestroyed(const Server_Player *holder, int cardId)
+    {
+        for (const auto *ui : uis) {
+            int count = 0;
+            for (const GameEvent &event : ui->seen) {
+                if (!event.HasExtension(Event_DestroyCard::ext) ||
+                    event.GetExtension(Event_DestroyCard::ext).ability_token()) {
+                    continue;
+                }
+                ++count;
+                EXPECT_EQ(event.player_id(), holder->getPlayerId());
+                EXPECT_EQ(int(event.GetExtension(Event_DestroyCard::ext).card_id()), cardId);
+                EXPECT_EQ(event.GetExtension(Event_DestroyCard::ext).zone_name(), ZoneNames::TABLE);
+            }
+            EXPECT_EQ(count, 1);
+        }
+    }
+
+    /// @p player sacrifices @p card to "Test Altar" for mana.
+    void sacrificeForMana(Server_Player *player, const Server_Card *card)
+    {
+        const Server_Card *altar = put(player, "Test Altar");
+        ASSERT_NE(altar, nullptr);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_TapForMana::ext);
+        cmd->set_card_id(altar->getId());
+        cmd->set_sacrifice_card_id(card->getId());
+        ASSERT_EQ(send(player, command), Response::RespOk);
+    }
+
+    /// @p player sacrifices @p card as the alternative cost of "Test Offering".
+    void sacrificeForSpell(Server_Player *player, const Server_Card *card)
+    {
+        const Server_Card *spell = put(player, "Test Offering", ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        EXPECT_FALSE(pay(player, spell, true, 0).paid()) << "it asks what to sacrifice first";
+        const PendingResolve *prompt = game->getPendingResolve();
+        ASSERT_NE(prompt, nullptr);
+        ASSERT_EQ(prompt->spec.options.size(), 1);
+        ASSERT_EQ(prompt->spec.options.first().cardId, card->getId());
+        GameCommand command;
+        auto *answer = command.MutableExtension(Command_PromptResponse::ext);
+        answer->set_prompt_id(prompt->promptId);
+        answer->add_option(0);
+        ASSERT_EQ(send(player, command), Response::RespOk);
     }
 
     static int handSize(Server_Player *player)
@@ -644,10 +739,176 @@ TEST_F(BlitzTest, BlinkedItIsANewCreatureThatStays)
     move(p, card, ZoneNames::TABLE, ZoneNames::EXILE);
     move(p, card, ZoneNames::EXILE, ZoneNames::TABLE);
     game->setActivePhase(kEndStep);
-    for (Server_Card *offer : offers(p)) {
-        resolveCard(p, offer);
-    }
+    resolveOnlyOffer(p);
     EXPECT_TRUE(in(p, ZoneNames::TABLE, card));
+}
+
+// The clients look a destroyed card up on the battlefield of the player the event names, so it must be the player who
+// had it, whichever way it leaves.
+class StolenTokenTest : public BlitzTest, public ::testing::WithParamInterface<const char *>
+{
+};
+
+TEST_P(StolenTokenTest, ItsRemovalIsSentForThePlayerWhoHadIt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *thief = players[1];
+    Server_Card *token = stolenToken();
+    ASSERT_NE(token, nullptr);
+    const int id = token->getId();
+    const QString way = GetParam();
+    if (way == "mana") {
+        sacrificeForMana(thief, token);
+    } else if (way == "spell") {
+        sacrificeForSpell(thief, token);
+    } else if (way == "Test Purge" || way == "Test Wash") {
+        Server_Card *spell = put(p, way, ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        resolveCard(p, spell);
+    } else {
+        castAt(p, way, token);
+        if (way == "Test Doom") {
+            ASSERT_TRUE(in(thief, ZoneNames::TABLE, token));
+            game->setActivePhase(kEndStep);
+        }
+    }
+    EXPECT_EQ(tokenOn(thief, ZoneNames::TABLE), nullptr);
+    EXPECT_EQ(tokenOn(p, ZoneNames::TABLE), nullptr);
+    expectDestroyed(thief, id);
+}
+
+INSTANTIATE_TEST_SUITE_P(Ways,
+                         StolenTokenTest,
+                         ::testing::Values("Test Kill",   // destroyed by a spell
+                                           "Test Bolt",   // damage, by state-based actions
+                                           "Test Purge",  // sacrificed by a spell
+                                           "Test Bounce", // to its owner's hand
+                                           "Test Tuck",   // to its owner's library
+                                           "Test Exile",
+                                           "Test Wash", // every creature to its owner's hand
+                                           "Test Doom", // destroyed by an end step duty
+                                           "mana",      // sacrificed for a mana ability
+                                           "spell"));   // sacrificed for an alternative cost
+
+TEST_F(BlitzTest, ACardUnderAStolenTokenComesBackWhereTheTokenWas)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *thief = players[1];
+    Server_Card *omen = put(p, "Test Omen");
+    ASSERT_NE(omen, nullptr);
+    GameCommand command;
+    auto *create = command.MutableExtension(Command_CreateToken::ext);
+    create->set_zone(ZoneNames::TABLE);
+    create->set_card_name("Test Bear");
+    create->set_pt("2/2");
+    create->set_destroy_on_zone_change(true);
+    create->set_target_zone(ZoneNames::TABLE);
+    create->set_target_card_id(omen->getId());
+    create->set_target_mode(Command_CreateToken::TRANSFORM_INTO);
+    ASSERT_EQ(send(p, command), Response::RespOk);
+    Server_Card *token = tokenOn(p, ZoneNames::TABLE);
+    ASSERT_NE(token, nullptr);
+    steal(token);
+    const int id = token->getId();
+    castAt(p, "Test Kill", token);
+    ASSERT_TRUE(in(p, ZoneNames::GRAVE, omen));
+    expectDestroyed(thief, id);
+    // The next id of the player whose battlefield it is on, then the move away under that id.
+    const int next = thief->newCardId() - 1;
+    for (const auto *ui : uis) {
+        int created = 0;
+        int moved = 0;
+        for (const GameEvent &event : ui->seen) {
+            if (event.HasExtension(Event_CreateToken::ext) &&
+                event.GetExtension(Event_CreateToken::ext).card_name() == "Test Omen") {
+                ++created;
+                EXPECT_EQ(event.player_id(), thief->getPlayerId());
+                EXPECT_EQ(int(event.GetExtension(Event_CreateToken::ext).card_id()), next);
+            }
+            if (event.HasExtension(Event_MoveCard::ext) &&
+                event.GetExtension(Event_MoveCard::ext).card_name() == "Test Omen") {
+                ++moved;
+                const Event_MoveCard &move = event.GetExtension(Event_MoveCard::ext);
+                EXPECT_EQ(move.start_player_id(), thief->getPlayerId());
+                EXPECT_EQ(int(move.card_id()), next);
+                EXPECT_EQ(move.target_player_id(), p->getPlayerId());
+                EXPECT_EQ(int(move.new_card_id()), omen->getId());
+            }
+        }
+        EXPECT_EQ(created, 1);
+        EXPECT_EQ(moved, 1);
+    }
+}
+
+TEST_F(BlitzTest, AStolenCreatureDestroyedAtTheEndStepIsItsLastControllers)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *thief = players[1];
+    Server_Card *omen = put(p, "Test Omen");
+    ASSERT_NE(omen, nullptr);
+    steal(omen);
+    castAt(p, "Test Doom", omen);
+    ASSERT_TRUE(in(thief, ZoneNames::TABLE, omen));
+    game->setActivePhase(kEndStep);
+    ASSERT_TRUE(in(p, ZoneNames::GRAVE, omen));
+    EXPECT_TRUE(offers(p).isEmpty());
+    EXPECT_EQ(offers(thief).size(), 1);
+}
+
+TEST_F(BlitzTest, AStolenCreatureSacrificedForManaIsItsLastControllers)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *thief = players[1];
+    Server_Card *omen = put(p, "Test Omen");
+    ASSERT_NE(omen, nullptr);
+    steal(omen);
+    sacrificeForMana(thief, omen);
+    ASSERT_TRUE(in(p, ZoneNames::GRAVE, omen));
+    EXPECT_TRUE(offers(p).isEmpty());
+    EXPECT_EQ(offers(thief).size(), 1);
+}
+
+TEST_F(BlitzTest, AStolenCreatureSacrificedForASpellIsItsLastControllers)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *thief = players[1];
+    Server_Card *omen = put(p, "Test Omen");
+    ASSERT_NE(omen, nullptr);
+    steal(omen);
+    sacrificeForSpell(thief, omen);
+    ASSERT_TRUE(in(p, ZoneNames::GRAVE, omen));
+    EXPECT_TRUE(offers(p).isEmpty());
+    EXPECT_EQ(offers(thief).size(), 1);
+}
+
+TEST_F(BlitzTest, AStolenCardPutOnALibraryIsRevealedFromItsOwners)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *thief = players[1];
+    Server_Card *omen = put(p, "Test Omen");
+    ASSERT_NE(omen, nullptr);
+    steal(omen);
+    zone(p, ZoneNames::DECK)->setAlwaysRevealTopCard(true);
+    CardToMove top;
+    top.set_card_id(omen->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(thief->moveCard(ges, zone(thief, ZoneNames::TABLE), {&top}, zone(thief, ZoneNames::DECK), 0, 0),
+              Response::RespOk);
+    ASSERT_TRUE(in(p, ZoneNames::DECK, omen));
+    int revealed = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_RevealCards::ext)) {
+            ++revealed;
+            EXPECT_EQ(item->getGameEvent().player_id(), p->getPlayerId());
+        }
+    }
+    EXPECT_EQ(revealed, 1);
 }
 
 TEST_F(BlitzTest, ATokenCopyOfTheCreatureWasNotBlitzed)
