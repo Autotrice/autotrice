@@ -1,3 +1,8 @@
+cockatrice_add_test_pch(
+  cockatrice_pch_rules_tests HEADERS "${CMAKE_SOURCE_DIR}/cmake/pch/rules_test_pch.h" LIBS libcockatrice_rules
+  ${TEST_QT_MODULES}
+)
+
 include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
 
 cockatrice_add_grouped_tests(

@@ -54,8 +54,15 @@ set(COCKATRICE_TEST_OPTIMIZATION
     CACHE STRING "Optimization flag for the test programs' own sources, such as -O1 (empty keeps the build type's own)"
 )
 
+option(COCKATRICE_TEST_PRECOMPILE_HEADERS "Precompile the tests' headers even if CMAKE_DISABLE_PRECOMPILE_HEADERS is on" OFF)
+if(COCKATRICE_TEST_PRECOMPILE_HEADERS)
+  set(CMAKE_DISABLE_PRECOMPILE_HEADERS OFF)
+endif()
+
 # Shared PCHs for test executables matching executable flags (-fPIE on GCC/Clang, Debug flags on MSVC). Each links what
-# its users link, because a PCH only works for sources with the same definitions.
+# its users link and is declared in their folder, because a PCH only works for sources with the same definitions
+# (Qt6::Test defines the build folder). GCC ignores one that doesn't fit, which is slower than having none; that is an
+# error here.
 function(cockatrice_add_test_pch NAME)
   cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "HEADERS;LIBS")
   add_executable(${NAME} EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/cmake/pch/pch_stub.cpp")
@@ -70,22 +77,6 @@ endfunction()
 cockatrice_add_test_pch(
   cockatrice_pch_tests HEADERS "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h" <gtest/gtest.h> LIBS ${QT_CORE_MODULE}
 )
-cockatrice_add_test_pch(
-  cockatrice_pch_rules_tests HEADERS "${CMAKE_SOURCE_DIR}/cmake/pch/rules_test_pch.h" LIBS libcockatrice_rules
-  ${TEST_QT_MODULES}
-)
-if(TARGET libcockatrice_network_server_remote)
-  cockatrice_add_test_pch(
-    cockatrice_pch_movecard_tests
-    HEADERS
-    "${CMAKE_SOURCE_DIR}/cmake/pch/movecard_test_pch.h"
-    LIBS
-    libcockatrice_network_server_remote
-    libcockatrice_rng
-    libcockatrice_server_dev
-    ${TEST_QT_MODULES}
-  )
-endif()
 
 # --- Test registration ----------------------------------------------------------
 #
@@ -233,6 +224,7 @@ function(cockatrice_add_test)
     endif()
     if("${_optimization}" STREQUAL "${COCKATRICE_TEST_OPTIMIZATION}")
       target_precompile_headers(${ARG_NAME} REUSE_FROM ${_pch})
+      target_compile_options(${ARG_NAME} PRIVATE $<$<CXX_COMPILER_ID:GNU>:-Werror=invalid-pch>)
     else()
       # A precompiled header only works for sources with the same optimization level.
       get_target_property(_headers ${_pch} PRECOMPILE_HEADERS)

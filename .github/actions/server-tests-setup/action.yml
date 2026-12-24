@@ -69,6 +69,8 @@ runs:
 
     # AUTOGEN_ORIGIN_DEPENDS=OFF: otherwise compiling one library first builds the libraries it links, and the
     # library jobs repeat each other's work.
+    # Precompiled headers only for the tests: all files that use the same one must be compiled by the job that
+    # builds it, which kept the libraries from being split evenly. They hardly speed up the libraries.
     # COCKATRICE_TEST_OPTIMIZATION: tests compile about a fifth faster at -O1. The libraries, and the test programs
     # with timing checks, keep -O2. Don't use -O0: the linker may then keep the tests' slow copies of shared inline
     # functions, which doubled the time of the sim games.
@@ -81,4 +83,6 @@ runs:
           -DCMAKE_BUILD_TYPE=Release \
           -DWITH_CLIENT=OFF -DWITH_ORACLE=OFF -DWITH_SERVER=ON -DTEST=ON \
           -DWARNING_AS_ERROR=OFF -DUSE_CCACHE=ON \
-          -DCMAKE_AUTOGEN_ORIGIN_DEPENDS=OFF -DCOCKATRICE_TEST_OPTIMIZATION=-O1
+          -DCMAKE_AUTOGEN_ORIGIN_DEPENDS=OFF \
+          -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DCOCKATRICE_TEST_PRECOMPILE_HEADERS=ON \
+          -DCOCKATRICE_TEST_OPTIMIZATION=-O1

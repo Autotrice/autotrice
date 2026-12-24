@@ -93,17 +93,24 @@ class Graph:
         return re.match(r"C(XX)?_COMPILER", self.rule[node]) is not None
 
 
-def library_cost(node):
-    if node.endswith(".pb.cc.o"):
-        return 120
-    return 1400 if "/server/remote/" in node else 400
-
-
-def test_cost(graph, node, uses_server):
+def source_size(graph, node):
     source = next((i for i in graph.inputs[node] if re.search(r"\.(c|cc|cpp)$", i)), None)
     # Generated sources appear during the build, and the plan must be the same before and after it.
     path = graph.build_dir / (source or "")
-    size = 1024 if path.is_relative_to(graph.build_dir) else os.path.getsize(path)
+    return 1024 if path.is_relative_to(graph.build_dir) else os.path.getsize(path)
+
+
+def library_cost(graph, node):
+    if node.endswith(".pb.cc.o"):
+        return 150
+    if node.endswith(".gch"):
+        return 2000
+    per_kb = 12 if "/server/remote/" in node else 8
+    return 500 + source_size(graph, node) * per_kb // 1024
+
+
+def test_cost(graph, node, uses_server):
+    size = source_size(graph, node)
     return 790 + size * 15 // 1024 if uses_server else 210 + size * 33 // 1024
 
 
@@ -164,7 +171,7 @@ class Plan:
         for node in self.shared:
             headers = [node] if node.endswith(".gch") else [i for i in self.graph.inputs[node] if i.endswith(".gch")]
             groups[headers[0] if headers else node].append(node)
-        costs = {key: sum(library_cost(n) for n in nodes) for key, nodes in groups.items()}
+        costs = {key: sum(library_cost(self.graph, n) for n in nodes) for key, nodes in groups.items()}
         chosen, load = [[] for _ in range(parts)], [0] * parts
         for key in sorted(groups, key=lambda k: (-costs[k], k)):
             target = min(range(parts), key=lambda p: (load[p], p))
