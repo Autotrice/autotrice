@@ -2061,6 +2061,16 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
                 preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::SourceController &&
                 read.sourceRemembered;
+            // t8-627: a redirect to the Effect's own card (`DamageTarget$ EffectSource`) or to its controller
+            // (`DamageTarget$ You`): Daughter of Autumn, Vassal's Duty, Sivvi's Valor, Kjeldoran Royal Guard. The
+            // server plans the body with the Effect's card as the holder; the line's own filters judge the damage.
+            const QString redirectWhere = line.param(QStringLiteral("DamageTarget")).trimmed();
+            const bool ownerRedirect = preParsed.kind == ReplacementSpec::DamageBodyLine &&
+                                       preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
+                                       ((preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Holder &&
+                                         redirectWhere == QLatin1String("EffectSource")) ||
+                                        (preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Controller &&
+                                         redirectWhere == QLatin1String("You")));
             // S5c: an Untap line may hold the remembered player's step (`Player.IsRemembered`, Blinding Beam); the
             // step is the only place that names the set.
             const bool rememberedPlayerStep = line.api == QLatin1String("Untap") &&
@@ -2152,7 +2162,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         parsed.kind != ReplacementSpec::LifeReducedLine &&
                         parsed.kind != ReplacementSpec::TokenAmountLine &&
                         parsed.kind != ReplacementSpec::DamageAmountLine && !rememberedRedirect &&
-                        !sourceControllerRedirect) ||
+                        !sourceControllerRedirect && !ownerRedirect) ||
                        (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
                        (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {
                 spec.reasons.append(parsed.reason());
