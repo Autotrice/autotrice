@@ -11,7 +11,8 @@
 // manual. Valiant$ True (first time each turn it is targeted by a spell or ability you control; FirstTime$ True is
 // the same for any source) is a once-a-turn limit, counted per offer like ActivationLimit$ 1 (a declined offer gives
 // its use back, a small deviation). Any other ValidSource$ form (an Aura spell, a source card's type or name, an
-// ability's target count or keyword) is not in the facts an offer carries: it stays manual.
+// ability's target count or keyword) is not in the facts an offer carries: it stays manual. A spell's own types
+// (`Spell.Aura`, `Instant,Sorcery`) are: the server hands the spell card's facts over (TriggerContext::sourceCard).
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -21,6 +22,28 @@ namespace rules
 
 namespace
 {
+
+/// A ValidSource$ that names a spell's own card type or subtype: `Spell.<props>` or a list of card types.
+bool spellTypeSource(const QString &source)
+{
+    static const QSet<QString> types = {"Instant", "Sorcery",      "Creature", "Artifact", "Enchantment",
+                                        "Land",    "Planeswalker", "Battle",   "Aura",     "Equipment"};
+    for (const QString &raw : source.split(QLatin1Char(','))) {
+        const QString term = raw.trimmed();
+        if (term.startsWith(QLatin1String("Spell."))) {
+            // Self / Other name the watcher: not judged here.
+            static const QRegularExpression refs(QStringLiteral("Self|Other|Remembered|Imprinted|Chosen|Targeted"));
+            if (term.size() <= 6 || refs.match(term).hasMatch()) {
+                return false;
+            }
+            continue;
+        }
+        if (!types.contains(term.section(QLatin1Char('.'), 0, 0))) {
+            return false;
+        }
+    }
+    return !source.isEmpty();
+}
 
 void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec, bool once)
 {
@@ -94,16 +117,29 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec, bool on
         // (Attached reads them too; one spec is one mode, so the two never share one).
         spec.anyAttachedSource = false;
         spec.validSource = ValidSelector::parse(source, false, false, false, false, false, true);
+    } else if (spellTypeSource(source)) {
+        // `Spell.Aura`, `Spell.Creature+YouCtrl`, `Instant,Sorcery`: a spell whose own card the offer describes
+        // (TriggerContext::sourceCard, set by the server for a spell source).
+        spec.sourceSpellOnly = true;
+        spec.anyAttachedSource = false;
+        spec.validSource = ValidSelector::parse(source, false, false, false, false, true, true);
+        if (!spec.validSource.isSupported()) {
+            spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + source);
+        }
     } else {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + source);
     }
 }
 
 /// The targeting stack object as far as an offer describes it: the `Spell` / `Ability` bases and the controller.
-/// Its card's types and name are not carried, so a selector reading them answers Unknown (no offer).
+/// A spell's card facts come with the offer when the server knew them; otherwise a selector reading types answers
+/// Unknown (no offer).
 CardFacts sourceFacts(const TriggerContext &context)
 {
     CardFacts source;
+    if (context.sourceCardKnown) {
+        source = context.sourceCard;
+    }
     source.onStackZone = true;
     source.abilityOnStack = !context.sourceIsSpell;
     source.youControl = context.sourceIsController;

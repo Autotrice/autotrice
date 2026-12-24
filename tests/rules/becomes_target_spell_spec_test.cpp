@@ -1,4 +1,4 @@
-// BecomesTarget ValidSource$ Spell[.YouCtrl|.OppCtrl]: parsed as spell-only; Spell.Aura / Spell.Self stay manual.
+// BecomesTarget ValidSource$ Spell[.YouCtrl|.OppCtrl]: parsed as spell-only; Spell.Self stays manual.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -50,7 +50,7 @@ TEST(BecomesTargetSpellSpecTest, SpellFormsAreSupported)
 
 TEST(BecomesTargetSpellSpecTest, OtherSpellFormsStayManual)
 {
-    for (const char *form : {"Spell.Aura", "Spell.Self", "Spell.Creature"}) {
+    for (const char *form : {"Spell.Self", "Spell.Other", "Ability.Backup"}) {
         EXPECT_FALSE(specOf(form).unsupported.isEmpty()) << form;
     }
 }
@@ -74,4 +74,29 @@ TEST(BecomesTargetSpellSpecTest, SpellRequiresASpellSource)
 TEST(BecomesTargetSpellSpecTest, SpellAbilityStillAcceptsAbilities)
 {
     EXPECT_TRUE(matches(specOf("SpellAbility.YouCtrl"), context(true, true, false)));
+}
+
+TEST(BecomesTargetSpellSpecTest, SpellTypeSourcesAreSupportedAndJudgedOnTheSpellCard)
+{
+    for (const char *form : {"Spell.Aura", "Spell.Creature", "Instant,Sorcery", "Instant"}) {
+        const TriggerSpec spec = specOf(form);
+        EXPECT_TRUE(spec.unsupported.isEmpty()) << form << ": " << spec.unsupported.join(",").toStdString();
+        EXPECT_TRUE(spec.sourceSpellOnly) << form;
+    }
+    auto withTypes = [](QStringList types, bool spell) {
+        TriggerContext c = context(true, true, spell);
+        c.sourceCardKnown = true;
+        c.sourceCard.typesKnown = true;
+        c.sourceCard.types = types;
+        return c;
+    };
+    const TriggerSpec aura = specOf("Spell.Aura");
+    EXPECT_TRUE(matches(aura, withTypes({"Enchantment", "Aura"}, true)));
+    EXPECT_FALSE(matches(aura, withTypes({"Enchantment"}, true)));
+    EXPECT_FALSE(matches(aura, withTypes({"Enchantment", "Aura"}, false))) << "an ability is not an Aura spell";
+    EXPECT_FALSE(matches(aura, context(true, true, true))) << "unknown spell types never match";
+    const TriggerSpec instants = specOf("Instant,Sorcery");
+    EXPECT_TRUE(matches(instants, withTypes({"Instant"}, true)));
+    EXPECT_TRUE(matches(instants, withTypes({"Sorcery"}, true)));
+    EXPECT_FALSE(matches(instants, withTypes({"Creature"}, true)));
 }
