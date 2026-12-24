@@ -13,6 +13,7 @@
 #include "game/server_game.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_player.h"
+#include "player_edit_helpers.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -572,6 +573,7 @@ TEST_F(ParamGrantTest, GrantedProtectionPreventsCombatDamageAndBlocks)
     put(players[1], "Test Red Guard");
     Server_Card *white = put(players[1], "Test White Bear");
     Server_Card *red = put(players[0], "Test Red Bear");
+    typePt(red, "2/4"); // survives the 2 damage, so it can be read
     attackAndAdvance({red});
     GameEventStorage b;
     ASSERT_EQ(block(players[1], white, 0, red->getId(), b), Response::RespOk);
