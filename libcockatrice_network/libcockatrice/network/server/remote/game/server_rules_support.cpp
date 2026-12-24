@@ -3059,6 +3059,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             facts.cmcKnown = true;
             facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
+            // CR 712.8e: a transforming card's back face (a Disturb spell, a transformed permanent) has the mana value
+            // of the front face's mana cost, not its own "no cost".
+            if (const auto lookup = library.find(card->getName());
+                lookup && lookup.script->alternateMode == QLatin1String("DoubleFaced") &&
+                lookup.script->faces.size() > 1 && face == &lookup.script->faces[1]) {
+                facts.cmc = rules::ManaCost::parse(lookup.script->faces[0].manaCost).manaValue();
+            }
             facts.manaCostKnown = true;
             facts.manaCost = face->manaCost;
             // Devotion statics work on the battlefield only, and not once the card has lost its abilities.
