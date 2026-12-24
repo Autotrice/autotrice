@@ -63,8 +63,7 @@ struct Watcher
     // FX-S3: a watcher that stands for a resolved Effect with triggers (no card of its own; the name is its source's).
     int effectId = -1;
     bool extraTurnDelayed = false;
-    bool delayedEffect = false;         ///< a delayed trigger: its X reads the registering card (effectSource)
-    QPointer<Server_Card> effectSource; ///< the card whose script holds the effect's trigger
+    bool delayedEffect = false; ///< a delayed trigger: its X reads the registering card (live, else its LKI)
     QString delayedExecute;
     QStringList effectSvars; ///< the trigger SVars of the source face, parallel to effectPrep.specs
     Prepared effectPrep;
@@ -787,7 +786,6 @@ void offerTriggers(Server_Game *game,
         watcher.effectId = source.effectId;
         watcher.extraTurnDelayed = source.extraTurnDelayed;
         watcher.delayedEffect = source.delayed;
-        watcher.effectSource = source.card;
         watcher.delayedExecute = source.delayedExecute;
         watcher.effectSvars = source.triggers;
         watcher.effectPrep.face = source.face;
@@ -1226,22 +1224,30 @@ void offerTriggers(Server_Game *game,
     // (an Effect-hosted trigger) or no single X leaves the value unknown, so the test answers Unknown and the
     // trigger is never offered on a guess.
     auto bindSpellX = [&](rules::SpellFacts &spell, const rules::TriggerSpec &spec, const rules::CardFace &face,
-                          const Server_Card *source, const Server_Player *controller) {
+                          const Server_Card *source, const Server_Player *controller,
+                          const EffectStatic *lki = nullptr) {
         spell.card.xValue.reset();
         const QString xVar = spec.spellFilter.usesX() ? spec.spellFilter.xVar() : QString();
-        if (!source || xVar.isEmpty()) {
+        if ((!source && !(lki && lki->lkiZoneChanges >= 0)) || xVar.isEmpty()) {
             return;
         }
         const QList<Server_Player *> countPlayers = serverrules::livePlayers(game);
         rules::BoardView board = serverrules::buildBoard(countPlayers, *library, controller, source,
                                                          serverrules::anyTypeChangingStatic(countPlayers, *library));
-        const rules::CardFacts own = serverrules::factsOf(*library, source, true, true);
-        if (own.countersKnown) {
-            board.sourceCounters = own.counters;
-        }
-        if (own.powerKnown) {
-            board.sourcePower = own.power;
-            board.sourceToughness = own.toughness;
+        if (lki) {
+            // CR 608.2h: the source left the battlefield (or is gone): its last values there stand in.
+            board.sourceCounters = lki->lkiCounters;
+            board.sourcePower = lki->lkiPower;
+            board.sourceToughness = lki->lkiToughness;
+        } else {
+            const rules::CardFacts own = serverrules::factsOf(*library, source, true, true);
+            if (own.countersKnown) {
+                board.sourceCounters = own.counters;
+            }
+            if (own.powerKnown) {
+                board.sourcePower = own.power;
+                board.sourceToughness = own.toughness;
+            }
         }
         spell.card.xValue = rules::CountExpr::parseAmount(xVar, face.svars).evaluate(board);
     };
@@ -1978,12 +1984,21 @@ void offerTriggers(Server_Game *game,
                 }
                 // X binding (t8-191): the spell filter's SVar test reads the watcher's value before matching.
                 if (rule->subjectIsSpell) {
-                    // A delayed trigger's X (`Count$CardPower` of the card that made it) reads that card's live value.
+                    // A delayed trigger's X (`Count$CardPower` of the card that made it) reads that card's live value
+                    // while it is the same object on the battlefield, else its last-known values (CR 608.2h, 400.7).
                     const Server_Card *xSource = watcher.card.data();
+                    const EffectStatic *xLki = nullptr;
                     if (!xSource && watcher.delayedEffect) {
-                        xSource = watcher.effectSource.data();
+                        for (const EffectStatic &entry : game->getEffectStatics()) {
+                            if (entry.id != watcher.effectId) {
+                                continue;
+                            }
+                            xSource = serverrules::liveDelayedSource(game, entry);
+                            xLki = xSource ? nullptr : &entry;
+                            break;
+                        }
                     }
-                    bindSpellX(context.spell, spec, *prep.face, xSource, watcher.controller);
+                    bindSpellX(context.spell, spec, *prep.face, xSource, watcher.controller, xLki);
                 }
                 // ChangesZone `Phase$`: the card moved while the game is in one of those phases. A phase cannot end
                 // with this trigger waiting on the stack (CR 500.2), so the intervening-if of "if it's your main

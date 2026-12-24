@@ -419,3 +419,36 @@ TEST_F(T8602Test, LokiCopiesAnInstantWithinItsPowerAndNotAbove)
         game = nullptr;
     }
 }
+
+TEST_F(T8602Test, LokiDelayedTriggerReadsLastKnownPowerOnceItLeavesTheBattlefield)
+{
+    // CR 608.2h: Loki (printed 3/1, two +1/+1 counters) dies after making the trigger; X is its last-known power 5, not
+    // the printed 3 of the graveyard card. CR 400.7: a returned Loki is a new object, so the old X stands.
+    for (const bool returns : {false, true}) {
+        startGame();
+        Server_Card *loki = place(players[0], "Test Loki", ZoneNames::TABLE);
+        ASSERT_NE(loki, nullptr);
+        ASSERT_TRUE(loki->setCounterByType(QStringLiteral("+1/+1"), 2)); // 3/1 with two counters: power 5
+        ASSERT_EQ(activateCmd(players[0], loki), Response::RespOk);
+        Server_Card *ability = nullptr;
+        for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedAbility()) {
+                ability = card;
+            }
+        }
+        ASSERT_NE(ability, nullptr);
+        ASSERT_EQ(resolveCmd(players[0], ability), Response::RespOk);
+        ASSERT_EQ(game->getEffectStatics().size(), 1);
+        ASSERT_EQ(moveCmd(players[0], {loki}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+        if (returns) {
+            Server_Card *inGrave = zone(players[0], ZoneNames::GRAVE)->getCards().last();
+            ASSERT_EQ(moveCmd(players[0], {inGrave}, ZoneNames::GRAVE, ZoneNames::TABLE), Response::RespOk);
+        }
+        Server_Card *spell = place(players[0], "Test Big", ZoneNames::HAND); // mana value 4
+        ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+        ASSERT_EQ(arrowTo(players[0], spell, players[1], nullptr), Response::RespOk);
+        EXPECT_EQ(offers(players[0]).size(), 1) << (returns ? "returned" : "in graveyard");
+        delete game;
+        game = nullptr;
+    }
+}

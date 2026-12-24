@@ -5,6 +5,7 @@
 #include "remembered_object.h"
 
 #include <QList>
+#include <QMap>
 #include <QMetaType>
 #include <QPointer>
 #include <QSet>
@@ -13,6 +14,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
+#include <optional>
 
 class Server_Card;
 class Server_Game;
@@ -122,7 +124,7 @@ struct EffectStatic
     std::shared_ptr<const TriggerEventRecord> spawnerEvent;
     bool armed =
         true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
-    bool fired = false;  ///< its offer was made; it offers nothing more
+    bool fired = false; ///< its offer was made; it offers nothing more
     /// `OneOff$ True` on these triggers: each is spent after its one offer, the entry keeping its other triggers.
     QStringList oneOffTriggers;
     /// The one-off triggers already offered: skipped at their original ordinal, so a pending offer keeps its place.
@@ -149,6 +151,13 @@ struct EffectStatic
     /// A host that left and came back is a new object: its count differs. A change of controller leaves it
     /// alone, though it gives the card a new id.
     int sourceZoneChanges = -1;
+    /// DELAYED-LKI (CR 608.2h, CR 400.7): a delayed trigger's X reads its source while that object is still on the
+    /// battlefield; once it has left, the last values seen there stand in. lkiZoneChanges is the zone-change count of
+    /// the object the snapshot describes (-1: none taken); the rest is what it had on the battlefield then.
+    int lkiZoneChanges = -1;
+    std::optional<int> lkiPower;
+    std::optional<int> lkiToughness;
+    std::optional<QMap<QString, int>> lkiCounters;
     /// TIMESTAMPS (CR 613.7): game timestamp when this effect was created (excluded from operator== so undo and
     /// Stackable$ False deduplication continue to match by value).
     quint64 timestamp = 0;
@@ -249,6 +258,14 @@ struct ForgetOnCastSweep
 /// of a remembered card that has none yet. Does nothing for what is recorded already. Called by
 /// Server_Game::pruneEffectStatics, so at the end of the command that made the entry.
 void recordObjects(Server_Game *game, EffectStatic &entry);
+
+/// DELAYED-LKI: refreshes the last-known snapshot of a delayed trigger's source while that object is on a
+/// battlefield. Does nothing once it has left (the snapshot then stays as the last values seen there).
+void refreshSourceLki(Server_Game *game, const rules::CardScriptLibrary &library, EffectStatic &entry);
+
+/// DELAYED-LKI: the card @p entry's delayed trigger reads its X from if it is still the same object on a battlefield
+/// (CR 400.7), else nullptr: the caller reads the entry's snapshot instead.
+const Server_Card *liveDelayedSource(Server_Game *game, const EffectStatic &entry);
 
 /// The card @p object names wherever it is now, or nullptr: deleted, or held by no live player. It may have changed
 /// zones since; rememberedObjectPresent tells.
