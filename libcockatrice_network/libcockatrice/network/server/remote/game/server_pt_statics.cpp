@@ -877,6 +877,15 @@ void recomputePtStatics(Server_Game *game,
                         buff.targetPlayerId != player->getPlayerId() || buff.targetCardId != card->getId()) {
                         continue;
                     }
+                    // The bonus is a granted static ability (CR 613.1f): a later ability-removing effect takes it away.
+                    const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp);
+                    if (survival == GrantedSurvival::Lost) {
+                        continue;
+                    }
+                    if (survival == GrantedSurvival::Unknown) {
+                        manual = true;
+                        continue;
+                    }
                     if (!liveBoard) {
                         liveBoard = serverrules::buildBoard(players, library, player, card, typesMutable);
                         const int liveChosen = card->getChosenPlayerId();

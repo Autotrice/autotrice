@@ -101,6 +101,13 @@ const char *kScripts[][2] = {
               "A:SP$ Animate | ValidTgts$ Creature | Power$ 0 | Toughness$ 0 | staticAbilities$ StBuff\n"
               "SVar:StBuff:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X | AddToughness$ X\n"
               "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"ironarmor", "Name:Test Iron Armor\nManaCost:1\nTypes:Artifact Equipment\n"
+                  "A:AB$ Animate | Cost$ 0 | Defined$ Self.nonCreature | Power$ 0 | Toughness$ 0 | "
+                  "Types$ Creature,Artifact,Construct | Duration$ Permanent | staticAbilities$ StBuff\n"
+                  "SVar:StBuff:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X | AddToughness$ X\n"
+                  "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"dressdown", "Name:Test Dress Down\nManaCost:1\nTypes:Instant\n"
+                  "A:SP$ Animate | ValidTgts$ Creature | RemoveAllAbilities$ True\n"},
     {"badarmor", "Name:Test Bad Armor\nManaCost:1\nTypes:Instant\n"
                  "A:SP$ Animate | ValidTgts$ Creature | Power$ 0 | Toughness$ 0 | staticAbilities$ StBuff\n"
                  "SVar:StBuff:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X | AddToughness$ 1 | "
@@ -113,7 +120,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
-        for (const char *name : {"Test Goad", "Test Keyword Goad", "Test Armor"}) {
+        for (const char *name : {"Test Goad", "Test Keyword Goad", "Test Armor", "Test Dress Down"}) {
             deck.addCard(name, "main");
         }
     }
@@ -364,6 +371,30 @@ TEST_F(T8617Test, AnimateAddPowerCountFollowsTheBoardAndUndoTakesItBack)
     game->recomputeStatics(undoGes);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_EQ(home->getPT(), QString("2/2"));
+}
+
+TEST_F(T8617Test, IronManArmorAnimateOfItselfIsSupported)
+{
+    const auto armor = server.library.find("Test Iron Armor");
+    ASSERT_TRUE(armor);
+    const rules::FaceSupport support = rules::checkSupport(armor.script->faces[0]);
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_TRUE(support.abilities[0].supported);
+}
+
+TEST_F(T8617Test, AnimateAddPowerCountIsLostToALaterRemoveAllAbilities)
+{
+    startGame();
+    Server_Card *home = put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    cast("Test Armor", home);
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    EXPECT_EQ(home->getPT(), QString("2/2"));
+    cast("Test Dress Down", home);
+    put(players[0], "Test Bear");
+    game->recomputeStatics(ges);
+    EXPECT_EQ(home->getPT(), QString("0/0")) << "the granted +X/+X is an ability a later removal takes away";
 }
 
 } // namespace
