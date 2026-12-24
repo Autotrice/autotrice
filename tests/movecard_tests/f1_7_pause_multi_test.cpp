@@ -157,6 +157,10 @@ const char *kScripts[][2] = {
                       "A:SP$ Discard | Defined$ You | ValidTgts$ Opponent | NumCards$ 1 | Mode$ RevealTgtChoose | "
                       "SubAbility$ DBDiscard\n"
                       "SVar:DBDiscard:DB$ Discard | Defined$ ParentTarget | NumCards$ 1 | Mode$ RevealYouChoose\n"},
+    // T8-592: the sacrifice names the first link's targeted player, who picks what to sacrifice.
+    {"parentsac", "Name:Test Parent Sac\nManaCost:2 B\nTypes:Sorcery\n"
+                  "A:SP$ GainLife | LifeAmount$ 2 | ValidTgts$ Opponent | SubAbility$ DBSac\n"
+                  "SVar:DBSac:DB$ Sacrifice | Defined$ ParentTarget | SacValid$ Creature | Amount$ 1\n"},
     // T8-592: only one Clash branch runs, so the Otherwise discard pauses on its own (Pulling Teeth).
     {"clashdiscard", "Name:Test Clash Discard\nManaCost:2 B\nTypes:Sorcery\n"
                      "A:SP$ Clash | ValidTgts$ Opponent | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
@@ -193,14 +197,21 @@ std::string makeDeck()
     for (const auto &[path, _text] : kScripts) {
         (void)path;
     }
-    for (
-        const char *name :
-        {"Test Bear",        "Test Rock",           "Test Leaf",          "Test Enchantment",    "Test Ench Bear",
-         "Test Desert",      "Test Forest",         "Test Dryad",         "Test Walker",         "Test Serum",
-         "Test Nightmares",  "Test Recoil",         "Test Fording",       "Test Smallpox",       "Test Death Cloud",
-         "Test Blightning",  "Test Trailing Life",  "Test Draw Dis Gain", "Test Token Sac Scry", "Test Witness",
-         "Test Destroy Sac", "Test Parent Discard", "Test Clash Discard", "Test Watcher",        "Test Recoil Untapped",
-         "Test Scry Dmg",    "Test Rem Grave",      "Test Rem Steal"}) {
+    for (const char *name : {"Test Bear",           "Test Rock",
+                             "Test Leaf",           "Test Enchantment",
+                             "Test Ench Bear",      "Test Desert",
+                             "Test Forest",         "Test Dryad",
+                             "Test Walker",         "Test Serum",
+                             "Test Nightmares",     "Test Recoil",
+                             "Test Fording",        "Test Smallpox",
+                             "Test Death Cloud",    "Test Blightning",
+                             "Test Trailing Life",  "Test Draw Dis Gain",
+                             "Test Token Sac Scry", "Test Witness",
+                             "Test Destroy Sac",    "Test Parent Discard",
+                             "Test Parent Sac",     "Test Clash Discard",
+                             "Test Watcher",        "Test Recoil Untapped",
+                             "Test Scry Dmg",       "Test Rem Grave",
+                             "Test Rem Steal"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -1175,6 +1186,28 @@ TEST_F(F17PauseMultiTest, ParentTargetDiscardAfterAnEarlierDiscardPausesAndAsksT
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 2);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 2);
+}
+
+TEST_F(F17PauseMultiTest, ParentTargetSacrificeAfterAnEarlierStepPausesAndAsksTheTarget)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Parent Sac", ZoneNames::STACK);
+    ASSERT_EQ(arrowPlayer(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *p = game->getPendingResolve();
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(p->responderId, players[1]->getPlayerId());
+    GameEventStorage g1;
+    ASSERT_EQ(answer(players[1], {optionIndex(p, bear->getId())}, g1), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(names(players[1], ZoneNames::GRAVE), QStringList{"Test Bear"});
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 2);
 }
 
 TEST_F(F17PauseMultiTest, ClashOtherwiseBranchDiscardPausesAndAsksTheTargetForOnlyOneCard)
