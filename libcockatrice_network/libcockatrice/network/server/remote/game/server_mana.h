@@ -501,7 +501,6 @@ struct CostPayResult
     bool impendCharged = false;   ///< altCharged, and the alternative cost is an Impending cost
     bool dashCharged = false;     ///< altCharged, and the alternative cost is a Dash cost
     bool blitzCharged = false;    ///< altCharged, and the alternative cost is a Blitz cost
-    bool backFaceExiles = false; ///< backFaceCharged, and it is a Disturb cast: exiled instead of any graveyard (CR 702.146b)
     QString backFaceCharged; ///< altCharged, and the alternative cost casts the card as this back face (CastFace$ Back)
     bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)
     bool altCharged = false;      ///< the plan's cost is the spell's alternative cost

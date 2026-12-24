@@ -5192,6 +5192,21 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     bool onBackFace = false; ///< the spell is the back face of a transforming card (Disturb / More Than Meets the Eye)
     const rules::CardFace *backFace = nullptr; ///< the back face a CastFace$ Back cost casts (CR 712.11a pricing)
     QString backFaceName; ///< the back face of a transforming spell card: what a CastFace$ Back cost makes it
+    /// CR 712.11a: from pricing on, a Disturb / More Than Meets the Eye cast is the back face, so every later check of
+    /// the payment (kicker, convoke, gift, restricted mana, spend conversion) reads it. Any refusal puts the face back.
+    struct BackFaceHold
+    {
+        Server_Card *card = nullptr;
+        Server_Game *game = nullptr;
+        QString before;
+        ~BackFaceHold()
+        {
+            if (card) {
+                card->setActiveFace(before);
+                serverrules::invalidateActiveEvalCache(game);
+            }
+        }
+    } backFaceHold;
     rules::ScriptAbility spellAbility;
     CostChanges changes;
     CastFacts castFacts; // how the spell is being cast (the cast modes a price can name)
@@ -5598,7 +5613,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // (its types, colors and mana value), not the front face the card sits as in the hand or graveyard.
                 const rules::CardFace *pricedFace = spellFace;
                 const QString faceBeforePricing = spell->getActiveFace();
-                bool facePriced = false;
                 if (request.altCost && !onBackFace && backFace) {
                     const QList<rules::AlternativeCostStatic> backAlts =
                         rules::AlternativeCostStatic::forSpell(*spellFace);
@@ -5606,15 +5620,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         pricedFace = backFace;
                         spell->setActiveFace(backFace->name);
                         serverrules::invalidateActiveEvalCache(game); // the printed face is cached per card
-                        facePriced = true;
+                        backFaceHold.card = spell;
+                        backFaceHold.game = game;
+                        backFaceHold.before = faceBeforePricing;
                     }
                 }
                 changes = costChanges(game, *library, spell, player, *pricedFace, request.hasKicks || request.buyback,
                                       PricedFor::Spell, castFacts);
-                if (facePriced) {
-                    spell->setActiveFace(faceBeforePricing);
-                    serverrules::invalidateActiveEvalCache(game);
-                }
                 if (!changes.vetoer.isEmpty()) {
                     result.costMayChange = true;
                     result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
@@ -5820,7 +5832,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                              "hand"));
             }
             result.backFaceCharged = backFaceName;
-            result.backFaceExiles = chosen->castMode == QLatin1String("Disturb");
         }
         result.overloadCharged = chosen->overload;
         result.mutateCharged = chosen->mutate;
@@ -7445,13 +7456,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // Disturb / More Than Meets the Eye: the spell is the back face from now on (CR 712.11); undo puts the face
         // it was cast as back.
         record.faceRecorded = true;
-        record.faceBefore = spell->getActiveFace();
+        record.faceBefore = backFaceHold.card ? backFaceHold.before : spell->getActiveFace();
+        backFaceHold.card = nullptr; // committed: the face stays
         spell->setActiveFace(result.backFaceCharged);
-        if (result.backFaceExiles && !spell->getExileInsteadOfGrave()) {
-            // CR 702.146b: a Disturb spell is exiled instead of going to a graveyard from anywhere, the stack included.
-            spell->setExileInsteadOfGrave(true);
-            record.exileRecorded = true;
-        }
         player->setCardAttrHelper(*ges, player->getPlayerId(), ZoneNames::STACK, spell->getId(), AttrActiveFace,
                                   result.backFaceCharged);
     }

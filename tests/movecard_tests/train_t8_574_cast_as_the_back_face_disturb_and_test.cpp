@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -576,7 +577,7 @@ TEST_F(BackFaceTest, TheBackFaceOnTheStackHasTheFrontFacesManaValue)
     EXPECT_EQ(facts.cmc, 2) << "CR 712.8e: the front face's {1}{U}";
 }
 
-TEST_F(BackFaceTest, ADisturbSpellThatWouldReturnToHandOrGraveyardLeavesTheStackToExile)
+TEST_F(BackFaceTest, ADisturbSpellReturnedToHandIsNotExiled)
 {
     startGame();
     Server_Player *p = players[0];
@@ -585,27 +586,39 @@ TEST_F(BackFaceTest, ADisturbSpellThatWouldReturnToHandOrGraveyardLeavesTheStack
     ASSERT_NE(spell, nullptr);
     ASSERT_TRUE(pay(p, spell, true, 0, 0, 0, 1).paid());
     EXPECT_EQ(spell->getActiveFace(), QStringLiteral("Test Echo Back"));
-    EXPECT_TRUE(spell->getExileInsteadOfGrave()) << "CR 702.146b: marked when the Disturb cost is paid";
-    const int handBefore = handSize(p);
+    EXPECT_FALSE(spell->getExileInsteadOfGrave()) << "CR 702.146: only a move to a graveyard is replaced";
     resolveCard(p, spell);
-    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 1) << "exiled, never returned to a zone it could recast from";
-    EXPECT_TRUE(zone(p, ZoneNames::GRAVE)->getCards().isEmpty());
-    EXPECT_EQ(handSize(p), handBefore + 1) << "only the drawn card";
+    EXPECT_TRUE(zone(p, ZoneNames::EXILE)->getCards().isEmpty()) << "a bounce to hand is not a graveyard move";
 }
 
-TEST_F(BackFaceTest, UndoingADisturbPaymentClearsTheExileMark)
+TEST_F(BackFaceTest, ACounteredDisturbSpellIsExiledInsteadOfGoingToTheGraveyard)
 {
     startGame();
     Server_Player *p = players[0];
-    Server_Card *card = put(p, "Test Echo Disturb", ZoneNames::GRAVE);
+    Server_Card *card = put(p, "Test Angler", ZoneNames::GRAVE);
     Server_Card *spell = moveTo(p, card, ZoneNames::GRAVE, ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
-    ASSERT_TRUE(pay(p, spell, true, 0, 0, 0, 1).paid());
-    ASSERT_TRUE(spell->getExileInsteadOfGrave());
-    GameCommand command;
-    command.MutableExtension(Command_UndoMana::ext);
-    EXPECT_EQ(send(p, command), Response::RespOk);
-    EXPECT_FALSE(spell->getExileInsteadOfGrave());
+    ASSERT_TRUE(pay(p, spell, true, 1, 0, 0, 1).paid());
+    const effectsupport::MoveVerdict verdict =
+        effectsupport::moveVerdict(*server.getCardScriptLibrary(), {players[0], players[1]}, spell, p, p,
+                                   QStringLiteral("Stack"), QStringLiteral("Graveyard"));
+    EXPECT_EQ(verdict.zone, QString::fromLatin1(ZoneNames::EXILE)) << "the back face's own replacement";
+    const effectsupport::MoveVerdict toHand =
+        effectsupport::moveVerdict(*server.getCardScriptLibrary(), {players[0], players[1]}, spell, p, p,
+                                   QStringLiteral("Stack"), QStringLiteral("Hand"));
+    EXPECT_TRUE(toHand.zone.isEmpty());
+}
+
+TEST_F(BackFaceTest, ACounteredFrontFaceSpellStillGoesToTheGraveyard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Angler", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const effectsupport::MoveVerdict verdict =
+        effectsupport::moveVerdict(*server.getCardScriptLibrary(), {players[0], players[1]}, spell, p, p,
+                                   QStringLiteral("Stack"), QStringLiteral("Graveyard"));
+    EXPECT_TRUE(verdict.zone.isEmpty());
 }
 
 TEST_F(BackFaceTest, MoreThanMeetsTheEyeCanBeCastFromTheCommandZone)
