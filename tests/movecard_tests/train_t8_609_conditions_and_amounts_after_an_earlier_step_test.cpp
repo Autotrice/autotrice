@@ -50,8 +50,10 @@ TEST(T8609, ThresholdGateAfterDamageIsSupported)
         QString());
 }
 
-TEST(T8609, ImpossibleInfernoShapeIsSupported)
+TEST(T8609, GatedRememberingProducerAfterDamageStaysManual)
 {
+    // The gate may skip the producer, leaving the ungated RememberedCard tail with nothing (the server refuses the
+    // whole spell, damage included), so this form stays manual.
     // Damage, then a gated Dig that remembers its card, an Effect that lets the caster play it, and the cleanup.
     const QString script = QStringLiteral(
         "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 6 | SubAbility$ DBDig\n"
@@ -63,5 +65,5 @@ TEST(T8609, ImpossibleInfernoShapeIsSupported)
         "SVar:STPlay:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
         "Description$ You may play it until the end of your next turn.\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n");
-    EXPECT_EQ(reasonsOf(script), QString());
+    EXPECT_NE(reasonsOf(script), QString());
 }

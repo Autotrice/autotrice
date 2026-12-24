@@ -501,11 +501,17 @@ struct LinkGate
                 // can.
                 // Threshold and Delirium read only the caster's graveyard (a zone other than the ones with a fact of
                 // their own), Hellbent only the hand: a link that doesn't move cards through them can't change them.
+                // A gated link that remembers what it produced stays manual after an earlier link: when the gate is
+                // false the producer is skipped and a later ungated RememberedCard tail has nothing to read.
+                bool remembers = false;
+                for (const auto &param : link.params) {
+                    remembers = remembers || param.first.startsWith(QLatin1String("Remember"));
+                }
                 if (StaticCondition::isCastFlag(out.named.named)) {
-                } else if (out.named.named == QLatin1String("Threshold") ||
-                           out.named.named == QLatin1String("Delirium")) {
+                } else if (!remembers && (out.named.named == QLatin1String("Threshold") ||
+                                          out.named.named == QLatin1String("Delirium"))) {
                     out.reads.facts.bits |= linkfacts::Other;
-                } else if (out.named.named == QLatin1String("Hellbent")) {
+                } else if (!remembers && out.named.named == QLatin1String("Hellbent")) {
                     out.reads.facts.bits |= linkfacts::Hand;
                 } else {
                     out.reads.facts.add(linkfacts::Facts::everything());
