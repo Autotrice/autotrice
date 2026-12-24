@@ -103,6 +103,9 @@ QString zoneNameFor(const QString &affectedZone)
     if (affectedZone == QLatin1String("Exile")) {
         return ZoneNames::EXILE;
     }
+    if (affectedZone == QLatin1String("Sideboard")) {
+        return ZoneNames::SIDEBOARD; // "outside the game"
+    }
     return ZoneNames::DECK;
 }
 
@@ -117,6 +120,9 @@ bool permissionCoversZone(const rules::PlayPermissionStatic &spec, const QString
     }
     if (zoneName == ZoneNames::DECK) {
         return spec.coversZone(QStringLiteral("Library"));
+    }
+    if (zoneName == ZoneNames::SIDEBOARD) {
+        return spec.coversZone(QStringLiteral("Sideboard"));
     }
     return false;
 }
@@ -257,6 +263,11 @@ void collectCandidates(Server_Game *game,
                 facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
                 facts.youOwn = yours;
                 facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
+                facts.exiledByYouKnown = true; // `ExiledByYou`: exiled by an effect the host's controller controlled
+                facts.exiledByYou = zone == ZoneNames::EXILE && card->getExiledByPlayerId() == host->getPlayerId();
+                facts.surveilledKnown = true; // `surveilledThisTurn`
+                facts.surveilledThisTurn =
+                    zone == ZoneNames::GRAVE && card->getSurveilledEpoch() == game->getTurnHistoryEpoch();
                 if (effect) {
                     markRemembered(facts, *effect, card); // `Card.IsRemembered` names what the Effect exiled
                 }
@@ -1250,7 +1261,8 @@ CastPrice castPriceThroughStatic(Server_Game *game,
         return price;
     }
     const QString from = spell->getCastFromZone();
-    if (from != ZoneNames::GRAVE && from != ZoneNames::EXILE && from != ZoneNames::DECK) {
+    if (from != ZoneNames::GRAVE && from != ZoneNames::EXILE && from != ZoneNames::DECK &&
+        from != ZoneNames::SIDEBOARD) {
         return price;
     }
     const QList<Server_Player *> players = livePlayers(game);
@@ -1428,7 +1440,7 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
     // sources are noted now: "exiled with this" and a spent once-per-turn permission cannot be read after the move.
     if (move.target_zone() == ZoneNames::STACK && move.target_player_id() == playerId &&
         (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
-         move.start_zone() == ZoneNames::DECK)) {
+         move.start_zone() == ZoneNames::DECK || move.start_zone() == ZoneNames::SIDEBOARD)) {
         noteCastThroughSources(game, *library, playerId, startId, move);
         return check;
     }
@@ -1448,7 +1460,7 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
     // CS7: a land played through a permission notes its sources like a spell cast through one (the move is one zone
     // change; finishManualPlay raises LandPlayed once it has happened).
     if (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
-        move.start_zone() == ZoneNames::DECK) {
+        move.start_zone() == ZoneNames::DECK || move.start_zone() == ZoneNames::SIDEBOARD) {
         noteCastThroughSources(game, *library, playerId, startId, move);
     }
     return check;

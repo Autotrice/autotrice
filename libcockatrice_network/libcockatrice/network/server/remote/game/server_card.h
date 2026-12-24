@@ -429,6 +429,13 @@ struct CardRulesState
     /// for the client from the board); U: yes (whole-struct snapshot; the Play undo moves the card back, which clears
     /// it).
     int suspendCastBy = -1;
+    /// EXILED-BY-YOU, server-only: the controller of the effect that put this card into exile (`Card.ExiledByYou`),
+    /// -1 when none is known. Z: cleared on any zone change, then set by the move when it lands in exile; R: no; U:
+    /// yes (whole-struct snapshot; the move's undo puts the card back, which clears it).
+    int exiledByPlayerId = -1;
+    /// SURVEILLED-THIS-TURN, server-only: the turn-history epoch in which a Surveil put this card into the graveyard
+    /// (`Card.surveilledThisTurn`), -1 when none. Z: cleared on any zone change, then set by the Surveil; R: no; U: yes.
+    int surveilledEpoch = -1;
     /// PLAY-REPLACE-GRAVEYARD, server-only: a Play with `ReplaceGraveyard$ Exile` cast this card, so it is exiled
     /// instead of going to the graveyard when it leaves the stack. Set once the card is on the stack. Z: cleared on any
     /// zone change (the resolve reads it before moving); R: no (server-only); U: yes (whole-struct snapshot; the Play
@@ -1186,6 +1193,22 @@ public:
     void setSuspendCastBy(int playerId)
     {
         rules.suspendCastBy = playerId;
+    }
+    int getExiledByPlayerId() const
+    {
+        return rules.exiledByPlayerId;
+    }
+    void setExiledByPlayerId(int playerId)
+    {
+        rules.exiledByPlayerId = playerId;
+    }
+    int getSurveilledEpoch() const
+    {
+        return rules.surveilledEpoch;
+    }
+    void setSurveilledEpoch(int epoch)
+    {
+        rules.surveilledEpoch = epoch;
     }
     void setForetoldEpoch(int epoch)
     {

@@ -207,6 +207,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (fromZone != toZone) {
         ++zoneChanges; // a new object (rule 400.7)
         vanishedTargets = 0;
+        exiledByPlayerId = -1;          // EXILED-BY-YOU: a new object was exiled by nobody yet
+        surveilledEpoch = -1;
         exhausted.clear();              // EXHAUST: the new object has activated nothing
         mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a look permission lasts only where it was granted
     }
