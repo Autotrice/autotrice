@@ -444,3 +444,15 @@ TEST(AbilityGrant, PlayPanharmoniconAndReplacementGrants)
     EXPECT_FALSE(grantOf(other).playStatics);
     EXPECT_FALSE(grantOf(other).panharmoniconStatics);
 }
+
+// CR 605.1a: a loyalty ability that adds mana is no mana ability, so `GainsValidAbilities$` sorts it as such.
+TEST(AbilityGrant, GainedAbilityFilterDoesNotCountALoyaltyAbilityAsAManaAbility)
+{
+    const ScriptAbility line =
+        ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Produced$ R"));
+    GainedAbilities::AbilityFilter filter;
+    filter.mana = true;
+    EXPECT_FALSE(filter.accepts(line));
+    filter.mana = false;
+    EXPECT_TRUE(filter.accepts(line));
+}

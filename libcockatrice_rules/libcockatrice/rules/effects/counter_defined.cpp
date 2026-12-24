@@ -163,7 +163,13 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
     if (targeted) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         // E4: a player-counter kind goes on the targeted player; a card kind or a card-or-player target stays manual.
-        if (spec.players != TargetSpec::None && !(onPlayers && !spec.hasCards && spec.isSupported())) {
+        // EACH-EXISTING-PLAYER: `EachExistingCounter$ True` with a permanent-or-player target gives the targeted player
+        // one more of each player counter kind they hold (the handler reads the player's own counters).
+        const bool existingOnEither =
+            eachExisting && spec.hasCards && spec.isSupported() && spec.players != TargetSpec::None &&
+            ability.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("ExistingCounter");
+        if (spec.players != TargetSpec::None && !existingOnEither &&
+            !(onPlayers && !spec.hasCards && spec.isSupported())) {
             reasons.append(QStringLiteral("valid:Player"));
         }
     }
