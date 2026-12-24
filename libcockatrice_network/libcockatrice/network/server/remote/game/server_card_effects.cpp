@@ -5446,8 +5446,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                .arg(dice.amountText));
                 return;
             }
-            if (!dice.modifierText.isEmpty() &&
-                !effectsupport::evalAmount(dice.modifierText, rollContext, &modifier)) {
+            if (!dice.modifierText.isEmpty() && !effectsupport::evalAmount(dice.modifierText, rollContext, &modifier)) {
                 refuseRoll(QStringLiteral("the roll's modifier (%1) can't be counted; resolve it by hand")
                                .arg(dice.modifierText));
                 return;
