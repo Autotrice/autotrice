@@ -2309,8 +2309,8 @@ bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
            spec.kind == PlayerSpec::Kind::EnchantedController;
 }
 
-/// `Player.wasDealtCombatDamageThisTurnBy <selector> GE<n>`: the controller was attacked this turn by at least n
-/// creatures matching the selector (Admiral Beckett Brass). False for any other text.
+/// `Player.wasDealtCombatDamageThisTurnBy <selector> GE<n>`: the controller was dealt combat damage this turn by at
+/// least n distinct sources matching the selector (Admiral Beckett Brass). False for any other text.
 bool parseDamagedController(const QString &who, QString &selector, int &count)
 {
     static const QRegularExpression form{

@@ -101,8 +101,8 @@ struct CardFacts
     /// Opponent.IsCorrupted`, `Player.IsCorrupted`). Known only where the caller read the controller's counters.
     bool controllerIsCorruptedKnown = false;
     bool controllerIsCorrupted = false;
-    /// `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: the attackers this turn that attacked the
-    /// card's controller was dealt combat damage by this turn: one entry per distinct source. Known only where the
+    /// `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: the sources that dealt combat damage to the
+    /// card's controller this turn: one entry per distinct source. Known only where the
     /// caller read the turn history (and it is not truncated).
     bool controllerDamagersKnown = false;
     std::vector<CardFacts> controllerDamagers;
