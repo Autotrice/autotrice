@@ -99,13 +99,18 @@ const char *kScripts[][2] = {
               "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBFight\n"
               "SVar:DBFight:DB$ Fight | Defined$ ParentTarget | ValidTgts$ Creature.YouDontCtrl | "
               "ReplaceDyingDefined$ ThisTargetedCard\n"},
+    {"skipbrawl", "Name:Test Skip Brawl\nManaCost:G\nTypes:Sorcery\n"
+                  "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBFight\n"
+                  "SVar:DBFight:DB$ Fight | Defined$ ParentTarget | ValidTgts$ Creature.YouDontCtrl | "
+                  "ReplaceDyingDefined$ ThisTargetedCard | ConditionCheckSVar$ Gate | ConditionSVarCompare$ GE1\n"
+                  "SVar:Gate:Number$0\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 6; ++i) {
-        for (const char *name : {"Test Bear", "Test Golem", "Test Wolf", "Test Brawl"}) {
+        for (const char *name : {"Test Bear", "Test Golem", "Test Wolf", "Test Brawl", "Test Skip Brawl"}) {
             deck.addCard(name, "main");
         }
     }
@@ -295,4 +300,19 @@ TEST_F(T8137FlowTest, FoughtCreatureIsExiledInsteadOfDyingAndUndoRestoresIt)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
+}
+
+TEST_F(T8137FlowTest, SkippedGuardedFightMarksNothingForExile)
+{
+    startGame();
+    Server_Card *golem = put(players[0], "Test Golem", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = cast("Test Skip Brawl", {golem, bear});
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(bear->getDamage(), 0);
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        EXPECT_FALSE(buff.exileIfDies) << "a skipped Fight must not leave the exile-if-dies mark";
+    }
 }

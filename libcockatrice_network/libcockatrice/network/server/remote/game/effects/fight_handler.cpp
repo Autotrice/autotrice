@@ -86,12 +86,28 @@ public:
         QList<std::shared_ptr<PlannedEffect>> followUp;
     };
 
-    FightEffect(const Fighter &_first, const Fighter &_second) : first(_first), second(_second)
+    FightEffect(const Fighter &_first,
+                const Fighter &_second,
+                Server_Game *_game = nullptr,
+                const QList<EndOfTurnBuff> &_exileBuffs = {})
+        : first(_first), second(_second), game(_game), exileBuffs(_exileBuffs)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        // ReplaceDyingDefined$: marked as the fight runs (inside any guard or Branch arm that skips the link), before
+        // the lethal-damage pass reads it.
+        if (game && !exileBuffs.isEmpty()) {
+            game->addEotBuffs(exileBuffs);
+            ResolveUndoStep buffStep;
+            buffStep.kind = ResolveUndoStep::Handler;
+            buffStep.handler = kFamily;
+            buffStep.playerId = exileBuffs.first().targetPlayerId;
+            buffStep.cardId = exileBuffs.first().targetCardId;
+            buffStep.addedBuffs = exileBuffs;
+            undoSteps.append(buffStep);
+        }
         noteFight(first.card, first.controller);
         noteFight(second.card, second.controller);
         for (const Fighter *fighter : {&first, &second}) {
@@ -177,6 +193,8 @@ private:
 private:
     Fighter first;
     Fighter second;
+    Server_Game *game;
+    QList<EndOfTurnBuff> exileBuffs;
 };
 
 class FightHandler : public EffectHandler
@@ -419,10 +437,10 @@ public:
         }
         // "If that creature would die this turn, exile it instead": the link's own targets (the creature fought
         // besides the Defined$ one), marked like DealDamage's ReplaceDyingDefined$.
+        QList<EndOfTurnBuff> exileBuffs;
         const QString dying = link.param(QStringLiteral("ReplaceDyingDefined")).trimmed();
         if (!dying.isEmpty()) {
-            if ((dying != QLatin1String("Targeted") && dying != QLatin1String("ThisTargetedCard")) ||
-                !ctx.markDyingExile) {
+            if (dying != QLatin1String("Targeted") && dying != QLatin1String("ThisTargetedCard")) {
                 const QString reason =
                     QStringLiteral("ReplaceDyingDefined$ %1 is not read by the server; resolve it by hand").arg(dying);
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
@@ -430,22 +448,32 @@ public:
                 return reason;
             }
             for (const EffectTarget &each : ctx.targets) {
-                if (each.card && each.controller) {
-                    ctx.markDyingExile(each.card, each.controller);
+                if (!each.card || !each.controller) {
+                    continue;
+                }
+                EndOfTurnBuff buff;
+                buff.targetPlayerId = each.controller->getPlayerId();
+                buff.targetCardId = each.card->getId();
+                buff.exileIfDies = true;
+                buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+                exileBuffs.append(buff);
+                if (ctx.markDyingExile) {
+                    ctx.markDyingExile(each.card);
                 }
             }
         }
-        out.effects.append(std::make_shared<FightEffect>(fighters[0], fighters[1]));
+        out.effects.append(std::make_shared<FightEffect>(fighters[0], fighters[1], ctx.game, exileBuffs));
         return {};
     }
 
     QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
     {
-        return {}; // the fight records ordinary Damage steps; this handler never records a Handler step
+        return {}; // the Handler step is only the ReplaceDyingDefined$ buff; the rest are ordinary Damage steps
     }
 
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
+        game->removeEotBuffs(step.addedBuffs);
     }
 };
 

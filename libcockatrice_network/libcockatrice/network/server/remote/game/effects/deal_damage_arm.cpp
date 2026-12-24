@@ -111,22 +111,6 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
     return {};
 }
 
-void markDyingExile(PlanArmContext &arm, Server_Card *creature, Server_Player *controller)
-{
-    if (!creature || !controller || arm.dyingExile.contains(creature)) {
-        return;
-    }
-    arm.dyingExile.insert(creature);
-    EndOfTurnBuff buff;
-    buff.targetPlayerId = controller->getPlayerId();
-    buff.targetCardId = creature->getId();
-    buff.exileIfDies = true;
-    buff.sourceName = arm.card && !arm.card->getFaceDown() ? arm.card->getName() : QString();
-    Step step{Step::Pump, {}, 0};
-    step.buffs.append(buff);
-    arm.steps.append(step);
-}
-
 void rememberDamaged(PlanArmContext &arm,
                      const rules::ScriptAbility &link,
                      const QList<Server_Card *> &damaged,
