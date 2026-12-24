@@ -18,6 +18,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QCoreApplication>
+#include <QPointer>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -349,7 +351,7 @@ protected:
         cmd.set_ability_index(abilityIndex);
         ResponseContainer rc(0);
         GameEventStorage ges;
-        EXPECT_EQ(player->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        EXPECT_EQ(player->cmdActivateAbility(cmd, rc, ges), Response::RespOk) << refusedReason(ges).toStdString();
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
         return stack && !stack->getCards().isEmpty() ? stack->getCards().last() : nullptr;
     }
@@ -716,4 +718,152 @@ TEST_F(ExtraTurnDelayedTriggerTest, UndoBeforeExtraTurnCancelsTurnAndDelayedTrig
     EXPECT_EQ(game->getActivePlayer(), (first + 1) % 2);
     game->setActivePhase(kEndPhase);
     EXPECT_TRUE(stackOffers(caster).isEmpty());
+}
+
+TEST_F(ExtraTurnDelayedTriggerTest, CopiedExtraTurnSpellTokenStillFiresDelayedLoseTrigger)
+{
+    startGame();
+    const int first = game->getActivePlayer();
+    Server_Player *caster = players[first];
+    Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
+    ASSERT_NE(stack, nullptr);
+
+    GameEventStorage makeGes;
+    Server_Card *copy = caster->createTokenCard(stack, {QStringLiteral("Test Final"), QString()}, 0, 0, QString(),
+                                                /*destroyOnZoneChange=*/true, makeGes);
+    ASSERT_NE(copy, nullptr);
+    const QPointer<Server_Card> copyPtr(copy);
+
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(caster, copy, resolveGes), Response::RespOk) << refusedReason(resolveGes).toStdString();
+    // Moving the spell copy off the stack retires the destroyOnZoneChange token.
+    EXPECT_TRUE(stack->getCards().isEmpty());
+    QCoreApplication::processEvents();
+    // Token is either deleted or parked by SnapshotRegistry (no longer in any live zone).
+    EXPECT_TRUE(copyPtr.isNull() || serverrules::findCardByObject(game, copyPtr.data()) == nullptr);
+    ASSERT_EQ(game->getExtraTurnQueue(), QList<int>{first});
+
+    // Extra turn still registers and fires the delayed lose-the-game trigger.
+    game->nextTurn();
+    EXPECT_EQ(game->getActivePlayer(), first);
+    EXPECT_FALSE(serverrules::effectDescriptions(game, server.library).isEmpty());
+    game->setActivePhase(kEndPhase);
+    const QList<Server_Card *> offers = stackOffers(caster);
+    ASSERT_EQ(offers.size(), 1);
+    EXPECT_EQ(offers.first()->getName(), QStringLiteral("Test Final"));
+
+    GameEventStorage trigGes;
+    ASSERT_EQ(resolve(caster, offers.first(), trigGes), Response::RespOk) << refusedReason(trigGes).toStdString();
+    EXPECT_TRUE(confirmAndCheckGameEnd(caster, trigGes, QStringLiteral("Test Final")));
+
+    // Once resolved, the delayed trigger entry is pruned cleanly.
+    game->nextTurn();
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(ExtraTurnDelayedTriggerTest, TokenCopyPowerUpLeavingBeforeExtraTurnStillRestrictsPowerUp)
+{
+    startGame();
+    const int first = game->getActivePlayer();
+    Server_Player *caster = players[first];
+    Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *grave = caster->getZones().value(ZoneNames::GRAVE);
+    ASSERT_NE(table, nullptr);
+    ASSERT_NE(grave, nullptr);
+
+    // Create a destroyOnZoneChange token copy of Test PowerUp (as copy_permanent_handler creates token copies).
+    GameEventStorage makeGes;
+    Server_Card *token = caster->createTokenCard(table, {QStringLiteral("Test PowerUp"), QString()}, 0, 0, QString(),
+                                                 /*destroyOnZoneChange=*/true, makeGes);
+    ASSERT_NE(token, nullptr);
+    token->setCopyOf(QStringLiteral("Test PowerUp"));
+    const QPointer<Server_Card> tokenPtr(token);
+
+    Server_Card *realPowerUp = put(caster, "Test PowerUp", ZoneNames::TABLE);
+    Server_Card *normalCard = put(caster, "Test Normal", ZoneNames::TABLE);
+    const rules::CardFace *powerUpFace = server.library.find(QStringLiteral("Test PowerUp")).script->faces.constData();
+    const rules::CardFace *normalFace = server.library.find(QStringLiteral("Test Normal")).script->faces.constData();
+    const rules::ScriptAbility &powerUpAbility = powerUpFace->abilities[0];
+    const rules::ScriptAbility &normalAbility = normalFace->abilities[0];
+
+    // Activate and resolve the token copy's Power-Up ability.
+    Server_Card *offer = activate(caster, token, 0);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(caster, offer, resolveGes), Response::RespOk) << refusedReason(resolveGes).toStdString();
+
+    // Remove the token copy from the battlefield before the extra turn starts (retiring/deleting it).
+    CardToMove move;
+    move.set_card_id(token->getId());
+    GameEventStorage moveGes;
+    ASSERT_EQ(caster->moveCard(moveGes, table, {&move}, grave, 0, 0), Response::RespOk);
+    QCoreApplication::processEvents();
+    EXPECT_TRUE(tokenPtr.isNull() || serverrules::findCardByObject(game, tokenPtr.data()) == nullptr);
+
+    // Extra turn upkeep runs Static$ True without using the stack and enforces CantBeActivated.
+    game->nextTurn();
+    game->setActivePhase(kUpkeepPhase);
+    EXPECT_TRUE(stackOffers(caster).isEmpty());
+    EXPECT_FALSE(serverrules::activationRefusal(game, server.library, first, realPowerUp, &powerUpAbility).isEmpty());
+    EXPECT_TRUE(serverrules::activationRefusal(game, server.library, first, normalCard, &normalAbility).isEmpty());
+    EXPECT_FALSE(serverrules::effectDescriptions(game, server.library).isEmpty());
+
+    // When the extra turn ends, the detached EndOfTurn effect expires cleanly.
+    game->nextTurn();
+    EXPECT_TRUE(serverrules::activationRefusal(game, server.library, first, realPowerUp, &powerUpAbility).isEmpty());
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(ExtraTurnDelayedTriggerTest, CopiedAlchemistsGambitTokenStillRunsUpkeepAndEndStep)
+{
+    startGame();
+    const int first = game->getActivePlayer();
+    Server_Player *caster = players[first];
+    Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
+    ASSERT_NE(stack, nullptr);
+
+    GameEventStorage makeGes;
+    Server_Card *copy = caster->createTokenCard(stack, {QStringLiteral("Test Gambit Normal"), QString()}, 0, 0,
+                                                QString(), /*destroyOnZoneChange=*/true, makeGes);
+    ASSERT_NE(copy, nullptr);
+    const QPointer<Server_Card> copyPtr(copy);
+
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(caster, copy, resolveGes), Response::RespOk) << refusedReason(resolveGes).toStdString();
+    // DBExile moves the spell copy off the stack, retiring the destroyOnZoneChange token.
+    EXPECT_TRUE(stack->getCards().isEmpty());
+    QCoreApplication::processEvents();
+    EXPECT_TRUE(copyPtr.isNull() || serverrules::findCardByObject(game, copyPtr.data()) == nullptr);
+
+    // Extra turn upkeep runs Static$ True TrigEffect and installs the detached child DB$ Effect.
+    game->nextTurn();
+    game->setActivePhase(kUpkeepPhase);
+    EXPECT_TRUE(stackOffers(caster).isEmpty());
+
+    bool hasCantPrevent = false;
+    bool hasEndLose = false;
+    for (const EffectStatic &effect : game->getEffectStatics()) {
+        if (effect.statics.contains(QStringLiteral("STCantPrevent"))) {
+            hasCantPrevent = true;
+        }
+        if (effect.triggers.contains(QStringLiteral("EndLose"))) {
+            hasEndLose = true;
+        }
+    }
+    EXPECT_TRUE(hasCantPrevent);
+    EXPECT_TRUE(hasEndLose);
+    EXPECT_FALSE(serverrules::effectDescriptions(game, server.library).isEmpty());
+
+    // End step offers EndLose, which resolves to LosesGame.
+    game->setActivePhase(kEndPhase);
+    const QList<Server_Card *> offers = stackOffers(caster);
+    ASSERT_EQ(offers.size(), 1);
+    EXPECT_EQ(offers.first()->getName(), QStringLiteral("Test Gambit Normal"));
+    GameEventStorage trigGes;
+    ASSERT_EQ(resolve(caster, offers.first(), trigGes), Response::RespOk) << refusedReason(trigGes).toStdString();
+    EXPECT_TRUE(confirmAndCheckGameEnd(caster, trigGes, QStringLiteral("Test Gambit Normal")));
+
+    // Effects expire cleanly when the extra turn ends.
+    game->nextTurn();
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }

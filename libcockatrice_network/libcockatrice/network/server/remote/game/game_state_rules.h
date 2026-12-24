@@ -359,6 +359,9 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.chosenPlayerId, b.chosenPlayerId) && rsame(a.remembersPlayer, b.remembersPlayer) &&
            rsame(a.rememberedPlayers, b.rememberedPlayers) && rsame(a.delayed, b.delayed) &&
            rsame(a.extraTurnDelayed, b.extraTurnDelayed) && rsame(a.delayedExecute, b.delayedExecute) &&
+           rsame(a.detachedSource, b.detachedSource) && rsame(a.sourceName, b.sourceName) &&
+           rsame(a.sourceProviderId, b.sourceProviderId) && rsame(a.sourceActiveFace, b.sourceActiveFace) &&
+           rsame(a.sourceCopyOf, b.sourceCopyOf) && rsame(a.sourceTokenScript, b.sourceTokenScript) &&
            rsame(a.armed, b.armed) && rsame(a.fired, b.fired) && rsame(a.oneOffTriggers, b.oneOffTriggers) &&
            rsame(a.spentTriggers, b.spentTriggers) && rsame(a.sourceCard, b.sourceCard) &&
            rsame(a.sourceObject, b.sourceObject) && rsame(a.sourceRecorded, b.sourceRecorded) &&

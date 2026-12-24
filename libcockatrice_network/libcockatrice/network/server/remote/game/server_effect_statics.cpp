@@ -197,16 +197,23 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
         }
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
         const Server_Card *card = effectSourceCard(game, entry);
-        if (!controller || controller->getConceded() || !card) {
+        const bool detached = !card && entry.detachedSource && !entry.sourceName.isEmpty();
+        if (!controller || controller->getConceded() || (!card && !detached)) {
             continue;
         }
-        const rules::CardFace *face = printedFaceOf(library, card);
+        const rules::CardFace *face = card ? printedFaceOf(library, card) : detachedFaceOf(library, entry);
+        const QString displayName = card ? card->getName() : entry.sourceName;
         for (const QString &name : entry.statics) {
             if (!face || !face->svars.contains(name)) {
                 continue;
             }
             const rules::ScriptAbility ability = rules::effectStaticLine(face->svars.value(name));
             if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
+                continue;
+            }
+            // Detached (retired token) sources only emit statics whose server readers are null-card-safe.
+            if (detached && ability.api != QLatin1String("CantPreventDamage") &&
+                ability.api != QLatin1String("CantBeActivated")) {
                 continue;
             }
             QString what = ability.param(QStringLiteral("Description")).trimmed();
@@ -217,7 +224,8 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
                                       card,
                                       face,
                                       ability,
-                                      QStringLiteral("%1: %2").arg(card->getName(), what),
+                                      QStringLiteral("%1: %2").arg(displayName, what),
+                                      displayName,
                                       entry.remembers,
                                       {},
                                       entry.remembersPlayer,
@@ -436,6 +444,33 @@ Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry)
     return findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
 }
 
+const rules::CardFace *detachedFaceOf(const rules::CardScriptLibrary &library, const EffectStatic &entry)
+{
+    if (!entry.detachedSource) {
+        return nullptr;
+    }
+    if (!entry.sourceTokenScript.isEmpty()) {
+        const auto token = library.findToken(entry.sourceTokenScript);
+        return token && !token->faces.isEmpty() ? &token->faces[0] : nullptr;
+    }
+    const QString scriptName = !entry.sourceCopyOf.isEmpty() ? entry.sourceCopyOf : entry.sourceName;
+    if (scriptName.isEmpty()) {
+        return nullptr;
+    }
+    const auto lookup = library.find(scriptName);
+    if (!lookup || lookup.script->faces.isEmpty()) {
+        return nullptr;
+    }
+    if (!entry.sourceActiveFace.isEmpty()) {
+        for (const rules::CardFace &face : lookup.script->faces) {
+            if (face.name == entry.sourceActiveFace) {
+                return &face;
+            }
+        }
+    }
+    return &lookup.script->faces[lookup.face];
+}
+
 QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     QList<EffectTriggerSource> sources;
@@ -450,17 +485,21 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
         }
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
         Server_Card *card = effectSourceCard(game, entry);
-        if (!controller || controller->getConceded() || !card) {
+        const bool detached = !card && entry.detachedSource && !entry.sourceName.isEmpty();
+        if (!controller || controller->getConceded() || (!card && !detached)) {
             continue;
         }
-        const rules::CardFace *face = printedFaceOf(library, card);
+        const rules::CardFace *face = card ? printedFaceOf(library, card) : detachedFaceOf(library, entry);
         bool complete = face != nullptr;
         for (const QString &name : entry.triggers) {
             complete = complete && face->svars.contains(name);
         }
         if (complete) {
             sources.append({entry.id, controller, card, face, entry.triggers, entry.spentTriggers, entry.isPermanent(),
-                            entry.delayed, entry.extraTurnDelayed, entry.delayedExecute});
+                            entry.delayed, entry.extraTurnDelayed, entry.delayedExecute,
+                            card ? card->getName() : entry.sourceName,
+                            card ? card->getProviderId() : entry.sourceProviderId,
+                            card ? card->getActiveFace() : entry.sourceActiveFace});
         }
     }
     return sources;
@@ -493,14 +532,15 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
         const rules::ScriptAbility parsed = source.extraTurnDelayed
                                                 ? rules::extraTurnDelayedTriggerLine(firstSvar, source.delayedExecute)
                                                 : rules::ScriptAbility::parse(firstSvar);
+        const QString displayName = source.card ? source.card->getName() : source.sourceName;
         QString what = parsed.param(QStringLiteral("TriggerDescription")).trimmed();
-        what.replace(QLatin1String("CARDNAME"), source.card->getName());
+        what.replace(QLatin1String("CARDNAME"), displayName);
         if (what.isEmpty()) {
             what = source.delayed     ? QStringLiteral("delayed trigger")
                    : source.permanent ? QStringLiteral("emblem")
                                       : QStringLiteral("trigger until end of turn");
         }
-        lines.append(QStringLiteral("%1: %2").arg(source.card->getName(), what));
+        lines.append(QStringLiteral("%1: %2").arg(displayName, what));
     }
     // Fog and Goad live as end-of-turn buffs on the game: listed so a reconnecting client sees them still in force.
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {

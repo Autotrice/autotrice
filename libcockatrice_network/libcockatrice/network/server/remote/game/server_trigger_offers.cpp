@@ -776,9 +776,12 @@ void offerTriggers(Server_Game *game,
         if (source.controller->getConceded()) {
             continue;
         }
-        Watcher watcher{
-            nullptr,          -1, source.card->getName(), source.card->getProviderId(), source.card->getActiveFace(),
-            source.controller};
+        Watcher watcher{nullptr,
+                        -1,
+                        source.card ? source.card->getName() : source.sourceName,
+                        source.card ? source.card->getProviderId() : source.sourceProviderId,
+                        source.card ? source.card->getActiveFace() : source.sourceActiveFace,
+                        source.controller};
         watcher.effectId = source.effectId;
         watcher.extraTurnDelayed = source.extraTurnDelayed;
         watcher.delayedExecute = source.delayedExecute;

@@ -109,6 +109,14 @@ struct EffectStatic
     /// the same delayed trigger SVar with different executes, e.g. normal vs Cleave).
     bool extraTurnDelayed = false;
     QString delayedExecute;
+    /// EXTRA-TURN-DELAYED: source identity captured at plan time so a copied spell or token copy retired on zone
+    /// change still runs its delayed trigger and any chained DB$ Effect it creates.
+    bool detachedSource = false;
+    QString sourceName;
+    QString sourceProviderId;
+    QString sourceActiveFace;
+    QString sourceCopyOf;
+    QString sourceTokenScript;
     /// SPAWNER-REF: the event record of the trigger that made this delayed trigger, read by `Spawner>` subjects of
     /// its chain when the offer resolves. Null for an effect no trigger spawned.
     std::shared_ptr<const TriggerEventRecord> spawnerEvent;
@@ -152,7 +160,10 @@ struct EffectStatic
                abilities == o.abilities && isPermanent() == o.isPermanent() &&
                (duration.kind == serverrules::Duration::Kind::UntilPlayerTurn) ==
                    (o.duration.kind == serverrules::Duration::Kind::UntilPlayerTurn) &&
-               extraTurnDelayed == o.extraTurnDelayed && delayedExecute == o.delayedExecute;
+               extraTurnDelayed == o.extraTurnDelayed && delayedExecute == o.delayedExecute &&
+               detachedSource == o.detachedSource && sourceName == o.sourceName &&
+               sourceProviderId == o.sourceProviderId && sourceActiveFace == o.sourceActiveFace &&
+               sourceCopyOf == o.sourceCopyOf && sourceTokenScript == o.sourceTokenScript;
     }
 };
 Q_DECLARE_METATYPE(EffectStatic) // STATIC-ENDS: an ended effect rides in its undo step
@@ -170,14 +181,19 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase);
 /// and any other effect follows the card too, or looks it up by id when the object isn't there.
 Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry);
 
+/// The card's printed face from @p entry's captured metadata when @ref EffectStatic::detachedSource is set and the
+/// source card itself has been retired (CR 707.10 / 603.7).
+const rules::CardFace *detachedFaceOf(const rules::CardScriptLibrary &library, const EffectStatic &entry);
+
 /// An active effect static with its card and script resolved.
 struct EffectStaticSource
 {
     Server_Player *controller = nullptr;
-    const Server_Card *card = nullptr;     ///< the card whose script holds the static (not on the battlefield)
+    const Server_Card *card = nullptr;     ///< the card whose script holds the static (null for a retired token)
     const rules::CardFace *face = nullptr; ///< its face
     rules::ScriptAbility ability;          ///< the static line, parsed (an effect naming several has one source each)
     QString description;                   ///< "Card name: what it does", for the game state
+    QString sourceName;                    ///< captured name, valid even when @ref card is null
     bool remembers = false;                ///< FX-S4: the static reads `IsRemembered` from @ref remembered
     QList<const Server_Card *> remembered = {}; ///< the remembered cards still in their zones
     bool remembersPlayer =
@@ -271,6 +287,9 @@ struct EffectTriggerSource
     bool delayed = false;
     bool extraTurnDelayed = false;
     QString delayedExecute;
+    QString sourceName;
+    QString sourceProviderId;
+    QString sourceActiveFace;
 };
 
 /// The card with identity @p card (an object, not an id) in any zone of a live player, or nullptr.

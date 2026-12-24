@@ -262,6 +262,12 @@ public:
             entry.delayed = true;
             entry.extraTurnDelayed = true;
             entry.delayedExecute = explicitExec;
+            entry.detachedSource = true;
+            entry.sourceName = !source->getCopyOf().isEmpty() ? source->getCopyOf() : source->getName();
+            entry.sourceProviderId = source->getProviderId();
+            entry.sourceActiveFace = source->getActiveFace();
+            entry.sourceCopyOf = source->getCopyOf();
+            entry.sourceTokenScript = source->getTokenScript();
             entry.duration = serverrules::Duration(); // EndOfTurn of the extra turn itself
             entry.armed = true;
             delayedTrigger = std::move(entry);
