@@ -200,7 +200,11 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         ValidSelector::parse(result.defining                           ? QStringLiteral("Card.Self")
                              : hasDefined                              ? definedSelector
                              : ability.has(QStringLiteral("Affected")) ? ability.param(QStringLiteral("Affected"))
-                                                                       : QStringLiteral("Card"));
+                                                                       : QStringLiteral("Card"),
+                             false, false, false, false, false, false,
+                             // `Creature.attacking ChosenPlayer`: the attack's defender is read from the combat state,
+                             // the chosen player from the static's source card.
+                             true);
     // CanBlock*, AddType, Add{Ability,Trigger}: other readers. Gate keys are StaticCondition's.
     static const QSet<QString> additiveKeys = {
         "Affected", "AffectedDefined", "AddPower", "AddToughness", "AddKeyword", "AffectedZone", "AddType",
