@@ -788,6 +788,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_530_echo_test
   train_t8_533_champion_test
   train_t8_535_enters_with_counters_bloodthirst_sunburst_rave_test
+  train_t8_539_riot_enter_choice_with_counter_or_haste_test
   train_t8_536_amplify_reveal_from_hand_enter_prompt_test
   train_t8_542_infect_and_wither_combat_damage_to_creatures_test
   t8_543_infect_and_wither_on_noncombat_damage_test

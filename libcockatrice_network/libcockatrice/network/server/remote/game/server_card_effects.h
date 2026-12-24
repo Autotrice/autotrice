@@ -368,6 +368,7 @@ struct ResolveUndoStep
         Counter,      ///< a player counter, commander damage and poison included (playerId, counterId, delta)
         MillExile,    ///< Mill whose cards a graveyard redirect sent to playerId's exile (milledCardIds)
         DayTime,      ///< day/night changed as a permanent entered (dayTimeBefore)
+        EnterHaste,   ///< KW-RIOT: the permanent entered with haste by its choice; undo clears it (cardId, playerId)
         Renowned,     ///< KW-RENOWN: the creature became renowned; undo clears it (cardId on playerId's battlefield)
     } kind = Draw;
     int playerId = -1;

@@ -37,7 +37,9 @@ template <class T> bool same(const std::optional<T> &a, const std::optional<T> &
 /// Types with an operator== compare with it; anything else is "different" (see the file comment).
 template <class T> bool same(const T &a, const T &b)
 {
-    if constexpr (requires { { a == b } -> std::convertible_to<bool>; }) {
+    if constexpr (requires {
+                      { a == b } -> std::convertible_to<bool>;
+                  }) {
         return a == b;
     } else {
         return false;
@@ -91,7 +93,8 @@ inline bool same(const CardRef &a, const CardRef &b)
     return a.name == b.name && a.providerId == b.providerId;
 }
 
-/// SpentProvenance (rules lib, no operator==): known, the six low/high fact counts, snow low/high, sources, unknownHigh.
+/// SpentProvenance (rules lib, no operator==): known, the six low/high fact counts, snow low/high, sources,
+/// unknownHigh.
 inline bool same(const rules::SpentProvenance &a, const rules::SpentProvenance &b)
 {
     if (a.known != b.known || a.unknownHigh != b.unknownHigh || a.sources.size() != b.sources.size()) {
@@ -194,9 +197,9 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.activationCountedEffectKey, b.activationCountedEffectKey) && same(a.resolving, b.resolving) &&
            same(a.phasedOut, b.phasedOut) && same(a.phasedOutIndirectly, b.phasedOutIndirectly) &&
            same(a.doesntUntapOnce, b.doesntUntapOnce) && same(a.exerted, b.exerted) && same(a.renowned, b.renowned) &&
-           same(a.saddledEpoch, b.saddledEpoch) && same(a.crewedEpoch, b.crewedEpoch) &&
-           same(a.pendingCrewCount, b.pendingCrewCount) && same(a.suspected, b.suspected) &&
-           same(a.prepared, b.prepared) && same(a.unlockedDoors, b.unlockedDoors) &&
+           same(a.enterHaste, b.enterHaste) && same(a.saddledEpoch, b.saddledEpoch) &&
+           same(a.crewedEpoch, b.crewedEpoch) && same(a.pendingCrewCount, b.pendingCrewCount) &&
+           same(a.suspected, b.suspected) && same(a.prepared, b.prepared) && same(a.unlockedDoors, b.unlockedDoors) &&
            same(a.zoneChanges, b.zoneChanges) && same(a.timestamp, b.timestamp) &&
            same(a.defaultControllerId, b.defaultControllerId) && same(a.exhausted, b.exhausted) &&
            same(a.exhaustKey, b.exhaustKey) && same(a.exhaustSourceZoneChanges, b.exhaustSourceZoneChanges) &&
@@ -205,10 +208,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
 
 inline bool same(const OfferedMember &a, const OfferedMember &b)
 {
-    return same(a.event, b.event) &&
-           same(a.source, b.source) &&
-           same(a.xPaid, b.xPaid) &&
-           same(a.originId, b.originId);
+    return same(a.event, b.event) && same(a.source, b.source) && same(a.xPaid, b.xPaid) && same(a.originId, b.originId);
 }
 
 inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMods &b)
@@ -224,11 +224,8 @@ inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMo
 
 inline bool same(const CardRulesState::DepartedMemory &a, const CardRulesState::DepartedMemory &b)
 {
-    return same(a.zoneChanges, b.zoneChanges) &&
-           same(a.cards, b.cards) &&
-           same(a.imprinted, b.imprinted) &&
-           same(a.players, b.players) &&
-           same(a.known, b.known);
+    return same(a.zoneChanges, b.zoneChanges) && same(a.cards, b.cards) && same(a.imprinted, b.imprinted) &&
+           same(a.players, b.players) && same(a.known, b.known);
 }
 
 } // namespace gamestate

@@ -163,7 +163,8 @@ bool anyKeywordModifiersLookahead(Server_Game *game,
             if (excluded.contains(perm)) {
                 continue;
             }
-            if (!perm->getCopyMods().addKeywords.isEmpty() || perm->isSuspected() || perm->getSuspendCastBy() >= 0) {
+            if (!perm->getCopyMods().addKeywords.isEmpty() || perm->isSuspected() || perm->getSuspendCastBy() >= 0 ||
+                perm->hasEnterHaste()) {
                 return true;
             }
             for (const QString &type : perm->getCounterTypes()) {
@@ -4172,6 +4173,18 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
     }
 }
 
+/// KW-RIOT: true when every branch of the enter choice puts a counter or animates (haste), not a self-Clone form.
+static bool riotBranchesOnly(const rules::CardFace &face, const rules::EtbChooseSpec &spec)
+{
+    for (const QString &name : spec.branchSvars) {
+        const QString api = rules::ScriptAbility::parse(face.svars.value(name)).api;
+        if (api != QLatin1String("PutCounter") && api != QLatin1String("Animate")) {
+            return false;
+        }
+    }
+    return !spec.branchSvars.isEmpty();
+}
+
 bool EnterBatch::planPreMove(Server_Game *game,
                              const rules::CardScriptLibrary &library,
                              const QList<PreMoveEnterItem> &items,
@@ -4387,6 +4400,29 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                                      QStringLiteral("enters with a choice"),
                                                      QStringLiteral("enter-copy")});
                         break;
+                    } else if (!spec.branchSvars.isEmpty() && riotBranchesOnly(*face, spec)) {
+                        // KW-RIOT: a counter or haste, asked like the Command_MoveCard enter prompt.
+                        PromptSpec pspec;
+                        pspec.kind = PromptSpec::PickMode;
+                        pspec.responderId = controller->getPlayerId();
+                        pspec.min = 1;
+                        pspec.max = 1;
+                        pspec.text = QStringLiteral("Choose what %1 enters as").arg(cardLabel);
+                        for (const QString &name : spec.branchSvars) {
+                            const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
+                            pspec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
+                        }
+                        QStringList keys;
+                        if (!ask(pspec, keys)) {
+                            return false;
+                        }
+                        if (keys.size() != 1 || !spec.branchSvars.contains(keys.first())) {
+                            if (errorOut) {
+                                *errorOut = QStringLiteral("the choice is no longer on offer");
+                            }
+                            return false;
+                        }
+                        plan.chosenBranch = keys.first();
                     } else {
                         const QStringList creatureTypes = library.creatureTypes();
                         const QStringList landTypes = library.landTypes();
@@ -4674,6 +4710,26 @@ void EnterBatch::commitPreMove(Server_Game *game,
         }
         if (!plan.chosenName.isEmpty()) {
             effecthandlers::applyCardName(card, controller, plan.chosenName, ges, undoSteps);
+        }
+        if (!plan.chosenBranch.isEmpty()) {
+            if (const rules::CardFace *face = serverrules::faceOf(library, card)) {
+                const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(plan.chosenBranch));
+                if (branch.api == QLatin1String("Animate")) {
+                    card->setEnterHaste(true);
+                    ResolveUndoStep step;
+                    step.kind = ResolveUndoStep::EnterHaste;
+                    step.playerId = controller->getPlayerId();
+                    step.cardId = card->getId();
+                    undoSteps.append(step);
+                } else if (branch.api == QLatin1String("PutCounter")) {
+                    const QString type =
+                        Server_Card::normalizeCounterType(branch.param(QStringLiteral("CounterType")).trimmed());
+                    const int amount = effectsupport::replacedCounterCount(
+                        library, serverrules::livePlayers(game), card, controller, type,
+                        branch.param(QStringLiteral("CounterNum")).trimmed().toInt(), controller, enteringSet);
+                    addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
+                }
+            }
         }
 
         for (const EnterPlan::DevourChoice &dev : plan.devourChoices) {

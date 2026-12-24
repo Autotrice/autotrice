@@ -180,6 +180,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     phasedOutIndirectly = false;
     exerted = false;
     renowned = false;
+    enterHaste = false;
     saddledEpoch = -1;
     crewedEpoch = -1;
     pendingCrewCount = 0;
@@ -296,6 +297,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         phasedOutIndirectly = false;
         exerted = false;       // OPT-ATTACK-COST: a new object is not exerted
         renowned = false;      // KW-RENOWN: nor renowned
+        enterHaste = false;    // KW-RIOT: nor does it have the haste it entered with
         saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
         crewedEpoch = -1;      // KW-CREW: a new object was not crewed
         pendingCrewCount = 0;  // and has no crew waiting to resolve

@@ -8135,6 +8135,25 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-UMBRA (CR 702.88a): the server replaces the destruction of the enchanted permanent by destroying
             // the Aura (server_card_effects.cpp), so the line is understood and runs. Any other shape is manual.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Riot")) {
+            // KW-RIOT: CardScript::parse expands a plain `Riot` into an enters replacement asking a counter-or-haste
+            // choice, judged here as the face's enter prompt. A shape it did not expand has no such SVar and stays
+            // manual.
+            entry.recognised = true;
+            bool expanded = false;
+            for (const ScriptAbility &r : face.replacements) {
+                const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+                expanded = expanded ||
+                           (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
+                            spec.enterPrompt.svar == QLatin1String("RiotChoice") && spec.enterPrompt.reasons.isEmpty());
+            }
+            int riotLines = 0;
+            for (const QString &k : face.keywords) {
+                riotLines += k.trimmed() == QLatin1String("Riot") ? 1 : 0;
+            }
+            if (line.trimmed() != QLatin1String("Riot") || riotLines != 1 || !expanded) {
+                entry.reasons.append(QStringLiteral("keyword:Riot.shape"));
+            }
         } else if (entry.family == QLatin1String("Hideaway")) {
             // KW-HIDEAWAY: CardScript::parse expands Hideaway:<N> (a plain positive integer) into a ChangesZone
             // trigger running a Dig, which the `T:` and effect checks judge. X or another shape is not expanded and

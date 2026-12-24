@@ -578,6 +578,30 @@ bool parsePayBefore(const CardFace &face,
     return true;
 }
 
+/// A Choice branch that gives the entering card a counter or haste: `DB$ PutCounter | Defined$ Self | ETB$ True |
+/// CounterType$ <type> | CounterNum$ <n>` or `DB$ Animate | Defined$ Self | Keywords$ Haste | Duration$ Permanent`.
+bool parseEnterGrantBranch(const ScriptAbility &branch)
+{
+    if (!branch.isValid() || branch.kind != QLatin1String("DB") ||
+        branch.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        return false;
+    }
+    if (branch.api == QLatin1String("PutCounter")) {
+        static const QSet<QString> keys = {"Defined",         "ETB", "CounterType", "CounterNum", "SpellDescription",
+                                           "StackDescription"};
+        bool numOk = false;
+        const int n = branch.param(QStringLiteral("CounterNum")).trimmed().toInt(&numOk);
+        return onlyKeys(branch, keys) && branch.param(QStringLiteral("ETB")).trimmed() == QLatin1String("True") &&
+               !branch.param(QStringLiteral("CounterType")).trimmed().isEmpty() && numOk && n >= 1;
+    }
+    if (branch.api == QLatin1String("Animate")) {
+        static const QSet<QString> keys = {"Defined", "Keywords", "Duration", "SpellDescription", "StackDescription"};
+        return onlyKeys(branch, keys) && branch.param(QStringLiteral("Keywords")).trimmed() == QLatin1String("Haste") &&
+               branch.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Permanent");
+    }
+    return false;
+}
+
 /// T5B: the "as this enters, ask first" bodies. Each family is recognized by the line's event and the body's first
 /// link; every key of the line and of the body chain must be understood. Returns true when the line belongs to one of
 /// the families (out.reasons then says whether the server can ask and apply it).
@@ -771,11 +795,29 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
 
     // Enters as a choice of forms: `GenericChoice | Choices$ <SVar,...>` where each SVar clones the card onto
     // itself with P/T, keyword or type changes (Primal Clay, Aquamorph Entity, Primal Plasma).
-    if (body.api == QLatin1String("GenericChoice") && layer == QLatin1String("Copy")) {
+    // Riot: the same line without a Layer, where every branch gives the card a counter or haste as it enters
+    // (`DB$ PutCounter | Defined$ Self | ETB$ True` or `DB$ Animate | Defined$ Self | Keywords$ Haste | Duration$
+    // Permanent`).
+    if (body.api == QLatin1String("GenericChoice") && (layer == QLatin1String("Copy") || layer.isEmpty())) {
         QSet<QString> keys = commonKeys;
         keys.insert(QStringLiteral("Layer"));
         if (!onlyKeys(line, keys) || subject != QLatin1String("Card.Self")) {
             return false;
+        }
+        const bool grants = layer.isEmpty();
+        const QStringList branchNames =
+            body.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        if (grants) {
+            for (const QString &raw : branchNames) {
+                const ScriptAbility b = ScriptAbility::parse(face.svars.value(raw.trimmed()));
+                if (!b.isValid() || b.kind != QLatin1String("DB") ||
+                    (b.api != QLatin1String("PutCounter") && b.api != QLatin1String("Animate"))) {
+                    return false;
+                }
+            }
+            if (branchNames.isEmpty()) {
+                return false;
+            }
         }
         out.kind = ReplacementSpec::EnterPrompt::Kind::Choice;
         out.svar = svar;
@@ -792,6 +834,14 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         for (const QString &raw : names) {
             const QString name = raw.trimmed();
             const ScriptAbility branch = ScriptAbility::parse(face.svars.value(name));
+            if (grants) {
+                if (!parseEnterGrantBranch(branch)) {
+                    out.reasons.append(QStringLiteral("etbchoice:branch"));
+                    continue;
+                }
+                out.choices.append(name);
+                continue;
+            }
             if (!branch.isValid() || branch.kind != QLatin1String("DB") || branch.api != QLatin1String("Clone") ||
                 branch.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
                 !onlyKeys(branch, branchKeys)) {
