@@ -317,6 +317,7 @@ set(MOVECARD_STANDARD_TESTS
   double_token_test
   draw_numcards_test
   defender_hand_draw_test
+  hand_count_after_draw_test
   draw_params_test
   draw_then_land_test
   duration_effects_test
@@ -752,6 +753,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_200_statics_counts_cast_bans_command_zone_test
   t8_419_zone_filters_on_mass_effects_test
   train_t8_370_acting_player_reader_smaller_keys_p1_test
+  train_t8_229_trigger_parameters_player_filters_and_decider_p4_test
   train_t8_377_amount_and_count_reader_announce_p1_test
   train_t8_443_trigger_flags_test
   train_t8_481_names_a_permanent_has_already_chosen_test

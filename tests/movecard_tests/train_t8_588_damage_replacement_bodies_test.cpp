@@ -101,15 +101,22 @@ const char *kScripts[][2] = {
      "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.EnchantedBy | ReplaceWith$ DmgTwice\n"
      "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
      "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
+    // Desperate Gambit's win Effect: the next time an instant would deal damage this turn, it deals double instead.
+    {"twice", "Name:Test Twice\nManaCost:R\nTypes:Instant\n"
+              "A:SP$ Effect | Name$ Test Twice Effect | ReplacementEffects$ RTwice\n"
+              "SVar:RTwice:Event$ DamageDone | ValidSource$ Instant | ReplaceWith$ DmgTwice | Description$ Double.\n"
+              "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ WinX | SubAbility$ ExileEffect\n"
+              "SVar:WinX:ReplaceCount$DamageAmount/Twice\n"
+              "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Curse", "Test Bolt", "Test Bolt"}) {
+    for (const char *name : {"Test Curse", "Test Bolt", "Test Bolt", "Test Bolt", "Test Twice"}) {
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 25; ++i) {
+    for (int i = 0; i < 23; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -347,4 +354,30 @@ TEST_F(T8588DamageReplacementBodiesTest, CurseOnAnotherPlayerDoesNotDouble)
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Bolt", players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(life(players[1]), 40 - 3);
+}
+
+// Desperate Gambit's win Effect: the next damage the source deals is doubled, then the Effect is used up; undo restores
+// it.
+TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleDoublesTheNextDamageOnlyAndUndoes)
+{
+    startGame();
+    Server_Card *twice = put(players[0], "Test Twice", ZoneNames::STACK);
+    ASSERT_NE(twice, nullptr);
+    GameEventStorage setup;
+    ASSERT_EQ(resolve(players[0], twice, setup), Response::RespOk) << noticeText(setup).toStdString();
+    GameEventStorage first;
+    ASSERT_EQ(cast(players[0], "Test Bolt", players[1], first), Response::RespOk) << noticeText(first).toStdString();
+    EXPECT_EQ(life(players[1]), 40 - 6);
+    GameEventStorage second;
+    ASSERT_EQ(cast(players[0], "Test Bolt", players[1], second), Response::RespOk) << noticeText(second).toStdString();
+    EXPECT_EQ(life(players[1]), 40 - 9);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40 - 6);
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    // The Effect is back after undoing the doubled bolt: the next bolt doubles again.
+    GameEventStorage again;
+    ASSERT_EQ(cast(players[0], "Test Bolt", players[1], again), Response::RespOk) << noticeText(again).toStdString();
+    EXPECT_EQ(life(players[1]), 40 - 6);
 }

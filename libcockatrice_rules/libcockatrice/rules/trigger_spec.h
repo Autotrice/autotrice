@@ -292,7 +292,10 @@ struct TriggerSpec
         /// each other player (the type is in TriggerSpec::designationType).
         PlayerWithMostType,
         /// `TriggeredDefender.withMostLife`: no other player has more life than the attacked player.
-        DefenderHasMostLife
+        DefenderHasMostLife,
+        /// `Player.OpponentOf TriggeredAttackingPlayer+!Defending` (AttackersDeclared): the attacking player has an
+        /// opponent this declaration does not attack.
+        AttackerHasUnattackedOpponent
     };
     DesignationCondition designation = DesignationCondition::None;
     /// PlayerWithMostType: the type (or selector word) counted, as Forge writes it after `withMostType`.

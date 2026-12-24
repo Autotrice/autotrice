@@ -2673,7 +2673,13 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
     }
     if (replace.api == QLatin1String("ReplaceEffect")) {
         static const QSet<QString> keys = {"VarName", "VarValue"};
-        if (prevention || !onlyKeys(replace, keys) ||
+        // t8-588: an Effect's once-only amount line ends in the self-exile tail; the server retires the Effect after
+        // the first damage event the line changes. A permanent's own line may not carry it (nothing to retire).
+        static const QSet<QString> keysWithTail = {"VarName", "VarValue", "SubAbility"};
+        const bool onceOnlyTail =
+            replace.has(QStringLiteral("SubAbility")) &&
+            isSelfExileTailValue(face.svars.value(replace.param(QStringLiteral("SubAbility")).trimmed()));
+        if (prevention || !onlyKeys(replace, onceOnlyTail ? keysWithTail : keys) ||
             replace.param(QStringLiteral("VarName")).trimmed() != QLatin1String("DamageAmount")) {
             return false;
         }
@@ -2686,6 +2692,10 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         if (raises) {
             out.mode = ReplacementSpec::DamageAmount::RaiseToPower;
             return true;
+        }
+        if (onceOnlyTail) {
+            out.filter.retiresEffect = true;
+            out.filter.permanentReasons.append(QStringLiteral("prevent:RetiresEffect"));
         }
         if (value == QLatin1String("ReplaceCount$DamageAmount/Twice")) {
             out.mode = ReplacementSpec::DamageAmount::Double;
@@ -4335,7 +4345,10 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         spec.damageAmount.present = true;
         // The permanent's own line is applied only when its filters read against that permanent; an Effect's line may
         // still hold one the permanent path cannot read (effect_static reads `damageAmount`).
-        if (spec.damageAmount.filter.permanentSupported()) {
+        // t8-588: a once-only Effect line (body ends in the self-exile tail) is read the same way; the
+        // server retires the Effect after the damage event it changes.
+        if (spec.damageAmount.filter.permanentSupported() ||
+            (spec.damageAmount.filter.retiresEffect && spec.damageAmount.filter.supported())) {
             spec.kind = DamageAmountLine;
             return spec;
         }
