@@ -2117,6 +2117,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 }
                 if (const PlayerStats *stat = statsOf(*id, board)) {
                     value = stat->hand;
+                } else if (node.listName == QLatin1String("ChosenPlayer") && board.chosenPlayerLeft) {
+                    value = 0; // nothing to count (the ruling on Nyxathid)
                 }
                 break;
             }

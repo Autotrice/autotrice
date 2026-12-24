@@ -15,6 +15,7 @@
 
 #include <QList>
 #include <QPair>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
@@ -91,6 +92,17 @@ QString printedPtToRestore(const Server_Card *card, const rules::CardFace &face)
     return (card->getPT().isEmpty() || card->getPT() == face.pt) ? QString() : face.pt;
 }
 
+/// Marks which cards of @p board's graveyards belong to the chosen player (`ChosenCtrl`): a card there is its owner's.
+void markChosenGraveyard(rules::BoardView &board, int chosenPlayerId)
+{
+    for (auto *graveyard : {&board.yourGraveyard, &board.oppGraveyards}) {
+        for (rules::CardFacts &facts : *graveyard) {
+            facts.chosenPlayerKnown = facts.ownerId >= 0;
+            facts.controlledByChosenPlayer = facts.ownerId == chosenPlayerId;
+        }
+    }
+}
+
 void populateSourceBoard(rules::BoardView &board,
                          const QList<Server_Player *> &players,
                          const rules::CardScriptLibrary &library,
@@ -114,6 +126,11 @@ void populateSourceBoard(rules::BoardView &board,
     }
     if (chosenPlayerId) {
         board.chosenPlayerId = chosenPlayerId;
+        board.chosenPlayerLeft =
+            std::none_of(players.cbegin(), players.cend(), [&chosenPlayerId](const Server_Player *other) {
+                return other->getPlayerId() == *chosenPlayerId;
+            });
+        markChosenGraveyard(board, *chosenPlayerId);
     }
     if (const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
         board.yourLife = life->getCount();
