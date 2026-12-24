@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -57,4 +58,24 @@ TEST(T8605AfterEarlierTest, ATailThatReadsTheGuardedLinksRememberedCardsStaysMan
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
         "SVar:X:Count$ValidGraveyard Card.YouOwn\n");
     EXPECT_TRUE(jace.contains(QStringLiteral("A:0=condition:after-draw"))) << jace.join(' ').toStdString();
+}
+
+// Review: an ungated tail whose selector or amount reads what the guarded link wrote is not independent.
+TEST(T8605AfterEarlierTest, IndependentTailComparesWhatTheTailReads)
+{
+    using linkfacts::Writes;
+    const auto guardedOf = [](const char *line) { return ScriptAbility::parse(QString::fromLatin1(line)); };
+    const ScriptAbility tap = guardedOf("DB$ Tap | Defined$ Self");
+    const ScriptAbility counter = guardedOf("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1");
+    const ScriptAbility draw = guardedOf("DB$ Draw | NumCards$ 1");
+    EXPECT_FALSE(Writes::independentTail(tap, guardedOf("DB$ UntapAll | ValidCards$ Permanent.YouCtrl+tapped")));
+    EXPECT_FALSE(Writes::independentTail(
+        counter, guardedOf("DB$ PumpAll | ValidCards$ Creature.counters_GE1_P1P1 | NumAtt$ 1")));
+    EXPECT_FALSE(Writes::independentTail(
+        draw, guardedOf("DB$ ChangeZoneAll | ChangeType$ Card.cmcEQX | Origin$ Hand | Destination$ Exile")));
+    EXPECT_FALSE(Writes::independentTail(draw, guardedOf("DB$ Investigate | Num$ X")));
+    EXPECT_FALSE(
+        Writes::independentTail(draw, guardedOf("DB$ Pump | Defined$ Self | NumAtt$ 1 | OptionalDecider$ You")));
+    EXPECT_TRUE(
+        Writes::independentTail(guardedOf("DB$ GainLife | LifeAmount$ 1"), guardedOf("DB$ Draw | NumCards$ 1")));
 }

@@ -113,6 +113,8 @@ struct Reads
     }
 };
 
+inline Facts selectorFacts(const QString &selector);
+
 /// What the earlier links of a chain write.
 struct Writes
 {
@@ -156,17 +158,25 @@ struct Writes
     }
 
     /// T8-605 (GUARD-TAIL-INDEPENDENT, rule a): true when @p link, which runs ungated after a guarded step, takes
-    /// nothing from the chain: no remembered, imprinted, chosen, targeted or parent card, no gate or target of its own,
-    /// no producer of remembered cards and only literal amounts. A step that reads no result of the guarded link
-    /// works the same whether that link ran or was skipped (rule 4 cannot be broken). Used by guardedWhenReached and
-    /// guardedeffect::laterLinksAgree, so parser and server agree.
-    static bool readsNothingFromChain(const ScriptAbility &link)
+    /// nothing from the chain: no remembered, imprinted, chosen, targeted or parent card, no gate, target or question
+    /// of its own, no producer of remembered cards, only literal amounts and no selector or value that names an SVar
+    /// (`cmcEQX`, `Defined$ X`). A step that reads no result of the guarded link works the same whether that link ran
+    /// or was skipped (rule 4 cannot be broken). Used by guardedWhenReached and guardedeffect::laterLinksAgree, so
+    /// parser and server agree. When @p reads is given, it receives the facts the link's selectors read.
+    static bool readsNothingFromChain(const ScriptAbility &link, Facts *reads = nullptr)
     {
-        static const QStringList amounts = {"NumCards", "LifeAmount", "NumDmg", "CounterNum", "NumAtt",
-                                            "NumDef",   "ScryNum",    "Amount", "TokenAmount"};
-        if (link.api.isEmpty() || link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("Optional"))) {
+        static const QStringList amounts = {
+            "NumCards",  "LifeAmount",   "NumDmg",      "CounterNum",  "NumAtt",
+            "NumDef",    "ScryNum",      "Amount",      "TokenAmount", "Num",
+            "ChangeNum", "RevealNumber", "CharmNum",    "MinCharmNum", "DividedAsYouChoose",
+            "Power",     "Toughness",    "NumToughness"};
+        static const QRegularExpression namedCompare(QStringLiteral("(EQ|GE|LE|GT|LT|NE)[A-Za-z_]"));
+        static const QRegularExpression bareSvar(QStringLiteral("^[+-]?[A-Z]$"));
+        if (link.api.isEmpty() || link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("Optional")) ||
+            link.has(QStringLiteral("OptionalDecider"))) {
             return false;
         }
+        Facts read;
         for (const auto &pair : link.params) {
             const QString &key = pair.first;
             if (key == QLatin1String("SubAbility") || key.endsWith(QLatin1String("Description"))) {
@@ -180,7 +190,8 @@ struct Writes
             if (value.contains(QLatin1String("Remembered")) || value.contains(QLatin1String("Imprinted")) ||
                 value.contains(QLatin1String("Chosen")) || value.contains(QLatin1String("Targeted")) ||
                 value.contains(QLatin1String("Parent")) || value.contains(QLatin1String("Sacrificed")) ||
-                value.contains(QLatin1String("Returned"))) {
+                value.contains(QLatin1String("Returned")) || value.contains(QLatin1String("Count$")) ||
+                namedCompare.match(value).hasMatch() || bareSvar.match(value).hasMatch()) {
                 return false;
             }
             if (amounts.contains(key)) {
@@ -190,26 +201,40 @@ struct Writes
                     return false;
                 }
             }
+            const Facts selector = selectorFacts(value);
+            read.add(selector);
+            if (!selector.isEmpty() || value.contains(QLatin1Char('.'))) {
+                read.bits |= Members; // a selector picks among the permanents on the battlefield
+            }
+        }
+        if (reads) {
+            reads->add(read);
         }
         return true;
     }
 
     /// T8-605 (GUARD-TAIL-INDEPENDENT, rule a): true when @p tail, running ungated after the guarded link @p guarded,
-    /// reads nothing @p guarded wrote: it takes nothing from the chain (readsNothingFromChain) and the facts it works
-    /// on are not among the facts @p guarded writes. Skipping @p guarded then leaves @p tail working the same.
+    /// reads nothing @p guarded wrote: it takes nothing from the chain (readsNothingFromChain) and the facts its
+    /// selectors read, and the facts it works on, are not among the facts @p guarded writes. Skipping @p guarded then
+    /// leaves @p tail working the same.
     static bool independentTail(const ScriptAbility &guarded, const ScriptAbility &tail)
     {
-        if (!readsNothingFromChain(tail)) {
+        Facts read;
+        if (!readsNothingFromChain(tail, &read)) {
             return false;
         }
         Writes before;
         before.add(guarded);
+        Facts written = before.general;
+        written.add(before.others);
+        // A step also works on what it changes (a Draw takes from the library, a pump needs its creature's power), so
+        // what the tail writes counts as read too, the Game flag aside (a WinsGame touches no card).
         Writes touched;
         touched.add(tail);
-        touched.general.bits &= ~static_cast<quint32>(Game);
-        touched.others.bits &= ~static_cast<quint32>(Game);
-        return !overlaps(touched.general, before.general) && !overlaps(touched.others, before.general) &&
-               !overlaps(touched.general, before.others) && !overlaps(touched.others, before.others);
+        read.add(touched.general);
+        read.add(touched.others);
+        read.bits &= ~static_cast<quint32>(Game);
+        return !overlaps(read, written);
     }
 
     void merge(const Writes &other)
