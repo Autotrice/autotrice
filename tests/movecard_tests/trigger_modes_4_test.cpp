@@ -207,6 +207,10 @@ const char *kScripts[][2] = {
                        "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
                        "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
                        "SVar:X:ReplaceCount$CounterNum/Twice\n"},
+    {"renown_opaque", "Name:Test Renown Opaque\nManaCost:2\nTypes:Artifact\n"
+                      "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl | "
+                      "ReplaceWith$ Mystery | Description$ unreadable\n"
+                      "SVar:Mystery:DB$ Draw | NumCards$ 1\n"},
     {"copy_watcher", "Name:Test Copy Watcher\nManaCost:2\nTypes:Artifact\n"
                      "T:Mode$ SpellCopy | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -246,6 +250,7 @@ std::string makeDeck()
                              "Test Renown Hero",
                              "Test Renown Solemnity",
                              "Test Renown Doubler",
+                             "Test Renown Opaque",
                              "Test Copy Watcher",
                              "Test Copy Target",
                              "Test Copier"}) {
@@ -1091,6 +1096,17 @@ TEST_F(TriggerModes4Test, RenownStillBecomesRenownedWhenTheCountersAreReducedToZ
     EXPECT_EQ(triggerOffers(players[0]).size(), 1) << "Mode$ BecomeRenowned";
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_FALSE(hero->isRenowned());
+}
+
+TEST_F(TriggerModes4Test, RenownLeavesAnUnreadableCounterReplacementToThePlayers)
+{
+    startGame();
+    place(players[0], "Test Renown Opaque", ZoneNames::TABLE);
+    Server_Card *hero = place(players[0], "Test Renown Hero", ZoneNames::TABLE);
+    hero->setPT(QStringLiteral("2/2"));
+    dealRenownCombat(hero);
+    EXPECT_FALSE(hero->isRenowned());
+    EXPECT_EQ(hero->getCounter(Server_Card::canonicalCounterId("+1/+1")), 0);
 }
 
 } // namespace
