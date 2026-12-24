@@ -178,6 +178,9 @@ struct EndOfTurnBuff
     /// CHOOSESOURCE-PREVENT: the shield stops the chosen source's damage to any victim, not only to the permanent or
     /// player it was keyed to (a line with no `ValidTarget$`). The key fields still say who made it, for undo/display.
     bool preventAnyVictim = false;
+    /// A once-only shield with no victim filter has stopped damage in the damage event under way: it covers the rest of
+    /// that event's victims and is retired when the event ends (effectsupport::retireSpentPreventShields).
+    bool preventSpent = false;
     /// RX2: "you gain life equal to the damage prevented this way": the player who gains it (-1: nobody).
     int preventGainLifePlayerId = -1;
     /// S5a: a `PreventionSubAbility$` the shield runs once it actually prevented damage, with `PreventedDamage` as
@@ -301,7 +304,7 @@ struct EndOfTurnBuff
                preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
                preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
                preventOnce == o.preventOnce && preventAnyVictim == o.preventAnyVictim &&
-               preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
