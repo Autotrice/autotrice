@@ -1348,7 +1348,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         chainCard && chainCard->getZone()) {
         // A later link (Press the Enemy's Play) reads the earlier link's one card target: a spell on the stack feeds
         // `SpellTargeted$`, a permanent feeds `Targeted$`, so a sum of the two counts the object once.
-        rules::CardFacts chain = serverrules::factsOf(library, chainCard, ctx.parentTargetController == ctx.caster);
+        rules::CardFacts chain = serverrules::factsOf(
+            library, chainCard,
+            (chainCard == ctx.targetCard ? ctx.targetController : ctx.parentTargetController) == ctx.caster);
         if (chainCard->getFaceDown()) {
             chain.typesKnown = false;
             chain.powerKnown = false;

@@ -338,6 +338,25 @@ TEST(PressTheEnemySupportTest, TheScriptIsFullySupportedAndSpellTargetedIsAList)
                     .isSupported());
 }
 
+TEST(PressTheEnemySupportTest, TargetedStillReadsATargetedSpellWithoutSpellTargeted)
+{
+    // Illumination / Essence Backlash: `Targeted$` alone means the targeted spell, not 0.
+    rules::CardFacts spell;
+    spell.cmcKnown = true;
+    spell.cmc = 3;
+    spell.powerKnown = true;
+    spell.power = 3;
+    rules::BoardView board;
+    board.chainTargetsKnown = true;
+    board.spellTargetedCard = spell;
+    EXPECT_EQ(rules::CountExpr::parseAmount(QStringLiteral("Targeted$CardManaCost"), {}).evaluate(board), 3);
+    EXPECT_EQ(rules::CountExpr::parseAmount(QStringLiteral("Targeted$CardPower"), {}).evaluate(board), 3);
+    // With SpellTargeted$ in the same expression the two stay split, so the spell counts once.
+    const QMap<QString, QString> sum = {
+        {"X", "SpellTargeted$CardManaCostLKI"}, {"Y", "Targeted$CardManaCostLKI"}, {"Z", "SVar$X/Plus.Y"}};
+    EXPECT_EQ(rules::CountExpr::parseAmount(QStringLiteral("Z"), sum).evaluate(board), 3);
+}
+
 TEST_F(PressTheEnemyTest, ABouncedPermanentSetsTheCeilingToItsManaValueOnce)
 {
     startGame();
