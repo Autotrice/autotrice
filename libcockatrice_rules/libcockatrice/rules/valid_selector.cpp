@@ -1240,6 +1240,18 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
             prop.chop(10); // "WithSource": "... ExiledWithSource" -> "... Exiled"
         }
     }
+    // SHARES-NAME-ALIAS: the same card sets under the spellings a `CantBeCast` name test uses. `ExiledWith`,
+    // `Remembered.ExiledWithSource` and `ValidExile Card.ExiledWithSource` are the cards the source exiled that are
+    // still in exile (the `Exiled` slot); `RememberedLKI` is the card an Effect remembered (the `Remembered` slot).
+    if (prop.startsWith(QLatin1String("sharesNameWith "))) {
+        const QString named = prop.mid(15).trimmed();
+        if (named == QLatin1String("ExiledWith") || named == QLatin1String("Remembered.ExiledWithSource") ||
+            named == QLatin1String("ValidExile Card.ExiledWithSource")) {
+            prop = QStringLiteral("sharesNameWith Exiled");
+        } else if (named == QLatin1String("RememberedLKI")) {
+            prop = QStringLiteral("sharesNameWith Remembered");
+        }
+    }
     kind = SharesKind::None;
     ref.clear();
     // SHARES-REFS: one shared reference set for every shares-with test; the name test also reads the zone sets.
