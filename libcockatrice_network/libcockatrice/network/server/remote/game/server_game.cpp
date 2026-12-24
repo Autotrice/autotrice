@@ -390,12 +390,12 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
         out->set_source_card_name(pending.cardName.toStdString());
     }
 
-    const bool hiddenChoice = !withOptions && std::any_of(
-                                                  pending.spec.options.begin(), pending.spec.options.end(),
-                                                  [](const PromptOption &option) {
-                                                      return option.zoneName == QLatin1String(ZoneNames::HAND) ||
-                                                             option.zoneName == QLatin1String(ZoneNames::DECK);
-                                                  });
+    const bool hiddenChoice =
+        !withOptions &&
+        std::any_of(pending.spec.options.begin(), pending.spec.options.end(), [](const PromptOption &option) {
+            return option.zoneName == QLatin1String(ZoneNames::HAND) ||
+                   option.zoneName == QLatin1String(ZoneNames::DECK);
+        });
     // Whole-hand choices (Balance, Connive) already hide the hand size through hidesAmounts. A choice from a hidden
     // zone also hides how many cards match (#3131).
     if ((pending.spec.hidesAmounts || hiddenChoice) && !withOptions) {
@@ -405,11 +405,8 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
     } else {
         out->set_text(pending.spec.text.toStdString());
         out->set_min(pending.spec.min);
-        if (!hiddenChoice) {
-            out->set_max(pending.spec.max);
-            out->set_total(
-              pending.spec.kind == PromptSpec::Divide ? pending.spec.total : pending.spec.options.size());
-        }
+        out->set_max(pending.spec.max);
+        out->set_total(pending.spec.kind == PromptSpec::Divide ? pending.spec.total : pending.spec.options.size());
     }
     out->set_seconds_left(qMax(0, pending.deadline - secondsElapsed));
     out->set_step(pending.spec.step);
