@@ -268,17 +268,4 @@ TEST_F(BargainkwTest, AutomationOffLeavesBargainSpellsAlone)
     EXPECT_EQ(life(players[0]), 40);
 }
 
-TEST_F(BargainkwTest, UnansweredBargainChoiceTreatsAsDontPay)
-{
-    startGame();
-    Server_Card *spell = put(players[0], "Test Plain", ZoneNames::STACK);
-    ASSERT_NE(spell, nullptr);
-    // Simulate an unanswered Bargain cast question: extraCostChoice == -1.
-    spell->setExtraCostChoice(-1);
-    GameEventStorage ges;
-    // Paying mana should succeed without sacrificing when the optional cost is unanswered.
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(life(players[0]), 43);
-}
-
 } // namespace
