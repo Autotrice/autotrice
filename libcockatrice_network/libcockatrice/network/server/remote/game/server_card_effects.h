@@ -157,6 +157,9 @@ struct EndOfTurnBuff
     /// COMBAT-REQS: a Pump's `CanBlockAny$ True`: the permanent may block any number of creatures this turn
     /// (blockCapacity reads it like a `CanBlockAny$` static).
     bool canBlockAny = false;
+    /// A Pump's `CanBlockAmount$ N`: the permanent may block N additional creatures this turn (blockCapacity adds
+    /// it to the base one; several buffs add up).
+    int canBlockExtra = 0;
     /// API-SMALL-1: Fog. All combat damage this turn is prevented. A game-wide buff (card id -1, keyed to the player
     /// whose effect made it), ended with the other buffs at the turn's end.
     bool combatFog = false;
@@ -290,7 +293,7 @@ struct EndOfTurnBuff
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
                removeAllAbilities == o.removeAllAbilities && goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
-               sameAttackerAs(o) && canBlockAny == o.canBlockAny && combatFog == o.combatFog &&
+               sameAttackerAs(o) && canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra && combatFog == o.combatFog &&
                sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
                regenFollowUpSvar == o.regenFollowUpSvar && regenFollowUpFace == o.regenFollowUpFace &&
                regenFollowUpCasterId == o.regenFollowUpCasterId && regenFollowUpSource == o.regenFollowUpSource &&

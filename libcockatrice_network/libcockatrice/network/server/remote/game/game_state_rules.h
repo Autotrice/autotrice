@@ -383,8 +383,9 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.mustBlockAttackerZoneChanges, b.mustBlockAttackerZoneChanges) &&
            rsame(a.recordedAttackerPlayerId, b.recordedAttackerPlayerId) &&
            rsame(a.recordedAttackerCardId, b.recordedAttackerCardId) && rsame(a.canBlockAny, b.canBlockAny) &&
-           rsame(a.combatFog, b.combatFog) && rsame(a.sourceName, b.sourceName) &&
-           rsame(a.preventAmount, b.preventAmount) && rsame(a.preventSourcePlayerId, b.preventSourcePlayerId) &&
+           rsame(a.canBlockExtra, b.canBlockExtra) && rsame(a.combatFog, b.combatFog) &&
+           rsame(a.sourceName, b.sourceName) && rsame(a.preventAmount, b.preventAmount) &&
+           rsame(a.preventSourcePlayerId, b.preventSourcePlayerId) &&
            rsame(a.preventSourceCardId, b.preventSourceCardId) &&
            rsame(a.preventSourceZoneChanges, b.preventSourceZoneChanges) && rsame(a.preventOnce, b.preventOnce) &&
            rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&
