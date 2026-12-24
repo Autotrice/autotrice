@@ -8078,6 +8078,7 @@ QString runResolveSegment(SegmentContext &seg,
         int counters = 0;
         int shieldUsed = 0;
         QString by;
+        const QList<int> retiredBefore = retiredEffects;
         QString counterType;
         const int shield =
             keepShield ? 0
@@ -8086,9 +8087,19 @@ QString runResolveSegment(SegmentContext &seg,
                              (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
         const int result = effectsupport::replacedDamageAmount(
             game, library, effectDamageSource, effectDamageSourceController, victim, victimCard, amount, false,
-            &stopped, &by, &counters, &counterType, shield, &shieldUsed, damageUnpreventable, &replacedRefusal);
+            &stopped, &by, &counters, &counterType, shield, &shieldUsed, damageUnpreventable, &replacedRefusal,
+            &retiredEffects);
         if (!replacedRefusal.isEmpty()) {
+            retiredEffects = retiredBefore;
             return result;
+        }
+        // t8-588: the once-only amount lines that just applied are used up with the rest of the resolve.
+        for (int effectId : retiredEffects) {
+            if (!retiredBefore.contains(effectId)) {
+                Step retire{Step::Handler, {}, 0};
+                retire.effect = std::make_shared<RetireEffectEffect>(game, effectId);
+                steps.append(retire);
+            }
         }
         if (shieldUsed > 0) {
             (victimCard ? plannedPrevented[victimCard] : plannedPlayerPrevented[victim]) += shieldUsed;
