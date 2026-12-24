@@ -144,6 +144,20 @@ const char *kScripts[][2] = {
      "ManaCost:3\n"
      "Types:Artifact\n"
      "S:Mode$ Continuous | Affected$ Card.nonArtifact+YouCtrl+wasCast | AffectedZone$ Stack | AddKeyword$ Improvise\n"},
+    {"arcums_astrolabe",
+     "Name:Arcum's Astrolabe\nManaCost:S\nTypes:Snow Artifact\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw\n"
+     "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"
+     "A:AB$ Mana | Cost$ 1 T | Produced$ Any\n"},
+    {"teval_arbiter_of_virtue",
+     "Name:Teval, Arbiter of Virtue\nManaCost:2 B G U\n"
+     "Types:Legendary Creature Spirit Dragon\nPT:6/6\n"
+     "K:Flying\nK:Lifelink\n"
+     "S:Mode$ Continuous | Affected$ Card.YouCtrl+wasCast | AffectedZone$ Stack | AddKeyword$ Delve\n"
+     "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+     "Execute$ TrigLoseLife\n"
+     "SVar:TrigLoseLife:DB$ LoseLife | Defined$ You | LifeAmount$ X\n"
+     "SVar:X:TriggeredSpellAbility$CardManaCostLKI\n"},
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
     {"swamp", "Name:Swamp\nTypes:Basic Land Swamp\n"},
@@ -159,9 +173,9 @@ std::string makeDeck()
     DeckList deck;
     deck.setBannerCard(CardRef{"Isamaru, Hound of Konda"});
     deck.addCard("Isamaru, Hound of Konda", "main");
-    for (const char *name :
-         {"Trinisphere", "Treasure Cruise", "Metallic Rebuke", "Gather Courage", "Ancient Grudge", "Gut Shot",
-          "Beseech the Queen", "Bonesplitter", "Lightning Bolt", "Inspiring Statuary", "Test Crypt"}) {
+    for (const char *name : {"Trinisphere", "Treasure Cruise", "Metallic Rebuke", "Gather Courage", "Ancient Grudge",
+                             "Gut Shot", "Beseech the Queen", "Bonesplitter", "Lightning Bolt", "Inspiring Statuary",
+                             "Arcum's Astrolabe", "Teval, Arbiter of Virtue", "Test Crypt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -512,6 +526,19 @@ TEST_F(TrinisphereTest, ImproviseFollowsHowPhyrexianAndHybridSymbolsArePaid)
     const Response_PayCost hybrid = pay(beseech, swamps.mid(0, 2), artifacts.mid(0, 2), 0, &black);
     EXPECT_TRUE(hybrid.paid()) << hybrid.DebugString();
     EXPECT_EQ(issuesOf(hybrid), "2 object(s) pay {1} each");
+}
+
+/// {S} isn't generic mana, so Delve can't pay it, with or without a minimum.
+TEST_F(TrinisphereTest, DelveNeverPaysASnowSymbol)
+{
+    ASSERT_NE(put(players[0], "Teval, Arbiter of Virtue", ZoneNames::TABLE), nullptr);
+    Server_Card *astrolabe = put(players[0], "Arcum's Astrolabe", ZoneNames::STACK);
+    const QList<int> grave = putSeveral(players[0], 3, "Test Bear", ZoneNames::GRAVE);
+    EXPECT_NE(issuesOf(pay(astrolabe, {}, grave.mid(0, 1), 0, nullptr, true)).find("0 generic left"),
+              std::string::npos);
+    ASSERT_NE(put(players[1], "Trinisphere", ZoneNames::TABLE), nullptr);
+    EXPECT_NE(issuesOf(pay(astrolabe, {}, grave, 0, nullptr, true)).find("2 generic left"), std::string::npos);
+    EXPECT_EQ(pay(astrolabe, {}, grave.mid(0, 2), 0, nullptr, true).cost(), "S");
 }
 
 /// Commander tax is in the total before the minimum, and Improvise can't pay more than that total's generic mana.
