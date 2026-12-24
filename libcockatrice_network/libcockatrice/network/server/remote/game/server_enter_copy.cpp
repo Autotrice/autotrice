@@ -148,11 +148,13 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         // KW-RIOT: a branch that gives the card a counter or haste as it enters instead of changing its form.
         const bool grantsCounter = branch.api == QLatin1String("PutCounter");
         const bool grantsHaste = branch.api == QLatin1String("Animate");
+        const bool grantsNothing = branch.api == QLatin1String("Pump"); // KW-UNLEASH: "no counter"
         if (!spec.branchSvars.contains(keys.first()) ||
-            (!grantsCounter && !grantsHaste && !rules::CopySpec::parse(branch, face->svars, branchSpec))) {
+            (!grantsCounter && !grantsHaste && !grantsNothing &&
+             !rules::CopySpec::parse(branch, face->svars, branchSpec))) {
             return Response::RespContextError;
         }
-        if (grantsCounter || grantsHaste) {
+        if (grantsCounter || grantsHaste || grantsNothing) {
             Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
             if (!table || table->getCard(card->getId()) != card) {
                 game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
@@ -171,7 +173,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 step.playerId = controller->getPlayerId();
                 step.cardId = card->getId();
                 record.steps.append(step);
-            } else {
+            } else if (grantsCounter) {
                 const QString type =
                     Server_Card::normalizeCounterType(branch.param(QStringLiteral("CounterType")).trimmed());
                 int amount = branch.param(QStringLiteral("CounterNum")).trimmed().toInt();
