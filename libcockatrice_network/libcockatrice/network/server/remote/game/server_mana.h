@@ -178,6 +178,9 @@ struct ManaRecord
     /// PayCost (FORETELL-PAY): the payment was the {2} for foretelling card `cardId` (face down in the payer's exile);
     /// undoing it returns the card to hand, while it is still there foretold.
     bool foretoldRecorded = false;
+    /// PayCost (KW-PLOT): the payment was the plot cost of card `cardId` (face up in the payer's exile); undoing it
+    /// returns the card to hand, while it is still there plotted.
+    bool plotRecorded = false;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool paidRecorded =
         false; ///< PayCost (COST-PAID-LKI): the payment set the ability token's paid-card facts; undoing clears them

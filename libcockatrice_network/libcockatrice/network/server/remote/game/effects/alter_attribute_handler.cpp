@@ -172,8 +172,11 @@ Server_Card *cardOf(Server_Player *player, int cardId, bool anywhere)
 class AttributeFlagEffect : public PlannedEffect
 {
 public:
-    AttributeFlagEffect(Server_AbstractPlayer *_controller, Server_Card *_card, const QString &_attribute)
-        : controller(_controller), card(_card), attribute(_attribute)
+    AttributeFlagEffect(Server_AbstractPlayer *_controller,
+                        Server_Card *_card,
+                        const QString &_attribute,
+                        int _epoch)
+        : controller(_controller), card(_card), attribute(_attribute), epoch(_epoch)
     {
     }
 
@@ -183,6 +186,9 @@ public:
             return;
         }
         setFlag(card, attribute, true);
+        if (attribute == kPlotted) {
+            card->setPlottedEpoch(epoch); // KW-PLOT: castable without paying its mana cost on a later turn
+        }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
@@ -198,6 +204,7 @@ private:
     Server_AbstractPlayer *controller;
     Server_Card *card;
     QString attribute;
+    int epoch;
 };
 
 /// t5b-attribute-flags: saddles one Mount until end of turn (Server_Card::saddledEpoch). Undo puts back the epoch it
@@ -322,7 +329,7 @@ public:
                 }
                 planned.append(std::make_shared<SaddleAttributeEffect>(controller, card, epoch));
             } else if (flag) {
-                planned.append(std::make_shared<AttributeFlagEffect>(controller, card, attribute));
+                planned.append(std::make_shared<AttributeFlagEffect>(controller, card, attribute, epoch));
             } else if (prepared) {
                 planned.append(std::make_shared<PrepareEffect>(controller, card, !unprepare, ctx.library));
             } else {
@@ -433,6 +440,9 @@ public:
             Server_Card *card = cardOf(p, step.cardId, attribute == kPlotted);
             if (card && (!card->getZone() || card->getZone()->getName() == step.data.value(kZoneKey).toString())) {
                 setFlag(card, attribute, step.data.value(kBeforeKey).toBool());
+                if (attribute == kPlotted && !step.data.value(kBeforeKey).toBool()) {
+                    card->setPlottedEpoch(-1);
+                }
             }
             return;
         }
