@@ -8253,7 +8253,7 @@ QString runResolveSegment(SegmentContext &seg,
     // refuse.
     QString replacedRefusal;
     auto replacedByPermanents = [&](Server_Player *victim, Server_Card *victimCard, int amount,
-                                    bool keepShield = false) {
+                                    bool keepShield = false, const QList<int> *stepRetired = nullptr) {
         int stopped = 0;
         int counters = 0;
         int shieldUsed = 0;
@@ -8265,9 +8265,9 @@ QString runResolveSegment(SegmentContext &seg,
                        : game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1,
                                                effectDamageSource) -
                              (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
-        // Each victim of one damage step gets a fresh retire list seeded from what was already retired so that
-        // once-only effects apply to all victims without doubling again in later steps.
-        QList<int> victimRetiredEffects = retiredBefore;
+        // Each victim of one damage step gets a fresh retire list seeded from what was already retired before the
+        // step started (so once-only effects apply to all victims in this step without doubling again in later steps).
+        QList<int> victimRetiredEffects = stepRetired ? *stepRetired : retiredBefore;
         const int result = effectsupport::replacedDamageAmount(
             game, library, effectDamageSource, effectDamageSourceController, victim, victimCard, amount, false,
             &stopped, &by, &counters, &counterType, shield, &shieldUsed, damageUnpreventable, &replacedRefusal,
@@ -11693,6 +11693,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 // T8-543: Infect deals damage to a player as poison counters instead of life loss (CR 120.3a);
                 // Wither leaves a player's damage alone.
+                const QList<int> stepRetired = retiredEffects;
                 QList<Server_Player *> hurtNow;
                 for (Server_Player *p : affected) {
                     if (bodyFirst) {
@@ -11740,7 +11741,7 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                         continue;
                     }
-                    const int replaced = replacedByPermanents(p, nullptr, hurtAmount);
+                    const int replaced = replacedByPermanents(p, nullptr, hurtAmount, false, &stepRetired);
                     if (replaced <= 0) {
                         continue;
                     }
@@ -11850,6 +11851,7 @@ QString runResolveSegment(SegmentContext &seg,
                 if (!divideAmong(hit, total, QStringLiteral("damage"), split)) {
                     return prompts.refusal; // empty when cursor->needed holds the question to ask
                 }
+                const QList<int> stepRetired = retiredEffects;
                 for (int i = 0; i < hit.size() && i < split.size(); ++i) {
                     if (hit[i].card) {
                         reason = damageCard(hit[i].card, hit[i].controller, split[i]);
@@ -11879,7 +11881,7 @@ QString runResolveSegment(SegmentContext &seg,
                             }
                             continue;
                         }
-                        const int replaced = replacedByPermanents(hit[i].player, nullptr, split[i]);
+                        const int replaced = replacedByPermanents(hit[i].player, nullptr, split[i], false, &stepRetired);
                         if (replaced <= 0) {
                             continue;
                         }

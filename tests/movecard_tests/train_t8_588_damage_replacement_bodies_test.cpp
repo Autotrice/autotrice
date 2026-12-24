@@ -108,15 +108,23 @@ const char *kScripts[][2] = {
               "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ WinX | SubAbility$ ExileEffect\n"
               "SVar:WinX:ReplaceCount$DamageAmount/Twice\n"
               "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    // Multi-victim instant: hits every opponent in one damage step (#3166).
+    {"quake", "Name:Test Quake\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ 3\n"},
+    // Two-link instant: deals damage twice in separate steps of one resolve (#3166).
+    {"doubletap",
+     "Name:Test Double Tap\nManaCost:R\nTypes:Instant\n"
+     "A:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 3 | SubAbility$ Again\n"
+     "SVar:Again:DB$ DealDamage | Defined$ Targeted | NumDmg$ 3\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Curse", "Test Bolt", "Test Bolt", "Test Bolt", "Test Twice"}) {
+    for (const char *name : {"Test Curse", "Test Bolt", "Test Bolt", "Test Bolt", "Test Twice", "Test Quake",
+                             "Test Double Tap"}) {
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 23; ++i) {
+    for (int i = 0; i < 21; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -380,4 +388,35 @@ TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleDoublesTheNextDamageOnlyA
     GameEventStorage again;
     ASSERT_EQ(cast(players[0], "Test Bolt", players[1], again), Response::RespOk) << noticeText(again).toStdString();
     EXPECT_EQ(life(players[1]), 40 - 6);
+}
+
+// #3166: one once-only doubler doubles damage to every victim of a single damage event.
+TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleDoublesEveryVictimOfOneDamageEvent)
+{
+    startGame();
+    Server_Card *twice = put(players[0], "Test Twice", ZoneNames::STACK);
+    ASSERT_NE(twice, nullptr);
+    GameEventStorage setup;
+    ASSERT_EQ(resolve(players[0], twice, setup), Response::RespOk) << noticeText(setup).toStdString();
+
+    Server_Card *quake = put(players[0], "Test Quake", ZoneNames::STACK);
+    ASSERT_NE(quake, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], quake, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40 - 6);
+    EXPECT_EQ(life(players[2]), 40 - 6);
+}
+
+// #3166: with two damage links in one resolve, only the first link is doubled by a once-only doubler.
+TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleOnlyDoublesFirstDamageLinkInOneResolve)
+{
+    startGame();
+    Server_Card *twice = put(players[0], "Test Twice", ZoneNames::STACK);
+    ASSERT_NE(twice, nullptr);
+    GameEventStorage setup;
+    ASSERT_EQ(resolve(players[0], twice, setup), Response::RespOk) << noticeText(setup).toStdString();
+
+    GameEventStorage ges;
+    ASSERT_EQ(cast(players[0], "Test Double Tap", players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40 - 6 - 3);
 }
