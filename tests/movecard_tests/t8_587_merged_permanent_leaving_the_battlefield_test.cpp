@@ -511,6 +511,22 @@ TEST_F(T8587LeavingTest, UndoingTheLeaveMergesTheComponentsBack)
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 0);
 }
 
+TEST_F(T8587LeavingTest, ATuckedMergedPermanentKeepsTheHostAtTheBottomWithItsComponentsAbove)
+{
+    startGame();
+    Server_Player *p = players[0];
+    MERGE(host, p);
+    Server_CardZone *deck = zone(p, ZoneNames::DECK);
+    const int before = deck->getCards().size();
+    CardToMove tuck;
+    tuck.set_card_id(host->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::TABLE), {&tuck}, deck, -1, 0), Response::RespOk);
+    ASSERT_EQ(deck->getCards().size(), before + 2);
+    EXPECT_EQ(deck->getCards().last(), host) << "undoing the leave looks for the host at the bottom";
+    EXPECT_EQ(deck->getCards().at(before)->getName(), QLatin1String("Test Mutator"));
+}
+
 TEST_F(T8587LeavingTest, ReanimatingTheHostLaterDoesNotMergeAgain)
 {
     startGame();

@@ -1049,14 +1049,19 @@ static void splitMergedComponents(GameEventStorage &ges, Server_Card *host, Serv
     record.zone = targetzone->getName();
     record.oldTop = oldTop;
     const bool library = targetzone->getName() == ZoneNames::DECK;
-    int at = hostIndex;
+    // The host stays where undoing the leave looks for it (top stays top, bottom stays bottom): components go just
+    // below a host that is not last, and just above a host that is.
+    const bool hostLast = library && hostIndex >= targetzone->getCards().size() - 1;
+    int at = hostLast ? hostIndex - 1 : hostIndex;
     for (Server_Card *component : components) {
         record.oldIds.append(component->getId());
         component->resetOnZoneChange(ZoneNames::TABLE, targetzone->getName(), !targetzone->hasCoords());
         component->setId(taker->newCardId());
         record.newIds.append(component->getId());
-        targetzone->insertCard(component, library ? ++at : -1, 0);
-        ges.enqueueGameEvent(makeCreateTokenEvent(targetzone, component, 0, 0), taker->getPlayerId());
+        ++at;
+        targetzone->insertCard(component, library ? at : -1, 0);
+        const int shownX = library ? at : component->getX();
+        ges.enqueueGameEvent(makeCreateTokenEvent(targetzone, component, shownX, 0), taker->getPlayerId());
     }
     host->departedMerge = record;
 }
