@@ -30,14 +30,14 @@ bool hasOrigin(const QStringList &reasons)
 TEST(T8_216ZoneWordsP2, GraveyardAndExileToHand)
 {
     // Cantankerous Keepers / Grub's Command
-    EXPECT_FALSE(hasOrigin(reasonsOf(
-        "DB$ ChangeZoneAll | ChangeType$ Elf.IsRemembered | Origin$ Graveyard,Exile | Destination$ Hand")));
+    EXPECT_FALSE(hasOrigin(
+        reasonsOf("DB$ ChangeZoneAll | ChangeType$ Elf.IsRemembered | Origin$ Graveyard,Exile | Destination$ Hand")));
 }
 
 TEST(T8_216ZoneWordsP2, GraveyardAndHandToExile)
 {
-    EXPECT_FALSE(hasOrigin(reasonsOf(
-        "DB$ ChangeZoneAll | ChangeType$ Card.OppCtrl | Origin$ Graveyard,Hand | Destination$ Exile")));
+    EXPECT_FALSE(hasOrigin(
+        reasonsOf("DB$ ChangeZoneAll | ChangeType$ Card.OppCtrl | Origin$ Graveyard,Hand | Destination$ Exile")));
 }
 
 TEST(T8_216ZoneWordsP2, BattlefieldAndGraveyardToExile)
@@ -50,15 +50,15 @@ TEST(T8_216ZoneWordsP2, BattlefieldAndGraveyardToExile)
 TEST(T8_216ZoneWordsP2, StaysManual)
 {
     // The destination is one of the origins.
-    EXPECT_TRUE(hasOrigin(
-        reasonsOf("DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard,Exile | Destination$ Exile")));
+    EXPECT_TRUE(
+        hasOrigin(reasonsOf("DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard,Exile | Destination$ Exile")));
     // The same origin twice.
-    EXPECT_TRUE(hasOrigin(
-        reasonsOf("DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard,Graveyard | Destination$ Hand")));
+    EXPECT_TRUE(
+        hasOrigin(reasonsOf("DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard,Graveyard | Destination$ Hand")));
     // The command zone is not moved from.
-    EXPECT_TRUE(hasOrigin(
-        reasonsOf("DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard,Command | Destination$ Hand")));
+    EXPECT_TRUE(
+        hasOrigin(reasonsOf("DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard,Command | Destination$ Hand")));
     // A library destination needs the shuffle form.
-    EXPECT_TRUE(hasOrigin(
-        reasonsOf("DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard,Exile | Destination$ Library")));
+    EXPECT_TRUE(
+        hasOrigin(reasonsOf("DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard,Exile | Destination$ Library")));
 }
