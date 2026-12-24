@@ -2355,9 +2355,9 @@ public:
             !spec.reorder && (spec.chooser == QLatin1String("You") || (spec.chooser.isEmpty() && pickOwner.isEmpty()));
         // t8-084: `Chooser$ Targeted` on a pick from the targeted player's hand names the same player as
         // `DefinedPlayer$ Targeted`, so its imprint is kept on the source the same way (Parallax Nexus).
-        const bool chooserKeepsPick = playerPick && pickOwner.isEmpty() && origin == QLatin1String(ZoneNames::HAND) &&
-                                      (spec.chooser == QLatin1String("Targeted") ||
-                                       spec.chooser == QLatin1String("TargetedPlayer"));
+        const bool chooserKeepsPick =
+            playerPick && pickOwner.isEmpty() && origin == QLatin1String(ZoneNames::HAND) &&
+            (spec.chooser == QLatin1String("Targeted") || spec.chooser == QLatin1String("TargetedPlayer"));
         if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch) ||
             // A target player's pick is remembered only from a hand or graveyard into a public zone, and never with
             // ForgetOtherRemembered$ (each of several players would forget the one before). Q2a: or a library card

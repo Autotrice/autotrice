@@ -647,7 +647,8 @@ QStringList playerTargetPickReasons(const ScriptAbility &ability)
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
     // t8-084: with no DefinedPlayer$, `Chooser$ Targeted` on a hand pick is the same targeted player (Parallax Nexus).
     const QString chooser = ability.param(QStringLiteral("Chooser")).trimmed();
-    const bool chooserKeeps = who.isEmpty() && ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
+    const bool chooserKeeps = who.isEmpty() &&
+                              ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
                               (chooser == QLatin1String("Targeted") || chooser == QLatin1String("TargetedPlayer"));
     const bool keepsPick = chooserKeeps || who == QLatin1String("Targeted") || who == QLatin1String("TargetedOwner") ||
                            PlayerSpec::parse(who).kind == PlayerSpec::Kind::TriggeredTarget;

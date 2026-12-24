@@ -47,8 +47,9 @@ TEST(T8084ActingPlayerReaderDefinedPlayer, TargetedOwnerBesideCasterChooserSearc
 TEST(T8084ActingPlayerReaderDefinedPlayer, CasterSearchRemembersWhatItFound)
 {
     // Grinning Totem / Praetor's Grasp: the caster searches the target's library and exiles a card, remembered.
-    EXPECT_TRUE(supported("SP$ ChangeZone | ValidTgts$ Opponent | Chooser$ You | Origin$ Library | Destination$ Exile | "
-                          "ChangeType$ Card | ChangeNum$ 1 | RememberChanged$ True"));
+    EXPECT_TRUE(
+        supported("SP$ ChangeZone | ValidTgts$ Opponent | Chooser$ You | Origin$ Library | Destination$ Exile | "
+                  "ChangeType$ Card | ChangeNum$ 1 | RememberChanged$ True"));
     EXPECT_TRUE(supported("SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Library | Destination$ Exile | "
                           "ChangeType$ Card | ChangeNum$ 1 | ExileFaceDown$ True | RememberChanged$ True"));
 }
