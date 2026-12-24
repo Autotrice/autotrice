@@ -191,6 +191,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_2106_archon_valor_cast_test
   fix_2121_charm_targets_test
   fix_2579_mana_ability_facts_test
+  fix_3058_stack_damage_prevention_test
   fix_2943_conditional_redirect_test
   gain_control_newcontroller_test
   game_state_snapshot_test
@@ -742,6 +743,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_348_condition_gates_smaller_keys_p2_test
   t8_305_zone_words_on_statics_and_effects_zone_p1_test
   t8_158_rest_of_effect_options_5_small_new_test
+  t8_157_rest_of_persist_chosen_player_on_permanent_test
   t8_209_triggered_attackers_blockers_and_attacked_play_test
   t8_129_rest_of_enforce_activation_limits_on_mana_test
   t8_150_key_sharedrestrictions_param_across_4_effects_test

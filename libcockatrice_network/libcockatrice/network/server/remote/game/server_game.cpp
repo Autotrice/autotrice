@@ -1994,6 +1994,9 @@ void Server_Game::noteDiscard(QObject *card, int playerId, int causeControllerId
     for (TriggerEvent &pending : pendingTriggerEvents) {
         if (pending.kind == rules::TriggerSpec::Event::DiscardedAll && pending.controllerId == playerId) {
             pending.batch.append(entry);
+            if (pending.sourceControllerId != causeControllerId) {
+                pending.sourceControllerId = -1; // discards of one batch with different causes: the cause is unknown
+            }
             return;
         }
     }
@@ -2002,6 +2005,7 @@ void Server_Game::noteDiscard(QObject *card, int playerId, int causeControllerId
     all.controllerId = playerId;
     all.ownerId = playerId;
     all.turnPlayerId = activePlayer;
+    all.sourceControllerId = causeControllerId; // ValidCause$: the discarding command's spell or ability
     all.batch.append(entry);
     noteTriggerEvent(all);
 }
@@ -5496,7 +5500,9 @@ int Server_Game::handSizeLimit(Server_Player *player)
                         }
                         const bool affects = (hs.target == rules::HandSizeStatic::Player) ||
                                              (hs.target == rules::HandSizeStatic::You && isSelf) ||
-                                             (hs.target == rules::HandSizeStatic::Opponent && !isSelf);
+                                             (hs.target == rules::HandSizeStatic::Opponent && !isSelf) ||
+                                             (hs.target == rules::HandSizeStatic::Chosen &&
+                                              card->getChosenPlayerId() == player->getPlayerId());
                         if (!affects) {
                             continue;
                         }
@@ -5528,7 +5534,9 @@ int Server_Game::handSizeLimit(Server_Player *player)
                 const bool isSelf = effect.controller == player;
                 const bool affects = (hs.target == rules::HandSizeStatic::Player) ||
                                      (hs.target == rules::HandSizeStatic::You && isSelf) ||
-                                     (hs.target == rules::HandSizeStatic::Opponent && !isSelf);
+                                     (hs.target == rules::HandSizeStatic::Opponent && !isSelf) ||
+                                     (hs.target == rules::HandSizeStatic::Chosen && effect.card &&
+                                      effect.card->getChosenPlayerId() == player->getPlayerId());
                 if (!affects) {
                     continue;
                 }

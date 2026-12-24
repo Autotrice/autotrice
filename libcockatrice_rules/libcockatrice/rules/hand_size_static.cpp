@@ -91,6 +91,8 @@ HandSizeStatic HandSizeStatic::parse(const ScriptAbility &ability, const QMap<QS
         result.target = Player;
     } else if (affected == QLatin1String("Opponent")) {
         result.target = Opponent;
+    } else if (affected == QLatin1String("Player.Chosen")) {
+        result.target = Chosen;
     } else {
         result.reasons.append(QStringLiteral("affected:") + affected);
     }
