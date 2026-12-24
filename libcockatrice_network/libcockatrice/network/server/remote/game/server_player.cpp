@@ -4473,10 +4473,31 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         const QString &castFrom = spell->getCastFromZone();
         const bool alreadyCounted =
             !spell->getFaceDown() && (castFrom == ZoneNames::HAND || castFrom == ZoneNames::COMMAND);
+        // CR 712.11a: a Disturb / More Than Meets the Eye cast is the back face, so the restrictions and timing grants
+        // judge the back face, not the front face the card sits as (the payer flips the face only once it pays).
+        const QString faceBeforeChecks = spell->getActiveFace();
+        bool faceSwapped = false;
+        if (request.altCost && !spell->getFaceDown()) {
+            const serverrules::FaceChoice chosenFace = serverrules::chooseFace(*library, spell);
+            if (chosenFace && chosenFace.face == 0 && chosenFace.script->faces.size() > 1 &&
+                chosenFace.script->alternateMode == QLatin1String("DoubleFaced")) {
+                const QList<rules::AlternativeCostStatic> alts =
+                    rules::AlternativeCostStatic::forSpell(chosenFace.script->faces[0]);
+                if (alts.size() == 1 && alts.first().castBack) {
+                    spell->setActiveFace(chosenFace.script->faces[1].name);
+                    serverrules::invalidateActiveEvalCache(game);
+                    faceSwapped = true;
+                }
+            }
+        }
         QString why = serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
         if (why.isEmpty()) {
             why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, request.altCost,
                                                  request.hasX ? request.x : -1); // FLASH-TIMING
+        }
+        if (faceSwapped) {
+            spell->setActiveFace(faceBeforeChecks);
+            serverrules::invalidateActiveEvalCache(game);
         }
         if (!why.isEmpty()) {
             Event_GameLogNotice refusal;
