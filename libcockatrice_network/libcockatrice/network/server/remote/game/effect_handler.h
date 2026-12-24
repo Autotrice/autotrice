@@ -140,6 +140,9 @@ struct RememberedCards
     /// (creature after land) does not count a land creature twice. Card ids are only unique per player, so the card
     /// object is the key (it stays the same across zone changes).
     QSet<const Server_Card *> balanceLeaving;
+    /// Bookkeeping notes an earlier link of this plan makes (the step only runs after planning): the full set of
+    /// players per name, overriding the game's. A cleared name holds an empty set. Planning-time only.
+    QHash<QString, QSet<int>> notedPlanned;
 };
 
 struct EffectPlanContext
@@ -514,6 +517,11 @@ bool auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link);
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeDayTimeHandler();
+/// Bookkeeping notes (`NoteCardsFor$` / `ClearNotedCardsFor$`): the undo-only family of the effect below.
+std::shared_ptr<const EffectHandler> makeNotedPlayersHandler();
+/// Notes @p playerIds under @p name when the plan runs, after dropping the name's old players when @p clear.
+std::shared_ptr<PlannedEffect>
+makeNotedPlayersEffect(Server_Game *game, const QString &name, const QList<int> &playerIds, bool clear);
 std::shared_ptr<const EffectHandler> makePhasesHandler();
 std::shared_ptr<const EffectHandler> makeExtraTurnHandler();
 std::shared_ptr<const EffectHandler> makeProliferateHandler();

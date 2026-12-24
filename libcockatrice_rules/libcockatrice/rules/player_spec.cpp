@@ -419,7 +419,6 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
             spec.kind = parsed.kind;
             spec.selector = parsed.selector;
             spec.notedName = parsed.notedName;
-            spec.notedName = parsed.notedName;
             spec.base = parsed.base;
             spec.negated = parsed.negated;
             spec.uniqueOnly = parsed.uniqueOnly;

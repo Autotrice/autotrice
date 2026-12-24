@@ -1723,9 +1723,21 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             if (!ctx.game) {
                 return QStringLiteral("Defined$ %1 needs the game; resolve it by hand").arg(spec.form);
             }
-            const QSet<int> noted = ctx.game->notedPlayers(spec.notedName);
+            // An earlier link of this plan that noted or cleared the name hasn't run yet: its set wins.
+            const QSet<int> noted = ctx.remembered && ctx.remembered->notedPlanned.contains(spec.notedName)
+                                        ? ctx.remembered->notedPlanned.value(spec.notedName)
+                                        : ctx.game->notedPlayers(spec.notedName);
             for (Server_Player *p : ctx.players) {
-                if (p && !p->getConceded() && noted.contains(p->getPlayerId())) {
+                if (!p || p->getConceded()) {
+                    continue;
+                }
+                const bool you = p == ctx.caster;
+                // `Opponent.NotedFor<name>` keeps the form's base (every player, you, your opponents); `!NotedFor`
+                // names the players not noted.
+                if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                    continue;
+                }
+                if (noted.contains(p->getPlayerId()) != spec.negated) {
                     out.append(p);
                 }
             }

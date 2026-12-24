@@ -9722,15 +9722,29 @@ QString runResolveSegment(SegmentContext &seg,
                     !reason.isEmpty()) {
                     return reason;
                 }
+                const QString noteName = link.param(QStringLiteral("NoteCardsFor")).trimmed();
+                QSet<int> now = remembered.notedPlanned.contains(noteName)
+                                    ? remembered.notedPlanned.value(noteName)
+                                    : handlerContext.game->notedPlayers(noteName);
+                QList<int> ids;
                 for (const Server_Player *each : noting) {
-                    handlerContext.game->notePlayer(link.param(QStringLiteral("NoteCardsFor")).trimmed(),
-                                                    each->getPlayerId());
+                    ids.append(each->getPlayerId());
+                    now.insert(each->getPlayerId());
                 }
+                remembered.notedPlanned.insert(noteName, now);
+                Step step{Step::Handler, {}, 0};
+                step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, noteName, ids, false);
+                steps.append(step);
+                ++supportedEffects;
             }
             if (link.has(QStringLiteral("ClearNotedCardsFor")) && handlerContext.game) {
                 for (const QString &name :
                      link.param(QStringLiteral("ClearNotedCardsFor")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                    handlerContext.game->clearNotedPlayers(name.trimmed());
+                    remembered.notedPlanned.insert(name.trimmed(), {});
+                    Step step{Step::Handler, {}, 0};
+                    step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, name.trimmed(), {}, true);
+                    steps.append(step);
+                    ++supportedEffects;
                 }
             }
             QList<Server_Card *> cards;
@@ -12340,9 +12354,10 @@ QString runResolveSegment(SegmentContext &seg,
                         bool allTokensAreCreatures = true;
                         for (const auto &made : perOwnerPlan.tokens) {
                             const auto tokScript = library.findToken(made.first);
-                            if (made.second > 0 &&
-                                (!tokScript || tokScript->faces.isEmpty() ||
-                                 !tokScript->faces[0].types.split(QLatin1Char(' ')).contains(QStringLiteral("Creature")))) {
+                            if (made.second > 0 && (!tokScript || tokScript->faces.isEmpty() ||
+                                                    !tokScript->faces[0]
+                                                         .types.split(QLatin1Char(' '))
+                                                         .contains(QStringLiteral("Creature")))) {
                                 allTokensAreCreatures = false;
                                 break;
                             }
@@ -12350,8 +12365,8 @@ QString runResolveSegment(SegmentContext &seg,
                         if (allTokensAreCreatures) {
                             canBlock = true;
                         } else {
-                             // If tokens are not creatures, log a gap but do not fail the whole effect.
-                             gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                            // If tokens are not creatures, log a gap but do not fail the whole effect.
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
                                               "only creature tokens can block", "resolve");
                         }
                     }
@@ -12361,10 +12376,10 @@ QString runResolveSegment(SegmentContext &seg,
                         step.blockAttackerPlayerId = attackerCtrl->getPlayerId();
                         step.blockAttackerCardId = attacker->getId();
                     } else {
-                         // If we cannot block for any reason, ensure tokens are created but don't block.
-                         // This handles the case where the attacker is gone or invalid.
-                         // We might want to log this specific case too if needed, but the main goal is not to fail.
-                         // The existing logic already ensures tokens are created in the step.
+                        // If we cannot block for any reason, ensure tokens are created but don't block.
+                        // This handles the case where the attacker is gone or invalid.
+                        // We might want to log this specific case too if needed, but the main goal is not to fail.
+                        // The existing logic already ensures tokens are created in the step.
                     }
                 }
                 step.tokens = perOwnerPlan.tokens;
