@@ -869,9 +869,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
         !ctx.spell->getCastFromZone().isEmpty()) {
-        // Teamwork: the server never offers the teamwork additional cost, so a spell it saw cast was not cast that
-        // way. A manual cast leaves no record and stays unknown.
-        board.teamwork = false;
+        // Teamwork: the answer recorded as the spell was cast; a spell without the keyword was not cast that way. A
+        // manual cast of one with it leaves no record and stays unknown.
+        const rules::CardFace *teamworkFace = serverrules::faceOf(library, ctx.spell);
+        board.teamwork =
+            rules::teamworkPaid(teamworkFace ? teamworkFace->keywords : QStringList(), ctx.spell->getTeamwork());
     }
     if (ctx.spell && ctx.spell->getOfferedEventCmc() >= 0) {
         board.triggerRememberedCmc = ctx.spell->getOfferedEventCmc();

@@ -8302,6 +8302,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (line.trimmed() != QLatin1String("Bargain")) {
                 entry.reasons.append(QStringLiteral("keyword:Bargain.shape"));
             }
+        } else if (entry.family == QLatin1String("Teamwork")) {
+            // CR 702.194 Teamwork N: the optional tap-creatures additional cost is asked as the spell is cast
+            // (ExtraCostChoice); the spell reads whether it was paid through Card.Self+Teamwork / Count$Teamwork.
+            entry.recognised = true;
+            if (!ExtraCostChoice::forFace(face).isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Teamwork.shape"));
+            }
         } else if (entry.family == QLatin1String("Dredge")) {
             // KW-DREDGE: `K:Dredge:N` (integer N >= 1). The server (planDrawReplacement) leaves any draw manual
             // while a usable Dredge card sits in the graveyard, so the player dredges by hand and no draw is made

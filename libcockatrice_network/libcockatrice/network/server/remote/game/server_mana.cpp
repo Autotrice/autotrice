@@ -4797,6 +4797,43 @@ void applyAltPicks(Server_Game *game,
     }
 }
 
+/// KW-TEAMWORK: the power @p card has right now (pumps and counters count); false when it can't be read.
+bool currentPowerOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &power)
+{
+    const rules::CardFacts facts = serverrules::factsOf(library, card, true);
+    if (!facts.powerKnown) {
+        return false;
+    }
+    power = facts.power;
+    return true;
+}
+
+/// KW-TEAMWORK: the total power of the cards of @p ids among @p cards; false when one of them has an unreadable power.
+bool totalPowerOf(const rules::CardScriptLibrary &library,
+                  const QList<Server_Card *> &cards,
+                  const QList<int> &ids,
+                  int &total)
+{
+    total = 0;
+    for (const int id : ids) {
+        int power = 0;
+        bool found = false;
+        for (const Server_Card *card : cards) {
+            if (card->getId() == id) {
+                found = true;
+                if (!currentPowerOf(library, card, power)) {
+                    return false;
+                }
+            }
+        }
+        if (!found) {
+            return false;
+        }
+        total += qMax(0, power);
+    }
+    return true;
+}
+
 /// A card pick of a cost: the cards the payer sent (checked against @p candidates, `chosen`), or the prompt to ask
 /// for them (`needed`). Returns why the picks are refused, empty when fine.
 QString resolveCardPick(Server_Player *player,
@@ -5670,10 +5707,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // 17b: `K:AlternateAdditionalCost` is a required additional cost with a choice, answered as the spell was cast
     // (openCastChoice). The chosen option is added to the cost before the pick part below is taken out of it. A free
     // cast (altCost) still pays it; a pick on top of an alternative cost is left in the cost and refused by the plan.
+    int teamworkMin = 0; // KW-TEAMWORK: the tap pick takes any number of creatures with at least this total power
     if (spellFace && !spell->isOfferedAbility() && !request.hasCost && costProblems.isEmpty()) {
         const rules::ExtraCostChoice extra = rules::ExtraCostChoice::forFace(*spellFace);
         if (extra.isSupported()) {
             const int chosen = spell->getExtraCostChoice();
+            teamworkMin = (chosen == 0 && extra.teamworkPower > 0) ? extra.teamworkPower : 0;
             if (chosen < 0 || chosen >= extra.options.size()) {
                 costProblems << QStringLiteral("cost:extra-choice");
                 result.issues << QStringLiteral("choose the additional cost first");
@@ -5840,6 +5879,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 if (rules::AltCostPick::fromAbilityCostPart(part, pick, why)) {
                     abilityPicked = true;
+                    if (teamworkMin > 0 && pick.kind == rules::AltCostPick::Tap && !spell->isOfferedAbility()) {
+                        pick.anyCount = true; // KW-TEAMWORK: any number of creatures, total power at least N
+                        pick.minTotalPower = teamworkMin;
+                    }
                 }
             }
             if (abilityPicked) {
@@ -5896,13 +5939,35 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                         }),
                                          candidates.end());
                     }
-                    if (candidates.size() < pick.count) {
+                    if (pick.anyCount) {
+                        // KW-TEAMWORK: a creature whose power can't be read is not offered.
+                        candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+                                                        [&](const Server_Card *card) {
+                                                            int power = 0;
+                                                            return !currentPowerOf(*library, card, power);
+                                                        }),
+                                         candidates.end());
+                    }
+                    QList<int> candidateIds;
+                    for (const Server_Card *candidate : candidates) {
+                        candidateIds.append(candidate->getId());
+                    }
+                    int offeredPower = 0;
+                    if (pick.anyCount ? (!totalPowerOf(*library, candidates, candidateIds, offeredPower) ||
+                                         offeredPower < pick.minTotalPower)
+                                      : candidates.size() < pick.count) {
                         return refusedPayment(result,
                                               QStringLiteral("%1 isn't there to pay with: pay by hand").arg(pick.raw));
                     }
                     if (request.hasAltPicks) {
                         QSet<int> seen;
                         bool ok = request.altPicks.size() == pick.count;
+                        if (pick.anyCount) {
+                            int chosenPower = 0;
+                            ok = !request.altPicks.isEmpty() &&
+                                 totalPowerOf(*library, candidates, request.altPicks, chosenPower) &&
+                                 chosenPower >= pick.minTotalPower;
+                        }
                         for (const int id : request.altPicks) {
                             bool known = false;
                             for (const Server_Card *candidate : candidates) {
@@ -5918,21 +5983,25 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         altChosen = request.altPicks;
                     } else {
                         altNeeded.needed = true;
-                        altNeeded.count = pick.count;
-                        altNeeded.text = QStringLiteral("Choose %1 card(s) to %2 for %3")
-                                             .arg(pick.count)
-                                             .arg(pick.kind == rules::AltCostPick::Discard  ? QStringLiteral("discard")
-                                                  : pick.kind == rules::AltCostPick::Reveal ? QStringLiteral("reveal")
-                                                  : pick.kind == rules::AltCostPick::Behold ? QStringLiteral("behold")
-                                                  : pick.kind == rules::AltCostPick::Tap    ? QStringLiteral("tap")
-                                                  : pick.kind == rules::AltCostPick::ReturnToHand
-                                                      ? QStringLiteral("return to your hand")
-                                                  : pick.kind == rules::AltCostPick::ExileFromGrave
-                                                      ? QStringLiteral("exile from your graveyard")
-                                                  : pick.kind == rules::AltCostPick::ExileFromHand
-                                                      ? QStringLiteral("exile from your hand")
-                                                      : QStringLiteral("sacrifice"),
-                                                  result.cardName);
+                        altNeeded.count = pick.anyCount ? int(candidates.size()) : pick.count;
+                        altNeeded.anyCount = pick.anyCount;
+                        altNeeded.text =
+                            QStringLiteral("Choose %1 card(s) to %2 for %3")
+                                .arg(pick.anyCount ? QStringLiteral("creatures with total power %1 or more")
+                                                         .arg(pick.minTotalPower)
+                                                   : QString::number(pick.count))
+                                .arg(pick.kind == rules::AltCostPick::Discard  ? QStringLiteral("discard")
+                                     : pick.kind == rules::AltCostPick::Reveal ? QStringLiteral("reveal")
+                                     : pick.kind == rules::AltCostPick::Behold ? QStringLiteral("behold")
+                                     : pick.kind == rules::AltCostPick::Tap    ? QStringLiteral("tap")
+                                     : pick.kind == rules::AltCostPick::ReturnToHand
+                                         ? QStringLiteral("return to your hand")
+                                     : pick.kind == rules::AltCostPick::ExileFromGrave
+                                         ? QStringLiteral("exile from your graveyard")
+                                     : pick.kind == rules::AltCostPick::ExileFromHand
+                                         ? QStringLiteral("exile from your hand")
+                                         : QStringLiteral("sacrifice"),
+                                     result.cardName);
                         const QString zoneName =
                             pick.kind == rules::AltCostPick::Discard ? QString(ZoneNames::HAND)
                             : pick.kind == rules::AltCostPick::ExileFromHand || pick.kind == rules::AltCostPick::Reveal
@@ -5950,7 +6019,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     if (pick.kind == rules::AltCostPick::Tap) {
                         tappedForCost = QSet<int>(altChosen.cbegin(), altChosen.cend());
-                        if (candidates.size() == pick.count) {
+                        if (!pick.anyCount && candidates.size() == pick.count) {
                             for (const Server_Card *card : candidates) {
                                 tappedForCost.insert(card->getId()); // all of them are needed
                             }
@@ -6409,8 +6478,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             const rules::CardFacts sourceFacts = serverrules::factsOf(*library, source, true, false, false, nullptr);
             for (const rules::SpendSourceRule &rule : purpose.sourceRules) {
                 if (rule.allows(sourceFacts) != rules::Match::Yes) {
-                    return refusedPayment(result, QStringLiteral("%1: this spell can't be paid with mana from that source")
-                                                      .arg(source->getName()));
+                    return refusedPayment(result,
+                                          QStringLiteral("%1: this spell can't be paid with mana from that source")
+                                              .arg(source->getName()));
                 }
             }
         }
