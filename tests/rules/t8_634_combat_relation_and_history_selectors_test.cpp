@@ -1,5 +1,6 @@
 // t8-634: `Creature.dealtDamageToYouThisTurn` (Retaliate) is a readable valid filter answered from the turn history,
 // and `IsGoaded` is readable for the attackers of an Attacks / AttackersDeclared trigger (Vengeful Ancestor) but still
+// refused for AttackersDeclared (Kang) and
 // refused for a trigger that judges an object that may have left the battlefield. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -46,7 +47,9 @@ TEST(T8_634Selectors, GoadedAttackerTriggersAreReadable)
         return TriggerSpec::parse(ScriptAbility::parse(QLatin1String(params)));
     };
     EXPECT_TRUE(spec("Mode$ Attacks | ValidCard$ Creature.IsGoaded | Execute$ X").unsupported.isEmpty());
-    EXPECT_TRUE(spec("Mode$ AttackersDeclared | ValidAttackers$ Creature.IsGoaded | Execute$ X").unsupported.isEmpty());
+    // AttackersDeclared (Kang, Suspicious Captain) stays manual: its matcher is not judged against the goad facts.
+    EXPECT_EQ(spec("Mode$ AttackersDeclared | ValidAttackers$ Creature.IsGoaded | Execute$ X").unsupported,
+              QStringList{QStringLiteral("valid:IsGoaded")});
     // A trigger on an object that may have left the battlefield keeps the reason: no fact reads a departed card.
     EXPECT_EQ(spec("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.IsGoaded | "
                    "Execute$ X")

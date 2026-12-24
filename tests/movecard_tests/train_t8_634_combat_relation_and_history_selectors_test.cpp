@@ -220,20 +220,21 @@ protected:
     }
 };
 
-TEST_F(T8634Test, EffectStaticLeavesIsGoadedUnknown)
+TEST_F(T8634Test, UnreadableEffectStaticGoadsNothing)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear");
     ASSERT_TRUE(bear);
     const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
     EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, bear, false)), rules::Match::No);
-    // A resolved `DB$ Effect` (Kang, Hot Pursuit) may goad through its own static: no firm No any more.
+    // A resolved `DB$ Effect` whose static can't be read goads nothing (as the combat restrictions treat it), and
+    // the answer stays firm so an Attacks trigger on other creatures is not silently suppressed.
     EffectStatic effect;
     effect.controllerId = players[0]->getPlayerId();
     effect.sourcePlayerId = players[0]->getPlayerId();
     effect.statics = {"GoadStatic"};
     game->addEffectStatic(effect);
-    EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, bear, false)), rules::Match::Unknown);
+    EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, bear, false)), rules::Match::No);
 }
 
 TEST_F(T8634Test, DealtDamageToYouReadWithoutASource)

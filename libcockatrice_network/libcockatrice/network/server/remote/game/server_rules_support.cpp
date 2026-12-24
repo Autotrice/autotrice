@@ -27,6 +27,7 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/goad_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -2600,9 +2601,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     // colour static's) reads YouCtrl / OppCtrl on these facts: otherwise an unresolved "you" looks like a firm No.
     facts.youControl = youControl;
     facts.youControlKnown = youControlKnown;
-    // `IsGoaded`: a goad buff on the creature (Goad effect, until the goader's next turn). It stays unknown while any
-    // battlefield card carries a `Goad` static or an effect card is in play, since those goad by a continuous line
-    // this fill does not walk (a firm No would be wrong).
+    // `IsGoaded`: a goad buff on the creature (Goad effect, until the goader's next turn) or a live `Goad$ True`
+    // static whose gate and affected set are Yes, read through the same ContinuousWalk as goadedCreatures. A line
+    // that can't be read for certain goads nothing, as the combat restrictions treat it. The walk's own Affected$
+    // read builds facts for this card again: that nested fill leaves the question open instead of recursing.
+    static thread_local bool fillingGoad = false;
     if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
         card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         Server_Game *game = card->getZone()->getPlayer()->getGame();
@@ -2614,29 +2617,30 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 break;
             }
         }
-        bool staticGoad = false;
-        // A resolved `DB$ Effect` (Kang, Hot Pursuit) goads through its own static lines, which this fill does not
-        // walk either: any live effect static leaves the question open.
-        if (!goaded && !game->getEffectStatics().isEmpty()) {
-            staticGoad = true;
-        }
-        if (!goaded) {
-            for (const Server_AbstractPlayer *other : game->getPlayers()) {
-                const Server_CardZone *table = other ? other->getZones().value(ZoneNames::TABLE) : nullptr;
-                for (const Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
-                    const rules::CardFace *face = printedFaceOf(library, candidate);
-                    if (!face) {
-                        staticGoad = true; // an unreadable card might goad
-                    } else {
-                        for (const rules::ScriptAbility &line : face->statics) {
-                            staticGoad = staticGoad || line.has(QStringLiteral("Goad"));
-                        }
+        if (fillingGoad) {
+            facts.combat.goadedKnown = goaded;
+            facts.combat.goaded = goaded;
+        } else {
+            if (!goaded && !card->getFaceDown() && exists(card)) {
+                fillingGoad = true;
+                ContinuousWalk walk(game, library, card);
+                walk.forEach([&](const ContinuousStatic &line) {
+                    if (goaded || !line.ability->has(QStringLiteral("Goad")) || !line.player) {
+                        return;
                     }
-                }
+                    const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
+                    if (!goad.supported() ||
+                        (goad.condition.conditional && walk.gate(line, goad.condition) != rules::Match::Yes) ||
+                        walk.affects(line, goad.affected) != rules::Match::Yes) {
+                        return;
+                    }
+                    goaded = true;
+                });
+                fillingGoad = false;
             }
+            facts.combat.goadedKnown = true;
+            facts.combat.goaded = goaded;
         }
-        facts.combat.goadedKnown = goaded || !staticGoad;
-        facts.combat.goaded = goaded;
     }
     if (!baseHit) {
         facts.tapped = card->getTapped();
