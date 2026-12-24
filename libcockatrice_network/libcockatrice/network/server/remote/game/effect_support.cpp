@@ -242,17 +242,35 @@ QString planTokens(const rules::CardScriptLibrary &library,
         }
         effect.amount = qMax(0, computed); // a count below one makes no tokens
     }
-    if (!effect.powerExpr.isEmpty()) {
+    if (!effect.powerExpr.isEmpty() || !effect.toughnessExpr.isEmpty()) {
         // EXPR-COUNT-2: an X/X token. Worked out once, now, for every token this link makes (undo removes them).
         auto amount = [&](const QString &key, const QString &text, int *out) {
             bool ok = false;
             *out = text.trimmed().toInt(&ok);
             return ok || (ctx && amountOf(link, key, *ctx, out));
         };
-        int power = 0;
-        int toughness = 0;
-        if (!amount(QStringLiteral("TokenPower"), effect.powerExpr, &power) ||
-            !amount(QStringLiteral("TokenToughness"), effect.toughnessExpr, &toughness)) {
+        // A side the ability does not set stays the token script's printed number (`TokenPower$ X` alone: an X/1).
+        // The script prints `*/1` for such a token, so each side is read on its own.
+        int scriptPower = 0;
+        int scriptToughness = 0;
+        bool scriptHasPower = false;
+        bool scriptHasToughness = false;
+        if (effect.scripts.size() == 1) {
+            const auto tokenScript = library.findToken(effect.scripts.first());
+            if (tokenScript && !tokenScript->faces.isEmpty()) {
+                const QString printed = tokenScript->faces.first().pt;
+                scriptPower = printed.section(QLatin1Char('/'), 0, 0).trimmed().toInt(&scriptHasPower);
+                scriptToughness = printed.section(QLatin1Char('/'), 1, 1).trimmed().toInt(&scriptHasToughness);
+            }
+        }
+        int power = scriptPower;
+        int toughness = scriptToughness;
+        const bool powerOk = effect.powerExpr.isEmpty() ? scriptHasPower
+                                                        : amount(QStringLiteral("TokenPower"), effect.powerExpr, &power);
+        const bool toughnessOk = effect.toughnessExpr.isEmpty()
+                                     ? scriptHasToughness
+                                     : amount(QStringLiteral("TokenToughness"), effect.toughnessExpr, &toughness);
+        if (!powerOk || !toughnessOk) {
             return QStringLiteral("the token's power or toughness can't be worked out; create the tokens by hand");
         }
         plan.pt = QStringLiteral("%1/%2").arg(qMax(0, power)).arg(qMax(0, toughness));

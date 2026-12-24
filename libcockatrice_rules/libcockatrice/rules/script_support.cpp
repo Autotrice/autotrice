@@ -2000,7 +2000,9 @@ void checkParams(const ScriptAbility &ability,
             }
             const CountExpr size = CountExpr::parseAmount(expr, *svars);
             // "its power is equal to that creature's power" reads the target an earlier link of the chain took.
-            const bool noTarget = size.usesTarget() && (!hasTarget || ability.has(QStringLiteral("ValidTgts")));
+            // The link's own ValidTgts$ is that target too (Inscription of Insight: "target player creates an X/X
+            // token, where X is the cards in their hand"); tokenOwnerReadsTarget lets the server take it first.
+            const bool noTarget = size.usesTarget() && !hasTarget && !ability.has(QStringLiteral("ValidTgts"));
             if (noTarget || !triggerValuesAvailable(size, triggerScope)) {
                 reasons.append(attributedParamReason(ability.api, QString::fromLatin1(reason)));
             }
