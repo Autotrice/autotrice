@@ -162,9 +162,14 @@ public:
         if (!stack) {
             return;
         }
-        // The original's arrows from the spell controller only (other players' arrows are just pointers).
+        // The original's arrows from the original spell's controller only (other players' arrows are just pointers).
+        Server_Player *originalController =
+            original->getZone() ? qobject_cast<Server_Player *>(original->getZone()->getPlayer()) : caster;
+        if (!originalController) {
+            originalController = caster;
+        }
         QList<Server_Arrow *> originalArrows;
-        for (Server_Arrow *arrow : caster->getArrows()) {
+        for (Server_Arrow *arrow : originalController->getArrows()) {
             if (arrow->getStartCard() == original) {
                 originalArrows.append(arrow);
             }
@@ -406,16 +411,16 @@ QString forEachTargets(const rules::CopySpec &spec,
     if (!restriction.isSupported() || !restriction.hasCards || restriction.cards.usesX()) {
         return QStringLiteral("can't tell what %1 could target; copy by hand").arg(nameOf(spell));
     }
-    QList<const Server_Card *> already;
-    for (const Server_Arrow *arrow : ctx.caster->getArrows()) {
-        if (arrow->getStartCard() == spell) {
-            already.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
-        }
-    }
     Server_Player *spellController =
         spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : ctx.caster;
     if (!spellController) {
         spellController = ctx.caster;
+    }
+    QList<const Server_Card *> already;
+    for (const Server_Arrow *arrow : spellController->getArrows()) {
+        if (arrow->getStartCard() == spell) {
+            already.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
+        }
     }
     for (Server_Player *owner : ctx.players) {
         // permanentsOf leaves out a phased-out permanent, which can't be targeted (CR 702.26b). A face-down
@@ -513,7 +518,8 @@ public:
                     "draw an arrow from this to the spell or ability on the stack to copy, then resolve");
             }
             int targetCount = 0;
-            for (const Server_Arrow *arrow : ctx.caster->getArrows()) {
+            Server_Player *targetOwner = ctx.targetController ? ctx.targetController : ctx.caster;
+            for (const Server_Arrow *arrow : targetOwner->getArrows()) {
                 if (arrow->getStartCard() == ctx.targetCard) {
                     ++targetCount;
                 }
