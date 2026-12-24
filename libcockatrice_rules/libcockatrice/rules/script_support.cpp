@@ -652,6 +652,8 @@ static bool actorIsAttributed(const QString &key)
            key == QLatin1String("DelayedTriggerDefinedPlayer");
 }
 
+bool chainTargetPlayerSupported(const ScriptAbility &ability, const QString &who, bool hasTarget);
+
 /// ACTOR-PARAMS: whether a parameter naming the acting player is read. The server performs the action itself, as
 /// the link's controller, so `You` (and Forge's `Controller` word) is the default. A tap or a coin flip carries no
 /// actor to attribute, so one other player the context already names (a trigger's player, an earlier target, a
@@ -688,6 +690,11 @@ static bool actorParamSupported(const ScriptAbility &ability,
     const bool targeted = spec.kind == PlayerSpec::Kind::TargetedPlayer ||
                           spec.kind == PlayerSpec::Kind::TargetedController ||
                           spec.kind == PlayerSpec::Kind::TargetedOwner;
+    if (targeted && key == QLatin1String("Placer")) {
+        // The server resolves the placer, so the link's own target has to be able to be one: a creature is no
+        // `TargetedPlayer`.
+        return chainTargetPlayerSupported(ability, who, hasTarget);
+    }
     return targeted && (hasTarget || ability.has(QStringLiteral("ValidTgts")));
 }
 
