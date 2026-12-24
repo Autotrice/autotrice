@@ -389,7 +389,7 @@ private:
             const QString zoneWord = link.param(QStringLiteral("Zone")).trimmed();
             const rules::ValidSelector selector =
                 rules::ValidSelector::parse(link.param(QStringLiteral("ValidCards")).trimmed());
-            const char *zoneName = zoneWord == QLatin1String("Graveyard")   ? ZoneNames::GRAVE
+            const char *zoneName = zoneWord == QLatin1String("Graveyard")     ? ZoneNames::GRAVE
                                    : zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
                                                                               : nullptr;
             if (!zoneName || !selector.isSupported() || !ctx.library) {

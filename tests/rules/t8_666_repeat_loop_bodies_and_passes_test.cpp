@@ -42,6 +42,7 @@ TEST(T8666RepeatLoopBodiesAndPasses, TwoPilesValidCardsIsReadInAPlayerPass)
 
 TEST(T8666RepeatLoopBodiesAndPasses, AnUnreadableZoneStaysManual)
 {
-    const QStringList reasons = reasonsOf(loop(QStringLiteral("Creature.RememberedPlayerCtrl"), QStringLiteral("Nowhere")));
+    const QStringList reasons =
+        reasonsOf(loop(QStringLiteral("Creature.RememberedPlayerCtrl"), QStringLiteral("Nowhere")));
     EXPECT_FALSE(reasons.isEmpty());
 }
