@@ -434,7 +434,8 @@ struct CardRulesState
     /// yes (whole-struct snapshot; the move's undo puts the card back, which clears it).
     int exiledByPlayerId = -1;
     /// SURVEILLED-THIS-TURN, server-only: the turn-history epoch in which a Surveil put this card into the graveyard
-    /// (`Card.surveilledThisTurn`), -1 when none. Z: cleared on any zone change, then set by the Surveil; R: no; U: yes.
+    /// (`Card.surveilledThisTurn`), -1 when none. Z: cleared on any zone change, then set by the Surveil; R: no; U:
+    /// yes.
     int surveilledEpoch = -1;
     /// PLAY-REPLACE-GRAVEYARD, server-only: a Play with `ReplaceGraveyard$ Exile` cast this card, so it is exiled
     /// instead of going to the graveyard when it leaves the stack. Set once the card is on the stack. Z: cleared on any

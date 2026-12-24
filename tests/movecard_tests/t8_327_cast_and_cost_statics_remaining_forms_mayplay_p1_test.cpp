@@ -218,7 +218,6 @@ protected:
     }
 };
 
-
 static bool permits(Server_Game *game, const rules::CardScriptLibrary &library, int playerId, const Server_Card *card)
 {
     for (const serverrules::PlayPermission &p : serverrules::playPermissionsOf(game, library, playerId)) {

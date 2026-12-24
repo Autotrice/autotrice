@@ -7990,7 +7990,8 @@ QString runResolveSegment(SegmentContext &seg,
     {
         Server_Game *game;
         int previous;
-        ResolvingScope(Server_Game *_game, int playerId) : game(_game), previous(_game ? _game->getResolvingControllerId() : -1)
+        ResolvingScope(Server_Game *_game, int playerId)
+            : game(_game), previous(_game ? _game->getResolvingControllerId() : -1)
         {
             if (game) {
                 game->setResolvingControllerId(playerId);
