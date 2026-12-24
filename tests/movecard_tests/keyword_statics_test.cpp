@@ -246,16 +246,16 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear",          "Test Bear",       "Test Anthem",        "Test Selfish",    "Test Charger",
-          "Test Grower",        "Test Hive",       "Test Riotous",       "Test Bander",     "Test Hostward",
-          "Test Phaser",        "Test Aura",       "Test Aura",          "Test Sword",      "Test Warding",
-          "Test Saga",          "Test Saga",       "Test Bombadil",      "Test Thrall",     "Test Banner",
-          "Test Mystery",       "Test Lorebanner", "Test Dimbanner",     "Test Dasher",     "Test Hellbender",
-          "Test Halo",          "Test Wonder",     "Test Beacon",        "Test Portal",     "Test Nightform",
-          "Test Cant Trample",  "Test Cant Fly",   "Test Trample Giver", "Test Wing Giver", "Test Trampler",
-          "Test Nocturnus",     "Test Top Grower", "Test Top Mana", "Test Cairn",         "Test Flyer",      "Test Stomper",
-          "Test Flying Rock",   "Test Rack",       "Test Braid",         "Test Stripper",   "Test Grave Remover",
-          "Test Command Banner"}) {
+         {"Test Bear",          "Test Bear",          "Test Anthem",        "Test Selfish",    "Test Charger",
+          "Test Grower",        "Test Hive",          "Test Riotous",       "Test Bander",     "Test Hostward",
+          "Test Phaser",        "Test Aura",          "Test Aura",          "Test Sword",      "Test Warding",
+          "Test Saga",          "Test Saga",          "Test Bombadil",      "Test Thrall",     "Test Banner",
+          "Test Mystery",       "Test Lorebanner",    "Test Dimbanner",     "Test Dasher",     "Test Hellbender",
+          "Test Halo",          "Test Wonder",        "Test Beacon",        "Test Portal",     "Test Nightform",
+          "Test Cant Trample",  "Test Cant Fly",      "Test Trample Giver", "Test Wing Giver", "Test Trampler",
+          "Test Nocturnus",     "Test Top Grower",    "Test Top Mana",      "Test Cairn",      "Test Flyer",
+          "Test Stomper",       "Test Flying Rock",   "Test Rack",          "Test Braid",      "Test Stripper",
+          "Test Grave Remover", "Test Command Banner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {

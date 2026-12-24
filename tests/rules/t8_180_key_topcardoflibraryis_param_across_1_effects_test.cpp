@@ -43,20 +43,20 @@ TEST(T8_180TopCardOfLibraryIs, AddAbilityGatedByLand)
 
 TEST(T8_180TopCardOfLibraryIs, PumpGatedByCreature)
 {
-    const QStringList r = reasonsOf(
-        QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 3 | AddToughness$ 3 | "
-                       "TopCardOfLibraryIs$ Creature"));
+    const QStringList r =
+        reasonsOf(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 3 | AddToughness$ 3 | "
+                                 "TopCardOfLibraryIs$ Creature"));
     EXPECT_FALSE(topCardRaised(r)) << r.join(QLatin1String(", ")).toStdString();
 }
 
 TEST(T8_180TopCardOfLibraryIs, GainsAbilitiesGatedByGoblinAndCreatureArtifact)
 {
     for (const char *value : {"Goblin", "Creature,Artifact"}) {
-        const QStringList r = reasonsOf(
-            QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | EffectZone$ Battlefield | "
-                           "GainsAbilitiesOf$ Goblin.TopLibrary+YouCtrl | TopCardOfLibraryIs$ %1 | "
-                           "GainsAbilitiesOfZones$ Library")
-                .arg(QString::fromLatin1(value)));
+        const QStringList r =
+            reasonsOf(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | EffectZone$ Battlefield | "
+                                     "GainsAbilitiesOf$ Goblin.TopLibrary+YouCtrl | TopCardOfLibraryIs$ %1 | "
+                                     "GainsAbilitiesOfZones$ Library")
+                          .arg(QString::fromLatin1(value)));
         EXPECT_FALSE(topCardRaised(r)) << value << ": " << r.join(QLatin1String(", ")).toStdString();
     }
 }
@@ -70,10 +70,13 @@ TEST(T8_180TopCardOfLibraryIs, KeywordGrantGated)
 
 TEST(T8_180TopCardOfLibraryIs, AbilityGrantReadsTheGate)
 {
-    const CardFace face = CardScript::parse(QStringLiteral(
-        "Name:Test Top\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\n"
-        "S:Mode$ Continuous | AffectedDefined$ Self | AddAbility$ AnyMana | TopCardOfLibraryIs$ Land\n"
-        "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 2\n")).faces[0];
+    const CardFace face =
+        CardScript::parse(
+            QStringLiteral(
+                "Name:Test Top\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\n"
+                "S:Mode$ Continuous | AffectedDefined$ Self | AddAbility$ AnyMana | TopCardOfLibraryIs$ Land\n"
+                "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 2\n"))
+            .faces[0];
     const AbilityGrant grant = AbilityGrant::parse(face.statics[0], face);
     EXPECT_TRUE(grant.hasTopCard);
     EXPECT_TRUE(grant.supported()) << grant.unsupported.join(QLatin1String(", ")).toStdString();
