@@ -304,6 +304,9 @@ struct EffectStaticSpec
     /// `Boon$ True`: the single trigger this link adds is a boon. It offers once (BoonAmount$ times), and the effect
     /// is removed once the last offer resolves (undo puts it back).
     bool boon = false;
+    /// `AtEOT$ Exile|Sacrifice|Destroy`: what the next end step does to the effect's source permanent (a
+    /// TokenEffect::EndStep value, 0 for nothing). "Exile it at the beginning of the next end step."
+    int atEot = 0;
     /// `BoonAmount$ N` on a boon's trigger: the boon offers N times before the effect is spent (1 when absent, and
     /// for every Effect that is not a boon). Each offer spends one use.
     int boonCount = 1;
