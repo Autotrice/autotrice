@@ -847,6 +847,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_601_zone_moves_with_shuffles_and_defined_players_test
   t8_646_new_mechanics_and_one_off_effects_test
   t8_628_zone_moves_entering_under_control_or_attacking_test
+  train_t8_605_conditions_and_amounts_read_after_an_earlier_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
