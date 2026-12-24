@@ -157,6 +157,10 @@ struct RepeatEachPlan
     bool fromChosen = false;
     /// `UseImprinted$ True`: `ImprintedController` names the iteration card's controller, as `RememberedController`.
     bool useImprinted = false;
+    /// `AmountFromVotes$ True`: each pass reads how many votes its card got as `Votes`. Only a loop over the cards a
+    /// vote remembered (`DefinedCards$ Remembered`, `UseImprinted$ True`) has them; the resolver inlines the count
+    /// into the pass's links.
+    bool amountFromVotes = false;
     /// `ClearRemembered$ True` on a loop over remembered cards: the set is cleared once the subject list is taken,
     /// so each pass sees only its own card and the links after the loop see empty memory.
     bool clearRemembered = false;

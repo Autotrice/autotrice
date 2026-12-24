@@ -3198,6 +3198,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.saddledThisTurnKnown = true;
                     facts.saddledThisTurn = card->isSaddled(game->getTurnEpoch());
                     // Harnessed and a Room's fully-unlocked state are designations the permanent carries.
+                    // KW-TRIBUTE: `Card.Self+tributeDeclined`: the opponent was asked and said no.
+                    facts.tributeDeclinedKnown = true;
+                    facts.tributeDeclined = card->isTributeDeclined();
                     facts.harnessedKnown = true;
                     facts.harnessed = card->isHarnessed();
                     facts.fullyUnlockedKnown = true;
