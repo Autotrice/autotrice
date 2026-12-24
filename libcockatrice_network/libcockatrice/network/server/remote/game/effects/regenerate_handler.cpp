@@ -175,17 +175,15 @@ public:
     }
 
     /// The permanent a consume step regenerated. A follow-up may have changed its controller since (which gives the
-    /// card a new id but keeps the object, CR 400.7), so it is looked up by the object the shield was put on; the
-    /// old id is no identity (ids are reused), so an object that is gone is refused.
+    /// card a new id but keeps the object, CR 400.7), so it is looked up by the object the step recorded; the old id
+    /// is no identity (ids are reused), so an object that is gone or has changed zones is refused.
     static Server_Card *subjectOf(Server_Game *game, const ResolveUndoStep &step)
     {
-        if (step.addedBuffs.isEmpty()) {
-            return nullptr;
-        }
-        if (auto *object = qobject_cast<Server_Card *>(step.addedBuffs.value(0).targetCard.data())) {
-            return serverrules::findCardByObject(game, object);
-        }
-        return nullptr;
+        const auto recorded = step.data.value(QStringLiteral("card")).value<QPointer<QObject>>();
+        const auto *object = qobject_cast<Server_Card *>(recorded.data());
+        Server_Card *card = object ? serverrules::findCardByObject(game, object) : nullptr;
+        return card && card->getZoneChanges() == step.data.value(QStringLiteral("zoneChanges")).toInt() ? card
+                                                                                                        : nullptr;
     }
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override

@@ -315,6 +315,32 @@ TEST_F(DestroyAndCounterReplacementsTest, LethalDamageRegeneratesIt)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Troll"), 1);
     EXPECT_EQ(troll->getDamage(), 0);
     EXPECT_TRUE(troll->getTapped());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_FALSE(troll->getTapped());
+    EXPECT_EQ(troll->getDamage(), 0);
+}
+
+// #2861: a permanent that left and came back is a new object (CR 400.7): undo is refused and leaves it as it is.
+TEST_F(DestroyAndCounterReplacementsTest, UndoIsRefusedWhenTheRegeneratedPermanentLeftAndReturned)
+{
+    startGame();
+    Server_Card *troll = put(players[1], "Test Troll", ZoneNames::TABLE);
+    ASSERT_NE(troll, nullptr);
+    Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], doom, troll), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], doom, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    for (const auto &[from, to] :
+         {std::pair{ZoneNames::TABLE, ZoneNames::EXILE}, std::pair{ZoneNames::EXILE, ZoneNames::TABLE}}) {
+        Server_CardZone *start = players[1]->getZones().value(from);
+        CardToMove move;
+        move.set_card_id(start->getCards().last()->getId());
+        GameEventStorage moveGes;
+        ASSERT_EQ(players[1]->moveCard(moveGes, start, {&move}, players[1]->getZones().value(to), 0, 0),
+                  Response::RespOk);
+    }
+    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Troll"), 1);
 }
 
 TEST_F(DestroyAndCounterReplacementsTest, AnIntrinsicRegenerationKeepsAShield)
