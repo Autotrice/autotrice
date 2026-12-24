@@ -527,6 +527,57 @@ TEST_F(T8587LeavingTest, ATuckedMergedPermanentKeepsTheHostAtTheBottomWithItsCom
     EXPECT_EQ(deck->getCards().at(before)->getName(), QLatin1String("Test Mutator"));
 }
 
+TEST_F(T8587LeavingTest, UndoingATuckToTheLibraryMergesTheComponentsBack)
+{
+    startGame();
+    Server_Player *p = players[0];
+    MERGE(host, p);
+    Server_CardZone *deck = zone(p, ZoneNames::DECK);
+    const int before = deck->getCards().size();
+    CardToMove tuck;
+    tuck.set_card_id(host->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::TABLE), {&tuck}, deck, -1, 0), Response::RespOk);
+    ASSERT_EQ(deck->getCards().size(), before + 2);
+    CardToMove back;
+    back.set_card_id(deck->getCards().indexOf(host)); // a hidden zone is addressed by position
+    ASSERT_EQ(p->moveCard(ges, deck, {&back}, zone(p, ZoneNames::TABLE), 0, 0), Response::RespOk);
+    effectsupport::restoreCardState(p, ZoneNames::TABLE, host, effectsupport::snapshotCard(host, 0, 0), ges);
+    EXPECT_TRUE(host->isMerged());
+    EXPECT_EQ(deck->getCards().size(), before);
+}
+
+TEST_F(T8587LeavingTest, AMergedPermanentOnAnEmptyLibraryKeepsTheHostOnTop)
+{
+    startGame();
+    Server_Player *p = players[0];
+    MERGE(host, p);
+    Server_CardZone *deck = zone(p, ZoneNames::DECK);
+    while (!deck->getCards().isEmpty()) {
+        CardToMove away;
+        away.set_card_id(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->moveCard(ges, deck, {&away}, zone(p, ZoneNames::EXILE), 0, 0), Response::RespOk);
+    }
+    CardToMove put;
+    put.set_card_id(host->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::TABLE), {&put}, deck, 0, 0), Response::RespOk);
+    ASSERT_EQ(deck->getCards().size(), 2);
+    EXPECT_EQ(deck->getCards().first(), host);
+}
+
+TEST_F(T8587LeavingTest, ACopyComponentCeasesToExistWhenTheMergedPermanentLeaves)
+{
+    startGame();
+    Server_Player *p = players[0];
+    MERGE(host, p);
+    host->getMergedCards().first()->setDestroyOnZoneChange(true);
+    move(p, host, ZoneNames::TABLE, ZoneNames::GRAVE);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(countNamed(zone(p, ZoneNames::GRAVE), "Test Host"), 1);
+}
+
 TEST_F(T8587LeavingTest, ReanimatingTheHostLaterDoesNotMergeAgain)
 {
     startGame();

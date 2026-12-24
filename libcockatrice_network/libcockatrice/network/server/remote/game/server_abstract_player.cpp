@@ -1050,10 +1050,19 @@ static void splitMergedComponents(GameEventStorage &ges, Server_Card *host, Serv
     record.oldTop = oldTop;
     const bool library = targetzone->getName() == ZoneNames::DECK;
     // The host stays where undoing the leave looks for it (top stays top, bottom stays bottom): components go just
-    // below a host that is not last, and just above a host that is.
-    const bool hostLast = library && hostIndex >= targetzone->getCards().size() - 1;
-    int at = hostLast ? hostIndex - 1 : hostIndex;
+    // below a host that is not last, and just above a host that is. A host alone in the library is both; the
+    // components go below it.
+    const int size = targetzone->getCards().size();
+    const int hostAt = qMin(hostIndex, size - 1);
+    const bool hostLast = library && size > 1 && hostAt >= size - 1;
+    int at = hostLast ? hostAt - 1 : hostAt;
     for (Server_Card *component : components) {
+        if (component->getDestroyOnZoneChange()) {
+            // CR 707.10f / 730.3a / 704.5d: a copy (token or spell copy) that changes zones ceases to exist.
+            SnapshotRegistry::retire(targetzone->getPlayer()->getGame(), component);
+            component->deleteLater();
+            continue;
+        }
         record.oldIds.append(component->getId());
         component->resetOnZoneChange(ZoneNames::TABLE, targetzone->getName(), !targetzone->hasCoords());
         component->setId(taker->newCardId());

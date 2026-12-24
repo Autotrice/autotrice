@@ -1722,7 +1722,16 @@ void restoreCardState(Server_Player *owner,
         Server_CardZone *zone = taker ? taker->getZones().value(record.zone) : nullptr;
         QList<Server_Card *> components;
         for (int id : record.newIds) {
-            Server_Card *component = zone ? zone->getCard(id) : nullptr;
+            // A hidden zone (the library) reads getCard's argument as a position, so find the card by its id.
+            Server_Card *component = nullptr;
+            if (zone) {
+                for (Server_Card *candidate : zone->getCards()) {
+                    if (candidate->getId() == id) {
+                        component = candidate;
+                        break;
+                    }
+                }
+            }
             if (!component) {
                 components.clear();
                 break;
