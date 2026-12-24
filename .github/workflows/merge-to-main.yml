@@ -1,6 +1,6 @@
 name: Merge to Main
 
-# Every second Monday: tags the newest commit on develop that passed its tests (main-YYYY-MM-DD) and opens a PR that
+# Every Monday and Thursday: tags the newest commit on develop that passed its tests (main-YYYY-MM-DD) and opens a PR that
 # merges it into main. The PR's branch stays at that commit, so merges into develop can go on. Nothing is merged
 # automatically: main needs an approval and green checks. "Run workflow" does the same at any time.
 #
@@ -9,7 +9,7 @@ name: Merge to Main
 
 on:
   schedule:
-    - cron: '0 14 * * 1' # Mondays, 14:00 UTC; the script skips every other week
+    - cron: '0 14 * * 1,4' # Mondays and Thursdays, 14:00 UTC
   workflow_dispatch:
     inputs:
       dry_run:
@@ -39,6 +39,5 @@ jobs:
           GH_TOKEN: ${{ secrets.MERGE_TOKEN }}
           GH_REPO: ${{ github.repository }}
           CHECK_NAME: Headless server tests
-          SCHEDULED: ${{ github.event_name == 'schedule' }}
           DRY_RUN: ${{ inputs.dry_run || false }}
         run: .ci/open_merge_to_main.sh

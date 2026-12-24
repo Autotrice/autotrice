@@ -6,24 +6,12 @@
 #   GH_TOKEN    a token with contents and pull requests write access
 #   CHECK_NAME  the check that has to have passed on the commit
 #   DRY_RUN     "true" prints what would happen and changes nothing
-#   SCHEDULED   "true" for the weekly timer: does nothing in the weeks in between
 set -euo pipefail
-
-# Cron can't say "every two weeks", so the timer runs weekly and every second week counted from this Monday is used.
-readonly FIRST_MONDAY=2027-01-04
 
 say() {
   echo "$1"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$1" >> "$GITHUB_STEP_SUMMARY"; fi
 }
-
-if [ "${SCHEDULED:-false}" = true ]; then
-  days=$(( ( $(date -u -d "${TODAY:-now}" +%s) - $(date -u -d "$FIRST_MONDAY" +%s) ) / 86400 ))
-  if [ "$days" -lt 0 ] || [ $(( days / 7 % 2 )) -ne 0 ]; then
-    say "Not a release week; nothing to do."
-    exit 0
-  fi
-fi
 
 open="$(gh pr list --base main --state open --limit 100 --json number,headRefName \
   --jq '[.[] | select(.headRefName | startswith("merge-to-main/"))][0].number // empty')"
