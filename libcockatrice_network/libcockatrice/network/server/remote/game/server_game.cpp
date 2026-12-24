@@ -5940,7 +5940,7 @@ void Server_Game::nextTurn(bool force)
                 auto *player = qobject_cast<Server_Player *>(outgoing);
                 const int limit = player ? handSizeLimit(player) : -1;
                 const Server_CardZone *hand = outgoing->getZones().value(ZoneNames::HAND);
-                held = !force && limit >= 0 && hand && hand->getCards().size() > limit;
+                held = commanderRules && !force && limit >= 0 && hand && hand->getCards().size() > limit;
                 if (held) {
                     announceHandSize(player, ges);
                     rules->handSizeHold = activePlayer;
