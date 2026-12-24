@@ -5677,8 +5677,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
             } else if (alt.condition.conditional) {
                 const QList<Server_Player *> players = serverrules::livePlayers(game);
-                rules::BoardView board = serverrules::buildBoard(
-                    players, *library, player, spell, serverrules::anyTypeChangingStatic(players, *library));
+                rules::BoardView board = serverrules::buildBoard(players, *library, player, spell,
+                                                                 serverrules::anyTypeChangingStatic(players, *library));
                 // `Count$YouCastThisGame` asks about the spells cast before this one; its cast was recorded when it
                 // went to the stack.
                 if (board.spellsCastThisGame && *board.spellsCastThisGame > 0) {
