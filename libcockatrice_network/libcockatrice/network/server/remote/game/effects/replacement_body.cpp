@@ -1105,6 +1105,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     ctx.isDamaged = outer.isDamaged;
     ctx.markDamaged = outer.markDamaged;
     ctx.plannedDrawn = outer.plannedDrawn;
+    ctx.plannedDiscarded = outer.plannedDiscarded;
     ctx.readLibraryCards = outer.readLibraryCards;
     ctx.caster = request.controller;
     ctx.spell = request.source;

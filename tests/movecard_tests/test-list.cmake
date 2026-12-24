@@ -317,6 +317,7 @@ set(MOVECARD_STANDARD_TESTS
   double_token_test
   draw_numcards_test
   defender_hand_draw_test
+  hand_count_after_draw_test
   draw_params_test
   draw_then_land_test
   duration_effects_test
