@@ -152,9 +152,9 @@ struct GainedAbilities
         std::optional<bool> loyalty; ///< true: loyalty abilities only, false: none of them
         std::optional<bool> mana;    ///< true: mana abilities only, false: none of them
 
-        /// Whether @p line is one the filter keeps. A mana ability is `Mana$` / `ManaReflected$`; a loyalty ability is
-        /// a `Planeswalker$ True` line (the same test the activate path uses).
-        [[nodiscard]] bool accepts(const ScriptAbility &line) const;
+        /// Whether @p line, whose SVars are on @p face, is one the filter keeps: isManaAbility() and
+        /// isLoyaltyAbility() (the same tests the activate path uses).
+        [[nodiscard]] bool accepts(const ScriptAbility &line, const CardFace &face = {}) const;
     };
 
     /// What `GainsAbilitiesOfDefined$` names, when the server can find it.
