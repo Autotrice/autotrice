@@ -1,6 +1,6 @@
 name: Server Tests
 
-# Post-merge check for the server rules work: a headless build (servatrice, the rules libraries and every
+# Check for every PR and for develop itself: a headless build (servatrice, the rules libraries and every
 # test target that does not need the desktop client or Oracle) and a ctest run. No Qt GUI client, no Oracle,
 # no CodeQL, no packaging.
 #
@@ -18,8 +18,10 @@ on:
   push:
     branches:
       - develop
+  # No path filter: "Headless server tests" is meant to be a required check, and a PR it never runs on could not merge.
   pull_request:
     branches:
+      - develop
       - main
   workflow_dispatch:
 
