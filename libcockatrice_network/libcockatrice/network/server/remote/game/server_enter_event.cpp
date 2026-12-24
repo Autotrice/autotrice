@@ -33,7 +33,6 @@
 #include <libcockatrice/rules/cant_attach.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
-#include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effects/alter_attribute.h>
@@ -46,6 +45,7 @@
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -1280,6 +1280,45 @@ QString preMoveCardKey(const Server_Card *card)
     const int playerId =
         card && card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getPlayerId() : -1;
     return QStringLiteral("p%1c%2").arg(playerId).arg(card ? card->getId() : -1);
+}
+
+// CR 702.145b: a daybound permanent entering while it is night enters with its night face up. Empty when none.
+QString nightEntryFaceOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!game || !card || game->getDayTime() != Server_Game::DayTime::Night || card->getFaceDown() ||
+        !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty()) {
+        return {};
+    }
+    const auto lookup = library.find(card->getName());
+    if (!lookup) {
+        return {};
+    }
+    for (const rules::CardFace &scriptFace : lookup.script->faces) {
+        if (rules::DayNightKeywords::parse(scriptFace).nightbound) {
+            return scriptFace.name;
+        }
+    }
+    return {};
+}
+
+/// Turns the entering card to its night face before any enter replacement reads its characteristics.
+void turnNightFaceUpOnEntry(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            Server_Player *controller,
+                            Server_Card *card,
+                            GameEventStorage &ges)
+{
+    Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (!table || !table->getCards().contains(card)) {
+        return;
+    }
+    const QString wanted = nightEntryFaceOf(game, library, card);
+    if (wanted.isEmpty() || card->getActiveFace() == wanted) {
+        return;
+    }
+    controller->setCardAttrHelper(ges, controller->getPlayerId(), table->getName(), card->getId(), AttrActiveFace,
+                                  wanted);
+    serverrules::invalidateActiveEvalCache(game);
 }
 
 const rules::CardFace *
@@ -3879,6 +3918,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         card->getFaceDown() || card->isOfferedTrigger()) {
         return;
     }
+    turnNightFaceUpOnEntry(game, library, controller, card, ges);
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     if (!face) {
         return;
@@ -4206,30 +4246,6 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 undoSteps->append(step);
             }
         }
-
-        // CR 702.145: A daybound permanent entering while it is night enters with its night face up.
-        const Server_Game::DayTime currentDayTime = game->getDayTime();
-        if (currentDayTime == Server_Game::DayTime::Night) {
-            const auto lookup = library.find(card->getName());
-            if (lookup && !card->getFaceDown() && card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
-                QString wantedNightFace;
-                for (const rules::CardFace &scriptFace : lookup.script->faces) {
-                    const rules::DayNightKeywords keywords = rules::DayNightKeywords::parse(scriptFace);
-                    if (keywords.nightbound) {
-                        wantedNightFace = scriptFace.name;
-                        break;
-                    }
-                }
-                if (!wantedNightFace.isEmpty()) {
-                    const QString currentFace = card->getActiveFace();
-                    if (currentFace != wantedNightFace) {
-                        controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(),
-                                                      AttrActiveFace, wantedNightFace);
-                        serverrules::invalidateActiveEvalCache(game);
-                    }
-                }
-            }
-        }
     }
 
     if (plan.manualFallback) {
@@ -4277,7 +4293,10 @@ bool EnterBatch::planPreMove(Server_Game *game,
         plan.displayName =
             !item.displayName.isEmpty() ? item.displayName : (item.card ? item.card->getName() : item.tokenScript);
         plan.faceDown = item.faceDown;
-        plan.backFaceUp = !item.initialFace.isEmpty();
+        if (plan.initialFace.isEmpty() && !plan.faceDown && !plan.token) {
+            plan.initialFace = nightEntryFaceOf(game, library, item.card);
+        }
+        plan.backFaceUp = !plan.initialFace.isEmpty();
     }
 
     if (!game || !game->getAutomateCardEffects() || items.isEmpty()) {
@@ -5031,6 +5050,7 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
         {
             serverrules::BoardEvalScope evalScope(game, *library);
             for (PendingItem &item : batch) {
+                turnNightFaceUpOnEntry(game, *library, item.controller, item.card, ges);
                 if (item.card->getEtbReplacementApplied()) {
                     continue;
                 }
@@ -5058,6 +5078,7 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
     {
         serverrules::BoardEvalScope evalScope(game, *library);
         for (PendingItem &item : batch) {
+            turnNightFaceUpOnEntry(game, *library, item.controller, item.card, ges);
             const QSet<const Server_Card *> enteringSet = enteringWith(game, item.card);
             if (std::optional<EnterPlan> refused =
                     game->getEnterPrompts().takeRefusedPlan(item.card, item.plan.zoneChanges)) {
