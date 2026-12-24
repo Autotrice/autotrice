@@ -647,6 +647,10 @@ public:
         if (ctx.targeted || !ctx.library) {
             return QStringLiteral("RemoveCounterAll is not resolved by the server here; remove the counters by hand");
         }
+        if (const QString reason = effectsupport::stunRemovalRefusal(ctx.game, *ctx.library, ctx.players, link);
+            !reason.isEmpty()) {
+            return reason;
+        }
         const bool allKinds = link.param(QStringLiteral("AllCounterTypes")).trimmed() == QLatin1String("True");
         const bool allOfKind = link.param(QStringLiteral("AllCounters")).trimmed() == QLatin1String("True");
         const QString kind = allKinds ? QString() : link.param(QStringLiteral("CounterType")).trimmed();

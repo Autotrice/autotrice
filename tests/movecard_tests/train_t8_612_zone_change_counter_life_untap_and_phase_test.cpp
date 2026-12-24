@@ -3,6 +3,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -274,6 +275,36 @@ TEST_F(T8_612StunTest, TheWardensOwnControllerStillSpendsStunCounters)
     game->markCommandStart();
     game->setActivePlayer(0);
     EXPECT_EQ(stunOn(bear), 0);
+}
+
+QString removalRefusal(Server_Game *game, const rules::CardScriptLibrary &library, const char *link)
+{
+    QList<Server_Player *> live;
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        if (auto *p = qobject_cast<Server_Player *>(each)) {
+            live.append(p);
+        }
+    }
+    return effectsupport::stunRemovalRefusal(game, library, live,
+                                             rules::ScriptAbility::parse(QString::fromLatin1(link)));
+}
+
+TEST_F(T8_612StunTest, AutomatedCounterRemovalRefusesWhileAWardenIsOnTheBattlefield)
+{
+    startGame();
+    EXPECT_TRUE(
+        removalRefusal(game, server.library, "DB$ RemoveCounter | Defined$ Targeted | CounterType$ STUN").isEmpty());
+    put(players[0], "Test Warden");
+    for (const char *link : {"DB$ RemoveCounter | Defined$ Targeted | CounterType$ STUN | CounterNum$ 1",
+                             "DB$ RemoveCounterAll | ValidCards$ Creature | CounterType$ STUN",
+                             "DB$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True",
+                             "DB$ MoveCounter | Source$ Targeted | Defined$ Self | CounterType$ STUN",
+                             "DB$ AddOrRemoveCounter | Defined$ Targeted | CounterType$ Any"}) {
+        EXPECT_FALSE(removalRefusal(game, server.library, link).isEmpty()) << link;
+    }
+    // A counter kind that is certainly not stun is untouched.
+    EXPECT_TRUE(
+        removalRefusal(game, server.library, "DB$ RemoveCounter | Defined$ Targeted | CounterType$ P1P1").isEmpty());
 }
 
 } // namespace

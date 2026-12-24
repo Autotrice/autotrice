@@ -216,6 +216,9 @@ struct ReplacementSpec
         BeginPhaseEvent = 1024, ///< BeginPhase: beginning or skipping a step or phase
         BeginTurnEvent = 2048,  ///< BeginTurn: beginning or skipping a turn
         MillEvent = 4096,       ///< Mill: cards put from a library into a graveyard
+        /// RemoveCounter: stun counters taken off by an automated effect. Only `StunRemovalPrevention` lines carry it
+        /// (the server enforces those at the untap step, so every other removal path refuses while one is live).
+        RemoveCounterEvent = 8192,
     };
 
     Kind kind = Unsupported;

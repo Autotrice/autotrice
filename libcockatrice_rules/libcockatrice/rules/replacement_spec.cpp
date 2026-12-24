@@ -4397,6 +4397,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseStunRemovalBlock(line, spec.stunRemovalBlock)) {
         spec.kind = StunRemovalPrevention;
+        spec.events = RemoveCounterEvent;
         return spec;
     }
 
