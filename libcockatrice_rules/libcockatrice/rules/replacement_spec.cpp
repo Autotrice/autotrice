@@ -829,7 +829,10 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         out.svar = svar;
         static const QSet<QString> choiceKeys = {"Choices", "Defined", "ChoicePrompt", "SpellDescription",
                                                  "StackDescription"};
-        if (!onlyKeys(body, choiceKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+        // KW-TRIBUTE: `Defined$ Opponent` is the opponent the controller chose answering instead of the controller.
+        const QString chooser = body.param(QStringLiteral("Defined")).trimmed();
+        out.opponentChooses = chooser == QLatin1String("Opponent");
+        if (!onlyKeys(body, choiceKeys) || (chooser != QLatin1String("You") && !out.opponentChooses)) {
             out.reasons.append(QStringLiteral("etbchoice:shape"));
             return true;
         }
@@ -2256,7 +2259,7 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     // t8-407: a line that names no victim at all filters only the source: the shield stops that source's damage to
     // anything (a player or a card), so any victim is read. Only the turn-long form: a once-only shield is used up by
     // the first victim of an event that damages several at once, so it stays manual.
-    const bool anyVictim = out.anyTarget && !out.nextOnly && out.redirectTo.isEmpty();
+    const bool anyVictim = out.anyTarget && out.redirectTo.isEmpty();
     const bool victimRead = (out.targetYou && !out.hasTargetCard) || (out.nextOnly && onlyCard) || anyVictim;
     // A redirect (`DamageTarget$ You` / `ReplacedSourceController`) is not a prevention: the shield has no field to
     // send the damage on, so it stays manual even when the victim is readable.
@@ -2798,9 +2801,19 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         return true;
     }
     if (replace.api == QLatin1String("ReplaceDamage")) {
+        // t8-647: a once-only shield ends in the self-exile tail (Dark Sphere's "the next time ... prevent half"); the
+        // server retires the Effect after the first damage event the line changes, as it does for ReplaceEffect.
         static const QSet<QString> keys = {"Amount"};
-        if (!prevention || !onlyKeys(replace, keys)) {
+        static const QSet<QString> keysWithTail = {"Amount", "SubAbility"};
+        const bool shieldTail =
+            replace.has(QStringLiteral("SubAbility")) &&
+            isSelfExileTailValue(face.svars.value(replace.param(QStringLiteral("SubAbility")).trimmed()));
+        if (!prevention || !onlyKeys(replace, shieldTail ? keysWithTail : keys)) {
             return false;
+        }
+        if (shieldTail) {
+            out.filter.retiresEffect = true;
+            out.filter.permanentReasons.append(QStringLiteral("prevent:RetiresEffect"));
         }
         QString amountText = replace.param(QStringLiteral("Amount")).trimmed();
         if (!amountText.startsWith(QLatin1String("ReplaceCount$"))) {
@@ -3291,6 +3304,11 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {
+            // A chain whose body is only a self-exile tail is not a real damage replacement — it's a prevention
+            // shield. Refuse when the entire chain is just the tail (no other step).
+            if (isSelfExileTailLink(link)) {
+                return count > 0;
+            }
             return true;
         }
         if (seen.contains(next)) {

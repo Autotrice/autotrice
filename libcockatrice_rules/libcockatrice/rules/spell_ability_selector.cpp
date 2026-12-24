@@ -26,17 +26,17 @@ Match both(Match a, Match b)
 /// through a play permission (`MayPlay$`), which the server notes for the spell it cast.
 bool isCastModeProp(const QString &prop)
 {
-    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource", "Blitz", "Surge"};
+    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource", "Blitz", "Surge", "Dash"};
     return modes.contains(prop);
 }
 
 /// Modes the server runs as a cast mode: it prices their alternative cost (server_mana.cpp) and the cast records
-/// the mode on the spell. Prowl, Sneak, Miracle, Harmonize, Madness and Mayhem are priced today; Blitz and Surge
-/// with this slice.
+/// the mode on the spell. Prowl, Sneak, Miracle, Harmonize, Madness and Mayhem are priced today; Blitz, Surge and
+/// Dash with this slice.
 bool castModeIsRunImpl(const QString &mode)
 {
-    static const QSet<QString> modes = {"Blitz",     "Surge",   "Prowl",  "Sneak",     "Miracle",
-                                        "Harmonize", "Madness", "Mayhem", "Flashback", "Buyback"};
+    static const QSet<QString> modes = {"Blitz",   "Surge",  "Prowl",     "Sneak",   "Miracle", "Harmonize",
+                                        "Madness", "Mayhem", "Flashback", "Buyback", "Dash"};
     return modes.contains(mode);
 }
 
@@ -44,8 +44,7 @@ bool castModeIsRunImpl(const QString &mode)
 /// that names one would never apply, so the word stays a reason and the card stays manual until the mode is run.
 bool castModeTheServerCannotRun(const QString &prop)
 {
-    static const QSet<QString> modes = {"Teamwork",  "Mutate",  "Warp",   "Bestow",
-                                        "Spectacle", "Disturb", "Emerge", "Dash"};
+    static const QSet<QString> modes = {"Teamwork", "Mutate", "Warp", "Bestow", "Spectacle", "Disturb", "Emerge"};
     return modes.contains(prop) && !castModeIsRunImpl(prop);
 }
 

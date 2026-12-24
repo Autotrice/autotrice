@@ -669,7 +669,7 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
             const CostModifier mod = CostModifier::fromAffinityKeyword(keyword, &affinity);
             // Lifelink on a damaging spell is refused at resolve (the server gains no life), so it stays by hand there.
             if (keyword != QLatin1String("Convoke") && keyword != QLatin1String("Lifelink") &&
-                keyword != QLatin1String("Cascade") && !(affinity && mod.isSupported())) {
+                keyword != QLatin1String("Cascade") && keyword != QLatin1String("Undaunted") && !(affinity && mod.isSupported())) {
                 result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
             }
             continue;

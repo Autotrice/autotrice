@@ -66,10 +66,11 @@ TEST(T5SelControllerOwnerRefs, UnresolvablePlayerSpecsStayUnsupported)
     // combat damage history) keeps them manual rather than answering Unknown forever.
     for (const char *text :
          {"ControlledBy NextOpponentToYourLeft", "ControlledBy ChoosingPlayer", "ControlledBy RememberedController",
-          "ControlledBy DelayTriggerRemembered", "ControlledBy Player.wasDealtCombatDamageThisTurnBySource",
-          "ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.Pirate GE3"}) {
+          "ControlledBy DelayTriggerRemembered", "ControlledBy Player.wasDealtCombatDamageThisTurnBySource"}) {
         EXPECT_FALSE(supported(text)) << text;
     }
+    // That many matching creatures is read since #3194 (Admiral Beckett Brass).
+    EXPECT_TRUE(supported("ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.Pirate GE3"));
 }
 
 TEST(T5SelControllerOwnerRefs, ControlledByYouAndOpponents)

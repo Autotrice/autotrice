@@ -50,7 +50,26 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
             return;
         }
     }
+    bool xPlus = false;
     if (!out.xCounter.isEmpty() && !out.xAddsBase) {
+        // MANA-X-PLUS: `Amount$ Y` with `SVar:Y:SVar$X/Plus.N` and `SVar:X:Count$xPaid` is X + N: the storage path
+        // of the battery's base amount plus X (Kyren Toy).
+        const QString yText = svars.value(amountText).trimmed();
+        const int slash = yText.indexOf(QLatin1String("/Plus."));
+        if (yText.startsWith(QLatin1String("SVar$")) && slash > 5 && tokens.size() == 1 && allSymbols(tokens)) {
+            bool plusOk = false;
+            const int plus = yText.mid(slash + 6).toInt(&plusOk);
+            if (plusOk && plus >= 1 && plus <= 10 &&
+                svars.value(yText.mid(5, slash - 5)).trimmed() == QLatin1String("Count$xPaid")) {
+                out.xAddsBase = true;
+                amount = plus;
+                xPlus = true;
+            }
+        }
+    }
+    if (xPlus) {
+        // handled above
+    } else if (!out.xCounter.isEmpty() && !out.xAddsBase) {
         // STORAGE-MANA: the amount is the X paid, so only an `Amount$` SVar that is `Count$xPaid`, of one fixed letter,
         // a choice of colours, or `Any`.
         const bool paidX = svars.value(amountText).trimmed() == QLatin1String("Count$xPaid");
@@ -1163,7 +1182,7 @@ bool selectorTestsNoType(const QString &selector, bool keepsCreature = false)
     // which cards it names.
     static const QSet<QString> props = {"Self", "Other", "Enchanted", "EnchantedBy", "EquippedBy", "YouCtrl", "OppCtrl",
                                         "tapped", "untapped", "attacking", "token", "YouDontOwn", "YouOwn",
-                                        "IsRemembered",
+                                        "IsRemembered", "impended",
                                         // Supertypes and the controller/owner references are not card types: a
                                         // layer-4 change leaves them as they were.
                                         "nonLegendary", "EnchantedPlayerCtrl", "EnchantedOwnerCtrl"};

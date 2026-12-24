@@ -73,11 +73,10 @@ bool parseAmount(const ScriptAbility &ability,
         reasons.append(expr.unsupported);
         return false;
     }
-    if (expr.usesLibraryCards() && !expr.libraryReadsOnlyCommanders()) {
-        // A ValidAll read limited to commanders you own is answered from the commanders list, not the library.
-        reasons.append(QStringLiteral("count:ValidLibrary"));
-        return false;
-    }
+    // A count over the cards of the controller's own library (`Count$ValidLibrary Creature.YouOwn`) is read by the
+    // server, which lists that library for the static (server_pt_statics populateSourceBoard); only the number leaves.
+    // A selector that looks at another player's library never parses (count_expr), and a board without the listing
+    // reads the count as unknown, so the cards stay manual.
     amount.negate = negate;
     amount.expr = expr;
     amount.perAffected = perAffected;
