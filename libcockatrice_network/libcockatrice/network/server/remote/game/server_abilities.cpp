@@ -331,12 +331,13 @@ void noteActivation(Server_Player *player,
                     const rules::ScriptAbility &ability,
                     const rules::ActivationRestriction &restriction)
 {
-    if (ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ManaReflected")) {
+    const bool loyalty = rules::isLoyaltyAbility(ability);
+    // A loyalty ability is never a mana ability (CR 605.1a), so one that adds mana is noted like any other (#2846).
+    if (!loyalty && (ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ManaReflected"))) {
         return; // whether a Mana line is a mana ability is not judged here (checkAbility keeps printed ones out)
     }
     QStringList kinds = activationKindsOfCost(rules::Cost::parse(ability.param(QStringLiteral("Cost"))));
-    if (ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
-        0) {
+    if (loyalty) {
         kinds.append(QStringLiteral("Loyalty"));
     }
     static const QRegularExpression xInCost(QStringLiteral("(^|[ <])X([ >/]|$)"));
@@ -405,25 +406,62 @@ namespace rules
 {
 namespace statics
 {
-bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness, int &bonus, QStringList &reasons);
+bool readTapPowerValue(const ScriptAbility &ability,
+                       int &kinds,
+                       bool &toughness,
+                       int &bonus,
+                       QStringList &reasons,
+                       const QMap<QString, QString> *svars,
+                       QString *validCard,
+                       int *powerMultiple);
 } // namespace statics
 } // namespace rules
 
 int tapPowerValueBonus(const rules::CardScriptLibrary &library, const Server_Card *card, int kinds, bool &toughness)
 {
-    const rules::CardFace *face = serverrules::faceOf(library, card);
-    if (!face) {
-        return 0;
+    // The statics that speak for @p card: its own, and those of the creatures on its controller's battlefield that
+    // name `Creature.YouCtrl` (every paying creature here is controlled by the player paying).
+    QList<const Server_Card *> sources;
+    sources.append(card);
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    for (const Server_Card *other : zone ? zone->getCards() : QList<Server_Card *>()) {
+        if (other != card && !other->getFaceDown() && serverrules::exists(other)) {
+            sources.append(other);
+        }
     }
     int bonus = 0;
-    for (const rules::ScriptAbility &ability : face->statics) {
-        int readKinds = 0;
-        int add = 0;
-        bool tough = false;
-        QStringList unread;
-        if (ability.api == QLatin1String("TapPowerValue") &&
-            rules::statics::readTapPowerValue(ability, readKinds, tough, add, unread) && (readKinds & kinds)) {
+    for (const Server_Card *source : sources) {
+        const rules::CardFace *face = serverrules::faceOf(library, source);
+        if (!face) {
+            continue;
+        }
+        for (const rules::ScriptAbility &ability : face->statics) {
+            if (ability.api != QLatin1String("TapPowerValue")) {
+                continue;
+            }
+            int readKinds = 0;
+            int add = 0;
+            int multiple = 0;
+            bool tough = false;
+            QString validCard;
+            QStringList unread;
+            if (!rules::statics::readTapPowerValue(ability, readKinds, tough, add, unread, &face->svars, &validCard,
+                                                   &multiple) ||
+                !(readKinds & kinds)) {
+                continue;
+            }
+            const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
+            if (validCard == QLatin1String("Card.Self")) {
+                if (source != card) {
+                    continue;
+                }
+            } else if (rules::ValidSelector::parse(validCard).matches(facts) != rules::Match::Yes) {
+                continue;
+            }
             bonus += add;
+            if (multiple > 0 && facts.powerKnown) {
+                bonus += multiple * qMax(0, facts.power);
+            }
             toughness = toughness || tough;
         }
     }
@@ -616,9 +654,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
             }
         }
     }
-    const bool loyaltyAbility =
-        ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
-        0;
+    const bool loyaltyAbility = rules::isLoyaltyAbility(ability);
     if (loyaltyAbility && source->getLoyaltyActCount(player->getGame()->getTurnEpoch()) >=
                               serverrules::loyaltyActivationLimit(player->getGame(), library, source)) {
         // One loyalty ability per planeswalker per turn (more with NumLoyaltyAct); manual play (moving the counters by
@@ -815,9 +851,7 @@ QString grantedAbilityRefusal(Server_Game *game,
     }
     // R2c1: a planeswalker given a loyalty ability counts it against its one-per-turn limit like a printed one, and
     // may not pay more loyalty than it has (CR 606.6).
-    if (granted.line.param(QStringLiteral("Planeswalker"))
-            .trimmed()
-            .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+    if (rules::isLoyaltyAbility(granted.line)) {
         if (source->getLoyaltyActCount(epoch) >= serverrules::loyaltyActivationLimit(game, library, source)) {
             return QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName());
         }
@@ -884,9 +918,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     const int limitKey = grantedAbilityLimitKey(grantToken);
     const int epoch = game->getTurnEpoch();
     // R2c1: a planeswalker's loyalty cost has nothing to choose, so the server pays it (CR 606.4).
-    const bool loyaltyAbility = granted.line.param(QStringLiteral("Planeswalker"))
-                                    .trimmed()
-                                    .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    const bool loyaltyAbility = rules::isLoyaltyAbility(granted.line);
     const rules::Cost loyaltyCost = rules::Cost::parse(granted.line.param(QStringLiteral("Cost")));
     // LOYALTY-X: a `SubCounter<X/LOYALTY>` cost is paid here too, with the X sent with the activation.
     const bool loyaltyOnly = loyaltyAbility && (loyaltyCost.loyaltyDelta().has_value() ||

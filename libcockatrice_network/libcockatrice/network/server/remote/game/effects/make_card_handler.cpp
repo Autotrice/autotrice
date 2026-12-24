@@ -158,6 +158,7 @@ public:
         }
         const QString zoneName = rules::makeCardZone(link.param(QStringLiteral("Zone")).trimmed());
         QString name = link.param(QStringLiteral("Name")).trimmed();
+        bool noNameLeft = false;
         if (name == QLatin1String("ChosenName")) {
             // Q3c: the name a NameCard link earlier in this resolve chose (kept for the resolve, not read from the
             // source permanent, which may hold an older choice).
@@ -168,8 +169,9 @@ public:
                 return reason;
             }
             name = *ctx.remembered->plannedChosenName;
+            noNameLeft = name.isEmpty();
         }
-        if (zoneName.isEmpty() || name.isEmpty() ||
+        if (zoneName.isEmpty() || (name.isEmpty() && !noNameLeft) ||
             link.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
             return manual;
         }
@@ -177,6 +179,9 @@ public:
         if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 1 ||
             amount > 20) {
             return manual;
+        }
+        if (noNameLeft) {
+            return {}; // every name is already chosen: there is nothing to conjure (#2806)
         }
         const rules::CardScriptLibrary::Lookup found = ctx.library->find(name);
         if (!found) {

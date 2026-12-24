@@ -143,6 +143,36 @@ const char *kScripts[][2] = {
                     "A:SP$ Draw | NumCards$ 2 | SubAbility$ DBPick\n"
                     "SVar:DBPick:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SubAbility$ DBGain\n"
                     "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
+    // Picks after an earlier step that remember what they took: the gate counts the cards of both.
+    {"twicediscard", "Name:Test Twice Discard\nManaCost:1 U\nTypes:Sorcery\n"
+                     "A:SP$ Draw | NumCards$ 2 | SubAbility$ DBFirst\n"
+                     "SVar:DBFirst:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | "
+                     "RememberDiscarded$ True | SubAbility$ DBSecond\n"
+                     "SVar:DBSecond:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | "
+                     "RememberDiscarded$ True | SubAbility$ DBGain\n"
+                     "SVar:DBGain:DB$ GainLife | LifeAmount$ 3 | ConditionCheckSVar$ Count | "
+                     "ConditionSVarCompare$ GE2\nSVar:Count:Remembered$Amount\n"},
+    // Remembered cards that are in a library when the resolve pauses.
+    {"millback", "Name:Test Mill Back\nManaCost:1 U\nTypes:Sorcery\n"
+                 "A:SP$ Mill | NumCards$ 2 | Defined$ You | RememberMilled$ True | SubAbility$ DBBack\n"
+                 "SVar:DBBack:DB$ ChangeZoneAll | ChangeType$ Card.YouOwn | Origin$ Graveyard | Destination$ Library | "
+                 "LibraryPosition$ -1 | RandomOrder$ True | SubAbility$ DBPick\n"
+                 "SVar:DBPick:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SubAbility$ DBGain\n"
+                 "SVar:DBGain:DB$ GainLife | LifeAmount$ X\nSVar:X:Remembered$CardManaCost\n"},
+    // A sought card goes back to the library before the pause, and is sought again after it.
+    {"seekagain", "Name:Test Seek Again\nManaCost:1 U\nTypes:Sorcery\n"
+                  "A:SP$ Seek | Type$ Planeswalker | RememberFound$ True | SubAbility$ DBBack\n"
+                  "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Hand | Destination$ Library | "
+                  "LibraryPosition$ -1 | SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | NumCards$ 2 | SubAbility$ DBPick\n"
+                  "SVar:DBPick:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SubAbility$ DBSeek\n"
+                  "SVar:DBSeek:DB$ Seek | Type$ Planeswalker\n"},
+    {"bouncediscard", "Name:Test Bounce Discard\nManaCost:1 U\nTypes:Sorcery\n"
+                      "A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Hand | "
+                      "SubAbility$ DBPick\n"
+                      "SVar:DBPick:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | "
+                      "RememberDiscarded$ True | SubAbility$ DBGain\n"
+                      "SVar:DBGain:DB$ GainLife | LifeAmount$ X\nSVar:X:Remembered$CardManaCost\n"},
     {"tokensacscry",
      "Name:Test Token Sac Scry\nManaCost:1 B\nTypes:Sorcery\n"
      "A:SP$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | SubAbility$ DBSac\n"
@@ -197,21 +227,17 @@ std::string makeDeck()
     for (const auto &[path, _text] : kScripts) {
         (void)path;
     }
-    for (const char *name : {"Test Bear",           "Test Rock",
-                             "Test Leaf",           "Test Enchantment",
-                             "Test Ench Bear",      "Test Desert",
-                             "Test Forest",         "Test Dryad",
-                             "Test Walker",         "Test Serum",
-                             "Test Nightmares",     "Test Recoil",
-                             "Test Fording",        "Test Smallpox",
-                             "Test Death Cloud",    "Test Blightning",
-                             "Test Trailing Life",  "Test Draw Dis Gain",
-                             "Test Token Sac Scry", "Test Witness",
-                             "Test Destroy Sac",    "Test Parent Discard",
-                             "Test Parent Sac",     "Test Clash Discard",
-                             "Test Watcher",        "Test Recoil Untapped",
-                             "Test Scry Dmg",       "Test Rem Grave",
-                             "Test Rem Steal"}) {
+    for (const char *name : {"Test Bear",          "Test Rock",           "Test Twice Discard",
+                             "Test Mill Back",     "Test Seek Again",     "Test Bounce Discard",
+                             "Test Leaf",          "Test Enchantment",    "Test Ench Bear",
+                             "Test Desert",        "Test Forest",         "Test Dryad",
+                             "Test Walker",        "Test Serum",          "Test Nightmares",
+                             "Test Recoil",        "Test Fording",        "Test Smallpox",
+                             "Test Death Cloud",   "Test Blightning",     "Test Trailing Life",
+                             "Test Draw Dis Gain", "Test Token Sac Scry", "Test Witness",
+                             "Test Destroy Sac",   "Test Parent Discard", "Test Parent Sac",
+                             "Test Clash Discard", "Test Watcher",        "Test Recoil Untapped",
+                             "Test Scry Dmg",      "Test Rem Grave",      "Test Rem Steal"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -538,6 +564,108 @@ TEST_F(F17PauseMultiTest, DrawThenScrySeesPostDrawTopCardsAndUndoesAtomically)
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().at(0)->getName(), drawnName);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().at(1)->getName(), top1Name);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().at(2)->getName(), top2Name);
+}
+
+TEST_F(F17PauseMultiTest, TwoRememberingDiscardsAfterADrawAreBothCounted)
+{
+    for (const int handSize : {2, 1}) {
+        startGame();
+        Server_Card *spell = put(players[0], "Test Twice Discard", ZoneNames::STACK);
+        clearHand(players[0]);
+        if (handSize == 1) {
+            // Only one card left to draw, so the second discard finds an empty hand.
+            Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+            while (deck->getCards().size() > 1) {
+                GameEventStorage ges;
+                CardToMove move;
+                move.set_card_id(0);
+                ASSERT_EQ(players[0]->moveCard(ges, deck, {&move}, zone(players[0], ZoneNames::EXILE), 0, 0),
+                          Response::RespOk);
+            }
+        }
+        const int life = players[0]->getLifeTotal();
+        const int grave = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeReason(ges).toStdString();
+        for (int i = 0; i < handSize && game->getPendingResolve(); ++i) {
+            ASSERT_EQ(answer(players[0], {0}, ges), Response::RespOk);
+        }
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().isEmpty());
+        EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave + handSize + 1);
+        EXPECT_EQ(players[0]->getLifeTotal(), handSize == 2 ? life + 3 : life);
+        GameEventStorage undoGes;
+        ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+        EXPECT_EQ(players[0]->getLifeTotal(), life);
+        EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave);
+        delete game;
+        game = nullptr;
+    }
+}
+
+TEST_F(F17PauseMultiTest, RememberedCardsBackInTheLibraryAreStillThoseCardsAfterAPause)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Mill Back", ZoneNames::STACK);
+    put(players[0], "Test Forest", ZoneNames::HAND);
+    put(players[0], "Test Leaf", ZoneNames::HAND);
+    for (const char *name : {"Test Rock", "Test Walker"}) { // mana values 2 and 3, on top of the library
+        Server_Card *top = put(players[0], name, ZoneNames::HAND);
+        ASSERT_NE(top, nullptr);
+        CardToMove move;
+        move.set_card_id(top->getId());
+        GameEventStorage moveGes;
+        ASSERT_EQ(players[0]->moveCard(moveGes, zone(players[0], ZoneNames::HAND), {&move},
+                                       zone(players[0], ZoneNames::DECK), 0, 0),
+                  Response::RespOk);
+    }
+    ASSERT_EQ(names(players[0], ZoneNames::DECK).mid(0, 2), (QStringList{"Test Walker", "Test Rock"}));
+    const int life = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeReason(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << noticeReason(ges).toStdString();
+    ASSERT_EQ(answer(players[0], {0}, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 5);
+}
+
+TEST_F(F17PauseMultiTest, ACardBackInTheLibraryIsFoundAgainAfterAPause)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Seek Again", ZoneNames::STACK);
+    put(players[0], "Test Walker", ZoneNames::EXILE);
+    clearHand(players[0]);
+    ASSERT_EQ(names(players[0], ZoneNames::DECK).count("Test Walker"), 1) << "only one card can be sought";
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeReason(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << noticeReason(ges).toStdString();
+    ASSERT_EQ(names(players[0], ZoneNames::DECK).count("Test Walker"), 1) << noticeReason(ges).toStdString();
+    ASSERT_EQ(answer(players[0], {0}, ges), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::HAND).count("Test Walker"), 1);
+}
+
+TEST_F(F17PauseMultiTest, ARememberingDiscardAfterABounceReadsTheChosenCard)
+{
+    startGame();
+    Server_Card *walker = put(players[0], "Test Walker", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Bounce Discard", ZoneNames::STACK);
+    clearHand(players[0]);
+    put(players[0], "Test Forest", ZoneNames::HAND);
+    ASSERT_EQ(arrow(players[0], spell, walker), Response::RespOk);
+    const int life = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeReason(ges).toStdString();
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.options.size(), 2) << "the card that came back can be discarded";
+    Server_Card *returned = named(players[0], ZoneNames::HAND, "Test Walker");
+    ASSERT_NE(returned, nullptr);
+    ASSERT_EQ(answer(players[0], {optionIndex(pending, returned->getId())}, ges), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::HAND), QStringList{"Test Forest"});
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 3) << "its mana value is 3";
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::TABLE), QStringList{"Test Walker"});
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
 }
 
 TEST_F(F17PauseMultiTest, TakenByNightmaresExilingOnlyEnchantmentSkipsScryWithoutLeakingLibrary)

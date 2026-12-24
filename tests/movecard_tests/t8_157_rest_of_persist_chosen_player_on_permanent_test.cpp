@@ -97,6 +97,11 @@ const char *kScripts[][2] = {
     {"rack", "Name:Test Rack\nManaCost:4\nTypes:Artifact\nK:ETBReplacement:Other:ChooseP\n"
              "SVar:ChooseP:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent\n"
              "S:Mode$ Continuous | Affected$ Player.Chosen | SetMaxHandSize$ 4\n"},
+    // #3153: a trigger whose only link is ChoosePlayer (Beckoning Will-o'-Wisp's shape).
+    {"wisp", "Name:Test Wisp\nManaCost:2\nTypes:Creature Spirit\nPT:1/1\n"
+             "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ ChooseP | "
+             "TriggerDescription$ When CARDNAME enters, choose an opponent.\n"
+             "SVar:ChooseP:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -104,7 +109,8 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Rack", "main");
-    for (int i = 0; i < 40; ++i) {
+    deck.addCard("Test Wisp", "main");
+    for (int i = 0; i < 39; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -187,12 +193,12 @@ protected:
     }
 
     /// Brings the Rack to hand and puts it on the battlefield with a client's Command_MoveCard (the enters hook runs).
-    Server_Card *enterRack(Server_Player *player)
+    Server_Card *enterRack(Server_Player *player, const QString &name = QStringLiteral("Test Rack"))
     {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
         Server_Card *inHand = nullptr;
         for (int i = 0; i < deck->getCards().size() && !inHand; ++i) {
-            if (deck->getCards()[i]->getName() == QLatin1String("Test Rack")) {
+            if (deck->getCards()[i]->getName() == name) {
                 CardToMove cardMove;
                 cardMove.set_card_id(i);
                 GameEventStorage ges;
@@ -289,4 +295,41 @@ TEST_F(ChosenPlayerTest, WithoutAChoiceNobodyIsAffected)
     startGame();
     EXPECT_FALSE(exceedsAt(5)); // P0
     EXPECT_FALSE(exceedsAt(5)); // P1
+}
+
+TEST_F(ChosenPlayerTest, AChoosePlayerOnlyTriggerStoresTheChoiceAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *wisp = enterRack(players[0], QStringLiteral("Test Wisp"));
+    ASSERT_NE(wisp, nullptr);
+    EXPECT_EQ(wisp->getChosenPlayerId(), -1) << "nothing is chosen before the trigger resolves";
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr) << "the enters trigger is offered";
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(offer->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(resolveCmd, rc, ges), Response::RespOk)
+        << "a ChoosePlayer-only trigger is automated";
+    if (wisp->getChosenPlayerId() == -1) { // the one opponent may still be asked
+        ASSERT_NE(pendingId(), 0u) << "the trigger neither chose nor asked";
+        Command_PromptResponse answer;
+        answer.set_prompt_id(pendingId());
+        answer.add_option(0);
+        GameEventStorage done;
+        ResponseContainer rc2(0);
+        players[0]->cmdPromptResponse(answer, rc2, done);
+    }
+    EXPECT_EQ(wisp->getChosenPlayerId(), players[1]->getPlayerId());
+
+    Command_UndoResolve undo;
+    ResponseContainer urc(0);
+    GameEventStorage uges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, urc, uges), Response::RespOk);
+    EXPECT_EQ(wisp->getChosenPlayerId(), -1);
 }

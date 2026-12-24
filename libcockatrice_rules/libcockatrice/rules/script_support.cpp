@@ -163,9 +163,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Cleanup", {}},
         // The memory links a static chain runs: remember the trigger's own objects, a selector over a zone
         // (RememberAll$ with RememberZone$), the cards an earlier link made (ImprintCards$) or drop named objects
-        // (ForgetObjects$). NoteNumber$ and the noted-card family stay manual.
+        // (ForgetObjects$). NoteCards$ Self | NoteCardsFor$ <name> notes the Defined$ players under a name, read back
+        // as Player.NotedFor<name>, and ClearNotedCardsFor$ drops the names. NoteNumber$ stays manual.
         {"Bookkeeping",
-         {"Defined", "RememberObjects", "RememberAll", "RememberZone", "ImprintCards", "ForgetObjects", "SubAbility"}},
+         {"Defined", "RememberObjects", "RememberAll", "RememberZone", "ImprintCards", "ForgetObjects", "SubAbility",
+          "NoteCards", "NoteCardsFor", "ClearNotedCardsFor"}},
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
         {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -505,6 +507,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
             return scope.hasTriggeredTargets;
         case PlayerSpec::Kind::TriggeredSourceController:
             return scope.hasTriggeredSourceController;
+        case PlayerSpec::Kind::NotedFor:
+            return true; // the game keeps the noted players; an unnoted name is the empty set
         // `A & B`: every part must be one the trigger supplies.
         case PlayerSpec::Kind::Combined: {
             const PlayerSpec combined = PlayerSpec::parse(who);
@@ -3393,6 +3397,22 @@ void checkParams(const ScriptAbility &ability,
                 reasons.append(DefinedSpec::parse(ability.param(key)).reasons(ability.api, true));
             }
         }
+        // The noted-player family: `NoteCards$ Self | NoteCardsFor$ <name>` notes the Defined$ players (the cards
+        // they note are themselves); `ClearNotedCardsFor$ <names>` drops those names. Only the Self form is read.
+        const QString noteCards = ability.param(QStringLiteral("NoteCards")).trimmed();
+        const QString noteFor = ability.param(QStringLiteral("NoteCardsFor")).trimmed();
+        if (ability.has(QStringLiteral("NoteCards")) || ability.has(QStringLiteral("NoteCardsFor"))) {
+            if (noteCards != QLatin1String("Self") || noteFor.isEmpty() || noteFor.contains(QLatin1Char(','))) {
+                reasons.append(QStringLiteral("param:Bookkeeping.NoteCards"));
+            }
+            if (!ability.has(QStringLiteral("Defined"))) {
+                reasons.append(QStringLiteral("param:Bookkeeping.NoteCardsFor"));
+            }
+        }
+        if (ability.has(QStringLiteral("ClearNotedCardsFor")) &&
+            ability.param(QStringLiteral("ClearNotedCardsFor")).trimmed().isEmpty()) {
+            reasons.append(QStringLiteral("param:Bookkeeping.ClearNotedCardsFor"));
+        }
         const QString rememberAll = ability.param(QStringLiteral("RememberAll")).trimmed();
         if (!rememberAll.isEmpty()) {
             for (const QString &part : ValidSelector::unsupportedWithSVars(rememberAll, svars)) {
@@ -5787,6 +5807,7 @@ bool staticChainAsksNothing(const CardFace &face,
                 // Only the memory forms the resolve reads; NoteNumber$ and the noted-card resets stay manual.
                 static const QSet<QString> memory = {"Defined",      "RememberObjects", "RememberAll", "RememberZone",
                                                      "ImprintCards", "ForgetObjects",   "SubAbility"};
+                // A note write reads game-level state, not this trigger's memory: it stays with the spell chains.
                 if (!memory.contains(param.first)) {
                     return false;
                 }
@@ -6653,6 +6674,14 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             ability.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("TriggeredDefender") &&
             !triggerScope.hasTriggeredDefendingPlayer) {
             registeredReasons.append(QStringLiteral("param:ChangeZone.Attacking"));
+        }
+        // DIG-ATTACKING-DEFENDER: `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` on a
+        // Dig reads the defending player of the trigger's event, so it stands only in an attack trigger's chain.
+        if (ability.api == QLatin1String("Dig") &&
+            ability.param(QStringLiteral("Attacking")).trimmed() ==
+                QLatin1String("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer") &&
+            !triggerScope.hasTriggeredDefendingPlayer) {
+            registeredReasons.append(QStringLiteral("param:Dig.Attacking"));
         }
         // BLOCKING-TRIGGERED-ATTACKER: `Blocking$ TriggeredAttacker` (Aetherplasm) reads the attacking creature of
         // the trigger's event, so it stands only in a trigger chain whose event names one.

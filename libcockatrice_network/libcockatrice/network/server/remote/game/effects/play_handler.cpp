@@ -1065,6 +1065,9 @@ public:
         QString name;
         if (ctx.remembered && ctx.remembered->plannedChosenName) {
             name = *ctx.remembered->plannedChosenName;
+            if (name.isEmpty()) {
+                return {}; // every name is already chosen: there is nothing to copy (#2806)
+            }
         } else if (ctx.sourcePermanent) {
             name = ctx.sourcePermanent->getChosenName();
         }

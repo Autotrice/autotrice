@@ -124,6 +124,12 @@ TEST(T6GateSvarCompareA, BranchLegacyCountFormsStayManual)
                               QStringLiteral("param:Branch.BranchConditionSVar")))
             << body;
     }
+    // Whether the spell was foretold is read since #3253.
+    CardFace foretold;
+    foretold.svars.insert(QStringLiteral("X"), QStringLiteral("Count$Foretold.1.0"));
+    foretold.svars.insert(QStringLiteral("Side"), QStringLiteral("DB$ Draw | NumCards$ 1"));
+    EXPECT_EQ(chainReasons(foretold, QStringLiteral("DB$ Branch | BranchConditionSVar$ X | TrueSubAbility$ Side")),
+              QStringList{});
 }
 
 TEST(T6GateSvarCompareA, RuntimeStoredSVarGates)
