@@ -129,6 +129,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = JumpStart; // KW-JUMPSTART
     } else if (name == QLatin1String("Aftermath")) {
         spec.kind = Aftermath; // KW-AFTERMATH
+    } else if (name == QLatin1String("Plot")) {
+        spec.kind = Plot; // KW-PLOT
     } else if (name == QLatin1String("Splice")) {
         spec.kind = Splice; // SPLICE: an additional cost of the spell it is spliced onto
     } else {
@@ -205,6 +207,11 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     // KW-SNEAK: only a mana cost; returning an unblocked attacker is the server's additional cost.
     if (spec.kind == Sneak && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("sneak:cost:") + spec.cost.parts.first().kind);
+    }
+
+    // KW-PLOT: only a mana cost; the plot special action charges it from the pool.
+    if (spec.kind == Plot && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("plot:cost:") + spec.cost.parts.first().kind);
     }
 
     // SPLICE: this slice charges a mana cost; a non-mana splice cost (pay life, discard, ...) stays manual until the

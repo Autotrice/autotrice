@@ -3104,14 +3104,18 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         // A payment is undone only while its spell is still on the stack it was paid on. KW-MORPH: a turn-face-up
         // payment, while its permanent is still on the battlefield face up.
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
-        Server_CardZone *foretoldIn =
-            record.foretoldRecorded ? player->getZones().value(ZoneNames::EXILE, nullptr) : nullptr;
+        Server_CardZone *foretoldIn = (record.foretoldRecorded || record.plotRecorded)
+                                          ? player->getZones().value(ZoneNames::EXILE, nullptr)
+                                          : nullptr;
         const Server_Card *spell = record.turnedUpRecorded ? (table ? table->getCard(record.cardId) : nullptr)
                                    : foretoldIn            ? foretoldIn->getCard(record.cardId)
                                    : stack                 ? stack->getCard(record.cardId)
                                                            : nullptr;
         if (record.foretoldRecorded && (!spell || !spell->getFaceDown() || spell->getForetoldEpoch() < 0)) {
             return QStringLiteral("the foretold card is no longer in exile");
+        }
+        if (record.plotRecorded && (!spell || spell->getPlottedEpoch() < 0)) {
+            return QStringLiteral("the plotted card is no longer in exile");
         }
         if (record.turnedUpRecorded && (!spell || spell->getName() != record.cardName)) {
             return QStringLiteral("the permanent turned face up is no longer on the battlefield");
@@ -3419,8 +3423,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             mutators::setCardCounterByType(ges, player->getPlayerId(), table, source, record.xCounter, record.xBefore);
         }
     }
-    if (record.foretoldRecorded && record.kind == ManaRecord::PayCost) {
-        // FORETELL-PAY: foretelling is undone as a whole: the card goes back to hand (which ends it being foretold).
+    if ((record.foretoldRecorded || record.plotRecorded) && record.kind == ManaRecord::PayCost) {
+        // FORETELL-PAY / KW-PLOT: foretelling is undone as a whole: the card goes back to hand (which ends it being
+        // foretold).
         Server_CardZone *exiled = player->getZones().value(ZoneNames::EXILE, nullptr);
         Server_CardZone *hand = player->getZones().value(ZoneNames::HAND, nullptr);
         if (exiled && hand && exiled->getCard(record.cardId)) {
@@ -5425,6 +5430,34 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         result.issues << QStringLiteral("priced with its Foretell cost");
                     }
                 }
+                // KW-PLOT (CR 702.170d): a plotted card cast from exile is cast without paying its mana cost, but
+                // not in the turn it was plotted, and only as a sorcery (own main phase, empty stack). Plotted by the
+                // keyword's special action or by an `AlterAttribute Plotted` effect: both record the epoch.
+                if (!freeThroughStatic && spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE) &&
+                    spell->getPlottedEpoch() >= 0) {
+                    if (spell->getPlottedEpoch() >= game->getTurnEpoch()) {
+                        return refusedPayment(result,
+                                              QStringLiteral("plotted this turn: it can be cast on a later turn"));
+                    }
+                    bool otherOnStack = false;
+                    for (const StackRef &ref : game->getStackOrder()) {
+                        if (!(ref.playerId == player->getPlayerId() && ref.cardId == spell->getId())) {
+                            otherOnStack = true;
+                            break;
+                        }
+                    }
+                    const int phase = game->getActivePhase(); // the two main phases are 3 and 9
+                    if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) ||
+                        otherOnStack) {
+                        return refusedPayment(
+                            result,
+                            QStringLiteral("a plotted card is cast only in your main phase with an empty stack"));
+                    }
+                    keywordAltApplied = true;
+                    cost.mana = rules::ManaCost{};
+                    cost.empty = cost.parts.isEmpty() && !cost.tap && !cost.untap;
+                    result.issues << QStringLiteral("cast without paying its mana cost (Plot)");
+                }
                 // KW-AFTERMATH (CR 702.127a): the non-Aftermath half can't be cast from the graveyard unless another
                 // effect or keyword allows casting the card from there (Flashback, Escape, Jump-start, Retrace,
                 // Harmonize, Mayhem, or a MayPlay / granted-Flashback permission).
@@ -6453,6 +6486,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 purpose.turnUpKeyword = request.turnUpKeyword;
                 break;
             case rules::SpendPurpose::Foretell:
+            case rules::SpendPurpose::Plot:
             default:
                 break; // the card in hand is hidden from the others: no facts of it are given
         }

@@ -128,14 +128,13 @@ TEST(T8_387ActingPlayerReaderDefinedP2, PumpAllActsForTheEarlierLinksTarget)
                        "KW$ HIDDEN This card doesn't untap during your next untap step. | Duration$ Permanent\n"))));
 }
 
-// Concussive Bolt: "target creature's controller ... creatures they control get +2/+0" - the pump arm cannot
-// read a Defined player yet (pump_arm.cpp is owned by another slice), so this form stays manual.
-TEST(T8_387ActingPlayerReaderDefinedP2, PumpAllForTheTargetsControllerStaysManual)
+// Concussive Bolt: "target creature's controller ... creatures they control get +2/+0" - the pump arm reads the
+// Defined player through the shared resolver (the targeted player, else the targeted card's controller).
+TEST(T8_387ActingPlayerReaderDefinedP2, PumpAllForTheTargetsControllerIsRead)
 {
-    expectRefused(check(card(QStringLiteral("DealDamage | ValidTgts$ Creature | NumDmg$ 4 | SubAbility$ DBPump"),
-                             QStringLiteral("SVar:DBPump:DB$ PumpAll | Defined$ TargetedOrController | ValidCards$ "
-                                            "Creature | NumAtt$ +2\n"))),
-                  "param:PumpAll.Defined");
+    expectRead(check(card(QStringLiteral("DealDamage | ValidTgts$ Creature | NumDmg$ 4 | SubAbility$ DBPump"),
+                          QStringLiteral("SVar:DBPump:DB$ PumpAll | Defined$ TargetedOrController | ValidCards$ "
+                                         "Creature | NumAtt$ +2\n"))));
 }
 
 // Thieving Amalgam: "you manifest the top card of that player's library" - the top of a triggered player's

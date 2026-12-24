@@ -217,6 +217,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         foretoldEpoch = -1;
         foretoldGrantedCost.clear();
     }
+    // KW-PLOT: a plotted card stays plotted in exile and while it is cast from there; any other move ends it.
+    if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
+        plottedEpoch = -1;
+    }
     // KW-SUSPEND: a suspend cast lasts while the spell resolves onto the battlefield; any other move ends it.
     if (fromZone != toZone && !(fromZone == ZoneNames::STACK && toTable)) {
         suspendCastBy = -1;
