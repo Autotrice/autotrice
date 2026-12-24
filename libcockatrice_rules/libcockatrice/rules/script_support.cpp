@@ -8178,9 +8178,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             bool expanded = false;
             for (const ScriptAbility &r : face.replacements) {
                 const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-                expanded = expanded ||
-                           (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
-                            spec.enterPrompt.svar == QLatin1String("UnleashChoice") && spec.enterPrompt.reasons.isEmpty());
+                expanded = expanded || (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
+                                        spec.enterPrompt.svar == QLatin1String("UnleashChoice") &&
+                                        spec.enterPrompt.reasons.isEmpty());
             }
             int unleashLines = 0;
             for (const QString &k : face.keywords) {

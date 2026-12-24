@@ -1560,21 +1560,21 @@ CardScript CardScript::parse(const QString &text)
                           QStringLiteral("DB$ Animate | Defined$ Self | Keywords$ Haste | Duration$ Permanent | "
                                          "SpellDescription$ Haste"));
     }
-    // KW-UNLEASH (CR 702.98): "you may have this creature enter with a +1/+1 counter on it. It can't block as long as it
-    // has a +1/+1 counter on it." An enters replacement asking a choice between the counter and nothing, plus a static
-    // that reads the creature's current counters (so a counter put on it later stops its blocking too). Written for a
-    // face with exactly one plain `Unleash` line, and only while the face has none of the SVar names (otherwise manual).
+    // KW-UNLEASH (CR 702.98): "you may have this creature enter with a +1/+1 counter on it. It can't block as long as
+    // it has a +1/+1 counter on it." An enters replacement asking a choice between the counter and nothing, plus a
+    // static that reads the creature's current counters (so a counter put on it later stops its blocking too). Written
+    // for a face with exactly one plain `Unleash` line, and only while the face has none of the SVar names (otherwise
+    // manual).
     for (CardFace &face : script.faces) {
         auto free = [&face](const char *name) { return !face.svars.contains(QLatin1String(name)); };
-        const bool plain = std::count_if(face.keywords.cbegin(), face.keywords.cend(), [](const QString &k) {
-                               return k.trimmed() == QLatin1String("Unleash");
-                           }) == 1;
+        const bool plain = std::count_if(face.keywords.cbegin(), face.keywords.cend(),
+                                         [](const QString &k) { return k.trimmed() == QLatin1String("Unleash"); }) == 1;
         if (!plain || !free("UnleashChoice") || !free("UnleashCounter") || !free("UnleashNone")) {
             continue;
         }
-        face.replacements.append(ScriptAbility::parse(
-            QStringLiteral("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ UnleashChoice | "
-                           "Description$ Unleash (You may have this creature enter with a +1/+1 counter on it.)")));
+        face.replacements.append(ScriptAbility::parse(QStringLiteral(
+            "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ UnleashChoice | "
+            "Description$ Unleash (You may have this creature enter with a +1/+1 counter on it.)")));
         face.statics.append(ScriptAbility::parse(
             QStringLiteral("Mode$ CantBlock | ValidCard$ Card.Self+counters_GE1_P1P1 | Description$ Unleash (This "
                            "creature can't block as long as it has a +1/+1 counter on it.)")));

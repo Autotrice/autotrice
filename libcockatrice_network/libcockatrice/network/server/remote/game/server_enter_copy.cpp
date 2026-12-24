@@ -149,9 +149,8 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         const bool grantsCounter = branch.api == QLatin1String("PutCounter");
         const bool grantsHaste = branch.api == QLatin1String("Animate");
         const bool grantsNothing = branch.api == QLatin1String("Pump"); // KW-UNLEASH: "no counter"
-        if (!spec.branchSvars.contains(keys.first()) ||
-            (!grantsCounter && !grantsHaste && !grantsNothing &&
-             !rules::CopySpec::parse(branch, face->svars, branchSpec))) {
+        if (!spec.branchSvars.contains(keys.first()) || (!grantsCounter && !grantsHaste && !grantsNothing &&
+                                                         !rules::CopySpec::parse(branch, face->svars, branchSpec))) {
             return Response::RespContextError;
         }
         if (grantsCounter || grantsHaste || grantsNothing) {
