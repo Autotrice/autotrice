@@ -3644,6 +3644,19 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         ges.enqueueGameEvent(event, playerId);
         return unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
     }
+    // CAST-RESTRICT: unearth is an activated ability, so CantBeActivated (split second) reaches it in the graveyard.
+    {
+        static const rules::ScriptAbility unearthAbility = rules::ScriptAbility::parse(QStringLiteral("AB$ Unearth"));
+        if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &unearthAbility);
+            !forbidden.isEmpty()) {
+            gaplog::recordGap(game, QStringLiteral("refused:unearth"), cardName, {}, QStringLiteral("CantBeActivated"),
+                              forbidden, QStringLiteral("activate"));
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason(forbidden.toStdString());
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
+    }
 
     QStringList issues;
     bool paidNow = false;

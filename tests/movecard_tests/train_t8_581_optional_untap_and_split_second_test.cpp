@@ -141,13 +141,15 @@ const char *kScripts[][2] = {
     {"shackles", "Name:Test Shackles\nManaCost:3\nTypes:Artifact\n"
                  "K:You may choose not to untap CARDNAME during your untap step.\n"},
     {"cycler", "Name:Test Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Cycling:2\n"},
+    {"phoenix", "Name:Test Phoenix\nManaCost:2 R\nTypes:Creature Bird\nPT:2/2\nK:Unearth:0\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Grip", "Test Red Spell", "Test Rock", "Tap Rock", "Test Shackles", "Test Cycler"}) {
+    for (const char *name :
+         {"Test Grip", "Test Red Spell", "Test Rock", "Tap Rock", "Test Shackles", "Test Cycler", "Test Phoenix"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -458,6 +460,23 @@ TEST_F(SplitSecondTest, TheSplitSecondSpellItselfAndCyclingFromHandAreHandledOnT
     cmd.set_cycle(true);
     EXPECT_NE(p->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(zone(p, ZoneNames::HAND)->getCard(cycler->getId()), cycler);
+}
+
+TEST_F(SplitSecondTest, UnearthFromTheGraveyardIsRefusedWhileASplitSecondSpellIsOnTheStack)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *phoenix = place(p, "Test Phoenix", ZoneNames::DECK, ZoneNames::GRAVE);
+    ASSERT_NE(phoenix, nullptr);
+    place(p, "Test Grip", ZoneNames::DECK, ZoneNames::STACK);
+    GameEventStorage ges;
+    Command_ActivateAbility cmd;
+    cmd.set_zone(ZoneNames::GRAVE);
+    cmd.set_card_id(phoenix->getId());
+    cmd.set_ability_index(0);
+    cmd.set_unearth(true);
+    EXPECT_NE(p->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCard(phoenix->getId()), phoenix);
 }
 
 TEST_F(SplitSecondTest, AFaceDownCardOnTheStackRestrictsNothing)
