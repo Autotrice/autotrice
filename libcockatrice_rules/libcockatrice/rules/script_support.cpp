@@ -145,7 +145,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
          {"CounterType", "CounterType2", "CounterNum", "CounterNum2", "ValidCards", "ValidCards2", "ValidTgts",
-          "RememberAmount", "RememberPut"}},
+          "RememberAmount", "RememberPut", "ValidZone"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "ValidCard", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration",
@@ -3604,6 +3604,11 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         if (api == QLatin1String("PutCounterAll")) {
             if (!ability.has(QStringLiteral("ValidCards"))) {
                 reasons.append(QStringLiteral("valid:PutCounterAll.nothing-valid"));
+            }
+            // ZONE-FILTER: the server scans the battlefield, or exile for `ValidZone$ Exile` (suspended cards).
+            if (ability.has(QStringLiteral("ValidZone")) &&
+                ability.param(QStringLiteral("ValidZone")).trimmed() != QLatin1String("Exile")) {
+                reasons.append(QStringLiteral("param:PutCounterAll.ValidZone"));
             }
             // The second set needs its own kind; without one, its selector and amount would be ignored.
             if ((ability.has(QStringLiteral("ValidCards2")) || ability.has(QStringLiteral("CounterNum2"))) &&
