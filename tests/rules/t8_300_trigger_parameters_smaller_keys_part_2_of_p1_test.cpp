@@ -159,8 +159,8 @@ TEST(T8300TriggerParameters, SpellCastValidActivatingPlayerUsesTheSharedPlayerFi
                  {"Player.Active", TriggerSpec::PlayerFilter::Any, true, false},
                  {"Player.EnchantedBy", TriggerSpec::PlayerFilter::EnchantedPlayer, false, true}};
     for (const auto &w : words) {
-        const QByteArray line = QByteArray("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ ") + w.word +
-                                " | Execute$ X";
+        const QByteArray line =
+            QByteArray("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ ") + w.word + " | Execute$ X";
         const TriggerSpec s = parseTrigger(line.constData());
         EXPECT_TRUE(s.supported()) << w.word;
         EXPECT_EQ(s.activator, w.filter) << w.word;
