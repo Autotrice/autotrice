@@ -163,11 +163,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Cleanup", {}},
         // The memory links a static chain runs: remember the trigger's own objects, a selector over a zone
         // (RememberAll$ with RememberZone$), the cards an earlier link made (ImprintCards$) or drop named objects
-        // (ForgetObjects$). NoteCards$ Self | NoteCardsFor$ <name> notes the Defined$ players under a name, read back as
-         // Player.NotedFor<name>, and ClearNotedCardsFor$ drops the names. NoteNumber$ stays manual.
+        // (ForgetObjects$). NoteCards$ Self | NoteCardsFor$ <name> notes the Defined$ players under a name, read back
+        // as Player.NotedFor<name>, and ClearNotedCardsFor$ drops the names. NoteNumber$ stays manual.
         {"Bookkeeping",
          {"Defined", "RememberObjects", "RememberAll", "RememberZone", "ImprintCards", "ForgetObjects", "SubAbility",
-           "NoteCards", "NoteCardsFor", "ClearNotedCardsFor"}},
+          "NoteCards", "NoteCardsFor", "ClearNotedCardsFor"}},
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
         {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.

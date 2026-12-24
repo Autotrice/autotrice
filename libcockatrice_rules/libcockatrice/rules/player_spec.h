@@ -152,7 +152,8 @@ struct PlayerSpec
         /// `Player.isMonarch`: the player holding the monarch designation (a game-wide one, so at most one player).
         IsMonarch,
         /// `Player.NotedFor<name>`: the players a Bookkeeping `NoteCards$ Self | NoteCardsFor$ <name>` link noted and a
-        /// `ClearNotedCardsFor$` link has not cleared yet (the game keeps one set per name). The name is @ref notedName.
+        /// `ClearNotedCardsFor$` link has not cleared yet (the game keeps one set per name). The name is @ref
+        /// notedName.
         NotedFor,
         /// `Player.controlsCreature.<selector>`: the players controlling a creature matching `selector`.
         ControlsCreature,
