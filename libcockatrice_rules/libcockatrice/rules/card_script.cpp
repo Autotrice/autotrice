@@ -941,7 +941,7 @@ CardScript CardScript::parse(const QString &text)
                               QStringLiteral("DB$ Effect | StaticAbilities$ WarpPlay | RememberObjects$ Remembered | "
                                              "Duration$ Permanent | ForgetOnMoved$ Exile | SubAbility$ WarpClean"));
             face.svars.insert(QStringLiteral("WarpPlay"),
-                              QStringLiteral("Mode$ Continuous | MayPlay$ True | MayPlayLaterTurn$ True | "
+                              QStringLiteral("Mode$ Continuous | MayPlay$ True | MayPlayPlayer$ CardOwner | MayPlayLaterTurn$ True | "
                                              "Affected$ Card.IsRemembered | AffectedZone$ Exile | Description$ You "
                                              "may cast it from exile on a later turn."));
             face.svars.insert(QStringLiteral("WarpClean"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
