@@ -78,6 +78,17 @@ bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object)
            (object.zoneChanges >= 0 ? card->getZoneChanges() == object.zoneChanges : card->getId() == object.cardId);
 }
 
+bool rememberedObjectCast(Server_Game *game, const RememberedObject &object)
+{
+    if (object.zone == QLatin1String(ZoneNames::STACK) || object.zoneChanges < 0) {
+        return false;
+    }
+    const Server_Card *card = rememberedCard(game, object);
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    return zone && zone->getName() == QLatin1String(ZoneNames::STACK) &&
+           card->getZoneChanges() - object.zoneChanges == 1;
+}
+
 namespace
 {
 /// A card an Effect remembered on the stack (`RememberObjects$ TriggeredCard`) or in a graveyard (`Targeted` by a
@@ -237,6 +248,13 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
             for (const RememberedObject &object : entry.remembered) {
                 if (rememberedObjectPresent(game, object)) {
                     source.remembered.append(object.card);
+                } else if (rememberedObjectCast(game, object)) {
+                    source.rememberedCast.append(object.card);
+                } else if (object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0) {
+                    const Server_Card *left = rememberedCard(game, object);
+                    if (left && left->getZoneChanges() - object.zoneChanges == 1) {
+                        source.rememberedLeft.append(left);
+                    }
                 }
             }
             for (int playerId : entry.rememberedPlayers) {
