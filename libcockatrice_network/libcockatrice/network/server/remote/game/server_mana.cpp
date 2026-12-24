@@ -4308,7 +4308,7 @@ CostChanges costChanges(Server_Game *game,
             out.vetoer = spell->getName();
         }
         for (const QString &keyword : granted.keywords) {
-            if (keyword.startsWith(QLatin1String("Affinity"))) {
+            if (keyword.startsWith(QLatin1String("Affinity")) || keyword.trimmed() == QLatin1String("Undaunted")) {
                 keywords.append(keyword);
             }
         }
