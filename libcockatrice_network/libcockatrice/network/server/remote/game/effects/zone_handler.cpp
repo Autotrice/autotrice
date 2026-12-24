@@ -2362,11 +2362,13 @@ public:
                                 spec.chooser == QLatin1String("Player.Opponent"));
         // B2: `Chooser$ You` on a targeted card move only restates who chose the targets.
         const bool targetedYou = ctx.targeted && !playerPick && spec.chooser == QLatin1String("You");
-        // J4b: "target player searches ... library" read by `You` (the caster) or the target: planLibrarySearch.
+        // J4b: "target player searches ... library" read by `You` (the caster), an opponent of the caster or the
+        // target: planLibrarySearch.
         const bool targetedSearch =
             playerPick && origin == QLatin1String(ZoneNames::DECK) &&
             (spec.chooser == QLatin1String("You") || spec.chooser == QLatin1String("Targeted") ||
-             spec.chooser == QLatin1String("TargetedPlayer"));
+             spec.chooser == QLatin1String("TargetedPlayer") || spec.chooser == QLatin1String("Opponent") ||
+             spec.chooser == QLatin1String("Player.Opponent"));
         // R1b: a battlefield pick (Glorious Protector) or a hand pick (Brain Maggot) into exile carries the link.
         const bool hostPick = (origin == QLatin1String(ZoneNames::TABLE) || origin == QLatin1String(ZoneNames::HAND)) &&
                               destination == QLatin1String(ZoneNames::EXILE);
@@ -3112,7 +3114,7 @@ public:
                             continue;
                         }
                         bool unsure = false;
-                        if (!effecthandlers::attachedToRefusal(ctx, returning, targets.first().controller, permanent, p,
+                        if (!effecthandlers::attachedToRefusal(ctx, returning, taker ? taker : targets.first().controller, permanent, p,
                                                                nullptr, &unsure)
                                  .isEmpty()) {
                             if (unsure) {
@@ -5341,7 +5343,7 @@ private:
                 .arg(taker->getPlayerName(), nameOf(card));
         }
         if (attachHost) {
-            if (const QString reason = effecthandlers::attachedToRefusal(ctx, card, owner, attachHost, hostController);
+            if (const QString reason = effecthandlers::attachedToRefusal(ctx, card, taker ? taker : owner, attachHost, hostController);
                 !reason.isEmpty()) {
                 return reason;
             }

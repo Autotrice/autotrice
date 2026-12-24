@@ -723,6 +723,9 @@ void regenerateCard(Server_Game *game,
         undoStep.addedBuffs = {shield};
     }
     undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("consume"));
+    // Undo finds this object, not a slot; a card that regenerates itself has no shield to name it.
+    undoStep.data.insert(QStringLiteral("card"), QVariant::fromValue(QPointer<QObject>(card)));
+    undoStep.data.insert(QStringLiteral("zoneChanges"), card->getZoneChanges());
     // Rule 701.19a: a regenerated creature is removed from combat. The whole combat is kept for the undo.
     if (game->getCombat().isActive()) {
         undoStep.combatBefore = std::make_shared<CombatState>(game->getCombat());
@@ -3199,7 +3202,14 @@ Server_Card *findCardByRef(Server_Game *game, const resolvepause::SavedCardRef &
     }
     Server_Player *owner = qobject_cast<Server_Player *>(game->getPlayers().value(ref.playerId, nullptr));
     Server_CardZone *zone = owner && !owner->getConceded() ? owner->getZones().value(ref.zone, nullptr) : nullptr;
-    return zone ? zone->getCard(ref.cardId) : nullptr;
+    if (!zone) {
+        return nullptr;
+    }
+    // By id in every zone: Server_CardZone::getCard reads the number as a position in a library.
+    const QList<Server_Card *> &cards = zone->getCards();
+    const auto found = std::find_if(cards.cbegin(), cards.cend(),
+                                    [&ref](const Server_Card *each) { return each->getId() == ref.cardId; });
+    return found == cards.cend() ? nullptr : *found;
 }
 
 resolvepause::SavedCardRef cardRefOf(const Server_Card *card)
@@ -3232,6 +3242,21 @@ resolvepause::SavedCardRef resolveMovedSnap(Server_Game *game,
                                             const QList<ResolveUndoStep> &newSteps,
                                             const QHash<const Server_Card *, resolvepause::SavedCardRef> &stepRemaps)
 {
+    // The object itself, wherever the steps left it (drawn and then discarded, say). Only one that is gone is looked
+    // for by the moves the steps recorded.
+    for (Server_AbstractPlayer *p : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(p);
+        if (!pre.ptr || !player || player->getConceded()) {
+            continue;
+        }
+        for (const Server_CardZone *zone : player->getZones()) {
+            for (const Server_Card *card : zone->getCards()) {
+                if (card == pre.ptr) {
+                    return cardRefOf(card);
+                }
+            }
+        }
+    }
     resolvepause::SavedCardRef cur{pre.playerId, pre.zone, pre.cardId};
     bool moved = false;
     if (const auto it = stepRemaps.constFind(pre.ptr); it != stepRemaps.constEnd()) {
@@ -3291,25 +3316,8 @@ resolvepause::SavedCardRef resolveMovedSnap(Server_Game *game,
     if (moved) {
         return cur;
     }
-    if (pre.playerId >= 0 && pre.cardId >= 0) {
-        if (Server_Card *still = findCardByRef(game, {pre.playerId, pre.zone, pre.cardId})) {
-            return cardRefOf(still);
-        }
-        if (pre.ptr) {
-            for (Server_AbstractPlayer *p : game->getPlayers()) {
-                auto *player = qobject_cast<Server_Player *>(p);
-                if (!player || player->getConceded()) {
-                    continue;
-                }
-                for (const Server_CardZone *zone : player->getZones()) {
-                    for (const Server_Card *card : zone->getCards()) {
-                        if (card == pre.ptr) {
-                            return cardRefOf(card);
-                        }
-                    }
-                }
-            }
-        }
+    if (Server_Card *still = findCardByRef(game, cur)) {
+        return cardRefOf(still);
     }
     return {};
 }
@@ -3571,6 +3579,8 @@ struct SegmentContext
     bool planOnly = false;
     bool pausedOut = false;
     int answersUsed = 0;
+    int bargainedBefore = -1;        ///< card's bargained state before resolve asked it (restored on undo)
+    bool bargainedCommitted = false; ///< true once runResolveSegment captures spellSnapshot with bargainedBefore
     std::shared_ptr<resolvepause::PausedResolve> paused;
     ResolveRecord *existingRecord = nullptr;
 };
@@ -3790,6 +3800,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
     } resolvingGuard(card);
+    // A resolve-time Bargain answer must not stick if planning pauses or refuses, nor be saved into spellSnapshot for
+    // undo (undo must restore the pre-resolve state so resolve asks again, while keeping any cast-time answer).
+    const int bargainedBefore = card->getBargained();
+    bool bargainedCommitted = false;
+    struct BargainedGuard
+    {
+        QPointer<Server_Card> card;
+        int before;
+        bool *committed;
+        ~BargainedGuard()
+        {
+            if (card && !*committed && card->getBargained() != before) {
+                card->setBargained(before);
+            }
+        }
+    } bargainedGuard{card, bargainedBefore, &bargainedCommitted};
     std::optional<serverrules::BoardEvalScope> evalScope;
     evalScope.emplace(game, library);
     if (card->getFaceDown()) {
@@ -7941,8 +7967,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.hasCursor = (cursor != nullptr);
     seg.retireOfferedEffect = retireOfferedEffect;
     seg.splicedSvars = splicedSvars;
+    seg.bargainedBefore = bargainedBefore;
     evalScope.reset();
-    return runResolveSegment(seg, ges, recordOut, warningOut, prompts);
+    const QString result = runResolveSegment(seg, ges, recordOut, warningOut, prompts);
+    bargainedCommitted = seg.bargainedCommitted;
+    return result;
 }
 
 namespace
@@ -9895,6 +9924,41 @@ QString runResolveSegment(SegmentContext &seg,
             const QString rememberAll = link.param(QStringLiteral("RememberAll")).trimmed();
             const QString imprint = link.param(QStringLiteral("ImprintCards")).trimmed();
             const QString forget = link.param(QStringLiteral("ForgetObjects")).trimmed();
+            // Noted players: `NoteCards$ Self | NoteCardsFor$ <name>` records the Defined$ players under the name;
+            // `ClearNotedCardsFor$ a,b` drops those names (the game keeps them across the chain's links).
+            if (link.has(QStringLiteral("NoteCardsFor")) && handlerContext.game) {
+                QList<Server_Player *> noting;
+                const rules::PlayerSpec noteWho =
+                    rules::PlayerSpec::parse(link.param(QStringLiteral("Defined")).trimmed());
+                if (const QString reason = definedresolver::resolvePlayers(noteWho, handlerContext, noting);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                const QString noteName = link.param(QStringLiteral("NoteCardsFor")).trimmed();
+                QSet<int> now = remembered.notedPlanned.contains(noteName)
+                                    ? remembered.notedPlanned.value(noteName)
+                                    : handlerContext.game->notedPlayers(noteName);
+                QList<int> ids;
+                for (const Server_Player *each : noting) {
+                    ids.append(each->getPlayerId());
+                    now.insert(each->getPlayerId());
+                }
+                remembered.notedPlanned.insert(noteName, now);
+                Step step{Step::Handler, {}, 0};
+                step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, noteName, ids, false);
+                steps.append(step);
+                ++supportedEffects;
+            }
+            if (link.has(QStringLiteral("ClearNotedCardsFor")) && handlerContext.game) {
+                for (const QString &name :
+                     link.param(QStringLiteral("ClearNotedCardsFor")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    remembered.notedPlanned.insert(name.trimmed(), {});
+                    Step step{Step::Handler, {}, 0};
+                    step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, name.trimmed(), {}, true);
+                    steps.append(step);
+                    ++supportedEffects;
+                }
+            }
             QList<Server_Card *> cards;
             QList<Server_Player *> players;
             if (!remember.isEmpty()) {
@@ -12979,6 +13043,9 @@ QString runResolveSegment(SegmentContext &seg,
         record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
         record.spellOwnerPlayerId = spellOwner != caster ? spellOwner->getPlayerId() : -1;
         record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
+        // Restore the pre-resolve bargain state on undo (keeps a cast-time answer, clears a resolve-time one).
+        record.spellSnapshot.rules.bargained = seg.bargainedBefore;
+        seg.bargainedCommitted = true;
         record.tableSlots = undoslots::capture(game);
         record.spellVanishedTargets = card->getVanishedTargets();
         snapshotArrowsOf(game, card, record.spellArrows);
@@ -13990,7 +14057,8 @@ QString runResolveSegment(SegmentContext &seg,
         }
         for (const PreCardSnap &pre : preMovedFromLib) {
             const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
-            if (ref.cardId >= 0) {
+            // A card back in a library after these steps can be found there again.
+            if (ref.cardId >= 0 && ref.zone != ZoneNames::DECK) {
                 resume->remembered.movedFromLibrary.append(ref);
             }
         }
@@ -15450,6 +15518,12 @@ void undoslots::restore(Server_Game *game, const QList<ResolveTableSlot> &tableS
 QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
 {
     // Phase 1: check every precondition before mutating anything.
+    if (const CombatAdvance *advance = record.advance.get()) {
+        // #2967: the server moved on by itself after this resolve; the snapshot says whether that can be taken back.
+        if (const QString problem = combatadvance::check(game, *advance); !problem.isEmpty()) {
+            return problem;
+        }
+    }
     Server_Player *caster = findLivePlayer(game, record.casterPlayerId);
     if (!caster) {
         return QStringLiteral("the caster is no longer in the game");
@@ -15724,6 +15798,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
 
     // Phase 2: apply exact inverse operations in reverse order. The offers this resolve made go first.
+    if (record.advance) {
+        combatadvance::apply(game, *record.advance, ges);
+    }
     effectsupport::withdrawOffers(game, record.offeredTokens, ges);
     for (int pid : record.citysBlessingGrantedTo) {
         game->setCitysBlessing(pid, false, ges);

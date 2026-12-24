@@ -96,6 +96,9 @@ struct Candidate
     /// AttackersDeclared: the declaration's attackers as this watcher sees them (TriggerObjectsAttackers$Valid);
     /// unset outside that event.
     std::optional<QList<rules::CardFacts>> attackers;
+    /// AttackersDeclared: only the declaration's attackers this trigger's ValidAttackers$ matched (as well as
+    /// AttackedTarget$), for TriggerObjectsAttackers$CardPower and $GreatestCardPower; unset outside that event.
+    std::optional<QList<rules::CardFacts>> matchedAttackers;
     /// LKI-TRIGGERED plural forms: the objects of the further events folded into this offer (the base record keeps
     /// the first event's). Filled where an offer merges several events (DamageDoneOnce, DamageAll, AttackerBlocked)
     /// and for an AttackersDeclared offer, whose record names no single attacker.
@@ -133,7 +136,8 @@ QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, 
 TriggerEventRecord eventRecordFor(const TriggerEvent &event,
                                   const QList<int> &matchedBatch = {},
                                   int opponentsAttacked = -1,
-                                  const std::optional<QList<rules::CardFacts>> &attackers = std::nullopt)
+                                  const std::optional<QList<rules::CardFacts>> &attackers = std::nullopt,
+                                  const std::optional<QList<rules::CardFacts>> &matchedAttackers = std::nullopt)
 {
     TriggerEventRecord record;
     record.player = event.controllerId;
@@ -142,6 +146,7 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
     record.amount = event.eventAmount;
     record.opponentsAttacked = opponentsAttacked;
     record.attackers = attackers;
+    record.matchedAttackers = matchedAttackers;
     // LKI-TRIGGERED: the plural Defined$ forms read every object of the event. The singular fields below keep the one
     // each names; these lists keep them all (a merged DamageDoneOnce/DamageAll offer adds the rest later).
     auto addToList = [](QList<QPointer<Server_ArrowTarget>> &objects, QList<int> &zoneChanges, QObject *object) {
@@ -352,8 +357,8 @@ void fillRecordOwner(Server_Game *game, const TriggerEvent &event, TriggerEventR
 /// TRIG-CTX: the record an offer carries: the event's own record plus the objects of the events folded into it.
 TriggerEventRecord recordFor(Server_Game *game, const Candidate &candidate, const TriggerEvent &event)
 {
-    TriggerEventRecord record =
-        eventRecordFor(event, candidate.matchedBatch, candidate.opponentsAttacked, candidate.attackers);
+    TriggerEventRecord record = eventRecordFor(event, candidate.matchedBatch, candidate.opponentsAttacked,
+                                               candidate.attackers, candidate.matchedAttackers);
     fillRecordOwner(game, event, record);
     const TriggerEventRecord &extra = candidate.extraObjects;
     appendUniqueObjects(record.eventAttackers, record.eventAttackerZoneChanges, extra.eventAttackers,
@@ -2466,6 +2471,7 @@ void offerTriggers(Server_Game *game,
                         // TriggerObjectsAttackers$Valid reads the attackers themselves, filtered at resolve; with
                         // AttackedTarget$, only those attacking what it accepts (#1995).
                         QList<rules::CardFacts> attackers;
+                        QList<rules::CardFacts> matchedAttackers;
                         for (int d = 0; d < context.declared.size(); ++d) {
                             if (!rules::declaredAttackerCounts(spec.attacks, context, d)) {
                                 continue;
@@ -2476,6 +2482,7 @@ void offerTriggers(Server_Game *game,
                             if (spec.validCard.matches(context.declared[d]) != rules::Match::Yes) {
                                 continue;
                             }
+                            matchedAttackers.append(context.declared[d]);
                             const TriggerEvent::DeclaredAttacker *entry = declaredEntries.value(d);
                             auto *card = entry ? qobject_cast<Server_Card *>(entry->card.data()) : nullptr;
                             candidates.last().extraObjects.eventAttackers.append(card);
@@ -2483,6 +2490,7 @@ void offerTriggers(Server_Game *game,
                                                                                                 : -1);
                         }
                         candidates.last().attackers = attackers;
+                        candidates.last().matchedAttackers = matchedAttackers;
                         // Defined$ TriggeredAttackedTarget & You reads the players this declaration attacked as
                         // the players the event was aimed at (PlayerCountDefinedTriggeredAttackedTargetAndYou$
                         // reads the same list while matching).
@@ -2630,6 +2638,8 @@ void offerTriggers(Server_Game *game,
                                         // The copy names the same objects (TriggeredAttackers, the attackers list)
                                         // and belongs to the same player.
                                         candidates.last().attackers = candidates[originalCandidate].attackers;
+                                        candidates.last().matchedAttackers =
+                                            candidates[originalCandidate].matchedAttackers;
                                         candidates.last().extraObjects = candidates[originalCandidate].extraObjects;
                                         candidates.last().offerController =
                                             candidates[originalCandidate].offerController;
@@ -2861,6 +2871,15 @@ void offerTriggers(Server_Game *game,
         QString name;
     };
     QList<OfferNotice> offerNotices; // sent after the loop, when each group knows its size
+    // #3103: a trigger its controller decides on creature by creature gets a token for each, so each can be told apart
+    // and declined alone. A crowd entering together still groups: past this many for one watcher's trigger, or when
+    // tokens for all of them could reach a flood cap (which would drop triggers a group keeps).
+    constexpr int kMostNamedOffers = 10;
+    QHash<QPair<int, int>, int> perWatcherTrigger;
+    for (const Candidate &c : candidates) {
+        ++perWatcherTrigger[{c.watcher, c.trigger}];
+    }
+    QHash<const Server_Player *, bool> roomForAll; // by whose stack it is, as it was before this command's offers
     for (const Candidate &c : candidates) {
         if (c.rank != openRank) {
             openGroups.clear();
@@ -2932,8 +2951,22 @@ void offerTriggers(Server_Game *game,
         const bool resolvedFull =
             resolvedLimit > 0 && watcher.card &&
             watcher.card->getActivationCount(rules::TriggerSpec::resolvedKey(c.trigger), turnEpoch) >= resolvedLimit;
+        bool ownToken = false;
+        if (c.ward < 0 && !fromEffect && !granted && face && c.trigger < face->triggers.size() &&
+            perWatcherTrigger.value({c.watcher, c.trigger}) <= kMostNamedOffers &&
+            effectsupport::triggerNamesEntered(face->triggers[c.trigger], *face)) {
+            if (!roomForAll.contains(controller)) {
+                int waiting = 0;
+                for (const Server_Card *card : stack->getCards()) {
+                    waiting += card->isOfferedTrigger() && !card->isOfferedAbility() ? 1 : 0;
+                }
+                roomForAll.insert(controller,
+                                  candidates.size() <= capPerCommand && waiting + candidates.size() <= capPerPlayer);
+            }
+            ownToken = roomForAll.value(controller);
+        }
         OpenGroup *grp = nullptr;
-        if (c.ward < 0 && !fromEffect) {
+        if (c.ward < 0 && !fromEffect && !ownToken) {
             for (OpenGroup &open : openGroups) {
                 if (open.offer && open.controller == controller && open.name == watcher.name &&
                     open.providerId == watcher.providerId && open.activeFace == watcher.activeFace &&
@@ -3117,7 +3150,7 @@ void offerTriggers(Server_Game *game,
         // A trigger with a plain event can take later candidates into its token; one with a per-watcher limit only
         // from the same watcher permanent.
         const bool limited = limit > 0 || resolvedLimit > 0;
-        if (!fromEffect && event.kind != rules::TriggerSpec::Event::State && (!limited || watcher.card)) {
+        if (!fromEffect && !ownToken && event.kind != rules::TriggerSpec::Event::State && (!limited || watcher.card)) {
             openGroups.append({offer, controller, watcher.name, watcher.providerId, watcher.activeFace, c.trigger,
                                event.kind, limited ? watcher.card.data() : nullptr, granted,
                                granted ? watcher.grantName : QString(), granted ? watcher.grantProviderId : QString(),

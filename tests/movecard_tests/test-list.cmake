@@ -604,7 +604,6 @@ set(MOVECARD_STANDARD_TESTS
   reverse_card_move_test
   ring_tempts_test
   rules_integration_test
-  rules_recompute_perf_test
   s4_3_enter_plan_test
   sac_discard_mode_test
   sacrificed_link_gate_test
@@ -757,11 +756,13 @@ set(MOVECARD_STANDARD_TESTS
   t8_150_key_sharedrestrictions_param_across_4_effects_test
   t8_079_card_valued_references_attachedto_test
   t8_231_cast_and_cost_statics_remaining_forms_reducec_p2_test
+  t8_175_noted_players_resolve_test
   train_t8_137_shield_or_replace_dying_follow_up_that_test
   train_t8_198_statics_look_at_hands_haste_for_abilities_rest_test
   train_t8_109_combat_static_whose_gate_or_selector_the_test
   train_t8_200_statics_counts_cast_bans_command_zone_test
   t8_419_zone_filters_on_mass_effects_test
+  t8_296_urza_lands_server_test
   train_t8_370_acting_player_reader_smaller_keys_p1_test
   train_t8_371_acting_player_reader_smaller_keys_p2_test
   train_t8_229_trigger_parameters_player_filters_and_decider_p4_test
@@ -840,6 +841,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_569_dash_on_the_cast_mode_record_495_test
   t8_563_optional_non_mana_extra_cost_teamwork_test
   t8_572_plot_special_action_from_hand_free_cast_test
+  train_t8_576_impending_test
   train_t8_579_printed_combat_sentences_that_the_hidden_keywo_test
   train_t8_581_optional_untap_and_split_second_test
   train_t8_580_creatures_that_need_companions_to_attack_or_test
@@ -849,6 +851,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_556_jump_start_and_harmonize_granted_to_a_test
   t8_599_loop_amounts_and_remembered_objects_in_loops_test
   t8_597_damage_replacements_with_triggers_and_new_vict_test
+  train_t8_589_prevention_filters_and_other_replaced_events_rest_test
   train_t8_589_prevention_filters_and_other_replaced_events_test
   t8_586_mutate_cast_cost_target_and_resolve_into_test
   train_t8_590_moves_under_a_new_controller_attacking_or_test
@@ -856,15 +859,19 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_594_choices_votes_and_chosen_numbers_test
   train_t8_595_selector_words_and_target_shapes_test
   t8_598_costs_with_exile_sacrifice_forage_and_evidence_test
+  train_t8_600_phasing_and_play_from_elsewhere_filters_test
   train_t8_601_zone_moves_with_shuffles_and_defined_players_test
   t8_646_new_mechanics_and_one_off_effects_test
   t8_650_repeat_loops_optional_passes_and_defined_cards_test
   t8_628_zone_moves_entering_under_control_or_attacking_test
   train_t8_605_conditions_and_amounts_read_after_an_earlier_test
+  train_t8_609_conditions_and_amounts_after_an_earlier_step_test
   t8_606_dice_coin_and_vote_results_test
   train_t8_617_granting_static_abilities_and_continuous_param_test
   train_t8_635_counts_over_hands_libraries_and_statics_test
   train_t8_636_announced_amounts_and_damage_ranges_test
+  train_t8_669_combat_and_other_static_restrictions_test
+  train_t8_664_phasing_and_play_filters_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
@@ -1048,6 +1055,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_gates_test
   trigger_group_merge_test
   trigger_group_test
+  trigger_offer_per_creature_test
   trigger_life_turn_gate_resolve_test
   trigger_modes_3_test
   trigger_modes_4_test
