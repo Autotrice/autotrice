@@ -303,8 +303,8 @@ struct EndOfTurnBuff
                regenFollowUpSource == o.regenFollowUpSource && exileIfLeaves == o.exileIfLeaves &&
                preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
                preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
-               preventOnce == o.preventOnce && preventAnyVictim == o.preventAnyVictim && preventSpent == o.preventSpent &&
-               preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               preventOnce == o.preventOnce && preventAnyVictim == o.preventAnyVictim &&
+               preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
