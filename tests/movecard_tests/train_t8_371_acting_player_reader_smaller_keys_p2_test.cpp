@@ -46,21 +46,21 @@ bool anyContains(const QStringList &reasons, const QString &needle)
 TEST(ActingPlayerReaderSmallerKeysP2, ThisTargetedOwnerDeciderIsRead)
 {
     // Jailbreak Scheme's ChangeZone mode.
-    const QStringList reasons = faceReasons(QStringLiteral(
-        "Name:Jailbreak Scheme\nManaCost:U\nTypes:Sorcery\n"
-        "A:SP$ ChangeZone | ValidTgts$ Artifact,Creature | AlternativeDecider$ ThisTargetedOwner | "
-        "Origin$ Battlefield | Destination$ Library | DestinationAlternative$ Library | "
-        "LibraryPositionAlternative$ -1\n"));
+    const QStringList reasons = faceReasons(
+        QStringLiteral("Name:Jailbreak Scheme\nManaCost:U\nTypes:Sorcery\n"
+                       "A:SP$ ChangeZone | ValidTgts$ Artifact,Creature | AlternativeDecider$ ThisTargetedOwner | "
+                       "Origin$ Battlefield | Destination$ Library | DestinationAlternative$ Library | "
+                       "LibraryPositionAlternative$ -1\n"));
     EXPECT_FALSE(anyContains(reasons, QStringLiteral("AlternativeDecider"))) << reasons.join(", ").toStdString();
 }
 
 TEST(ActingPlayerReaderSmallerKeysP2, UnknownAlternativeDeciderStaysRefused)
 {
-    const QStringList reasons = faceReasons(QStringLiteral(
-        "Name:Sample\nManaCost:U\nTypes:Sorcery\n"
-        "A:SP$ ChangeZone | ValidTgts$ Creature | AlternativeDecider$ Somebody | "
-        "Origin$ Battlefield | Destination$ Library | DestinationAlternative$ Library | "
-        "LibraryPositionAlternative$ -1\n"));
+    const QStringList reasons =
+        faceReasons(QStringLiteral("Name:Sample\nManaCost:U\nTypes:Sorcery\n"
+                                   "A:SP$ ChangeZone | ValidTgts$ Creature | AlternativeDecider$ Somebody | "
+                                   "Origin$ Battlefield | Destination$ Library | DestinationAlternative$ Library | "
+                                   "LibraryPositionAlternative$ -1\n"));
     EXPECT_TRUE(anyContains(reasons, QStringLiteral("ChangeZone.AlternativeDecider")));
 }
 
@@ -91,8 +91,8 @@ TEST(ActingPlayerReaderSmallerKeysP2, DealDamageOptionalDeciderTargetedControlle
 
 TEST(ActingPlayerReaderSmallerKeysP2, DealDamageOptionalDeciderOtherPlayersStayRefused)
 {
-    const QStringList reasons = faceReasons(QStringLiteral(
-        "Name:Sample\nManaCost:B\nTypes:Sorcery\n"
-        "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | OptionalDecider$ Opponent\n"));
+    const QStringList reasons =
+        faceReasons(QStringLiteral("Name:Sample\nManaCost:B\nTypes:Sorcery\n"
+                                   "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | OptionalDecider$ Opponent\n"));
     EXPECT_TRUE(anyContains(reasons, QStringLiteral("DealDamage.OptionalDecider")));
 }
