@@ -108,12 +108,12 @@ bool untapEffectBlocked(Server_Game *game,
     // An Effect's `Event$ Untap | ValidCard$ <selector>.IsRemembered | Layer$ CantHappen` line with no step holds the
     // cards it remembers against untap effects too (Spider-Woman, Secret Agent).
     if (card) {
-        for (const serverrules::EffectReplacementSource &effect : serverrules::effectReplacementSources(game, library)) {
+        for (const serverrules::EffectReplacementSource &effect :
+             serverrules::effectReplacementSources(game, library)) {
             for (const rules::ScriptAbility &line : effect.lines) {
                 rules::ReplacementSpec::UntapBlock block;
-                if (line.api != QLatin1String("Untap") ||
-                    !rules::ReplacementSpec::parseEffectUntapBlock(line, block) || block.stepOnly ||
-                    !block.rememberedCards || !effect.remembered.contains(card)) {
+                if (line.api != QLatin1String("Untap") || !rules::ReplacementSpec::parseEffectUntapBlock(line, block) ||
+                    block.stepOnly || !block.rememberedCards || !effect.remembered.contains(card)) {
                     continue;
                 }
                 if (block.condition.conditional &&
