@@ -835,9 +835,9 @@ CardScript CardScript::parse(const QString &text)
     }
     // PSEUDO-KICKER: "as an additional cost to cast this spell, you may pay <cost> any number of times" is written as a
     // self `Mode$ RaiseCost | Type$ Spell | Cost$ <cost> | Amount$ N` static plus `Announce$ N` on the one spell line,
-    // with `SVar:N:Number$0` as the placeholder the announce fills. That is a multikicker (CR 702.33c): the same
-    // optional cost, paid any number of times, counted by the payer. Written as `K:Multikicker:<cost>` with N read as
-    // `Count$TimesKicked`; the Announce$ the multikicker now answers is dropped. A shape this can't write is left as it
+    // with `SVar:N:Number$0` as the placeholder the announce fills. This is not a kicker card (CR 702.33), but it
+    // behaves like a multikicker (CR 702.33c): the same optional cost, paid any number of
+    // times, counted by the payer. Written as `K:Multikicker:<cost>` with N read as `Count$TimesKicked`; the Announce$ the multikicker now answers is dropped. A shape this can't write is left as it
     // was (the Announce$ then stays unreadable).
     for (CardFace &face : script.faces) {
         int spellIndex = -1;
