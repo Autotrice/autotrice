@@ -2890,6 +2890,38 @@ private:
     QList<EnterPlan> plans;
 };
 
+/// KW-MUTATE (CR 702.140a): why @p host is not a legal target for the mutating @p spell of @p caster (a non-Human
+/// creature they own, on the battlefield, that can take the merge). Empty when it is.
+QString mutateTargetProblem(const rules::CardScriptLibrary &library,
+                            const Server_Player *caster,
+                            const Server_Card *host,
+                            const Server_Card *spell,
+                            bool &unknown)
+{
+    if (host->getOwnerPlayerId() != spell->getOwnerPlayerId()) {
+        return QStringLiteral("the target is not owned by the spell's owner");
+    }
+    // Battlefield, phasing (CR 702.26b), the creature type and Human subtype as the board makes them (Changeling,
+    // animated noncreatures, continuous changes, a merged host's top face), then Shroud / Hexproof / Protection /
+    // CantTarget (CR 608.2b): all read through the same check an ordinary target goes through.
+    static const QString valid = QStringLiteral("Creature.nonHuman");
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid);
+    Server_Player *controller = nullptr;
+    QString reason;
+    const Legality legality =
+        cardTargetLegality(library, caster, spec, valid, host, controller, reason, nullptr, {}, spell);
+    if (legality == Legality::Unknown) {
+        unknown = true;
+        return reason.isEmpty() ? QStringLiteral("the server can't tell whether the target is legal") : reason;
+    }
+    if (legality != Legality::Legal) {
+        return reason.isEmpty() ? QStringLiteral("the target is not a legal non-Human creature") : reason;
+    }
+    const QString block = serverrules::mergeBlock(library, host, spell);
+    unknown = !block.isEmpty(); // a legal target the merge can't take: resolve by hand, don't silently enter
+    return block;
+}
+
 QString resolvePermanentSpellImpl(Server_Game *game,
                                   const rules::CardScriptLibrary &library,
                                   Server_Player *caster,
@@ -2914,9 +2946,43 @@ QString resolvePermanentSpellImpl(Server_Game *game,
         }
         return false;
     };
+    // KW-MUTATE (CR 702.140): a spell cast for its mutate cost merges with the creature it targets instead of entering.
+    // A target that is gone or can't take the merge leaves it a plain creature spell that enters (702.140b).
+    Server_Card *mutateHost = nullptr;
+    bool mutateOver = true;
+    if (card->isMutateCast() && !spellCopy && game->getAutomateCardEffects()) {
+        Server_Card *candidate = nullptr;
+        for (const Server_Arrow *arrow : arrowsFrom(caster, card)) {
+            if (auto *target = qobject_cast<Server_Card *>(arrow->getTargetItem())) {
+                candidate = target;
+                break;
+            }
+        }
+        bool unknown = false;
+        const QString problem = candidate ? mutateTargetProblem(library, caster, candidate, card, unknown) : QString();
+        if (candidate && unknown) {
+            // Not an illegal target (CR 702.140b would enter the spell): one the server can't judge or merge.
+            gaplog::recordGap(game, QStringLiteral("refused:mutate-target"), card->getName(), {}, {}, problem,
+                              QStringLiteral("resolve"));
+            return QStringLiteral("mutate: %1; resolve it by hand").arg(problem);
+        }
+        if (candidate && problem.isEmpty()) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::Confirm;
+            spec.text = QStringLiteral("Put %1 on top of %2?").arg(card->getName(), candidate->getName());
+            spec.options = {{QStringLiteral("over"), QStringLiteral("On top")},
+                            {QStringLiteral("under"), QStringLiteral("Underneath")}};
+            QStringList keys;
+            if (!ask(spec, keys)) {
+                return prompts.refusal;
+            }
+            mutateOver = keys.value(0) != QLatin1String("under");
+            mutateHost = candidate;
+        }
+    }
     QList<EnterPlan> plans;
     QString staleError;
-    if (game->getAutomateCardEffects()) {
+    if (game->getAutomateCardEffects() && !mutateHost) {
         PreMoveEnterItem item;
         item.card = card;
         item.controller = caster;
@@ -2944,6 +3010,17 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::TABLE, 0);
     const QSet<int> blessingBefore = game->getCitysBlessingHolders();
+    if (mutateHost) {
+        QString mergeWhy;
+        if (!effecthandlers::mergeSpellIntoHost(game, library, caster, card, mutateHost, mutateOver, ges, record.steps,
+                                                &mergeWhy)) {
+            return QStringLiteral("the spell could not merge with its target (%1); use Play on it").arg(mergeWhy);
+        }
+        if (recordOut) {
+            *recordOut = std::move(record);
+        }
+        return {};
+    }
     if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
         return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
     }
