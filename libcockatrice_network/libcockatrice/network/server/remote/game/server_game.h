@@ -551,7 +551,8 @@ public:
     /// Tells the table how the question @p pending ended. @p build makes the notice from the card name and @p why it is
     /// given. When the question is about a hidden card, or @p why names one (a card in a hand, a library or a
     /// sideboard, or a face-down one), only the player who was asked, or the caster, gets that name; the others get
-    /// the notice without it. Every notice about a question that ended goes through here.
+    /// the notice without it. Every notice about a question that ended goes through here, except a splice offer's,
+    /// which only its own player gets.
     void enqueuePromptNotice(const PendingResolve &pending,
                              const QString &why,
                              const std::function<Event_GameLogNotice(const QString &, const QString &)> &build,

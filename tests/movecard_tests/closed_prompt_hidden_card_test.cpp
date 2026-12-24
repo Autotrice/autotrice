@@ -359,8 +359,8 @@ protected:
     void expectNamedOnlyToOwner(const QString &reason)
     {
         EXPECT_EQ(noticesOf(uis[0]), QStringList(QStringLiteral("Test Miracle|") + reason));
-        EXPECT_EQ(noticesOf(uis[1]), QStringList(QStringLiteral("|") + reason));
-        EXPECT_EQ(noticesOf(uis[2]), QStringList(QStringLiteral("|") + reason));
+        EXPECT_EQ(noticesOf(uis[1]), QStringList(QStringLiteral("a card|") + reason));
+        EXPECT_EQ(noticesOf(uis[2]), QStringList(QStringLiteral("a card|") + reason));
     }
 };
 
@@ -460,6 +460,12 @@ protected:
         pending.cardName = QStringLiteral("Spell");
     }
 
+    static void toLibrary(Server_Player *player)
+    {
+        put(player, "Test Salvage", ZoneNames::HAND);
+        ASSERT_NE(put(player, "Test Salvage", ZoneNames::DECK), nullptr); // from hand to the top of the library
+    }
+
     void end(const QString &why)
     {
         forgetNotices();
@@ -487,7 +493,7 @@ protected:
 TEST_F(QuestionToAnOpponent, TheirHandCardIsNamedOnlyToThem)
 {
     // The others may have one in their library: that tells them nothing.
-    put(players[0], "Test Salvage", ZoneNames::GRAVE);
+    toLibrary(players[0]);
     put(players[1], "Test Salvage", ZoneNames::HAND);
     end(QStringLiteral("can't read Test Salvage"));
     expectTold(neutral, QStringLiteral("Spell|can't read Test Salvage"), neutral);
@@ -496,8 +502,8 @@ TEST_F(QuestionToAnOpponent, TheirHandCardIsNamedOnlyToThem)
 TEST_F(QuestionToAnOpponent, TheCastersHandCardIsNamedOnlyToTheCaster)
 {
     put(players[0], "Test Salvage", ZoneNames::HAND);
-    put(players[1], "Test Salvage", ZoneNames::GRAVE);
-    put(players[2], "Test Salvage", ZoneNames::GRAVE);
+    toLibrary(players[1]);
+    toLibrary(players[2]);
     end(QStringLiteral("can't read Test Salvage"));
     expectTold(QStringLiteral("Spell|can't read Test Salvage"), neutral, neutral);
 }
@@ -520,10 +526,9 @@ TEST_F(QuestionToAnOpponent, APartOfALongerWordIsNoCardName)
 
 TEST_F(QuestionToAnOpponent, ALibraryCardIsNamedOnlyToOneWhoWasShownIt)
 {
-    put(players[1], "Test Salvage", ZoneNames::GRAVE);
-    put(players[2], "Test Salvage", ZoneNames::GRAVE);
-    put(players[0], "Test Salvage", ZoneNames::HAND);
-    ASSERT_NE(put(players[0], "Test Salvage", ZoneNames::DECK), nullptr); // from hand to the top of the library
+    toLibrary(players[1]);
+    toLibrary(players[2]);
+    toLibrary(players[0]);
     end(QStringLiteral("can't read Test Salvage"));
     expectTold(neutral, neutral, neutral);
     PromptOption option;
@@ -538,8 +543,8 @@ TEST_F(QuestionToAnOpponent, ALibraryCardIsNamedOnlyToOneWhoWasShownIt)
 
 TEST_F(QuestionToAnOpponent, AFaceDownPermanentIsNamedOnlyToItsController)
 {
-    put(players[1], "Test Salvage", ZoneNames::GRAVE);
-    put(players[2], "Test Salvage", ZoneNames::GRAVE);
+    toLibrary(players[1]);
+    toLibrary(players[2]);
     Server_Card *card = put(players[0], "Test Salvage");
     ASSERT_NE(card, nullptr);
     card->setFaceDown(true);
@@ -552,6 +557,16 @@ TEST_F(QuestionToAnOpponent, APublicCardIsNamedToEveryone)
     for (auto *player : players) {
         put(player, "Test Salvage", ZoneNames::GRAVE);
     }
+    const QString told = QStringLiteral("Spell|can't read Test Salvage");
+    end(QStringLiteral("can't read Test Salvage"));
+    expectTold(told, told, told);
+}
+
+TEST_F(QuestionToAnOpponent, APublicCardStaysNamedThoughOneIsInALibrary)
+{
+    toLibrary(players[0]);
+    put(players[1], "Test Salvage", ZoneNames::GRAVE);
+    put(players[2], "Test Salvage", ZoneNames::GRAVE);
     const QString told = QStringLiteral("Spell|can't read Test Salvage");
     end(QStringLiteral("can't read Test Salvage"));
     expectTold(told, told, told);

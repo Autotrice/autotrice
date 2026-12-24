@@ -485,11 +485,14 @@ bool namesCard(const QString &text, const QString &name)
 
 /// The names in @p text of cards that aren't public (in a hand, a library or a sideboard, or face down), each with the
 /// players who know such a card: its owner, except in their library or face down in exile, and the responder of
-/// @p pending when it was one of the options they were shown.
+/// @p pending when it was one of the options they were shown. When a public card has the name too, both players of
+/// @p pending know it, and copies in a library alone don't make it hidden.
 QMap<QString, QSet<int>>
 hiddenNamesIn(const QString &text, const QList<Server_AbstractPlayer *> &players, const PendingResolve &pending)
 {
     QMap<QString, QSet<int>> names;
+    QSet<QString> publicNames;
+    QSet<QString> outsideLibraries;
     for (const Server_AbstractPlayer *player : players) {
         for (const Server_CardZone *zone : player->getZones()) {
             const QString zoneName = zone->getName();
@@ -498,8 +501,15 @@ hiddenNamesIn(const QString &text, const QList<Server_AbstractPlayer *> &players
                                     zoneName == QLatin1String(ZoneNames::SIDEBOARD);
             for (const Server_Card *card : zone->getCards()) {
                 const QString name = card->getName();
-                if ((!hiddenZone && !card->getFaceDown()) || !namesCard(text, name)) {
+                if (!namesCard(text, name)) {
                     continue;
+                }
+                if (!hiddenZone && !card->getFaceDown()) {
+                    publicNames.insert(name);
+                    continue;
+                }
+                if (!library) {
+                    outsideLibraries.insert(name);
                 }
                 QSet<int> &knownTo = names[name];
                 if (!library && zoneName != QLatin1String(ZoneNames::EXILE)) {
@@ -513,6 +523,13 @@ hiddenNamesIn(const QString &text, const QList<Server_AbstractPlayer *> &players
                     }
                 }
             }
+        }
+    }
+    for (const QString &name : std::as_const(publicNames)) {
+        if (!outsideLibraries.contains(name)) {
+            names.remove(name);
+        } else {
+            names[name] << pending.casterId << pending.responderId;
         }
     }
     return names;
@@ -545,9 +562,9 @@ void Server_Game::enqueuePromptNotice(const PendingResolve &pending,
     }
     ges.enqueueGameEvent(build(pending.cardName, tellWhy ? why : neutral), pending.casterId,
                          GameEventStorageItem::SendToPrivate, toldId);
-    ges.enqueueGameEvent(
-        build(pending.spec.hidesSource ? QString() : pending.cardName, hiddenNames.isEmpty() ? why : neutral),
-        pending.casterId, GameEventStorageItem::SendToOthers);
+    ges.enqueueGameEvent(build(pending.spec.hidesSource ? QStringLiteral("a card") : pending.cardName,
+                               hiddenNames.isEmpty() ? why : neutral),
+                         pending.casterId, GameEventStorageItem::SendToOthers);
 }
 
 void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &ges)
