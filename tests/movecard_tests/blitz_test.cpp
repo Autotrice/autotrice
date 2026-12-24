@@ -911,6 +911,34 @@ TEST_F(BlitzTest, AStolenCardPutOnALibraryIsRevealedFromItsOwners)
     EXPECT_EQ(revealed, 1);
 }
 
+TEST_F(BlitzTest, AStolenCardPutOnALibraryIsLookedAtByItsOwnerOnly)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *thief = players[1];
+    Server_Card *omen = put(p, "Test Omen");
+    ASSERT_NE(omen, nullptr);
+    steal(omen);
+    zone(p, ZoneNames::DECK)->setAlwaysLookAtTopCard(true);
+    CardToMove top;
+    top.set_card_id(omen->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(thief->moveCard(ges, zone(thief, ZoneNames::TABLE), {&top}, zone(thief, ZoneNames::DECK), 0, 0),
+              Response::RespOk);
+    ges.sendToGame(game);
+    ASSERT_TRUE(in(p, ZoneNames::DECK, omen));
+    for (int i = 0; i < 2; ++i) {
+        int revealed = 0;
+        for (const GameEvent &event : uis[i]->seen) {
+            if (event.HasExtension(Event_RevealCards::ext)) {
+                ++revealed;
+                EXPECT_EQ(event.player_id(), p->getPlayerId());
+            }
+        }
+        EXPECT_EQ(revealed, i == 0 ? 1 : 0) << "player " << i;
+    }
+}
+
 TEST_F(BlitzTest, ATokenCopyOfTheCreatureWasNotBlitzed)
 {
     startGame();
