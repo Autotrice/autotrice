@@ -164,13 +164,14 @@ TEST(T8_123ForEachLoopBodiesValidCards, InciteRebellionDealsDamagePerPlayer)
 
 TEST(T8_123ForEachLoopBodiesValidCards, PhyresisOutbreakCountsPoisonGivenByItsOwnFirstLink)
 {
-    // The real card. T8-639: the pump amount is not baked when the resolve is planned (before the Poison link gives its
-    // counter); it is read from the pass player's counters while the pass runs, so the card is supported.
+    // The real card. The pump amount is worked out before the Poison link gives its counter, so an opponent at 0 poison
+    // would get -0/-0 instead of -1/-1: it stays manual.
     const QStringList reasons = reasonsOf(
         QStringLiteral("A:SP$ Poison | Defined$ Opponent | Num$ 1 | SubAbility$ RepeatPlayers\n"
                        "SVar:RepeatPlayers:DB$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBDebuff\n"
                        "SVar:DBDebuff:DB$ PumpAll | ValidCards$ Creature.RememberedPlayerCtrl | NumAtt$ -X | NumDef$ "
                        "-X\n"
                        "SVar:X:PlayerCountRemembered$Counters.Poison\n"));
-    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:PumpAll.NumAtt.expr"))) << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:PumpAll.NumDef.expr"))) << reasons.join(",").toStdString();
 }
