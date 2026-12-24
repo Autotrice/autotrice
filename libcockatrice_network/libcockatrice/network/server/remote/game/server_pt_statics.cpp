@@ -72,6 +72,13 @@ bool usesSourceCount(const rules::PtStatic &ptStatic)
            (ptStatic.toughness.expr && !ptStatic.toughness.perAffected);
 }
 
+/// A count over the cards of the controller's own library: the board lists that library for it.
+bool usesLibraryCount(const rules::PtStatic &ptStatic)
+{
+    return (ptStatic.power.expr && ptStatic.power.expr->usesLibraryCards()) ||
+           (ptStatic.toughness.expr && ptStatic.toughness.expr->usesLibraryCards());
+}
+
 bool usesAffectedCount(const rules::PtStatic &ptStatic)
 {
     return ptStatic.power.perAffected || ptStatic.toughness.perAffected;
@@ -90,8 +97,21 @@ void populateSourceBoard(rules::BoardView &board,
                          const Server_Player *player,
                          const Server_Card *card,
                          bool includeSourceFacts,
-                         std::optional<int> chosenPlayerId = std::nullopt)
+                         std::optional<int> chosenPlayerId = std::nullopt,
+                         bool listLibrary = false)
 {
+    if (listLibrary) {
+        QList<rules::CardFacts> libraryFacts;
+        if (const Server_CardZone *deck = player->getZones().value(ZoneNames::DECK)) {
+            for (const Server_Card *each : deck->getCards()) {
+                rules::CardFacts facts = serverrules::factsOf(library, each, true);
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+                libraryFacts.append(facts);
+            }
+        }
+        board.yourLibrary = libraryFacts;
+    }
     if (chosenPlayerId) {
         board.chosenPlayerId = chosenPlayerId;
     }
@@ -391,8 +411,8 @@ void recomputePtStatics(Server_Game *game,
                         if (gated || needsSourceCount) {
                             if (!board) {
                                 board = serverrules::buildBoard(players, library, player, card, typesMutable);
-                                populateSourceBoard(*board, players, library, player, card, true,
-                                                    holder.chosenPlayerId);
+                                populateSourceBoard(*board, players, library, player, card, true, holder.chosenPlayerId,
+                                                    usesLibraryCount(resolved.ptStatic));
                             }
                         }
                         if (gated) {
@@ -499,8 +519,13 @@ void recomputePtStatics(Server_Game *game,
                             if (!board && (usesCount(cda) || cda.condition.conditional)) {
                                 board = serverrules::buildBoard(players, library, player, card, typesMutable);
                                 const int cdaChosen = card->getChosenPlayerId();
+                                bool listLibrary = false;
+                                for (const rules::PtStatic &each : cdas) {
+                                    listLibrary = listLibrary || usesLibraryCount(each);
+                                }
                                 populateSourceBoard(*board, players, library, player, card, false,
-                                                    cdaChosen >= 0 ? std::optional<int>(cdaChosen) : std::nullopt);
+                                                    cdaChosen >= 0 ? std::optional<int>(cdaChosen) : std::nullopt,
+                                                    listLibrary);
                             }
                             const rules::BoardView empty;
                             const rules::BoardView &view = board ? *board : empty;
