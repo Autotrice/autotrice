@@ -75,6 +75,28 @@ struct DrawFromBottomStatic
     static DrawFromBottomStatic parse(const ScriptAbility &ability);
 };
 
+/// `Mode$ CantBecomeMonarch | ValidPlayer$ You|Opponent|Player`: the named players can't become the monarch
+/// (CR 724). The server refuses the designation when it would be given to one of them.
+struct CantBecomeMonarchStatic
+{
+    bool present = false;
+    ValidSelector::PlayerWord who = ValidSelector::PlayerWord::Player; ///< relative to the static's controller
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    /// Whether the static names a player who is (@p playerIsController) the static's controller or not.
+    [[nodiscard]] bool affects(bool playerIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return who == W::Player || (who == W::You && playerIsController) || (who == W::Opponent && !playerIsController);
+    }
+    static CantBecomeMonarchStatic parse(const ScriptAbility &ability);
+};
+
 /// `Mode$ CantSacrifice | ValidCard$ ... | ValidCause$ ... | ForCost$ True|False`: the matching permanents can't be
 /// sacrificed.
 struct CantSacrificeStatic
