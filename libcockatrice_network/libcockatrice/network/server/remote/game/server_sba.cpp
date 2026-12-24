@@ -140,8 +140,8 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
                 : QStringLiteral("is attached to a player it can't enchant");
 }
 
-/// Bestow isn't modelled: a bestowed Aura whose host leaves stays on the battlefield as a creature (CR 702.103f), so
-/// any card with it is left to the players.
+/// A bestowed Aura whose host leaves stays on the battlefield as a creature (CR 702.103f); a Bestow card that was
+/// not bestowed is no Aura, so it never reaches the unattached-Aura check.
 bool hasBestow(const rules::CardFace &face)
 {
     for (const QString &keyword : face.keywords) {
@@ -840,6 +840,13 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
                 const rules::CardFace *face = card ? serverrules::faceOf(library, card) : nullptr;
                 const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0));
+                // KW-BESTOW (CR 702.103f): a bestowed Aura that isn't attached stops being bestowed: it is a creature
+                // again (its face is the printed one) and stays on the battlefield.
+                if (card && card->isBestowed() && card->getHostLeftBattlefield()) {
+                    card->setBestowed(false);
+                    serverrules::invalidateActiveEvalCache(game);
+                    continue;
+                }
                 if (!card || !face || !card->getHostLeftBattlefield() || hasBestow(*face) ||
                     leftReasons.contains(local)) {
                     continue;

@@ -4219,6 +4219,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (cursor && cursor->castProbe && (spell == -1 || face.abilities[spell].api != QLatin1String("Charm"))) {
             return QString(); // MODES-AT-CAST: nothing to ask; a probe never resolves anything
         }
+        // KW-BESTOW (CR 702.103e): a bestowed spell whose target is illegal on resolution isn't countered; it resolves
+        // as a creature spell instead.
+        const bool bestowLostTarget = spell == -1 && card->isBestowed() && !card->isOfferedTrigger() &&
+                                      card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();
+        if (bestowLostTarget) {
+            card->setBestowed(false);
+            serverrules::invalidateActiveEvalCache(game);
+            return resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, cursor);
+        }
         const bool auraLostTarget =
             spell == -1 && face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura")) &&
             !card->isOfferedTrigger() && card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();

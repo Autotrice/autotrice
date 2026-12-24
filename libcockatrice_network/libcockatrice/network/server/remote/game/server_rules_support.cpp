@@ -226,6 +226,38 @@ int ringLevelOf(const Server_Player *player)
     return id >= 0 ? ring->getCounter(id) : 0;
 }
 
+/// KW-BESTOW (CR 702.103b): a card cast for its bestow cost is an Aura spell with enchant creature, and stays an
+/// Aura while attached (702.103c). Its face is the printed one with Aura for Creature and `Enchant:Creature` added,
+/// kept per script so the pointer stays valid. @p choice unchanged when the card isn't bestowed or has no such face.
+FaceChoice bestowedFaceOf(const FaceChoice &choice, const Server_Card *card)
+{
+    if (!choice || !card->isBestowed()) {
+        return choice;
+    }
+    const Server_CardZone *zone = card->getZone();
+    if (!zone || (zone->getName() != ZoneNames::STACK && zone->getName() != ZoneNames::TABLE)) {
+        return choice;
+    }
+    static thread_local std::map<std::pair<const void *, int>, std::shared_ptr<const rules::CardScript>> cache;
+    const auto key = std::make_pair(static_cast<const void *>(choice.script.get()), choice.face);
+    if (const auto it = cache.find(key); it != cache.end()) {
+        return {it->second, 0};
+    }
+    rules::CardFace face = choice.script->faces[choice.face];
+    QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    types.removeAll(QStringLiteral("Creature"));
+    if (!types.contains(QStringLiteral("Aura"))) {
+        types.append(QStringLiteral("Aura"));
+    }
+    face.types = types.join(QLatin1Char(' '));
+    face.keywords.append(QStringLiteral("Enchant:Creature"));
+    face.specCache.parsed.reset();
+    face.specCache.support.reset();
+    auto script = std::make_shared<rules::CardScript>();
+    script->faces.append(face);
+    return {cache.insert_or_assign(key, std::move(script)).first->second, 0};
+}
+
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName)
 {
     BoardEvalCache *cache = faceName.isEmpty() ? activeEvalCache(library, card) : nullptr;
@@ -276,11 +308,11 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
                     lookup.script->faces[index].types.split(' ').contains("Land") && lookup.script->faces.size() > 1) {
                     continue;
                 }
-                return store({lookup.script, index});
+                return store(bestowedFaceOf({lookup.script, index}, card));
             }
         }
     }
-    return store({lookup.script, lookup.face});
+    return store(bestowedFaceOf({lookup.script, lookup.face}, card));
 }
 
 FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *host, QString *reason)

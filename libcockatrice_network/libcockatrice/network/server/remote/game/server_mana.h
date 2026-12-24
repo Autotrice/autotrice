@@ -163,6 +163,7 @@ struct ManaRecord
     bool evokeRecorded = false;    ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
     bool surgeRecorded = false;    ///< PayCost: the payment marked the spell surged; undoing it clears the mark
     bool impendRecorded = false;   ///< PayCost: the payment marked the spell impended; undoing it clears the mark
+    bool bestowRecorded = false;   ///< PayCost: the payment marked the spell bestowed; undoing it clears the mark
     bool dashRecorded = false;     ///< PayCost: the payment marked the spell dashed; undoing it clears the mark
     bool blitzRecorded = false;    ///< PayCost: the payment marked the spell blitzed; undoing it clears the mark
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
@@ -494,6 +495,7 @@ struct CostPayResult
     bool evokeCharged = false;    ///< altCharged, and the alternative cost is an Evoke cost
     bool surgeCharged = false;    ///< altCharged, and the alternative cost is a Surge cost
     bool impendCharged = false;   ///< altCharged, and the alternative cost is an Impending cost
+    bool bestowCharged = false;   ///< altCharged, and the alternative cost is a Bestow cost
     bool dashCharged = false;     ///< altCharged, and the alternative cost is a Dash cost
     bool blitzCharged = false;    ///< altCharged, and the alternative cost is a Blitz cost
     bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)

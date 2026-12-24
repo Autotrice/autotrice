@@ -513,6 +513,10 @@ struct CardRulesState
     /// KW-IMPENDING, server-only: CostPayer charged the card's impending cost (CR 702.176), so it enters with time
     /// counters and is not a creature while it has one. Z, R, U as evoked; kept on the battlefield.
     bool impended = false;
+    /// KW-BESTOW, server-only: CostPayer charged the card's bestow cost (CR 702.103), so it is an Aura spell with
+    /// enchant creature and, once attached, an Aura permanent. Cleared when it is unattached (it is a creature again)
+    /// and when it leaves the stack or battlefield. Z, R, U as evoked.
+    bool bestowed = false;
     /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
     /// text. Z, R, U as evoked.
     bool overloaded = false;
@@ -1382,6 +1386,14 @@ public:
     bool isDashed() const
     {
         return rules.dashed;
+    }
+    bool isBestowed() const
+    {
+        return rules.bestowed;
+    }
+    void setBestowed(bool value)
+    {
+        rules.bestowed = value;
     }
     void setDashed(bool value)
     {
