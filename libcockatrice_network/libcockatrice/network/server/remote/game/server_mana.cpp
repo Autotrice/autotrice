@@ -5705,6 +5705,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.dashCharged = chosen->dash;
         result.overloadCharged = chosen->overload;
         awakenChosen = chosen->awaken;
+
+        if (chosen->surge) {
+            castFacts.modes.insert(QStringLiteral("Surge"));
+        }
+        if (chosen->blitz) {
+            castFacts.modes.insert(QStringLiteral("Blitz"));
+        }
         {
             QStringList written;
             for (const rules::ManaShard &shard : chosen->cost.mana.shards) {
