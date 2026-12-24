@@ -580,6 +580,14 @@ struct CardRulesState
     /// move off the battlefield; R: no (server-only; grantedKeywordsOf recomputes haste from it); U: yes (whole-struct
     /// snapshot; the enter-haste undo step clears it).
     bool enterHaste = false;
+    /// KW-TRIBUTE (CR 702.104): the opponent paid tribute as this permanent entered (put the counters on it), which
+    /// "if tribute wasn't paid" reads. Z: any reset and any move off the battlefield; R: no (server-only); U: yes
+    /// (whole-struct snapshot; the tribute undo step clears it).
+    bool tributePaid = false;
+    /// KW-TRIBUTE: the opponent was asked and declined to pay (the "no counters" answer). "If tribute wasn't paid" reads
+    /// this, not the absence of tributePaid, so a Tribute left to the player (several opponents, a cancelled prompt)
+    /// never fires it on its own. Z: same as tributePaid; R: no; U: yes (the tribute undo step clears it).
+    bool tributeDeclined = false;
     /// TRIGGER-VALID-SADDLE (CR 702.171): the game's turn epoch in which this Mount was saddled, -1 when it never was.
     /// It is saddled while that epoch is the current one, so it ends with the turn without a cleanup step. Z: any move
     /// off the battlefield (a new object is not saddled); R: no (server-only, factsOf exposes it to `IsSaddled`
@@ -998,6 +1006,22 @@ public:
     void setEnterHaste(bool value)
     {
         rules.enterHaste = value;
+    }
+    bool isTributePaid() const
+    {
+        return rules.tributePaid;
+    }
+    void setTributePaid(bool value)
+    {
+        rules.tributePaid = value;
+    }
+    bool isTributeDeclined() const
+    {
+        return rules.tributeDeclined;
+    }
+    void setTributeDeclined(bool value)
+    {
+        rules.tributeDeclined = value;
     }
     /// TRIGGER-VALID-SADDLE: saddled in the turn with epoch @p epoch (Server_Game::getTurnEpoch).
     bool isSaddled(int epoch) const

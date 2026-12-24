@@ -159,6 +159,7 @@ struct ControlSpellSpec
     QString newController = QStringLiteral("You"); ///< `NewController$`
     bool remember = false;                         ///< `Remember$ True`
     bool rememberTargets = false;                  ///< `RememberTargets$ True`
+    QString targetValidTargeting;                  ///< `TargetValidTargeting$`: what the spell's own target must be
     int targetMin = -1;                            ///< `TargetMin$`, -1 when absent
     int targetMax = -1;                            ///< `TargetMax$`, -1 when absent
     QStringList reasons;                           ///< why the server can't act on this line; empty when it can

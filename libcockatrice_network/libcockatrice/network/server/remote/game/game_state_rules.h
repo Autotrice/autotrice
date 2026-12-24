@@ -392,7 +392,7 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.preventSourcePlayerId, b.preventSourcePlayerId) &&
            rsame(a.preventSourceCardId, b.preventSourceCardId) &&
            rsame(a.preventSourceZoneChanges, b.preventSourceZoneChanges) && rsame(a.preventOnce, b.preventOnce) &&
-           rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&
+           rsame(a.preventSpent, b.preventSpent) && rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&
            rsame(a.preventFollowUpPlayerId, b.preventFollowUpPlayerId) &&
            rsame(a.preventFollowUpGainLife, b.preventFollowUpGainLife) &&
            rsame(a.preventFollowUpCounterType, b.preventFollowUpCounterType) && rsame(a.exileIfDies, b.exileIfDies) &&
@@ -403,6 +403,7 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.setsPower, b.setsPower) && rsame(a.setsToughness, b.setsToughness) &&
            rsame(a.setPower, b.setPower) && rsame(a.setToughness, b.setToughness) && rsame(a.livePower, b.livePower) &&
            rsame(a.liveToughness, b.liveToughness) && rsame(a.liveCda, b.liveCda) &&
+           rsame(a.liveAddPowerExpr, b.liveAddPowerExpr) && rsame(a.liveAddToughnessExpr, b.liveAddToughnessExpr) &&
            rsame(a.livePowerExpr, b.livePowerExpr) && rsame(a.liveToughnessExpr, b.liveToughnessExpr) &&
            rsame(a.addTypes, b.addTypes) && rsame(a.removeCardTypes, b.removeCardTypes) &&
            rsame(a.removeSubTypes, b.removeSubTypes) && rsame(a.removeCreatureTypes, b.removeCreatureTypes) &&

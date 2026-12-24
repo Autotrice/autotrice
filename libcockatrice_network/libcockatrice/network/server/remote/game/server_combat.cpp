@@ -3638,6 +3638,8 @@ QString CombatResolver::deal(Server_Player *dealer,
             record.steps.append(retired);
         }
     }
+    // A once-only chosen-source shield covered every victim of this one event; it is used up now.
+    effectsupport::retireSpentPreventShields(game, record);
     // DamageDone offers come before the deaths: every source is still on its battlefield for the watchers.
     record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
     QList<int> stealers = hitInitiativeHolder.values();
@@ -4270,6 +4272,16 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 if (Server_Card *hasty =
                         table ? table->getCard(restored.value({step.playerId, step.cardId}, step.cardId)) : nullptr) {
                     hasty->setEnterHaste(false);
+                }
+                break;
+            }
+            case ResolveUndoStep::TributePaid: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                if (Server_Card *paid =
+                        table ? table->getCard(restored.value({step.playerId, step.cardId}, step.cardId)) : nullptr) {
+                    paid->setTributePaid(false);
+                    paid->setTributeDeclined(false);
                 }
                 break;
             }

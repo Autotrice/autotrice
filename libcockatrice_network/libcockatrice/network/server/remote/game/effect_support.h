@@ -521,6 +521,10 @@ int usePreventShields(Server_Game *game,
                       const Server_Card *damageSource = nullptr,
                       const rules::CardScriptLibrary *library = nullptr);
 
+/// A once-only shield with no victim filter that stopped damage stays on (spent) for the rest of that damage event.
+/// Called when the event is over: removes every spent shield and records one undo step each in @p record.
+void retireSpentPreventShields(Server_Game *game, ResolveRecord &record);
+
 /// CANT-PREVENT: whether a `Mode$ CantPreventDamage` static (a face-up permanent's or a resolved Effect's) applies to
 /// the damage @p source (controlled by @p sourceControllerId; null for unknown) deals now (CR 615.12). A spell whose
 /// own Effect says so before it deals the damage counts too: its damage is planned before that Effect exists. The
