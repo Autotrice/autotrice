@@ -672,7 +672,8 @@ struct Parser
             spec.copyForEachCanTarget = value;
             spec.canTargetSelector = ValidSelector::parse(value);
             if (!spec.canTargetSelector.isSupported()) {
-                refuse(QStringLiteral("valid:CopySpellAbility.CopyForEachCanTarget"));
+                refuse(QStringLiteral(
+                    "param:CopySpellAbility.CopyForEachCanTarget")); // a selector the reader does not know
             }
         } else if (key == QLatin1String("TargetValidTargeting")) {
             // Read as written: the shared filter reader judges the value in effects/copy_spell.cpp.
