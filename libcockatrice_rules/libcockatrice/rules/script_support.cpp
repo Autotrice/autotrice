@@ -4312,8 +4312,7 @@ void checkChain(const CardFace &face,
             const bool guardOk = guardedWhenReached(
                 face, ability,
                 ownTargetLink || ((!flow.targetMoved || targetMoveStable || targetRecorded) &&
-                                  flow.writes.targetLinks <= 1 &&
-                                  !ability.has(QStringLiteral("ValidTgts"))),
+                                  flow.writes.targetLinks <= 1 && !ability.has(QStringLiteral("ValidTgts"))),
                 rememberedGate || plansOwnRemembered, imprintedGate || plansOwnImprinted,
                 (flow.rememberedPlanned || plansOwnRemembered) && !flow.rememberedPending);
             if ((disturbed || xMayChange) &&

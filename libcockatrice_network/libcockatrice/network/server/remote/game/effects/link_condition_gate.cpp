@@ -702,8 +702,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
             for (const Server_Card *card : cards) {
                 const bool offTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
-                if (ctx.targetLastKnown && !gate.parentTarget && gate.defined.kind == rules::DefinedSpec::Kind::Targeted &&
-                    cards.size() == 1 && offTable) {
+                if (ctx.targetLastKnown && !gate.parentTarget &&
+                    gate.defined.kind == rules::DefinedSpec::Kind::Targeted && cards.size() == 1 && offTable) {
                     // CR 608.2h: the target left the battlefield after the plan: judge what it last was there.
                     const rules::Match m = sel.matches(*ctx.targetLastKnown);
                     if (m == rules::Match::Unknown) {
