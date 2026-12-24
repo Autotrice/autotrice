@@ -128,14 +128,6 @@ const Server_Card *findCard(Server_Game *game, int playerId, const QString &zone
     return z ? z->getCard(cardId) : nullptr;
 }
 
-/// FLASHBACK-GRANT: a granted Flashback costs the card's mana cost; a card without one can't be cast with it (CR
-/// 118.6).
-bool canFlashbackForManaCost(const rules::CardScriptLibrary &library, const Server_Card *card)
-{
-    const rules::CardFace *face = faceOf(library, card);
-    return face && rules::hasPayableManaCost(face->manaCost);
-}
-
 /// Escape is another way out of the graveyard, and its spell isn't exiled. A granted Escape counts too: the card
 /// may be cast with it this turn, so a Flashback permission beside it must not mark the spell exile-after.
 bool hasEscape(Server_Game *game, const Server_Card *card)
@@ -758,11 +750,7 @@ void PlayPermissionBook::setSpendOffers(Server_Game *game, int playerId, const Q
         }
     }
     for (const PlayPermission &p : permissions) {
-        const Server_Card *card =
-            p.ignoreColor || p.ignoreType || p.withFlash || !p.altManaCost.isEmpty() || !p.castMode.isEmpty()
-                ? findCard(game, p.cardPlayerId, p.zone, p.cardId)
-                : nullptr;
-        if (card) {
+        if (const Server_Card *card = findCard(game, p.cardPlayerId, p.zone, p.cardId)) {
             spendOffers.append({p.playerId, p.zone, const_cast<Server_Card *>(card), card->getZoneChanges(),
                                 p.ignoreType, p.ignoreColor || p.ignoreType, p.withFlash, p.altManaCost, p.castMode});
         }
@@ -847,6 +835,42 @@ QString PlayPermissionBook::castModeOf(int playerId, const Server_Card *spell) c
         }
     }
     return {};
+}
+
+bool PlayPermissionBook::castPermittedOf(int playerId, const Server_Card *spell) const
+{
+    if (!spell) {
+        return false;
+    }
+    const Server_CardZone *zone = spell->getZone();
+    if (!zone) {
+        return false;
+    }
+    if (zone->getName() == QLatin1String(ZoneNames::STACK)) {
+        const QString fromZone = spell->getCastFromZone();
+        for (const SpendAllowance &a : castSpends) {
+            if (a.playerId == playerId && a.card == spell && a.zone == fromZone &&
+                spell->getZoneChanges() == a.zoneChanges + 1) {
+                return true;
+            }
+        }
+        // The cast may not have been noted yet (nothing pruned since): judge the outstanding offer the same way.
+        for (const SpendAllowance &a : spendOffers) {
+            if (a.playerId == playerId && a.card == spell && a.zone == fromZone &&
+                spell->getZoneChanges() == a.zoneChanges + 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+    // Cost preview of a card still in its origin zone: a pending offer matches at its current zone-change count.
+    for (const SpendAllowance &a : spendOffers) {
+        if (a.playerId == playerId && a.card == spell && a.zone == zone->getName() &&
+            spell->getZoneChanges() == a.zoneChanges) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool castFlashThroughPermission(Server_Game *game, int casterId, const Server_Card *spell)
@@ -1114,6 +1138,18 @@ int endOfCombatEpochFor(Server_Game *game, int playerId)
         return epoch;
     }
     return epoch + turnsUntilTurnOf(game, playerId); // 0 (nobody left to take it): lapses with this turn
+}
+
+bool canFlashbackForManaCost(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (const rules::CardFace *face = faceOf(library, card)) {
+        return rules::hasPayableManaCost(face->manaCost);
+    }
+    if (const auto split = splitAwayFromStack(library, card)) {
+        return std::any_of(split->faces.cbegin(), split->faces.cend(),
+                           [](const rules::CardFace &f) { return rules::hasPayableManaCost(f.manaCost); });
+    }
+    return false;
 }
 
 QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScriptLibrary &library, int playerId)
