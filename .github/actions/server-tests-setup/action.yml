@@ -29,8 +29,14 @@ runs:
         RESTORED: ${{ steps.packages.outputs.cache-hit }}
       run: |
         debs="$HOME/server-tests-packages"
+        # Installs exactly the files in the folder. apt may still prefer to take one of them from its own list of
+        # packages, and then looks for the file in its archive folder, so that is the same folder.
+        install_debs() {
+          mkdir -p "$debs/partial"
+          sudo apt-get install -y --no-install-recommends --no-download -o Dir::Cache::archives="$debs" "$debs"/*.deb
+        }
         if [[ "$RESTORED" == true ]]; then
-          if sudo apt-get install -y --no-install-recommends --no-download "$debs"/*.deb; then
+          if install_debs; then
             exit 0
           fi
           echo "::warning::The cached packages could not be installed; downloading them."
@@ -45,9 +51,11 @@ runs:
         mkdir -p "$debs/partial"
         patiently apt-get update
         patiently apt-get install -y --no-install-recommends --download-only -o Dir::Cache::archives="$debs" "${packages[@]}"
-        sudo apt-get install -y --no-install-recommends --no-download "$debs"/*.deb
-        sudo rm -rf "$debs/partial" "$debs/lock"
-        sudo chown -R "$USER" "$debs"
+        mkdir -p "$HOME/server-tests-packages-copy"
+        cp "$debs"/*.deb "$HOME/server-tests-packages-copy/" # apt may tidy its folder after installing
+        install_debs
+        sudo rm -rf "$debs"
+        mv "$HOME/server-tests-packages-copy" "$debs"
         echo "downloaded=true" >> "$GITHUB_OUTPUT"
 
     # Several jobs may try at once: the first one wins and the others only print a warning.
