@@ -790,6 +790,37 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-DASH: `K:Dash:<cost>` (CR 702.109) is a way to cast the spell from hand for <cost> instead of its mana cost.
+    // The permanent has haste and is returned to its owner's hand at the beginning of the next end step. The cost is
+    // the generic AlternativeCost static (marked Dash$, hand only) and the payment records it on the card; the haste
+    // and the return are offered only for a dashed card (`Card.Self+dashed`). The return finds the card by what the
+    // delayed trigger remembered, so a card that has left meanwhile is not moved.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Dash:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ Hand | Dash$ True")
+                    .arg(keyword.mid(5).trimmed())));
+            face.statics.append(ScriptAbility::parse(QStringLiteral(
+                "Mode$ Continuous | Affected$ Card.Self+dashed | AddKeyword$ Haste | Description$ It has haste while "
+                "dashed.")));
+            face.triggers.append(ScriptAbility::parse(QStringLiteral(
+                "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self+dashed | "
+                "Execute$ DashSchedule | TriggerDescription$ Dash (Return it to its owner's hand at the beginning of "
+                "the next end step.)")));
+            face.svars.insert(QStringLiteral("DashSchedule"),
+                              QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | "
+                                             "RememberObjects$ Self | Execute$ DashReturn | TriggerDescription$ "
+                                             "Return it to its owner's hand."));
+            face.svars.insert(QStringLiteral("DashReturn"),
+                              QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | "
+                                             "Destination$ Hand"));
+            break;
+        }
+    }
     // KW-OVERLOAD (CR 702.96): `K:Overload:<cost>` is a way to cast the spell for <cost> instead of its mana cost, and
     // if you do its text says "each" where it said "target". The cost is the generic AlternativeCost static (marked
     // Overload$ so paying it marks the spell overloaded); the "each" text is stored as an SVar the resolver runs in

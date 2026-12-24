@@ -498,6 +498,9 @@ struct CardRulesState
     /// KW-BLITZ, server-only: CostPayer charged the card's blitz cost (CR 702.152), so its haste, dies-draw and
     /// end-step sacrifice riders run. Z, R, U as evoked.
     bool blitzed = false;
+    /// KW-DASH, server-only: CostPayer charged the card's dash cost (CR 702.109), so its haste and return to hand
+    /// apply. Z, R, U as evoked.
+    bool dashed = false;
     /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
     /// text. Z, R, U as evoked.
     bool overloaded = false;
@@ -1327,6 +1330,14 @@ public:
     bool isBlitzed() const
     {
         return rules.blitzed;
+    }
+    bool isDashed() const
+    {
+        return rules.dashed;
+    }
+    void setDashed(bool value)
+    {
+        rules.dashed = value;
     }
     void setBlitzed(bool value)
     {
