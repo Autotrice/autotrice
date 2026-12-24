@@ -190,6 +190,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_2106_archon_valor_cast_test
   fix_2121_charm_targets_test
   fix_2579_mana_ability_facts_test
+  fix_2943_conditional_redirect_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test
