@@ -55,10 +55,14 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     // plain Manifest and Cloak read it: dread, Incubate, filtered rememberings and every other form stay manual.
     // Cloak also names its default source (`Defined$ TopOfLibrary`), which is the same as no Defined$.
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-    // ACTING-PLAYER: `ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) manifests the top card of P's
-    // library; the handler reads it as `DefinedPlayer$ P`.
+    // ACTING-PLAYER: with `ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) the caster manifests the top card
+    // of P's library. Only that one card, for the caster: another manifester, a target or an amount stays manual.
     if ((ability.api == QLatin1String("Manifest") || cloak) && !PlayerSpec::topOfLibraryPlayer(defined).isEmpty()) {
-        allowed.insert(QStringLiteral("Defined"));
+        if (!ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("DefinedPlayer"), QStringLiteral("You")).trimmed() == QLatin1String("You") &&
+            ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed() == QLatin1String("1")) {
+            allowed.insert(QStringLiteral("Defined"));
+        }
     } else if ((ability.api == QLatin1String("Manifest") || cloak) && defined == QLatin1String("Remembered")) {
         allowed.insert(QStringLiteral("Defined"));
     } else if (cloak && defined == QLatin1String("TopOfLibrary")) {

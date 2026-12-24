@@ -5924,7 +5924,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     link.param(QStringLiteral("RememberCards")).trimmed() == QLatin1String("True") ||
                     link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True") ||
                     link.param(QStringLiteral("RememberControlled")).trimmed() == QLatin1String("True") ||
-                    link.param(QStringLiteral("RememberExchanged")).trimmed() == QLatin1String("True")) {
+                    link.param(QStringLiteral("RememberExchanged")).trimmed() == QLatin1String("True") ||
+                    link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True")) {
                     optionalRememberCards = true;
                 }
                 if (link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")) {
@@ -8275,7 +8276,7 @@ QString runResolveSegment(SegmentContext &seg,
                 const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
                 if (keywordDamage.minusCounters) {
                     if (const Server_Card *replacer =
-                            blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent)) {
+                            blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent, permanent)) {
                         const QString reason =
                             QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
                         gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
@@ -8347,6 +8348,15 @@ QString runResolveSegment(SegmentContext &seg,
     auto applyPlayerDamage = [&](const QList<Server_Player *> &to, int hurt) -> QString {
         const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
         if (keywordDamage.poison) {
+            // #2992: a counter line the server can't apply (Melira, the Living Cure) keeps the damage by hand.
+            if (const Server_Card *replacer =
+                    hurt > 0 ? blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent) : nullptr) {
+                const QString reason =
+                    QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
             for (Server_Player *p : to) {
                 if (p->getPoisonCounterId() < 0) {
                     const QString reason = QStringLiteral("%1 has no poison counter").arg(p->getPlayerName());

@@ -4136,6 +4136,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->castOffers.clear();
     rules->lastTurnHistory = rules->turnHistory;
     rules->turnHistory = std::make_shared<rules::TurnHistory>();
+    rules->turnHistory->combatLog = rules->lastTurnHistory->combatLog;
     // CR 730.2: as a turn begins, day and night follow from what the previous turn's active player cast during it:
     // no spell while it is day makes it night, two or more while it is night make it day. Every Daybound or
     // Nightbound permanent then shows the face for the new state.
@@ -4878,7 +4879,13 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
         (newPhase == combat::FIRST_PHASE - 1 ||
          (newPhase >= combat::FIRST_PHASE && newPhase <= combat::LAST_PHASE &&
           (previousPhase < combat::FIRST_PHASE - 1 || previousPhase > combat::LAST_PHASE)))) {
-        ++editTurnHistory().combatsBegun;
+        auto &history = editTurnHistory();
+        ++history.combatsBegun;
+        QList<QPair<int, int>> &log = history.combatLog[activePlayer];
+        log.append({rules->turnHistoryEpoch, history.combatsBegun});
+        while (log.size() > 2) {
+            log.removeFirst();
+        }
     }
     if (previousPhase == 0 && newPhase != 0) {
         releaseUntapHolds(); // REPL-UNTAP: the untap step is over

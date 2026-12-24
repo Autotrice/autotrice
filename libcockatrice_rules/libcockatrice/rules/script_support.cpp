@@ -2047,8 +2047,9 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("Defined") && !allowed.contains(key)) {
             // ACTING-PLAYER: a group effect that sweeps one player's permanents reads `Defined$` as that player
             // (TapAll / UntapAll: Power Sink's target spell controller, Sands of Time's upkeep player; the
-            // server's sweep loop is restricted to them). PumpAll reads only the target-player word: the pump
-            // arm already sweeps the targeted player's permanents, and the chain supplies that target.
+            // server's sweep loop is restricted to them). PumpAll reads only the target-player word, which the pump
+            // arm resolves to the chain's target. The graveyard keyword pumps have their own handler, which reads no
+            // player, so a PumpZone$ stays manual.
             const QString who = value.trimmed();
             const bool group = ability.api == QLatin1String("TapAll") || ability.api == QLatin1String("UntapAll");
             if (group && PlayerSpec::parse(who).namesOnePlayer()) {
@@ -2056,16 +2057,17 @@ void checkParams(const ScriptAbility &ability,
                 // Triggered* word names (definedresolver), and a word it can't name refuses rather than guesses.
                 continue;
             }
-            if (ability.api == QLatin1String("PumpAll") &&
+            if (ability.api == QLatin1String("PumpAll") && !ability.has(QStringLiteral("PumpZone")) &&
                 (who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer")) &&
                 chainTargetPlayerSupported(ability, who, hasTarget)) {
                 continue;
             }
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
+            (ability.api == QLatin1String("Manifest") || ability.api == QLatin1String("Cloak")) &&
             !PlayerSpec::topOfLibraryPlayer(value).isEmpty()) {
-            // ACTING-PLAYER: the top card of one player's library (`ValidLibrary Card.TopLibrary+ControlledBy P`)
-            // is read as `DefinedPlayer$ P` by the handler; the card selector itself is not a DefinedSpec form.
+            // ACTING-PLAYER: the top card of one player's library (`ValidLibrary Card.TopLibrary+ControlledBy P`) is
+            // read by the manifest handler alone; the card selector itself is not a DefinedSpec form.
             continue;
         }
         if (ability.kind != QLatin1String("AB") &&
@@ -2740,8 +2742,10 @@ void checkParams(const ScriptAbility &ability,
             // CHARM-CHOICE-TAIL: "choose one that hasn't been chosen" remembered on the source
             // (effects/charm_memory_handler.cpp).
             const QString v = value.trimmed();
-            // YourLastCombat stays unsupported: there is no per-player combat history to read "your last combat".
-            if (v != QLatin1String("ThisGame") && v != QLatin1String("ThisTurn")) {
+            // YourLastCombat: the source records which combat each pick was made in (turn epoch and combat ordinal),
+            // so the last combat before this one can be told apart.
+            if (v != QLatin1String("ThisGame") && v != QLatin1String("ThisTurn") &&
+                v != QLatin1String("YourLastCombat")) {
                 reasons.append(QStringLiteral("param:Charm.ChoiceRestriction"));
             }
             continue;
@@ -7651,6 +7655,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&isInt) : 0;
             if (!isInt || amount < 1) {
                 entry.reasons.append(QStringLiteral("keyword:Fabricate.shape"));
+            }
+        } else if (entry.family == QLatin1String("Champion")) {
+            // KW-CHAMPION: CardScript::parse expands `Champion:<types>` into an enters trigger (exile another creature
+            // of the type or sacrifice this) and a leaves trigger returning it, judged by the `T:` checks. A type that
+            // is not a plain word is not expanded and stays manual.
+            entry.recognised = true;
+            if (!face.svars.contains(QStringLiteral("ChampionExile"))) {
+                entry.reasons.append(QStringLiteral("keyword:Champion.shape"));
             }
         } else if (entry.family == QLatin1String("Cumulative upkeep")) {
             // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks
