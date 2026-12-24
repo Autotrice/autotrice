@@ -538,7 +538,7 @@ struct RuleFields
     static auto turn(auto &r)
     {
         return std::tie(r.turnChange, r.pendingSkippedSeats, r.endStepHandled, r.handSizeHold, r.handSizeHoldLimit,
-                        r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.phaseStops, r.stopsNotifiedThisTurn,
+                        r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.upkeepMarks, r.phaseStops, r.stopsNotifiedThisTurn,
                         r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld, r.turnStartPending,
                         r.untapHolds, r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer, r.startingExtraTurn,
                         r.startingExtraTurnSkipUntap, r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty,

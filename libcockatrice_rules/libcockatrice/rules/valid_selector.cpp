@@ -2773,7 +2773,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast", "SecondSpellCastThisTurn", "prowled", "sneaked",
         "spectacle", "activated", "wasDealtDamageThisTurn", "dealtDamageThisTurn", "dealtDamagetoAny",
         "dealtCombatDamagetoAny", "Damaged", "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned",
-        "Transformed", "milledThisTurn", "firstTurnControlled", "CastSaSource", "CastSaSource$CardManaCost",
+        "Transformed", "milledThisTurn", "firstTurnControlled", "cameUnderControlSinceLastUpkeep", "CastSaSource", "CastSaSource$CardManaCost",
         "isDamaged", "!isDamaged", "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn",
         "attackedLastTurn", "!attackedLastTurn", "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou",
         "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached", "!equipped", "!Attached", "enchanted",
@@ -3843,13 +3843,22 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             // THIS-TURN-ENTERED: it entered its current zone this turn (from @p from when named).
             const bool held = card.enteredThisTurn && (from.isEmpty() || card.enteredFromZone == from);
             m = !card.enteredKnown ? Match::Unknown : (held != enteredNegated) ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("firstTurnControlled")) {
+        } else if (prop == QLatin1String("firstTurnControlled") ||
+                   prop == QLatin1String("cameUnderControlSinceLastUpkeep")) {
             // Forge's word means the permanent came under its controller's control this turn (Erg Raiders: "unless
             // it came under your control this turn"), i.e. it has not been controlled since that player's most
             // recent turn began (CR 302.6, summoning sickness). Unknown where the server does not read the flag.
-            m = !card.controlledSinceTurnKnown  ? Match::Unknown
-                : card.controlledSinceTurnStart ? Match::No
-                                                : Match::Yes;
+            // ECHO: `cameUnderControlSinceLastUpkeep` reads the controller's upkeep marks instead; only a recorded
+            // stamp answers, an unknown fact is never "no echo due".
+            if (prop != QLatin1String("firstTurnControlled")) {
+                m = !card.cameUnderControlKnown        ? Match::Unknown
+                    : card.cameUnderControlSinceUpkeep ? Match::Yes
+                                                       : Match::No;
+            } else {
+                m = !card.controlledSinceTurnKnown  ? Match::Unknown
+                    : card.controlledSinceTurnStart ? Match::No
+                                                    : Match::Yes;
+            }
         } else if (prop == QLatin1String("CastSaSource") || prop == QLatin1String("CastSaSource$CardManaCost")) {
             // Q1b: the card is the resolving source itself, or (the `$CardManaCost` form) costs what it costs. Only
             // a caller that compared the card with the source can answer; elsewhere it is Unknown, never "every".

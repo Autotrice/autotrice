@@ -219,6 +219,10 @@ struct CardRulesState
     /// Not continuously controlled since its controller's turn began (rule 302.6). Z: any reset; R: summoning_sick
     /// on the battlefield; U: no, kept live (restoreCardState re-sends it as an attribute event).
     bool summoningSick = false;
+    /// ECHO: Server_Game::nextTimestamp() when the permanent last entered the battlefield or changed controller (0:
+    /// never stamped, e.g. a manual placement). Compared with the controller's upkeep marks for
+    /// `cameUnderControlSinceLastUpkeep`. Z: any reset; R: no; U: yes (whole-struct snapshot).
+    quint64 controlStamp = 0;
     /// HASTE-SICKNESS: the effective Haste last reported to clients (AttrHasHaste / has_haste), so a change is sent
     /// once. Z: any reset; R: has_haste (recomputed from the board); U: no, kept live (recomputed after the undo).
     bool hasteReported = false;
@@ -2105,6 +2109,14 @@ public:
     void setHasteReported(bool haste)
     {
         rules.hasteReported = haste;
+    }
+    quint64 getControlStamp() const
+    {
+        return rules.controlStamp;
+    }
+    void setControlStamp(quint64 stamp)
+    {
+        rules.controlStamp = stamp;
     }
     void setSummoningSick(bool sick)
     {

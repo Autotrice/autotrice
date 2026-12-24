@@ -7044,7 +7044,7 @@ static bool costBearingPumpKeyword(const QString &keyword)
     if (family == QLatin1String("Afterlife") || family == QLatin1String("Casualty")) {
         return numbered();
     }
-    if (family == QLatin1String("Cumulative upkeep") || family == QLatin1String("Embalm") ||
+    if (family == QLatin1String("Cumulative upkeep") || family == QLatin1String("Echo") || family == QLatin1String("Embalm") ||
         family == QLatin1String("Encore") || family == QLatin1String("Equip") || family == QLatin1String("Offspring") ||
         family == QLatin1String("Warp")) {
         return costed();
@@ -7723,6 +7723,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks
             // judge like any other (a non-mana cost shows there as `unless:cost:<cost>`).
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Echo")) {
+            // KW-ECHO: CardScript::parse expands `Echo:<cost>` into an upkeep trigger gated on
+            // cameUnderControlSinceLastUpkeep, judged by the `T:` checks. A line it could not expand (Echo:X) has no
+            // such trigger and stays manual.
+            entry.recognised = true;
+            if (!face.svars.contains(QStringLiteral("EchoPay"))) {
+                entry.reasons.append(QStringLiteral("keyword:Echo.shape"));
+            }
         } else if (entry.family == QLatin1String("Vanishing") || entry.family == QLatin1String("Fading")) {
             // KW-VANISHING / KW-FADING: CardScript::parse expands the keyword into an etbCounter (judged as its own
             // `K:` line), an Upkeep trigger and the sacrifice, which the `T:` checks judge. A line it could not expand

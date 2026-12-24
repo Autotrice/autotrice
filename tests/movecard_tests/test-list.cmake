@@ -781,6 +781,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_507_abilities_granted_to_a_card_kept_in_test
   train_t8_529_evolve_job_select_and_for_mirrodin_test
   t8_532_hideaway_test
+  train_t8_530_echo_test
   train_t8_533_champion_test
   train_t8_542_infect_and_wither_combat_damage_to_creatures_test
   t8_543_infect_and_wither_on_noncombat_damage_test
