@@ -56,6 +56,10 @@ struct ReplacementSpec
         /// [| PlayerTurn$ True]` on a permanent (Karlov Watchdog, Unable to Scream style "permanents can't be turned
         /// face up"). The server refuses the flip of a matching face-down permanent.
         TurnFaceUpPrevention,
+        /// `Event$ RemoveCounter | ValidCard$ <selector> | ValidCounterType$ STUN | Layer$ CantHappen
+        /// [| ActiveZones$ Battlefield]` (Fear of Sleep Paralysis: stun counters can't be removed from the matching
+        /// permanents). The server keeps the stun counter when the untap step would spend it.
+        StunRemovalPrevention,
         /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
         /// CounterType$ T[,T...] | CounterNum$ N>` (a morph or disguise permanent turned up with counters). The
         /// server puts the counters as the permanent is turned face up.
@@ -1042,6 +1046,13 @@ struct ReplacementSpec
         StaticCondition condition;
     } turnFaceUpBlock;
 
+    /// `Event$ RemoveCounter | ValidCounterType$ STUN | Layer$ CantHappen`: which permanents keep their stun counters.
+    struct StunRemovalBlock
+    {
+        ValidSelector validCard;
+        StaticCondition condition;
+    } stunRemovalBlock;
+
     /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
     /// CounterType$ T[,T...] | CounterNum$ N>`: the counters a face-down permanent gets as it is turned face up.
     struct TurnFaceUpCounters
@@ -1130,6 +1141,7 @@ struct ReplacementSpec
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == TurnFaceUpPrevention ||
+               kind == StunRemovalPrevention ||
                kind == TurnFaceUpCounterLine || kind == TurnFaceUpPromptLine || kind == DamagePrevention ||
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
