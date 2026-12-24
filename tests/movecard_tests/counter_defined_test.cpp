@@ -461,9 +461,9 @@ TEST_F(CounterDefinedTest, RemoveCounterAllSupport)
               QStringList{});
     EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Permanent | AllCounterTypes$ True"), QStringList{});
     EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 2"), QStringList{});
-    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Exile | CounterType$ TIME | "
-                         "CounterNum$ 1")
-                     .isEmpty());
+    EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Exile | CounterType$ TIME | "
+                      "CounterNum$ 1"),
+              QStringList{});
     // #2235: CounterNum$ defaults to one (Corrosion); an amount below one is still refused.
     EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1"), QStringList{});
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 0").isEmpty());
@@ -1205,6 +1205,32 @@ TEST_F(CounterDefinedTest, RemoveCounterAllRespectsIsRemembered)
     EXPECT_EQ(countOf(kept, "TIME") + countOf(stripped, "TIME"), 4)
         << "kept=" << countOf(kept, "TIME") << " stripped=" << countOf(stripped, "TIME");
     EXPECT_NE(countOf(kept, "TIME"), countOf(stripped, "TIME") - 1);
+}
+
+TEST_F(CounterDefinedTest, RemoveCounterAllYouOwnIgnoresAnOpponentsExile)
+{
+    startGame();
+    Server_Card *kept = put(players[0], "Test Bear", ZoneNames::EXILE);
+    Server_Card *stripped = put(players[0], "Test Bear", ZoneNames::EXILE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::EXILE);
+    kept->setCounter(kept->counterIdForType("TIME"), 2);
+    stripped->setCounter(stripped->counterIdForType("TIME"), 3);
+    theirs->setCounter(theirs->counterIdForType("TIME"), 5);
+    Server_Card *spell = cast(players[0], "Test Alaundo");
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    if (game->getPendingResolve() != nullptr) {
+        Command_PromptResponse ans;
+        ans.set_prompt_id(game->getPendingResolve()->promptId);
+        ans.add_option(0);
+        ResponseContainer rc(0);
+        GameEventStorage ansGes;
+        ASSERT_EQ(players[0]->cmdPromptResponse(ans, rc, ansGes), Response::RespOk) << refusalOf(ansGes).toStdString();
+    }
+    EXPECT_EQ(countOf(theirs, "TIME"), 5) << "an opponent's exiled card is not YouOwn";
+    EXPECT_EQ(countOf(kept, "TIME") + countOf(stripped, "TIME"), 4)
+        << "kept=" << countOf(kept, "TIME") << " stripped=" << countOf(stripped, "TIME");
 }
 
 TEST_F(CounterDefinedTest, EachFromSourceReadsTheLastKnownCountersOfADeadCreature)
