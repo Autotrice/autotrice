@@ -878,7 +878,7 @@ std::optional<int> countDevotion(const Node &node, const BoardView &board)
         if (symbols < 0) {
             return std::nullopt;
         }
-        total += symbols;
+        total += symbols + card.devotionBonus;
     }
     return total;
 }

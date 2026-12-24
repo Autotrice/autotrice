@@ -19,6 +19,22 @@
 namespace rules
 {
 
+/// `Mode$ ManaRestriction | ValidSource$ <sel> [| InvertValidSource$ True] | EffectZone$ All`: a spell's own rule on
+/// what produced the mana that pays for it ("Spend only mana produced by basic lands to cast this spell"; Hogaak's
+/// inverted `Card,Emblem` allows no source at all). Read from the spell's own statics when the cast is priced.
+struct SpendSourceRule
+{
+    bool present = false;
+    bool invert = false;
+    ValidSelector source;
+    QStringList reasons; ///< why the line can't be run (empty: it can)
+
+    /// An unreadable selector or a zone other than `All` leaves `reasons` filled.
+    static SpendSourceRule parse(const QString &validSource, bool invert, const QString &effectZone);
+    /// Whether mana from @p sourceFacts may pay for the spell: Yes / No, Unknown when the selector can't tell.
+    [[nodiscard]] Match allows(const CardFacts &sourceFacts) const;
+};
+
 /// What a payment is for.
 struct SpendPurpose
 {
@@ -43,6 +59,8 @@ struct SpendPurpose
     bool costHasX = false;
     bool costColorlessKnown = false;
     bool costHasColorless = false; ///< a {C} symbol in the cost
+    /// A Spell's own `ManaRestriction` statics (SpendSourceRule): auto-payment taps only sources every rule allows.
+    QList<SpendSourceRule> sourceRules;
 };
 
 /// One parsed `RestrictValid$`: comma-separated terms, `Spell[.props]` or `Activated[.props]`.

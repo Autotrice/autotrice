@@ -3033,6 +3033,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
             facts.manaCostKnown = true;
             facts.manaCost = face->manaCost;
+            for (const rules::ScriptAbility &line : face->statics) {
+                if (line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion")) {
+                    ++facts.devotionBonus;
+                }
+            }
             facts.keywordsKnown = true;
             facts.keywords = face->keywords;
             if (int bp = 0, bt = 0; basePtOf(library, card, bp, bt)) {
