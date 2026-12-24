@@ -377,6 +377,19 @@ inline int topNOfLibraryCount(const QString &word)
     return ok && n >= 1 && n <= 100 ? n : 0;
 }
 
+/// `ChooseFromDefined$ TopThirdOfLibrary`: a library search limited to the top third (rounded up) of the searched
+/// library. Returns the divisor (3), 0 for any other word.
+inline int topFractionOfLibraryDivisor(const QString &word)
+{
+    return word.trimmed() == QLatin1String("TopThirdOfLibrary") ? 3 : 0;
+}
+
+/// The size of the top slice a `TopThirdOfLibrary` search looks at: @p librarySize divided by the divisor, rounded up.
+inline int topFractionOfLibraryCount(int divisor, int librarySize)
+{
+    return divisor > 0 ? (librarySize + divisor - 1) / divisor : librarySize;
+}
+
 } // namespace rules
 
 #endif

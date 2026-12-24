@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/event_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
@@ -488,6 +489,34 @@ bool finishPayBefore(Server_Game *game,
     return true;
 }
 
+/// Amplify: the cards in @p controller's hand that share a creature type with @p entering (a changeling shares every
+/// type). Read through the card facts, never the subtype text.
+QList<Server_Card *> revealCandidates(const rules::CardScriptLibrary &library,
+                                      const QString &selectorText,
+                                      Server_Player *controller,
+                                      Server_Card *entering)
+{
+    QList<Server_Card *> candidates;
+    const rules::ValidSelector selector = rules::ValidSelector::parse(selectorText);
+    const rules::CardFacts self = serverrules::factsOf(library, entering, true, true);
+    const Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
+    for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
+        if (card == entering) {
+            continue;
+        }
+        rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
+        facts.sourceTypeRef.known = self.typesKnown;
+        facts.sourceTypeRef.typesMutable = false;
+        facts.sourceTypeRef.changeling = self.changeling;
+        facts.sourceTypeRef.types = self.types;
+        facts.typesMutable = false;
+        if (selector.matches(facts) == rules::Match::Yes) {
+            candidates.append(card);
+        }
+    }
+    return candidates;
+}
+
 /// Applies the answer to a devour prompt: sacrifices the chosen permanents and puts N counters per one that went.
 Response::ResponseCode answerEnterDevour(Server_Game *game,
                                          const rules::CardScriptLibrary *library,
@@ -504,7 +533,9 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
     QList<Server_Card *> chosen;
     bool stale = !devour.isValid();
     if (!stale) {
-        const QList<Server_Card *> candidates = sacrificeCandidates(game, *library, devour.selector, controller, card);
+        const QList<Server_Card *> candidates =
+            devour.reveal ? revealCandidates(*library, devour.selector, controller, card)
+                          : sacrificeCandidates(game, *library, devour.selector, controller, card);
         for (const QString &key : keys) {
             Server_Card *match = nullptr;
             for (Server_Card *candidate : candidates) {
@@ -519,14 +550,50 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         }
     }
     if (stale) {
-        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("a chosen permanent can no longer be sacrificed"),
+        game->closePrompt(Event_PromptClosed::STALE,
+                          devour.reveal ? QStringLiteral("a chosen card can no longer be revealed")
+                                        : QStringLiteral("a chosen permanent can no longer be sacrificed"),
                           ges);
         return Response::RespContextError;
     }
     game->getEnterPrompts().onPromptAnswered(pending.promptId);
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     bool recorded = false;
-    if (!chosen.isEmpty()) {
+    if (devour.reveal && !chosen.isEmpty()) {
+        // Amplify: the reveal changes no zone; everyone sees what was shown, then the counters go on as one record.
+        // A public reveal (no zone change): every player sees the cards, the way an explore shows its card.
+        Event_RevealCards reveal;
+        reveal.set_zone_name(ZoneNames::HAND);
+        reveal.set_number_of_cards(static_cast<quint32>(chosen.size()));
+        for (Server_Card *c : chosen) {
+            reveal.add_card_id(c->getId());
+            c->getInfo(reveal.add_cards());
+        }
+        ges.enqueueGameEvent(reveal, controller->getPlayerId());
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Amplify");
+        record.casterPlayerId = controller->getPlayerId();
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        const QString type = QStringLiteral("+1/+1");
+        const int amount = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card,
+                                                               controller, type, chosen.size() * devour.perCreature,
+                                                               controller, enteringWith(game, card));
+        if (amount > 0 && table) {
+            ResolveUndoStep step;
+            step.kind = ResolveUndoStep::CardCounter;
+            step.playerId = controller->getPlayerId();
+            const int before = card->getCounter(card->counterIdForType(type));
+            if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, type, before + amount,
+                                               &step)) {
+                record.steps.append(step);
+            }
+        }
+        if (!record.steps.isEmpty()) {
+            game->pushResolveRecord(record);
+            recorded = true;
+        }
+    } else if (!chosen.isEmpty()) {
         ResolveRecord record;
         record.noSpell = true;
         record.spellName = QStringLiteral("Devour");
@@ -1043,7 +1110,9 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
         refused = true;
         return std::nullopt;
     }
-    const QList<Server_Card *> candidates = sacrificeCandidates(game, library, devour.selector, controller, card);
+    const QList<Server_Card *> candidates = devour.reveal
+                                                ? revealCandidates(library, devour.selector, controller, card)
+                                                : sacrificeCandidates(game, library, devour.selector, controller, card);
     if (candidates.isEmpty()) {
         settled = true;
         return std::nullopt;
@@ -1054,16 +1123,21 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
     pending.spec.min = 0;
     pending.spec.max = candidates.size();
     pending.spec.text =
-        QStringLiteral("Sacrifice any number of permanents to devour %1 for %2 (%3 +1/+1 counter(s) each)")
-            .arg(devour.perCreature)
-            .arg(card->getName())
-            .arg(devour.perCreature);
+        devour.reveal
+            ? QStringLiteral("Reveal any number of cards from your hand that share a creature type with %1 (%2 +1/+1 "
+                             "counter(s) each)")
+                  .arg(card->getName())
+                  .arg(devour.perCreature)
+            : QStringLiteral("Sacrifice any number of permanents to devour %1 for %2 (%3 +1/+1 counter(s) each)")
+                  .arg(devour.perCreature)
+                  .arg(card->getName())
+                  .arg(devour.perCreature);
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
         o.key = keyOf(candidate);
         o.label = candidate->getName();
         o.playerId = controller->getPlayerId();
-        o.zoneName = ZoneNames::TABLE;
+        o.zoneName = devour.reveal ? ZoneNames::HAND : ZoneNames::TABLE;
         o.cardId = candidate->getId();
         pending.spec.options.append(o);
     }

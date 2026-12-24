@@ -5871,6 +5871,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                  (link.has(QStringLiteral("ConditionCheckSVar")) ||
                   link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||
                   link.has(QStringLiteral("RememberPlayed")) ||
+                  // T8-601: an `Amount$ X` ("up to X") Play picks and confirms in PlayHandler::plan, once its cards
+                  // are known (a dig reveals them first), not in a blind "Do you want to Play?" up front.
+                  (link.has(QStringLiteral("Amount")) && !link.param(QStringLiteral("Amount")).trimmed().isEmpty() &&
+                   link.param(QStringLiteral("Amount")).trimmed() != QLatin1String("All") &&
+                   !link.param(QStringLiteral("Amount")).trimmed().at(0).isDigit()) ||
                   // PLAY-CONTROLLER: the player who casts it is the one asked, in PlayHandler::plan.
                   (link.has(QStringLiteral("Controller")) &&
                    link.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")))) ||
@@ -9581,6 +9586,25 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.damageSkipped = false;
             }
             if (link.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True")) {
+                // The source permanent keeps what earlier activations imprinted (and this resolve's dig adds more
+                // when the plan runs), so a clear drops those too: a later activation must not offer them again.
+                QList<Server_Card *> forgetImprint = remembered.imprinted;
+                const bool holdsImprints = sourcePermanent && sourcePermanent->getZone() &&
+                                           sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+                if (holdsImprints) {
+                    for (Server_Card *each : sourcePermanent->getImprintedCards()) {
+                        if (!forgetImprint.contains(each)) {
+                            forgetImprint.append(each);
+                        }
+                    }
+                }
+                if (holdsImprints && !forgetImprint.isEmpty()) {
+                    Step step{Step::Handler, {}, 0};
+                    step.effect = effecthandlers::makeImprintEffect(sourcePermanent, forgetImprint, false,
+                                                                    effecthandlers::RememberMode::Remove);
+                    steps.append(step);
+                    ++supportedEffects;
+                }
                 remembered.imprinted.clear(); // RP1: a Repeat pass that starts clean
             }
             continue;

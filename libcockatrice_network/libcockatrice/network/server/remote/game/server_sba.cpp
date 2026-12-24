@@ -582,6 +582,11 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
                     rules::EtbChooseSpec::parse(*face).isReadable()) {
                     continue;
                 }
+                // AMPLIFY: expanded into the Reveal enter prompt, asked and applied as the card entered.
+                if (card->getEtbReplacementApplied() && lower.startsWith(QLatin1String("amplify")) &&
+                    rules::EtbDevour::parseFace(*face).reveal) {
+                    continue;
+                }
                 faceReason = QStringLiteral("it has an ability the server does not apply (%1)")
                                  .arg(keyword.section(QLatin1Char(':'), 0, 0));
                 break;

@@ -2061,6 +2061,34 @@ CardScript CardScript::parse(const QString &text)
         face.svars.insert(QStringLiteral("ReboundPlay"),
                           QStringLiteral("DB$ Play | Defined$ Self | WithoutManaCost$ True | Optional$ True"));
     }
+    // KW-AMPLIFY (CR 702.38): `K:Amplify:N` is "as this enters, reveal any number of cards from your hand that share a
+    // creature type with it; it enters with N +1/+1 counters for each". Written out as the enter prompt line the
+    // server asks (ReplacementSpec::EnterPrompt Reveal). A second Amplify is not expanded; checkKeywords refuses it.
+    for (CardFace &face : script.faces) {
+        QStringList amplifies;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.startsWith(QLatin1String("Amplify:"))) {
+                amplifies.append(keyword);
+            }
+        }
+        if (amplifies.size() != 1 || face.svars.contains(QStringLiteral("AmplifyReveal"))) {
+            continue;
+        }
+        bool ok = false;
+        const int n = amplifies.first().section(QLatin1Char(':'), 1).trimmed().toInt(&ok);
+        if (!ok || n <= 0 || n > 99) {
+            continue;
+        }
+        face.replacements.append(ScriptAbility::parse(QStringLiteral(
+            "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ AmplifyReveal")));
+        face.svars.insert(QStringLiteral("AmplifyReveal"),
+                          QStringLiteral("DB$ Reveal | AnyNumber$ True | RevealValid$ Card.sharesCreatureTypeWith | "
+                                         "RememberRevealed$ True | SubAbility$ AmplifyPut"));
+        face.svars.insert(QStringLiteral("AmplifyPut"),
+                          QStringLiteral("DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ P1P1 | "
+                                         "CounterNum$ AmplifyX"));
+        face.svars.insert(QStringLiteral("AmplifyX"), QStringLiteral("Count$RememberedSize/Times.%1").arg(n));
+    }
     // KW-SUSPEND (CR 702.62): `K:Suspend:<N>:<cost>` is a hand ability (pay <cost>, exile this card with N time
     // counters; sorcery speed unless the card is an instant or has flash) plus an upkeep trigger the card has while in
     // exile: remove a time counter, and when that removes the last one, its owner may cast it without paying its mana

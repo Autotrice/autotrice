@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -637,8 +638,17 @@ QString planSearchBy(const rules::ScriptAbility &link,
         return deck;
     };
     QList<Server_Card *> pool;
+    // `ChooseFromDefined$ TopThirdOfLibrary`: only the top third (rounded up) of the library is searched.
+    const int topDivisor = rules::topFractionOfLibraryDivisor(spec.chooseFromDefined);
+    if (!spec.chooseFromDefined.isEmpty() && topDivisor == 0) {
+        return manual;
+    }
     for (Server_CardZone *zone : sources) {
-        pool.append(zone->getCards());
+        if (topDivisor > 0 && zone == deck) {
+            pool.append(zone->getCards().mid(0, rules::topFractionOfLibraryCount(topDivisor, zone->getCards().size())));
+        } else {
+            pool.append(zone->getCards());
+        }
     }
     // SEARCH-EACH: `EACH A & B` asks once per type (failing to find any of them is allowed); a card is taken only once.
     const QStringList each = rules::eachChangeTypes(valid);
@@ -773,7 +783,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         // narrower pool this search doesn't read).
         const bool mustTake =
             mandatory && (fromRemembered || (each.isEmpty() && valid == QLatin1String("Card") && !spec.differentNames &&
-                                             spec.chooseFromDefined.isEmpty()));
+                                             (spec.chooseFromDefined.isEmpty() || topDivisor > 0)));
         const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
         if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
             chosenCards = candidates; // nothing to choose: they all go
