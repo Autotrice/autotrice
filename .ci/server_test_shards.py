@@ -33,8 +33,8 @@ GATE = "TierASyntheticPod"  # part of the names of the sim gate's tests
 # Rough costs in hundredths of a CPU second. They only decide how even the shards are, never what is built or run.
 # Whole numbers on purpose: every job works the plan out again, and the rounding of a sum of fractions depends on
 # the order of the terms, which differs from one Python process to the next.
-LINK_COST = 190
-SIM_COST = 110000  # three long games, one after the other, while the other cores idle
+LINK_COST = 60
+SIM_COST = 60000  # three long games, one after the other, while the other cores idle
 
 
 def fail(message):
@@ -113,7 +113,7 @@ def library_cost(graph, node):
 
 def test_cost(graph, node, uses_server):
     size = source_size(graph, node)
-    return 790 + size * 15 // 1024 if uses_server else 210 + size * 33 // 1024
+    return 420 + size * 12 // 1024 if uses_server else 185 + size * 25 // 1024
 
 
 # --- The plan --------------------------------------------------------------------------------------------------
