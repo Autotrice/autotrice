@@ -472,6 +472,22 @@ TEST_F(WarpTest, CastNormallyIsNotExiledAndAnotherEffectsExileGivesNoPermission)
     EXPECT_FALSE(mayCastFromExile(p, card));
 }
 
+TEST_F(WarpTest, AWarpedPermanentExiledByAnotherEffectBeforeTheEndStepGivesNoPermission)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *card = warpStalker(p);
+    ASSERT_NE(card, nullptr);
+    move(p, card, ZoneNames::TABLE, ZoneNames::EXILE);
+    game->setActivePhase(kEndStep);
+    if (!offers(p).isEmpty()) {
+        resolveOnlyOffer(p);
+    }
+    game->nextTurn(true);
+    game->nextTurn(true);
+    EXPECT_FALSE(mayCastFromExile(p, card)) << "only the warp exile grants the later-turn cast";
+}
+
 TEST_F(WarpTest, ALeavingWarpedPermanentIsNotExiledAgain)
 {
     startGame();
@@ -514,6 +530,21 @@ TEST(WarpSelectorTest, SpellWarpIsASupportedCastMode)
 {
     EXPECT_TRUE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.Warp")).isSupported());
     EXPECT_TRUE(rules::castModeIsRun(QStringLiteral("Warp")));
+}
+
+TEST(WarpSelectorTest, TheWarpCostIsOfferedFromHandAndFromAGraveyardThroughAWarpPermission)
+{
+    const rules::CardScript script = rules::CardScript::parse(
+        QStringLiteral("Name:Test Culler\nManaCost:2 B\nTypes:Creature Drix\nPT:2/2\nK:Warp:1 B\n"));
+    ASSERT_FALSE(script.faces.isEmpty());
+    bool found = false;
+    for (const rules::ScriptAbility &line : script.faces.first().statics) {
+        if (line.param(QStringLiteral("Warp")) == QLatin1String("True")) {
+            found = true;
+            EXPECT_EQ(line.param(QStringLiteral("EffectZone")), QStringLiteral("Hand,Graveyard"));
+        }
+    }
+    EXPECT_TRUE(found);
 }
 
 } // namespace

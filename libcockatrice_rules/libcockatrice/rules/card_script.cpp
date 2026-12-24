@@ -909,10 +909,11 @@ CardScript CardScript::parse(const QString &text)
     }
     // KW-WARP: `K:Warp:<cost>` (CR 702.185) is a way to cast the spell from hand for <cost> instead of its mana cost.
     // The permanent is exiled at the beginning of the next end step, and its owner may cast it from exile on a later
-    // turn. The cost is the generic AlternativeCost static (marked Warp$, hand only), the payment records it on the
-    // card, and the exile is offered only for a warped card (`Card.Self+warped`), so a flickered permanent (a new
-    // object) is not exiled. The exile finds the card by what the delayed trigger remembered, then grants the cast
-    // through a stored play permission that lasts while the card stays in exile and is listed only from a later turn
+    // turn. The cost is the generic AlternativeCost static (marked Warp$, hand, or the graveyard through a Warp
+    // permission), the payment records it on the card, and the exile is offered only for a warped card
+    // (`Card.Self+warped`), so a flickered permanent (a new object) is not exiled. The exile finds the card by what the
+    // delayed trigger remembered, then grants the cast through a stored play permission that lasts while the card stays
+    // in exile and is listed only from a later turn
     // (`MayPlayLaterTurn$`), so a card another effect exiled has none.
     for (CardFace &face : script.faces) {
         for (const QString &keyword : std::as_const(face.keywords)) {
@@ -921,7 +922,7 @@ CardScript CardScript::parse(const QString &text)
             }
             face.statics.append(ScriptAbility::parse(
                 QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
-                               "Cost$ %1 | EffectZone$ Hand | Warp$ True")
+                               "Cost$ %1 | EffectZone$ Hand,Graveyard | Warp$ True")
                     .arg(keyword.mid(5).trimmed())));
             face.triggers.append(ScriptAbility::parse(QStringLiteral(
                 "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self+warped | "
@@ -931,9 +932,11 @@ CardScript CardScript::parse(const QString &text)
                               QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | "
                                              "RememberObjects$ Self | Execute$ WarpExile | TriggerDescription$ "
                                              "Exile it."));
-            face.svars.insert(QStringLiteral("WarpExile"),
-                              QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | "
-                                             "Destination$ Exile | RememberChanged$ True | SubAbility$ WarpLater"));
+            face.svars.insert(
+                QStringLiteral("WarpExile"),
+                QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | "
+                               "Destination$ Exile | RememberChanged$ True | ForgetOtherRemembered$ True | "
+                               "SubAbility$ WarpLater"));
             face.svars.insert(QStringLiteral("WarpLater"),
                               QStringLiteral("DB$ Effect | StaticAbilities$ WarpPlay | RememberObjects$ Remembered | "
                                              "Duration$ Permanent | ForgetOnMoved$ Exile | SubAbility$ WarpClean"));
