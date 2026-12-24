@@ -162,6 +162,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     notedCards.clear();             // NOTED-CARD
     mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a new object is shown to nobody
     summoningSick = false;
+    controlStamp = 0;
     hasteReported = false;
     doesntUntapOnce = false;
     damage = 0;
