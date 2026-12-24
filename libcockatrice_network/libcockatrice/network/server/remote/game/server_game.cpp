@@ -7820,13 +7820,13 @@ QList<QPair<int, int>> Server_Game::takeCastOffers(int casterId, int spellCardId
 
 bool Server_Game::forgetLastCast(int playerId)
 {
-    int &castsThisGame = rules->spellsCastThisGame[playerId];
-    castsThisGame = std::max(0, castsThisGame - 1);
     QList<rules::SpellFacts> &mine = rules->spellsCastThisTurn[playerId];
     if (rules->turnHistory->castsTruncated || rules->turnHistory->casts.isEmpty() ||
         rules->turnHistory->casts.last().casterId != playerId) {
         return false;
     }
+    int &castsThisGame = rules->spellsCastThisGame[playerId];
+    castsThisGame = std::max(0, castsThisGame - 1);
     editTurnHistory().forgetLastCast(playerId);
     if (!mine.isEmpty()) {
         mine.removeLast();

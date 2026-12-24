@@ -1112,6 +1112,23 @@ TEST_F(AltCostTest, FirstSpellCastThisGameIsFreeAndASecondIsRefused)
     EXPECT_TRUE(refused.hasIssueContaining("condition isn't met")) << refused.response.DebugString();
 }
 
+TEST_F(AltCostTest, PreviewFromHandAfterACastIsNotFree)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(first, "Test Once", p);
+    GameEventStorage ges;
+    Paid free = pay(p, first, ges, Pay{.alt = true});
+    ASSERT_TRUE(free.response.paid()) << free.response.DebugString();
+    ASSERT_EQ(game->spellsCastThisGame(p->getPlayerId()), 1);
+    Server_Card *inHand = put(p, "Test Once");
+    ASSERT_NE(inHand, nullptr);
+    GameEventStorage previewEvents;
+    Paid preview = pay(p, inHand, previewEvents, Pay{.preview = true, .alt = true});
+    EXPECT_FALSE(preview.response.alt_cost_paid()) << preview.response.DebugString();
+    EXPECT_EQ(game->spellsCastThisGame(p->getPlayerId()), 1);
+}
+
 TEST_F(AltCostTest, UnreadableStaticStaysManual)
 {
     startGame();
