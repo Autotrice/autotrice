@@ -645,7 +645,11 @@ QStringList playerTargetPickReasons(const ScriptAbility &ability)
     }
     // Q2a: another player's hidden pick may be imprinted or remembered for these forms (definedPlayerReasons).
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-    const bool keepsPick = who == QLatin1String("Targeted") || who == QLatin1String("TargetedOwner") ||
+    // t8-084: with no DefinedPlayer$, `Chooser$ Targeted` on a hand pick is the same targeted player (Parallax Nexus).
+    const QString chooser = ability.param(QStringLiteral("Chooser")).trimmed();
+    const bool chooserKeeps = who.isEmpty() && ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
+                              (chooser == QLatin1String("Targeted") || chooser == QLatin1String("TargetedPlayer"));
+    const bool keepsPick = chooserKeeps || who == QLatin1String("Targeted") || who == QLatin1String("TargetedOwner") ||
                            PlayerSpec::parse(who).kind == PlayerSpec::Kind::TriggeredTarget;
     const bool remembersPick =
         keepsPick && (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("RememberChanged")));
@@ -2219,10 +2223,21 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                 !ability.has(QStringLiteral("LibraryPosition")) && !ability.has(QStringLiteral("Tapped")) &&
                 !ability.has(QStringLiteral("Reorder")) && !ability.has(QStringLiteral("OriginAlternative")) &&
                 ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
+            // t8-084: `DefinedPlayer$ Targeted` beside a `Chooser$` only names the library's owner (the targeted
+            // player the link already searches): planForChoosers reads that player and chooserFor the picker. The
+            // caster's own pick of those cards may be remembered (Grinning Totem, Praetor's Grasp, Earwig Squad).
+            const bool namesTarget = owner == QLatin1String("Targeted") || owner == QLatin1String("TargetedPlayer");
+            const bool casterSearches = who == QLatin1String("You") || (who.isEmpty() && owner.isEmpty());
+            const bool rememberCasterPick =
+                casterSearches && !ability.has(QStringLiteral("Imprint")) &&
+                !ability.has(QStringLiteral("ForgetOtherRemembered")) && !ability.has(QStringLiteral("Reorder")) &&
+                !ability.has(QStringLiteral("LibraryPosition")) &&
+                ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library");
             if ((otherZone && !rememberInLibrary) ||
-                (ability.has(QStringLiteral("DefinedPlayer")) && !eachTargetSearches && !rememberInLibrary) ||
+                (ability.has(QStringLiteral("DefinedPlayer")) && !eachTargetSearches && !rememberInLibrary &&
+                 !(namesTarget && !who.isEmpty())) ||
                 ability.has(QStringLiteral("OriginAlternative")) ||
-                (ability.has(QStringLiteral("RememberChanged")) && !rememberInLibrary) ||
+                (ability.has(QStringLiteral("RememberChanged")) && !rememberInLibrary && !rememberCasterPick) ||
                 ability.has(QStringLiteral("AttachedTo")) || ability.has(QStringLiteral("AttachedToPlayer")) ||
                 ability.has(QStringLiteral("Reorder")) ||
                 (!ownSearch && !gainControlSearch && ability.has(QStringLiteral("Tapped")))) {
