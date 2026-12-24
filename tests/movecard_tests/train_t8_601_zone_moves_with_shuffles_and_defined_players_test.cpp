@@ -92,16 +92,17 @@ public:
     }
 };
 
-// Wand of Wonder's shape without the dice: each opponent exiles until an instant or sorcery, the rest is shuffled
-// back, and the imprinted card is cast free.
+// Wand of Wonder's shape: roll a d20 (the result is X), each opponent exiles until an instant or sorcery, the rest is
+// shuffled back, and up to X of the imprinted cards are cast free.
 const char *kWandScript =
     "Name:Test Wand\nManaCost:1 R\nTypes:Artifact\n"
-    "A:AB$ DigUntil | Cost$ 0 | Defined$ Player.Opponent | Valid$ Instant,Sorcery | FoundDestination$ Exile "
+    "A:AB$ RollDice | Cost$ 0 | Sides$ 20 | ResultSVar$ X | SubAbility$ DBDig\n"
+    "SVar:DBDig:DB$ DigUntil | Defined$ Player.Opponent | Valid$ Instant,Sorcery | FoundDestination$ Exile "
     "| RevealedDestination$ Exile | ImprintFound$ True | RememberRevealed$ True | SubAbility$ DBShuffle\n"
     "SVar:DBShuffle:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered+!IsImprinted | Origin$ Exile "
     "| Destination$ Library | Shuffle$ True | ForgetChanged$ True | SubAbility$ DBPlay\n"
     "SVar:DBPlay:DB$ Play | Defined$ Imprinted | WithoutManaCost$ True | ValidSA$ Instant,Sorcery | Optional$ True "
-    "| Amount$ 1 | SubAbility$ DBCleanup\n"
+    "| Amount$ X | SubAbility$ DBCleanup\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True\n";
 
 const char *kScripts[][2] = {
@@ -351,8 +352,9 @@ TEST_F(T8601ZoneMovesTest, ResolveShufflesBackAndDecliningTheCastLeavesTheFoundS
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage declined;
-    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {1}, declined), Response::RespOk);
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {}, declined), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(wand->getImprintedCards().isEmpty()) << "Cleanup ClearImprinted$ forgets the source's imprints";
     for (int i = 1; i < 3; ++i) {
         const QSet<int> exiled = idSet(players[i], ZoneNames::EXILE);
         EXPECT_EQ(exiled.size(), 1) << "only the found instant stays in exile";

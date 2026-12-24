@@ -849,13 +849,16 @@ public:
         // PLAY-REPEATS: the same card may be cast again (each cast is a copy; the support check requires CopyCard$).
         const bool repeats = link.param(QStringLiteral("AllowRepeats")).trimmed() == QLatin1String("True");
         int amount = int(candidates.size());
+        bool computedAmount = false;
         if (!castAll) {
             bool ok = false;
             amount = amountParam.toInt(&ok);
-            if (!ok && repeats) {
+            if (!ok) {
+                // `Amount$ X`: the count an SVar works out (a roll's result, ...).
                 ok = effectsupport::evalAmount(amountParam, ctx, &amount);
+                computedAmount = ok;
             }
-            if (!ok || amount < 0 || (amount == 0 && !repeats)) {
+            if (!ok || amount < 0 || (amount == 0 && !repeats && !computedAmount)) {
                 return QStringLiteral("this Play amount (%1) is not automated; resolve it by hand").arg(amountParam);
             }
             if (amount == 0) {
@@ -865,7 +868,8 @@ public:
 
         // PLAY-ANY: "you may cast any number of them" picks which ones (a lone card is the Optional$ confirm's yes/no).
         const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
-        const bool anyNumber = castAll && candidates.size() > 1 && optional;
+        // "You may cast up to X of them": an optional Play of several cards takes any number up to the amount.
+        const bool anyNumber = optional && candidates.size() > 1 && (castAll || amount > 1);
         QList<Candidate> chosen;
         if (!anyNumber && (castAll || candidates.size() <= amount)) {
             chosen = candidates;
@@ -874,10 +878,11 @@ public:
             spec.kind = PromptSpec::PickCards;
             spec.responderId = otherController ? player->getPlayerId() : -1;
             const QString free = payCost ? QString() : QStringLiteral(" without paying");
-            spec.text = anyNumber     ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
-                        : amount == 1 ? QStringLiteral("Choose a card to cast%1").arg(free)
-                        : optional    ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
-                                      : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
+            spec.text = anyNumber && !castAll ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
+                        : anyNumber           ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
+                        : amount == 1         ? QStringLiteral("Choose a card to cast%1").arg(free)
+                        : optional            ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
+                                              : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
             // CR 608.2d style "up to": an optional Play takes any number of the cards, not exactly the amount.
             spec.min = anyNumber || optional ? 0 : amount;
             spec.max = amount;
@@ -906,7 +911,7 @@ public:
         if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
             (link.has(QStringLiteral("ConditionCheckSVar")) ||
              link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||
-             link.has(QStringLiteral("RememberPlayed")) || otherController) &&
+             link.has(QStringLiteral("RememberPlayed")) || otherController || computedAmount) &&
             !anyNumber && !chosen.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::Confirm;

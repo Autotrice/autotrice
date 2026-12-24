@@ -969,8 +969,13 @@ public:
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = facts.rememberedKnown && ctx.remembered->cards.contains(card);
             // T8-601: `Card.IsImprinted`: the cards an earlier link of this resolve imprinted (DigUntil ImprintFound$).
-            facts.imprintedKnown = ctx.remembered && ctx.remembered->produced;
-            facts.isImprinted = facts.imprintedKnown && ctx.remembered->imprinted.contains(card);
+            // An ImprintFound$ link does not set `produced` (only Remember* does), and the source permanent keeps the
+            // cards earlier resolves imprinted, so both are read; the answer is known whenever the resolve has a
+            // memory.
+            facts.imprintedKnown = ctx.remembered != nullptr;
+            facts.isImprinted = facts.imprintedKnown &&
+                                (ctx.remembered->imprinted.contains(card) ||
+                                 (ctx.sourcePermanent && ctx.sourcePermanent->getImprintedCards().contains(card)));
             // `Card.nonChosenCard`: a ChooseCard link of this resolve keeps its picks on the plan until the resolve
             // runs (a spell has no permanent to keep them on), so they are read from there, not from the source.
             if (ctx.remembered && ctx.remembered->chosenProduced) {
