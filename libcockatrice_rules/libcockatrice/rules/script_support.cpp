@@ -6675,6 +6675,14 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             !triggerScope.hasTriggeredDefendingPlayer) {
             registeredReasons.append(QStringLiteral("param:ChangeZone.Attacking"));
         }
+        // DIG-ATTACKING-DEFENDER: `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` on a
+        // Dig reads the defending player of the trigger's event, so it stands only in an attack trigger's chain.
+        if (ability.api == QLatin1String("Dig") &&
+            ability.param(QStringLiteral("Attacking")).trimmed() ==
+                QLatin1String("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer") &&
+            !triggerScope.hasTriggeredDefendingPlayer) {
+            registeredReasons.append(QStringLiteral("param:Dig.Attacking"));
+        }
         // BLOCKING-TRIGGERED-ATTACKER: `Blocking$ TriggeredAttacker` (Aetherplasm) reads the attacking creature of
         // the trigger's event, so it stands only in a trigger chain whose event names one.
         if (ability.api == QLatin1String("ChangeZone") &&
