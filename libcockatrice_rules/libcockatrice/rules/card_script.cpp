@@ -1202,48 +1202,30 @@ CardScript CardScript::parse(const QString &text)
             }
         }
     }
-    // KW-GRAVE-SELF-EXILE (CR 702.97, 702.128, 702.129): `Scavenge`, `Embalm` and `Eternalize` are sorcery-speed
-    // abilities activated from the graveyard whose cost exiles this card. Written as the ability each stands for; the
-    // exiled card's printed power (Scavenge) or the card itself (`Defined$ Exiled`, Embalm and Eternalize) is read
-    // back through the cost-paid record. A cost that is not plain mana (Eternalize with a discard) is left manual.
-    // The token keeps the copied mana value: the server has no "no mana cost" copy exception yet.
+    // KW-GRAVE-SELF-EXILE (CR 702.97): `Scavenge` is a sorcery-speed ability activated from the graveyard whose cost
+    // exiles this card. Written as the ability it stands for; the exiled card's printed power is read back through the
+    // cost-paid record. Embalm and Eternalize stay manual: their token has no mana cost (CR 702.128a, 702.129a) and
+    // CopySpec has no `SetManaCost$ None` yet.
     for (CardFace &face : script.faces) {
         for (const QString &keyword : std::as_const(face.keywords)) {
             const int colon = keyword.indexOf(QLatin1Char(':'));
-            if (colon < 0) {
+            if (colon < 0 || keyword.left(colon) != QLatin1String("Scavenge")) {
                 continue;
             }
-            const QString name = keyword.left(colon);
             const QString cost = keyword.mid(colon + 1).trimmed();
-            if (name != QLatin1String("Scavenge") && name != QLatin1String("Embalm") &&
-                name != QLatin1String("Eternalize")) {
-                continue;
-            }
             if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$')) ||
                 cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<'))) {
                 continue;
             }
-            if (name == QLatin1String("Scavenge")) {
-                if (face.svars.contains(QStringLiteral("ScavengeX"))) {
-                    continue; // a second line would read the first one's SVar; leave it for checkKeywords
-                }
-                face.svars.insert(QStringLiteral("ScavengeX"), QStringLiteral("Exiled$CardPower"));
-                face.abilities.append(ScriptAbility::parse(
-                    QStringLiteral("AB$ PutCounter | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
-                                   "SorcerySpeed$ True | ValidTgts$ Creature | TgtPrompt$ Select target creature | "
-                                   "CounterType$ P1P1 | CounterNum$ ScavengeX | PrecostDesc$ Scavenge")
-                        .arg(cost)));
-            } else {
-                const bool embalm = name == QLatin1String("Embalm");
-                face.abilities.append(ScriptAbility::parse(
-                    QStringLiteral("AB$ CopyPermanent | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ "
-                                   "Graveyard | SorcerySpeed$ True | Defined$ Exiled | %2 | PrecostDesc$ %3")
-                        .arg(cost,
-                             embalm ? QStringLiteral("SetColor$ White | AddTypes$ Zombie")
-                                    : QStringLiteral("SetColor$ Black | AddTypes$ Zombie | SetPower$ 4 | "
-                                                     "SetToughness$ 4"),
-                             name)));
+            if (face.svars.contains(QStringLiteral("ScavengeX"))) {
+                continue; // a second line would read the first one's SVar; leave it for checkKeywords
             }
+            face.svars.insert(QStringLiteral("ScavengeX"), QStringLiteral("Exiled$CardPower"));
+            face.abilities.append(ScriptAbility::parse(
+                QStringLiteral("AB$ PutCounter | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
+                               "SorcerySpeed$ True | ValidTgts$ Creature | TgtPrompt$ Select target creature | "
+                               "CounterType$ P1P1 | CounterNum$ ScavengeX | PrecostDesc$ Scavenge")
+                    .arg(cost)));
         }
     }
     // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put

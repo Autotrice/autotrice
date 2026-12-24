@@ -1,5 +1,5 @@
 /** @file train_t8_551_activate_from_graveyard_exiling_itself_scaveng_test.cpp
- *  @brief Scavenge, Embalm and Eternalize expand into abilities activated from the graveyard that exile the card itself
+ *  @brief Scavenge expands into an ability activated from the graveyard that exiles the card itself
  * (KW-GRAVE-SELF-EXILE). Made-up scripts in Forge syntax.
  *  @ingroup Tests
  */
@@ -479,20 +479,24 @@ static void expectKeywordSupported(const char *text)
     }
 }
 
-TEST(GraveCostParse, EachKeywordExpandsToASupportedAbility)
+TEST(GraveCostParse, ScavengeExpandsToASupportedAbility)
 {
-    for (int i = 0; i < 3; ++i) {
-        expectKeywordSupported(kScripts[i][1]);
-    }
+    expectKeywordSupported(kScripts[0][1]);
 }
 
-TEST(GraveCostParse, ADiscardCostEternalizeIsNotExpandedAndStaysManual)
+TEST(GraveCostParse, EmbalmEternalizeAndADiscardCostStayManual)
 {
-    const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[3][1]));
-    EXPECT_TRUE(script.faces[0].abilities.isEmpty());
-    const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
-    ASSERT_EQ(support.keywordLines.size(), 1);
-    EXPECT_FALSE(support.keywordLines[0].parsed);
+    // The token of Embalm and Eternalize has no mana cost (CR 702.128a, 702.129a) and CopySpec can't say so yet.
+    for (int i = 1; i < 4; ++i) {
+        const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[i][1]));
+        EXPECT_TRUE(script.faces[0].abilities.isEmpty()) << kScripts[i][0];
+        const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+        bool manual = false;
+        for (const auto &line : support.keywordLines) {
+            manual = manual || !line.parsed;
+        }
+        EXPECT_TRUE(manual) << kScripts[i][0];
+    }
 }
 
 TEST_F(GraveCostTest, ScavengeExilesItselfAndPutsItsPowerInCounters)
@@ -514,62 +518,12 @@ TEST_F(GraveCostTest, ScavengeExilesItselfAndPutsItsPowerInCounters)
     EXPECT_EQ(countersOf(bear, "+1/+1"), 2);
 }
 
-TEST(GraveCostParse, EachExpansionIsSorceryspeedFromTheGraveyard)
+TEST(GraveCostParse, ScavengeIsSorcerySpeedFromTheGraveyard)
 {
-    for (int i = 0; i < 3; ++i) {
-        const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[i][1]));
-        ASSERT_EQ(script.faces[0].abilities.size(), 1);
-        const rules::ScriptAbility &ability = script.faces[0].abilities[0];
-        EXPECT_EQ(ability.param(QStringLiteral("ActivationZone")), QStringLiteral("Graveyard"));
-        EXPECT_TRUE(ability.has(QStringLiteral("SorcerySpeed")));
-        EXPECT_TRUE(ability.param(QStringLiteral("Cost")).contains(QLatin1String("ExileFromGrave<1/CARDNAME>")));
-    }
-}
-
-TEST_F(GraveCostTest, EmbalmMakesAWhiteZombieCopyAndUndoRemovesTheToken)
-{
-    startGame();
-    Server_Card *cat = take(players[0], QStringLiteral("Test Cat"), ZoneNames::GRAVE);
-    ASSERT_NE(cat, nullptr);
-    const int id = cat->getId();
-    mainPhase();
-    addPool("w", 1);
-    ASSERT_EQ(activate(cat, ZoneNames::GRAVE), Response::RespOk);
-    EXPECT_EQ(poolOf("w"), 0);
-    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCard(id), nullptr);
-    EXPECT_NE(find(players[0], ZoneNames::EXILE, QStringLiteral("Test Cat")), nullptr);
-    ASSERT_NE(stackTop(), nullptr);
-    ASSERT_EQ(resolveCmd(players[0], stackTop()), Response::RespOk);
-    answerPrompts(players[0]);
-    Server_Card *token = find(players[0], ZoneNames::TABLE, QStringLiteral("Test Cat"));
-    ASSERT_NE(token, nullptr);
-    const rules::CardFacts facts = serverrules::factsOf(server.library, token, true);
-    EXPECT_TRUE(facts.types.contains(QLatin1String("Zombie")));
-    EXPECT_TRUE(facts.types.contains(QLatin1String("Cat")));
-    EXPECT_EQ(facts.colors, QStringList{QStringLiteral("White")});
-    EXPECT_EQ(facts.power, 1);
-    undoResolve(players[0]);
-    EXPECT_EQ(find(players[0], ZoneNames::TABLE, QStringLiteral("Test Cat")), nullptr);
-}
-
-TEST_F(GraveCostTest, EternalizeMakesABlackFourByFourZombie)
-{
-    startGame();
-    Server_Card *dragon = take(players[0], QStringLiteral("Test Dragon"), ZoneNames::GRAVE);
-    ASSERT_NE(dragon, nullptr);
-    mainPhase();
-    addPool("w", 4);
-    ASSERT_EQ(activate(dragon, ZoneNames::GRAVE), Response::RespOk);
-    EXPECT_EQ(poolOf("w"), 0);
-    ASSERT_NE(stackTop(), nullptr);
-    ASSERT_EQ(resolveCmd(players[0], stackTop()), Response::RespOk);
-    answerPrompts(players[0]);
-    Server_Card *token = find(players[0], ZoneNames::TABLE, QStringLiteral("Test Dragon"));
-    ASSERT_NE(token, nullptr);
-    const rules::CardFacts facts = serverrules::factsOf(server.library, token, true);
-    EXPECT_EQ(facts.power, 4);
-    EXPECT_EQ(facts.toughness, 4);
-    EXPECT_TRUE(facts.types.contains(QLatin1String("Zombie")));
-    EXPECT_EQ(facts.colors, QStringList{QStringLiteral("Black")});
-    EXPECT_NE(find(players[0], ZoneNames::EXILE, QStringLiteral("Test Dragon")), nullptr);
+    const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[0][1]));
+    ASSERT_EQ(script.faces[0].abilities.size(), 1);
+    const rules::ScriptAbility &ability = script.faces[0].abilities[0];
+    EXPECT_EQ(ability.param(QStringLiteral("ActivationZone")), QStringLiteral("Graveyard"));
+    EXPECT_TRUE(ability.has(QStringLiteral("SorcerySpeed")));
+    EXPECT_TRUE(ability.param(QStringLiteral("Cost")).contains(QLatin1String("ExileFromGrave<1/CARDNAME>")));
 }

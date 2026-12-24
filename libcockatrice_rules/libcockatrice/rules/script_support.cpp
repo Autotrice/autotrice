@@ -8137,11 +8137,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (!shape) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
-        } else if (entry.family == QLatin1String("Scavenge") || entry.family == QLatin1String("Embalm") ||
-                   entry.family == QLatin1String("Eternalize")) {
-            // KW-GRAVE-SELF-EXILE: CardScript::parse expands the keyword into an activated ability (judged by the `A:`
-            // checks) whose cost exiles this card from the graveyard. A cost with a part besides mana (Eternalize with
-            // a discard: two picks) or a second Scavenge line stays manual.
+        } else if (entry.family == QLatin1String("Scavenge")) {
+            // KW-GRAVE-SELF-EXILE: CardScript::parse expands Scavenge into an activated ability (judged by the `A:`
+            // checks) whose cost exiles this card from the graveyard. A second Scavenge line stays manual. Embalm and
+            // Eternalize stay manual: their token has no mana cost (CR 702.128a, 702.129a).
             entry.recognised = true;
             const QStringList parts = line.split(QLatin1Char(':'));
             bool shape = parts.size() == 2 && !parts.last().trimmed().isEmpty() &&
