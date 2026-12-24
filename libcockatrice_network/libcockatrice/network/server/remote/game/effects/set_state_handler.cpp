@@ -5,7 +5,9 @@
 // other half (kept as exiled with the source) and shows the meld face on the source (CR 712.4). Generic over every
 // card: it reads the script's faces and never a card name.
 
+#include "../../server.h"
 #include "../../server_response_containers.h"
+#include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -207,6 +209,15 @@ public:
     {
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         if (!table || table->getCard(card->getId()) != card || !card->getFaceDown()) {
+            return;
+        }
+        // CR 701.34f / 708.8: a manifested instant or sorcery can't be turned face up; it stays face down.
+        Server_Game *game = controller->getGame();
+        const rules::CardScriptLibrary *library =
+            game && game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+        const rules::CardFace *face = library ? serverrules::faceOf(*library, card) : nullptr;
+        if (face &&
+            (face->types.contains(QLatin1String("Instant")) || face->types.contains(QLatin1String("Sorcery")))) {
             return;
         }
         ResolveUndoStep undoStep;
@@ -429,8 +440,9 @@ private:
 };
 
 /// SETSTATE-CHOICES: the permanent a turn-up link's `Choices$` selector lists, picked by the caster instead of
-/// targeted (Bustle, Ugin's Mastery). One candidate is taken without asking, unless the link is optional: its "may"
-/// is the pick, so it always asks. None does nothing. @p picked stays empty while a question is open.
+/// targeted (Bustle, Ugin's Mastery). The turn-up is always a "may" (CR 603.5; Ugin's Mastery's script omits
+/// Optional$), so the pick always asks and may be declined. None does nothing. @p picked stays empty while a question
+/// is open.
 QString planChoicesTurnUp(const rules::ScriptAbility &link,
                           const rules::SetStateSpec &spec,
                           const EffectPlanContext &ctx,
@@ -442,7 +454,7 @@ QString planChoicesTurnUp(const rules::ScriptAbility &link,
     PromptSpec prompt;
     prompt.kind = PromptSpec::PickCards;
     prompt.responderId = ctx.caster->getPlayerId();
-    prompt.min = spec.optional ? 0 : 1;
+    prompt.min = 0;
     prompt.max = 1;
     const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
     prompt.text = title.isEmpty() ? QStringLiteral("Choose a permanent to turn face up") : title;
@@ -477,15 +489,11 @@ QString planChoicesTurnUp(const rules::ScriptAbility &link,
         return {};
     }
     QStringList keys;
-    if (prompt.options.size() > 1 || spec.optional) {
-        if (!ctx.ask || !ctx.ask(prompt, keys)) {
-            return {}; // asked: the resolver reports the question
-        }
-        if (keys.isEmpty()) {
-            return {}; // declined: the "may" was answered no
-        }
-    } else {
-        keys.append(prompt.options.first().key);
+    if (!ctx.ask || !ctx.ask(prompt, keys)) {
+        return {}; // asked: the resolver reports the question
+    }
+    if (keys.isEmpty()) {
+        return {}; // declined: the "may" was answered no
     }
     if (!byKey.contains(keys.first())) {
         return QStringLiteral("the chosen permanent is no longer there; turn it over by hand");
