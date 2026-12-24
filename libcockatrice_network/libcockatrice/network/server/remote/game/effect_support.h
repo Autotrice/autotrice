@@ -200,10 +200,8 @@ inline int pickManaValue(const EffectPlanContext &ctx, const Server_Card *card)
 
 /// Bounds the answer of the PickCards @p prompt to a summed mana value of @p limit: each option weighs the mana value
 /// of the matching card in @p cards (same order as the options), and the server refuses an answer over the bound.
-inline void budgetPromptByManaValue(PromptSpec &prompt,
-                                    int limit,
-                                    const EffectPlanContext &ctx,
-                                    const QList<Server_Card *> &cards)
+inline void
+budgetPromptByManaValue(PromptSpec &prompt, int limit, const EffectPlanContext &ctx, const QList<Server_Card *> &cards)
 {
     prompt.budget = limit;
     prompt.budgeted = true;
@@ -211,7 +209,6 @@ inline void budgetPromptByManaValue(PromptSpec &prompt,
         prompt.options[i].weight = pickManaValue(ctx, cards[i]);
     }
 }
-
 
 /// `Count$Devotion.Chosen` (Amount$ an SVar of that form): the amount depends on a colour a ChooseColor link ahead of
 /// this one stores only when the chain runs, so it can't be worked out at plan time. Returns a function that gives the

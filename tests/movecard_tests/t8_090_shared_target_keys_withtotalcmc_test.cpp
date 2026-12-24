@@ -89,8 +89,9 @@ const char *kScripts[][2] = {
     {"imp", "Name:Test Imp\nManaCost:B\nTypes:Creature Imp\nPT:1/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"beast", "Name:Test Beast\nManaCost:2 G\nTypes:Creature Beast\nPT:3/3\n"},
-    {"pick", "Name:Test Pick\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | "
-             "Destination$ Battlefield | ChangeNum$ 2 | WithTotalCMC$ 3 | Hidden$ True | ChangeType$ Creature.YouOwn\n"},
+    {"pick",
+     "Name:Test Pick\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | "
+     "Destination$ Battlefield | ChangeNum$ 2 | WithTotalCMC$ 3 | Hidden$ True | ChangeType$ Creature.YouOwn\n"},
     {"dig", "Name:Test Dig\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 2 | Optional$ True | "
             "ChangeValid$ Creature | WithTotalCMC$ 3 | DestinationZone$ Battlefield | RestRandomOrder$ True\n"},
     {"search", "Name:Test Search\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
@@ -369,8 +370,7 @@ TEST_F(WithTotalCmcTest, DigWithinLimitMovesChosenCards)
     ASSERT_EQ(p->cmdResolveCard(resolveCmd, rc, promptEvents), Response::RespOk) << refusalOf(promptEvents);
     const Event_PromptRequest request = requestOf(promptEvents);
     ASSERT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
-    const QList<unsigned> picks =
-        optionsNamed(request, {QStringLiteral("Test Imp"), QStringLiteral("Test Bear")});
+    const QList<unsigned> picks = optionsNamed(request, {QStringLiteral("Test Imp"), QStringLiteral("Test Bear")});
     ASSERT_EQ(picks.size(), 2);
     GameEventStorage done;
     ASSERT_EQ(answer(p, request.prompt().prompt_id(), picks, done), Response::RespOk);
@@ -410,8 +410,7 @@ TEST_F(WithTotalCmcTest, PlayWithinLimitCastsChosenSpells)
     }
     ASSERT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
     EXPECT_EQ(request.prompt().max(), 2u);
-    const QList<unsigned> picks =
-        optionsNamed(request, {QStringLiteral("Test Spark"), QStringLiteral("Test Zap")});
+    const QList<unsigned> picks = optionsNamed(request, {QStringLiteral("Test Spark"), QStringLiteral("Test Zap")});
     ASSERT_EQ(picks.size(), 2);
     GameEventStorage done;
     ASSERT_EQ(answer(p, request.prompt().prompt_id(), picks, done), Response::RespOk);

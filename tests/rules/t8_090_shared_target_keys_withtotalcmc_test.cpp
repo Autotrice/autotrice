@@ -40,10 +40,11 @@ TEST(T8_090WithTotalCmc, ChangeZonePicksReadLiteralAndComputedLimits)
         "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ChangeNum$ X | WithTotalCMC$ Y | "
         "Hidden$ True | ChangeType$ Creature.YouOwn\nSVar:X:Count$ValidGraveyard Creature.YouOwn\n"
         "SVar:Y:Count$ValidGraveyard Creature.YouOwn\n")))
-        << reasonsOf(QStringLiteral(
-               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ChangeNum$ X | WithTotalCMC$ Y | "
-               "Hidden$ True | ChangeType$ Creature.YouOwn\nSVar:X:Count$ValidGraveyard Creature.YouOwn\n"
-               "SVar:Y:Count$ValidGraveyard Creature.YouOwn\n"))
+        << reasonsOf(
+               QStringLiteral(
+                   "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ChangeNum$ X | WithTotalCMC$ Y | "
+                   "Hidden$ True | ChangeType$ Creature.YouOwn\nSVar:X:Count$ValidGraveyard Creature.YouOwn\n"
+                   "SVar:Y:Count$ValidGraveyard Creature.YouOwn\n"))
                .join(", ")
                .toStdString();
 }
@@ -67,19 +68,19 @@ TEST(T8_090WithTotalCmc, PlayReadsLiteralAndComputedLimits)
     EXPECT_TRUE(supported(QStringLiteral(
         "A:SP$ Play | Valid$ Card.YouOwn | ValidSA$ Instant,Sorcery | WithTotalCMC$ 6 | ValidZone$ Graveyard | "
         "Amount$ 2 | WithoutManaCost$ True | Optional$ True\n")));
-    EXPECT_TRUE(supported(QStringLiteral(
-        "A:SP$ Play | Valid$ Card.nonLand+YouOwn | ValidZone$ Exile | Amount$ All | "
-        "WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | WithTotalCMC$ 10\n")));
-    const QString rodPlay =
-        QStringLiteral("A:AB$ Play | Cost$ X T | Defined$ ExiledWith | ValidSA$ Spell | Amount$ All | WithTotalCMC$ X | "
-                       "WithoutManaCost$ True | Optional$ True\nSVar:X:Count$xPaid\n");
+    EXPECT_TRUE(
+        supported(QStringLiteral("A:SP$ Play | Valid$ Card.nonLand+YouOwn | ValidZone$ Exile | Amount$ All | "
+                                 "WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | WithTotalCMC$ 10\n")));
+    const QString rodPlay = QStringLiteral(
+        "A:AB$ Play | Cost$ X T | Defined$ ExiledWith | ValidSA$ Spell | Amount$ All | WithTotalCMC$ X | "
+        "WithoutManaCost$ True | Optional$ True\nSVar:X:Count$xPaid\n");
     EXPECT_TRUE(supported(rodPlay)) << reasonsOf(rodPlay).join(", ").toStdString();
 }
 
 TEST(T8_090WithTotalCmc, UnreadableOrMisfitFormsStayManual)
 {
-    QStringList why = reasonsOf(
-        QStringLiteral("A:SP$ Dig | DigNum$ 7 | WithTotalCMC$ Foo | ChangeNum$ Any | ChangeValid$ Card\n"));
+    QStringList why =
+        reasonsOf(QStringLiteral("A:SP$ Dig | DigNum$ 7 | WithTotalCMC$ Foo | ChangeNum$ Any | ChangeValid$ Card\n"));
     EXPECT_TRUE(why.contains(QStringLiteral("param:Dig.WithTotalCMC"))) << why.join(", ").toStdString();
 
     // Targeted ChangeZone moves do not pick a set with the shared picker.
