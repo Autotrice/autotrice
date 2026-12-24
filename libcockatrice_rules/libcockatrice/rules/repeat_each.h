@@ -116,6 +116,9 @@ struct RepeatEachPlan
     Who who = Who::Players;
     Over over = Over::Players;
     QString cardsValid; ///< `RepeatCards$` selector, Over::Cards
+    /// `DefinedCards$ Remembered.<type>`: the selector (`Card.<type>`) the remembered cards must match,
+    /// Over::DefinedCards
+    QString definedValid;
     /// `Valid<Zone> <selector>` pool of a `RepeatTypesFrom$` loop: the distinct card types among the matching cards
     /// run the chain once each. Over::Types
     QString typesValid;
