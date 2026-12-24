@@ -63,6 +63,8 @@ struct TriggerContext
     QList<SpellTargetFacts> priorTargets; ///< Target events: the spell's or ability's earlier targets
     /// AbilityActivated events: the activator controlled the card the ability is on (`ValidSAonCard$ YouCtrl`).
     bool activatorIsSourceController = false;
+    /// BecomeMonarch events: the watcher's controller held the monarch designation as the turn began.
+    bool watcherWasMonarchAtTurnStart = false;
     bool subjectIsController =
         false; ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
     /// Drawn events: the player it happened to is the one the watcher (an Aura) enchants (`Card.OwnedBy

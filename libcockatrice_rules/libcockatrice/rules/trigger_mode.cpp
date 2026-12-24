@@ -595,8 +595,8 @@ bool spellCopyMatches(const TriggerSpec &spec, const TriggerContext &context)
     return !spec.activatorEnchantedBy || context.casterIsEnchantedPlayer;
 }
 
-/// Mode$ BecomeMonarch: a player became the monarch. ValidPlayer$ names who. BeginTurn$ ("if you were the
-/// monarch as the turn began") is not read yet.
+/// Mode$ BecomeMonarch: a player became the monarch. ValidPlayer$ names who. BeginTurn$ You ("if you were the
+/// monarch as the turn began") reads only the word You (TurnHistory::monarchAtTurnStart).
 void parseBecomeMonarch(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::BecomeMonarch;
@@ -607,8 +607,17 @@ void parseBecomeMonarch(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.ValidPlayer"));
     }
     if (trigger.has(QStringLiteral("BeginTurn"))) {
-        spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.BeginTurn"));
+        if (trigger.param(QStringLiteral("BeginTurn")).trimmed() == QLatin1String("You")) {
+            spec.beginTurnMonarchYou = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.BeginTurn"));
+        }
     }
+}
+
+bool becomeMonarchMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return (!spec.beginTurnMonarchYou || context.watcherWasMonarchAtTurnStart) && playerSubjectMatches(spec, context);
 }
 
 /// Mode$ Adapt: a permanent adapted (a PutCounter with `Adapt$ N` put counters on it). ValidCard$ judges it.
@@ -797,7 +806,7 @@ void registerBecomeMonarchTrigger(TriggerModeRegistry &registry)
     mode.checksChain = true;
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::BecomeMonarch;
-    rule.matches = playerSubjectMatches;
+    rule.matches = becomeMonarchMatches;
     rule.subjectIsPlayer = true;
     rule.defaultText = QStringLiteral("Whenever a player becomes the monarch.");
     mode.events.append(rule);
