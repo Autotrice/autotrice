@@ -206,6 +206,9 @@ public:
             copy->setDashed(original->isDashed());
             copy->setGiftPromisedTo(original->getGiftPromisedTo());
             copy->setForetoldEpoch(original->getForetoldEpoch());
+            copy->setOverloaded(original->isOverloaded());
+            copy->setEvoked(original->isEvoked());
+            copy->setSurged(original->isSurged());
             if (original->getCastModesChosen()) {
                 copy->setCastModes(original->getCastModes());
             }
