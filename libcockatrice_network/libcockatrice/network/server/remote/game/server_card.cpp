@@ -253,6 +253,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         surged = false;
         blitzed = false;
         dashed = false;
+        impended = false;
         overloaded = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
@@ -291,6 +292,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         surged = false;
         blitzed = false;
         dashed = false;
+        impended = false;
         overloaded = false;
         paidSacrificed.reset();
         paidDiscarded.reset();

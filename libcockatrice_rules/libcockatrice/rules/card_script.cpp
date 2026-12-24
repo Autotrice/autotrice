@@ -839,6 +839,41 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-IMPENDING (CR 702.176): `K:Impending:<N>:<cost>` is a way to cast the permanent from hand for <cost>; cast so, it
+    // enters with N time counters (the etbCounter keyword, judged on the cast record), is not a creature while it has a
+    // time counter, and at the beginning of its controller's end step loses one. The cost is the generic AlternativeCost
+    // static (marked Impending$, hand only) and the payment records it on the card, so everything else is offered only
+    // for an impended card (`Card.Self+impended`); the record stays while it is on the battlefield and goes when it leaves.
+    for (CardFace &face : script.faces) {
+        QStringList added;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
+            if (parts.value(0).trimmed() != QLatin1String("Impending") || parts.size() != 3) {
+                continue;
+            }
+            bool isInt = false;
+            const int amount = parts.value(1).trimmed().toInt(&isInt);
+            if (!isInt || amount < 1 || parts.value(2).trimmed().isEmpty()) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ Hand | Impending$ True")
+                    .arg(parts.value(2).trimmed())));
+            added.append(QStringLiteral("etbCounter:TIME:%1:ValidCard$ Card.Self+impended").arg(amount));
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Continuous | Affected$ Card.Self+impended+counters_GE1_TIME | "
+                               "RemoveType$ Creature | Description$ It isn't a creature while it has a time counter.")));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                               "IsPresent$ Card.Self+impended+counters_GE1_TIME | Execute$ ImpendingTick | "
+                               "TriggerDescription$ At the beginning of your end step, remove a time counter from it.")));
+            face.svars.insert(QStringLiteral("ImpendingTick"),
+                              QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1"));
+            break;
+        }
+        face.keywords.append(added);
+    }
     // KW-OVERLOAD (CR 702.96): `K:Overload:<cost>` is a way to cast the spell for <cost> instead of its mana cost, and
     // if you do its text says "each" where it said "target". The cost is the generic AlternativeCost static (marked
     // Overload$ so paying it marks the spell overloaded); the "each" text is stored as an SVar the resolver runs in

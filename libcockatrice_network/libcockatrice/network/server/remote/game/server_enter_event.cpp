@@ -1550,6 +1550,8 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         facts.blitzed = item.card->isBlitzed();
         facts.dashedKnown = true;
         facts.dashed = item.card->isDashed();
+        facts.impendedKnown = true;
+        facts.impended = item.card->isImpended();
         facts.surgedKnown = true;
         facts.surged = item.card->isSurged();
         facts.castFromKnown = !item.card->getCastFromZone().isEmpty();
@@ -1670,6 +1672,8 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     facts.blitzed = card->isBlitzed();
     facts.dashedKnown = true;
     facts.dashed = card->isDashed();
+    facts.impendedKnown = true;
+    facts.impended = card->isImpended();
     facts.surgedKnown = true;
     facts.surged = card->isSurged();
     const QString castZone =
