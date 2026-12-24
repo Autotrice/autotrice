@@ -303,6 +303,8 @@ TEST_F(ChosenPlayerTest, AChoosePlayerOnlyTriggerStoresTheChoiceAndUndoRestoresI
     Server_Card *wisp = enterRack(players[0], QStringLiteral("Test Wisp"));
     ASSERT_NE(wisp, nullptr);
     EXPECT_EQ(wisp->getChosenPlayerId(), -1) << "nothing is chosen before the trigger resolves";
+    // An earlier choice, so undo is shown to bring that one back rather than just clearing.
+    wisp->setChosenPlayerId(players[0]->getPlayerId());
     Server_Card *offer = nullptr;
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         if (card->isOfferedTrigger()) {
@@ -316,7 +318,7 @@ TEST_F(ChosenPlayerTest, AChoosePlayerOnlyTriggerStoresTheChoiceAndUndoRestoresI
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(resolveCmd, rc, ges), Response::RespOk)
         << "a ChoosePlayer-only trigger is automated";
-    if (wisp->getChosenPlayerId() == -1) { // the one opponent may still be asked
+    if (wisp->getChosenPlayerId() != players[1]->getPlayerId()) { // the one opponent may still be asked
         ASSERT_NE(pendingId(), 0u) << "the trigger neither chose nor asked";
         Command_PromptResponse answer;
         answer.set_prompt_id(pendingId());
@@ -331,5 +333,5 @@ TEST_F(ChosenPlayerTest, AChoosePlayerOnlyTriggerStoresTheChoiceAndUndoRestoresI
     ResponseContainer urc(0);
     GameEventStorage uges;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, urc, uges), Response::RespOk);
-    EXPECT_EQ(wisp->getChosenPlayerId(), -1);
+    EXPECT_EQ(wisp->getChosenPlayerId(), players[0]->getPlayerId());
 }
