@@ -193,6 +193,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_2579_mana_ability_facts_test
   fix_3058_stack_damage_prevention_test
   fix_2943_conditional_redirect_test
+  fix_3135_chosen_player_pt_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test

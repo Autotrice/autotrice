@@ -211,9 +211,8 @@ void recomputePtStatics(Server_Game *game,
         auto visitStaticCard = [&](Server_Player *player, const Server_Card *card, const rules::CardFace *face) {
             const bool lossUnknown = abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown;
             const int chosen = card->getChosenPlayerId();
-            holders.append(
-                {player, card, face, liveStaticsOf(card, *face), nullptr, lossUnknown, card->getTimestamp(),
-                 chosen >= 0 ? std::optional<int>(chosen) : std::nullopt});
+            holders.append({player, card, face, liveStaticsOf(card, *face), nullptr, lossUnknown, card->getTimestamp(),
+                            chosen >= 0 ? std::optional<int>(chosen) : std::nullopt});
             for (const rules::ScriptAbility &line : face->statics) {
                 if (!line.has(QStringLiteral("AddStaticAbility")) || line.has(QStringLiteral("Station"))) {
                     continue;
@@ -268,7 +267,13 @@ void recomputePtStatics(Server_Game *game,
                     if (line.has(QStringLiteral("EffectZone")) &&
                         rules::effectZoneNames(line, QStringLiteral("Command"))) {
                         const int cmdChosen = card->getChosenPlayerId();
-                        holders.append({player, card, face, {line}, nullptr, lossUnknown, card->getTimestamp(),
+                        holders.append({player,
+                                        card,
+                                        face,
+                                        {line},
+                                        nullptr,
+                                        lossUnknown,
+                                        card->getTimestamp(),
                                         cmdChosen >= 0 ? std::optional<int>(cmdChosen) : std::nullopt});
                     }
                 }
@@ -329,8 +334,14 @@ void recomputePtStatics(Server_Game *game,
         }
         const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
         for (const serverrules::EffectStaticSource &effect : effectSources) {
-            holders.append(
-                {effect.controller, effect.card, effect.face, {effect.ability}, &effect, false, effect.timestamp, effect.chosenPlayerId});
+            holders.append({effect.controller,
+                            effect.card,
+                            effect.face,
+                            {effect.ability},
+                            &effect,
+                            false,
+                            effect.timestamp,
+                            effect.chosenPlayerId});
         }
 
         QList<Source> sources;
@@ -380,7 +391,8 @@ void recomputePtStatics(Server_Game *game,
                         if (gated || needsSourceCount) {
                             if (!board) {
                                 board = serverrules::buildBoard(players, library, player, card, typesMutable);
-                                populateSourceBoard(*board, players, library, player, card, true, holder.chosenPlayerId);
+                                populateSourceBoard(*board, players, library, player, card, true,
+                                                    holder.chosenPlayerId);
                             }
                         }
                         if (gated) {
