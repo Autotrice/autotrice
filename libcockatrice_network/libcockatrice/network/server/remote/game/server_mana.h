@@ -496,8 +496,9 @@ struct CostPayResult
     struct AltPickNeeded
     {
         bool needed = false;
-        bool players = false; ///< pick an opponent, not cards
-        bool convoke = false; ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
+        bool players = false;  ///< pick an opponent, not cards
+        bool convoke = false;  ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
+        bool anyCount = false; ///< KW-TEAMWORK: choose one to count of them (the total power is checked)
         int count = 1;
         QString text;
         QList<AltPickOption> options;

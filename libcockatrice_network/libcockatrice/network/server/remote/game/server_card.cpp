@@ -242,6 +242,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         timesKicked = -1;
         optionalCostPaid = -1;
         bargained = -1;
+        teamwork = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;
@@ -278,6 +279,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         timesKicked = -1;
         optionalCostPaid = -1;
         bargained = -1;
+        teamwork = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;

@@ -469,6 +469,9 @@ struct CardRulesState
     /// KW-BARGAIN, server-only: the caster's answer, asked as the spell with K:Bargain resolves, to whether the
     /// bargain additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
     int bargained = -1;
+    /// KW-TEAMWORK, server-only: the caster's answer, asked as the spell with K:Teamwork is cast, to whether the
+    /// teamwork additional cost (tap creatures) is paid (-1: not asked, 0: no, 1: yes). Z, R, U as bargained.
+    int teamwork = -1;
     /// GIFT, server-only: who the caster promised the gift to when CostPayer asked (-2: unknown, a manual cast; -1: no
     /// gift; otherwise the opponent's player id). Z, R, U as timesKicked; copied by a copied spell (707.10).
     int giftPromisedTo = -2;
@@ -1445,6 +1448,14 @@ public:
     void setBargained(int bargained)
     {
         rules.bargained = bargained;
+    }
+    int getTeamwork() const
+    {
+        return rules.teamwork;
+    }
+    void setTeamwork(int teamwork)
+    {
+        rules.teamwork = teamwork;
     }
     void setKickerPaid(int kicks, bool buyback)
     {
