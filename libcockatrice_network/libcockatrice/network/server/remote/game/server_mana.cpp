@@ -3482,7 +3482,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.mutateRecorded ||
+         record.dashRecorded || record.impendRecorded || record.prototypeRecorded || record.overloadRecorded || record.mutateRecorded ||
          record.kickRecorded ||
          record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
@@ -3510,6 +3510,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.blitzRecorded) {
                     spell->setBlitzed(false);
+                }
+                if (record.prototypeRecorded) {
+                    spell->setPrototyped(false);
                 }
                 if (record.dashRecorded) {
                     spell->setDashed(false);
@@ -5624,7 +5627,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
         }
         if (alts.size() > 1 && std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) {
-                return alt.dash || alt.impending;
+                return alt.dash || alt.impending || alt.prototype;
             })) {
             // The request only says "an alternative cost": with dash beside another, which one is meant is not known.
             gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
@@ -5753,6 +5756,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.blitzCharged = chosen->blitz;
         result.dashCharged = chosen->dash;
         result.impendCharged = chosen->impending;
+        result.prototypeCharged = chosen->prototype;
         result.overloadCharged = chosen->overload;
         result.mutateCharged = chosen->mutate;
         awakenChosen = chosen->awaken;
@@ -7356,6 +7360,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.blitzCharged) {
         spell->setBlitzed(true);
         record.blitzRecorded = true;
+    }
+    if (result.prototypeCharged) {
+        spell->setPrototyped(true);
+        record.prototypeRecorded = true;
     }
     if (result.dashCharged) {
         spell->setDashed(true);

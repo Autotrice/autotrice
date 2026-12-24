@@ -836,6 +836,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_549_hand_and_self_cost_activated_keywords_level_test
   train_t8_550_fortify_and_aura_swap_test
   t8_555_aftermath_test
+  t8_575_prototype_other_cost_colour_and_size_test
   train_t8_558_spell_copy_and_cast_triggers_demonstrate_grave_test
   t8_562_optional_non_mana_extra_cost_bargain_and_test
   train_t8_569_dash_on_the_cast_mode_record_495_test

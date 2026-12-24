@@ -890,6 +890,26 @@ CardScript CardScript::parse(const QString &text)
         }
         face.keywords.append(added);
     }
+    // KW-PROTOTYPE (CR 702.160): `K:Prototype:<cost>:<P>:<T>` is a way to cast the spell from hand for <cost> instead
+    // of its mana cost; the permanent then has that mana cost (so its colour and mana value) and that power and
+    // toughness (CR 718.3b). The cost is the generic AlternativeCost static (marked Prototype$, hand only) and the
+    // payment records it on the card; the server reads the prototype values from the keyword while it is recorded.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Prototype:"))) {
+                continue;
+            }
+            const QStringList fields = keyword.split(QLatin1Char(':'));
+            if (fields.size() != 4) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ Hand | Prototype$ True | Description$ Prototype %1")
+                    .arg(fields.at(1).trimmed())));
+            break;
+        }
+    }
     // KW-OVERLOAD (CR 702.96): `K:Overload:<cost>` is a way to cast the spell for <cost> instead of its mana cost, and
     // if you do its text says "each" where it said "target". The cost is the generic AlternativeCost static (marked
     // Overload$ so paying it marks the spell overloaded); the "each" text is stored as an SVar the resolver runs in

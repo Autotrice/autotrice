@@ -526,6 +526,47 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
 
 } // namespace
 
+namespace
+{
+
+/// The face @p printed has when it is cast for its `Prototype:<cost>:<P>:<T>` keyword: that mana cost (its colour and
+/// mana value follow), that P/T, and its own colour indicator dropped. A face with no such keyword is returned as is.
+const rules::CardFace *prototypeFaceFor(const rules::CardFace *printed)
+{
+    QStringList fields;
+    for (const QString &keyword : printed->keywords) {
+        if (keyword.startsWith(QLatin1String("Prototype:"))) {
+            fields = keyword.split(QLatin1Char(':'));
+            break;
+        }
+    }
+    if (fields.size() != 4) {
+        return printed;
+    }
+    struct Entry
+    {
+        rules::CardFace source;
+        rules::CardFace out;
+    };
+    static thread_local std::unordered_map<const rules::CardFace *, Entry> cache;
+    auto it = cache.find(printed);
+    if (it != cache.end()) {
+        const rules::CardFace &src = it->second.source;
+        if (src.name == printed->name && src.manaCost == printed->manaCost && src.pt == printed->pt &&
+            src.colors == printed->colors && src.keywords == printed->keywords && src.types == printed->types) {
+            return &it->second.out;
+        }
+        cache.erase(it);
+    }
+    Entry entry{*printed, *printed};
+    entry.out.manaCost = fields.at(1).trimmed();
+    entry.out.pt = QStringLiteral("%1/%2").arg(fields.at(2).trimmed(), fields.at(3).trimmed());
+    entry.out.colors.clear();
+    return &cache.emplace(printed, std::move(entry)).first->second.out;
+}
+
+} // namespace
+
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (!card || card->isOfferedTrigger()) {
@@ -563,7 +604,13 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         return store(nullptr); // manual token with explicit/agreed types, never falls through to a cardsfolder card
     }
     const FaceChoice choice = chooseFace(library, card);
-    return store(choice ? &choice.script->faces[choice.face] : nullptr);
+    if (!choice) {
+        return store(nullptr);
+    }
+    const rules::CardFace *chosen = &choice.script->faces[choice.face];
+    // KW-PROTOTYPE (CR 718.3b): a prototyped spell or permanent has the prototype's mana cost, colour and P/T as its
+    // copiable values; everything else is the printed face.
+    return store(card->isPrototyped() ? prototypeFaceFor(chosen) : chosen);
 }
 
 namespace

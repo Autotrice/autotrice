@@ -189,7 +189,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.rolledResults, b.rolledResults) && same(a.randomChoiceOffers, b.randomChoiceOffers) &&
            same(a.vanishedTargets, b.vanishedTargets) && same(a.buybackPaid, b.buybackPaid) &&
            same(a.evoked, b.evoked) && same(a.surged, b.surged) && same(a.blitzed, b.blitzed) &&
-           same(a.dashed, b.dashed) && same(a.impended, b.impended) && same(a.overloaded, b.overloaded) &&
+           same(a.dashed, b.dashed) && same(a.impended, b.impended) && same(a.prototyped, b.prototyped) && same(a.overloaded, b.overloaded) &&
            same(a.mutateCast, b.mutateCast) &&
            same(a.paidSacrificed, b.paidSacrificed) && same(a.paidDiscarded, b.paidDiscarded) &&
            same(a.paidExiled, b.paidExiled) && same(a.paidReturned, b.paidReturned) &&
