@@ -56,7 +56,7 @@ bool aimAtCard(EndOfTurnBuff &one, Server_Card *card, Server_AbstractPlayer *hol
     }
     one.targetPlayerId = holder->getPlayerId();
     one.targetCardId = card->getId();
-    if (!onTable && !onStack) {
+    if (onStack || (!onTable && !onStack)) {
         // The card object is the identity across the zones (a hidden zone's ids are positions), so the buff holds
         // it and ends when its zone-change count moves on.
         one.targetCard = card;
