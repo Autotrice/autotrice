@@ -551,8 +551,7 @@ QString castRestriction(Server_Game *game,
             if (priorCasts < p.spec.numLimit) {
                 return false;
             }
-            reason =
-                QStringLiteral("%1 limits spells cast each turn to %2").arg(providerName(p)).arg(p.spec.numLimit);
+            reason = QStringLiteral("%1 limits spells cast each turn to %2").arg(providerName(p)).arg(p.spec.numLimit);
             return true;
         }
         reason = QStringLiteral("%1 forbids casting %2").arg(providerName(p), spellName);

@@ -2793,9 +2793,9 @@ void Server_Game::pruneEffectStatics()
         auto *controller =
             qobject_cast<Server_Player *>(getPlayers().value(rules->effectStatics[i].controllerId, nullptr));
         const bool delayed = rules->effectStatics[i].delayed;
-        const bool hasSource = serverrules::effectSourceCard(this, rules->effectStatics[i]) ||
-                               (rules->effectStatics[i].detachedSource &&
-                                !rules->effectStatics[i].sourceName.isEmpty());
+        const bool hasSource =
+            serverrules::effectSourceCard(this, rules->effectStatics[i]) ||
+            (rules->effectStatics[i].detachedSource && !rules->effectStatics[i].sourceName.isEmpty());
         if (!controller || controller->getConceded() || !hasSource) {
             rules->effectStatics.removeAt(i);
             continue;
