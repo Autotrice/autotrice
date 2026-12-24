@@ -5,6 +5,7 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_effect_statics.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
@@ -401,6 +402,26 @@ private:
     Server_Card *card;
     QString counterType;
     int amount;
+};
+
+/// t8-597: the self-exile tail of an Effect-held body: the Effect that holds the line is used up. Undo puts it back.
+class RetireEffectBodyEffect : public PlannedEffect
+{
+public:
+    RetireEffectBodyEffect(Server_Game *_game, int _effectId) : game(_game), effectId(_effectId)
+    {
+    }
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        ResolveUndoStep step;
+        if (effectsupport::retireEffectStatic(game, effectId, step)) {
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Game *game;
+    int effectId;
 };
 
 /// t8-482: a HealDamage link of a DamageDone replacement body (Wolverine, Fierce Fighter): the damage already on
@@ -982,6 +1003,12 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         if (cards.size() != 1) {
             return QStringLiteral("this removes counters from %1 cards; do it by hand").arg(cards.size());
         }
+        if (link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True")) {
+            const int counterId = cards.first().card->counterIdForType(Server_Card::normalizeCounterType(type));
+            use.removedFrom = cards.first().card;
+            use.removedBefore = counterId < 0 ? 0 : cards.first().card->getCounter(counterId);
+            use.removedWanted = amount;
+        }
         out.append(std::make_shared<BodyEffect>(
             request.outer.game, std::make_shared<RemoveCounterBodyEffect>(cards.first().card, type, amount)));
         return {};
@@ -1253,6 +1280,105 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             if (!batches.isEmpty()) {
                 planned.append(
                     std::make_shared<BodyEffect>(outer.game, std::make_shared<TokenBodyEffect>(owner, batches)));
+            }
+        } else if (link.api == QLatin1String("ChangeZone") && link.params.size() == 3 &&
+                   link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+                   link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+                   link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
+            // t8-597: "the Effect is used up": only an Effect's line has one to retire.
+            if (request.retireEffectId < 0) {
+                return refuse(request, link.api,
+                              QStringLiteral("this body ends an Effect the line does not belong to; resolve it by "
+                                             "hand"));
+            }
+            planned.append(std::make_shared<BodyEffect>(
+                outer.game, std::make_shared<RetireEffectBodyEffect>(outer.game, request.retireEffectId)));
+        } else if (link.api == QLatin1String("RemoveCounter") &&
+                   link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True")) {
+            // t8-597: the removal a Sacrifice gate reads: planned here so the counters before it are noted.
+            if (const QString reason = planDamageChainLink(request, link, ctx, chainUse, planned); !reason.isEmpty()) {
+                return refuse(request, link.api, reason);
+            }
+        } else if (link.api == QLatin1String("Destroy")) {
+            // t8-597: `Destroy` of the replaced creature (Kill-Suit Cultist). The card goes to the graveyard through
+            // the move handler; an indestructible victim is refused (the move would ignore it), so is a regenerating
+            // one.
+            const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+            if (!request.outer.library ||
+                (defined != QLatin1String("Remembered") && defined != QLatin1String("Self"))) {
+                return refuse(request, link.api,
+                              QStringLiteral("this destroy can't run inside a replacement body; resolve it by hand"));
+            }
+            const QList<Server_Card *> victims =
+                defined == QLatin1String("Self")
+                    ? QList<Server_Card *>{request.source}
+                    : (request.hasRemembered ? request.rememberedCards : request.source->getRememberedCards());
+            for (const Server_Card *victim : victims) {
+                if (victim &&
+                    combatKeywordsOf(*request.outer.library, victim).contains(QStringLiteral("Indestructible"))) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("the destroyed permanent is indestructible; resolve it by hand"));
+                }
+            }
+            const rules::ScriptAbility move = rules::ScriptAbility::parse(
+                QStringLiteral("DB$ ChangeZone | Defined$ %1 | Origin$ Battlefield | Destination$ Graveyard")
+                    .arg(defined));
+            const EffectHandler *handler = EffectHandlerRegistry::instance().find(move.api);
+            if (!handler || !handler->handles(move)) {
+                return refuse(request, link.api,
+                              QStringLiteral("this destroy can't run inside a replacement body; resolve it by hand"));
+            }
+            EffectPlan plan;
+            if (const QString reason = handler->plan(move, ctx, plan); !reason.isEmpty()) {
+                return refuse(request, link.api, reason);
+            }
+            if (plan.placesSpell) {
+                return refuse(
+                    request, link.api,
+                    QStringLiteral("%1 would move the replacing permanent; resolve it by hand").arg(link.api));
+            }
+            for (const auto &effect : plan.effects) {
+                planned.append(std::make_shared<BodyEffect>(outer.game, effect));
+            }
+        } else if (link.api == QLatin1String("Sacrifice")) {
+            // t8-597: `SacValid$ Self` (Underdark Beholder: "if you can't, sacrifice it"). Gated on fewer counters
+            // having come off than were asked for, read from the removal link before it. The holder goes to the
+            // graveyard through the move handler, so the leaves-the-battlefield rules and the undo come with it.
+            if (link.param(QStringLiteral("SacValid")).trimmed() != QLatin1String("Self")) {
+                return refuse(request, link.api,
+                              QStringLiteral("this sacrifice needs a choice inside a damage replacement; resolve it "
+                                             "by hand"));
+            }
+            bool sacrifice = true;
+            if (link.has(QStringLiteral("ConditionCheckSVar"))) {
+                if (!chainUse.removedFrom) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("this sacrifice reads counters no earlier link removed; resolve it "
+                                                 "by hand"));
+                }
+                sacrifice = chainUse.removedBefore < chainUse.removedWanted;
+            }
+            if (sacrifice) {
+                const rules::ScriptAbility move = rules::ScriptAbility::parse(
+                    QStringLiteral("DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Graveyard"));
+                const EffectHandler *handler = EffectHandlerRegistry::instance().find(move.api);
+                if (!handler || !handler->handles(move)) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("this sacrifice can't run inside a replacement body; resolve it by "
+                                                 "hand"));
+                }
+                EffectPlan plan;
+                if (const QString reason = handler->plan(move, ctx, plan); !reason.isEmpty()) {
+                    return refuse(request, link.api, reason);
+                }
+                if (plan.placesSpell) {
+                    return refuse(
+                        request, link.api,
+                        QStringLiteral("%1 would move the replacing permanent; resolve it by hand").arg(link.api));
+                }
+                for (const auto &effect : plan.effects) {
+                    planned.append(std::make_shared<BodyEffect>(outer.game, effect));
+                }
             }
         } else if (const EffectHandler *plain = EffectHandlerRegistry::instance().find(link.api);
                    (link.api == QLatin1String("Mill") || link.api == QLatin1String("GainLife") ||
@@ -1661,6 +1787,7 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     }
     ReplacementBodyRequest request{outer, hit.holder, hit.holderController, victim, *bodyFace, *spec};
     request.replacedAmount = amount;
+    request.retireEffectId = hit.effectId;
     request.replacedPlayer = victim;
     request.replacedSourceControllerId = sourceControllerId;
     request.replacedSourceCard = const_cast<Server_Card *>(matchingSource);
