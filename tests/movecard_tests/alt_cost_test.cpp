@@ -1215,7 +1215,9 @@ TEST_F(AltCostTest, ASpellTheGrantingLineDoesNotNameKeepsItsManaCost)
     setPool(players[0], "g", 2);
     Server_Card *scout = put(players[0], "Test Scout", ZoneNames::STACK);
     GameEventStorage ges2;
-    EXPECT_EQ(pay(players[0], bear, ges2).code, Response::RespOk) << refusalNotice(ges2).toStdString();
+    EXPECT_NE(pay(players[0], scout, ges2, {.alt = true}).code, Response::RespOk);
+    GameEventStorage ges3;
+    EXPECT_EQ(pay(players[0], scout, ges3).code, Response::RespOk) << refusalNotice(ges3).toStdString();
     EXPECT_EQ(pool(players[0], "g"), 0);
 }
 
