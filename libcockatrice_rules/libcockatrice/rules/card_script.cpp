@@ -1616,6 +1616,8 @@ CardScript CardScript::parse(const QString &text)
         bool bloodthirst = false;
         bool sunburst = false;
         bool ravenous = false;
+        bool modular = false;
+        bool graft = false;
         auto free = [&face](const char *name) { return !face.svars.contains(QLatin1String(name)); };
         for (const QString &keyword : std::as_const(face.keywords)) {
             const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
@@ -1654,6 +1656,55 @@ CardScript CardScript::parse(const QString &text)
                     "Ravenous (When this creature enters, if X is 5 or more, draw a card.)")));
                 addedSvars.insert(QStringLiteral("RavenousDraw"),
                                   QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1"));
+            } else if (family == QLatin1String("Modular") && !modular && parts.size() == 2 && free("ModularPut") &&
+                       free("ModularCount")) {
+                // KW-MODULAR (CR 702.43): enters with N counters; when it dies, its counters may move onto a target
+                // artifact creature. The count is the dying card's counters as last known (TriggeredCard).
+                const QString amount = parts.value(1).trimmed();
+                bool isInt = false;
+                const int n = amount.toInt(&isInt);
+                const bool bySunburst = amount == QLatin1String("Sunburst");
+                if (!bySunburst && !(isInt && n >= 1)) {
+                    continue;
+                }
+                if (bySunburst && (sunburst || !free("SunburstCount"))) {
+                    continue;
+                }
+                modular = true;
+                if (bySunburst) {
+                    sunburst = true;
+                    added.append(QStringLiteral("etbCounter:P1P1:SunburstCount:Modular - enters with a counter for "
+                                                "each color spent"));
+                    addedSvars.insert(QStringLiteral("SunburstCount"), QStringLiteral("Count$Converge"));
+                } else {
+                    added.append(QStringLiteral("etbCounter:P1P1:%1:Modular %1").arg(n));
+                }
+                addedTriggers.append(ScriptAbility::parse(QStringLiteral(
+                    "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                    "OptionalDecider$ You | Execute$ ModularPut | TriggerDescription$ Modular (When this creature "
+                    "dies, you may put its +1/+1 counters on target artifact creature.)")));
+                addedSvars.insert(QStringLiteral("ModularPut"),
+                                  QStringLiteral("DB$ PutCounter | ValidTgts$ Artifact.Creature | CounterType$ P1P1 | "
+                                                 "CounterNum$ ModularCount"));
+                addedSvars.insert(QStringLiteral("ModularCount"), QStringLiteral("TriggeredCard$CardCounters.P1P1"));
+            } else if (family == QLatin1String("Graft") && !graft && parts.size() == 2 && free("GraftMove")) {
+                // KW-GRAFT (CR 702.58): enters with N counters; whenever another creature enters, a counter may move
+                // from this permanent onto it (any controller's creature).
+                bool isInt = false;
+                const int n = parts.value(1).trimmed().toInt(&isInt);
+                if (!isInt || n < 1) {
+                    continue;
+                }
+                graft = true;
+                added.append(QStringLiteral("etbCounter:P1P1:%1:Graft %1").arg(n));
+                addedTriggers.append(ScriptAbility::parse(QStringLiteral(
+                    "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other | "
+                    "TriggerZones$ Battlefield | OptionalDecider$ You | IsPresent$ Card.Self+counters_GE1_P1P1 | "
+                    "Execute$ GraftMove | TriggerDescription$ Graft (Whenever another creature enters, you may move "
+                    "a +1/+1 counter from this permanent onto it.)")));
+                addedSvars.insert(QStringLiteral("GraftMove"),
+                                  QStringLiteral("DB$ MoveCounter | Source$ Self | Defined$ TriggeredCard | "
+                                                 "CounterType$ P1P1 | CounterNum$ 1"));
             }
         }
         for (const QString &line : std::as_const(added)) {
