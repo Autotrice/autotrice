@@ -119,6 +119,8 @@ struct Cost
     [[nodiscard]] const CostPart *part(const QString &kind) const;
     /// PW-LOYALTY: the net loyalty change this cost makes (one loyalty part), or nothing when it has none.
     [[nodiscard]] std::optional<int> loyaltyDelta() const;
+    /// Whether a part adds or removes the source's own loyalty counters (a loyalty symbol in the cost, CR 606.1).
+    [[nodiscard]] bool hasLoyaltyCost() const;
     /// LOYALTY-X: the one loyalty part is `SubCounter<X/LOYALTY>` and there is no other loyalty part.
     [[nodiscard]] bool hasLoyaltyX() const;
     /// How many `PayLife<X>` parts the cost has (the announced X is paid as life).
@@ -139,6 +141,10 @@ struct Cost
         return unsupportedReasons().isEmpty();
     }
 };
+
+/// Whether @p line is a loyalty ability: `Planeswalker$ True`, or the source's loyalty counters in its `Cost$`. It is
+/// counted as one and is never a mana ability (CR 605.1a).
+[[nodiscard]] bool isLoyaltyAbility(const ScriptAbility &line);
 
 } // namespace rules
 

@@ -441,10 +441,7 @@ QString activationRefusal(Server_Game *game,
     }
     using Sa = rules::CastRestrictionStatic::SaKind;
     const bool isMana = !ability || ability->api == QLatin1String("Mana");
-    const bool isLoyalty =
-        ability &&
-        ability->param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
-            0;
+    const bool isLoyalty = ability && rules::isLoyaltyAbility(*ability);
     const bool isPowerUp =
         ability &&
         ability->param(QStringLiteral("PowerUp")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;

@@ -1803,8 +1803,7 @@ QStringList activationKindsOfToken(const rules::CardScriptLibrary &library, Serv
     }
     const QString cost = ability.param(QStringLiteral("Cost"));
     QStringList kinds = activationKindsOfCost(rules::Cost::parse(cost));
-    if (ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
-        0) {
+    if (rules::isLoyaltyAbility(ability)) {
         kinds.append(QStringLiteral("Loyalty"));
     }
     static const QRegularExpression xInCost(QStringLiteral("(^|[ <])X([ >/]|$)"));

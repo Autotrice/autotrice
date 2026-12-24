@@ -370,8 +370,7 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
 bool GainedAbilities::AbilityFilter::accepts(const ScriptAbility &line) const
 {
     const bool isMana = line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected");
-    const bool isLoyalty =
-        line.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    const bool isLoyalty = isLoyaltyAbility(line);
     if (mana && *mana != isMana) {
         return false;
     }
