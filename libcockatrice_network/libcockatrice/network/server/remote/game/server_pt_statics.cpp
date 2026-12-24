@@ -870,6 +870,31 @@ void recomputePtStatics(Server_Game *game,
                         }
                     }
                 }
+                // A live `AddPower$ X` / `AddToughness$ X` of an Animate's `staticAbilities$` (layer 7c): read off
+                // the board with this card as its source on every pass.
+                for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                    if ((!buff.liveAddPowerExpr && !buff.liveAddToughnessExpr) ||
+                        buff.targetPlayerId != player->getPlayerId() || buff.targetCardId != card->getId()) {
+                        continue;
+                    }
+                    if (!liveBoard) {
+                        liveBoard = serverrules::buildBoard(players, library, player, card, typesMutable);
+                        const int liveChosen = card->getChosenPlayerId();
+                        populateSourceBoard(*liveBoard, players, library, player, card, true,
+                                            liveChosen >= 0 ? std::optional<int>(liveChosen) : std::nullopt);
+                    }
+                    const std::optional<int> addP =
+                        buff.liveAddPowerExpr ? buff.liveAddPowerExpr->evaluate(*liveBoard) : std::optional<int>(0);
+                    const std::optional<int> addT = buff.liveAddToughnessExpr
+                                                        ? buff.liveAddToughnessExpr->evaluate(*liveBoard)
+                                                        : std::optional<int>(0);
+                    if (!addP || !addT) {
+                        manual = true; // a count the server can't work out leaves the card to the players
+                        continue;
+                    }
+                    power += *addP;
+                    toughness += *addT;
+                }
                 if (manual) {
                     if (uncertain) {
                         uncertain->insert(card);

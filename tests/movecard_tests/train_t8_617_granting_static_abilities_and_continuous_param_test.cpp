@@ -1,4 +1,4 @@
-/** @file animate_combat_statics_test.cpp
+/** @file train_t8_617_granting_static_abilities_and_continuous_param_test.cpp
  *  @brief t8-617: a TargetOnly link's staticAbilities$ gives its targets a combat static
  *         Uses made-up scripts only.
  *  @ingroup Tests
@@ -97,6 +97,15 @@ const char *kScripts[][2] = {
     {"keywordgoad", "Name:Test Keyword Goad\nManaCost:1 R\nTypes:Instant\n"
                     "A:SP$ TargetOnly | ValidTgts$ Creature | staticAbilities$ StFly\n"
                     "SVar:StFly:Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flying\n"},
+    {"armor", "Name:Test Armor\nManaCost:1\nTypes:Instant\n"
+              "A:SP$ Animate | ValidTgts$ Creature | Power$ 0 | Toughness$ 0 | staticAbilities$ StBuff\n"
+              "SVar:StBuff:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X | AddToughness$ X\n"
+              "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"badarmor", "Name:Test Bad Armor\nManaCost:1\nTypes:Instant\n"
+                 "A:SP$ Animate | ValidTgts$ Creature | Power$ 0 | Toughness$ 0 | staticAbilities$ StBuff\n"
+                 "SVar:StBuff:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X | AddToughness$ 1 | "
+                 "CharacteristicDefining$ True\n"
+                 "SVar:X:Count$Valid Creature.YouCtrl\n"},
 };
 
 std::string makeDeck()
@@ -104,7 +113,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
-        for (const char *name : {"Test Goad", "Test Keyword Goad"}) {
+        for (const char *name : {"Test Goad", "Test Keyword Goad", "Test Armor"}) {
             deck.addCard(name, "main");
         }
     }
@@ -322,6 +331,39 @@ TEST_F(T8617Test, TargetOnlyMustAttackIsEnforcedAndUndone)
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_TRUE(issues({attack(other, 0, 1)}).isEmpty());
+}
+
+TEST_F(T8617Test, AnimateAddPowerCountIsSupportedButNotAsACharacteristicDefiningLine)
+{
+    const auto armor = server.library.find("Test Armor");
+    ASSERT_TRUE(armor);
+    const rules::FaceSupport ok = rules::checkSupport(armor.script->faces[0]);
+    ASSERT_EQ(ok.abilities.size(), 1);
+    EXPECT_TRUE(ok.abilities[0].supported);
+    const auto bad = server.library.find("Test Bad Armor");
+    ASSERT_TRUE(bad);
+    const rules::FaceSupport refused = rules::checkSupport(bad.script->faces[0]);
+    ASSERT_EQ(refused.abilities.size(), 1);
+    EXPECT_FALSE(refused.abilities[0].supported);
+}
+
+TEST_F(T8617Test, AnimateAddPowerCountFollowsTheBoardAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *home = put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    cast("Test Armor", home);
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    EXPECT_EQ(home->getPT(), QString("2/2")); // base 0/0 plus one per creature you control
+    put(players[0], "Test Bear");
+    game->recomputeStatics(ges);
+    EXPECT_EQ(home->getPT(), QString("3/3"));
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    game->recomputeStatics(undoGes);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_EQ(home->getPT(), QString("2/2"));
 }
 
 } // namespace
