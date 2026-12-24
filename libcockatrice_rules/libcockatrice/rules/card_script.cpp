@@ -751,6 +751,23 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-SPECTACLE: `K:Spectacle:<cost>` (CR 702.137) is a way to cast the spell for <cost> if an opponent lost life
+    // this turn: the generic AlternativeCost static gated by the turn's life-lost count (measured only with automation
+    // on).
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Spectacle:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ Hand | CheckSVar$ SpectacleX | SVarCompare$ GE1 | "
+                               "CastMode$ Spectacle")
+                    .arg(keyword.mid(10).trimmed())));
+            face.svars.insert(QStringLiteral("SpectacleX"), QStringLiteral("Count$LifeOppsLostThisTurn"));
+            break;
+        }
+    }
     // KW-EMERGE: `K:Emerge:<cost>[:<valid>]` (CR 702.119) is a way to cast the spell by sacrificing a creature (or the
     // <valid> permanent) and paying <cost> reduced by its mana value. The sacrifice is the one pick of the generic
     // AlternativeCost static (Emerge$ marks it); the payment prices the reduction once the pick is made.

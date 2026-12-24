@@ -5764,6 +5764,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (chosen->surge) {
             castFacts.modes.insert(QStringLiteral("Surge"));
         }
+        if (!chosen->castMode.isEmpty()) {
+            castFacts.modes.insert(chosen->castMode);
+        }
         if (chosen->blitz) {
             castFacts.modes.insert(QStringLiteral("Blitz"));
         }
