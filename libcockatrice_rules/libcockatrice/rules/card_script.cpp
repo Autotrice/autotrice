@@ -9,6 +9,7 @@
 #include "keyword_grant.h"
 #include "unless_spec.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 
@@ -950,6 +951,58 @@ CardScript CardScript::parse(const QString &text)
                                                      "SpellDescription$ Create %1 1/1 Servo artifact creature "
                                                      "token(s).")
                                           .arg(amount));
+            ++instance;
+        }
+    }
+    // KW-CHAMPION (CR 702.72): `K:Champion:<types>` is "when this enters, sacrifice it unless you exile another <type>
+    // you control; when it leaves, return the exiled card". `<types>` is `Creature` or comma-separated creature types.
+    // Written as the two triggers and the SVars they stand for; a type that is not a plain word is left for
+    // checkKeywords.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            static const QLatin1String prefix("Champion:");
+            if (!keyword.startsWith(prefix) || instance > 0) {
+                continue;
+            }
+            const QStringList types = keyword.mid(prefix.size()).split(QLatin1Char(','), Qt::KeepEmptyParts);
+            QStringList alternatives;
+            bool valid = !types.isEmpty();
+            static const QRegularExpression word(QStringLiteral("^[A-Za-z]+$"));
+            for (const QString &raw : types) {
+                const QString type = raw.trimmed();
+                if (!word.match(type).hasMatch()) {
+                    valid = false;
+                    break;
+                }
+                alternatives.append(type == QLatin1String("Creature")
+                                        ? QStringLiteral("Creature.Other+YouCtrl")
+                                        : QStringLiteral("Creature.%1+Other+YouCtrl").arg(type));
+            }
+            if (!valid) {
+                continue;
+            }
+            face.triggers.append(ScriptAbility::parse(QStringLiteral(
+                "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                "Execute$ ChampionExile | TriggerDescription$ Champion (When this enters, sacrifice it unless you "
+                "exile another permanent you control of the type.)")));
+            face.triggers.append(ScriptAbility::parse(QStringLiteral(
+                "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
+                "Execute$ ChampionReturn | TriggerDescription$ Champion (When this leaves the battlefield, return the "
+                "exiled card to the battlefield under its owner's control.)")));
+            face.svars.insert(QStringLiteral("ChampionExile"),
+                              QStringLiteral("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | "
+                                             "ChangeType$ %1 | ChangeNum$ 1 | Hidden$ True | Optional$ True | "
+                                             "RememberChanged$ True | SubAbility$ ChampionSac")
+                                  .arg(alternatives.join(QLatin1Char(','))));
+            face.svars.insert(QStringLiteral("ChampionSac"),
+                              QStringLiteral("DB$ Sacrifice | Defined$ Self | ConditionCheckSVar$ ChampionX | "
+                                             "ConditionSVarCompare$ EQ0 | SubAbility$ ChampionCleanup"));
+            face.svars.insert(QStringLiteral("ChampionX"), QStringLiteral("Count$RememberedSize"));
+            face.svars.insert(QStringLiteral("ChampionCleanup"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
+            face.svars.insert(QStringLiteral("ChampionReturn"),
+                              QStringLiteral("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | "
+                                             "Destination$ Battlefield"));
             ++instance;
         }
     }
