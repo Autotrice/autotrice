@@ -8132,7 +8132,46 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             const char *marker = entry.family == QLatin1String("Bloodthirst") ? "BloodthirstDmg"
                                  : entry.family == QLatin1String("Sunburst")  ? "SunburstCount"
                                                                               : "RavenousDraw";
-            if (!face.svars.contains(QLatin1String(marker))) {
+            // Expanded only when parse wrote the marker SVar itself (not a clashing one of the face's own), the
+            // `etbCounter` line naming it is there, and this line is the first of its family with a valid shape (a
+            // second line of the keyword is not expanded).
+            const QString expectedSvar = entry.family == QLatin1String("Bloodthirst")
+                                             ? QStringLiteral("PlayerCountPropertyYou$DamageToOppsThisTurn")
+                                         : entry.family == QLatin1String("Sunburst")
+                                             ? QStringLiteral("Count$Converge")
+                                             : QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1");
+            const QString etbPrefix = QStringLiteral("etbCounter:");
+            const bool etbWritten = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [&](const QString &k) {
+                const QStringList f = k.split(QLatin1Char(':'));
+                if (!k.startsWith(etbPrefix)) {
+                    return false;
+                }
+                // Ravenous's counter count is the face's X, so its line is told by its description.
+                return entry.family == QLatin1String("Ravenous") ? f.value(3).startsWith(QLatin1String("Ravenous"))
+                                                                 : k.contains(QLatin1String(marker));
+            });
+            auto validShape = [&entry](const QString &k) {
+                const QStringList parts = k.trimmed().split(QLatin1Char(':'));
+                if (parts.value(0).trimmed() != entry.family) {
+                    return false;
+                }
+                if (entry.family != QLatin1String("Bloodthirst")) {
+                    return parts.size() == 1;
+                }
+                const QString amount = parts.value(1).trimmed();
+                bool isInt = false;
+                const int n = amount.toInt(&isInt);
+                return parts.size() == 2 && (amount == QLatin1String("X") || (isInt && n >= 1));
+            };
+            bool firstValid = false;
+            for (const QString &k : std::as_const(face.keywords)) {
+                if (validShape(k)) {
+                    firstValid = k == line;
+                    break;
+                }
+            }
+            if (face.svars.value(QLatin1String(marker)) != expectedSvar || !etbWritten || !validShape(line) ||
+                !firstValid) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
         } else if (combatTextKeyword(face, line, reason)) {

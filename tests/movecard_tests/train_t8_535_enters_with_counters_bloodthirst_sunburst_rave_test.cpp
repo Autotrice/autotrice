@@ -43,6 +43,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -659,4 +660,25 @@ TEST_F(EnterCountersKeywordsTest, ClashingSvarKeepsKeywordManual)
     for (const QString &keyword : face->keywords) {
         EXPECT_FALSE(keyword.startsWith(QLatin1String("etbCounter")));
     }
+}
+
+TEST_F(EnterCountersKeywordsTest, CheckKeywordsOnlyReportsExpandedLinesAsAutomated)
+{
+    auto reasonsOf = [](const char *text) {
+        const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(text));
+        QStringList reasons;
+        for (const auto &line : rules::checkSupport(script.faces[0]).keywordLines) {
+            if (line.family == QLatin1String("Bloodthirst") || line.family == QLatin1String("Sunburst") ||
+                line.family == QLatin1String("Ravenous")) {
+                reasons += line.reasons;
+            }
+        }
+        return reasons;
+    };
+    EXPECT_TRUE(reasonsOf(kScripts[1][1]).isEmpty());
+    EXPECT_TRUE(reasonsOf(kScripts[3][1]).isEmpty());
+    EXPECT_TRUE(reasonsOf(kScripts[5][1]).isEmpty());
+    EXPECT_TRUE(reasonsOf(kScripts[6][1]).contains(QStringLiteral("keyword:Sunburst.shape")));
+    EXPECT_TRUE(reasonsOf("Name:Dup\nManaCost:2\nTypes:Creature Elf\nPT:1/1\nK:Bloodthirst:1\nK:Bloodthirst:2\n")
+                    .contains(QStringLiteral("keyword:Bloodthirst.shape")));
 }
