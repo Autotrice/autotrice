@@ -409,6 +409,21 @@ TEST_F(DiceCoinVoteTest, SplitVotesGiveEachCreatureItsOwnCount)
     EXPECT_TRUE(second->getTapped());
 }
 
+TEST_F(DiceCoinVoteTest, NoCreaturesToVoteForResolvesWithNoPasses)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    ASSERT_NE(mine, nullptr);
+    Server_Card *spell = cast(players[0], "Test Trap");
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nobody has a creature to vote for, so nothing is asked";
+    EXPECT_EQ(stunOf(mine), 0);
+    EXPECT_FALSE(mine->getTapped());
+    EXPECT_EQ(zoneOf(spell), QString(ZoneNames::GRAVE));
+}
+
 TEST_F(DiceCoinVoteTest, OnlyTheWinnersStillRunForAVoteThatDoesNotKeepEveryVote)
 {
     startGame();

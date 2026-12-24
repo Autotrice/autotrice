@@ -3754,6 +3754,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool delayedRemembers = false;          // DELAY-S1: the offered trigger is a delayed one that carries cards
     QList<Server_Card *> delayedCards;
     QHash<const Server_Card *, int> delayedVoteCounts; // VOTE-COUNTS: votes per remembered card (cardVote)
+    bool delayedVotedAll = false;                      // VOTE-COUNTS: a RememberVotedObjects$ vote ran (maybe 0 votes)
     QList<int> delayedPlayers;                         // DR2j: the players a reflexive trigger carries
     QList<Server_Card *> delayedChosen; // DR2j: the `RememberObjects$ ChosenCard` cards a reflexive trigger carries
     std::optional<int> delayedAmount;   // RememberNumber$: the number a delayed trigger carries
@@ -5752,6 +5753,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                            // CARD-VOTE: the cards with the most votes become this resolve's Remembered set, so
                            // VoteSubAbility$ reads them as `Defined$ Remembered`. With RememberVotedObjects$ it is
                            // every voted card, and the counts go with them (a RepeatEach's AmountFromVotes$).
+                           if (link.param(QStringLiteral("RememberVotedObjects")).trimmed() == QLatin1String("True")) {
+                               delayedVotedAll = true;
+                           }
                            for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
                                delayedVoteCounts.insert(it.key(), it.value());
                            }
@@ -7792,6 +7796,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.conditionLapsed = conditionLapsed;
     seg.remembered.cards = delayedCards;
     seg.remembered.voteCounts = delayedVoteCounts;
+    seg.remembered.votedAll = delayedVotedAll;
     seg.remembered.produced = delayedRemembers;
     seg.remembered.amount = delayedAmount;
     seg.remembered.chosenNumber = delayedChosenNumber;
@@ -9249,7 +9254,7 @@ QString runResolveSegment(SegmentContext &seg,
                 // VOTE-COUNTS: a card vote that kept every voted card was expanded away before this marker, so the
                 // links before it hold no producer; its counts say the cards were remembered, and they stay where
                 // they were voted for (the vote reads the battlefield or a graveyard, and nothing has run yet).
-                const bool votedCards = plan.amountFromVotes && !remembered.voteCounts.isEmpty();
+                const bool votedCards = plan.amountFromVotes && remembered.votedAll;
                 blocker =
                     !remembered.pendingTokenGroups.isEmpty() ? QStringLiteral("repeat:RepeatEach.remembered-tokens")
                     : votedCards                             ? QString()
@@ -9306,6 +9311,11 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
                 subjects = matching;
+            }
+            if (subjects.isEmpty() && plan.amountFromVotes) {
+                // VOTE-COUNTS: nobody had a card to vote for, so no pass runs; that is a resolution that does nothing,
+                // not a chain with no producer.
+                choiceResolvedToNoOp = true;
             }
             if (plan.chooseOrder && subjects.size() > 1) {
                 // ChooseOrder$ True on a remembered loop: the caster orders the cards before the passes are
