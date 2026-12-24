@@ -21,8 +21,10 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
@@ -102,6 +104,8 @@ public:
     "SVar:X:TriggeredCard$CardToughness\n"
 
 const char *kScripts[][2] = {
+    {"growth", "Name:Test Growth\nManaCost:G\nTypes:Instant\n"
+               "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"small", "Name:Test Small Lizard\nManaCost:2 G\nTypes:Creature Dinosaur\nPT:3/4\n"},
     {"big", "Name:Test Big Lizard\nManaCost:5 G\nTypes:Creature Dinosaur\nPT:6/7\n"},
@@ -486,6 +490,45 @@ TEST_F(TriggerOfferPerCreatureTest, AFaceDownCreatureIsNotNamedToAnyone)
             EXPECT_FALSE(note.contains("Lizard")) << note.toStdString();
         }
     }
+}
+
+TEST_F(TriggerOfferPerCreatureTest, ANumberThatChangesAsTheTurnEndsCostsNoUndoOfItsOwn)
+{
+    startGame();
+    put(players[0], "Test Each");
+    put(players[0], "Test Must"); // its offer names nothing, and waits through both turns
+    enterTogether({kBig});
+    const Server_Card *spell = put(players[0], "Test Growth", ZoneNames::STACK);
+    GameCommand aim;
+    auto *arrow = aim.MutableExtension(Command_CreateArrow::ext);
+    arrow->set_start_player_id(players[0]->getPlayerId());
+    arrow->set_start_zone(ZoneNames::STACK);
+    arrow->set_start_card_id(spell->getId());
+    arrow->set_target_player_id(players[0]->getPlayerId());
+    arrow->set_target_zone(ZoneNames::TABLE);
+    arrow->set_target_card_id(onTableCalled(players[0], kBig)->getId());
+    ASSERT_EQ(send(players[0], aim), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    const QStringList pumped{"", "Test Big Lizard, toughness 10"};
+    ASSERT_EQ(labels(), pumped);
+    // Passes the turn and takes it back; how many undos that took.
+    const auto undosOfATurn = [this](const QStringList &expected) {
+        GameCommand pass;
+        pass.MutableExtension(Command_NextTurn::ext);
+        EXPECT_EQ(send(players[0], pass), Response::RespOk);
+        EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+        EXPECT_EQ(labels(), expected);
+        int undos = 0;
+        while (game->getActivePlayer() != players[0]->getPlayerId() && undos < 20) {
+            EXPECT_EQ(undo(players[0]), Response::RespOk);
+            ++undos;
+        }
+        return undos;
+    };
+    const int withOffer = undosOfATurn({"", kBoth[0]});
+    EXPECT_EQ(labels(), pumped);
+    ASSERT_EQ(toGrave(offerFor(kBig), ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(withOffer, undosOfATurn({""}));
 }
 
 TEST_F(TriggerOfferPerCreatureTest, EachWatcherOffersForEachCreature)
