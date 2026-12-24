@@ -49,6 +49,8 @@ struct EffectTarget
     Server_Player *controller = nullptr; ///< whose zone the card is in
 };
 
+class PlannedEffect;
+
 /// What a handler sees while it plans one link. Valid only for the duration of the plan() call.
 /// The cards "remembered" across the links of one resolve (Forge `RememberChanged$`, `RememberMilled$`,
 /// `Defined$ Remembered`). Planning-time bookkeeping only, like the leaving and damage marks: it lives in the
@@ -58,6 +60,10 @@ struct EffectTarget
 struct RememberedCards
 {
     QList<Server_Card *> cards;
+    /// DRAFT-REMEMBER: the effect that conjures the card a `RememberDrafted$ True` Draft remembers. The card does not
+    /// exist while the chain is planned, so the next ChangeZone of Remembered folds into this effect instead.
+    /// Planning-time only, like the cards; null when no such Draft ran or its card was already moved.
+    PlannedEffect *pendingConjure = nullptr;
     /// Explicit remembered count (e.g. `MoveCounter | RememberPut$ True` remembering how many counters moved);
     /// overrides `cards.size()` for `Remembered$Amount` when set.
     std::optional<int> amount;
@@ -284,6 +290,13 @@ public:
     /// Q5b: the group this effect files the tokens it makes under (RememberTokens$): a later link of the resolve that
     /// reads `Defined$ Remembered` finds them there, as it finds a Token link's. -1: none.
     int tokenGroup = -1;
+    /// DRAFT-REMEMBER: a following `ChangeZone | Origin$ Hand | Defined$ Remembered` link folds into the effect that
+    /// conjures the card: it is made in @p zoneName (a ZoneNames name) instead of the hand, tapped when @p tapped.
+    /// False when the effect makes nothing a move can fold into.
+    virtual bool foldConjureMove(const QString &, bool)
+    {
+        return false;
+    }
     /// The tokens execute() made, once it has run; the resolver files them under tokenGroup.
     [[nodiscard]] virtual QList<Server_Card *> madeTokens() const
     {
