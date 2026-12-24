@@ -44,7 +44,7 @@ struct SpendPurpose
         Ability,
         TurnFaceUp,
         Foretell,
-        Plot, ///< plotting a card (CR 702.170a): a special action
+        Plot,  ///< plotting a card (CR 702.170a): a special action
         Other, ///< not said: every restriction answers Unknown
     };
     Kind kind = Other;

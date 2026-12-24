@@ -331,7 +331,8 @@ protected:
         return nullptr;
     }
 
-    Server_Card *move(Server_Card *card, const char *from, const char *to, bool faceDown, GameEventStorage *use = nullptr)
+    Server_Card *
+    move(Server_Card *card, const char *from, const char *to, bool faceDown, GameEventStorage *use = nullptr)
     {
         CardToMove m;
         m.set_card_id(card->getId());

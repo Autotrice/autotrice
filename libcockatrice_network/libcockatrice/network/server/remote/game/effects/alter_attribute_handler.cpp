@@ -172,10 +172,7 @@ Server_Card *cardOf(Server_Player *player, int cardId, bool anywhere)
 class AttributeFlagEffect : public PlannedEffect
 {
 public:
-    AttributeFlagEffect(Server_AbstractPlayer *_controller,
-                        Server_Card *_card,
-                        const QString &_attribute,
-                        int _epoch)
+    AttributeFlagEffect(Server_AbstractPlayer *_controller, Server_Card *_card, const QString &_attribute, int _epoch)
         : controller(_controller), card(_card), attribute(_attribute), epoch(_epoch)
     {
     }

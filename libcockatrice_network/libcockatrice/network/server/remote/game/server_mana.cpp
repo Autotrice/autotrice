@@ -3104,9 +3104,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         // A payment is undone only while its spell is still on the stack it was paid on. KW-MORPH: a turn-face-up
         // payment, while its permanent is still on the battlefield face up.
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
-        Server_CardZone *foretoldIn =
-            (record.foretoldRecorded || record.plotRecorded) ? player->getZones().value(ZoneNames::EXILE, nullptr)
-                                                             : nullptr;
+        Server_CardZone *foretoldIn = (record.foretoldRecorded || record.plotRecorded)
+                                          ? player->getZones().value(ZoneNames::EXILE, nullptr)
+                                          : nullptr;
         const Server_Card *spell = record.turnedUpRecorded ? (table ? table->getCard(record.cardId) : nullptr)
                                    : foretoldIn            ? foretoldIn->getCard(record.cardId)
                                    : stack                 ? stack->getCard(record.cardId)
@@ -3424,7 +3424,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.foretoldRecorded || record.plotRecorded) && record.kind == ManaRecord::PayCost) {
-        // FORETELL-PAY / KW-PLOT: foretelling is undone as a whole: the card goes back to hand (which ends it being foretold).
+        // FORETELL-PAY / KW-PLOT: foretelling is undone as a whole: the card goes back to hand (which ends it being
+        // foretold).
         Server_CardZone *exiled = player->getZones().value(ZoneNames::EXILE, nullptr);
         Server_CardZone *hand = player->getZones().value(ZoneNames::HAND, nullptr);
         if (exiled && hand && exiled->getCard(record.cardId)) {
