@@ -428,7 +428,8 @@ QStringList alternativeReasons(const ScriptAbility &ability)
     const QString decider = ability.param(QStringLiteral("AlternativeDecider")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
     const QString alternative = ability.param(QStringLiteral("DestinationAlternative")).trimmed();
-    const bool deciderOk = decider.isEmpty() || decider == QLatin1String("TargetedOwner");
+    const bool deciderOk = decider.isEmpty() || decider == QLatin1String("TargetedOwner") ||
+                           decider == QLatin1String("ThisTargetedOwner");
     const bool libraryChoice =
         deciderOk && destination == QLatin1String("Library") && alternative == QLatin1String("Library") &&
         ability.has(QStringLiteral("LibraryPositionAlternative")) && !ability.has(QStringLiteral("DestAltSVar"));

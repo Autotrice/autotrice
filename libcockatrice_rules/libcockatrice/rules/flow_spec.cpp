@@ -163,7 +163,6 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
                 }
                 out.thisTurn = isTrue(line, "ThisTurn");
                 out.nextTurn = isTrue(line, "NextTurn");
-                rejectParams(line, {QStringLiteral("OptionalDecider")}, line.api, r);
             } else {
                 // The "when you do" trigger fires at once; only the remembered values travel with it.
                 for (const auto &pair : line.params) {

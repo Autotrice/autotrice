@@ -19,6 +19,15 @@
 namespace rules
 {
 
+bool dealDamageTargetControllerDecider(const ScriptAbility &ability)
+{
+    const QString decider = ability.param(QStringLiteral("OptionalDecider")).trimmed();
+    return ability.api == QLatin1String("DealDamage") && !ability.has(QStringLiteral("Optional")) &&
+           !ability.has(QStringLiteral("ValidTgts")) &&
+           ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted") &&
+           (decider == QLatin1String("TargetedController") || decider == QLatin1String("ParentTargetedController"));
+}
+
 bool scryAsksEachPlayer(const ScriptAbility &ability)
 {
     if ((ability.api != QLatin1String("Scry") && ability.api != QLatin1String("Surveil")) ||
