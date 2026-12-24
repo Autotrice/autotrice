@@ -1717,6 +1717,20 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             // player keeps the whole line manual (Charm.Chooser is not read), so nothing else reaches here.
             one(ctx.caster);
             return {};
+        case Kind::NotedFor: {
+            // `Player.NotedFor<name>`: the players a Bookkeeping note link recorded under that name. An unnoted
+            // name is the empty set.
+            if (!ctx.game) {
+                return QStringLiteral("Defined$ %1 needs the game; resolve it by hand").arg(spec.form);
+            }
+            const QSet<int> noted = ctx.game->notedPlayers(spec.notedName);
+            for (Server_Player *p : ctx.players) {
+                if (p && !p->getConceded() && noted.contains(p->getPlayerId())) {
+                    out.append(p);
+                }
+            }
+            return {};
+        }
         case Kind::IsCorrupted:
         case Kind::AtMaxSpeed:
         case Kind::NotAtMaxSpeed:

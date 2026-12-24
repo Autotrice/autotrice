@@ -9682,6 +9682,27 @@ QString runResolveSegment(SegmentContext &seg,
             const QString rememberAll = link.param(QStringLiteral("RememberAll")).trimmed();
             const QString imprint = link.param(QStringLiteral("ImprintCards")).trimmed();
             const QString forget = link.param(QStringLiteral("ForgetObjects")).trimmed();
+            // Noted players: `NoteCards$ Self | NoteCardsFor$ <name>` records the Defined$ players under the name;
+            // `ClearNotedCardsFor$ a,b` drops those names (the game keeps them across the chain's links).
+            if (link.has(QStringLiteral("NoteCardsFor")) && handlerContext.game) {
+                QList<Server_Player *> noting;
+                const rules::PlayerSpec noteWho =
+                    rules::PlayerSpec::parse(link.param(QStringLiteral("Defined")).trimmed());
+                if (const QString reason = definedresolver::resolvePlayers(noteWho, handlerContext, noting);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                for (const Server_Player *each : noting) {
+                    handlerContext.game->notePlayer(link.param(QStringLiteral("NoteCardsFor")).trimmed(),
+                                                    each->getPlayerId());
+                }
+            }
+            if (link.has(QStringLiteral("ClearNotedCardsFor")) && handlerContext.game) {
+                for (const QString &name :
+                     link.param(QStringLiteral("ClearNotedCardsFor")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    handlerContext.game->clearNotedPlayers(name.trimmed());
+                }
+            }
             QList<Server_Card *> cards;
             QList<Server_Player *> players;
             if (!remember.isEmpty()) {
