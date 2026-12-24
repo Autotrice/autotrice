@@ -15431,6 +15431,12 @@ void undoslots::restore(Server_Game *game, const QList<ResolveTableSlot> &tableS
 QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
 {
     // Phase 1: check every precondition before mutating anything.
+    if (const CombatAdvance *advance = record.advance.get()) {
+        // #2967: the server moved on by itself after this resolve; the snapshot says whether that can be taken back.
+        if (const QString problem = combatadvance::check(game, *advance); !problem.isEmpty()) {
+            return problem;
+        }
+    }
     Server_Player *caster = findLivePlayer(game, record.casterPlayerId);
     if (!caster) {
         return QStringLiteral("the caster is no longer in the game");
@@ -15705,6 +15711,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
 
     // Phase 2: apply exact inverse operations in reverse order. The offers this resolve made go first.
+    if (record.advance) {
+        combatadvance::apply(game, *record.advance, ges);
+    }
     effectsupport::withdrawOffers(game, record.offeredTokens, ges);
     for (int pid : record.citysBlessingGrantedTo) {
         game->setCitysBlessing(pid, false, ges);

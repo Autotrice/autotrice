@@ -26,6 +26,7 @@
 #include "server_rules_support.h"
 #include "server_sba.h"
 #include "server_trigger_offers.h"
+#include "undo_entries.h"
 
 #include <QMap>
 #include <QRegularExpression>
@@ -3933,9 +3934,16 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
     const CombatState &state = game->getCombat();
     const int phase = game->getActivePhase();
     constexpr int combatDamagePhase = combat::DECLARE_BLOCKERS_PHASE + 1;
-    if (last.kind != ResolveRecord::CombatDamage || last.combatStepAfter < 2 ||
-        last.turnHistoryEpoch != game->getTurnHistoryEpoch() || state.getDamageStep() != last.combatStepAfter ||
-        (phase != combatDamagePhase && phase != combat::LAST_PHASE)) {
+    const bool isDamage = last.kind == ResolveRecord::CombatDamage && last.combatStepAfter >= 2 &&
+                          last.turnHistoryEpoch == game->getTurnHistoryEpoch() &&
+                          state.getDamageStep() == last.combatStepAfter &&
+                          (phase == combatDamagePhase || phase == combat::LAST_PHASE);
+    // #2967: resolving the last trigger in a combat step (e.g. an attack trigger in declare attackers) can immediately
+    // advance to the next step; attach the same rewind snapshot to the resolve record so one undo restores both.
+    const bool isCombatResolve = last.kind == ResolveRecord::Spell && undoentries::commandMadeResolve(game) &&
+                                 last.turnHistoryEpoch == game->getTurnHistoryEpoch() && state.isActive() &&
+                                 phase >= combat::FIRST_PHASE && phase <= combat::LAST_PHASE;
+    if (!isDamage && !isCombatResolve) {
         return nullptr;
     }
     if (last.advance) {
@@ -3947,7 +3955,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
         }
         return nullptr;
     }
-    if (phase != combatDamagePhase) {
+    if (isDamage && phase != combatDamagePhase) {
         return nullptr; // a player moved the game on by hand first: not only the server's own step change
     }
     auto advance = std::make_shared<CombatAdvance>();
@@ -4103,8 +4111,12 @@ QString check(Server_Game *game, const CombatAdvance &advance)
 
 void apply(Server_Game *game, const CombatAdvance &advance, GameEventStorage &ges)
 {
+    const bool combatChanged = digestOf(game->getCombat()) != digestOf(advance.combat);
     game->rewindStep(advance.phaseBefore, advance.offeredPhases, advance.stopsNotified, advance.phaseSkipsBefore, ges);
     game->getCombat() = advance.combat;
+    if (combatChanged) {
+        combat::sendChanged(game, ges);
+    }
     for (const CombatAdvance::Flag &flag : advance.attacking) {
         if (Server_Player *player = findLivePlayer(game, flag.playerId)) {
             setAttr(ges, player, flag.cardId, AttrAttacking, "1");
