@@ -1038,6 +1038,8 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     }
 
     gameStarted = true;
+    enduringStory.clear();
+    enduringStoryTracked = true;
     for (auto *player : players.values()) {
         player->setConceded(false);
         player->setReadyStart(false);
@@ -3346,6 +3348,31 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
         return;
     }
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+        if (!afterUndo && enduringStoryTracked) {
+            // Storied: three or more artifacts, legendaries and/or Sagas a player controls give them an enduring
+            // story for the rest of the game. An undo restores the latch with the rest of the scalars.
+            for (Server_AbstractPlayer *player : getPlayers()) {
+                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                if (!table || enduringStory.contains(player->getPlayerId())) {
+                    continue;
+                }
+                int story = 0;
+                for (const Server_Card *card : table->getCards()) {
+                    const rules::CardFacts facts = serverrules::factsOf(*library, card, true);
+                    if (card->getFaceDown() || !facts.typesKnown) {
+                        continue;
+                    }
+                    story += facts.types.contains(QLatin1String("Artifact")) ||
+                                     facts.types.contains(QLatin1String("Legendary")) ||
+                                     facts.types.contains(QLatin1String("Saga"))
+                                 ? 1
+                                 : 0;
+                }
+                if (story >= 3) {
+                    enduringStory.insert(player->getPlayerId());
+                }
+            }
+        }
         runAdvisorySbas(this, *library, ges, afterUndo);
     }
     if (afterUndo) {

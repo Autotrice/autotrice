@@ -433,6 +433,9 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();
         }
+        if (ctx.game) {
+            board.enduringStoryLatched = ctx.game->hasEnduringStory(controller->getPlayerId()); // Storied
+        }
         if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
             board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
         }

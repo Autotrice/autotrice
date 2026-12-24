@@ -261,6 +261,10 @@ private:
     int turnNumber = 0;              ///< turns the current game has had, the current one included (0 before the first)
     /// S2a2: day or night (CR 730), set by a `DayTime$ Neither` enter line; neither before the first such card.
     DayTime dayTime = DayTime::Neither;
+    /// Storied: the players who ever controlled three or more artifacts, legendaries and/or Sagas (their enduring
+    /// story, kept for the rest of the game). Only meaningful while enduringStoryTracked.
+    QSet<int> enduringStory;
+    bool enduringStoryTracked = false; ///< set at game start; a game without it answers Unknown
     int startingPlayerId = -1;  ///< S2a2: who took the first turn (Forge `Count$StartingPlayer`)
     QHash<int, int> turnsTaken; ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
     /// Winner of the start-of-game d20 roll-off; the first nextTurn() starts with them, then it is cleared.
@@ -1077,6 +1081,14 @@ public:
     DayTime getDayTime() const
     {
         return dayTime;
+    }
+    /// Storied: whether @p playerId has an enduring story; unset when this game does not track it.
+    std::optional<bool> hasEnduringStory(int playerId) const
+    {
+        if (!enduringStoryTracked) {
+            return std::nullopt;
+        }
+        return enduringStory.contains(playerId);
     }
     void setDayTime(DayTime value)
     {

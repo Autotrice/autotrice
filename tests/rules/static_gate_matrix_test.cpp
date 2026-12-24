@@ -29,7 +29,7 @@ TEST(StaticGateMatrix, EveryGateReadsOnTheLayersTheServerRuns)
                            "CheckSVar$ X | SVarCompare$ GE1 | CheckSecondSVar$ X | SecondSVarCompare$ LE5",
                            "IsPresent$ Creature | PresentPlayer$ Opponent | IsPresent2$ Land.YouCtrl | "
                            "PresentCompare2$ GE2",
-                           // Storied: provable from the board (3+ artifacts/legendaries/Sagas); else Unknown.
+                           // Storied: provable from the board (3+ artifacts/legendaries/Sagas), else the game latch, else Unknown.
                            "Condition$ EnduringStory"};
     const char *layers[] = {"Mode$ Continuous | AffectedDefined$ Self | AddPower$ 2 | AddToughness$ 2",
                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample",

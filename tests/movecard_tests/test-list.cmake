@@ -807,6 +807,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_566_extra_cost_per_mode_or_target_entwine_test
   t8_567_splice_offer_the_splice_and_charge_it_test
   t8_568_splice_run_the_spliced_text_test
+  train_t8_547_storied_enduring_story_latch_test
   train_t8_549_hand_and_self_cost_activated_keywords_level_test
   train_t8_550_fortify_and_aura_swap_test
   t8_555_aftermath_test
