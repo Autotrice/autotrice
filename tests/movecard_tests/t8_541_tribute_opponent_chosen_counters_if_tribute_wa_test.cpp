@@ -36,6 +36,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -387,6 +388,7 @@ TEST_F(TributeTest, PaidTributePutsTheCountersOnAndTheTriggerDoesNotRun)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(p1p1(fanatic), 1);
     EXPECT_TRUE(fanatic->isTributePaid());
+    EXPECT_FALSE(fanatic->isTributeDeclined());
     EXPECT_EQ(fanatic->getPT(), QString("4/4"));
     EXPECT_FALSE(hasHaste(fanatic));
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "tribute was paid: no trigger";
@@ -400,6 +402,7 @@ TEST_F(TributeTest, ADeclinedTributeRunsTheNotPaidBody)
     ASSERT_EQ(answer(players[1], {1}), Response::RespOk);
     EXPECT_EQ(p1p1(fanatic), 0);
     EXPECT_FALSE(fanatic->isTributePaid());
+    EXPECT_TRUE(fanatic->isTributeDeclined());
     ASSERT_EQ(offers(players[0]).size(), 1) << "the \"tribute wasn't paid\" trigger is offered";
     EXPECT_EQ(fanatic->getPT(), QString("3/3"));
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
@@ -455,4 +458,40 @@ TEST_F(TributeTest, TheFlagDoesNotSurviveALeaveAndReturn)
     Server_Card *back = move(players[0], fanatic, ZoneNames::HAND);
     ASSERT_NE(back, nullptr);
     EXPECT_FALSE(back->isTributePaid());
+}
+
+TEST_F(TributeTest, AnUnansweredTributeDoesNotRunTheNotPaidBody)
+{
+    Server_Card *fanatic = put(players[0], "Test Fanatic");
+    ASSERT_NE(fanatic, nullptr);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(fanatic->isTributePaid());
+    EXPECT_FALSE(fanatic->isTributeDeclined());
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "nobody has declined yet: no trigger";
+}
+
+TEST_F(TributeTest, ADeclinedTributeIsUndoneWithItsTrigger)
+{
+    Server_Card *fanatic = put(players[0], "Test Fanatic");
+    ASSERT_NE(fanatic, nullptr);
+    ASSERT_EQ(answer(players[1], {1}), Response::RespOk);
+    ASSERT_TRUE(fanatic->isTributeDeclined());
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        EXPECT_FALSE(card->isTributeDeclined());
+    }
+}
+
+TEST(TributeSelector, TheDeclinedMarkerIsNotHiddenByAnUncertainKeywordGrant)
+{
+    rules::CardFacts facts;
+    facts.keywordsKnown = true;
+    facts.keywordsIncomplete = true;
+    facts.tributeDeclinedKnown = true;
+    facts.tributeDeclined = true;
+    const rules::ValidSelector selector = rules::ValidSelector::parse(QStringLiteral("Card.tributeDeclined"));
+    ASSERT_TRUE(selector.isSupported());
+    EXPECT_EQ(selector.matches(facts), rules::Match::Yes);
+    facts.tributeDeclined = false;
+    EXPECT_EQ(selector.matches(facts), rules::Match::No);
 }

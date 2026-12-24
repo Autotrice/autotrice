@@ -4898,7 +4898,15 @@ void EnterBatch::commitPreMove(Server_Game *game,
         if (!plan.chosenBranch.isEmpty()) {
             if (const rules::CardFace *face = serverrules::faceOf(library, card)) {
                 const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(plan.chosenBranch));
-                if (branch.api == QLatin1String("Animate")) {
+                if (branch.api == QLatin1String("Pump") && plan.chosenBranch == QLatin1String("TributeNone")) {
+                    // KW-TRIBUTE: the opponent declined, which "if tribute wasn't paid" reads.
+                    card->setTributeDeclined(true);
+                    ResolveUndoStep step;
+                    step.kind = ResolveUndoStep::TributePaid;
+                    step.playerId = controller->getPlayerId();
+                    step.cardId = card->getId();
+                    undoSteps.append(step);
+                } else if (branch.api == QLatin1String("Animate")) {
                     card->setEnterHaste(true);
                     ResolveUndoStep step;
                     step.kind = ResolveUndoStep::EnterHaste;

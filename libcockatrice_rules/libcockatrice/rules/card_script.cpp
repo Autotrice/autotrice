@@ -1770,7 +1770,7 @@ CardScript CardScript::parse(const QString &text)
     // KW-TRIBUTE (CR 702.104): "as this creature enters, an opponent of your choice may put N +1/+1 counters on it",
     // and "when it enters, if tribute wasn't paid, <TrigNotTribute>". Written the way Forge scripts it: an enters
     // replacement asking an opponent a GenericChoice (the counters, or nothing) plus the enters trigger gated on the
-    // `tributePaid` property the counter branch sets. Written for a face with exactly one `Tribute:N` line (N a
+    // `tributeDeclined` property the "no counters" branch sets. Written for a face with exactly one `Tribute:N` line (N a
     // number) and a `TrigNotTribute` SVar, and only while the face has none of the other SVar names (otherwise manual).
     for (CardFace &face : script.faces) {
         auto free = [&face](const char *name) { return !face.svars.contains(QLatin1String(name)); };
@@ -1794,7 +1794,7 @@ CardScript CardScript::parse(const QString &text)
                            "choice may put %1 +1/+1 counter(s) on it.)")
                 .arg(count)));
         face.triggers.append(ScriptAbility::parse(QStringLiteral(
-            "Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+withoutTribute paid | Execute$ "
+            "Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+tributeDeclined | Execute$ "
             "TrigNotTribute | TriggerDescription$ When this creature enters, if tribute wasn't paid, ...")));
         face.svars.insert(
             QStringLiteral("TributeChoice"),

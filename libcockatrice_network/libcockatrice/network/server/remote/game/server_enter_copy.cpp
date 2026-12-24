@@ -190,6 +190,15 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 step.cardId = card->getId();
                 record.steps.append(step);
             }
+            if (grantsNothing && keys.first() == QLatin1String("TributeNone")) {
+                // KW-TRIBUTE: the opponent declined, which "if tribute wasn't paid" reads.
+                card->setTributeDeclined(true);
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::TributePaid;
+                step.playerId = controller->getPlayerId();
+                step.cardId = card->getId();
+                record.steps.append(step);
+            }
             if (grantsHaste) {
                 card->setEnterHaste(true);
                 ResolveUndoStep step;

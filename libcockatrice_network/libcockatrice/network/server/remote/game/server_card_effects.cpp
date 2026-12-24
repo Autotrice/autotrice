@@ -15868,6 +15868,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
                 if (Server_Card *paid = table ? table->getCard(step.cardId) : nullptr) {
                     paid->setTributePaid(false);
+                    paid->setTributeDeclined(false);
                 }
                 break;
             }
