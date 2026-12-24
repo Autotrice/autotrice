@@ -11663,6 +11663,27 @@ QString runResolveSegment(SegmentContext &seg,
                     return reason;
                 }
             }
+            // PLACER: `Placer$` names the player the counters are put by; the counters still land where the link
+            // says, but the placement is attributed to that one player.
+            int placerId = -1;
+            if (api != QLatin1String("RemoveCounter")) {
+                const QString placerWord = link.param(QStringLiteral("Placer")).trimmed();
+                if (!placerWord.isEmpty() && placerWord != QLatin1String("You") &&
+                    placerWord != QLatin1String("Controller")) {
+                    QList<Server_Player *> placers;
+                    if (const QString why = definedresolver::resolvePlayers(rules::PlayerSpec::parse(placerWord),
+                                                                            handlerContext, placers);
+                        !why.isEmpty()) {
+                        return why;
+                    }
+                    placers.removeAll(nullptr);
+                    if (placers.size() != 1) {
+                        return QStringLiteral("can't tell which player puts the counters (%1); resolve it by hand")
+                            .arg(placerWord);
+                    }
+                    placerId = placers.first()->getPlayerId();
+                }
+            }
             int counterTotal = 0;                // counters this link really puts or takes off, for RememberAmount
             QList<Server_Card *> counteredCards; // permanents that really got counters, for RememberPut
             auto addCounters = [&](Server_Card *permanent, Server_Player *battlefield, int share = 0) {
@@ -11684,6 +11705,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.card = permanent;
                 step.controller = battlefield;
                 step.counterType = type;
+                step.placerId = placerId;
                 steps.append(step);
                 counterTotal += qMax(0, landing);
                 if (landing > 0 && !counteredCards.contains(permanent)) {
@@ -11694,7 +11716,13 @@ QString runResolveSegment(SegmentContext &seg,
             QString reason;
             if (api == QLatin1String("PutCounterAll")) {
                 // One pass of a counter set: every permanent matching @p valid gets @p amount counters of @p kind.
-                const auto putAllOfKind = [&](const QString &valid, const QString &kind, int amount) -> QString {
+                const auto putAllOfKind = [&](const QString &validWritten, const QString &kind, int amount) -> QString {
+                    // PLACER: "each creature target player controls" is `Creature.TargetedPlayerCtrl`; the loop below
+                    // already visits only that player's permanents, so the selector reads the rest.
+                    QString valid = validWritten;
+                    if (targeted) {
+                        valid.remove(QStringLiteral(".TargetedPlayerCtrl"));
+                    }
                     // SELX: the selector's X, Y or named-value stat test is bound from this resolve's SVars.
                     rules::ValidSelector selector =
                         rules::ValidSelector::parseWithSVars(valid, handlerContext.svars, true);
@@ -11885,6 +11913,7 @@ QString runResolveSegment(SegmentContext &seg,
                     for (int group : remembered.pendingTokenGroups) {
                         Step step{Step::NamedCounter, {}, signedCount};
                         step.tokenGroup = group;
+                        step.placerId = placerId;
                         step.counterType = type;
                         steps.append(step);
                     }
@@ -12811,7 +12840,11 @@ QString runResolveSegment(SegmentContext &seg,
                         tokenCmd.set_counter_type(step.counterType.toStdString());
                         tokenCmd.set_counter_value(qMax(0, tokenBefore + step.amount));
                         ResponseContainer tokenRc(0);
+                        const int tokenPlacerBefore = step.placerId >= 0 ? game->setCounterActor(step.placerId) : -1;
                         holder->cmdSetCardCounter(tokenCmd, tokenRc, ges);
+                        if (step.placerId >= 0) {
+                            game->setCounterActor(tokenPlacerBefore);
+                        }
                         const int tokenDelta = token->getCounter(tokenCounterId) - tokenBefore;
                         if (tokenDelta != 0) {
                             ResolveUndoStep tokenUndo;
@@ -12857,7 +12890,11 @@ QString runResolveSegment(SegmentContext &seg,
                 cmd.set_counter_type(step.counterType.toStdString());
                 cmd.set_counter_value(qMax(0, before + step.amount));
                 ResponseContainer rc(0);
+                const int placerBefore = step.placerId >= 0 ? game->setCounterActor(step.placerId) : -1;
                 step.controller->cmdSetCardCounter(cmd, rc, ges);
+                if (step.placerId >= 0) {
+                    game->setCounterActor(placerBefore);
+                }
                 const int delta = step.card->getCounter(counterId) - before;
                 if (delta != 0) {
                     ResolveUndoStep undoStep;

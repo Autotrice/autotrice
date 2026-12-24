@@ -654,7 +654,9 @@ static bool actorIsAttributed(const QString &key)
 /// ACTOR-PARAMS: whether a parameter naming the acting player is read. The server performs the action itself, as
 /// the link's controller, so `You` (and Forge's `Controller` word) is the default. A tap or a coin flip carries no
 /// actor to attribute, so one other player the context already names (a trigger's player, an earlier target, a
-/// chosen player) is the same action; a counter's placer is attributed, so it takes only the controller.
+/// chosen player) is the same action; a counter's placer is attributed: the server notes the placement as that one
+/// player's (PLACER), so it reads the same single-player words, while a sacrifice, a decision and a delayed trigger
+/// take only the controller.
 static bool actorParamSupported(const ScriptAbility &ability,
                                 const QString &key,
                                 const QString &value,
@@ -666,7 +668,7 @@ static bool actorParamSupported(const ScriptAbility &ability,
     if (who.isEmpty() || who == QLatin1String("You") || who == QLatin1String("Controller")) {
         return true;
     }
-    if (actorIsAttributed(key)) {
+    if (actorIsAttributed(key) && key != QLatin1String("Placer")) {
         return false;
     }
     const PlayerSpec spec = PlayerSpec::parse(who);
