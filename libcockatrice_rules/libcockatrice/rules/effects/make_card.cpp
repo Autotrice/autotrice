@@ -118,7 +118,8 @@ QStringList draftSpellbook(const QString &spellbook)
 {
     QStringList names;
     for (const QString &part : spellbook.split(QLatin1Char(','))) {
-        const QString name = part.trimmed();
+        // Forge writes a comma inside a card name as ';' (the list itself is comma-separated).
+        const QString name = QString(part).replace(QLatin1Char(';'), QLatin1Char(',')).trimmed();
         if (!name.isEmpty() && !names.contains(name)) {
             names.append(name);
         }
