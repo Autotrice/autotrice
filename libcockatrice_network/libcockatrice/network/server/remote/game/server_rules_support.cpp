@@ -2718,6 +2718,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.exerted = card->getExerted();
         facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
         facts.evoked = card->isEvoked();
+        facts.blitzedKnown = true; // as evoked
+        facts.blitzed = card->isBlitzed();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();

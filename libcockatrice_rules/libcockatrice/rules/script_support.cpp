@@ -105,10 +105,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // RememberRedirectedExcess$ remembers it as a number.
         // XAnnounceTitle$ is the prompt title for the X the cost announces (like ImmediateTrigger's): display text,
         // read by the UI that asks for X, so the server ignores it.
+        // CounterNum$ is a vestigial Forge AI hint here (DealDamage puts no counters): ignored.
         {"DealDamage",
          {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "DamageSource", "DamageMap", "ReplaceDyingDefined", "RememberDamaged", "ExcessSVar", "ExcessSVarCondition",
-          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess", "XAnnounceTitle"}},
+          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess", "XAnnounceTitle", "CounterNum"}},
         {"DamageAll",
          {"ValidCards", "ValidPlayers", "ValidTgts", "NumDmg", "NoPrevention", "DamageSource", "DamageMap",
           "ReplaceDyingDefined", "RememberDamaged"}},
@@ -4629,6 +4630,9 @@ void checkChain(const CardFace &face,
         }
         const QStringList keys =
             clash ? QStringList{"WinSubAbility", "OtherwiseSubAbility"} : QStringList{"ChosenPile", "UnchosenPile"};
+        // T8-592: only one branch runs, so each is built from the flow before the link, not from what an earlier
+        // branch left behind (the Otherwise discard does not follow the Win discard).
+        const ChainFlow beforeBranches = flow;
         for (const QString &key : keys) {
             if (!ability.has(key)) {
                 continue;
@@ -4646,7 +4650,7 @@ void checkChain(const CardFace &face,
             // an earlier link of the chain drew (Fistful of Force).
             int subTargeted = clash ? targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0) : 0;
             bool subChosen = playerChosen;
-            ChainFlow subFlow = flowAfterLink(flow, ability);
+            ChainFlow subFlow = flowAfterLink(beforeBranches, ability);
             // #2443: a branch is spliced into the chain, and the server only pauses a chain it can follow link by link
             // from the first (pausableChain), so the branch keeps the choice's own non-plain flow.
             checkChain(face, subLink, reasons, subTargeted, subChosen, subFlow, depth + 1, triggerScope);
