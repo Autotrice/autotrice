@@ -3112,7 +3112,7 @@ public:
                             continue;
                         }
                         bool unsure = false;
-                        if (!effecthandlers::attachedToRefusal(ctx, returning, targets.first().controller, permanent, p,
+                        if (!effecthandlers::attachedToRefusal(ctx, returning, taker ? taker : targets.first().controller, permanent, p,
                                                                nullptr, &unsure)
                                  .isEmpty()) {
                             if (unsure) {
@@ -5341,7 +5341,7 @@ private:
                 .arg(taker->getPlayerName(), nameOf(card));
         }
         if (attachHost) {
-            if (const QString reason = effecthandlers::attachedToRefusal(ctx, card, owner, attachHost, hostController);
+            if (const QString reason = effecthandlers::attachedToRefusal(ctx, card, taker ? taker : owner, attachHost, hostController);
                 !reason.isEmpty()) {
                 return reason;
             }

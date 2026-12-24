@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -128,6 +129,29 @@ const char *kScripts[][2] = {
     {"attacker", "Name:Test Attacker\nManaCost:1 R\nTypes:Creature Goblin\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Planeswalker Jace\nLoyalty:3\n"},
+    // Witch-king, Sky Scourge: sum only the attacking Wraiths' power (TriggerObjectsAttackers$CardPower).
+    {"wraith_king",
+     "Name:Test Wraith King\nManaCost:3 B R\nTypes:Creature Wraith Noble\nPT:5/5\n"
+     "T:Mode$ AttackersDeclared | ValidAttackers$ Wraith.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigExile\n"
+     "SVar:TrigExile:DB$ Dig | DigNum$ X | ChangeNum$ All | DestinationZone$ Exile\n"
+     "SVar:X:TriggerObjectsAttackers$CardPower\n"},
+    {"brute", "Name:Test Brute\nManaCost:3 G\nTypes:Creature Beast\nPT:4/4\n"},
+    // Aloy, Savior of Meridian: discover the greatest power among attacking artifact creatures.
+    {"aloy",
+     "Name:Test Aloy\nManaCost:3 G U\nTypes:Creature Human\nPT:2/3\n"
+     "T:Mode$ AttackersDeclared | ValidAttackers$ Artifact.Creature.YouCtrl | TriggerZones$ Battlefield | "
+     "Execute$ TrigDiscover\n"
+     "SVar:TrigDiscover:DB$ Discover | Num$ X\n"
+     "SVar:X:TriggerObjectsAttackers$GreatestCardPower\n"},
+    {"artifact_bear", "Name:Test Artifact Bear\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\n"},
+    {"giant", "Name:Test Giant\nManaCost:4 R R\nTypes:Creature Giant\nPT:6/6\n"},
+    // TriggerObjectsAttackers$Valid still reads the full declaration list, not only ValidAttackers$ matches.
+    {"wraith_valid",
+     "Name:Test Wraith Valid\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ AttackersDeclared | ValidAttackers$ Wraith.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigGain\n"
+     "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
+     "SVar:X:TriggerObjectsAttackers$Valid Bear\n"},
+    {"wraith_attacker", "Name:Test Wraith\nManaCost:3 B\nTypes:Creature Wraith\nPT:5/5\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -136,10 +160,13 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Strategist", "Test Declared Count", "Test Declared Valid", "Test Walker Count", "Test Captain",
-          "Test Doubler", "Test Bear Doubler", "Test Attacker", "Test Bear", "Test Walker"}) {
+          "Test Doubler", "Test Bear Doubler", "Test Attacker", "Test Bear", "Test Walker", "Test Wraith King",
+          "Test Brute", "Test Aloy", "Test Artifact Bear", "Test Giant", "Test Wraith Valid", "Test Wraith"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
+    deck.addCard("Test Brute", "main");
+    deck.addCard("Test Artifact Bear", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -448,6 +475,113 @@ TEST_F(AttackedTargetListTest, DoublerCauseReadsOnlyTheTriggersAttackers)
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
     ASSERT_EQ(offers(players[1]).size(), 1);
     EXPECT_EQ(offers(players[1]).first()->getOfferCount(), 1) << "the Bear is not one of the attackers the trigger saw";
+}
+
+// #2901 (Witch-king, Sky Scourge): TriggerObjectsAttackers$CardPower sums only the attacking Wraiths, not a
+// non-Wraith attacking alongside them.
+TEST_F(AttackedTargetListTest, MixedAttackCardPowerCountsOnlyMatchedAttackers)
+{
+    startGame();
+    Server_Card *wraith = place(players[0], "Test Wraith King", ZoneNames::TABLE);
+    Server_Card *brute = place(players[0], "Test Brute", ZoneNames::TABLE);
+    const int deckBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], wraith, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], brute, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 5)
+        << "only the 5/5 Wraith counts, not the 4/4 non-Wraith";
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore - 5);
+}
+
+// #2901: a trigger-doubler copy keeps the matched attackers list too.
+TEST_F(AttackedTargetListTest, MixedAttackCardPowerDoublerKeepsMatchedAttackers)
+{
+    startGame();
+    place(players[0], "Test Doubler", ZoneNames::TABLE);
+    Server_Card *wraith = place(players[0], "Test Wraith King", ZoneNames::TABLE);
+    Server_Card *brute = place(players[0], "Test Brute", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], wraith, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], brute, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
+    for (int member = 0; member < 2; ++member) {
+        ASSERT_EQ(offers(players[0]).size(), 1);
+        ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    }
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 10)
+        << "each copy exiles 5 (the Wraith only), not 9";
+}
+
+// #2901 (Aloy, Savior of Meridian): TriggerObjectsAttackers$GreatestCardPower takes the greatest power among
+// matching artifact creatures only, skipping a bigger non-artifact creature attacking alongside them.
+TEST_F(AttackedTargetListTest, MixedAttackGreatestCardPowerCountsOnlyMatchedAttackers)
+{
+    startGame();
+    place(players[0], "Test Aloy", ZoneNames::TABLE);
+    Server_Card *artifactBear = place(players[0], "Test Artifact Bear", ZoneNames::TABLE);
+    Server_Card *giant = place(players[0], "Test Giant", ZoneNames::TABLE);
+    // Arrange the top of the library: Test Brute (MV 4) above Test Artifact Bear (MV 2).
+    // Discover 2 skips the MV-4 Brute and finds the MV-2 Artifact Bear; discover 6 would stop on the Brute.
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    auto moveToTop = [&](const QString &name, int targetIdx) -> Server_Card * {
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = targetIdx; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                Server_Card *found = cards[i];
+                if (i != targetIdx) {
+                    CardToMove move;
+                    move.set_card_id(i);
+                    GameEventStorage ges;
+                    EXPECT_EQ(players[0]->moveCard(ges, deck, {&move}, deck, targetIdx, 0), Response::RespOk);
+                }
+                return found;
+            }
+        }
+        ADD_FAILURE() << "missing " << name.toStdString();
+        return nullptr;
+    };
+    Server_Card *topBrute = moveToTop(QStringLiteral("Test Brute"), 0);
+    Server_Card *secondArtifactBear = moveToTop(QStringLiteral("Test Artifact Bear"), 1);
+    ASSERT_NE(topBrute, nullptr);
+    ASSERT_NE(secondArtifactBear, nullptr);
+
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], artifactBear, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], giant, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "Discover pauses for cast vs put into hand";
+    GameCommand answerCmd;
+    auto *resp = answerCmd.MutableExtension(Command_PromptResponse::ext);
+    resp->set_prompt_id(game->getPendingResolve()->promptId);
+    resp->add_option(1); // put discovered card into hand
+    ASSERT_EQ(send(players[0], answerCmd), Response::RespOk);
+    EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(secondArtifactBear->getId()), nullptr)
+        << "discover 2 skipped the MV-4 Brute and found the MV-2 Artifact Bear";
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCard(topBrute->getId()), nullptr);
+}
+
+// #2901: TriggerObjectsAttackers$Valid keeps the full declaration list (not narrowed by ValidAttackers$).
+TEST_F(AttackedTargetListTest, MixedAttackTriggerObjectsAttackersValidKeepsAllAttackers)
+{
+    startGame();
+    place(players[0], "Test Wraith Valid", ZoneNames::TABLE);
+    Server_Card *wraith = place(players[0], "Test Wraith", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    const int life = lifeOf(players[0]);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], wraith, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), life + 1) << "$Valid Bear still sees the Bear alongside the Wraith";
 }
 
 } // namespace

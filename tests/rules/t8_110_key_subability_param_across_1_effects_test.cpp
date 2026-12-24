@@ -73,3 +73,15 @@ TEST(T8110ManaSubAbility, PlainTapManaUnlessCostStaysManual)
 {
     EXPECT_FALSE(supported("A:AB$ Mana | Cost$ T | Produced$ B | UnlessCost$ Sac<1/Creature>"));
 }
+
+TEST(T8110ManaSubAbility, LoyaltyManaWithAddsKeywordsRiotIsSupported)
+{
+    const char *domri = "A:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ Combo R G | "
+                        "AddsKeywords$ Riot | AddsKeywordsValid$ Spell.Creature";
+    EXPECT_TRUE(supported(domri));
+    EXPECT_FALSE(isManaAbility(domri));
+    EXPECT_FALSE(supported("A:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ R | "
+                           "AddsKeywords$ Riot | AddsKeywordsUntil$ NextTurn"));
+    EXPECT_FALSE(supported("A:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ R | "
+                           "AddsKeywordsValid$ Spell.Creature"));
+}

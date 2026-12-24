@@ -17,6 +17,7 @@
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
+#include "../valid_selector.h"
 
 namespace rules
 {
@@ -32,11 +33,37 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Amount"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
-    if (ability.kind != QLatin1String("AB") &&
-        (ability.has(QStringLiteral("AddsKeywords")) || ability.has(QStringLiteral("AddsKeywordsValid")) ||
-         ability.has(QStringLiteral("AddsKeywordsUntil")))) {
-        // The keyword rider belongs to the mana a permanent's mana ability makes (ManaAbility reads it there).
+    if (!ability.has(QStringLiteral("AddsKeywords")) &&
+        (ability.has(QStringLiteral("AddsKeywordsValid")) || ability.has(QStringLiteral("AddsKeywordsUntil")))) {
         reasons.append(QStringLiteral("param:Mana.AddsKeywords"));
+    }
+    if (ability.has(QStringLiteral("AddsKeywords"))) {
+        // MANA-ADDKEYWORDS: the keyword rider travels with the mana (ProvenanceLot) and is granted to matching spells
+        // paid with it (mana_handler.cpp records it for stack-resolved Mana links, matching mana_ability.cpp).
+        const QString until = ability.param(QStringLiteral("AddsKeywordsUntil")).trimmed();
+        if (!until.isEmpty() && until != QLatin1String("UntilEOT")) {
+            reasons.append(QStringLiteral("param:Mana.AddsKeywordsUntil"));
+        } else {
+            bool anyKeyword = false;
+            for (const QString &word :
+                 ability.param(QStringLiteral("AddsKeywords")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                if (!word.trimmed().isEmpty()) {
+                    anyKeyword = true;
+                    break;
+                }
+            }
+            if (!anyKeyword) {
+                reasons.append(QStringLiteral("param:Mana.AddsKeywords"));
+            }
+            const QString valid = ability.param(QStringLiteral("AddsKeywordsValid")).trimmed();
+            if (!valid.isEmpty()) {
+                // Judged against a spell on the stack, so the `Spell` base is read.
+                const ValidSelector selector = ValidSelector::parse(valid, false, false, false, false, true);
+                for (const QString &part : selector.unsupported) {
+                    reasons.append(QStringLiteral("valid:") + part);
+                }
+            }
+        }
     }
     if (ability.param(QStringLiteral("Defined")).trimmed().startsWith(QLatin1String("Triggered"))) {
         reasons.append(QStringLiteral("defined:Mana.%1").arg(ability.param(QStringLiteral("Defined")).trimmed()));
