@@ -7041,7 +7041,8 @@ static bool costBearingPumpKeyword(const QString &keyword)
         return numbered();
     }
     if (family == QLatin1String("Cumulative upkeep") || family == QLatin1String("Embalm") ||
-        family == QLatin1String("Encore") || family == QLatin1String("Equip") || family == QLatin1String("Offspring") ||
+        family == QLatin1String("Encore") || family == QLatin1String("Equip") || family == QLatin1String("Fortify") ||
+        family == QLatin1String("Offspring") ||
         family == QLatin1String("Warp")) {
         return costed();
     }
