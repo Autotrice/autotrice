@@ -472,6 +472,22 @@ TEST_F(WarpTest, CastNormallyIsNotExiledAndAnotherEffectsExileGivesNoPermission)
     EXPECT_FALSE(mayCastFromExile(p, card));
 }
 
+TEST_F(WarpTest, AWarpCardPaidByHandIsToldTheExileWillNotHappen)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *card = put(p, "Test Stalker", ZoneNames::STACK);
+    ASSERT_NE(card, nullptr);
+    EXPECT_FALSE(card->isWarped());
+    const QStringList notices = enter(p, card);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_TRUE(notices.first().contains(QStringLiteral("warp cost")));
+    EXPECT_TRUE(in(p, ZoneNames::TABLE, card));
+    game->setActivePhase(kEndStep);
+    EXPECT_TRUE(offers(p).isEmpty());
+    EXPECT_TRUE(in(p, ZoneNames::TABLE, card));
+}
+
 TEST_F(WarpTest, AWarpedPermanentExiledByAnotherEffectBeforeTheEndStepGivesNoPermission)
 {
     startGame();

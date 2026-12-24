@@ -780,6 +780,35 @@ static void noteUnknownDash(Server_Game *game, const Server_Card *spell, int pla
     ges.enqueueGameEvent(notice, playerId);
 }
 
+/// KW-WARP: a spell with warp is about to enter and the server didn't see what was paid for it (paid by hand).
+/// Its player is told to exile it at the next end step if it was warped.
+static void noteUnknownWarp(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (!game->getAutomateCardEffects() || !library || spell->isOfferedTrigger() || spell->getFaceDown() ||
+        spell->isWarped() || spell->getAltCostPaid() >= 0) {
+        return;
+    }
+    serverrules::BoardEvalScope evalScope(game, *library);
+    const rules::CardFace *face = serverrules::printedFaceOf(*library, spell);
+    const bool printed = face && std::any_of(face->keywords.cbegin(), face->keywords.cend(), [](const QString &line) {
+                             return line.startsWith(QLatin1String("Warp:"));
+                         });
+    if (!printed) {
+        return;
+    }
+    gaplog::recordGap(game, QStringLiteral("trigger:warp-unknown"), spell->getName(), {}, {},
+                      QStringLiteral("the server didn't see whether the warp cost was paid"),
+                      QStringLiteral("trigger"));
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_name(spell->getName().toStdString());
+    notice.set_reason("if it was cast for its warp cost, by hand: exile it at the beginning of the next end step, "
+                      "then its owner may cast it from exile on a later turn");
+    ges.enqueueGameEvent(notice, playerId);
+}
+
 Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                                                        Server_CardZone *startzone,
                                                        const QList<const CardToMove *> &_cards,
@@ -915,6 +944,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
         if (startzone->getName() == ZoneNames::STACK && targetzone->getName() == ZoneNames::TABLE) {
             noteUnknownBlitz(game, card.card, targetzone->getPlayer()->getPlayerId(), ges);
             noteUnknownDash(game, card.card, targetzone->getPlayer()->getPlayerId(), ges);
+            noteUnknownWarp(game, card.card, targetzone->getPlayer()->getPlayerId(), ges);
         }
         const int cardY = resolvedRows.contains(card.card) ? resolvedRows.value(card.card) : yCoord;
         auto it = preMoveLki.constFind(card.card);

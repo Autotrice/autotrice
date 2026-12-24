@@ -5634,9 +5634,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             })) {
             // The request only says "an alternative cost": with dash beside another, which one is meant is not known.
             gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
-                              QStringLiteral("dash beside another alternative cost: the payer can't pick which"),
+                              QStringLiteral("dash or warp beside another alternative cost: the payer can't pick which"),
                               QStringLiteral("mana"));
-            return refusedPayment(result, QStringLiteral("alt-cost: dash and another alternative cost are both "
+            return refusedPayment(result, QStringLiteral("alt-cost: dash or warp and another alternative cost are both "
                                                          "possible: pay by hand"));
         }
         QStringList unavailable;
