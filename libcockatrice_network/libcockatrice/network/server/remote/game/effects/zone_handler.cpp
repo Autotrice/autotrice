@@ -4213,8 +4213,9 @@ private:
             facts.offBattlefield = originOf(card) != QLatin1String(ZoneNames::TABLE); // `Permanent`: no instants
             facts.ownerKnown = true; // a hand or graveyard holds its owner's cards
             facts.ownerId = holderOf(card)->getPlayerId();
-            // "YouOwn" / "OppOwn" are read from the ability's controller, not from whoever's zone is picked.
-            facts.youOwn = ctx.caster ? holderOf(card) == ctx.caster : yours;
+            // A pick from a targeted player's zone: "YouOwn" / "OppOwn" are read from the ability's controller, not
+            // from whoever's zone is picked. Other picks keep the picker as "you" (an opponent paying a cost).
+            facts.youOwn = ctx.targetPlayer && ctx.caster ? holderOf(card) == ctx.caster : yours;
             fillOwnedByIds(facts, ctx);
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
