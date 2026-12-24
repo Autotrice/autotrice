@@ -330,6 +330,9 @@ struct AlternativeCostStatic
     /// `Dash$ True`: made by CardScript::parse from `K:Dash:<cost>` (CR 702.109); paying it marks the spell dashed,
     /// which its haste and return-to-hand riders read
     bool dash = false;
+    /// `Impending$ True`: made by CardScript::parse from `K:Impending:<N>:<cost>` (CR 702.176); paying it marks the
+    /// spell impended, which its time counters and loss of creature type read
+    bool impending = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
     /// `Emerge$ True`: made by CardScript::parse from `K:Emerge:<cost>[:<valid>]` (CR 702.119); the cost carries the
