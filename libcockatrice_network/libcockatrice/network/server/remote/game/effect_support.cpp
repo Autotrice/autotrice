@@ -205,6 +205,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.tapped = effect.tapped;
     plan.attacking = effect.attacking;
     plan.attackPlayerId = effect.attackPlayerId;
+    plan.blockingTriggeredAttacker = effect.blockingTriggeredAttacker;
     plan.attackPlaneswalkers = effect.attackPlaneswalkers;
     plan.owner = effect.owner;
     plan.atEot = effect.atEot;

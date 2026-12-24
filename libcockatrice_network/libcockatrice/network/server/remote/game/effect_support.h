@@ -134,6 +134,7 @@ struct TokenPlan
     rules::PlayerSpec owner{rules::PlayerSpec::Kind::You, QStringLiteral("You"), -1}; ///< `TokenOwner$` player spec
     rules::TokenEffect::Attacking attacking = rules::TokenEffect::Attacking::None;    ///< TokenAttacking$
     int attackPlayerId = -1;
+    bool blockingTriggeredAttacker = false; ///< TokenBlocking$ TriggeredAttacker
     bool attackPlaneswalkers = false;
     rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
     bool rememberTokens = false;                                           ///< RememberTokens$ True

@@ -2008,6 +2008,10 @@ void checkParams(const ScriptAbility &ability,
                 reasons.append(attributedParamReason(ability.api, QString::fromLatin1(reason)));
             }
         }
+        // TOKEN-BLOCKING: `TokenBlocking$ TriggeredAttacker` reads the attacker the trigger's event names.
+        if (token.blockingTriggeredAttacker && !triggerScope.hasTriggeredAttacker) {
+            reasons.append(QStringLiteral("token-param:Token.TokenBlocking"));
+        }
         // TOKEN-GENERIC-GATES: the token-specific keys are judged above; the shared gate, activation, target and
         // X-bound keys are judged below for every API (TokenEffect::parse leaves them to this reader).
     }

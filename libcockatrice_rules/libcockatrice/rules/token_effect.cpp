@@ -443,6 +443,14 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("TokenBlocking")) {
+            // The token enters blocking the creature the trigger's event named. The other forms (a target, an
+            // imprinted card) stay manual.
+            if (value == QLatin1String("TriggeredAttacker")) {
+                effect.blockingTriggeredAttacker = true;
+            } else {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("Secondary") || key == QLatin1String("LockInText")) {
             // AG1/Z6: text markers (the line's text is printed elsewhere); they change nothing about the token.
             if (value != QLatin1String("True")) {
