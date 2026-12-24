@@ -679,6 +679,54 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         return true;
     }
 
+    // Amplify-like: the controller reveals any number of matching cards from their hand and the card enters with
+    // counters for each (`DB$ Reveal | AnyNumber$ True | RevealValid$ ... | RememberRevealed$ True` then PutCounter).
+    if (body.api == QLatin1String("Reveal") && layer.isEmpty()) {
+        if (!onlyKeys(line, commonKeys) || subject != QLatin1String("Card.Self")) {
+            return false;
+        }
+        const ScriptAbility followUp =
+            ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+        if (body.param(QStringLiteral("AnyNumber")).trimmed() != QLatin1String("True") ||
+            followUp.api != QLatin1String("PutCounter")) {
+            return false;
+        }
+        out.kind = ReplacementSpec::EnterPrompt::Kind::Reveal;
+        out.svar = svar;
+        static const QSet<QString> revealKeys = {"AnyNumber",  "RevealValid",      "RememberRevealed",
+                                                 "SubAbility", "SpellDescription", "StackDescription"};
+        const QString valid = body.param(QStringLiteral("RevealValid")).trimmed();
+        if (!onlyKeys(body, revealKeys) ||
+            body.param(QStringLiteral("RememberRevealed")).trimmed() != QLatin1String("True") ||
+            valid != QLatin1String("Card.sharesCreatureTypeWith") || !ValidSelector::parse(valid).isSupported()) {
+            out.reasons.append(QStringLiteral("etbreveal:shape"));
+            return true;
+        }
+        out.sacrificeSelector = valid;
+        static const QSet<QString> putKeys = {
+            "Defined", "ETB", "CounterType", "CounterNum", "SubAbility", "SpellDescription", "StackDescription"};
+        if (!followUp.isValid() || followUp.kind != QLatin1String("DB") || !onlyKeys(followUp, putKeys) ||
+            followUp.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed() != QLatin1String("Self") ||
+            followUp.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+            followUp.param(QStringLiteral("CounterType")).trimmed() != QLatin1String("P1P1") ||
+            !followUp.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+            out.reasons.append(QStringLiteral("etbreveal:counters"));
+            return true;
+        }
+        const QString num = face.svars.value(followUp.param(QStringLiteral("CounterNum")).trimmed()).trimmed();
+        static const QRegularExpression times(QStringLiteral("^Count\\$RememberedSize(?:/Times\\.(\\d{1,2}))?$"));
+        const QRegularExpressionMatch m = times.match(num);
+        if (!m.hasMatch()) {
+            out.reasons.append(QStringLiteral("etbreveal:amount"));
+            return true;
+        }
+        out.perSacrifice = m.captured(1).isEmpty() ? 1 : m.captured(1).toInt();
+        if (out.perSacrifice <= 0) {
+            out.reasons.append(QStringLiteral("etbreveal:amount"));
+        }
+        return true;
+    }
+
     // Enters as a copy: a plain `Clone | Choices$ <selector>` on a Layer Copy Moved line (Protean Raider).
     if (body.api == QLatin1String("Clone") && layer == QLatin1String("Copy")) {
         QSet<QString> keys = commonKeys;

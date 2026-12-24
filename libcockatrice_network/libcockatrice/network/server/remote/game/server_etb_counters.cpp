@@ -48,7 +48,7 @@ bool choosesAsItEnters(const rules::CardFace &face)
         return true;
     }
     for (const QString &keyword : face.keywords) {
-        if (keyword.startsWith(QLatin1String("Devour"))) {
+        if (keyword.startsWith(QLatin1String("Devour")) || keyword.startsWith(QLatin1String("Amplify"))) {
             return true;
         }
     }
