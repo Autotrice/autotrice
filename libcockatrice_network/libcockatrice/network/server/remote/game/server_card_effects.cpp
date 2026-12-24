@@ -8723,6 +8723,7 @@ QString runResolveSegment(SegmentContext &seg,
         handlerContext,    target,  allTargets,       definedPlayersFn, askFn,
         leaveFn,           prompts, remembered,       plannedDrawn,     tokensPlanned,
         plannedTokenFacts, steps,   supportedEffects, skippedWarnings};
+    handlerContext.markDyingExile = [&armContext](Server_Card *c) { armContext.dyingExile.insert(c); };
     bool spellSelfExile = seg.spellSelfExile;              // an `Origin$ Stack | Destination$ Exile` link
     rules::ZoneMoveSpec exileCounters = seg.exileCounters; // CHANGEZONE-V3: its WithCounters* (Arc Blade)
     bool handChangedByOther = false;
@@ -8844,6 +8845,7 @@ QString runResolveSegment(SegmentContext &seg,
         bool tokenImprintPending = false;
         bool libraryShuffled = false; ///< a link of the arm shuffles a library
         effecthandlers::ChainLibraryUse chainUse;
+        QSet<const Server_Card *> dyingExile; ///< creatures a ReplaceDyingDefined$ of the arm marked
     };
     std::optional<ArmSnapshot> armSnapshot;
     int armGroup = -1;
@@ -8861,6 +8863,7 @@ QString runResolveSegment(SegmentContext &seg,
         tokenImprintPending = armSnapshot->tokenImprintPending;
         libraryShuffled = armSnapshot->libraryShuffled;
         chainUse = armSnapshot->chainUse;
+        armContext.dyingExile = armSnapshot->dyingExile;
     };
     int pausedAtLink = -1;
     bool optionalRepeatSeen = false;  // #2900: this segment holds a pass of an optional Repeat
@@ -9385,7 +9388,8 @@ QString runResolveSegment(SegmentContext &seg,
                                               remembered.pendingTokenGroups,
                                               tokenImprintPending,
                                               libraryShuffled,
-                                              chainUse};
+                                              chainUse,
+                                              armContext.dyingExile};
                     armIsTrue = tagIt->trueArm;
                     armTrueStart = int(steps.size());
                 } else if (armIsTrue && !tagIt->trueArm) {
