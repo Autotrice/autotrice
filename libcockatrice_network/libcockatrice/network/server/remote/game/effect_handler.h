@@ -126,6 +126,7 @@ struct RememberedCards
     std::optional<QString> spellChosenColor;
     /// E7: the card name a NameCard link of this resolve is about to store on its source permanent. The permanent only
     /// takes it when the plan is applied, so the later links read it from here while they are planned (`NamedCard`).
+    /// Empty when the link had no name left to choose.
     std::optional<QString> plannedChosenName;
     /// EXCESS-DAMAGE: SVars an earlier link of this resolve computed and stored (DealDamage/Fight `ExcessSVar$`).
     /// Later links read them as amounts (`DigNum$ Excess`, `ConditionCheckSVar$ Excess`); kept across a pause.

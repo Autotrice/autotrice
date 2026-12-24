@@ -592,8 +592,7 @@ bool usesStackPath(const CardFace &face, const ScriptAbility &ability)
     if (ability.api != QLatin1String("Mana") || ability.kind != QLatin1String("AB")) {
         return false;
     }
-    if (ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
-        0) {
+    if (isLoyaltyAbility(ability)) {
         return true;
     }
     QString next = ability.param(QStringLiteral("SubAbility")).trimmed();

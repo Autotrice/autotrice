@@ -150,6 +150,19 @@ struct AttachSpec
     static int activatedAbilityCount(const CardFace &face);
 };
 
+/// ATTACH-CHOICES: one alternative of `Choices$ Creature.sharesCardTypeWith AttachedBy Targeted.Creature,
+/// Land.sharesCardTypeWith AttachedBy Targeted.Land` (Enchantment Alteration): a permanent matching `selector`, but
+/// only while the card the moved Aura is attached to has card type `hostType`.
+struct SharesTypeWithHostChoice
+{
+    QString selector;
+    QString hostType;
+};
+
+/// Reads every comma alternative of @p choices as `<selector>.sharesCardTypeWith AttachedBy Targeted.<Type>`. Empty
+/// when @p choices is not wholly of that form (the plain selector reader then judges it).
+QList<SharesTypeWithHostChoice> parseSharesTypeWithHostChoices(const QString &choices);
+
 } // namespace rules
 
 #endif
