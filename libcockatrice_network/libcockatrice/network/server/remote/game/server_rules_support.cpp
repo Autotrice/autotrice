@@ -2721,6 +2721,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.evoked = card->isEvoked();
         facts.blitzedKnown = true; // as evoked
         facts.blitzed = card->isBlitzed();
+        facts.dashedKnown = true;
+        facts.dashed = card->isDashed();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
