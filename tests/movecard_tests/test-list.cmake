@@ -573,6 +573,7 @@ set(MOVECARD_STANDARD_TESTS
   repeat_each_imprinted_test
   repeat_each_player_counts_test
   repeat_each_test
+  fix_3232_phyresis_outbreak_test
   repeat_starting_with_test
   repeat_until_test
   repl_moved_2_test

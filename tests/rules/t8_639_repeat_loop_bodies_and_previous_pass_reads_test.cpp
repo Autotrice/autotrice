@@ -1,5 +1,5 @@
 /** @file t8_639_repeat_loop_bodies_and_previous_pass_reads_test.cpp
- *  @brief RepeatEach over players: a pump amount read from the pass player's counters is left to the resolver.
+ *  @brief RepeatEach over players: an amount read from the pass player's counters is refused.
  *  @ingroup Tests
  */
 
@@ -20,13 +20,12 @@ rules::RepeatEachPlan planFor(const QString &body, const QString &x)
 
 } // namespace
 
-TEST(T8639RepeatLoopBodies, PumpAllFromThePassPlayersCountersIsAccepted)
+// #3232: the resolver works the amount out before an earlier Poison link has given its counters.
+TEST(T8639RepeatLoopBodies, PumpAllFromThePassPlayersCountersIsRefused)
 {
     const auto plan = planFor("DB$ PumpAll | ValidCards$ Creature.RememberedPlayerCtrl | NumAtt$ -X | NumDef$ -X",
                               "PlayerCountRemembered$Counters.Poison");
-    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
-    const auto chain = plan.instantiate(2, [](const QString &) { return 0; });
-    EXPECT_EQ(chain.first().param("NumAtt"), "-X");
+    EXPECT_FALSE(plan.isSupported());
 }
 
 TEST(T8639RepeatLoopBodies, OtherLinksStillRefuseTheCounterRead)
