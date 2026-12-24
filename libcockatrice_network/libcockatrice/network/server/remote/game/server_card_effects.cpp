@@ -3570,6 +3570,8 @@ struct SegmentContext
     bool planOnly = false;
     bool pausedOut = false;
     int answersUsed = 0;
+    int bargainedBefore = -1;        ///< card's bargained state before resolve asked it (restored on undo)
+    bool bargainedCommitted = false; ///< true once runResolveSegment captures spellSnapshot with bargainedBefore
     std::shared_ptr<resolvepause::PausedResolve> paused;
     ResolveRecord *existingRecord = nullptr;
 };
@@ -3789,6 +3791,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
     } resolvingGuard(card);
+    // A resolve-time Bargain answer must not stick if planning pauses or refuses, nor be saved into spellSnapshot for
+    // undo (undo must restore the pre-resolve state so resolve asks again, while keeping any cast-time answer).
+    const int bargainedBefore = card->getBargained();
+    bool bargainedCommitted = false;
+    struct BargainedGuard
+    {
+        QPointer<Server_Card> card;
+        int before;
+        bool *committed;
+        ~BargainedGuard()
+        {
+            if (card && !*committed && card->getBargained() != before) {
+                card->setBargained(before);
+            }
+        }
+    } bargainedGuard{card, bargainedBefore, &bargainedCommitted};
     std::optional<serverrules::BoardEvalScope> evalScope;
     evalScope.emplace(game, library);
     if (card->getFaceDown()) {
@@ -7940,8 +7958,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.hasCursor = (cursor != nullptr);
     seg.retireOfferedEffect = retireOfferedEffect;
     seg.splicedSvars = splicedSvars;
+    seg.bargainedBefore = bargainedBefore;
     evalScope.reset();
-    return runResolveSegment(seg, ges, recordOut, warningOut, prompts);
+    const QString result = runResolveSegment(seg, ges, recordOut, warningOut, prompts);
+    bargainedCommitted = seg.bargainedCommitted;
+    return result;
 }
 
 namespace
@@ -12960,6 +12981,9 @@ QString runResolveSegment(SegmentContext &seg,
         record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
         record.spellOwnerPlayerId = spellOwner != caster ? spellOwner->getPlayerId() : -1;
         record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
+        // Restore the pre-resolve bargain state on undo (keeps a cast-time answer, clears a resolve-time one).
+        record.spellSnapshot.rules.bargained = seg.bargainedBefore;
+        seg.bargainedCommitted = true;
         record.tableSlots = undoslots::capture(game);
         record.spellVanishedTargets = card->getVanishedTargets();
         snapshotArrowsOf(game, card, record.spellArrows);
@@ -15431,6 +15455,12 @@ void undoslots::restore(Server_Game *game, const QList<ResolveTableSlot> &tableS
 QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
 {
     // Phase 1: check every precondition before mutating anything.
+    if (const CombatAdvance *advance = record.advance.get()) {
+        // #2967: the server moved on by itself after this resolve; the snapshot says whether that can be taken back.
+        if (const QString problem = combatadvance::check(game, *advance); !problem.isEmpty()) {
+            return problem;
+        }
+    }
     Server_Player *caster = findLivePlayer(game, record.casterPlayerId);
     if (!caster) {
         return QStringLiteral("the caster is no longer in the game");
@@ -15705,6 +15735,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
 
     // Phase 2: apply exact inverse operations in reverse order. The offers this resolve made go first.
+    if (record.advance) {
+        combatadvance::apply(game, *record.advance, ges);
+    }
     effectsupport::withdrawOffers(game, record.offeredTokens, ges);
     for (int pid : record.citysBlessingGrantedTo) {
         game->setCitysBlessing(pid, false, ges);
