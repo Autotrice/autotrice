@@ -24,6 +24,7 @@
 #include "server_prompt.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "server_sba.h"
 #include "server_trigger_offers.h"
 
 #include <QMap>
@@ -3947,6 +3948,9 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
             if (card->getAttacking()) {
                 advance->attacking.append({player->getPlayerId(), card->getId(), card->getZoneChanges()});
             }
+            if (game->getSbaState().ptUncertain.contains(card)) {
+                advance->keptPt.append({{player->getPlayerId(), card->getId(), card->getZoneChanges()}, card->getPT()});
+            }
         }
     }
     const Print print = printOf(game);
@@ -3990,9 +3994,19 @@ void finish(Server_Game *game, CombatAdvance &advance)
         advance.blockedBy = QStringLiteral("the step change added to this turn's history");
     } else if (advance.effectFlagsAfter != expected) {
         advance.blockedBy = QStringLiteral("the step change used up a delayed trigger or changed an effect");
+    } else {
+        // Power and toughness may have changed: a bonus for attacking creatures ends with combat (CR 511.3). No player
+        // acts during the step change, so the server worked that out itself, and does again once the attack is back.
+        // Except on a card it could not work out during the combat: that one only kept the number it showed.
+        for (const CombatAdvance::KeptPt &kept : advance.keptPt) {
+            const Server_Card *card = tableCard(game, kept.card.playerId, kept.card.cardId);
+            if (card && card->getZoneChanges() == kept.card.zoneChanges && card->getPT() != kept.pt) {
+                advance.blockedBy =
+                    QStringLiteral("the step change changed a power or toughness the server can't work out again");
+                break;
+            }
+        }
     }
-    // Power and toughness may have changed: a bonus for attacking creatures ends with combat (CR 511.3). No player
-    // acts during the step change, so the server worked that out itself, and does again once the attack is back.
 }
 
 void noteExpired(Server_Game *game,

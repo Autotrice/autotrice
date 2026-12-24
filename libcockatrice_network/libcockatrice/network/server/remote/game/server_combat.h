@@ -290,6 +290,11 @@ struct CombatAdvance
         int cardId = -1;
         int zoneChanges = 0;
     };
+    struct KeptPt
+    {
+        Flag card;
+        QString pt;
+    };
     struct ExpiredStatic
     {
         int index = 0; ///< place in the list when it was removed (removals in order, so put back in reverse)
@@ -309,6 +314,7 @@ struct CombatAdvance
     QList<PhaseSkipState> phaseSkipsBefore; ///< and the pending phase skips
     CombatState combat;                     ///< the whole combat before the hops
     QList<Flag> attacking;                  ///< permanents that carried the attacking flag before the hops
+    QList<KeptPt> keptPt;                   ///< P/T shown on cards the server could not work out before the hops
     QList<ExpiredStatic> statics;
     QList<ExpiredBuff> buffs;
     QString blockedBy; ///< non-empty: undo is refused with this reason

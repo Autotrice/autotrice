@@ -31,6 +31,8 @@
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -75,9 +77,16 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &cont) override
     {
+        for (const GameEvent &event : cont.event_list()) {
+            if (event.HasExtension(Event_SetCardAttr::ext) &&
+                event.GetExtension(Event_SetCardAttr::ext).attribute() == AttrPT) {
+                ptSent.append(QString::fromStdString(event.GetExtension(Event_SetCardAttr::ext).attr_value()));
+            }
+        }
     }
+    QStringList ptSent; ///< every P/T this client was told
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -99,6 +108,11 @@ const char *kScripts[][2] = {
     {"giant", "Name:Test Giant\nManaCost:3 R\nTypes:Creature Giant\nPT:4/4\n"},
     {"charge", "Name:Test Charge\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | "
                "Duration$ UntilEndOfCombat\n"},
+    {"growth", "Name:Test Growth\nManaCost:G\nTypes:Instant\n"
+               "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n"},
+    {"riddle", "Name:Test Riddle\nManaCost:2\nTypes:Artifact\n"
+               "S:Mode$ Continuous | Affected$ Creature.attacking+YouCtrl | AddPower$ X | "
+               "Description$ Attacking creatures you control get +X/+0.\nSVar:X:Count$TestNothingTheServerReads\n"},
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "S:Mode$ Continuous | Affected$ Creature.attacking+YouCtrl | AddPower$ 1 | AddToughness$ 1 | "
                "Description$ Attacking creatures you control get +1/+1.\n"},
@@ -292,6 +306,27 @@ protected:
         return send(player, command);
     }
 
+    /// Sends an undo that has to be refused; the reason the player is given.
+    QString refusedUndo(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_NE(player->processGameCommand(command, rc, ges), Response::RespOk);
+        QString reason;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                    Event_GameLogNotice::UNDO_RESOLVE_FAILED) {
+                reason = QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        ges.sendToGame(game);
+        return reason;
+    }
+
     /// The player types @p pt on their own creature.
     Response::ResponseCode edit(Server_Player *player, const Server_Card *card, const char *pt)
     {
@@ -305,9 +340,9 @@ protected:
     }
 
     /// Player 0 casts Test Charge on @p target (one of their creatures): the spell on the stack, aimed.
-    Server_Card *chargeOn(const Server_Card *target)
+    Server_Card *castOn(const Server_Card *target, const char *name = "Test Charge")
     {
-        Server_Card *spell = put(players[0], "Test Charge", ZoneNames::STACK);
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
         cmd->set_start_player_id(players[0]->getPlayerId());
@@ -369,7 +404,9 @@ TEST_F(CombatUndoAttackBonusTest, UndoBringsLifeAndBonusBackAndTheCombatCanBeDon
         ASSERT_EQ(game->getActivePhase(), kMainTwo) << "the server moves on by itself";
         EXPECT_EQ(life(players[1]), 37);
         EXPECT_EQ(bear->getPT(), "2/2");
+        uis[2]->ptSent.clear();
         ASSERT_EQ(undo(players[0]), Response::RespOk);
+        EXPECT_EQ(uis[2]->ptSent, QStringList{"3/3"}) << "the other clients are told";
         EXPECT_EQ(life(players[1]), 40);
         EXPECT_ATTACKING_AGAIN(bear, "3/3");
     }
@@ -462,7 +499,8 @@ TEST_F(CombatUndoAttackBonusTest, CreatureThatDiedAsTheBonusEndedRefuses)
     ASSERT_EQ(undo(players[0]), Response::RespOk) << "its death is an undo step of its own";
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
-    EXPECT_NE(undo(players[0]), Response::RespOk) << "the damage itself stays";
+    const QString reason = refusedUndo(players[0]);
+    EXPECT_TRUE(reason.contains("history changed")) << "the death, not the typed numbers: " << reason.toStdString();
     EXPECT_EQ(onTableCalled(players[0], "Test Bear"), bear);
     EXPECT_EQ(bear->getDamage(), 2);
     EXPECT_EQ(bear->getPT(), "2/2");
@@ -526,8 +564,33 @@ TEST_F(CombatUndoAttackBonusTest, NumbersChangedOutsideTheHistoryRefuse)
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     ASSERT_EQ(dealDamage(), Response::RespOk);
     bear->setPT("7/7");
-    EXPECT_NE(undo(players[0]), Response::RespOk);
+    const QString reason = refusedUndo(players[0]);
+    EXPECT_TRUE(reason.contains("a player acted")) << reason.toStdString();
     EXPECT_EQ(life(players[1]), 37);
+    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+}
+
+// The server can't count this bonus, so during the combat the bear only keeps the number it showed. The undo could not
+// work that number out again.
+TEST_F(CombatUndoAttackBonusTest, NumbersTheServerCantWorkOutInCombatRefuse)
+{
+    startGame();
+    put(players[0], "Test Riddle");
+    Server_Card *bear = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(bear, "Test Growth")), Response::RespOk);
+    ASSERT_EQ(bear->getPT(), "2/2") << "kept: the pump can't be added to an unknown number";
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    EXPECT_EQ(life(players[1]), 38);
+    ASSERT_EQ(bear->getPT(), "5/5");
+    const QString reason = refusedUndo(players[0]);
+    EXPECT_TRUE(reason.contains("can't work out again")) << reason.toStdString();
+    EXPECT_EQ(life(players[1]), 38);
+    EXPECT_EQ(bear->getPT(), "5/5");
     EXPECT_EQ(game->getActivePhase(), kMainTwo);
 }
 
@@ -540,7 +603,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpUntilEndOfCombatComesBackToo)
     goTo(kDeclareAttackers);
     ASSERT_EQ(attack(bear), Response::RespOk);
     ASSERT_EQ(confirm(players[0], false), Response::RespOk);
-    ASSERT_EQ(resolve(players[0], chargeOn(bear)), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(bear)), Response::RespOk);
     EXPECT_EQ(bear->getPT(), "6/3");
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     for (int round = 0; round < 2; ++round) {
