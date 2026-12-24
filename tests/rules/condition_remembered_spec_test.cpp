@@ -84,14 +84,14 @@ TEST(ConditionRememberedSpecTest, RememberedCardValueGateStandsBehindAPlannedPro
               QStringList{});
 }
 
-TEST(ConditionRememberedSpecTest, RememberedSizeGateAfterASecondProducerStaysManual)
+TEST(ConditionRememberedSpecTest, RememberedSizeGateStandsBehindTwoProducers)
 {
-    // A producer after the first one could grow the list the gate reads; the chain check keeps that form manual.
-    EXPECT_FALSE(reasonsOf("Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ You | RememberDiscarded$ True | "
-                           "SubAbility$ DBMore",
-                           "SVar:DBMore:DB$ Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ You | "
-                           "RememberDiscarded$ True | SubAbility$ DBInv\n"
-                           "SVar:DBInv:DB$ Investigate | ConditionCheckSVar$ Count | ConditionSVarCompare$ GE2\n"
-                           "SVar:Count:Remembered$Amount\n")
-                     .isEmpty());
+    // The second pick waits for its answer (#3294) and the gate counts the cards of both.
+    EXPECT_EQ(reasonsOf("Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ You | RememberDiscarded$ True | "
+                        "SubAbility$ DBMore",
+                        "SVar:DBMore:DB$ Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ You | "
+                        "RememberDiscarded$ True | SubAbility$ DBInv\n"
+                        "SVar:DBInv:DB$ Investigate | ConditionCheckSVar$ Count | ConditionSVarCompare$ GE2\n"
+                        "SVar:Count:Remembered$Amount\n"),
+              QStringList{});
 }

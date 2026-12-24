@@ -548,8 +548,9 @@ TEST(OptionalUntapParser, TheSentenceAndSplitSecondAreRecognisedKeywordsWithNoVe
         EXPECT_TRUE(support.vetoReasons.isEmpty()) << support.vetoReasons.join(',').toStdString();
         ASSERT_EQ(support.keywordLines.size(), 1);
         EXPECT_TRUE(support.keywordLines[0].recognised);
-        EXPECT_TRUE(support.keywordLines[0].reasons.isEmpty())
-            << support.keywordLines[0].reasons.join(',').toStdString();
+        // The choice is the player's to make by hand, and is reported so since #3180.
+        const QStringList reasons = support.keywordLines[0].reasons;
+        EXPECT_EQ(reasons.size(), face.name == QLatin1String("Krosan Grip") ? 0 : 1) << reasons.join(',').toStdString();
     }
 }
 

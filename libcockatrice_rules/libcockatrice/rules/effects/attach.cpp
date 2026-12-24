@@ -101,7 +101,19 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
             if (sameControllerAsHost) {
                 choices.chop(sharesControllerWithHost.size());
             }
-            if (!rules::ValidSelector::parse(choices).unsupported.isEmpty()) {
+            // ATTACH-CHOICES: `<sel>.sharesCardTypeWith AttachedBy Targeted.<Type>` alternatives (Enchantment
+            // Alteration): the Attach handler judges the host-type reference; each selector part is checked here.
+            const QList<SharesTypeWithHostChoice> sameTypeAsHost = parseSharesTypeWithHostChoices(choices);
+            if (!sameTypeAsHost.isEmpty()) {
+                for (const SharesTypeWithHostChoice &alt : sameTypeAsHost) {
+                    if (!rules::ValidSelector::parse(alt.selector).unsupported.isEmpty()) {
+                        reasons.append(QStringLiteral("attach:choices"));
+                    }
+                }
+                if (ability.has(QStringLiteral("Defined")) || ability.has(QStringLiteral("Optional"))) {
+                    reasons.append(QStringLiteral("attach:choices"));
+                }
+            } else if (!rules::ValidSelector::parse(choices).unsupported.isEmpty()) {
                 reasons.append(QStringLiteral("attach:choices"));
             }
             if (TargetSpec::parse(choices).players != TargetSpec::None) {

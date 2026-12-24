@@ -126,6 +126,7 @@ struct RememberedCards
     std::optional<QString> spellChosenColor;
     /// E7: the card name a NameCard link of this resolve is about to store on its source permanent. The permanent only
     /// takes it when the plan is applied, so the later links read it from here while they are planned (`NamedCard`).
+    /// Empty when the link had no name left to choose.
     std::optional<QString> plannedChosenName;
     /// EXCESS-DAMAGE: SVars an earlier link of this resolve computed and stored (DealDamage/Fight `ExcessSVar$`).
     /// Later links read them as amounts (`DigNum$ Excess`, `ConditionCheckSVar$ Excess`); kept across a pause.
@@ -145,6 +146,9 @@ struct RememberedCards
     /// (creature after land) does not count a land creature twice. Card ids are only unique per player, so the card
     /// object is the key (it stays the same across zone changes).
     QSet<const Server_Card *> balanceLeaving;
+    /// Bookkeeping notes an earlier link of this plan makes (the step only runs after planning): the full set of
+    /// players per name, overriding the game's. A cleared name holds an empty set. Planning-time only.
+    QHash<QString, QSet<int>> notedPlanned;
 };
 
 struct EffectPlanContext
@@ -508,6 +512,18 @@ bool enterPermanentSpell(Server_Game *game,
                          GameEventStorage &ges,
                          QList<ResolveUndoStep> &undoSteps);
 
+/// KW-MUTATE (CR 702.140): merges @p spell from @p caster's stack into @p host (over or under) and appends the undo
+/// step. False, having changed nothing, when the spell isn't on the stack or the merge is refused (@p reason says why).
+bool mergeSpellIntoHost(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        Server_Player *caster,
+                        Server_Card *spell,
+                        Server_Card *host,
+                        bool over,
+                        GameEventStorage &ges,
+                        QList<ResolveUndoStep> &undoSteps,
+                        QString *reason = nullptr);
+
 /// The undo step for a permanent spell that @p moverId moved from their stack onto a battlefield with a plain move
 /// (the card is already there; @p stackIndex and @p globalIndex are its slots on the stack before the move).
 /// Undo takes it back to @p moverId's stack (effects/permanent_handler.cpp).
@@ -523,6 +539,11 @@ bool auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link);
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeDayTimeHandler();
+/// Bookkeeping notes (`NoteCardsFor$` / `ClearNotedCardsFor$`): the undo-only family of the effect below.
+std::shared_ptr<const EffectHandler> makeNotedPlayersHandler();
+/// Notes @p playerIds under @p name when the plan runs, after dropping the name's old players when @p clear.
+std::shared_ptr<PlannedEffect>
+makeNotedPlayersEffect(Server_Game *game, const QString &name, const QList<int> &playerIds, bool clear);
 std::shared_ptr<const EffectHandler> makePhasesHandler();
 std::shared_ptr<const EffectHandler> makeExtraTurnHandler();
 std::shared_ptr<const EffectHandler> makeProliferateHandler();
@@ -540,6 +561,8 @@ std::shared_ptr<const EffectHandler> makeAttachHandler();
 // TOKEN-ATTACHED: `DB$ Token | AttachedTo$` links (defined in effects/attach_handler.cpp)
 std::shared_ptr<const EffectHandler> makeTokenAttachedHandler();
 std::shared_ptr<const EffectHandler> makePermanentEntersHandler();
+/// KW-MUTATE: the merge of a mutating spell into its host (effects/permanent_handler.cpp); it undoes that merge.
+std::shared_ptr<const EffectHandler> makeMutateMergeHandler();
 std::shared_ptr<const EffectHandler> makeChooseHandler();
 /// CHOSEN-STATE: ChooseCard of permanents; its family also undoes the chosen / imprinted cards kept on a permanent.
 std::shared_ptr<const EffectHandler> makeChooseCardHandler();

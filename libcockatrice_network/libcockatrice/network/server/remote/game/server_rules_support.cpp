@@ -355,6 +355,18 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
     return {cache.insert_or_assign(key, std::move(script)).first->second, 0};
 }
 
+static bool mutateLeavingFlag = false;
+
+bool mutateLeavingSupported()
+{
+    return mutateLeavingFlag;
+}
+
+void setMutateLeavingSupportedForTest(bool supported)
+{
+    mutateLeavingFlag = supported;
+}
+
 QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell)
 {
     if (!host || !spell) {
@@ -1602,13 +1614,11 @@ void fillCombatRelations(rules::CardFacts &facts,
                 history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()));
             facts.combat.attackedYouThisTurnKnown = true;
             facts.combat.attackedYouThisTurn = attacked.contains(youPlayer->getPlayerId());
-            if (!attack) {
-                // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
-                // history kept the declaration (`attackingYouOrYourPWLKI`). A truncated history may have lost it:
-                // refuse rather than answer No.
-                attackingYou = attacked.contains(youPlayer->getPlayerId());
-                attackingYouKnown = !history->attackersTruncated || !attacked.isEmpty();
-            }
+            // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
+            // history kept the declaration (`attackingYouOrYourPWLKI`). A truncated history may have lost it:
+            // refuse rather than answer No.
+            facts.attackingYouLkiKnown = !history->attackersTruncated || !attacked.isEmpty();
+            facts.attackingYouLki = attacked.contains(youPlayer->getPlayerId());
         }
         facts.attackingYouKnown = attackingYouKnown;
         facts.attackingYou = attackingYou;
@@ -2723,6 +2733,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.blitzed = card->isBlitzed();
         facts.dashedKnown = true;
         facts.dashed = card->isDashed();
+        facts.impendedKnown = true;
+        facts.impended = card->isImpended();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
@@ -4475,6 +4487,8 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
     if (controller->getGame() && controller->getGame()->getAutomateCardEffects()) {
         board.youAreMonarch =
             controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) == controller->getPlayerId();
+        board.youHaveInitiative = controller->getGame()->getDesignationHolder(Command_SetDesignation::INITIATIVE) ==
+                                  controller->getPlayerId();
         board.youHaveCitysBlessing = controller->getGame()->hasCitysBlessing(controller->getPlayerId());
         board.completedDungeons = controller->getCompletedDungeons();
         board.yourSpeed = controller->getSpeed();
