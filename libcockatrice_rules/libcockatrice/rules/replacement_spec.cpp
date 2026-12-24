@@ -693,10 +693,11 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         }
         out.kind = ReplacementSpec::EnterPrompt::Kind::Reveal;
         out.svar = svar;
-        static const QSet<QString> revealKeys = {
-            "AnyNumber", "RevealValid", "RememberRevealed", "SubAbility", "SpellDescription", "StackDescription"};
+        static const QSet<QString> revealKeys = {"AnyNumber",  "RevealValid",      "RememberRevealed",
+                                                 "SubAbility", "SpellDescription", "StackDescription"};
         const QString valid = body.param(QStringLiteral("RevealValid")).trimmed();
-        if (!onlyKeys(body, revealKeys) || body.param(QStringLiteral("RememberRevealed")).trimmed() != QLatin1String("True") ||
+        if (!onlyKeys(body, revealKeys) ||
+            body.param(QStringLiteral("RememberRevealed")).trimmed() != QLatin1String("True") ||
             valid != QLatin1String("Card.sharesCreatureTypeWith") || !ValidSelector::parse(valid).isSupported()) {
             out.reasons.append(QStringLiteral("etbreveal:shape"));
             return true;

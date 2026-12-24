@@ -7960,8 +7960,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             const EtbDevour devour = EtbDevour::parse(line);
             prefixed(devour.unsupported);
         } else if (entry.family == QLatin1String("Amplify")) {
-            // KW-AMPLIFY: CardScript::parse expands `Amplify:N` into the Reveal enter prompt line; a second Amplify or a
-            // count it can't read is not expanded and stays manual.
+            // KW-AMPLIFY: CardScript::parse expands `Amplify:N` into the Reveal enter prompt line; a second Amplify or
+            // a count it can't read is not expanded and stays manual.
             entry.recognised = true;
             bool countOk = false;
             const int n = line.section(QLatin1Char(':'), 1).trimmed().toInt(&countOk);

@@ -517,9 +517,9 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         record.casterPlayerId = controller->getPlayerId();
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const QString type = QStringLiteral("+1/+1");
-        const int amount = effectsupport::replacedCounterCount(
-            *library, serverrules::livePlayers(game), card, controller, type, chosen.size() * devour.perCreature,
-            controller, enteringWith(game, card));
+        const int amount = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card,
+                                                               controller, type, chosen.size() * devour.perCreature,
+                                                               controller, enteringWith(game, card));
         if (amount > 0 && table) {
             ResolveUndoStep step;
             step.kind = ResolveUndoStep::CardCounter;
