@@ -19,6 +19,18 @@
 namespace rules
 {
 
+bool scryAsksEachPlayer(const ScriptAbility &ability)
+{
+    if ((ability.api != QLatin1String("Scry") && ability.api != QLatin1String("Surveil")) ||
+        ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
+        ability.has(QStringLiteral("ValidTgts"))) {
+        return false;
+    }
+    const QString who = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    return who == QLatin1String("Player") || who == QLatin1String("Opponent") ||
+           who == QLatin1String("Player.Opponent");
+}
+
 namespace
 {
 
@@ -41,7 +53,7 @@ void checkCount(const ScriptAbility &ability, const QString &key, QStringList &r
 /// stays manual, whatever the amount. Reports `param:<Api>.Optional` once.
 void checkOptionalForCaster(const ScriptAbility &ability, QStringList &reasons)
 {
-    if (ability.has(QStringLiteral("Optional")) &&
+    if (ability.has(QStringLiteral("Optional")) && !scryAsksEachPlayer(ability) &&
         ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
         const QString reason = QStringLiteral("param:%1.Optional").arg(ability.api);
         if (!reasons.contains(reason)) {

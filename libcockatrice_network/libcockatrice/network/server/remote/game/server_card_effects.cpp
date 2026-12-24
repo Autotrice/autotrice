@@ -5879,7 +5879,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                   // PLAY-CONTROLLER: the player who casts it is the one asked, in PlayHandler::plan.
                   (link.has(QStringLiteral("Controller")) &&
                    link.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")))) ||
-                rules::movesRememberedFromLibraryIf(link);
+                rules::movesRememberedFromLibraryIf(link) ||
+                // M374: each scrying player's own "may" is asked by the Scry handler.
+                rules::scryAsksEachPlayer(link);
             if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
                 // G9a: a trigger's own cost is the one question ("you may pay ..."), not asked twice.
                 !link.has(QStringLiteral("UnlessTriggerCost")) &&
