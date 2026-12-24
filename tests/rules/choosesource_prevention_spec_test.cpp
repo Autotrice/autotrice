@@ -246,3 +246,29 @@ TEST(EffectOnceShieldSpec, PlainOnceLineWithoutTailIsNotRetiring)
     const EffectStaticSpec spec = effectSpec("", onceLine("Card.IsRemembered", "You"), "DB$ GainLife | LifeAmount$ 1");
     EXPECT_FALSE(spec.supported());
 }
+
+TEST(ChoosesourcePreventionSpec, SelfExileOnlyChainIsRefusedAndSingleStepBodyIsAccepted)
+{
+    auto parseWithFace = [](const QString &repLine, const QString &body) {
+        CardFace face;
+        face.replacements.append(ScriptAbility::parse(repLine));
+        face.svars.insert("Body", body);
+        return std::pair{face, ReplacementSpec::parse(face, face.replacements[0])};
+    };
+
+    // A DamageDone replacement whose only link is a self-exile tail must be refused.
+    const auto [exileFace, exileOnly] =
+        parseWithFace(QStringLiteral("Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Body | Description$ x"),
+                      kBody);
+    EXPECT_FALSE(exileOnly.bodySupported(exileFace));
+
+    // A single real replacement step (like Purity's gain-life body) must remain accepted.
+    CardFace purityFace;
+    purityFace.replacements.append(ScriptAbility::parse(
+        QStringLiteral("Event$ DamageDone | ValidTarget$ You | Prevent$ True | ReplaceWith$ Body | Description$ x")));
+    purityFace.svars.insert(QStringLiteral("Body"),
+                            QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X"));
+    purityFace.svars.insert(QStringLiteral("X"), QStringLiteral("ReplaceCount$DamageAmount"));
+    const ReplacementSpec purity = ReplacementSpec::parse(purityFace, purityFace.replacements[0]);
+    EXPECT_TRUE(purity.bodySupported(purityFace));
+}
