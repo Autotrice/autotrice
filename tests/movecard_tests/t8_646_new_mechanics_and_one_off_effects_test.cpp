@@ -15,8 +15,8 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <QSet>
 #include <QRegularExpression>
+#include <QSet>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -93,9 +93,8 @@ public:
     }
 };
 
-const char *kDraftScript =
-    "Name:Test Draft\nManaCost:R\nTypes:Sorcery\n"
-    "A:SP$ Draft | Spellbook$ Test Bear,Test Bolt,Test Forest,Test Wolf,Test Missing\n";
+const char *kDraftScript = "Name:Test Draft\nManaCost:R\nTypes:Sorcery\n"
+                           "A:SP$ Draft | Spellbook$ Test Bear,Test Bolt,Test Forest,Test Wolf,Test Missing\n";
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -313,7 +312,8 @@ protected:
 
 TEST_F(T8646Test, DraftOfAPlainSpellbookIsSupportedAndOneWithAnythingElseIsNot)
 {
-    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kDraftScript)).faces[0]);
+    const rules::FaceSupport s =
+        rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kDraftScript)).faces[0]);
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_TRUE(s.abilities[0].supported);
     QString remembered = QString::fromLatin1(kDraftScript);

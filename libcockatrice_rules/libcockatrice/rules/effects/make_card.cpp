@@ -99,8 +99,7 @@ checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QStrin
 // Draft (Alchemy): the caster is offered up to three cards drawn at random from `Spellbook$` and conjures the one they
 // pick into their hand. Only that plain form is read: `RememberDrafted$` (the drafted card does not exist while the
 // chain is planned) and every other parameter stay manual.
-QStringList
-checkDraft(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> * = nullptr)
+QStringList checkDraft(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> * = nullptr)
 {
     static const QSet<QString> allowed = {"Spellbook"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);

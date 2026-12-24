@@ -7,16 +7,15 @@
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../game_state_snapshot.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
-#include "../game_state_snapshot.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 
 #include <QVariant>
 #include <algorithm>
-#include <random>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
@@ -26,6 +25,7 @@
 #include <libcockatrice/rules/effects/seek_make_card.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <random>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -221,12 +221,12 @@ public:
             return reason;
         }
         uint seed = uint(qHash(QStringLiteral("draft")));
-        for (const int part : {ctx.game ? ctx.game->getGameId() : 0, ctx.game ? ctx.game->getTurnNumber() : 0,
-                               ctx.spell ? ctx.spell->getId() : 0, ctx.caster->getPlayerId(),
-                               int(hand->getCards().size()),
-                               int(ctx.caster->getZones().value(ZoneNames::GRAVE)
-                                       ? ctx.caster->getZones().value(ZoneNames::GRAVE)->getCards().size()
-                                       : 0)}) {
+        for (const int part :
+             {ctx.game ? ctx.game->getGameId() : 0, ctx.game ? ctx.game->getTurnNumber() : 0,
+              ctx.spell ? ctx.spell->getId() : 0, ctx.caster->getPlayerId(), int(hand->getCards().size()),
+              int(ctx.caster->getZones().value(ZoneNames::GRAVE)
+                      ? ctx.caster->getZones().value(ZoneNames::GRAVE)->getCards().size()
+                      : 0)}) {
             seed = seed * 31u + uint(part);
         }
         std::mt19937 gen(seed);
@@ -257,8 +257,8 @@ public:
         const int gridRow = found.script->faces.isEmpty()
                                 ? 0
                                 : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
-        out.effects.append(std::make_shared<MakeCardEffect>(ctx.caster, name, QString(ZoneNames::HAND), 1, gridRow,
-                                                            false, false));
+        out.effects.append(
+            std::make_shared<MakeCardEffect>(ctx.caster, name, QString(ZoneNames::HAND), 1, gridRow, false, false));
         return {};
     }
 
