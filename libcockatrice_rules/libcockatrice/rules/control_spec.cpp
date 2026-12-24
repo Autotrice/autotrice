@@ -573,6 +573,15 @@ bool ControlSpellSpec::parse(const ScriptAbility &line, ControlSpellSpec &out)
             } else if (value.compare(QLatin1String("False"), Qt::CaseInsensitive) != 0) {
                 refuse(QStringLiteral("value:ControlSpell.%1").arg(key));
             }
+        } else if (key == QLatin1String("TargetValidTargeting")) {
+            // t8-644: the targeted spell must itself target what the filter names; the server judges it on the
+            // offered spells and the drawn arrow, so only a targeted link with a readable filter is accepted.
+            out.targetValidTargeting = value;
+            if (line.param(QStringLiteral("ValidTgts")).trimmed().isEmpty() ||
+                !targetValidTargetingReasons(value, QStringLiteral("param:ControlSpell.TargetValidTargeting"))
+                     .isEmpty()) {
+                refuse(QStringLiteral("param:ControlSpell.TargetValidTargeting"));
+            }
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             bool ok = false;
             const int amount = value.toInt(&ok);
