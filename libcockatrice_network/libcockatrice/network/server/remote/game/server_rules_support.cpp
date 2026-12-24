@@ -2615,6 +2615,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
         bool staticGoad = false;
+        // A resolved `DB$ Effect` (Kang, Hot Pursuit) goads through its own static lines, which this fill does not
+        // walk either: any live effect static leaves the question open.
+        if (!goaded && !game->getEffectStatics().isEmpty()) {
+            staticGoad = true;
+        }
         if (!goaded) {
             for (const Server_AbstractPlayer *other : game->getPlayers()) {
                 const Server_CardZone *table = other ? other->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -4958,10 +4963,12 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                     facts.sourceTypeRef.typesMutable = true;
                     facts.attachedHostTypeRef.typesMutable = true;
                 }
-                if (source && source->getZone() && source->getZone()->getPlayer() &&
-                    source->getZone()->getPlayer()->getGame()) {
-                    fillCombatRelations(facts, card, source, nullptr,
-                                        source->getZone()->getPlayer()->getGame()->getCombat(), controller);
+                // Also without a source (a ValidTgts check, Response_ValidTargets): the `you`-relative history facts
+                // (`dealtDamageToYouThisTurn`, `attackingYou`) need only the controller.
+                if (Server_Game *combatGame = source && source->getZone() && source->getZone()->getPlayer()
+                                                  ? source->getZone()->getPlayer()->getGame()
+                                                  : (controller ? controller->getGame() : nullptr)) {
+                    fillCombatRelations(facts, card, source, nullptr, combatGame->getCombat(), controller);
                 }
                 board.battlefield.append(facts);
                 board.battlefieldControllers.append(player->getPlayerId());
