@@ -169,6 +169,7 @@ struct ManaRecord
     /// `faceBefore` (the face it was cast as) back.
     bool faceRecorded = false;
     QString faceBefore;
+    bool exileRecorded = false; ///< PayCost (Disturb): the payment marked the spell exile-instead-of-graveyard (CR 702.146b)
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
@@ -500,6 +501,7 @@ struct CostPayResult
     bool impendCharged = false;   ///< altCharged, and the alternative cost is an Impending cost
     bool dashCharged = false;     ///< altCharged, and the alternative cost is a Dash cost
     bool blitzCharged = false;    ///< altCharged, and the alternative cost is a Blitz cost
+    bool backFaceExiles = false; ///< backFaceCharged, and it is a Disturb cast: exiled instead of any graveyard (CR 702.146b)
     QString backFaceCharged; ///< altCharged, and the alternative cost casts the card as this back face (CastFace$ Back)
     bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)
     bool altCharged = false;      ///< the plan's cost is the spell's alternative cost

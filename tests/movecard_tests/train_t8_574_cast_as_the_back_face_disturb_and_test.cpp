@@ -129,6 +129,14 @@ const char *kScripts[][2] = {
               "Name:Test Coupe\nManaCost:no cost\nColors:red,white\nTypes:Artifact Vehicle\nPT:2/2\n"},
     {"lamp", "Name:Test Spirit Lamp\nManaCost:1\nTypes:Artifact\n"
              "S:Mode$ ReduceCost | ValidCard$ Spirit | Type$ Spell | Activator$ You | Amount$ 1\n"},
+    {"echo", "Name:Test Echo Disturb\nManaCost:2\nTypes:Creature Bear\nPT:1/1\nK:Disturb:1\n"
+             "AlternateMode:DoubleFaced\n\nALTERNATE\n\n"
+             "Name:Test Echo Back\nManaCost:no cost\nTypes:Sorcery\n"
+             "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ Exile | "
+             "Description$ If CARDNAME would be put into a graveyard from anywhere, exile it instead.\n"
+             "SVar:Exile:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"
+             "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBBack\n"
+             "SVar:DBBack:DB$ ChangeZone | Origin$ Stack | Defined$ Parent | Destination$ Hand\n"},
     {"static", "Name:Test Static Disturb\nManaCost:3\nTypes:Creature Bear\nPT:2/2\n"
                "S:Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | Cost$ 1 | "
                "EffectZone$ Graveyard | CastFace$ Back | CastMode$ Disturb | Description$ Disturb {1}\n"
@@ -139,7 +147,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Angler", "Test Robot", "Test Static Disturb", "Test Spirit Lamp"}) {
+    for (const char *name : {"Test Angler", "Test Robot", "Test Static Disturb", "Test Spirit Lamp", "Test Echo Disturb"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -566,6 +574,51 @@ TEST_F(BackFaceTest, TheBackFaceOnTheStackHasTheFrontFacesManaValue)
     const rules::CardFacts facts = serverrules::factsOf(server.library, spell, true);
     ASSERT_TRUE(facts.cmcKnown);
     EXPECT_EQ(facts.cmc, 2) << "CR 712.8e: the front face's {1}{U}";
+}
+
+TEST_F(BackFaceTest, ADisturbSpellThatWouldReturnToHandOrGraveyardLeavesTheStackToExile)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *card = put(p, "Test Echo Disturb", ZoneNames::GRAVE);
+    Server_Card *spell = moveTo(p, card, ZoneNames::GRAVE, ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_TRUE(pay(p, spell, true, 0, 0, 0, 1).paid());
+    EXPECT_EQ(spell->getActiveFace(), QStringLiteral("Test Echo Back"));
+    EXPECT_TRUE(spell->getExileInsteadOfGrave()) << "CR 702.146b: marked when the Disturb cost is paid";
+    const int handBefore = handSize(p);
+    resolveCard(p, spell);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 1) << "exiled, never returned to a zone it could recast from";
+    EXPECT_TRUE(zone(p, ZoneNames::GRAVE)->getCards().isEmpty());
+    EXPECT_EQ(handSize(p), handBefore + 1) << "only the drawn card";
+}
+
+TEST_F(BackFaceTest, UndoingADisturbPaymentClearsTheExileMark)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *card = put(p, "Test Echo Disturb", ZoneNames::GRAVE);
+    Server_Card *spell = moveTo(p, card, ZoneNames::GRAVE, ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_TRUE(pay(p, spell, true, 0, 0, 0, 1).paid());
+    ASSERT_TRUE(spell->getExileInsteadOfGrave());
+    GameCommand command;
+    command.MutableExtension(Command_UndoMana::ext);
+    EXPECT_EQ(send(p, command), Response::RespOk);
+    EXPECT_FALSE(spell->getExileInsteadOfGrave());
+}
+
+TEST_F(BackFaceTest, MoreThanMeetsTheEyeCanBeCastFromTheCommandZone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *card = put(p, "Test Robot", ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    Server_Card *spell = moveTo(p, card, ZoneNames::HAND, ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    spell->setCastInfo(ZoneNames::COMMAND, 0); // cast from the command zone
+    EXPECT_TRUE(pay(p, spell, true, 0, 1, 1, 0).paid()) << "{R}{W} from the command zone";
+    EXPECT_EQ(spell->getActiveFace(), QStringLiteral("Test Coupe"));
 }
 
 } // namespace

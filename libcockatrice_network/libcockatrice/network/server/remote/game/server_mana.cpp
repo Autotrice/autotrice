@@ -3523,6 +3523,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 if (record.overloadRecorded) {
                     spell->setOverloaded(false);
                 }
+                if (record.exileRecorded) {
+                    spell->setExileInsteadOfGrave(false);
+                }
                 if (record.faceRecorded) {
                     spell->setActiveFace(record.faceBefore);
                     // An unset face is the null string, which setCardAttrHelper rejects: send "" so clients reset it.
@@ -5817,6 +5820,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                              "hand"));
             }
             result.backFaceCharged = backFaceName;
+            result.backFaceExiles = chosen->castMode == QLatin1String("Disturb");
         }
         result.overloadCharged = chosen->overload;
         result.mutateCharged = chosen->mutate;
@@ -7443,6 +7447,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.faceRecorded = true;
         record.faceBefore = spell->getActiveFace();
         spell->setActiveFace(result.backFaceCharged);
+        if (result.backFaceExiles && !spell->getExileInsteadOfGrave()) {
+            // CR 702.146b: a Disturb spell is exiled instead of going to a graveyard from anywhere, the stack included.
+            spell->setExileInsteadOfGrave(true);
+            record.exileRecorded = true;
+        }
         player->setCardAttrHelper(*ges, player->getPlayerId(), ZoneNames::STACK, spell->getId(), AttrActiveFace,
                                   result.backFaceCharged);
     }
