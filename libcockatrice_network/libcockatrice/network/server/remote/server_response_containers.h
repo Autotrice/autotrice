@@ -31,12 +31,14 @@ private:
     GameEvent *event;
     EventRecipients recipients;
     int privatePlayerId;
+    bool aside;
 
 public:
     GameEventStorageItem(const ::google::protobuf::Message &_event,
                          int _playerId,
                          EventRecipients _recipients,
-                         int _privatePlayerId = -1);
+                         int _privatePlayerId = -1,
+                         bool _aside = false);
     ~GameEventStorageItem();
 
     [[nodiscard]] const GameEvent &getGameEvent() const
@@ -51,6 +53,11 @@ public:
     [[nodiscard]] int getPrivatePlayerId() const
     {
         return privatePlayerId;
+    }
+    /// Sent by itself after the other events (GameEventStorage::enqueuePrivateAside).
+    [[nodiscard]] bool isAside() const
+    {
+        return aside;
     }
 };
 Q_DECLARE_OPERATORS_FOR_FLAGS(GameEventStorageItem::EventRecipients)
@@ -99,6 +106,9 @@ public:
                           GameEventStorageItem::EventRecipients recipients = GameEventStorageItem::SendToPrivate |
                                                                              GameEventStorageItem::SendToOthers,
                           int _privatePlayerId = -1);
+    /// Queues an event for @p recipientId alone that the others must not even notice: it is sent by itself after the
+    /// other events, so it never changes how those are split into containers.
+    void enqueuePrivateAside(const ::google::protobuf::Message &event, int playerId, int recipientId);
     /// Sends the queued events in order. A container has one private recipient, so a new pair of containers starts
     /// whenever the recipient changes; otherwise the last one would get every player's hidden cards.
     void sendToGame(Server_Game *game);
