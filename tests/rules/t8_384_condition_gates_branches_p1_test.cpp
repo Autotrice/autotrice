@@ -1,6 +1,6 @@
-// t8-384 Condition gates: branches (part 1). A Branch that reads the cards an earlier link remembered (Hallowed
-// Respite, Celestial Reunion, Unexpected Conversion, Caves of Chaos Adventurer) is measured when its first step is
-// reached, from the set the plan hands the guard, so it no longer raises branch:after-<api>.
+// t8-384 Condition gates: branches (part 1). A Branch that reads the cards an earlier link remembered (Unexpected
+// Conversion) is measured when its first step is reached, from the set the plan hands the guard, so it no
+// longer raises branch:after-<api>. Hallowed Respite, Celestial Reunion and Caves of Chaos Adventurer stay manual.
 
 #include <QMap>
 #include <gtest/gtest.h>
@@ -44,9 +44,33 @@ const QString kRespite = QStringLiteral(
     "SVar:X:Remembered$Valid Creature.YouCtrl\n");
 } // namespace
 
-TEST(T8_384ConditionGatesBranchesP1, BranchOnRememberedCardsAfterAMoveIsNotRefusedForTheEarlierLink)
+TEST(T8_384ConditionGatesBranchesP1, BranchAfterAFlickerOfRememberedTargetsStaysManual)
 {
-    EXPECT_FALSE(hasBranchAfter(reasonsOf(kRespite))) << reasonsOf(kRespite).join(' ').toStdString();
+    // The server refuses to read a flickered target back ("would leave the battlefield before this effect").
+    EXPECT_TRUE(hasBranchAfter(reasonsOf(kRespite))) << reasonsOf(kRespite).join(' ').toStdString();
+}
+
+namespace
+{
+QString digBranchWithArm(const char *arm)
+{
+    return QStringLiteral("Name:Test Arm\nManaCost:2 U\nTypes:Sorcery\n"
+                          "A:SP$ Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | "
+                          "SubAbility$ DBBranch\n"
+                          "SVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | TrueSubAbility$ Arm\n"
+                          "SVar:Arm:") +
+           QString::fromLatin1(arm) + QStringLiteral("\nSVar:X:Count$RememberedSize\n");
+}
+} // namespace
+
+TEST(T8_384ConditionGatesBranchesP1, ArmsThatSearchChooseOrAskStayManual)
+{
+    EXPECT_TRUE(hasBranchAfter(reasonsOf(
+        digBranchWithArm("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | Hidden$ True"))));
+    EXPECT_TRUE(
+        hasBranchAfter(reasonsOf(digBranchWithArm("DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose"))));
+    EXPECT_TRUE(hasBranchAfter(reasonsOf(
+        digBranchWithArm("DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ Hand | RememberDiscarded$ True"))));
 }
 
 TEST(T8_384ConditionGatesBranchesP1, BranchOnARememberedSizeAfterADrawAndAMove)
@@ -93,7 +117,7 @@ TEST(T8_384ConditionGatesBranchesP1, CelestialReunionStaysManualForItsChosenType
     EXPECT_TRUE(hasBranchAfter(reasonsOf(text)));
 }
 
-TEST(T8_384ConditionGatesBranchesP1, CavesOfChaosShape)
+TEST(T8_384ConditionGatesBranchesP1, CavesOfChaosStaysManualForItsEffectArms)
 {
     const QString text = QStringLiteral(
         "Name:Test Caves\nManaCost:3 R\nTypes:Creature Human\nPT:5/3\n"
@@ -109,5 +133,6 @@ TEST(T8_384ConditionGatesBranchesP1, CavesOfChaosShape)
         "SVar:STPlay:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
         "Description$ x\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:DungeonsCompleted$Amount\n");
-    EXPECT_FALSE(hasBranchAfter(reasonsOf(text))) << "R:" << reasonsOf(text).join(' ').toStdString();
+    // The arms are Effect links that remember objects: not a plain form a guard can wrap, so it stays manual.
+    EXPECT_TRUE(hasBranchAfter(reasonsOf(text))) << "R:" << reasonsOf(text).join(' ').toStdString();
 }

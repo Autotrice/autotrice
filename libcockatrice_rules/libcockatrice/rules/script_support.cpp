@@ -1369,6 +1369,33 @@ static bool builtInGuardable(const ScriptAbility &ability,
     return true;
 }
 
+/// T8-384: what a registered family's Branch arm must still satisfy, like the built-in forms (the server's
+/// guardedeffect::canGuardHandlerArm): nothing asked or remembered, no Imprinted or ChosenCard read, a Remembered read
+/// only when the plan hands it over, a player choice (`Mode$ TgtChoose`) refused, and a move only from the battlefield
+/// without a search.
+static bool handlerArmPlain(const ScriptAbility &link, const QMap<QString, QString> &svars, bool memoryReadable)
+{
+    static const QSet<QString> asking = {"Choices", "Upto", "OptionalDecider"};
+    for (const auto &pair : link.params) {
+        if (pair.first == QLatin1String("SubAbility")) {
+            continue;
+        }
+        const QString value = pair.second.trimmed() + QLatin1Char(' ') + svars.value(pair.second.trimmed());
+        if (asking.contains(pair.first) ||
+            (pair.first.startsWith(QLatin1String("Remember")) && pair.second.trimmed() != QLatin1String("False")) ||
+            (value.contains(QLatin1String("Remembered")) && !memoryReadable) ||
+            value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard")) ||
+            (pair.first == QLatin1String("Mode") && pair.second.trimmed() == QLatin1String("TgtChoose"))) {
+            return false;
+        }
+    }
+    if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
+        return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
+               !link.has(QStringLiteral("Hidden"));
+    }
+    return true;
+}
+
 /// P1c: the forms a Branch arm may hold beyond builtInGuardable. Mirrors guardedeffect::canGuardArmForm on the server.
 static bool armGuardableForm(const ScriptAbility &link)
 {
@@ -1434,7 +1461,8 @@ static bool branchGuardable(const CardFace &face,
         const bool handlerArm = EffectRegistry::instance().find(link.api) && !link.has(QStringLiteral("ValidTgts")) &&
                                 !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("UnlessCost")) &&
                                 link.api != QLatin1String("PutCounter") && link.api != QLatin1String("RemoveCounter") &&
-                                link.api != QLatin1String("Token") && link.api != QLatin1String("Draw");
+                                link.api != QLatin1String("Token") && link.api != QLatin1String("Draw") &&
+                                handlerArmPlain(link, svars, memoryReadable);
         if (!builtInGuardable(link, svars, false, false, false, memoryReadable) && !armGuardableForm(link) &&
             !handlerArm && link.api != QLatin1String("Cleanup")) {
             return false;
@@ -3842,6 +3870,8 @@ struct ChainFlow
     /// T5b: an earlier rememberer's set may not be there when the gate runs: Token remembers the token groups it
     /// makes, which do not exist while the chain is planned.
     bool rememberedPending = false;
+    /// T8-384: an earlier link moves the targets it remembers (a flicker), which the server refuses to read back.
+    bool rememberedTargetsMoved = false;
     /// IMPRINT-GATE: an earlier link imprints the card it moves (`Imprint$ True` / `ImprintCards$`), so a later
     /// `ConditionDefined$ Imprinted` gate reads the imprinted set when its step is reached.
     bool imprintedPlanned = false;
@@ -4490,7 +4520,8 @@ void checkChain(const CardFace &face,
     // F1-5: unless both arms can be guarded and the condition measured when the first of them is reached.
     if (ability.api == QLatin1String("Branch") && !flow.earlier.isEmpty() &&
         linkfacts::conflicts(linkfacts::branchReads(ability, chainSvars), flow.writes) &&
-        !branchGuardable(face, ability, chainSvars, flow.rememberedPlanned && !flow.rememberedPending)) {
+        !branchGuardable(face, ability, chainSvars,
+                         flow.rememberedPlanned && !flow.rememberedPending && !flow.rememberedTargetsMoved)) {
         reasons.append(QStringLiteral("branch:after-") + flow.earlier);
     }
     if (flow.earlier.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
@@ -5234,6 +5265,9 @@ void checkChain(const CardFace &face,
             } else {
                 flow.rememberedPending = true;
             }
+            if (linkMovesRememberedTargets(ability)) {
+                flow.rememberedTargetsMoved = true;
+            }
         }
         // IMPRINT-GATE: an earlier link imprints cards the resolver can read at step time (the source's imprinted
         // cards, plus the ones the plan keeps in game/effect_handler.h).
@@ -5976,6 +6010,13 @@ void checkTrigger(const CardFace &face,
 bool linkPlansRememberedCards(const ScriptAbility &ability)
 {
     return plansRememberedCards(ability);
+}
+
+bool linkMovesRememberedTargets(const ScriptAbility &ability)
+{
+    const QString targets = ability.param(QStringLiteral("RememberTargets")).trimmed();
+    return ability.api == QLatin1String("ChangeZone") && ability.has(QStringLiteral("ValidTgts")) &&
+           !targets.isEmpty() && targets != QLatin1String("False");
 }
 
 QStringList targetValidTargetingReasons(const QString &targeting, const QString &reasonName)

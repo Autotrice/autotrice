@@ -54,6 +54,10 @@ bool chainRemembers(const CardFace &face, const ScriptAbility &root);
 /// gate read when a later step is reached sees the set. The Branch gate on the server asks the same as the parser.
 bool linkPlansRememberedCards(const ScriptAbility &ability);
 
+/// Whether @p ability moves the targets it remembers (`ChangeZone | ValidTgts$ | RememberTargets$`, a flicker). The
+/// server refuses to read those cards back, so a Branch after such a link stays manual.
+bool linkMovesRememberedTargets(const ScriptAbility &ability);
+
 } // namespace rules
 
 #endif

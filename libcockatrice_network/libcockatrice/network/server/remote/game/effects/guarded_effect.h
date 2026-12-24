@@ -167,6 +167,35 @@ inline bool canGuardArmForm(const rules::ScriptAbility &link)
     return false;
 }
 
+/// T8-384: what a registered family's Branch arm must satisfy besides having no target and no Optional: nothing asked
+/// or remembered, no Imprinted or ChosenCard read, a Remembered read only when the plan hands it over, a player choice
+/// (`Mode$ TgtChoose`) refused, and a move only from the battlefield without a search. Mirrors handlerArmPlain in
+/// script_support.cpp.
+inline bool
+canGuardHandlerArm(const rules::ScriptAbility &link, const QMap<QString, QString> *svars, bool memoryReadable)
+{
+    static const QSet<QString> asking = {"Choices", "Upto", "OptionalDecider"};
+    for (const auto &pair : link.params) {
+        if (pair.first == QLatin1String("SubAbility")) {
+            continue;
+        }
+        const QString value =
+            pair.second.trimmed() + QLatin1Char(' ') + (svars ? svars->value(pair.second.trimmed()) : QString());
+        if (asking.contains(pair.first) ||
+            (pair.first.startsWith(QLatin1String("Remember")) && pair.second.trimmed() != QLatin1String("False")) ||
+            (value.contains(QLatin1String("Remembered")) && !memoryReadable) ||
+            value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard")) ||
+            (pair.first == QLatin1String("Mode") && pair.second.trimmed() == QLatin1String("TgtChoose"))) {
+            return false;
+        }
+    }
+    if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
+        return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
+               !link.has(QStringLiteral("Hidden"));
+    }
+    return true;
+}
+
 /// True when a Branch arm may hold @p link: a plain built-in form, or one of the arm forms above.
 /// T8-384: a Cleanup plans nothing, and a registered family's link is wrapped by the guard like the built-in forms
 /// unless it asks or takes a target of its own. @p memoryReadable: the plan hands the guard the cards an earlier link
@@ -183,7 +212,8 @@ inline bool canGuardArm(const rules::ScriptAbility &link,
                                          link.api == QLatin1String("Token") || link.api == QLatin1String("Draw");
     return canGuardBuiltIn(link, svars, false, memoryReadable) || canGuardArmForm(link) ||
            (hasHandler(link) && !plainFormOutsideHandler && !link.has(QStringLiteral("ValidTgts")) &&
-            !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("UnlessCost")));
+            !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("UnlessCost")) &&
+            canGuardHandlerArm(link, svars, memoryReadable));
 }
 
 /// True when a guard can wrap the effects of @p link: a registered handler family, or a plain built-in form.

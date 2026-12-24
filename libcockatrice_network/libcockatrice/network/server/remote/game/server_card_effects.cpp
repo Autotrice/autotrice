@@ -4887,6 +4887,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // unless a remember form leaves them pending (Token's groups). The parser's flow says the same.
                 bool rememberedPlanned = false;
                 bool rememberedPending = false;
+                bool targetsMoved = false;
                 for (const rules::ScriptAbility &earlier : chain) {
                     bool remembers = false;
                     for (const auto &pair : earlier.params) {
@@ -4895,9 +4896,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     if (remembers) {
                         (rules::linkPlansRememberedCards(earlier) ? rememberedPlanned : rememberedPending) = true;
+                        targetsMoved = targetsMoved || rules::linkMovesRememberedTargets(earlier);
                     }
                 }
-                memoryReadable = rememberedPlanned && !rememberedPending;
+                memoryReadable = rememberedPlanned && !rememberedPending && !targetsMoved;
                 static const QRegularExpression chainState(
                     QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
                 static const QRegularExpression chainStateKeepingMemory(
