@@ -678,6 +678,13 @@ static bool actorParamSupported(const ScriptAbility &ability,
         spec.kind == PlayerSpec::Kind::RememberedPlayers || isRememberedPlayer(who)) {
         return false;
     }
+    // PLACER: the placement is attributed to one player, so a form naming the caster and another player, or every
+    // player but one, stays manual here instead of being refused when the card is played.
+    if (key == QLatin1String("Placer") &&
+        (spec.kind == PlayerSpec::Kind::TargetedAndYou || spec.kind == PlayerSpec::Kind::ChosenAndYou ||
+         spec.kind == PlayerSpec::Kind::NotTargetedPlayer || spec.kind == PlayerSpec::Kind::NonTargetedController)) {
+        return false;
+    }
     if (definedPlayerSupported(who, triggerScope)) {
         return true;
     }

@@ -28,7 +28,9 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -299,6 +301,40 @@ TEST_F(T8_133ActingPlayerReaderPlacerTest, PlacementIsAttributedToThePlacer)
     EXPECT_EQ(theirs->getCounter(theirs->counterIdForType(QStringLiteral("+1/+1"))), 1);
     EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+}
+
+// Whether the parser marks a one-ability script supported (the server then has to be able to run it).
+bool placerSupported(const QString &placer, const QString &prefix = QString(), const QString &ability = QString())
+{
+    const QString text = QStringLiteral("Name:T\nManaCost:1\nTypes:Instant\n") + prefix +
+                         (ability.isEmpty() ? QStringLiteral("A:SP$ PutCounter | ValidTgts$ Creature | ") : ability) +
+                         QStringLiteral("Placer$ ") + placer + QStringLiteral(" | CounterType$ P1P1 | CounterNum$ 1\n");
+    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+    return s.abilities.size() == 1 && s.abilities[0].supported;
+}
+
+TEST(T8_133PlacerParser, OnePlayerFormsAreSupported)
+{
+    EXPECT_TRUE(placerSupported(QStringLiteral("You")));
+    EXPECT_TRUE(placerSupported(QStringLiteral("TargetedController")));
+    EXPECT_TRUE(placerSupported(QStringLiteral("TargetedOwner")));
+    EXPECT_TRUE(placerSupported(
+        QStringLiteral("ThisTargetedPlayer"), {},
+        QStringLiteral("A:SP$ PutCounterAll | ValidTgts$ Player | ValidCards$ Creature | CounterType$ P1P1 | ")));
+}
+
+// Quicksilver Fountain's form needs a trigger that names a player; a spell has none, so it stays manual there.
+TEST(T8_133PlacerParser, TriggeredPlayerOnASpellStaysManual)
+{
+    EXPECT_FALSE(placerSupported(QStringLiteral("TriggeredPlayer")));
+}
+
+TEST(T8_133PlacerParser, ManyPlayerFormsStayManual)
+{
+    for (const char *word : {"Player", "Opponent", "Player.Opponent", "TargetedAndYou", "NonTargeted",
+                             "NonTargetedController", "Remembered"}) {
+        EXPECT_FALSE(placerSupported(QString::fromLatin1(word))) << word;
+    }
 }
 
 TEST_F(T8_133ActingPlayerReaderPlacerTest, SeveralPlayersAsPlacerStayManual)
