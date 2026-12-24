@@ -120,6 +120,7 @@ QString planPumpArm(PlanArmContext &arm,
     }
     // COMBAT-REQS: `CanBlockAny$ True` lifts the one-blocker limit for the turn; blockCapacity reads the buff.
     proto.canBlockAny = link.param(QStringLiteral("CanBlockAny")).trimmed() == QLatin1String("True");
+    proto.canBlockExtra = qMax(0, link.param(QStringLiteral("CanBlockAmount")).trimmed().toInt());
     if (const QString choice = link.param(QStringLiteral("KWChoice")).trimmed(); !choice.isEmpty()) {
         // PUMP-PARAMS: `KWChoice$ Flying,Deathtouch`: the ability's controller picks one keyword as it resolves, and
         // every subject gains that one. The answer is part of the plan, so undo and a replayed resolve see the same
@@ -159,7 +160,7 @@ QString planPumpArm(PlanArmContext &arm,
         proto.exileIfLeaves = true;
     }
     bool hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() ||
-                   proto.exileIfLeaves || proto.canBlockAny;
+                   proto.exileIfLeaves || proto.canBlockAny || proto.canBlockExtra > 0;
     proto.sourceName = nameOf(card);
     bool durationOver = false; // PUMP-DURATIONS: a "for as long as" condition already false: nothing is given
     {
@@ -301,8 +302,8 @@ QString planPumpArm(PlanArmContext &arm,
             if (doubleDef) {
                 proto.addToughness = qMax(0, facts.toughness);
             }
-            hasBuff =
-                proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() || proto.canBlockAny;
+            hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() ||
+                      proto.canBlockAny || proto.canBlockExtra > 0;
         }
         if (hasBuff && !durationOver) {
             step.buffs.append(proto);

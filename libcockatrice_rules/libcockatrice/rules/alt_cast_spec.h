@@ -157,6 +157,7 @@ inline const QString kEntwineModeKey = QStringLiteral("$entwine$");
 struct ExtraCostChoice
 {
     bool has = false;    ///< the face has the keyword
+    bool optional = false; ///< `K:Bargain`: the last option is "Don't pay" (an empty cost); the sacrifice is option 0
     QList<Cost> options; ///< one per cost field, in script order (an unusable field is kept so indexes stay aligned)
     QStringList texts;   ///< each option as written, for the prompt
     QStringList reasons; ///< why an option can't be used (`cost:Blight`, `cost:two-picks`, `cost:X`); none when all can
