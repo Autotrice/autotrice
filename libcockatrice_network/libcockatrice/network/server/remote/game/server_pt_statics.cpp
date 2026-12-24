@@ -15,6 +15,7 @@
 
 #include <QList>
 #include <QPair>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
@@ -84,6 +85,29 @@ QString printedPtToRestore(const Server_Card *card, const rules::CardFace &face)
     return (card->getPT().isEmpty() || card->getPT() == face.pt) ? QString() : face.pt;
 }
 
+/// Marks which cards of @p board's graveyards belong to the chosen player (`ChosenCtrl`). The board was built from
+/// @p players for @p controller; it lists the opponents' graveyards as one, player by player in that order.
+void markChosenGraveyard(rules::BoardView &board,
+                         const QList<Server_Player *> &players,
+                         const Server_Player *controller,
+                         int chosenPlayerId)
+{
+    const auto mark = [chosenPlayerId](rules::CardFacts &facts, const Server_Player *owner) {
+        facts.chosenPlayerKnown = true;
+        facts.controlledByChosenPlayer = owner->getPlayerId() == chosenPlayerId;
+    };
+    for (rules::CardFacts &facts : board.yourGraveyard) {
+        mark(facts, controller);
+    }
+    int next = 0;
+    for (const Server_Player *player : players) {
+        const Server_CardZone *grave = player == controller ? nullptr : player->getZones().value(ZoneNames::GRAVE);
+        for (int i = 0; grave && i < grave->getCards().size() && next < board.oppGraveyards.size(); ++i) {
+            mark(board.oppGraveyards[next++], player);
+        }
+    }
+}
+
 void populateSourceBoard(rules::BoardView &board,
                          const QList<Server_Player *> &players,
                          const rules::CardScriptLibrary &library,
@@ -94,6 +118,11 @@ void populateSourceBoard(rules::BoardView &board,
 {
     if (chosenPlayerId) {
         board.chosenPlayerId = chosenPlayerId;
+        board.chosenPlayerLeft =
+            std::none_of(players.cbegin(), players.cend(), [&chosenPlayerId](const Server_Player *other) {
+                return other->getPlayerId() == *chosenPlayerId;
+            });
+        markChosenGraveyard(board, players, player, *chosenPlayerId);
     }
     if (const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
         board.yourLife = life->getCount();
