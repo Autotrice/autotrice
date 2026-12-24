@@ -360,6 +360,8 @@ struct AlternativeCostStatic
     /// cost plus returning an unblocked attacker you control (the one pick): a permanent enters tapped and attacking
     /// the defender of that attacker.
     bool sneak = false;
+    /// `CastMode$` (Spectacle, Web-slinging): the mode the cast records on the spell when this cost is paid.
+    QString castMode;
     QString effectZone = QStringLiteral("All"); ///< `EffectZone$`: where the card can be cast from this way
     /// `Announce$ X`: X is announced for the cost. Read when a pick's `cmcEQX` fills it (the Shoals) or when the mana
     /// cost itself has X; the server then records the value as the spell's X.
