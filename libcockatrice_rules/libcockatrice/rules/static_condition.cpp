@@ -394,14 +394,11 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result, b
             }
             result.presentPlayer = QStringLiteral("You");
         } else if (selector != QLatin1String("Card")) {
-            if (zone == QLatin1String("Hand") && result.presentSelector.unsupported.isEmpty()) {
-                // A hand is hidden, but the server knows the caster's own cards: a typed selector is matched
-                // against them (BoardView::yourHand). A caller that only knows the size leaves it Unknown.
+            // #2999: Accept a Hand-zone typed selector only when PresentPlayer$ You is explicitly set
+            // and not on trigger conditions where the server cannot check hand contents.
+            if (zone == QLatin1String("Hand") && !triggerGate && result.presentSelector.unsupported.isEmpty() &&
+                result.presentPlayer == QLatin1String("You")) {
                 result.presentHandNeedsFacts = true;
-                if (result.presentPlayer == QLatin1String("Opponent")) {
-                    result.reasons.append(QStringLiteral("zone:") + zone);
-                }
-                result.presentPlayer = QStringLiteral("You");
             } else {
                 result.reasons.append(QStringLiteral("zone:") + zone);
             }
