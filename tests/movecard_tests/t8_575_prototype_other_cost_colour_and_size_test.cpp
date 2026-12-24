@@ -11,8 +11,8 @@
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
-#include "game/server_rules_support.h"
 #include "game/server_rules_capabilities.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -118,7 +118,8 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"proxy", "Name:Test Proxy\nManaCost:6 U\nTypes:Artifact Creature Construct\nPT:4/3\nK:Prototype:1 U U:2:1\n"},
-    {"twin", "Name:Test Twin\nManaCost:3 U\nTypes:Sorcery\nA:SP$ CopySpellAbility | ValidTgts$ Creature | TargetType$ Spell\n"},
+    {"twin",
+     "Name:Test Twin\nManaCost:3 U\nTypes:Sorcery\nA:SP$ CopySpellAbility | ValidTgts$ Creature | TargetType$ Spell\n"},
 };
 
 std::string makeDeck()
