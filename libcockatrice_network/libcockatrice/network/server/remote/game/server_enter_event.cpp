@@ -88,8 +88,8 @@ struct ExistingLossResult
 
 bool hasBattlefieldEffectZone(const rules::ScriptAbility &ability)
 {
-    if (ability.has(QStringLiteral("AffectedZone")) &&
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+    // `AffectedZone$ All` (Conspiracy) includes the battlefield.
+    if (!rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
         return false;
     }
     if (ability.has(QStringLiteral("EffectZone")) &&

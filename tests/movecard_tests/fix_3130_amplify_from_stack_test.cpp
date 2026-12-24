@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -115,6 +116,19 @@ const char *kScripts[][2] = {
     {"tooth", "Name:Test Nail\nManaCost:5 G G\nTypes:Sorcery\n" // Tooth and Nail's second mode
               "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 2 | "
               "SpellDescription$ Put up to two creature cards from your hand onto the battlefield.\n"},
+    {"adaptation", "Name:Arcane Adaptation\nManaCost:2 U\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddType$ ChosenType\n"},
+    {"conspiracy", "Name:Conspiracy\nManaCost:3 B B\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddType$ ChosenType | "
+                   "RemoveCreatureTypes$ True\n"},
+    {"scales", "Name:Hardened Scales\nManaCost:G\nTypes:Enchantment\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
+               "ValidCounterType$ P1P1 | ReplaceWith$ AddOneMoreCounters\n"
+               "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
+               "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"uncertain", "Name:Test Uncertain Type\nManaCost:2 U\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Creature | AddType$ Artifact | CheckSVar$ Bogus | "
+                  "SVarCompare$ GE1\nSVar:Bogus:Count$BogusUnsupported\n"},
     {"beast", "Name:Test Beast\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\n"},
     {"soldier", "Name:Test Soldier\nManaCost:1 W\nTypes:Creature Soldier\nPT:1/1\n"},
     {"shifter", "Name:Test Shifter\nManaCost:1\nTypes:Creature Shapeshifter\nPT:1/1\nK:Changeling\n"},
@@ -124,7 +138,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Canopy Crawler", "Canopy Crawler", "Kilnmouth Dragon", "Thunder-Thrash Elder", "Clone",
-                             "Test Nail", "Test Beast", "Test Beast", "Test Shifter"}) {
+                             "Test Nail", "Arcane Adaptation", "Conspiracy", "Hardened Scales", "Test Uncertain Type",
+                             "Test Beast", "Test Beast", "Test Shifter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -203,6 +218,13 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+    }
+
+    void startAgain()
+    {
+        delete game;
+        game = nullptr;
+        startGame();
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -494,6 +516,66 @@ TEST_F(AmplifyStackTest, CardsEnteringTogetherDoNotRevealEachOther)
         EXPECT_EQ(p1p1(card), 1);
     }
     EXPECT_NE(named(players[0], ZoneNames::HAND, "Test Beast"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_FALSE(game->hasResolveHistory()); // one undo
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
+    EXPECT_NE(named(players[0], ZoneNames::HAND, "Canopy Crawler"), nullptr);
+}
+
+/// "Creatures you control are the chosen type ... the same is true for creature cards you own" (AffectedZone$ All): the
+/// entering card and the hand cards both have the type, from the stack as by hand.
+TEST_F(AmplifyStackTest, ATypeGivenInEveryZoneIsShared)
+{
+    for (const char *enchantment : {"Arcane Adaptation", "Conspiracy"}) {
+        for (const bool fromStack : {true, false}) {
+            SCOPED_TRACE(std::string(enchantment) + (fromStack ? ", from the stack" : ", by hand"));
+            startAgain();
+            Server_Card *changer = move(players[0], toHand(players[0], enchantment), ZoneNames::TABLE);
+            ASSERT_NE(changer, nullptr);
+            changer->setChosenType("Zombie");
+            Server_Card *crawler = toHand(players[0], "Canopy Crawler");
+            toHand(players[0], "Test Soldier");
+            Server_Card *moved = move(players[0], crawler, fromStack ? ZoneNames::STACK : ZoneNames::TABLE);
+            if (fromStack) {
+                ASSERT_EQ(resolve(players[0], moved), Response::RespOk);
+            }
+            expectRevealOffer(players[0], {"Test Soldier"});
+            ASSERT_NE(game->getPendingResolve(), nullptr);
+            ASSERT_EQ(answer(players[0], {0}), Response::RespOk);
+            EXPECT_EQ(p1p1(named(players[0], ZoneNames::TABLE, "Canopy Crawler")), 1);
+        }
+    }
+}
+
+TEST_F(AmplifyStackTest, CounterReplacementsApply)
+{
+    ASSERT_NE(move(players[0], toHand(players[0], "Hardened Scales"), ZoneNames::TABLE), nullptr);
+    Server_Card *spell = move(players[0], toHand(players[0], "Canopy Crawler"), ZoneNames::STACK);
+    toHand(players[0], "Test Beast");
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    expectRevealOffer(players[0], {"Test Beast"});
+    ASSERT_EQ(answer(players[0], {0}), Response::RespOk);
+    EXPECT_EQ(p1p1(named(players[0], ZoneNames::TABLE, "Canopy Crawler")), 2);
+}
+
+/// When the server can't tell its creature types, it enters and Amplify is left to the player, who is told.
+TEST_F(AmplifyStackTest, UnknownCreatureTypesLeaveItToThePlayerWithANotice)
+{
+    ASSERT_NE(move(players[0], toHand(players[0], "Test Uncertain Type"), ZoneNames::TABLE), nullptr);
+    Server_Card *spell = move(players[0], toHand(players[0], "Canopy Crawler"), ZoneNames::STACK);
+    toHand(players[0], "Test Beast");
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(p1p1(named(players[0], ZoneNames::TABLE, "Canopy Crawler")), 0);
+    QStringList reasons;
+    for (const auto *item : last->getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+            reasons.append(QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason()));
+        }
+    }
+    EXPECT_EQ(reasons.join("; "), "amplifies by hand: its creature types are not known");
 }
 
 /// A Clone that becomes a copy as it enters amplifies with the copied creature types.
