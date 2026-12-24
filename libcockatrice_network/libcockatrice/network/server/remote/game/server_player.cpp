@@ -993,6 +993,10 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                     mod.activator == rules::CostModifier::Activator::Any ||
                     (mod.activator == rules::CostModifier::Activator::You && participant == player) ||
                     (mod.activator == rules::CostModifier::Activator::Opponent && participant != player);
+                if (mod.activator == rules::CostModifier::Activator::Remembered) {
+                    out.unknown = true; // a remembered player is only known to an effect's static, not a printed one
+                    continue;
+                }
                 if (!activatorApplies) {
                     continue;
                 }
@@ -2751,6 +2755,13 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         }
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
         spell->setExtraCostChoice(index);
+        if (const serverrules::FaceChoice chosenFace =
+                serverrules::chooseFace(*game->getRoom()->getServer()->getCardScriptLibrary(), spell)) {
+            // KW-BARGAIN: the answer is the bargained state; the resolve does not ask it again.
+            if (rules::ExtraCostChoice::forFace(chosenFace.script->faces[chosenFace.face]).optional) {
+                spell->setBargained(index == 0 ? 1 : 0);
+            }
+        }
         static const QString extraPrefix = QStringLiteral("Chosen additional cost: ");
         QStringList extraLines;
         for (const QString &line : spell->getAnnotation().split(QLatin1Char('\n'))) {

@@ -1524,8 +1524,7 @@ QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player
     if (owner->getConceded()) {
         return QStringLiteral("the owner of %1 has left the game; remove it by hand").arg(nameOf(permanent));
     }
-    // The way back to the owner's battlefield refuses cards that are attached or have attachments, which
-    // would leave the card behind and stop the rest of the move.
+    // A stolen permanent that is attached or has attachments is left to the players.
     if (owner != battlefield && (permanent->getParentCard() || !permanent->getAttachedCards().isEmpty())) {
         return QStringLiteral("%1 is attached or has attachments; resolve it by hand").arg(nameOf(permanent));
     }
@@ -1555,6 +1554,18 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
         mover, ges, from, QList<const CardToMove *>(moves.cbegin(), moves.cend()), to, x, toTable ? kAutoTableRow : 0);
     qDeleteAll(moves);
     return result;
+}
+
+Response::ResponseCode leaveBattlefield(GameEventStorage &ges,
+                                        Server_Player *holder,
+                                        Server_Player *owner,
+                                        const QList<Server_Card *> &cards,
+                                        const QString &destination,
+                                        int x)
+{
+    const Server_AbstractPlayer::CrossOwnerMoves cross(owner);
+    return moveCards(ges, owner, holder->getZones().value(ZoneNames::TABLE), cards,
+                     owner->getZones().value(destination), x);
 }
 
 ResolveSnapshotCard
@@ -3748,13 +3759,16 @@ int replacedDamageAmount(Server_Game *game,
     // One DamageAmount line's steps, read against its holder's side of the table. An undecidable gate or count leaves
     // the line out (the damage is dealt).
     const auto applyLine = [&](const rules::CardFace &lineFace, const Server_Card *holder, Server_Player *holderPlayer,
-                               const rules::ScriptAbility &line, const rules::ReplacementSpec &spec) {
+                               const rules::ScriptAbility &line, const rules::ReplacementSpec &spec,
+                               std::optional<int> chosenNumber = std::nullopt) {
         int lineAmount = spec.damageAmount.amount;
         if (spec.damageAmount.filter.condition.conditional || !spec.damageAmount.amountVar.isEmpty()) {
             const QList<Server_Player *> live = serverrules::livePlayers(game);
             rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
                                                              serverrules::anyTypeChangingStatic(live, library));
             board.yourTurn = game->getActivePlayer() == holderPlayer->getPlayerId();
+            board.chosenNumber =
+                chosenNumber; // an Effect's `SetChosenNumber$`, read by `Plus.Y` with Y:Count$ChosenNumber
             const rules::StaticCondition &gate = spec.damageAmount.filter.condition;
             if (gate.conditional && gate.evaluate(gate.measure(board, lineFace.svars)) != rules::Match::Yes) {
                 return;
@@ -3890,7 +3904,7 @@ int replacedDamageAmount(Server_Game *game,
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
-            applyLine(*entry.face, entry.card, entry.controller, entry.lines[i], spec);
+            applyLine(*entry.face, entry.card, entry.controller, entry.lines[i], spec, entry.chosenNumber);
         }
     }
     // Two lines that turn this damage into the same counters: whichever applies first leaves nothing for the other, so

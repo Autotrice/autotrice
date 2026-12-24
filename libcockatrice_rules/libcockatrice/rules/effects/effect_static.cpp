@@ -796,6 +796,33 @@ ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk)
     return line;
 }
 
+ScriptAbility extraTurnDelayedTriggerLine(const QString &svarValue, const QString &executeSvar)
+{
+    const QString trimmed = svarValue.trimmed();
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+    const QString wrapped = isDelayedTriggerLine(trimmed) ? trimmed : QStringLiteral("DB$ DelayedTrigger | ") + trimmed;
+    ScriptAbility line = effectTriggerLine(wrapped, true);
+    if (!line.isValid() || line.kind != QLatin1String("Mode")) {
+        return {};
+    }
+    const QString exec = executeSvar.trimmed();
+    if (!exec.isEmpty()) {
+        bool found = false;
+        for (auto &pair : line.params) {
+            if (pair.first == QLatin1String("Execute")) {
+                pair.second = exec;
+                found = true;
+            }
+        }
+        if (!found) {
+            line.params.append({QStringLiteral("Execute"), exec});
+        }
+    }
+    return line;
+}
+
 namespace
 {
 /// Whether the Execute chain @p execute of an Effect's trigger is only "the Effect exiles itself".
@@ -1322,6 +1349,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "TargetMin",       "TargetMax",     "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
         "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon",         "Abilities"};
     spec.reasons = checkLinkParams(link, allowed, false);
+    // `Defined$ You` is validated below (lines 1403-1410); checkAbilityLink strips `defined:Effect.You`, so strip it
+    // here too so direct callers of EffectStaticSpec::parse (effect_static_handler.cpp) agree with checkSupport().
+    spec.reasons.removeAll(QStringLiteral("defined:Effect.You"));
     // `Boon$ True`: the effect's trigger is a one-time boon, removed once it resolves. `False` is Forge's default.
     if (link.has(QStringLiteral("Boon"))) {
         const QString value = link.param(QStringLiteral("Boon")).trimmed();
@@ -1698,7 +1728,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         if (link.has(QStringLiteral("ReplacementEffects"))) {
             // The replacement lines and the bodies they name (ReplaceWith / SubAbility) are where a counter amount
             // reads the number; a line without it reads nothing.
-            read = read || effectLinesText(link, svars).contains(QLatin1String("ChosenNumber"));
+            // A body can read it through a helper SVar (`VarValue$ ReplaceCount$DamageAmount/Plus.Y`,
+            // `Y:Count$ChosenNumber`), so each line is followed through its SVar names, not searched for the word.
+            const QString linesText = effectLinesText(link, svars);
+            read = read || linesText.contains(QLatin1String("ChosenNumber"));
+            for (const QString &text : linesText.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                read = read || readsChosenNumber(ScriptAbility::parse(text), svars);
+            }
         }
         if (!readerOk || !read) {
             spec.reasons.append(QStringLiteral("param:Effect.SetChosenNumber.reader"));
@@ -2227,6 +2263,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                                              value.contains(QLatin1String("RememberedPlayerCtrl")) ||
                                                              value.contains(QLatin1String("ControlledBy Remembered"))));
             }
+        }
+        // t8-231 p2: `Activator$ Player.IsRemembered` on a ReduceCost/RaiseCost reads the remembered players. A link
+        // with no ValidTgts of its own remembers its parent's target (Will Kenrith's Draw target); whether that is a
+        // player is only known at resolve, where the handler refuses a card target.
+        const QString staticMode = ability.param(QStringLiteral("Mode"));
+        if ((staticMode == QLatin1String("ReduceCost") || staticMode == QLatin1String("RaiseCost")) &&
+            ability.param(QStringLiteral("Activator")).trimmed() == QLatin1String("Player.IsRemembered") &&
+            staticSvar.count(QLatin1String("IsRemembered")) == 1 &&
+            (spec.remembersPlayer ||
+             (spec.remembersParentTarget && spec.rememberObjects == QLatin1String("Targeted")))) {
+            readsRememberedPlayer = true;
         }
         if ((staticSvar.contains(QLatin1String("IsRemembered")) ||
              staticSvar.contains(QLatin1String("ExiledWithSource"))) &&

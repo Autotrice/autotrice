@@ -281,9 +281,8 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *table = battlefield->getZones().value(ZoneNames::TABLE);
-        Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
         Server_CardZone *to = owner->getZones().value(destination);
-        if (!table || !ownerTable || !to || table->getCard(card->getId()) != card) {
+        if (!table || !to || table->getCard(card->getId()) != card) {
             return;
         }
         ResolveUndoStep undoStep;
@@ -312,12 +311,7 @@ public:
                                                      battlefield->getPlayerId(), card->getId()});
             }
         }
-        // A card can only move to another player's battlefield, so one controlled by someone else first goes back
-        // to its owner's battlefield (as on concede), then to the owner's zone.
-        if (battlefield != owner) {
-            moveCards(ges, battlefield, table, {card}, ownerTable, 0);
-        }
-        moveCards(ges, owner, ownerTable, {card}, to, x);
+        effectsupport::leaveBattlefield(ges, battlefield, owner, {card}, destination, x);
         ResolveSnapshotCard &snap = undoStep.leftBattlefield.last();
         if (!snap.wasToken && destination != QLatin1String(ZoneNames::DECK)) {
             snap.movedCardId = card->getId();
@@ -427,6 +421,14 @@ bool readsExiledWith(const rules::CardFace *face)
                line.param(QStringLiteral("GainsTriggerAbsOf")).contains(QLatin1String("ExiledWithSource")) ||
                (line.api == QLatin1String("Play") &&
                 line.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource"))) ||
+               // `Mode$ CantBeCast | ValidCard$ Card.sharesNameWith ExiledWith` (and the `Remembered.ExiledWithSource`
+               // / `ValidExile Card.ExiledWithSource` spellings): the static reads the cards the host exiled.
+               (line.api == QLatin1String("CantBeCast") &&
+                (line.param(QStringLiteral("ValidCard")).contains(QLatin1String("sharesNameWith ExiledWith")) ||
+                 line.param(QStringLiteral("ValidCard"))
+                     .contains(QLatin1String("sharesNameWith Remembered.ExiledWithSource")) ||
+                 line.param(QStringLiteral("ValidCard"))
+                     .contains(QLatin1String("sharesNameWith ValidExile Card.ExiledWithSource")))) ||
                // A copy of the cards a selector names in exile (`ValidExile Card.ExiledWithSource`).
                (line.api == QLatin1String("CopyPermanent") &&
                 line.param(QStringLiteral("Defined")).contains(QLatin1String("ExiledWithSource"))) ||
@@ -1266,7 +1268,8 @@ QString stackLeaveDestination(const EffectPlanContext &ctx, const Server_Card *c
         (face &&
          (rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
           rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None ||
-          rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None)) ||
+          rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None ||
+          rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Aftermath).kind != rules::AltCastSpec::None)) ||
         (ctx.library && ctx.game &&
          (grantedGraveyardAltOf(ctx.game, *ctx.library, card, rules::AltCastSpec::Harmonize).kind !=
               rules::AltCastSpec::None ||
@@ -2345,12 +2348,23 @@ public:
         const bool remembersLibraryPick = keepsPick && spec.rememberChanged &&
                                           destination == QLatin1String(ZoneNames::DECK) && !spec.hasLibraryPosition &&
                                           !spec.tapped;
+        // t8-084: the caster searching a targeted player's library remembers what they found (Grinning Totem,
+        // Praetor's Grasp): planSearchBy remembers the chosen cards whoever owns the library.
+        const bool casterSearchRemembers =
+            playerPick && spec.rememberChanged && origin == QLatin1String(ZoneNames::DECK) &&
+            destination != QLatin1String(ZoneNames::DECK) && !spec.imprint && !spec.hasLibraryPosition &&
+            !spec.reorder && (spec.chooser == QLatin1String("You") || (spec.chooser.isEmpty() && pickOwner.isEmpty()));
+        // t8-084: `Chooser$ Targeted` on a pick from the targeted player's hand names the same player as
+        // `DefinedPlayer$ Targeted`, so its imprint is kept on the source the same way (Parallax Nexus).
+        const bool chooserKeepsPick =
+            playerPick && pickOwner.isEmpty() && origin == QLatin1String(ZoneNames::HAND) &&
+            (spec.chooser == QLatin1String("Targeted") || spec.chooser == QLatin1String("TargetedPlayer"));
         if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch) ||
             // A target player's pick is remembered only from a hand or graveyard into a public zone, and never with
             // ForgetOtherRemembered$ (each of several players would forget the one before). Q2a: or a library card
             // the caster searches for and remembers in place (Knowledge Exploitation).
-            (playerPick && ((!keepsPick && spec.imprint) || spec.forgetOtherRemembered ||
-                            (spec.rememberChanged && !remembersLibraryPick &&
+            (playerPick && ((!keepsPick && !chooserKeepsPick && spec.imprint) || spec.forgetOtherRemembered ||
+                            (spec.rememberChanged && !remembersLibraryPick && !casterSearchRemembers &&
                              ((origin != QLatin1String(ZoneNames::HAND) && origin != QLatin1String(ZoneNames::GRAVE)) ||
                               (destination != QLatin1String(ZoneNames::TABLE) &&
                                destination != QLatin1String(ZoneNames::EXILE)))))) ||

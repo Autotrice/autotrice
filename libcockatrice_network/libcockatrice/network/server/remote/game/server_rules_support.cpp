@@ -2718,6 +2718,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.exerted = card->getExerted();
         facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
         facts.evoked = card->isEvoked();
+        facts.blitzedKnown = true; // as evoked
+        facts.blitzed = card->isBlitzed();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
@@ -2764,6 +2766,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         if (card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
             facts.controlledSinceTurnKnown = true;
             facts.controlledSinceTurnStart = !card->getSummoningSick();
+            // ECHO: `cameUnderControlSinceLastUpkeep`: stamped after its controller's previous upkeep began. A card
+            // with no stamp (placed by hand) stays unknown.
+            const Server_AbstractPlayer *holder = card->getZone()->getPlayer();
+            if (holder && holder->getGame() && card->getControlStamp() != 0) {
+                facts.cameUnderControlKnown = true;
+                facts.cameUnderControlSinceUpkeep =
+                    card->getControlStamp() > holder->getGame()->getUpkeepMarks(holder->getPlayerId()).first;
+            }
         }
         // THIS-TURN-ENTERED: read the turn history's record of the card; unknown outside a game or with automation off.
         if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
@@ -5136,6 +5146,11 @@ rules::Match gateConditionHolds(Server_Game *game,
     }
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+    }
+    // The X the server charged when the source was cast (`Count$xPaid`, Ravenous): kept while it is on the battlefield.
+    if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+        source->getXPaid() >= 0) {
+        board.xPaid = source->getXPaid();
     }
     if (source) {
         board.sourceIdentity = reinterpret_cast<quintptr>(source); // Q1b: `CastSaSource` in cast-history counts

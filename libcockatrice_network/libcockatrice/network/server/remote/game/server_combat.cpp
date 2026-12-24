@@ -541,11 +541,17 @@ int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, co
     // COMBAT-REQS: `CanBlockAny$ True` from a resolved Pump is an until-end-of-turn buff on this creature, read
     // like the static's grant above.
     const int controllerId = controller ? controller->getPlayerId() : -1;
+    int buffExtra = 0;
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (buff.canBlockAny && buff.targetPlayerId == controllerId && buff.targetCardId == card->getId()) {
+        if (buff.targetPlayerId != controllerId || buff.targetCardId != card->getId()) {
+            continue;
+        }
+        if (buff.canBlockAny) {
             return std::numeric_limits<int>::max();
         }
+        buffExtra += buff.canBlockExtra;
     }
+    capacity += buffExtra;
     std::optional<bool> typesMutable;
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {

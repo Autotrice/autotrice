@@ -4,6 +4,8 @@
 
 #include "gap_report.h"
 
+#include <algorithm>
+
 namespace rules
 {
 
@@ -125,13 +127,15 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Retrace; // KW-RETRACE
     } else if (name == QLatin1String("Jump-start")) {
         spec.kind = JumpStart; // KW-JUMPSTART
+    } else if (name == QLatin1String("Aftermath")) {
+        spec.kind = Aftermath; // KW-AFTERMATH
     } else if (name == QLatin1String("Splice")) {
         spec.kind = Splice; // SPLICE: an additional cost of the spell it is spliced onto
     } else {
         return spec;
     }
 
-    if (spec.kind == Retrace || spec.kind == JumpStart) {
+    if (spec.kind == Retrace || spec.kind == JumpStart || spec.kind == Aftermath) {
         // KW-RETRACE / KW-JUMPSTART: bare keywords. The cost is the card's own (read from the face by the server)
         // plus one discard, so there is no cost field to read here.
         if (fields.size() > 1) {
@@ -309,6 +313,22 @@ ModeOrTargetCost ModeOrTargetCost::firstSupported(const CardFace &face, Kind wan
 ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
 {
     ExtraCostChoice out;
+    // KW-BARGAIN (CR 702.166): "as you cast this spell, you may sacrifice an artifact, enchantment, or token". An
+    // optional additional cost: the sacrifice, or "Don't pay" (an empty cost). The answer records the bargained state.
+    if (face.keywords.contains(QStringLiteral("Bargain")) &&
+        !std::any_of(face.keywords.begin(), face.keywords.end(),
+                     [](const QString &line) { return line.startsWith(QLatin1String("AlternateAdditionalCost")); })) {
+        const QString text = QStringLiteral("Sac<1/Artifact;Enchantment;Card.token/artifact, enchantment, or token>");
+        const Cost cost = Cost::parse(text);
+        out.has = true;
+        out.optional = true;
+        out.options.append(cost);
+        out.texts.append(text);
+        out.reasons.append(extraCostOptionProblems(cost));
+        out.options.append(Cost());
+        out.texts.append(QStringLiteral("Don't pay"));
+        return out;
+    }
     for (const QString &line : face.keywords) {
         const QStringList fields = line.split(QLatin1Char(':'));
         if (fields.first().trimmed() != QLatin1String("AlternateAdditionalCost")) {
@@ -535,6 +555,17 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
     if (selector.isEmpty() || selector == QLatin1String("CARDNAME") || selector.contains(QLatin1Char(','))) {
         reasons.append(tag + QStringLiteral(":") + (selector.isEmpty() ? QStringLiteral("selector") : selector));
         return false;
+    }
+    // `A;B;Card.token` (Bargain's "artifact, enchantment, or token"): Forge's ';' is the selector's OR, handed to it
+    // whole.
+    if (selector.contains(QLatin1Char(';'))) {
+        QString joined = selector;
+        joined.replace(QLatin1Char(';'), QLatin1Char(','));
+        pick.selector = ValidSelector::parse(joined);
+        for (const QString &bad : pick.selector.unsupported) {
+            reasons.append(QStringLiteral("valid:") + bad);
+        }
+        return pick.selector.isSupported();
     }
     // Colour words are answered here (the selector code has no colours): "Card.Blue+Other".
     QString base = selector;

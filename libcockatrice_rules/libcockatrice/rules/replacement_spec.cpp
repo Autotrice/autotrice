@@ -2980,8 +2980,17 @@ static const QSet<QString> &damageChainApis()
 {
     static const QSet<QString> apis = {"PutCounter", "RemoveCounter", "DealDamage", "ChangeZone", "ImmediateTrigger",
                                        "GainLife",   "Mill",          "Draw",       "Token",      "Dig",
-                                       "HealDamage", "Cleanup"};
+                                       "HealDamage", "Cleanup",       "Destroy",    "Sacrifice"};
     return apis;
+}
+
+/// t8-597: Forge's "the Effect is used up" tail: `ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile`.
+static bool isSelfExileTailLink(const ScriptAbility &link)
+{
+    return link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("ChangeZone") &&
+           link.params.size() == 3 && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+           link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+           link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
 }
 
 /// t5b: one link of a DamageDone run chain: a PutCounter / RemoveCounter / GainLife / Draw / Token / Dig / Mill /
@@ -3006,9 +3015,12 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
     }
     if (link.api == QLatin1String("RemoveCounter")) {
         // Only one fixed kind of counter: taking "any" needs a choice the body doesn't make.
-        static const QSet<QString> keys = {"Defined",    "CounterType",      "CounterNum",
+        // t8-597: RememberRemoved$ is read by the Sacrifice link that follows (damageChainOk allows nothing else
+        // after it); ReplacedTarget is the damaged card.
+        static const QSet<QString> keys = {"Defined",    "CounterType",      "CounterNum",      "RememberRemoved",
                                            "SubAbility", "SpellDescription", "StackDescription"};
-        static const QStringList forms = {"Self", "EffectSource", "Equipped", "Remembered", "Enchanted"};
+        static const QStringList forms = {"Self",       "EffectSource", "Equipped",
+                                          "Remembered", "Enchanted",    "ReplacedTarget"};
         const QString type = link.param(QStringLiteral("CounterType")).trimmed();
         return onlyKeys(link, keys) && whoOk(forms) && !type.isEmpty() && type != QLatin1String("Any") &&
                type != QLatin1String("All") && !type.contains(QLatin1Char(',')) &&
@@ -3021,6 +3033,10 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
                                           "Opponent", "Player"};
         return onlyKeys(link, keys) && forms.contains(who) &&
                damageBodyAmountOk(face, link.param(QStringLiteral("NumDmg")), true);
+    }
+    if (link.api == QLatin1String("ChangeZone") && isSelfExileTailLink(link)) {
+        // The server retires the Effect that holds the line; parseDamageChain keeps this tail to an Effect's line.
+        return true;
     }
     if (link.api == QLatin1String("ChangeZone")) {
         // The move handler judges the parameters; only the card words a DamageDone body can name are allowed here.
@@ -3063,6 +3079,30 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
                 damageBodyAmountOk(face, link.param(QStringLiteral("TriggerAmount")), true)) &&
                (!link.has(QStringLiteral("RememberSVarAmount")) ||
                 damageBodyAmountOk(face, link.param(QStringLiteral("RememberSVarAmount")), true));
+    }
+    if (link.api == QLatin1String("Destroy")) {
+        // t8-597: the damaged card (or the remembered one) is destroyed instead (Kill-Suit Cultist's Effect). A
+        // regeneration shield is respected: NoRegen and the other keys stay out.
+        static const QSet<QString> keys = {"Defined", "SubAbility", "SpellDescription", "StackDescription"};
+        return onlyKeys(link, keys) && (who == QLatin1String("ReplacedTarget") || who == QLatin1String("Remembered") ||
+                                        who == QLatin1String("Self"));
+    }
+    if (link.api == QLatin1String("Sacrifice")) {
+        // t8-597: "if you can't, sacrifice it": the holder itself, no choice. With a gate it reads "fewer counters
+        // came off than asked" (`Count$RememberedSize` < the damage amount); the server needs that removal first.
+        static const QSet<QString> keys = {"SacValid",   "ConditionCheckSVar", "ConditionSVarCompare",
+                                           "SubAbility", "SpellDescription",   "StackDescription"};
+        if (!onlyKeys(link, keys) || link.param(QStringLiteral("SacValid")).trimmed() != QLatin1String("Self")) {
+            return false;
+        }
+        if (!link.has(QStringLiteral("ConditionCheckSVar")) && !link.has(QStringLiteral("ConditionSVarCompare"))) {
+            return true;
+        }
+        const QString compare = link.param(QStringLiteral("ConditionSVarCompare")).trimmed();
+        return face.svars.value(link.param(QStringLiteral("ConditionCheckSVar")).trimmed()).trimmed() ==
+                   QLatin1String("Count$RememberedSize") &&
+               compare.startsWith(QLatin1String("LT")) &&
+               face.svars.value(compare.mid(2)).trimmed() == QLatin1String("ReplaceCount$DamageAmount");
     }
     if (link.api == QLatin1String("Cleanup")) {
         // Forge's bookkeeping tail: it only clears plan-local memory, which the server does itself.
@@ -3116,9 +3156,17 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
 {
     QSet<QString> seen;
     ScriptAbility link = first;
+    bool removedRemembered = false;
     for (int count = 0; link.isValid(); ++count) {
         if (count >= 8 || !damageChainLinkOk(face, link)) {
             return false;
+        }
+        // t8-597: the removed count is only read by a Sacrifice gate; any other link reading it is not planned.
+        if (removedRemembered && link.api != QLatin1String("Sacrifice") && link.api != QLatin1String("Cleanup")) {
+            return false;
+        }
+        if (link.api == QLatin1String("RemoveCounter") && link.has(QStringLiteral("RememberRemoved"))) {
+            removedRemembered = true;
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {
@@ -3221,6 +3269,16 @@ static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, Repla
             filterLine.params.append({key, value});
         }
     }
+    // t8-597: the self-exile tail ends an Effect; a permanent's own line has no Effect to end.
+    if (!effectHost) {
+        for (ScriptAbility link = body;
+             link.isValid() && !link.param(QStringLiteral("SubAbility")).trimmed().isEmpty();) {
+            link = ScriptAbility::parse(face.svars.value(link.param(QStringLiteral("SubAbility")).trimmed()));
+            if (isSelfExileTailLink(link)) {
+                return false;
+            }
+        }
+    }
     out.filter = parsePrevention(filterLine, true);
     const ReplacementSpec::Prevention &f = out.filter;
     // A player or a card can be the damaged victim (a creature is a card).
@@ -3258,10 +3316,9 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
             return false;
         }
     }
-    // An Effect's line holds only the untap step: it has no permanent whose own untap effects it could stop.
-    if (effectHeld && !out.stepOnly) {
-        return false;
-    }
+    // An Effect's line with no step holds the cards it remembers through every untap, step and effect alike
+    // (Spider-Woman: "can't become untapped for as long as you control her"). Without a remembered set it has no
+    // permanent whose own untap effects it could stop, so only the all-remembered form is read (checked below).
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
         return false;
@@ -3287,7 +3344,7 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
             noneRemembered = noneRemembered && !reads;
         }
         if (alternatives.isEmpty() || unchosen.contains(QLatin1String("Chosen")) ||
-            (!allRemembered && !noneRemembered)) {
+            (!allRemembered && !noneRemembered) || (!out.stepOnly && !allRemembered)) {
             return false;
         }
         // A line whose subject names no remembered card needs the step to be the Effect's own (activator): a

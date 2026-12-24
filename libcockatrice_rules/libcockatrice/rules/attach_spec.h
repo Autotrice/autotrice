@@ -54,6 +54,7 @@ struct AttachSpec
         QString extras;             ///< 4th field verbatim (`ActivationLimit$ 1`, `ReduceCost$ Y:...`)
         QStringList trailing;       ///< fields after the extras (reminder text, flavour name)
         int activationLimit = 0;    ///< from `ActivationLimit$ N` in extras, 0 = none
+        bool fortify = false;       ///< a `K:Fortify` line: the same ability aimed at a land you control
         bool hasReduceCost = false; ///< extras carry `ReduceCost$` / `RaiseCost$`
 
         [[nodiscard]] bool isSupported() const

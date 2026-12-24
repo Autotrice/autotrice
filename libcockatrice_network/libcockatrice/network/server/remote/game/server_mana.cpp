@@ -1396,12 +1396,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     if (!leavesElsewhere) {
         game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
     }
-    Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
-    Server_CardZone *grave = owner->getZones().value(leftZone);
-    if (owner != player) {
-        effectsupport::moveCards(ges, player, table, {card}, ownerTable, 0);
-    }
-    effectsupport::moveCards(ges, owner, ownerTable, {card}, grave, 0);
+    effectsupport::leaveBattlefield(ges, player, owner, {card}, leftZone, 0);
     if (!step.leftBattlefield.last().wasToken) {
         step.leftBattlefield.last().movedCardId = card->getId();
     }
@@ -3813,7 +3808,8 @@ void considerCostStatic(CostChanges &out,
                         const Server_Player *caster,
                         bool fromEffect = false,
                         std::optional<int> chosenNumber = std::nullopt,
-                        const CastFacts &castFacts = {})
+                        const CastFacts &castFacts = {},
+                        const QList<int> *rememberedPlayers = nullptr)
 {
     if (s.kind != QLatin1String("Mode")) {
         return;
@@ -3892,6 +3888,17 @@ void considerCostStatic(CostChanges &out,
     if (!mod.pricesSpells() || mod.activator == rules::CostModifier::Activator::Other) {
         veto();
         return;
+    }
+    if (mod.activator == rules::CostModifier::Activator::Remembered) {
+        // `Activator$ Player.IsRemembered`: the caster must be a player the hosting effect remembers. A static with
+        // no effect behind it has no remembered players to read, so it can't be judged.
+        if (!rememberedPlayers) {
+            veto();
+            return;
+        }
+        if (!caster || !rememberedPlayers->contains(caster->getPlayerId())) {
+            return;
+        }
     }
     if (mod.activator == rules::CostModifier::Activator::You && controller != caster) {
         return;
@@ -4294,7 +4301,8 @@ CostChanges costChanges(Server_Game *game,
             continue;
         }
         considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card, ZoneNames::COMMAND,
-                           effect.controller, subject, caster, true, effect.chosenNumber, castFacts);
+                           effect.controller, subject, caster, true, effect.chosenNumber, castFacts,
+                           &effect.rememberedPlayers);
     }
     // CS6: the cost statics of an effect bound to a spell (`ForgetOnCast$`) price that spell only.
     if (forSpell) {
@@ -4305,7 +4313,7 @@ CostChanges costChanges(Server_Game *game,
             }
             considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card,
                                ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber,
-                               castFacts);
+                               castFacts, &effect.rememberedPlayers);
         }
     }
     return out;
@@ -4757,12 +4765,7 @@ void applyAltPicks(Server_Game *game,
             }
             game->noteSacrificed(card, player->getPlayerId());
         }
-        Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
-        Server_CardZone *to = owner->getZones().value(destination);
-        if (owner != player) {
-            effectsupport::moveCards(ges, player, table, {card}, ownerTable, 0);
-        }
-        effectsupport::moveCards(ges, owner, ownerTable, {card}, to, 0);
+        effectsupport::leaveBattlefield(ges, player, owner, {card}, destination, 0);
         if (sacrifice) {
             game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
         }
@@ -5080,6 +5083,29 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 spellAbility = spellLine;
                 cost = rules::Cost::forSpell(*spellFace, spellLine);
+                // KW-AFTERMATH (CR 702.127a): the Aftermath half is cast only from the graveyard, and the other half of
+                // the card never from there. Such a cast is the player's to sort out.
+                {
+                    const auto hasAftermath = [](const rules::CardFace &f) {
+                        return rules::AltCastSpec::firstSupported(f, rules::AltCastSpec::Aftermath).kind !=
+                               rules::AltCastSpec::None;
+                    };
+                    const bool thisHalf = hasAftermath(*spellFace);
+                    const bool otherHalf = !thisHalf && std::any_of(chosen.script->faces.cbegin(),
+                                                                    chosen.script->faces.cend(), hasAftermath);
+                    const bool fromGrave = spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE);
+                    if ((thisHalf && !fromGrave) || (otherHalf && fromGrave)) {
+                        gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                          QStringLiteral("aftermath half cast from the wrong zone"),
+                                          QStringLiteral("mana"));
+                        return refusedPayment(
+                            result, thisHalf ? QStringLiteral("%1 has Aftermath: it is cast only from the graveyard")
+                                                   .arg(spellFace->name)
+                                             : QStringLiteral("%1 can't be cast from the graveyard: only the Aftermath "
+                                                              "half of the card can")
+                                                   .arg(spellFace->name));
+                    }
+                }
                 // MAYPLAY-FREE: cast through a `MayPlayWithoutManaCost$ True` static from a zone: the mana cost is
                 // waived (CR 118.9); non-mana costs and cost increases (commander tax, RaiseCost statics) still apply.
                 const serverrules::CastPrice staticPrice =
@@ -5228,7 +5254,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // guessed.
                 for (const QString &keyword : spellFace->keywords) {
                     if (keyword.trimmed() == QLatin1String("Bargain")) {
-                        castFacts.unclear.insert(QStringLiteral("Bargain"));
+                        if (spell->getBargained() < 0) {
+                            castFacts.unclear.insert(QStringLiteral("Bargain"));
+                        } else if (spell->getBargained() > 0) {
+                            castFacts.modes.insert(QStringLiteral("Bargain")); // recorded when it was cast
+                        }
                     }
                 }
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
@@ -5289,6 +5319,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, QStringLiteral("alt-cost: not combined with a graveyard cast: pay by hand"));
         }
         if (alts.isEmpty()) {
+            if (hasGrantedBlitz(game, *library, spell)) {
+                return refusedPayment(result, QStringLiteral("blitz given by another card isn't automated: pay the "
+                                                             "blitz cost by hand"));
+            }
             return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
         }
         QStringList unavailable;

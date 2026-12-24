@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/protection_spec.h>
+#include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -1147,6 +1148,30 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
         }
     });
     return result;
+}
+
+bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    QStringList keywords = grantedStackKeywordsOf(game, library, card).keywords;
+    // A perpetual pump gave it to the card in hand (Riveteers Provocateur) and follows it here.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.duration.card.data() == card) {
+            keywords += buff.addKeywords;
+        }
+    }
+    for (const QString &keyword : std::as_const(keywords)) {
+        if (!keyword.startsWith(QLatin1String("Blitz:"))) {
+            continue;
+        }
+        const auto selector = rules::SpellAbilitySelector::parse(keyword.section(QLatin1Char(':'), 2));
+        rules::SpellAbilityFacts facts;
+        facts.isSpell = true;
+        facts.spell = serverrules::factsOf(library, card, true);
+        if (!selector.isSupported() || selector.matches(facts) != rules::Match::No) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)

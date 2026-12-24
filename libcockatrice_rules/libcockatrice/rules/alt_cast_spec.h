@@ -67,8 +67,9 @@ struct AltCastSpec
         Retrace,     ///< `Retrace`: cast from the graveyard for its own cost plus discarding a land (CR 702.81)
         JumpStart,   ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
                      ///< (CR 702.133)
-        Splice,      ///< `Splice:<types>:<cost>`: as you cast a spell of one of the types, reveal this card from your
-                     ///< hand and pay the cost to add its effect to that spell (CR 702.46)
+        Aftermath, ///< `Aftermath`: this half of a split card is cast only from the graveyard, then exiled (CR 702.127)
+        Splice,    ///< `Splice:<types>:<cost>`: as you cast a spell of one of the types, reveal this card from your
+                   ///< hand and pay the cost to add its effect to that spell (CR 702.46)
     };
 
     Kind kind = None;
@@ -156,6 +157,7 @@ inline const QString kEntwineModeKey = QStringLiteral("$entwine$");
 struct ExtraCostChoice
 {
     bool has = false;    ///< the face has the keyword
+    bool optional = false; ///< `K:Bargain`: the last option is "Don't pay" (an empty cost); the sacrifice is option 0
     QList<Cost> options; ///< one per cost field, in script order (an unusable field is kept so indexes stay aligned)
     QStringList texts;   ///< each option as written, for the prompt
     QStringList reasons; ///< why an option can't be used (`cost:Blight`, `cost:two-picks`, `cost:X`); none when all can

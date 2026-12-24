@@ -105,10 +105,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // RememberRedirectedExcess$ remembers it as a number.
         // XAnnounceTitle$ is the prompt title for the X the cost announces (like ImmediateTrigger's): display text,
         // read by the UI that asks for X, so the server ignores it.
+        // CounterNum$ is a vestigial Forge AI hint here (DealDamage puts no counters): ignored.
         {"DealDamage",
          {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "DamageSource", "DamageMap", "ReplaceDyingDefined", "RememberDamaged", "ExcessSVar", "ExcessSVarCondition",
-          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess", "XAnnounceTitle"}},
+          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess", "XAnnounceTitle", "CounterNum"}},
         {"DamageAll",
          {"ValidCards", "ValidPlayers", "ValidTgts", "NumDmg", "NoPrevention", "DamageSource", "DamageMap",
           "ReplaceDyingDefined", "RememberDamaged"}},
@@ -152,7 +153,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "KWChoice", "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped",
           "ThisDefinedAndTgts",
           // COMBAT-REQS: "can block any number of creatures this turn" (blockCapacity reads the buff).
-          "CanBlockAny"}},
+          "CanBlockAny", "CanBlockAmount"}},
         {"PumpAll",
          {"ValidCards", "ValidTgts", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice",
           "RememberPumped"}},
@@ -654,7 +655,9 @@ static bool actorIsAttributed(const QString &key)
 /// ACTOR-PARAMS: whether a parameter naming the acting player is read. The server performs the action itself, as
 /// the link's controller, so `You` (and Forge's `Controller` word) is the default. A tap or a coin flip carries no
 /// actor to attribute, so one other player the context already names (a trigger's player, an earlier target, a
-/// chosen player) is the same action; a counter's placer is attributed, so it takes only the controller.
+/// chosen player) is the same action; a counter's placer is attributed: the server notes the placement as that one
+/// player's (PLACER), so it reads the same single-player words, while a sacrifice, a decision and a delayed trigger
+/// take only the controller.
 static bool actorParamSupported(const ScriptAbility &ability,
                                 const QString &key,
                                 const QString &value,
@@ -666,7 +669,7 @@ static bool actorParamSupported(const ScriptAbility &ability,
     if (who.isEmpty() || who == QLatin1String("You") || who == QLatin1String("Controller")) {
         return true;
     }
-    if (actorIsAttributed(key)) {
+    if (actorIsAttributed(key) && key != QLatin1String("Placer")) {
         return false;
     }
     const PlayerSpec spec = PlayerSpec::parse(who);
@@ -3061,6 +3064,16 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("CanBlockAmount") && allowed.contains(key)) {
+            // "can block an additional creature this turn": a fixed count of extra blockers, kept on the buff
+            // (blockCapacity adds it). A count of the board is only read on the static form.
+            bool ok = false;
+            const int extra = value.trimmed().toInt(&ok);
+            if (!ok || extra <= 0) {
+                reasons.append(QStringLiteral("param:%1.CanBlockAmount").arg(ability.api));
+            }
+            continue;
+        }
         if (key == QLatin1String("PumpZone") && allowed.contains(key) &&
             (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
             // W12-EXPR-PUMP-AND-TAP: `PumpZone$ Battlefield` spells out the default. PUMP-PERPETUAL: a perpetual pump
@@ -4627,6 +4640,9 @@ void checkChain(const CardFace &face,
         }
         const QStringList keys =
             clash ? QStringList{"WinSubAbility", "OtherwiseSubAbility"} : QStringList{"ChosenPile", "UnchosenPile"};
+        // T8-592: only one branch runs, so each is built from the flow before the link, not from what an earlier
+        // branch left behind (the Otherwise discard does not follow the Win discard).
+        const ChainFlow beforeBranches = flow;
         for (const QString &key : keys) {
             if (!ability.has(key)) {
                 continue;
@@ -4644,7 +4660,7 @@ void checkChain(const CardFace &face,
             // an earlier link of the chain drew (Fistful of Force).
             int subTargeted = clash ? targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0) : 0;
             bool subChosen = playerChosen;
-            ChainFlow subFlow = flowAfterLink(flow, ability);
+            ChainFlow subFlow = flowAfterLink(beforeBranches, ability);
             // #2443: a branch is spliced into the chain, and the server only pauses a chain it can follow link by link
             // from the first (pausableChain), so the branch keeps the choice's own non-plain flow.
             checkChain(face, subLink, reasons, subTargeted, subChosen, subFlow, depth + 1, triggerScope);
@@ -7038,9 +7054,9 @@ static bool costBearingPumpKeyword(const QString &keyword)
     if (family == QLatin1String("Afterlife") || family == QLatin1String("Casualty")) {
         return numbered();
     }
-    if (family == QLatin1String("Cumulative upkeep") || family == QLatin1String("Embalm") ||
-        family == QLatin1String("Encore") || family == QLatin1String("Equip") || family == QLatin1String("Offspring") ||
-        family == QLatin1String("Warp")) {
+    if (family == QLatin1String("Cumulative upkeep") || family == QLatin1String("Echo") ||
+        family == QLatin1String("Embalm") || family == QLatin1String("Encore") || family == QLatin1String("Equip") ||
+        family == QLatin1String("Fortify") || family == QLatin1String("Offspring") || family == QLatin1String("Warp")) {
         return costed();
     }
     if (family == QLatin1String("Blitz")) {
@@ -7453,7 +7469,7 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
 {
     const QString text = line.trimmed();
     const QString family = text.section(QLatin1Char(':'), 0, 0).trimmed();
-    static const QSet<QString> numbered = {"Bloodthirst", "Firebending", "Toxic"};
+    static const QSet<QString> numbered = {"Firebending", "Toxic"};
     if (numbered.contains(family)) {
         const QStringList parts = text.split(QLatin1Char(':'));
         const QString amount = parts.size() == 2 ? parts[1].trimmed() : QString();
@@ -7717,6 +7733,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks
             // judge like any other (a non-mana cost shows there as `unless:cost:<cost>`).
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Echo")) {
+            // KW-ECHO: CardScript::parse expands `Echo:<cost>` into an upkeep trigger gated on
+            // cameUnderControlSinceLastUpkeep, judged by the `T:` checks. A line it could not expand (Echo:X) has no
+            // such trigger and stays manual.
+            entry.recognised = true;
+            if (!face.svars.contains(QStringLiteral("EchoPay"))) {
+                entry.reasons.append(QStringLiteral("keyword:Echo.shape"));
+            }
         } else if (entry.family == QLatin1String("Vanishing") || entry.family == QLatin1String("Fading")) {
             // KW-VANISHING / KW-FADING: CardScript::parse expands the keyword into an etbCounter (judged as its own
             // `K:` line), an Upkeep trigger and the sacrifice, which the `T:` checks judge. A line it could not expand
@@ -8107,6 +8131,57 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // Only the bare keyword is a shape.
             entry.recognised = true;
             if (line.trimmed() != entry.family) {
+                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+            }
+        } else if (entry.family == QLatin1String("Bloodthirst") || entry.family == QLatin1String("Sunburst") ||
+                   entry.family == QLatin1String("Ravenous")) {
+            // KW-BLOODTHIRST / KW-SUNBURST / KW-RAVENOUS: CardScript::parse expands the keyword into an `etbCounter`
+            // line (and for Ravenous a draw trigger) with its own SVar, judged by the checks of those lines. A shape it
+            // did not expand has no such SVar and stays manual.
+            entry.recognised = true;
+            const char *marker = entry.family == QLatin1String("Bloodthirst") ? "BloodthirstDmg"
+                                 : entry.family == QLatin1String("Sunburst")  ? "SunburstCount"
+                                                                              : "RavenousDraw";
+            // Expanded only when parse wrote the marker SVar itself (not a clashing one of the face's own), the
+            // `etbCounter` line naming it is there, and this line is the first of its family with a valid shape (a
+            // second line of the keyword is not expanded).
+            const QString expectedSvar = entry.family == QLatin1String("Bloodthirst")
+                                             ? QStringLiteral("PlayerCountPropertyYou$DamageToOppsThisTurn")
+                                         : entry.family == QLatin1String("Sunburst")
+                                             ? QStringLiteral("Count$Converge")
+                                             : QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1");
+            const QString etbPrefix = QStringLiteral("etbCounter:");
+            const bool etbWritten = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [&](const QString &k) {
+                const QStringList f = k.split(QLatin1Char(':'));
+                if (!k.startsWith(etbPrefix)) {
+                    return false;
+                }
+                // Ravenous's counter count is the face's X, so its line is told by its description.
+                return entry.family == QLatin1String("Ravenous") ? f.value(3).startsWith(QLatin1String("Ravenous"))
+                                                                 : k.contains(QLatin1String(marker));
+            });
+            auto validShape = [&entry](const QString &k) {
+                const QStringList parts = k.trimmed().split(QLatin1Char(':'));
+                if (parts.value(0).trimmed() != entry.family) {
+                    return false;
+                }
+                if (entry.family != QLatin1String("Bloodthirst")) {
+                    return parts.size() == 1;
+                }
+                const QString amount = parts.value(1).trimmed();
+                bool isInt = false;
+                const int n = amount.toInt(&isInt);
+                return parts.size() == 2 && (amount == QLatin1String("X") || (isInt && n >= 1));
+            };
+            bool firstValid = false;
+            for (const QString &k : std::as_const(face.keywords)) {
+                if (validShape(k)) {
+                    firstValid = k == line;
+                    break;
+                }
+            }
+            if (face.svars.value(QLatin1String(marker)) != expectedSvar || !etbWritten || !validShape(line) ||
+                !firstValid) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
         } else if (combatTextKeyword(face, line, reason)) {
