@@ -2309,6 +2309,21 @@ bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
            spec.kind == PlayerSpec::Kind::EnchantedController;
 }
 
+/// `Player.wasDealtCombatDamageThisTurnBy <selector> GE<n>`: the controller was attacked this turn by at least n
+/// creatures matching the selector (Admiral Beckett Brass). False for any other text.
+bool parseDamagedController(const QString &who, QString &selector, int &count)
+{
+    static const QRegularExpression form{
+        QStringLiteral("^(?:Player\\.)?wasDealtCombatDamageThisTurnBy (.+) GE(\\d+)$")};
+    const auto m = form.match(who.trimmed());
+    if (!m.hasMatch()) {
+        return false;
+    }
+    selector = m.captured(1).trimmed();
+    count = m.captured(2).toInt();
+    return !selector.isEmpty() && ValidSelector::parse(selector).isSupported();
+}
+
 /// CONTROLLER-REFS: `ControlledBy <player spec>` / `!ControlledBy <player spec>`: the card's controller is one of
 /// the players the spec names. @p who is the spec text and @p negated is true for the `!` form.
 bool parseControlledByProp(const QString &prop, QString &who, bool &negated)
@@ -2323,7 +2338,10 @@ bool parseControlledByProp(const QString &prop, QString &who, bool &negated)
         return false;
     }
     who = rest.mid(name.size()).trimmed();
-    return !who.isEmpty() && namesController(controllerSpec(who));
+    QString damagedBy;
+    int damagedCount = 0;
+    return !who.isEmpty() &&
+           (namesController(controllerSpec(who)) || parseDamagedController(who, damagedBy, damagedCount));
 }
 
 /// ENTERED-UNDER: `EnteredUnder <player spec>` / `!EnteredUnder <player spec>`: the card entered its current zone
@@ -3797,7 +3815,25 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = negated ? notType(owned) : owned;
         } else if (parseControlledByProp(prop, controlledWho, controlledNegated)) {
             // CONTROLLER-REFS: the controller is one of the players the spec names.
-            const Match controlled = controllerMatch(controllerSpec(controlledWho), card);
+            QString damagedSel;
+            int damagedCount = 0;
+            Match controlled = Match::Unknown;
+            if (parseDamagedController(controlledWho, damagedSel, damagedCount)) {
+                // The controller was attacked by enough matching creatures this turn (the turn history's record).
+                if (card.controllerAttackersKnown) {
+                    const ValidSelector attackerSel = ValidSelector::parse(damagedSel);
+                    int hits = 0;
+                    bool unknown = false;
+                    for (const CardFacts &attacker : card.controllerAttackers) {
+                        const Match am = attackerSel.matches(attacker);
+                        unknown = unknown || am == Match::Unknown;
+                        hits += am == Match::Yes ? 1 : 0;
+                    }
+                    controlled = hits >= damagedCount ? Match::Yes : unknown ? Match::Unknown : Match::No;
+                }
+            } else {
+                controlled = controllerMatch(controllerSpec(controlledWho), card);
+            }
             m = controlledNegated ? notType(controlled) : controlled;
         } else if (parseControllerControlsProp(prop, controllerControlsSel, controllerControlsOp,
                                                controllerControlsAmount)) {

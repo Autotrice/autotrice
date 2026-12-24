@@ -12,6 +12,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace rules
 {
@@ -100,6 +101,10 @@ struct CardFacts
     /// Opponent.IsCorrupted`, `Player.IsCorrupted`). Known only where the caller read the controller's counters.
     bool controllerIsCorruptedKnown = false;
     bool controllerIsCorrupted = false;
+    /// `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: the attackers this turn that attacked the
+    /// card's controller, as declared. Known only where the caller read the turn history (and it is not truncated).
+    bool controllerAttackersKnown = false;
+    std::vector<CardFacts> controllerAttackers;
     /// `ControllerControls<sel>[_<cmp><n>]`: how many permanents of each type word the card's controller controls,
     /// from one board pass. A selector not in the map counts as zero once the counts are known; without them the
     /// property answers Unknown, never No.
@@ -690,16 +695,16 @@ struct CardFacts
         bool known = false;
         QStringList colors;
     };
-    NameRef sourceNameRef;               ///< bare / `Self`
-    NameRef attachedHostNameRef;         ///< `Enchanted` / `Equipped`
-    NameRef yourGraveyardNames;          ///< `YourGraveyard`
-    NameRef graveyardNames;              ///< `Graveyard`
-    NameRef battlefieldNames;            ///< `Battlefield`
-    NameRef nonTokenNames;               ///< `NonToken` (nontoken permanents on the battlefield)
-    NameRef otherYourBattlefieldNames;   ///< `OtherYourBattlefield` (other permanents you control)
-    NameRef roomYouCtrlNames;            ///< `Room.YouCtrl` (unlocked door names of Rooms you control)
-    NameRef chosenCardNames;             ///< `ChosenCard` (names of the cards a ChooseCard link kept on the source)
-    NameRef imprintedNames;              ///< `Imprinted` (names of the cards imprinted on the source)
+    NameRef sourceNameRef;             ///< bare / `Self`
+    NameRef attachedHostNameRef;       ///< `Enchanted` / `Equipped`
+    NameRef yourGraveyardNames;        ///< `YourGraveyard`
+    NameRef graveyardNames;            ///< `Graveyard`
+    NameRef battlefieldNames;          ///< `Battlefield`
+    NameRef nonTokenNames;             ///< `NonToken` (nontoken permanents on the battlefield)
+    NameRef otherYourBattlefieldNames; ///< `OtherYourBattlefield` (other permanents you control)
+    NameRef roomYouCtrlNames;          ///< `Room.YouCtrl` (unlocked door names of Rooms you control)
+    NameRef chosenCardNames;           ///< `ChosenCard` (names of the cards a ChooseCard link kept on the source)
+    NameRef imprintedNames;            ///< `Imprinted` (names of the cards imprinted on the source)
     /// `ThisTurnCast`: the names of the spells cast this turn, for a Play pool that casts a card sharing one's name
     /// (Twinning Glass). The play handler supplies it; unknown where it did not.
     NameRef thisTurnCastNames;

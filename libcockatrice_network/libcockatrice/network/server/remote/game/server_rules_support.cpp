@@ -3289,6 +3289,16 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.controllerIsCorruptedKnown = true;
             const Server_Counter *poison = controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
             facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
+            // `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: this turn's attackers of that player.
+            const std::shared_ptr<const rules::TurnHistory> attackHistory = zoneGame->getTurnHistory();
+            if (attackHistory && !attackHistory->attackersTruncated) {
+                facts.controllerAttackersKnown = true;
+                for (const rules::TurnAttacker &attacker : attackHistory->attackers) {
+                    if (attacker.defenderId == controller->getPlayerId()) {
+                        facts.controllerAttackers.push_back(attacker.facts);
+                    }
+                }
+            }
         }
         const QString &zoneName = zone->getName();
         if (zoneName == QLatin1String(ZoneNames::TABLE)) {
