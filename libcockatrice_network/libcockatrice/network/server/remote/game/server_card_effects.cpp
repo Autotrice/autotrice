@@ -4275,7 +4275,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     const bool spellAscends = !card->isOfferedTrigger() && face.keywords.contains(QStringLiteral("Ascend")) &&
                               !game->hasCitysBlessing(caster->getPlayerId()) &&
                               serverrules::countControlledPermanents(caster) >= 10;
+    // The player the permanent chose as it entered (an "as it enters, choose a player" line) is the chosen player of
+    // its own abilities; a ChoosePlayer link of the chain replaces it.
     Server_Player *chosenPlayer = nullptr;
+    if (const Server_Card *chooser = sourcePermanent ? sourcePermanent : card; chooser->getChosenPlayerId() >= 0) {
+        chosenPlayer = findLivePlayer(game, chooser->getChosenPlayerId());
+    }
     // The players a ChoosePlayer link with RememberChosen$ picked while the chain expands; a later Choices$
     // `Player.!IsRemembered` reads them, and the segment starts with them in its remembered-player set.
     RememberedCards expansionRemembered;

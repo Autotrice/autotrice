@@ -4049,6 +4049,14 @@ static bool damageMayHitPlayers(const ScriptAbility &ability)
            kind != Kind::TriggeredTarget;
 }
 
+/// An "as it enters, choose a player" line keeps the player on the permanent, so the card's later abilities read
+/// `Defined$ ChosenPlayer` without an earlier ChoosePlayer link of their own chain.
+static bool entersChoosingPlayer(const CardFace &face)
+{
+    const EtbChooseSpec spec = EtbChooseSpec::parse(face);
+    return spec.present && spec.playerChoice && spec.unsupported.isEmpty();
+}
+
 /// COST-PAID-LKI: the server records the facts of the cards a spell or activated ability's cost sacrifices or
 /// discards only when the cost has exactly one Sac/Discard/Return part of @p kind and the pick reader accepts it
 /// (server_mana.cpp, abilityPicked).
@@ -5892,7 +5900,7 @@ bool staticLineRuns(const CardFace &face,
     }
     QStringList chainReasons;
     int targeted = 0;
-    bool playerChosen = false;
+    bool playerChosen = entersChoosingPlayer(face);
     ChainFlow flow;
     flow.remembers = remembers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
@@ -6078,7 +6086,7 @@ void checkTrigger(const CardFace &face,
         }
     }
     int targeted = 0;
-    bool playerChosen = false;
+    bool playerChosen = entersChoosingPlayer(face);
     ChainFlow flow;
     flow.remembers = remembers; // a delayed trigger carries cards its chain reads as Remembered
     // ... or a player, read by a player effect (Draw). The carried form isn't known here; the resolve reads it
@@ -6994,7 +7002,7 @@ QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability
 {
     QStringList reasons;
     int targeted = 0;
-    bool playerChosen = false;
+    bool playerChosen = entersChoosingPlayer(face);
     ChainFlow flow;
     flow.remembers = remembers; // a host that keeps cards: the chain reads them as an earlier link's
     checkChain(face, ability, reasons, targeted, playerChosen, flow);
@@ -7005,7 +7013,7 @@ QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability
 {
     QStringList reasons;
     int targeted = 0;
-    bool playerChosen = false;
+    bool playerChosen = entersChoosingPlayer(face);
     ChainFlow flow;
     checkChain(face, ability, reasons, targeted, playerChosen, flow, 0, triggerScope);
     return attributedZoneReasons(reasons);
@@ -8655,7 +8663,7 @@ FaceSupport checkSupport(const CardFace &face)
         entry.source = QStringLiteral("A:%1").arg(i);
         entry.api = a.api;
         int targeted = 0;
-        bool playerChosen = false;
+        bool playerChosen = entersChoosingPlayer(face);
         ChainFlow flow;
         flow.sacRecorded = costRecordsSacrifice(a);
         flow.returnRecorded = costRecordsReturn(a);
