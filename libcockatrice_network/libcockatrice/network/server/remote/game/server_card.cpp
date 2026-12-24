@@ -262,6 +262,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidDiscarded.reset();
         paidExiled.reset();
         paidReturned.reset();
+        paidTapped.reset();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();
@@ -302,6 +303,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidDiscarded.reset();
         paidExiled.reset();
         paidReturned.reset();
+        paidTapped.reset();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();

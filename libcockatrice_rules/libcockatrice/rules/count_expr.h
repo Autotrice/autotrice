@@ -233,6 +233,9 @@ struct BoardView
     std::optional<QList<CardFacts>> paidSacrificed;
     std::optional<QList<CardFacts>> paidDiscarded;
     std::optional<QList<CardFacts>> paidExiled;
+    /// The creatures a `tapXType` cost tapped (`Tapped$CardPower`), as they were when tapped; unset when the server
+    /// did not pay that cost.
+    std::optional<QList<CardFacts>> paidTapped;
     /// The effect's targeted card as facts (`Targeted$CardToughness`, `Targeted$CardManaCost`); unset when there is
     /// no card target.
     std::optional<CardFacts> targetedCard;

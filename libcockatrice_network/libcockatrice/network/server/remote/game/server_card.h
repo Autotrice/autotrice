@@ -535,6 +535,8 @@ struct CardRulesState
     /// The cards a `Return<N/...>` cost returned to hand, as they were on the battlefield
     /// (`ConditionDefined$ Returned`). Z, R, U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidReturned;
+    /// The creatures a `tapXType` cost tapped (`Tapped$CardPower`), as they were when tapped. Z, R, U: as paidSacrificed.
+    std::optional<QList<rules::CardFacts>> paidTapped;
     /// DR2j: the same cards as objects, so a reflexive trigger's `RememberObjects$ Sacrificed|Discarded` can carry
     /// them. Recorded after the cost moved them. Z, R, U: as paidSacrificed.
     QList<RememberedObject> paidSacrificedObjects;
@@ -1438,6 +1440,14 @@ public:
     const std::optional<QList<rules::CardFacts>> &getPaidReturned() const
     {
         return rules.paidReturned;
+    }
+    const std::optional<QList<rules::CardFacts>> &getPaidTapped() const
+    {
+        return rules.paidTapped;
+    }
+    void setPaidTapped(std::optional<QList<rules::CardFacts>> tapped)
+    {
+        rules.paidTapped = std::move(tapped);
     }
     void setPaidReturned(std::optional<QList<rules::CardFacts>> returned)
     {
