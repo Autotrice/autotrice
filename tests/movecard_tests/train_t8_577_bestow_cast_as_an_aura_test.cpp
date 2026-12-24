@@ -345,7 +345,6 @@ protected:
         EXPECT_EQ(send(player, command), Response::RespOk);
     }
 
-
     static bool in(Server_Player *player, const char *name, const Server_Card *card)
     {
         return zone(player, name)->getCards().contains(const_cast<Server_Card *>(card));

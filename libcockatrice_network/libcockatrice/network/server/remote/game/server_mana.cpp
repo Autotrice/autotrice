@@ -3482,8 +3482,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.impendRecorded || record.bestowRecorded || record.overloadRecorded || record.mutateRecorded ||
-         record.kickRecorded ||
+         record.dashRecorded || record.impendRecorded || record.bestowRecorded || record.overloadRecorded ||
+         record.mutateRecorded || record.kickRecorded ||
          record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
