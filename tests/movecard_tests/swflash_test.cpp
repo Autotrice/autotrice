@@ -268,7 +268,7 @@ TEST_F(SwflashTest, CommandZoneFlashEffectGrantsInstantSpeedUntilUndone)
 
 TEST_F(SwflashTest, CommandZoneCardGrantsFlashToItsOwnerOnlyWhileThere)
 {
-    startGame();
+    startGame(true); // the command zone exists in Commander games
     Server_Player *p = players[game->getActivePlayer()];
     Server_Player *other = players[(game->getActivePlayer() + 1) % 3];
     Server_Card *rock = put(p, "Test Rock", ZoneNames::HAND);
@@ -295,7 +295,7 @@ TEST_F(SwflashTest, CommandZoneCardGrantsFlashToItsOwnerOnlyWhileThere)
 
 TEST_F(SwflashTest, CommandZoneCardStopsTheOpponentsCasts)
 {
-    startGame();
+    startGame(true); // the command zone exists in Commander games
     Server_Player *p = players[game->getActivePlayer()];
     Server_Player *other = players[(game->getActivePlayer() + 1) % 3];
     Server_Card *mine = put(p, "Test Rock", ZoneNames::HAND);
