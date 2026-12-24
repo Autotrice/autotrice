@@ -1307,6 +1307,18 @@ CardScript CardScript::parse(const QString &text)
                                         .arg(amount));
         }
     }
+    // KW-SPLIT-SECOND (CR 702.61): while the spell is on the stack, players can't cast spells or activate abilities that
+    // aren't mana abilities. Triggered abilities, mana abilities and special actions stay allowed.
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QStringLiteral("Split second"))) {
+            continue;
+        }
+        face.statics.append(ScriptAbility::parse(
+            QStringLiteral("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | EffectZone$ Stack")));
+        face.statics.append(ScriptAbility::parse(QStringLiteral("Mode$ CantBeActivated | ValidCard$ Card | ValidSA$ "
+                                                                "Activated.!ManaAbility | Activator$ Player | "
+                                                                "EffectZone$ Stack")));
+    }
     // KW-SOULSHIFT (CR 702.95): `K:Soulshift:<N>` is "when this permanent dies, you may return target Spirit card
     // with mana value N or less from your graveyard to your hand".
     for (CardFace &face : script.faces) {

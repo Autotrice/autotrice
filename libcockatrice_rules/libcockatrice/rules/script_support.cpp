@@ -7520,14 +7520,17 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
         }
         return true;
     }
-    static const QSet<QString> markers = {"Living Weapon"};
+    // SPLIT-SECOND: CardScript::parse expands the keyword into the two stack-zone statics the `S:` checks judge.
+    // OPTIONAL-UNTAP: the player keeps the card tapped with the doesn't-untap toggle the untap step already honours.
+    static const QSet<QString> markers = {"Living Weapon", "Split second"};
     if (markers.contains(family)) {
         if (text != family) {
             reason = QStringLiteral("keyword:%1.shape").arg(family);
         }
         return true;
     }
-    static const QSet<QString> sentences = {"Prevent all damage that would be dealt to CARDNAME.",
+    static const QSet<QString> sentences = {"You may choose not to untap CARDNAME during your untap step.",
+                                            "Prevent all damage that would be dealt to CARDNAME.",
                                             "Prevent all damage that would be dealt by CARDNAME.",
                                             "Prevent all damage that would be dealt to and dealt by CARDNAME.",
                                             "Prevent all combat damage that would be dealt to CARDNAME.",

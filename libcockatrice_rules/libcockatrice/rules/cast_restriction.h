@@ -133,6 +133,8 @@ struct CastRestrictionStatic
     /// `EffectZone$ Command` on a CastWithFlash: only meaningful inside a `DB$ Effect` (the Effect lives in the command
     /// zone); a card's own static line with it stays manual.
     bool commandZone = false;
+    /// `EffectZone$ Stack` (CantBeCast, CantBeActivated; Split second): active only while its card is on the stack.
+    bool stackZone = false;
     StaticCondition condition;
     QStringList reasons;
 
