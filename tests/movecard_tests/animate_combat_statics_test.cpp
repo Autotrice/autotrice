@@ -8,6 +8,7 @@
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_cant_actions.h"
 #include "game/server_combat_restrictions.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -104,6 +105,9 @@ const char *kScripts[][2] = {
     {"noregen", "Name:Test Noregen\nManaCost:1 B\nTypes:Instant\n"
                 "A:SP$ Animate | ValidTgts$ Creature | staticAbilities$ StNoRegen\n"
                 "SVar:StNoRegen:Mode$ CantRegenerate | ValidCard$ Card.Self\n"},
+    {"nosac", "Name:Test Nosac\nManaCost:1 B\nTypes:Instant\n"
+              "A:SP$ Animate | ValidTgts$ Creature | staticAbilities$ StNoSac | Duration$ Permanent\n"
+              "SVar:StNoSac:Mode$ CantSacrifice | ValidCard$ Card.Self\n"},
     {"shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\nA:SP$ Regenerate | ValidTgts$ Creature\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
 };
@@ -114,7 +118,7 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
         for (const char *name :
-             {"Test Compel", "Test Ward", "Test Strip", "Test Marshal", "Test Noregen", "Test Shield", "Test Doom"}) {
+             {"Test Compel", "Test Ward", "Test Strip", "Test Marshal", "Test Noregen", "Test Nosac", "Test Shield", "Test Doom"}) {
             deck.addCard(name, "main");
         }
     }
@@ -409,6 +413,21 @@ TEST_F(AnimateCombatStaticsTest, GrantedCantRegenerateStopsTheShield)
     shieldThenDestroy();
     EXPECT_EQ(bears(players[1], ZoneNames::TABLE), 0);
     EXPECT_EQ(bears(players[1], ZoneNames::GRAVE), 1);
+}
+
+TEST_F(AnimateCombatStaticsTest, GrantedCantSacrificeProtectsTheReceiverAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *other = put(players[0], "Test Bear");
+    EXPECT_TRUE(serverrules::canSacrifice(bear, false));
+    cast("Test Nosac", bear);
+    EXPECT_FALSE(serverrules::canSacrifice(bear, false));
+    EXPECT_FALSE(serverrules::canSacrifice(bear, true));
+    EXPECT_TRUE(serverrules::canSacrifice(other, false)) << "Self is the receiver only";
+    GameEventStorage ges;
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_TRUE(serverrules::canSacrifice(bear, false));
 }
 
 } // namespace
