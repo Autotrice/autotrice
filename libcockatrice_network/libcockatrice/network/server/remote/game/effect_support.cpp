@@ -266,8 +266,9 @@ QString planTokens(const rules::CardScriptLibrary &library,
         }
         int power = scriptPower;
         int toughness = scriptToughness;
-        const bool powerOk = effect.powerExpr.isEmpty() ? scriptHasPower
-                                                        : amount(QStringLiteral("TokenPower"), effect.powerExpr, &power);
+        const bool powerOk = effect.powerExpr.isEmpty()
+                                 ? scriptHasPower
+                                 : amount(QStringLiteral("TokenPower"), effect.powerExpr, &power);
         const bool toughnessOk = effect.toughnessExpr.isEmpty()
                                      ? scriptHasToughness
                                      : amount(QStringLiteral("TokenToughness"), effect.toughnessExpr, &toughness);

@@ -12122,7 +12122,8 @@ QString runResolveSegment(SegmentContext &seg,
                     // TOKEN-BLOCKING (Brimaz): made during combat, the tokens block the attacker the trigger named.
                     const Server_Card *attacker = card->getOfferedEvent().attackerPtr();
                     auto *attackerZone = attacker ? attacker->getZone() : nullptr;
-                    auto *attackerCtrl = attackerZone ? qobject_cast<Server_Player *>(attackerZone->getPlayer()) : nullptr;
+                    auto *attackerCtrl =
+                        attackerZone ? qobject_cast<Server_Player *>(attackerZone->getPlayer()) : nullptr;
                     const CombatAttack *blocked =
                         attackerCtrl && game->getCombat().isActive()
                             ? game->getCombat().findAttack(attackerCtrl->getPlayerId(), attacker->getId())
@@ -12133,9 +12134,9 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     for (const auto &made : perOwnerPlan.tokens) {
                         const auto tokScript = library.findToken(made.first);
-                        if (made.second > 0 && (!tokScript || tokScript->faces.isEmpty() ||
-                                                !tokScript->faces[0].types.split(QLatin1Char(' ')).contains(
-                                                    QStringLiteral("Creature")))) {
+                        if (made.second > 0 &&
+                            (!tokScript || tokScript->faces.isEmpty() ||
+                             !tokScript->faces[0].types.split(QLatin1Char(' ')).contains(QStringLiteral("Creature")))) {
                             return QStringLiteral("only a creature token can enter blocking; put it into the "
                                                   "block by hand");
                         }
@@ -13217,8 +13218,8 @@ QString runResolveSegment(SegmentContext &seg,
                     for (int tokenId : undoStep.createdTokenIds) {
                         if (combatState.setBlocker(step.blockAttackerPlayerId, step.blockAttackerCardId,
                                                    owner->getPlayerId(), tokenId, true)) {
-                            changes.append({step.blockAttackerPlayerId, step.blockAttackerCardId,
-                                            owner->getPlayerId(), tokenId, becomesBlocked});
+                            changes.append({step.blockAttackerPlayerId, step.blockAttackerCardId, owner->getPlayerId(),
+                                            tokenId, becomesBlocked});
                             becomesBlocked = false;
                         }
                     }

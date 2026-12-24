@@ -2921,9 +2921,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                         casterId = board.triggeredActivator->id;
                     }
                 } else {
-                    value =
-                        board.turnHistory->countCasts(node.spellFilter, board.viewerId, board.sourceIdentity, types,
-                                                      node.castGreatestManaValue);
+                    value = board.turnHistory->countCasts(node.spellFilter, board.viewerId, board.sourceIdentity, types,
+                                                          node.castGreatestManaValue);
                     break;
                 }
                 if (casterId) {
@@ -5371,7 +5370,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
                 node->cardTypes = true;
             }
             // `$GreatestCardManaCost`: the largest mana value among the matching casts (Rootha, Mastering the Moment).
-            if (text->endsWith(QLatin1String("$GreatestCardManaCost")) || *text == QLatin1String("GreatestCardManaCost")) {
+            if (text->endsWith(QLatin1String("$GreatestCardManaCost")) ||
+                *text == QLatin1String("GreatestCardManaCost")) {
                 text->chop(21);
                 node->castGreatestManaValue = true;
             }

@@ -405,9 +405,9 @@ TEST(ScriptSupportT8078, PowerOnlyAndToughnessOnlyTokensAreRead)
 // Inscription of Insight: the token's own ValidTgts$ player is the one whose hand the size counts.
 TEST(ScriptSupportT8078, TokenSizeCountsItsOwnTargetedPlayer)
 {
-    EXPECT_TRUE(scriptSupported(
-        "A:SP$ Token | ValidTgts$ Player | TokenScript$ u_x_x_illusion | TokenOwner$ TargetedPlayer | "
-        "TokenPower$ Z | TokenToughness$ Z\nSVar:Z:TargetedPlayer$CardsInHand\n"));
+    EXPECT_TRUE(
+        scriptSupported("A:SP$ Token | ValidTgts$ Player | TokenScript$ u_x_x_illusion | TokenOwner$ TargetedPlayer | "
+                        "TokenPower$ Z | TokenToughness$ Z\nSVar:Z:TargetedPlayer$CardsInHand\n"));
 }
 
 // Kresh the Bloodbraided Avatar: the devoured creature's power, as it was.
