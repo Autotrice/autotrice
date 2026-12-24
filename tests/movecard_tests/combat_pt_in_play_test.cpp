@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -274,6 +275,15 @@ protected:
         return send(players[0], command);
     }
 
+    Response::ResponseCode takeBack(const Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_DeclareAttacker::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_remove(true);
+        return send(players[0], command);
+    }
+
     Response::ResponseCode block(const Server_Card *blocker, const Server_Card *attacker)
     {
         GameCommand command;
@@ -432,6 +442,8 @@ TEST_F(CombatPtInPlayTest, BushidoOnABlocker)
     goTo(kMainTwo);
     EXPECT_EQ(bushido->getPT(), "3/5");
     EXPECT_EQ(ox->getDamage(), 3);
+    ASSERT_EQ(nextTurn(), Response::RespOk);
+    EXPECT_EQ(bushido->getPT(), "2/4");
 }
 
 TEST_F(CombatPtInPlayTest, Melee)
@@ -458,8 +470,14 @@ TEST_F(CombatPtInPlayTest, Melee)
     ASSERT_EQ(dealDamage(), Response::RespOk);
     EXPECT_EQ(life(players[1]), 37);
     EXPECT_EQ(life(players[2]), 38);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(melee->getPT(), "3/3");
+    ASSERT_EQ(dealDamage(), Response::RespOk);
     goTo(kMainTwo);
     EXPECT_EQ(melee->getPT(), "3/3");
+    ASSERT_EQ(nextTurn(), Response::RespOk);
+    EXPECT_EQ(melee->getPT(), "1/1");
 }
 
 TEST_F(CombatPtInPlayTest, PumpOnAnAttacker)
@@ -505,8 +523,45 @@ TEST_F(CombatPtInPlayTest, PumpBeforeTheAttackIsKept)
     goTo(kDeclareAttackers);
     ASSERT_EQ(attack(bear), Response::RespOk);
     EXPECT_EQ(bear->getPT(), "5/5");
+    ASSERT_EQ(takeBack(bear), Response::RespOk);
+    EXPECT_EQ(bear->getPT(), "5/5");
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    EXPECT_EQ(bear->getPT(), "5/5");
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    goTo(kDeclareBlockers);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    goTo(kCombatDamage);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 35);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(bear->getPT(), "5/5");
     goTo(kMainTwo);
     EXPECT_EQ(bear->getPT(), "5/5");
+}
+
+TEST_F(CombatPtInPlayTest, CounterOnAnAttacker)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(bear->getId());
+    cmd->set_counter_type("P1P1");
+    cmd->set_counter_value(2);
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(bear->getPT(), "4/4");
+    goTo(kDeclareBlockers);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    goTo(kCombatDamage);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 36);
+    goTo(kMainTwo);
+    EXPECT_EQ(bear->getPT(), "4/4");
 }
 
 TEST_F(CombatPtInPlayTest, NumbersThePlayerTyped)
@@ -591,6 +646,12 @@ TEST_F(CombatPtInPlayTest, GrantedProtectionFromTheOtherCreaturesColour)
     ASSERT_EQ(dealDamage(), Response::RespOk);
     EXPECT_EQ(white->getDamage(), 0);
     EXPECT_EQ(red->getDamage(), 2);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(red->getDamage(), 0);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    goTo(kMainTwo);
+    EXPECT_EQ(white->getDamage(), 0);
+    EXPECT_EQ(red->getDamage(), 2);
 }
 
 // A static that reads "attacking" starts with the declaration, adds to a pump, and ends with combat.
@@ -603,9 +664,19 @@ TEST_F(CombatPtInPlayTest, AttackingBonusEndsWithCombat)
     EXPECT_EQ(bear->getPT(), "2/2");
     ASSERT_EQ(attack(bear), Response::RespOk);
     EXPECT_EQ(bear->getPT(), "3/3");
+    ASSERT_EQ(takeBack(bear), Response::RespOk);
+    EXPECT_EQ(bear->getPT(), "2/2") << "no longer attacking";
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    EXPECT_EQ(bear->getPT(), "3/3");
     ASSERT_EQ(confirm(players[0], false), Response::RespOk);
     ASSERT_EQ(resolve(players[0], growthOn(bear)), Response::RespOk);
     EXPECT_EQ(bear->getPT(), "6/6");
+    goTo(kDeclareBlockers);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    goTo(kCombatDamage);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 34);
+    // Undoing the damage is refused here once the bonus has ended: #3172.
     goTo(kMainTwo);
     EXPECT_EQ(bear->getPT(), "5/5") << "the bonus goes with combat, the pump stays";
 }

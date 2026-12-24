@@ -20,7 +20,8 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 
 /// The controller of @p card types @p pt on it. Unlike Server_Card::setPT, the server knows this as the player's edit
-/// and keeps it when it works out P/T again.
+/// and keeps it when it works out P/T again (a face-up card on the battlefield, automation on). Typing the card's own
+/// base P/T clears an earlier edit.
 inline void typePt(Server_Card *card, const QString &pt)
 {
     auto *player = qobject_cast<Server_Player *>(card->getZone()->getPlayer());

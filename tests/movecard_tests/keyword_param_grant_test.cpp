@@ -573,7 +573,8 @@ TEST_F(ParamGrantTest, GrantedProtectionPreventsCombatDamageAndBlocks)
     put(players[1], "Test Red Guard");
     Server_Card *white = put(players[1], "Test White Bear");
     Server_Card *red = put(players[0], "Test Red Bear");
-    typePt(red, "2/4"); // survives the 2 damage, so it can be read
+    typePt(red, "2/4"); // both survive 2 damage, so it can be read
+    typePt(white, "2/4");
     attackAndAdvance({red});
     GameEventStorage b;
     ASSERT_EQ(block(players[1], white, 0, red->getId(), b), Response::RespOk);
@@ -581,6 +582,7 @@ TEST_F(ParamGrantTest, GrantedProtectionPreventsCombatDamageAndBlocks)
     GameEventStorage ges;
     ResponseContainer rc(0);
     ASSERT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(white->getZone(), zone(players[1], ZoneNames::TABLE));
     EXPECT_EQ(white->getDamage(), 0) << "the granted protection prevents the red creature's combat damage";
     EXPECT_EQ(red->getDamage(), 2);
 }

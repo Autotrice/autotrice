@@ -563,7 +563,8 @@ TEST_F(ProtectionTest, CombatDamageFromTheProtectedColourIsPrevented)
     startGame();
     Server_Card *red = put(players[0], "Test Red Bear");
     Server_Card *pro = put(players[1], "Test Pro Red");
-    typePt(red, "2/4"); // survives the 2 damage, so it can be read
+    typePt(red, "2/4"); // both survive 2 damage, so it can be read
+    typePt(pro, "2/4");
     attackAndAdvance({red});
     GameEventStorage b;
     ASSERT_EQ(block(players[1], pro, 0, red->getId(), b), Response::RespOk);
@@ -571,6 +572,7 @@ TEST_F(ProtectionTest, CombatDamageFromTheProtectedColourIsPrevented)
     GameEventStorage ges;
     ResponseContainer rc(0);
     ASSERT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(pro->getZone(), zone(players[1], ZoneNames::TABLE));
     EXPECT_EQ(pro->getDamage(), 0);
     EXPECT_EQ(red->getDamage(), 2) << "the blocker is not protected from the attacker's damage the other way";
 }
