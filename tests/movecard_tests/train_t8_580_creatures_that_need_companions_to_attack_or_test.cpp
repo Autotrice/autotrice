@@ -141,9 +141,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Bear", "Test Bear", "Test Shade", "Test Imp", "Test Giant", "Test Wall", "Test Flunkies",
-          "Test Attack Alone", "Test Block Alone", "Test Conscripts", "Test Okk", "Test Puma", "Test Priest"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Shade", "Test Imp", "Test Giant", "Test Wall",
+                             "Test Flunkies", "Test Attack Alone", "Test Block Alone", "Test Conscripts", "Test Okk",
+                             "Test Puma", "Test Priest", "Test Priest"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -394,4 +394,43 @@ TEST_F(RestrictionTest, PrintedLinesBecomeStatics)
     }
     EXPECT_EQ(faceNamed(server.library, "Test Conscripts").statics.size(), 2);
     EXPECT_EQ(faceNamed(server.library, "Test Okk").statics.size(), 2);
+}
+
+TEST_F(RestrictionTest, BlockVerdictDoesNotBarACompanionBlockerJudgedAlone)
+{
+    // declareBlocker judges one blocker at a time; the companions are checked as advisory issues instead.
+    startGame();
+    Server_Card *flunkies = put(players[0], "Test Flunkies");
+    Server_Card *conscripts = put(players[0], "Test Conscripts");
+    Server_Card *okk = put(players[0], "Test Okk");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    const CombatAttack theAttack = attack(theirs, 1, 0);
+    for (const Server_Card *blocker : {flunkies, conscripts, okk}) {
+        EXPECT_NE(blockVerdict(game, server.library, theAttack, theirs, blocker).kind, BlockVerdict::Illegal)
+            << blocker->getName().toStdString();
+    }
+}
+
+TEST_F(RestrictionTest, AnotherDefendersBlockerDoesNotSatisfyBlockCompanions)
+{
+    startGame();
+    Server_Card *flunkies = put(players[0], "Test Flunkies");
+    Server_Card *otherBlocker = put(players[2], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    Server_Card *theirs2 = put(players[1], "Test Giant");
+    EXPECT_TRUE(anyIssueContains(
+        issues({attack(theirs, 1, 0, {{0, flunkies}}), attack(theirs2, 1, 2, {{2, otherBlocker}})}), "can't block"));
+}
+
+TEST_F(RestrictionTest, FilteredAllMustBlockExcusesACreatureBlockingAnotherRequiredAttacker)
+{
+    startGame();
+    Server_Card *priest = put(players[0], "Test Priest");
+    Server_Card *priest2 = put(players[0], "Test Priest");
+    Server_Card *wall = put(players[1], "Test Wall");
+    // The wall blocks the second priest, so it need not also block the first (CR 509.1c).
+    const auto list = issues({attack(priest, 0, 1), attack(priest2, 0, 1, {{1, wall}})}, true);
+    for (const CombatIssue &issue : list) {
+        EXPECT_NE(issue.cardId, wall->getId()) << issue.reason.toStdString();
+    }
 }

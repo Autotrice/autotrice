@@ -1313,12 +1313,15 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 QSet<QPair<int, int>> companionReported;
                 // Whether the creatures declared with @p self (attacking or blocking) satisfy a NeedsCompanions
                 // restriction: enough others matching its selector, one of them with greater power if it says so.
-                const auto companionsMet = [&](const Server_Card *self, const QSet<QPair<int, int>> &declared) {
+                const auto companionsMet = [&](const Server_Card *self, int selfPlayerId,
+                                               const QSet<QPair<int, int>> &declared) {
                     int others = 0;
                     bool greater = !restriction.greaterPower;
                     const rules::CardFacts selfFacts = serverrules::factsOf(library, self, true, true);
                     for (const auto &[otherPlayerId, otherCardId] : declared) {
-                        const Server_Card *other = cardOf(game, otherPlayerId, otherCardId);
+                        // Only creatures declared by the same player count (CR 509.1a / 802.4a).
+                        const Server_Card *other =
+                            otherPlayerId == selfPlayerId ? cardOf(game, otherPlayerId, otherCardId) : nullptr;
                         if (!other || other == self ||
                             !matches(ctx, restriction.companionSelector, other, source, otherPlayerId, controllerId,
                                      holder.effect)) {
@@ -1429,7 +1432,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             // HIDDEN-KW: "can't attack alone" / "unless at least two other creatures attack" / "unless
                             // a creature with greater power also attacks": the others declared in the same declaration.
                             if (restriction.needsAttackCompanions && attackerMatches &&
-                                !companionsMet(attacker, declaredAttackers)) {
+                                !companionsMet(attacker, attack.attackerPlayerId, declaredAttackers)) {
                                 ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                                         QStringLiteral("%1 can't attack without enough other attackers because of %2")
@@ -1441,12 +1444,15 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                     if (blocker && !companionReported.contains({blockerPlayerId, blockerCardId}) &&
                                         matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
                                                 controllerId, holder.effect) &&
-                                        !companionsMet(blocker, declaredBlockers)) {
+                                        !companionsMet(blocker, blockerPlayerId, declaredBlockers)) {
                                         companionReported.insert({blockerPlayerId, blockerCardId});
-                                        ctx.banBlock(blockerPlayerId, blockerCardId,
-                                                     QStringLiteral("%1 can't block without enough other blockers "
-                                                                    "because of %2")
-                                                         .arg(nameOf(blocker), nameOf(source)));
+                                        // Advisory only: judging one block (judgeBlock) sees a lone blocker, so
+                                        // this must not make the block illegal (declareBlocker validates one at a
+                                        // time).
+                                        ctx.add(blockerPlayerId, blockerCardId,
+                                                QStringLiteral("%1 can't block without enough other blockers "
+                                                               "because of %2")
+                                                    .arg(nameOf(blocker), nameOf(source)));
                                     }
                                 }
                             }
@@ -1840,9 +1846,11 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             for (const Server_Card *blocker : serverrules::permanentsOf(defender)) {
                 bool excused = false;
                 for (const CombatAttack &other : attacks) {
-                    excused = excused ||
-                              (&other != &attack && required.contains({other.attackerPlayerId, other.attackerCardId}) &&
-                               other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
+                    excused =
+                        excused || (&other != &attack &&
+                                    (required.contains({other.attackerPlayerId, other.attackerCardId}) ||
+                                     filteredAllMustBlock.contains({other.attackerPlayerId, other.attackerCardId})) &&
+                                    other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
                 }
                 if (excused || !hasPlace(attack, attacker, attack.defenderPlayerId, blocker->getId()) ||
                     !ableToBlock(game, library, attack, attacker, blocker, attack.defenderPlayerId, blocking)) {
@@ -1874,6 +1882,17 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 continue;
             }
             for (const Server_Card *blocker : serverrules::permanentsOf(defender)) {
+                // CR 509.1c: a creature already blocking another attacker with a blocking requirement is excused.
+                bool excused = false;
+                for (const CombatAttack &other : attacks) {
+                    const QPair<int, int> otherKey{other.attackerPlayerId, other.attackerCardId};
+                    excused = excused || (&other != &attack &&
+                                          (required.contains(otherKey) || filteredAllMustBlock.contains(otherKey)) &&
+                                          other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
+                }
+                if (excused) {
+                    continue;
+                }
                 bool selected = false;
                 for (const BlockFilter &filter : *filters) {
                     selected = selected || matches(ctx, filter.selector, blocker, filter.source,
