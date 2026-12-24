@@ -193,6 +193,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_2579_mana_ability_facts_test
   fix_3058_stack_damage_prevention_test
   fix_2943_conditional_redirect_test
+  fix_3135_chosen_player_pt_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test
@@ -229,6 +230,7 @@ set(MOVECARD_STANDARD_TESTS
   combat_damage_test
   combat_damage_toughness_test
   combat_damage_undo_test
+  combat_pt_in_play_test
   combat_no_damage_test
   combat_restrictions_test
   combat_rules_rest_test
@@ -752,6 +754,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_231_cast_and_cost_statics_remaining_forms_reducec_p2_test
   train_t8_200_statics_counts_cast_bans_command_zone_test
   t8_419_zone_filters_on_mass_effects_test
+  train_t8_370_acting_player_reader_smaller_keys_p1_test
   train_t8_229_trigger_parameters_player_filters_and_decider_p4_test
   train_t8_377_amount_and_count_reader_announce_p1_test
   train_t8_443_trigger_flags_test
@@ -822,6 +825,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_555_aftermath_test
   train_t8_558_spell_copy_and_cast_triggers_demonstrate_grave_test
   t8_562_optional_non_mana_extra_cost_bargain_and_test
+  train_t8_569_dash_on_the_cast_mode_record_495_test
   t8_563_optional_non_mana_extra_cost_teamwork_test
   train_t8_579_printed_combat_sentences_that_the_hidden_keywo_test
   train_t8_581_optional_untap_and_split_second_test

@@ -567,8 +567,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // I6: `Activator$` says who may activate (any player, only opponents, the controller off their own turn);
         // without it only the controller does. Effects read "you" as the activator.
         const auto *controller = source->getZone() ? source->getZone()->getPlayer() : player;
-        if (!restriction.activatorAllows(controller == player,
-                                         player->getGame()->getActivePlayer() == player->getPlayerId())) {
+        // `Player.EnchantedController`: the controller of the permanent this one is attached to.
+        const Server_Card *host = source->getParentCard();
+        const bool hostControlled = host && host->getZone() && host->getZone()->getPlayer() == player;
+        if (!restriction.activatorAllows(
+                controller == player, player->getGame()->getActivePlayer() == player->getPlayerId(), hostControlled)) {
             return refused(result,
                            controller == player
                                ? QStringLiteral("%1 can't be activated by its controller now").arg(source->getName())

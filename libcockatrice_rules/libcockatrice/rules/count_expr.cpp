@@ -609,11 +609,16 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     }
     const bool controllersKnown =
         board.triggeredPlayerId && board.battlefieldControllers.size() == board.battlefield.size();
+    const bool chosenKnown = board.chosenPlayerId && board.battlefieldControllers.size() == board.battlefield.size();
     const auto scan = [&](const QList<CardFacts> &cards, bool offField = false) {
         for (qsizetype i = 0; i < cards.size(); ++i) {
             const CardFacts &card = cards[i];
             CardFacts seen = card;
             seen.offBattlefield = seen.offBattlefield || offField;
+            if (!offField && chosenKnown && !seen.chosenPlayerKnown) {
+                seen.chosenPlayerKnown = true;
+                seen.controlledByChosenPlayer = board.battlefieldControllers[i] == *board.chosenPlayerId;
+            }
             if (!offField && controllersKnown) {
                 seen.triggeredPlayerKnown = true;
                 seen.controlledByTriggeredPlayer = board.battlefieldControllers[i] == *board.triggeredPlayerId;

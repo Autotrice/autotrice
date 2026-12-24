@@ -101,6 +101,9 @@ struct Cost
     /// noise). They are also in parts, so nothing is dropped.
     QStringList unknownTokens;
     bool empty = true; ///< no cost text at all (a `Cost$ 0`-less free ability)
+    /// SetCost RaiseTo: the mana actually paid is at least this, whichever hybrid/Phyrexian reading the payer picks
+    /// (CR 601.2f: that choice comes before the floor applies). 0 when no such floor.
+    int minimumMana = 0;
 
     /// Parses a `Cost$` value.
     static Cost parse(const QString &text);

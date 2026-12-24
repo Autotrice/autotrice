@@ -3474,8 +3474,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.overloadRecorded || record.kickRecorded || record.paidRecorded || record.giftRecorded ||
-         record.manaSpentRecorded || record.altCostRecorded) &&
+         record.dashRecorded || record.overloadRecorded || record.kickRecorded || record.paidRecorded ||
+         record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -3501,6 +3501,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.blitzRecorded) {
                     spell->setBlitzed(false);
+                }
+                if (record.dashRecorded) {
+                    spell->setDashed(false);
                 }
                 if (record.overloadRecorded) {
                     spell->setOverloaded(false);
@@ -3920,7 +3923,59 @@ void considerCostStatic(CostChanges &out,
         }
     };
     if (s.api == QLatin1String("SetCost")) {
-        veto();
+        const rules::CostModifier mod = rules::CostModifier::parseSetCost(s, sourceFace.svars);
+        if (!mod.isSupported()) {
+            veto();
+            return;
+        }
+        const QString effectZone = s.has(QStringLiteral("EffectZone")) ? s.param(QStringLiteral("EffectZone")).trimmed()
+                                                                       : QStringLiteral("Battlefield");
+        if (forSpecialAction || !zoneListHas(effectZone, sourceZone)) {
+            return;
+        }
+        if (!mod.pricesSpells() || mod.activator == rules::CostModifier::Activator::Other) {
+            veto();
+            return;
+        }
+        using Act = rules::CostModifier::Activator;
+        if (mod.activator == Act::You && controller != caster) {
+            return;
+        }
+        if (mod.activator == Act::Opponent && controller == caster) {
+            return;
+        }
+        const bool casterIsActive = caster && caster->getPlayerId() == game->getActivePlayer();
+        if ((mod.activator == Act::YouActive && (controller != caster || !casterIsActive)) ||
+            (mod.activator == Act::Active && !casterIsActive) || (mod.activator == Act::NotActive && casterIsActive)) {
+            return;
+        }
+        // ValidCard$ names the spells floored: matched against the spell being cast, not the static's source.
+        const rules::CardFacts spellFacts =
+            serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
+        switch (mod.validCard.matches(spellFacts)) {
+            case rules::Match::No:
+                return;
+            case rules::Match::Unknown:
+                veto();
+                return;
+            case rules::Match::Yes:
+                break;
+        }
+        // IsPresent$ / PresentZone$ / PresentCompare$ (Trinisphere: this permanent untapped), measured from the
+        // static's own side of the table.
+        if (mod.condition.conditional) {
+            const rules::BoardView board = costBoard(game, library, controller, source, nullptr);
+            const rules::Match holds = mod.condition.evaluate(mod.condition.measure(board, sourceFace.svars));
+            if (holds == rules::Match::No) {
+                return;
+            }
+            if (holds == rules::Match::Unknown) {
+                veto();
+                return;
+            }
+        }
+        out.modifiers.append(mod);
+        out.adjustments.append({source->getId(), source->getName(), true});
         return;
     }
     if (s.api == QLatin1String("OptionalCost")) {
@@ -5429,6 +5484,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         }
                     }
                 }
+                if (request.altCost) {
+                    // Dash is the only alternative cost the payment can tell here (dash beside another alternative
+                    // cost is refused below), so a price that names `Spell.Dash` reads it.
+                    const QList<rules::AlternativeCostStatic> dashAlts =
+                        rules::AlternativeCostStatic::forSpell(*spellFace);
+                    if (dashAlts.size() == 1 && dashAlts.first().dash) {
+                        castFacts.modes.insert(QStringLiteral("Dash"));
+                    }
+                }
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
                                       PricedFor::Spell, castFacts);
                 if (!changes.vetoer.isEmpty()) {
@@ -5492,6 +5556,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                              "blitz cost by hand"));
             }
             return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
+        }
+        if (alts.size() > 1 &&
+            std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) { return alt.dash; })) {
+            // The request only says "an alternative cost": with dash beside another, which one is meant is not known.
+            gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
+                              QStringLiteral("dash beside another alternative cost: the payer can't pick which"),
+                              QStringLiteral("mana"));
+            return refusedPayment(result, QStringLiteral("alt-cost: dash and another alternative cost are both "
+                                                         "possible: pay by hand"));
         }
         QStringList unavailable;
         const rules::AlternativeCostStatic *chosen = nullptr;
@@ -5596,6 +5669,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.evokeCharged = chosen->evoke;
         result.surgeCharged = chosen->surge;
         result.blitzCharged = chosen->blitz;
+        result.dashCharged = chosen->dash;
         result.overloadCharged = chosen->overload;
         awakenChosen = chosen->awaken;
         {
@@ -7179,6 +7253,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.blitzCharged) {
         spell->setBlitzed(true);
         record.blitzRecorded = true;
+    }
+    if (result.dashCharged) {
+        spell->setDashed(true);
+        record.dashRecorded = true;
     }
     if (result.overloadCharged) {
         spell->setOverloaded(true);

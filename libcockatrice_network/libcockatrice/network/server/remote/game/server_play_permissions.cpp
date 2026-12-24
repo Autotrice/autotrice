@@ -477,8 +477,7 @@ void addEffectPermissions(Server_Game *game,
                 // `Card.cmcLTX` with `X:Count$ChosenNumber`: the number this Effect stamped.
                 spec.affected.bindX(*effect.chosenNumber);
             } else {
-                const rules::CountExpr expr =
-                    rules::CountExpr::parseAmount(spec.affected.xVar, effect.face->svars);
+                const rules::CountExpr expr = rules::CountExpr::parseAmount(spec.affected.xVar, effect.face->svars);
                 const std::optional<int> x = expr.isSupported() ? expr.evaluate(ensureBoard()) : std::nullopt;
                 if (!x) {
                     continue;
@@ -942,7 +941,7 @@ void PlayPermissionBook::giveBackLimit(const Server_Card *card)
     }
 }
 
-int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone)
+int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const Server_Card *played)
 {
     const rules::CardScriptLibrary *library = libraryOf(game);
     if (!library || !game->getAutomateCardEffects()) {
@@ -1109,6 +1108,19 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone)
             !spec.affects(effect.controller->getPlayerId() == playerId, moreLandsFor(spec, effect.controller),
                           rememberedPlayer, limitedAttacked, mostPermanentsFor(spec))) {
             continue;
+        }
+        if (spec.namedCardOnly) {
+            // The land must carry the name the Effect's spell chose; no card to judge, or no name chosen, never
+            // forbids.
+            if (!played || effect.chosenName.isEmpty()) {
+                continue;
+            }
+            rules::CardFacts facts = factsOf(*library, played, true);
+            facts.sourceChosenKnown = true;
+            facts.sourceChosenName = effect.chosenName;
+            if (spec.namedCard.matches(facts) != rules::Match::Yes) {
+                continue;
+            }
         }
         if (spec.forbids && spec.appliesFrom(fromZone)) {
             forbidden = true;
@@ -1468,7 +1480,7 @@ void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, G
             game->noteCardEvent(rules::TriggerSpec::Event::LandPlayed, const_cast<Server_Card *>(card), -1, nullptr,
                                 check.startZone);
         }
-        const int most = maxLandPlays(game, playerId, affectedZoneWordOf(check.startZone));
+        const int most = maxLandPlays(game, playerId, affectedZoneWordOf(check.startZone), card);
         if (most != kUnlimitedLandPlays && played > most) {
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::LAND_PLAY_LIMIT);

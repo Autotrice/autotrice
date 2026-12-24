@@ -8,6 +8,7 @@
 #include "dice_spec.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
+#include "target_spec.h"
 #include "unless_spec.h"
 
 #include <QRegularExpression>
@@ -78,6 +79,52 @@ QString abilityText(const ScriptAbility &ability)
         text += QStringLiteral(" | ") + pair.first + QStringLiteral("$ ") + pair.second;
     }
     return text;
+}
+
+/// REPEAT-TARGETED: `RepeatEach | ValidTgts$ ... | RepeatTargeted$ True` (or `DefinedCards$ Targeted`) picks its
+/// targets on the link itself and then runs the body once per target. Written out as the pair the engine already runs:
+/// a TargetOnly link (the targets, the cost and the description) followed by the RepeatEach over `DefinedCards$
+/// Targeted`. Returns the RepeatEach half's text and rewrites @p ability into the TargetOnly head; empty (and
+/// @p ability untouched) when the link is not that form. `RepeatTargeted$ TargetedPlayer` iterates players and is
+/// left as written (the plan refuses it).
+QString splitRepeatTargets(ScriptAbility &ability, const QString &eachName)
+{
+    if (ability.api != QLatin1String("RepeatEach") || !ability.has(QStringLiteral("ValidTgts"))) {
+        return {};
+    }
+    const QString flag = ability.param(QStringLiteral("RepeatTargeted")).trimmed();
+    const QString defined = ability.param(QStringLiteral("DefinedCards")).trimmed();
+    const bool cards = (flag == QLatin1String("True") || flag == QLatin1String("Targeted")) &&
+                       (defined.isEmpty() || defined == QLatin1String("Targeted"));
+    if (!cards && !(flag.isEmpty() && defined == QLatin1String("Targeted"))) {
+        return {};
+    }
+    // Only target cards are iterated: a loop over targeted players (or "any target") stays as written, refused.
+    const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    if (!spec.isSupported() || spec.players != TargetSpec::None || !spec.hasCards) {
+        return {};
+    }
+    static const QStringList loopKeys = {"RepeatSubAbility", "SubAbility", "ChangeZoneTable", "Zone"};
+    ScriptAbility each;
+    each.kind = QStringLiteral("DB");
+    each.api = QStringLiteral("RepeatEach");
+    each.params.append({QStringLiteral("DefinedCards"), QStringLiteral("Targeted")});
+    ScriptAbility head;
+    head.kind = ability.kind;
+    head.api = QStringLiteral("TargetOnly");
+    for (const auto &pair : ability.params) {
+        if (pair.first == QLatin1String("RepeatTargeted") || pair.first == QLatin1String("DefinedCards")) {
+            continue;
+        }
+        if (loopKeys.contains(pair.first)) {
+            each.params.append(pair);
+        } else {
+            head.params.append(pair);
+        }
+    }
+    head.params.append({QStringLiteral("SubAbility"), eachName});
+    ability = head;
+    return abilityText(each);
 }
 
 /// Forge reads a missing Defined$ (with no ValidTgts$) as Self for the effects that act on a card. Make that explicit
@@ -636,6 +683,25 @@ CardScript CardScript::parse(const QString &text)
                 face.abilities[i] = ScriptAbility::parse(expandEarthbend(face, line, QString::number(i)));
             }
         }
+        // REPEAT-TARGETED: the loop's own targets become a TargetOnly link ahead of the RepeatEach.
+        for (int i = 0; i < face.abilities.size(); ++i) {
+            const QString eachName = QStringLiteral("__RepeatEachTargets%1").arg(i);
+            ScriptAbility line = face.abilities[i];
+            const QString each = splitRepeatTargets(line, eachName);
+            if (!each.isEmpty()) {
+                face.svars.insert(eachName, each);
+                face.abilities[i] = line;
+            }
+        }
+        for (const QString &name : names) {
+            ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
+            const QString eachName = name + QStringLiteral("__RepeatEachTargets");
+            const QString each = line.isValid() ? splitRepeatTargets(line, eachName) : QString();
+            if (!each.isEmpty()) {
+                face.svars.insert(eachName, each);
+                face.svars.insert(name, abilityText(line));
+            }
+        }
         // SUPPORT-N: a Support$ count is written out as targets once the face's SVars are known; the number of
         // targets is worked out when targets are picked (TargetMax$ X).
         const auto expandSupportCount = [&face](ScriptAbility &ability) {
@@ -739,6 +805,37 @@ CardScript CardScript::parse(const QString &text)
                 "Card.Self+blitzed | Execute$ BlitzDraw | TriggerDescription$ When this creature dies, draw a "
                 "card.")));
             face.svars.insert(QStringLiteral("BlitzDraw"), QStringLiteral("DB$ Draw | NumCards$ 1"));
+            break;
+        }
+    }
+    // KW-DASH: `K:Dash:<cost>` (CR 702.109) is a way to cast the spell from hand for <cost> instead of its mana cost.
+    // The permanent has haste and is returned to its owner's hand at the beginning of the next end step. The cost is
+    // the generic AlternativeCost static (marked Dash$, hand only) and the payment records it on the card; the haste
+    // and the return are offered only for a dashed card (`Card.Self+dashed`). The return finds the card by what the
+    // delayed trigger remembered, so a card that has left meanwhile is not moved.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Dash:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ Hand | Dash$ True")
+                    .arg(keyword.mid(5).trimmed())));
+            face.statics.append(ScriptAbility::parse(QStringLiteral(
+                "Mode$ Continuous | Affected$ Card.Self+dashed | AddKeyword$ Haste | Description$ It has haste while "
+                "dashed.")));
+            face.triggers.append(ScriptAbility::parse(QStringLiteral(
+                "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self+dashed | "
+                "Execute$ DashSchedule | TriggerDescription$ Dash (Return it to its owner's hand at the beginning of "
+                "the next end step.)")));
+            face.svars.insert(QStringLiteral("DashSchedule"),
+                              QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | "
+                                             "RememberObjects$ Self | Execute$ DashReturn | TriggerDescription$ "
+                                             "Return it to its owner's hand."));
+            face.svars.insert(QStringLiteral("DashReturn"),
+                              QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | "
+                                             "Destination$ Hand"));
             break;
         }
     }
