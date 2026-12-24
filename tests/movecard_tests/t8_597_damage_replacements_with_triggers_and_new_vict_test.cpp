@@ -131,6 +131,7 @@ rules::ReplacementSpec parseLine(const QString &text, int index = 0)
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
+    {"shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\nA:SP$ Regenerate | ValidTgts$ Creature\n"},
     {"vind", kVindicator},
     {"beholder", kBeholder},
     // The Kill-Suit shape: an upkeep trigger makes the Effect (remembering the holder) instead of an activated
@@ -153,6 +154,7 @@ std::string makeDeck()
     for (int i = 0; i < 8; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Bolt", "main");
+        deck.addCard("Test Shield", "main");
         deck.addCard("Test Vindicator", "main");
         deck.addCard("Test Beholder", "main");
         deck.addCard("Test Cultist", "main");
@@ -386,6 +388,25 @@ TEST_F(T8597Test, CultistEffectDestroysTheCreatureInsteadOfTheDamageAndUndoBring
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(game->getEffectStatics().size(), 1);
+}
+
+// A regeneration shield would replace the destruction, so the body refuses and the creature is left for hand play.
+TEST_F(T8597Test, CultistDestroyIsRefusedWhileTheCreatureHasARegenerationShield)
+{
+    startGame();
+    Server_Card *cultist = put(players[0], "Test Cultist");
+    ASSERT_NE(cultist, nullptr);
+    upkeep(players[0]);
+    Server_Card *shield = put(players[0], "Test Shield", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], shield, cultist), Response::RespOk);
+    GameEventStorage shieldEvents;
+    ASSERT_EQ(resolve(players[0], shield, shieldEvents), Response::RespOk);
+    ASSERT_EQ(game->regenShieldsOf(players[0]->getPlayerId(), cultist->getId()), 1);
+    GameEventStorage ges;
+    bolt(players[1], cultist, ges);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(cultist)) << "not destroyed by the move";
+    EXPECT_FALSE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(cultist));
+    EXPECT_TRUE(noticeText(ges).contains(QStringLiteral("regenerate"))) << noticeText(ges).toStdString();
 }
 
 // Underdark Beholder: damage removes that many counters; enough counters means it survives undamaged.

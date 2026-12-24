@@ -1319,6 +1319,17 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                     return refuse(request, link.api,
                                   QStringLiteral("the destroyed permanent is indestructible; resolve it by hand"));
                 }
+                // A regeneration shield, or the card's own self-regeneration, would replace the destruction (the
+                // keyword has no NoRegen here); the move below would destroy it anyway, so it stays manual.
+                const rules::CardFace *victimFace =
+                    victim && !victim->getFaceDown() ? serverrules::faceOf(*request.outer.library, victim) : nullptr;
+                if (victim && victim->getZone() && request.outer.game &&
+                    (request.outer.game->regenShieldsOf(victim->getZone()->getPlayer()->getPlayerId(),
+                                                        victim->getId()) > 0 ||
+                     (victimFace && rules::ReplacementSpec::hasSelfRegeneration(*victimFace)))) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("the destroyed permanent would regenerate; resolve it by hand"));
+                }
             }
             const rules::ScriptAbility move = rules::ScriptAbility::parse(
                 QStringLiteral("DB$ ChangeZone | Defined$ %1 | Origin$ Battlefield | Destination$ Graveyard")
