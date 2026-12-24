@@ -4493,9 +4493,30 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         PromptSpec pspec;
                         pspec.kind = PromptSpec::PickMode;
                         pspec.responderId = controller->getPlayerId();
+                        if (spec.opponentChooses()) {
+                            // KW-TRIBUTE: the one opponent answers; with several opponents the card stays manual.
+                            int opponentId = -1;
+                            int opponents = 0;
+                            for (Server_Player *p : serverrules::livePlayers(game)) {
+                                if (p != controller) {
+                                    ++opponents;
+                                    opponentId = p->getPlayerId();
+                                }
+                            }
+                            if (opponents != 1) {
+                                plan.usedLines.insert(chooseKey);
+                                plan.manualFallback = true;
+                                plan.deferredNotices.append(
+                                    {QStringLiteral("the opponent to choose is not a single player"),
+                                     QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                                break;
+                            }
+                            pspec.responderId = opponentId;
+                        }
                         pspec.min = 1;
                         pspec.max = 1;
-                        pspec.text = QStringLiteral("Choose what %1 enters as").arg(cardLabel);
+                        pspec.text = spec.opponentChooses() ? QStringLiteral("Pay tribute for %1?").arg(cardLabel)
+                                                            : QStringLiteral("Choose what %1 enters as").arg(cardLabel);
                         for (const QString &name : spec.branchSvars) {
                             const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
                             pspec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
@@ -4885,6 +4906,15 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     step.cardId = card->getId();
                     undoSteps.append(step);
                 } else if (branch.api == QLatin1String("PutCounter")) {
+                    if (plan.chosenBranch == QLatin1String("TributeCounter")) {
+                        // KW-TRIBUTE: the opponent paid, which "if tribute wasn't paid" reads.
+                        card->setTributePaid(true);
+                        ResolveUndoStep step;
+                        step.kind = ResolveUndoStep::TributePaid;
+                        step.playerId = controller->getPlayerId();
+                        step.cardId = card->getId();
+                        undoSteps.append(step);
+                    }
                     const QString type =
                         Server_Card::normalizeCounterType(branch.param(QStringLiteral("CounterType")).trimmed());
                     const int amount = effectsupport::replacedCounterCount(

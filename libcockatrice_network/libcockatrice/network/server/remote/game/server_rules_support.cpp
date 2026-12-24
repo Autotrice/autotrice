@@ -3196,6 +3196,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.saddledThisTurnKnown = true;
                     facts.saddledThisTurn = card->isSaddled(game->getTurnEpoch());
                     // Harnessed and a Room's fully-unlocked state are designations the permanent carries.
+                    if (card->isTributePaid()) {
+                        // KW-TRIBUTE: `Card.Self+withoutTribute paid` reads this marker (the opponent paid tribute).
+                        facts.keywords.append(QStringLiteral("Tribute paid"));
+                    }
                     facts.harnessedKnown = true;
                     facts.harnessed = card->isHarnessed();
                     facts.fullyUnlockedKnown = true;

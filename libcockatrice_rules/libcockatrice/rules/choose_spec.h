@@ -289,6 +289,11 @@ struct EtbChooseSpec
     /// T5B: a `GenericChoice | Choices$ <SVar,...>` body whose branches are `DB$ Clone | Defined$ Self` forms (Primal
     /// Clay, Aquamorph Entity): the chooser picks one and the card takes that form. Empty for the ChooseType forms.
     QStringList branchSvars;
+    /// KW-TRIBUTE: the branches are chosen by an opponent of the controller (`Defined$ Opponent`), not the controller.
+    bool opponentChooses() const
+    {
+        return !branchSvars.isEmpty() && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Opponent");
+    }
     /// `DB$ ChoosePlayer | Defined$ You | Choices$ Player[.Opponent]`: the controller picks a player and the permanent
     /// keeps it (Cursed Rack); @ref link is that ability, @ref opponentsOnly narrows the offer to the opponents.
     bool playerChoice = false;

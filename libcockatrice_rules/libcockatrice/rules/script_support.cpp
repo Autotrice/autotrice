@@ -8194,6 +8194,25 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (line.trimmed() != QLatin1String("Riot") || riotLines != 1 || !expanded) {
                 entry.reasons.append(QStringLiteral("keyword:Riot.shape"));
             }
+        } else if (entry.family == QLatin1String("Tribute")) {
+            // KW-TRIBUTE: CardScript::parse expands a single `Tribute:N` (with a TrigNotTribute SVar) into an enters
+            // replacement asking an opponent a counters-or-nothing choice and the "tribute wasn't paid" enters
+            // trigger. A shape it did not expand has no such SVar and stays manual.
+            entry.recognised = true;
+            bool expanded = false;
+            for (const ScriptAbility &r : face.replacements) {
+                const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+                expanded = expanded || (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
+                                        spec.enterPrompt.svar == QLatin1String("TributeChoice") &&
+                                        spec.enterPrompt.opponentChooses && spec.enterPrompt.reasons.isEmpty());
+            }
+            int tributeLines = 0;
+            for (const QString &k : face.keywords) {
+                tributeLines += k.trimmed().startsWith(QLatin1String("Tribute:")) ? 1 : 0;
+            }
+            if (tributeLines != 1 || !expanded) {
+                entry.reasons.append(QStringLiteral("keyword:Tribute.shape"));
+            }
         } else if (entry.family == QLatin1String("Unleash")) {
             // KW-UNLEASH: CardScript::parse expands a plain `Unleash` into an enters replacement asking a
             // counter-or-nothing choice and a CantBlock static gated on the +1/+1 counter. A shape it did not expand

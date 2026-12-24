@@ -4273,6 +4273,15 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 }
                 break;
             }
+            case ResolveUndoStep::TributePaid: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                if (Server_Card *paid =
+                        table ? table->getCard(restored.value({step.playerId, step.cardId}, step.cardId)) : nullptr) {
+                    paid->setTributePaid(false);
+                }
+                break;
+            }
             case ResolveUndoStep::Renowned: {
                 // KW-RENOWN: the creature that became renowned is no longer, if it is still there.
                 Server_Player *p = findLivePlayer(game, step.playerId);
