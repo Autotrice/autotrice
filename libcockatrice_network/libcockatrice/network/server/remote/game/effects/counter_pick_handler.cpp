@@ -600,6 +600,12 @@ public:
         if (rules::removesPlayerCounters(link)) {
             return planPlayerRemoval(link, ctx, out);
         }
+        if (ctx.library) {
+            if (const QString reason = effectsupport::stunRemovalRefusal(ctx.game, *ctx.library, ctx.players, link);
+                !reason.isEmpty()) {
+                return reason;
+            }
+        }
         if (link.api == QLatin1String("RemoveCounter") && link.has(QStringLiteral("Choices"))) {
             return planChoicesRemoval(link, ctx, out);
         }
