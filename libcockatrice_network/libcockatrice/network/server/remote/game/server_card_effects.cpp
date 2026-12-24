@@ -3287,11 +3287,13 @@ resolvepause::SavedCardRef resolveMovedSnap(Server_Game *game,
             }
         }
     }
-    if (moved) {
+    // A step not followed above may have moved it on (a card drawn and then discarded): look for the object then.
+    if (moved && (!pre.ptr || findCardByRef(game, cur))) {
         return cur;
     }
     if (pre.playerId >= 0 && pre.cardId >= 0) {
-        if (Server_Card *still = findCardByRef(game, {pre.playerId, pre.zone, pre.cardId})) {
+        Server_Card *still = moved ? nullptr : findCardByRef(game, {pre.playerId, pre.zone, pre.cardId});
+        if (still) {
             return cardRefOf(still);
         }
         if (pre.ptr) {

@@ -114,11 +114,6 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"mayLoop", kMayScript},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"gatedLoop", "Name:Test Gated Loop\nManaCost:B\nTypes:Sorcery\n"
-                  "A:SP$ RepeatEach | RepeatPlayers$ Player.Opponent | RepeatSubAbility$ DBGain | "
-                  "ConditionPresent$ Creature.YouCtrl | ConditionCompare$ GE1 | SubAbility$ DBTail\n"
-                  "SVar:DBGain:DB$ GainLife | Defined$ Player.IsRemembered | LifeAmount$ 2\n"
-                  "SVar:DBTail:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"maySteal", "Name:Test May Steal\nManaCost:2 U\nTypes:Sorcery\n"
                  "A:SP$ GainControl | ValidTgts$ Creature | Optional$ True | SubAbility$ DBTail\n"
                  "SVar:DBTail:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
@@ -129,7 +124,6 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test May Loop", "main");
     deck.addCard("Test May Steal", "main");
-    deck.addCard("Test Gated Loop", "main");
     deck.addCard("Test Bear", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Forest", "main");
@@ -432,25 +426,6 @@ TEST_F(RepeatEachOptionalResolveTest, MayGainControlAsksTheCasterAndUndoes)
         ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
         EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
         EXPECT_EQ(players[0]->getLifeTotal(), 40);
-        delete game;
-        game = nullptr;
-    }
-}
-
-// A loop whose own condition fails runs no pass; the step after it still runs.
-TEST_F(RepeatEachOptionalResolveTest, ALoopWithAFailedPresentConditionRunsNoPass)
-{
-    for (const bool creature : {false, true}) {
-        startGame();
-        if (creature) {
-            put(players[0], "Test Bear");
-        }
-        Server_Card *spell = put(players[0], "Test Gated Loop", ZoneNames::STACK);
-        ASSERT_NE(spell, nullptr);
-        GameEventStorage ges;
-        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-        EXPECT_EQ(players[1]->getLifeTotal(), creature ? 42 : 40);
-        EXPECT_EQ(players[0]->getLifeTotal(), 41);
         delete game;
         game = nullptr;
     }

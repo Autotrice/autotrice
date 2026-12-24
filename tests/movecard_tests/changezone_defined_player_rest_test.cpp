@@ -142,6 +142,18 @@ const char *kScripts[][2] = {
                "Chooser$ You | Destination$ Exile | ChangeNum$ 2 | Hidden$ True | ChangeType$ Card\n"},
 };
 
+/// The reason of the last notice, for a failure message.
+std::string refusalOf(const GameEventStorage &ges)
+{
+    std::string reason;
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+            reason = item->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason();
+        }
+    }
+    return reason;
+}
+
 std::string makeDeck()
 {
     DeckList deck;
@@ -396,7 +408,7 @@ TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllTargetedAndParentTargetName
         ASSERT_NE(spell, nullptr);
         aim(players[0], spell, players[2], nullptr, nullptr);
         GameEventStorage ges;
-        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << cardName;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << cardName << refusalOf(ges);
         EXPECT_EQ(count(players[2], ZoneNames::GRAVE), 0) << cardName;
         EXPECT_GE(count(players[0], ZoneNames::GRAVE), 1) << cardName;
         EXPECT_GE(count(players[1], ZoneNames::GRAVE), 1) << cardName;

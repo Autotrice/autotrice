@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -115,6 +116,18 @@ const char *kScripts[][2] = {
                "A:SP$ ChangeZone | ValidTgts$ Player | Origin$ Library | Destination$ Battlefield | "
                "ChangeType$ Land.Basic | Chooser$ ChosenPlayer\n"},
 };
+
+/// The reason of the last notice, for a failure message.
+std::string refusalOf(const GameEventStorage &ges)
+{
+    std::string reason;
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+            reason = item->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason();
+        }
+    }
+    return reason;
+}
 
 std::string makeDeck()
 {
@@ -419,7 +432,7 @@ TEST_F(ChangezoneChooserRestTest, AnOpponentOfTheCasterSearchesTheTargetedPlayer
     const int handB = count(players[1], ZoneNames::HAND);
     const int handC = count(players[2], ZoneNames::HAND);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges);
     const Event_PromptRequest who = requestOf(ges);
     ASSERT_EQ(who.prompt().options_size(), 2) << "the caster says which opponent";
     Command_PromptResponse pick;
