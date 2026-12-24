@@ -3600,6 +3600,8 @@ const QStringList kCostKeywords = {
     QStringLiteral("Affinity"),        QStringLiteral("Kicker"),       QStringLiteral("Multikicker"),
     QStringLiteral("Buyback"),         QStringLiteral("Flashback"),    QStringLiteral("Escape"),
     QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"), QStringLiteral("AlternateAdditionalCost"),
+    // CR 702.132: another player pays part of the generic cost; CostPayer has no second payer, so auto-pay is refused.
+    QStringLiteral("Assist"),
 };
 
 /// What the board does to a spell's cost (plan-mana-costs.md decision 7, CM-S2).
