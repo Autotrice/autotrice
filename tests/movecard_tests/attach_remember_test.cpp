@@ -324,11 +324,12 @@ TEST_F(AttachRememberTest, SupportCheck)
     for (const char *line : {"DB$ Attach | Defined$ TriggeredCardLKICopy | RememberAttached$ True",
                              "DB$ Attach | Choices$ Creature.YouCtrl | RememberAttached$ True",
                              "DB$ Attach | ValidTgts$ Creature | RememberAttached$ True",
-                             "DB$ Attach | Defined$ Self | Object$ Valid Equipment | RememberAttached$ True"}) {
+                             "DB$ Attach | Defined$ Self | Object$ Valid Equipment | RememberAttached$ True",
+                             "DB$ Attach | Choices$ Creature | Chooser$ Opponent | RememberAttached$ True"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
     }
     for (const char *line : {"DB$ Attach | Choices$ Creature.YouCtrl | RememberAttached$ Maybe",
-                             "DB$ Attach | Choices$ Creature | Chooser$ Opponent | RememberAttached$ True"}) {
+                             "DB$ Attach | Choices$ Creature | Chooser$ Opponents | RememberAttached$ True"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(line)).isEmpty()) << line;
     }
 }

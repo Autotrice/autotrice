@@ -17,14 +17,22 @@ TEST(PutCounterRemember, PermanentFormsAreSupported)
     }
 }
 
+TEST(PutCounterRemember, PlayerCountersRememberThePlayers)
+{
+    // #2942: the players who got the counters are remembered.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ You | CounterType$ ENERGY | "
+                                                    "CounterNum$ 2 | RememberPut$ True")),
+              QStringList{});
+}
+
 TEST(PutCounterRemember, OtherFormsStayManual)
 {
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | "
                                                       "RememberPut$ Foo"))
                     .contains(QStringLiteral("param:PutCounter.RememberPut")));
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ You | CounterType$ ENERGY | "
-                                                       "CounterNum$ 2 | RememberPut$ True"))
-                     .isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ You | CounterType$ ENERGY | "
+                                                      "CounterNum$ 2 | RememberPut$ Foo"))
+                    .contains(QStringLiteral("param:PutCounter.RememberPut")));
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | Adapt$ 2 | RememberPut$ True"))
                      .isEmpty());
 }
