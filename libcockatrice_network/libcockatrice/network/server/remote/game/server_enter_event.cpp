@@ -163,7 +163,8 @@ bool anyKeywordModifiersLookahead(Server_Game *game,
             if (excluded.contains(perm)) {
                 continue;
             }
-            if (!perm->getCopyMods().addKeywords.isEmpty() || perm->isSuspected() || perm->getSuspendCastBy() >= 0) {
+            if (!perm->getCopyMods().addKeywords.isEmpty() || perm->isSuspected() || perm->getSuspendCastBy() >= 0 ||
+                perm->hasEnterHaste()) {
                 return true;
             }
             for (const QString &type : perm->getCounterTypes()) {

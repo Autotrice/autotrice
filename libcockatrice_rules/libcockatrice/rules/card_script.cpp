@@ -1502,6 +1502,28 @@ CardScript CardScript::parse(const QString &text)
             face.svars.insert(it.key(), it.value());
         }
     }
+    // KW-RIOT (CR 702.136): "this creature enters with your choice of a +1/+1 counter or haste", written the way Forge
+    // scripts it: an enters replacement asking a GenericChoice whose branches put the counter or grant haste. Written
+    // for the first plain `Riot` line only, and only while the face has none of the SVar names (otherwise manual).
+    for (CardFace &face : script.faces) {
+        auto free = [&face](const char *name) { return !face.svars.contains(QLatin1String(name)); };
+        const bool plain = std::any_of(face.keywords.cbegin(), face.keywords.cend(),
+                                       [](const QString &k) { return k.trimmed() == QLatin1String("Riot"); });
+        if (!plain || !free("RiotChoice") || !free("RiotCounter") || !free("RiotHaste")) {
+            continue;
+        }
+        face.replacements.append(ScriptAbility::parse(
+            QStringLiteral("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ RiotChoice | "
+                           "Description$ Riot (This creature enters with your choice of a +1/+1 counter or haste.)")));
+        face.svars.insert(QStringLiteral("RiotChoice"),
+                          QStringLiteral("DB$ GenericChoice | Defined$ You | Choices$ RiotCounter,RiotHaste"));
+        face.svars.insert(QStringLiteral("RiotCounter"),
+                          QStringLiteral("DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ P1P1 | "
+                                         "CounterNum$ 1 | SpellDescription$ +1/+1 counter"));
+        face.svars.insert(QStringLiteral("RiotHaste"),
+                          QStringLiteral("DB$ Animate | Defined$ Self | Keywords$ Haste | Duration$ Permanent | "
+                                         "SpellDescription$ Haste"));
+    }
     // KW-EXALTED: each plain `K:Exalted` line is "whenever a creature you control attacks alone, that
     // creature gets +1/+1 until end of turn". Written the way Forge scripts it, so the generic Attacks trigger
     // (Alone$) and Pump paths run it. Several instances are separate triggers, each with its own SVar.

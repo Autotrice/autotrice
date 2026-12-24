@@ -561,6 +561,11 @@ struct CardRulesState
     /// the permanent stays; a change of control keeps it. Z: any reset and any move off the battlefield; R: no
     /// (server-only until a client field exists); U: yes (whole-struct snapshot; the renown undo step clears it).
     bool renowned = false;
+    /// KW-RIOT (CR 702.136): the permanent entered with haste by its choice (Riot's `Animate | Keywords$ Haste |
+    /// Duration$ Permanent` branch). A property of this object, so a change of control keeps it. Z: any reset and any
+    /// move off the battlefield; R: no (server-only; grantedKeywordsOf recomputes haste from it); U: yes (whole-struct
+    /// snapshot; the enter-haste undo step clears it).
+    bool enterHaste = false;
     /// TRIGGER-VALID-SADDLE (CR 702.171): the game's turn epoch in which this Mount was saddled, -1 when it never was.
     /// It is saddled while that epoch is the current one, so it ends with the turn without a cleanup step. Z: any move
     /// off the battlefield (a new object is not saddled); R: no (server-only, factsOf exposes it to `IsSaddled`
@@ -971,6 +976,14 @@ public:
     void setRenowned(bool value)
     {
         rules.renowned = value;
+    }
+    bool hasEnterHaste() const
+    {
+        return rules.enterHaste;
+    }
+    void setEnterHaste(bool value)
+    {
+        rules.enterHaste = value;
     }
     /// TRIGGER-VALID-SADDLE: saddled in the turn with epoch @p epoch (Server_Game::getTurnEpoch).
     bool isSaddled(int epoch) const
