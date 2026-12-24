@@ -758,6 +758,36 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
+        if (attackingDefender) {
+            // The controller chooses the defending player or a planeswalker they control; only the plain player case
+            // is automated, so a defender with a planeswalker is resolved by hand.
+            const int defendingId =
+                ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().defendingPlayer : -1;
+            Server_Player *defender = defendingId >= 0 ? findLivePlayer(ctx.game, defendingId) : nullptr;
+            const Server_CardZone *table = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
+            bool hasPlaneswalker = false;
+            if (table) {
+                if (!ctx.library) {
+                    hasPlaneswalker = true;
+                } else {
+                    for (Server_Card *permanent : table->getCards()) {
+                        const rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, false);
+                        if (!facts.typesKnown || facts.types.contains(QStringLiteral("Planeswalker"))) {
+                            hasPlaneswalker = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (hasPlaneswalker) {
+                const QString reason =
+                    QStringLiteral("the defending player controls a planeswalker, so which it attacks is your choice; "
+                                   "resolve the attack by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+        }
         const bool exileFaceDown = link.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True");
         // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library; ExileWithCounters$ marks the exiled ones.
         const bool fromBottom = isDig && link.param(QStringLiteral("FromBottom")).trimmed() == QLatin1String("True");
