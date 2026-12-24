@@ -348,7 +348,12 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             // COMBAT-REFS: a battlefield keyword grant is matched with the source's combat relations filled, so
             // blockingSource / blockedBySource are not a reason there.
             const bool combatAffected = grant.present && grant.zones.names(QStringLiteral("Battlefield"));
-            for (const QString &part : ValidSelector::parse(selector, false, false, combatAffected).unsupported) {
+            // `Creature.attacking ChosenPlayer`: a P/T static reads the attack's defender from the combat state and
+            // the chosen player from its source card (PtStatic::parse reads the same selector the same way).
+            const bool attackingAffected = !pt.defining && pt.kind != PtStatic::None;
+            for (const QString &part : ValidSelector::parse(selector, false, false, combatAffected, false, false, false,
+                                                            attackingAffected)
+                                           .unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
         } else if (key == QLatin1String("RemoveKeyword")) {

@@ -305,6 +305,8 @@ TEST_F(ChosenAttackTest, TheStaticParsesAndStaysAutomated)
     const auto lookup = server.library.find("Test Wisp");
     ASSERT_TRUE(lookup);
     const rules::FaceSupport support = rules::checkSupport(lookup.script->faces[lookup.face]);
+    EXPECT_TRUE(support.vetoReasons.isEmpty()) << support.vetoReasons.join(",").toStdString();
+    EXPECT_FALSE(support.vetoedByStatic);
     for (const rules::AbilitySupport &ability : support.abilities) {
         EXPECT_TRUE(ability.supported) << ability.source.toStdString() << ": " << ability.reasons.join(",").toStdString();
     }
