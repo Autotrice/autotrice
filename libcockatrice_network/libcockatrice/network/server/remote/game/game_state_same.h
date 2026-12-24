@@ -176,15 +176,15 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.notedCards, b.notedCards) && same(a.castFromZone, b.castFromZone) &&
            same(a.castTaxOwed, b.castTaxOwed) && same(a.castInOwnMainPhase, b.castInOwnMainPhase) &&
            same(a.madness, b.madness) && same(a.foretoldEpoch, b.foretoldEpoch) &&
-           same(a.foretoldGrantedCost, b.foretoldGrantedCost) && same(a.cloaked, b.cloaked) &&
-           same(a.suspendCastBy, b.suspendCastBy) && same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) &&
-           same(a.enteredCastFrom, b.enteredCastFrom) && same(a.castModes, b.castModes) &&
-           same(a.castModesChosen, b.castModesChosen) && same(a.extraCostChoice, b.extraCostChoice) &&
-           same(a.splicedCardIds, b.splicedCardIds) && same(a.spliceChosen, b.spliceChosen) &&
-           same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) && same(a.manaSpent, b.manaSpent) &&
-           same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) && same(a.timesKicked, b.timesKicked) &&
-           same(a.optionalCostPaid, b.optionalCostPaid) && same(a.bargained, b.bargained) &&
-           same(a.teamwork, b.teamwork) && same(a.giftPromisedTo, b.giftPromisedTo) &&
+           same(a.foretoldGrantedCost, b.foretoldGrantedCost) && same(a.plottedEpoch, b.plottedEpoch) &&
+           same(a.cloaked, b.cloaked) && same(a.suspendCastBy, b.suspendCastBy) &&
+           same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) && same(a.enteredCastFrom, b.enteredCastFrom) &&
+           same(a.castModes, b.castModes) && same(a.castModesChosen, b.castModesChosen) &&
+           same(a.extraCostChoice, b.extraCostChoice) && same(a.splicedCardIds, b.splicedCardIds) &&
+           same(a.spliceChosen, b.spliceChosen) && same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) &&
+           same(a.manaSpent, b.manaSpent) && same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) &&
+           same(a.timesKicked, b.timesKicked) && same(a.optionalCostPaid, b.optionalCostPaid) &&
+           same(a.bargained, b.bargained) && same(a.teamwork, b.teamwork) && same(a.giftPromisedTo, b.giftPromisedTo) &&
            same(a.rolledResults, b.rolledResults) && same(a.randomChoiceOffers, b.randomChoiceOffers) &&
            same(a.vanishedTargets, b.vanishedTargets) && same(a.buybackPaid, b.buybackPaid) &&
            same(a.evoked, b.evoked) && same(a.surged, b.surged) && same(a.blitzed, b.blitzed) &&
