@@ -1160,6 +1160,39 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-ECHO (CR 702.30): `K:Echo:<cost>[:<description>]` is "at the beginning of your upkeep, if this permanent came
+    // under your control since your last upkeep, sacrifice it unless you pay its echo cost". The cost is the Echo
+    // cost, never the mana cost. Only the cost shapes UnlessSpec reads are kept (so Echo:X stays manual).
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            static const QLatin1String prefix("Echo:");
+            if (!keyword.startsWith(prefix)) {
+                continue;
+            }
+            QString cost = keyword.mid(prefix.size());
+            if (const int colon = cost.indexOf(QLatin1Char(':')); colon >= 0) {
+                cost = cost.left(colon); // the trailing text is Forge's description of a non-mana cost
+            }
+            cost = cost.trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$'))) {
+                continue;
+            }
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            const QString paySvar = QStringLiteral("EchoPay") + suffix;
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                               "IsPresent$ Card.Self+cameUnderControlSinceLastUpkeep | Execute$ %1 | "
+                               "TriggerDescription$ Echo (At the beginning of your upkeep, if this permanent came "
+                               "under your control since the beginning of your last upkeep, sacrifice it unless you "
+                               "pay its echo cost.)")
+                    .arg(paySvar)));
+            face.svars.insert(paySvar, QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | "
+                                                      "UnlessPayer$ You")
+                                           .arg(cost));
+            ++instance;
+        }
+    }
     // KW-VANISHING (CR 702.62) / KW-FADING (CR 702.31): `K:Vanishing:N` is "enters with N time counters", "at the
     // beginning of your upkeep remove a time counter" and "when the last time counter is removed, sacrifice it";
     // `K:Fading:N` is the same with fade counters, except that the upkeep checks first and sacrifices when there is

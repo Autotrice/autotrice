@@ -1269,6 +1269,9 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
 
     // A permanent that arrives on the battlefield (or changes controller) is summoning sick until its controller's
     // next turn begins. Reported whether or not card effects are automated: it is information, not automation.
+    if (targetzone->getName() == ZoneNames::TABLE && startzone != targetzone) {
+        card->setControlStamp(game->nextTimestamp()); // ECHO: came under this player's control now
+    }
     if (targetzone->getName() == ZoneNames::TABLE && startzone != targetzone && !card->getSummoningSick()) {
         targetzone->getPlayer()->setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(),
                                                    card->getId(), AttrSummoningSick, "1");
@@ -1381,6 +1384,7 @@ bool serverrules::changeController(Server_Game *game,
 
     noteOwnerAnnotation(ges, card, recordedOwner, from, target);
 
+    card->setControlStamp(game->nextTimestamp()); // ECHO: came under the new controller's control now
     // CR 302.6: a permanent whose controller changed is summoning sick until the new controller's turn begins.
     if (!card->getSummoningSick()) {
         to->setCardAttrHelper(ges, to->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrSummoningSick,
@@ -2532,6 +2536,7 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     game->noteCardEntered(card, QString()); // THIS-TURN-ENTERED: a token comes from no zone
     if (zone->getName() == ZoneNames::TABLE) {
         card->setTimestamp(game->nextTimestamp());
+        card->setControlStamp(game->nextTimestamp()); // ECHO
     }
     zone->insertCard(card, xCoord, yCoord);
     game->noteTokenCreated(card, zone->getName(), zone->getPlayer()->getPlayerId());

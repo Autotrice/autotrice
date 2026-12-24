@@ -3316,10 +3316,9 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
             return false;
         }
     }
-    // An Effect's line holds only the untap step: it has no permanent whose own untap effects it could stop.
-    if (effectHeld && !out.stepOnly) {
-        return false;
-    }
+    // An Effect's line with no step holds the cards it remembers through every untap, step and effect alike
+    // (Spider-Woman: "can't become untapped for as long as you control her"). Without a remembered set it has no
+    // permanent whose own untap effects it could stop, so only the all-remembered form is read (checked below).
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
         return false;
@@ -3345,7 +3344,7 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
             noneRemembered = noneRemembered && !reads;
         }
         if (alternatives.isEmpty() || unchosen.contains(QLatin1String("Chosen")) ||
-            (!allRemembered && !noneRemembered)) {
+            (!allRemembered && !noneRemembered) || (!out.stepOnly && !allRemembered)) {
             return false;
         }
         // A line whose subject names no remembered card needs the step to be the Effect's own (activator): a
