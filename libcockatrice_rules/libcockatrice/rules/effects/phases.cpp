@@ -16,6 +16,7 @@
 #include "../link_condition.h"
 #include "../target_spec.h"
 #include "../token_effect.h"
+#include "../valid_selector.h"
 
 namespace rules
 {
@@ -64,6 +65,11 @@ QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const Q
             if (target.players != TargetSpec::None && !target.hasCards) {
                 return reasons;
             }
+        }
+        // Mass phase-out: every permanent on the battlefield that matches the selector (Teferi's Realm).
+        if (all && !inOrOut && !ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("ValidTgts")) &&
+            ValidSelector::parse(valid).isSupported()) {
+            return reasons;
         }
         if (all) {
             reasons.append(QStringLiteral("param:Phases.AllValid"));
