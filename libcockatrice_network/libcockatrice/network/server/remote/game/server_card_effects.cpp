@@ -9637,12 +9637,28 @@ QString runResolveSegment(SegmentContext &seg,
         for (const Target &each : std::as_const(chainTargets)) {
             handlerContext.chainTargets.append({each.player, each.card, each.controller});
         }
+        // t8-601: a head Effect with no target of its own that remembers `Targeted` names the target the next
+        // targeting link of the chain chose (all targets are chosen before the first link runs).
+        QList<Target> effectParentTargets = parentTargets;
+        if (effectParentTargets.isEmpty() && api == QLatin1String("Effect") &&
+            !link.has(QStringLiteral("ValidTgts"))) {
+            const QString remembered = link.param(QStringLiteral("RememberObjects")).trimmed();
+            if (remembered == QLatin1String("Targeted") || remembered == QLatin1String("ParentTarget") ||
+                link.param(QStringLiteral("ImprintCards")).trimmed() == QLatin1String("Targeted")) {
+                for (int later = linkIndex + 1; later < int(supportedLinks.size()); ++later) {
+                    if (supportedLinks.at(later).has(QStringLiteral("ValidTgts"))) {
+                        effectParentTargets = linkTargets.value(later);
+                        break;
+                    }
+                }
+            }
+        }
         // TARGET-DAMAGE-SOURCE: the parent's one card target, for ParentTargeted$CardPower; none when the parent took
         // another number of targets or a player.
         handlerContext.parentTargetCard = parentTargets.size() == 1 ? parentTargets.first().card : nullptr;
         handlerContext.parentTargetController = parentTargets.size() == 1 ? parentTargets.first().controller : nullptr;
         handlerContext.parentTargets.clear(); // API-SMALL-2: all of the parent link's targets (EachDamage)
-        for (const Target &each : parentTargets) {
+        for (const Target &each : effectParentTargets) {
             handlerContext.parentTargets.append({each.player, each.card, each.controller});
         }
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);

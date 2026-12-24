@@ -336,6 +336,43 @@ TEST_F(T8601ZoneMovesTest, PlayOfTopOfLibraryAfterShuffleStaysManual)
     EXPECT_FALSE(s.abilities[0].supported);
 }
 
+// A head Effect that remembers `Targeted` names the target a later link of the chain chose (Winter Soldier's shape).
+static const char *const kHeadEffectScript =
+    "Name:Test Soldier\n"
+    "ManaCost:4 W\n"
+    "Types:Creature Human Hero\n"
+    "PT:3/5\n"
+    "T:Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigEffect | "
+    "TriggerDescription$ Test.\n"
+    "SVar:TrigEffect:DB$ Effect | RememberObjects$ Targeted | ReplacementEffects$ ETBCreat | ExileOnMoved$ Graveyard | "
+    "SubAbility$ DBReturn\n"
+    "SVar:DBReturn:DB$ ChangeZone | ValidTgts$ Creature.YouOwn+cmcLEX | Origin$ Graveyard | Destination$ Battlefield\n"
+    "SVar:ETBCreat:Event$ Moved | ValidCard$ Hero.IsRemembered | Destination$ Battlefield | ReplaceWith$ DBPutP1P1 | "
+    "ReplacementResult$ Updated | Description$ Test.\n"
+    "SVar:DBPutP1P1:DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | CounterNum$ 1\n"
+    "SVar:X:Count$CardPower\n"
+    "Oracle:Test.\n";
+
+TEST_F(T8601ZoneMovesTest, HeadEffectRememberingTargetedNamesALaterLinksTarget)
+{
+    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kHeadEffectScript)).faces[0]);
+    for (const auto &ability : s.abilities) {
+        EXPECT_TRUE(ability.supported) << ability.reasons.join(QLatin1Char(',')).toStdString();
+    }
+}
+
+TEST_F(T8601ZoneMovesTest, HeadEffectRememberingTargetedWithNoTargetingLinkStaysManual)
+{
+    QString text = QString::fromLatin1(kHeadEffectScript);
+    text.replace(QStringLiteral("ValidTgts$ Creature.YouOwn+cmcLEX | "), QString());
+    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+    bool anyUnsupported = false;
+    for (const auto &ability : s.abilities) {
+        anyUnsupported = anyUnsupported || !ability.supported;
+    }
+    EXPECT_TRUE(anyUnsupported);
+}
+
 // Resolving: the opponents' unfound cards are shuffled back into their libraries, so only the found instants stay
 // in exile, and the free cast of the imprinted card is offered. Undo is refused by the existing revealed-card rule (the
 // dig reveals the opponents' cards).
