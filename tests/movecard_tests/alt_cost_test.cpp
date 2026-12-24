@@ -115,6 +115,9 @@ const char *kScripts[][2] = {
              "All | Cost$ PayLife<3> | IsPresent$ Forest.YouCtrl\nA:SP$ Draw | NumCards$ 1\n"},
     {"night", "Name:Test Night\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
               "EffectZone$ All | Cost$ 0 | Condition$ NotPlayerTurn\nA:SP$ Draw | NumCards$ 1\n"},
+    {"once", "Name:Test Once\nManaCost:1 G\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ "
+             "Card.Self | ValidPlayer$ You | Cost$ 0 | EffectZone$ All | CheckSVar$ X | SVarCompare$ EQ0\n"
+             "SVar:X:Count$YouCastThisGame\nA:SP$ Draw | NumCards$ 1\n"},
     {"oddly", "Name:Test Odd\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ "
               "All | Cost$ 0 | ManaRestriction$ Treasure\nA:SP$ Draw | NumCards$ 1\n"},
     {"blue", "Name:Test Blue Card\nManaCost:U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
@@ -173,7 +176,8 @@ std::string makeDeck()
                              "Deadly Rollick",   "Force of Negation", "Invigorate",       "Refreshing Rain",
                              "Massacre",         "Test Stack Alt",    "Test Shoal",       "Test Blue Two",
                              "Test Grave Alt",   "Test Harmonize",    "Test Reprieve",    "Test Sneak",
-                             "Test Sneak Spell", "Test Scout",        "Skyshroud Cutter", "Test Storm"}) {
+                             "Test Sneak Spell", "Test Scout",        "Skyshroud Cutter", "Test Storm",
+                             "Test Once",        "Test Once"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -1091,6 +1095,21 @@ TEST_F(AltCostTest, ConditionNamedByTheTurnIsRead)
     CAST(offTurn, "Test Night", other);
     Paid paid = pay(other, offTurn, ges, Pay{.alt = true});
     EXPECT_TRUE(paid.response.paid()) << paid.response.DebugString();
+}
+
+TEST_F(AltCostTest, FirstSpellCastThisGameIsFreeAndASecondIsRefused)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(first, "Test Once", p);
+    GameEventStorage ges;
+    Paid free = pay(p, first, ges, Pay{.alt = true});
+    EXPECT_TRUE(free.response.paid()) << free.response.DebugString();
+    EXPECT_EQ(game->spellsCastThisGame(p->getPlayerId()), 1);
+    CAST(second, "Test Once", p);
+    Paid refused = pay(p, second, ges, Pay{.alt = true});
+    EXPECT_FALSE(refused.response.paid());
+    EXPECT_TRUE(refused.hasIssueContaining("condition isn't met")) << refused.response.DebugString();
 }
 
 TEST_F(AltCostTest, UnreadableStaticStaysManual)

@@ -7805,6 +7805,7 @@ void Server_Game::markCommandStart()
 
 QList<rules::SpellFacts> Server_Game::recordSpellCast(int playerId, const rules::SpellFacts &spell)
 {
+    ++rules->spellsCastThisGame[playerId];
     QList<rules::SpellFacts> &history = rules->spellsCastThisTurn[playerId];
     if (history.size() < MAX_TURN_CAST_HISTORY) {
         history.append(spell);
@@ -7819,6 +7820,8 @@ QList<QPair<int, int>> Server_Game::takeCastOffers(int casterId, int spellCardId
 
 bool Server_Game::forgetLastCast(int playerId)
 {
+    int &castsThisGame = rules->spellsCastThisGame[playerId];
+    castsThisGame = std::max(0, castsThisGame - 1);
     QList<rules::SpellFacts> &mine = rules->spellsCastThisTurn[playerId];
     if (rules->turnHistory->castsTruncated || rules->turnHistory->casts.isEmpty() ||
         rules->turnHistory->casts.last().casterId != playerId) {
@@ -7829,6 +7832,11 @@ bool Server_Game::forgetLastCast(int playerId)
         mine.removeLast();
     }
     return true;
+}
+
+int Server_Game::spellsCastThisGame(int playerId) const
+{
+    return rules->spellsCastThisGame.value(playerId, 0);
 }
 
 bool Server_Game::noSpellsCastLastTurn() const
