@@ -331,12 +331,15 @@ void noteActivation(Server_Player *player,
                     const rules::ScriptAbility &ability,
                     const rules::ActivationRestriction &restriction)
 {
-    if (ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ManaReflected")) {
+    const bool loyalty = ability.param(QStringLiteral("Planeswalker"))
+                             .trimmed()
+                             .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    // A loyalty ability is never a mana ability (CR 605.1a), so one that adds mana is noted like any other (#2846).
+    if (!loyalty && (ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ManaReflected"))) {
         return; // whether a Mana line is a mana ability is not judged here (checkAbility keeps printed ones out)
     }
     QStringList kinds = activationKindsOfCost(rules::Cost::parse(ability.param(QStringLiteral("Cost"))));
-    if (ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
-        0) {
+    if (loyalty) {
         kinds.append(QStringLiteral("Loyalty"));
     }
     static const QRegularExpression xInCost(QStringLiteral("(^|[ <])X([ >/]|$)"));

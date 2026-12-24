@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
@@ -116,6 +117,9 @@ const char *kScripts[][2] = {
     {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"
                "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1\n"},
     {"cycler", "Name:Test Cycler\nManaCost:1\nTypes:Creature Test\nPT:1/1\nK:Cycling:1\n"},
+    {"cycling_land", "Name:Test Cycling Land\nTypes:Land\nK:Cycling:1\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
+    {"mana_walker", "Name:Test Mana Walker\nManaCost:2 R\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"
+                    "A:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ R\n"},
     // Twinning Glass's line: a Play pool over the hand that shares a name with a spell cast this turn.
     {"glass", "Name:Test Glass\nManaCost:0\nTypes:Artifact\n"
               "A:AB$ Play | Cost$ 0 | Valid$ Card.nonLand+sharesNameWith ThisTurnCast | ValidZone$ Hand | "
@@ -136,7 +140,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Gain", "Test Gain", "Test Gain", "Test Gain",
                              "Test Gain", "Test Gain", "Test Drummer", "Test Cycler", "Test Glass", "Test Desolator",
-                             "Test Desolator", "Test Walker"}) {
+                             "Test Desolator", "Test Walker", "Test Cycling Land", "Test Cycling Land", "Test Mana Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -326,6 +330,15 @@ protected:
         return player->cmdActivateAbility(cmd, rc, ges);
     }
 
+    Response::ResponseCode tapForMana(Server_Player *player, const Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_TapForMana::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_ability_index(0);
+        return send(player, command);
+    }
+
     Response::ResponseCode resolve(Server_Player *player, Server_Card *card, Event_PromptRequest *prompt = nullptr)
     {
         Command_ResolveCard cmd;
@@ -459,6 +472,42 @@ TEST_F(WhatHappenedThisTurnTest, CyclingIsActivatedAndCounted)
     EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+YouCtrl"), 1);
     EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+inZoneGraveyard"), 0)
         << "it was activated from the hand";
+}
+
+// Issue #2846: a card's own cycling keyword is not the kind of the ability that was activated.
+TEST_F(WhatHappenedThisTurnTest, TappingCyclingLandsForManaIsNotCycling)
+{
+    startGame();
+    Server_Card *first = place(players[0], "Test Cycling Land", ZoneNames::TABLE);
+    Server_Card *second = place(players[0], "Test Cycling Land", ZoneNames::TABLE);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_EQ(tapForMana(players[0], first), Response::RespOk);
+    ASSERT_EQ(tapForMana(players[0], second), Response::RespOk);
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated"), 2);
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+YouCtrl"), 0);
+}
+
+TEST_F(WhatHappenedThisTurnTest, CyclingTwoCyclingCardsCountsTwo)
+{
+    startGame();
+    addPool(players[0], "g", 2);
+    for (int i = 0; i < 2; ++i) {
+        Server_Card *land = place(players[0], "Test Cycling Land", ZoneNames::HAND);
+        ASSERT_NE(land, nullptr);
+        ASSERT_EQ(activate(players[0], land, 0, true, true, "hand"), Response::RespOk);
+    }
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+YouCtrl"), 2);
+}
+
+// Issue #2846: a planeswalker ability that adds mana is still a loyalty ability (The Chain Veil counts it).
+TEST_F(WhatHappenedThisTurnTest, ALoyaltyManaAbilityIsALoyaltyActivation)
+{
+    startGame();
+    Server_Card *walker = place(players[0], "Test Mana Walker", ZoneNames::TABLE);
+    ASSERT_NE(walker, nullptr);
+    ASSERT_EQ(activate(players[0], walker, 0, true), Response::RespOk) << uis[0]->reasons.toStdString();
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Loyalty+YouCtrl"), 1);
 }
 
 TEST_F(WhatHappenedThisTurnTest, ATakenBackActivationLeavesTheRecord)
