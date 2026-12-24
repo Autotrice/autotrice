@@ -97,7 +97,15 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     if (ability.has(QStringLiteral("DefinedPlayer"))) {
         const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
         static const QSet<QString> players = {"You", "Opponent", "Player", "Player.Opponent"};
-        if (ability.api == QLatin1String("Incubate") || !(players.contains(who) || who == QLatin1String("Targeted"))) {
+        // t8-084: the owner or controller of the cards an earlier link remembered (Unexplained Absence: each exiled
+        // permanent's controller cloaks); the chain check in script_support.cpp insists something was remembered.
+        const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+        const bool ofRemembered = !ability.has(QStringLiteral("ValidTgts")) &&
+                                  (kind == PlayerSpec::Kind::RememberedController ||
+                                   kind == PlayerSpec::Kind::RememberedOwner) &&
+                                  !PlayerSpec::parse(who).negated;
+        if (ability.api == QLatin1String("Incubate") ||
+            !(players.contains(who) || who == QLatin1String("Targeted") || ofRemembered)) {
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
     }

@@ -381,6 +381,29 @@ public:
                 return QStringLiteral("%1 can't name its players here yet").arg(link.api);
             }
             manifesters = ctx.definedPlayers(who);
+        } else if (who == QLatin1String("RememberedController") || who == QLatin1String("RememberedOwner")) {
+            // t8-084: every controller (owner) of the cards an earlier link remembered manifests. Read at plan time,
+            // when those cards have not moved yet, so the zone holder is the controller.
+            if (targetsPlayers || !ctx.remembered || !ctx.remembered->produced) {
+                return QStringLiteral("%1 needs the cards an earlier link remembered; resolve it by hand")
+                    .arg(link.api);
+            }
+            QSet<Server_Player *> named;
+            for (Server_Card *card : ctx.remembered->cards) {
+                Server_CardZone *zone = card ? card->getZone() : nullptr;
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (holder) {
+                    named.insert(who == QLatin1String("RememberedOwner")
+                                     ? effectsupport::cardOwner(ctx.game, card, holder)
+                                     : holder);
+                }
+            }
+            manifesters.clear();
+            for (Server_Player *p : ctx.players) {
+                if (named.contains(p)) {
+                    manifesters.append(p);
+                }
+            }
         } else if (!who.isEmpty() && who != QLatin1String("You")) {
             return QStringLiteral("%1 for another player is not resolved by the server yet").arg(link.api);
         }

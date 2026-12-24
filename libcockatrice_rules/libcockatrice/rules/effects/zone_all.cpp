@@ -177,7 +177,14 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "WithCountersType",
                                           "WithCountersAmount",
                                           "StaticEffect"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // t8-084: `DefinedPlayer$` beside a `Defined$` that names the same player only restates whose zone it is
+    // (Teferi's Puzzle Box); a different or lone DefinedPlayer$ stays refused.
+    QSet<QString> allowedHere = allowed;
+    if (ability.has(QStringLiteral("DefinedPlayer")) && ability.has(QStringLiteral("Defined")) &&
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() == ability.param(QStringLiteral("Defined")).trimmed()) {
+        allowedHere.insert(QStringLiteral("DefinedPlayer"));
+    }
+    QStringList reasons = checkLinkParams(ability, allowedHere, playerChosen);
     // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
     // nothing. Any other value would name them to the table.
     if (ability.has(QStringLiteral("Hidden")) &&
