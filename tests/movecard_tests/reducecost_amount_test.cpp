@@ -158,7 +158,13 @@ const char *kScripts[][2] = {
                 "EffectZone$ All\n"},
     // Trinisphere (SetCost RaiseTo$ True): each spell costs at least {3}.
     {"sphere", "Name:Test Sphere\nManaCost:3\nTypes:Artifact\n"
-                "S:Mode$ SetCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 3 | RaiseTo$ True\n"},
+               "S:Mode$ SetCost | ValidCard$ Card | Type$ Spell | Amount$ 3 | RaiseTo$ True | "
+               "IsPresent$ Card.Self+untapped | PresentZone$ Battlefield\n"},
+    // Only creature spells are floored; only the caster's spells (Activator$ You).
+    {"selfsphere", "Name:Test Self Sphere\nManaCost:3\nTypes:Artifact\n"
+                   "S:Mode$ SetCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 3 | RaiseTo$ True\n"},
+    {"bearsphere", "Name:Test Bear Sphere\nManaCost:3\nTypes:Artifact\n"
+                   "S:Mode$ SetCost | ValidCard$ Creature | Type$ Spell | Amount$ 3 | RaiseTo$ True\n"},
 };
 
 std::string makeDeck(bool withBanner)
@@ -168,10 +174,12 @@ std::string makeDeck(bool withBanner)
         deck.setBannerCard(CardRef{"Test Leader"});
         deck.addCard("Test Leader", "main");
     }
-    for (const char *name : {"Test Charm", "Test Bear", "Test Font", "Test Unbound", "Test Husk", "Test Dismissal",
-                             "Test Rock", "Test Oiled", "Test Fast Forward", "Test Boon", "Test Tax", "Test Sloth",
-                             "Test Counter Font", "Test Dispute", "Test Opener", "Test Veteran", "Test Nocturne",
-                             "Test Zenith", "Test Sphere"}) {
+    for (const char *name :
+         {"Test Charm",      "Test Bear",     "Test Font",         "Test Unbound",      "Test Husk",
+          "Test Dismissal",  "Test Rock",     "Test Oiled",        "Test Fast Forward", "Test Boon",
+          "Test Tax",        "Test Sloth",    "Test Counter Font", "Test Dispute",      "Test Opener",
+          "Test Veteran",    "Test Nocturne", "Test Zenith",       "Test Sphere",       "Test Self Sphere",
+          "Test Bear Sphere"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -672,7 +680,6 @@ TEST_F(ReduceCostAmountTest, SpellTargetFilterMatchesOnlySpellsOnTheStack)
     EXPECT_EQ(priced(p, toSpell), "2 U");
 }
 
-
 TEST_F(ReduceCostAmountTest, TrinisphereRaisesMinimumTotalCost)
 {
     startGame();
@@ -692,6 +699,29 @@ TEST_F(ReduceCostAmountTest, TrinisphereRaisesMinimumTotalCost)
     sphere->setTapped(true);
     EXPECT_TRUE(sphere->getTapped());
     EXPECT_EQ(priced(p, oneDrop), "1");
+}
+
+TEST_F(ReduceCostAmountTest, SetCostValidCardIsMatchedAgainstTheSpellNotTheSource)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Self Sphere");
+    Server_Card *rock = put(p, "Test Rock", ZoneNames::STACK);
+    ASSERT_NE(rock, nullptr);
+    EXPECT_EQ(priced(p, rock), "1"); // Card.Self covers only the sphere itself, not other spells
+}
+
+TEST_F(ReduceCostAmountTest, SetCostSpellTypeFilterReadsTheCastSpell)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Bear Sphere"); // an artifact: the Creature filter reads the cast spell, not this
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::STACK);
+    Server_Card *rock = put(p, "Test Rock", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(rock, nullptr);
+    EXPECT_EQ(priced(p, bear), "2 G");
+    EXPECT_EQ(priced(p, rock), "1");
 }
 TEST(ReduceCostAmountParse, RelativeBoardCountsAndManaPlusAmountReductions)
 {

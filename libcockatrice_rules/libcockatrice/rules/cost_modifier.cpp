@@ -165,6 +165,37 @@ bool parseTally(const QString &text, CostModifier &mod)
     return true;
 }
 
+/// Reads `Activator$` into @p mod.activator / activatorText.
+void parseActivator(const QString &text, CostModifier &mod)
+{
+    using Activator = CostModifier::Activator;
+    mod.activatorText = text;
+    if (mod.activatorText.isEmpty()) {
+        mod.activator = Activator::Any;
+    } else if (mod.activatorText == QLatin1String("You")) {
+        mod.activator = Activator::You;
+    } else if (mod.activatorText == QLatin1String("Player")) {
+        mod.activator = Activator::Any; // W23-1: every player who casts or activates
+    } else if (mod.activatorText == QLatin1String("Opponent") ||
+               mod.activatorText == QLatin1String("Player.Opponent")) {
+        mod.activator = Activator::Opponent;
+    } else if (mod.activatorText == QLatin1String("You.Active")) {
+        // Professor Hojo: the static's controller, during their own turn.
+        mod.activator = Activator::YouActive;
+    } else if (mod.activatorText == QLatin1String("Player.Active")) {
+        mod.activator = Activator::Active;
+    } else if (mod.activatorText == QLatin1String("Player.!Active")) {
+        // Defense Grid: "except during its controller's turn", i.e. the caster is not the active player.
+        mod.activator = Activator::NotActive;
+    } else if (mod.activatorText == QLatin1String("Player.IsRemembered")) {
+        // An Effect object's static: only the players the effect remembers pay the change. The server reads the
+        // effect's remembered players; a static not hosted by an effect has none and stays unpriced.
+        mod.activator = Activator::Remembered;
+    } else {
+        mod.activator = Activator::Other;
+    }
+}
+
 } // namespace
 
 bool CostModifier::isCostModifier(const ScriptAbility &ability)
@@ -193,6 +224,28 @@ CostModifier CostModifier::parseSetCost(const ScriptAbility &ability, const QMap
     const int amount = ability.param(key("Amount")).trimmed().toInt(&ok);
     if (!ok || amount < 0) {
         mod.reasons.append(QStringLiteral("set-cost:amount"));
+        return mod;
+    }
+    // The server reads these against the spell and the static's source: `ValidCard$` picks the spells floored,
+    // `Activator$` the casters, `IsPresent$` (Trinisphere: its source untapped) when the floor is on. A form it can't
+    // read keeps the line manual.
+    parseActivator(ability.param(key("Activator")).trimmed(), mod);
+    mod.validCardText =
+        ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
+    mod.validCard = ValidSelector::parse(mod.validCardText);
+    if (!mod.validCard.isSupported()) {
+        mod.reasons.append(QStringLiteral("set-cost:valid-card"));
+        return mod;
+    }
+    if (mod.activator == Activator::Other || mod.activator == Activator::Remembered) {
+        mod.reasons.append(QStringLiteral("set-cost:activator"));
+        return mod;
+    }
+    mod.condition = StaticCondition::parseParams(ability);
+    for (const QString &why : mod.condition.reasons) {
+        mod.reasons.append(QStringLiteral("set-cost:cond:") + why);
+    }
+    if (!mod.reasons.isEmpty()) {
         return mod;
     }
     mod.kind = Kind::Raise;
@@ -266,31 +319,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
         }
     }
-    mod.activatorText = ability.param(key("Activator")).trimmed();
-    if (mod.activatorText.isEmpty()) {
-        mod.activator = Activator::Any;
-    } else if (mod.activatorText == QLatin1String("You")) {
-        mod.activator = Activator::You;
-    } else if (mod.activatorText == QLatin1String("Player")) {
-        mod.activator = Activator::Any; // W23-1: every player who casts or activates
-    } else if (mod.activatorText == QLatin1String("Opponent") ||
-               mod.activatorText == QLatin1String("Player.Opponent")) {
-        mod.activator = Activator::Opponent;
-    } else if (mod.activatorText == QLatin1String("You.Active")) {
-        // Professor Hojo: the static's controller, during their own turn.
-        mod.activator = Activator::YouActive;
-    } else if (mod.activatorText == QLatin1String("Player.Active")) {
-        mod.activator = Activator::Active;
-    } else if (mod.activatorText == QLatin1String("Player.!Active")) {
-        // Defense Grid: "except during its controller's turn", i.e. the caster is not the active player.
-        mod.activator = Activator::NotActive;
-    } else if (mod.activatorText == QLatin1String("Player.IsRemembered")) {
-        // An Effect object's static: only the players the effect remembers pay the change. The server reads the
-        // effect's remembered players; a static not hosted by an effect has none and stays unpriced.
-        mod.activator = Activator::Remembered;
-    } else {
-        mod.activator = Activator::Other;
-    }
+    parseActivator(ability.param(key("Activator")).trimmed(), mod);
 
     mod.validCardText =
         ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");

@@ -3936,23 +3936,42 @@ void considerCostStatic(CostChanges &out,
             veto();
             return;
         }
-        const QString validCard = s.param(QStringLiteral("ValidCard")).trimmed();
-        if (!validCard.isEmpty()) {
-            const rules::ValidSelector covered = rules::ValidSelector::parse(validCard);
-            const rules::CardFacts sourceFacts =
-                serverrules::factsOf(library, source, controller == caster, true, false, source);
-            switch (covered.matches(sourceFacts)) {
-                case rules::Match::No:
-                    return;
-                case rules::Match::Unknown:
-                    veto();
-                    return;
-                case rules::Match::Yes:
-                    break;
-            }
-        }
-        if (sourceZone == QLatin1String(ZoneNames::TABLE) && source->getTapped()) {
+        using Act = rules::CostModifier::Activator;
+        if (mod.activator == Act::You && controller != caster) {
             return;
+        }
+        if (mod.activator == Act::Opponent && controller == caster) {
+            return;
+        }
+        const bool casterIsActive = caster && caster->getPlayerId() == game->getActivePlayer();
+        if ((mod.activator == Act::YouActive && (controller != caster || !casterIsActive)) ||
+            (mod.activator == Act::Active && !casterIsActive) || (mod.activator == Act::NotActive && casterIsActive)) {
+            return;
+        }
+        // ValidCard$ names the spells floored: matched against the spell being cast, not the static's source.
+        const rules::CardFacts spellFacts =
+            serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
+        switch (mod.validCard.matches(spellFacts)) {
+            case rules::Match::No:
+                return;
+            case rules::Match::Unknown:
+                veto();
+                return;
+            case rules::Match::Yes:
+                break;
+        }
+        // IsPresent$ / PresentZone$ / PresentCompare$ (Trinisphere: this permanent untapped), measured from the
+        // static's own side of the table.
+        if (mod.condition.conditional) {
+            const rules::BoardView board = costBoard(game, library, controller, source, nullptr);
+            const rules::Match holds = mod.condition.evaluate(mod.condition.measure(board, sourceFace.svars));
+            if (holds == rules::Match::No) {
+                return;
+            }
+            if (holds == rules::Match::Unknown) {
+                veto();
+                return;
+            }
         }
         out.modifiers.append(mod);
         out.adjustments.append({source->getId(), source->getName(), true});
