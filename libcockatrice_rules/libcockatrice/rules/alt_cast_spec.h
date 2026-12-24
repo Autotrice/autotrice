@@ -408,7 +408,8 @@ inline const QString kProwlAnyType = QStringLiteral("*");
 inline const QString kProwlUnknownType = QStringLiteral("?");
 
 /// PROWL: whether @p history shows @p you dealt a player combat damage this turn with a creature sharing a type with
-/// a spell whose facts are @p spell (CR 702.76a: "under your control"). Unknown when a damaging source's types could not be read and none matched.
+/// a spell whose facts are @p spell (CR 702.76a: "under your control"). Unknown when a damaging source's types could
+/// not be read and none matched.
 Match prowlHolds(const TurnHistory &history, const CardFacts &spell, int you);
 
 /// FREERUNNING (CR 702.173a): whether @p history shows @p you dealt combat damage to a player this turn with an
