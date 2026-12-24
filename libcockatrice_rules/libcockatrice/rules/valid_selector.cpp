@@ -2243,6 +2243,8 @@ bool namesController(const PlayerSpec &spec)
         case PlayerSpec::Kind::TriggeredPlayer:
         case PlayerSpec::Kind::TriggeredTarget:
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
+        case PlayerSpec::Kind::TriggeredAttackerController:
+        case PlayerSpec::Kind::RememberedController:
         case PlayerSpec::Kind::TriggeredCardController:
         case PlayerSpec::Kind::TriggeredTargetController:
         case PlayerSpec::Kind::TriggeredSourceController:
@@ -2302,7 +2304,7 @@ bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
         return false;
     }
     PlayerSpec spec = ownerSpec(who);
-    if (hasDroppedQualifier(spec, false)) {
+    if (hasDroppedQualifier(spec, true)) {
         return false;
     }
     return spec.namesOwner() || spec.kind == PlayerSpec::Kind::RememberedPlayer ||
@@ -2437,6 +2439,10 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
             // The trigger's attacked player and a combat restriction's defending player are the same player.
             return facts.triggeredDefenderKnown ? known(true, facts.controlledByTriggeredDefender)
                                                 : known(facts.defenderKnown, facts.defenderCtrl);
+        case PlayerSpec::Kind::TriggeredAttackerController:
+            return known(facts.triggeredAttackerKnown, facts.controlledByTriggeredAttacker);
+        case PlayerSpec::Kind::RememberedController:
+            return known(facts.rememberedControllerKnown, facts.controlledByRememberedController);
         case PlayerSpec::Kind::TriggeredCardController:
             return byId(facts.triggeredCardControllerId);
         case PlayerSpec::Kind::TriggeredTargetController:
@@ -2486,6 +2492,19 @@ Match ownedByMatch(const PlayerSpec &spec, const CardFacts &facts)
                : facts.ownerId == id                              ? Match::Yes
                                                                   : Match::No;
     };
+    // `Spawner>...`: the players of the trigger that spawned this reflexive one, never the trigger's own.
+    if (spec.form.startsWith(QLatin1String("Spawner>"))) {
+        switch (spec.kind) {
+            case PlayerSpec::Kind::TriggeredTarget:
+                return single(facts.ownedBy.spawnerTarget);
+            case PlayerSpec::Kind::TriggeredDefendingPlayer:
+                return single(facts.ownedBy.spawnerDefender);
+            case PlayerSpec::Kind::TriggeredPlayer:
+                return single(facts.ownedBy.spawnerPlayer);
+            default:
+                return Match::Unknown;
+        }
+    }
     switch (spec.kind) {
         case PlayerSpec::Kind::EnchantedPlayer:
             return single(facts.sourceEnchantedPlayerId);

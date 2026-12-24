@@ -289,6 +289,8 @@ struct BoardView
     /// you. Unset when the board cannot say who they were (the amount stays manual).
     std::optional<QList<int>> attackedPlayerIds;
     std::optional<int> triggeredAttackedTargetId;   ///< `DefinedTriggeredAttackedTarget`: the attacked player
+    /// `ControlledBy TriggeredAttackingPlayer` in a gate count: the controller of the attackers the declaration made.
+    std::optional<int> triggeredAttackerControllerId;
     std::optional<int> triggeredCardOwnerId;        ///< `DefinedTriggeredCardOwner`: the triggering card's owner
     std::optional<int> triggeredSourceControllerId; ///< `DefinedTriggeredSourceController`: the damage source's
                                                     ///< controller

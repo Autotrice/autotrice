@@ -1908,6 +1908,7 @@ void offerTriggers(Server_Game *game,
                     context.declaredAttacked.clear();
                     context.attackedPlayerIds.clear();
                     context.attackedPlayersKnown = true;
+                    context.attackerControllerId = event.controllerId;
                     declaredEntries.clear();
                     for (const auto &other : event.declared) {
                         if (other.controllerId != event.controllerId ||

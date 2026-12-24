@@ -5160,6 +5160,9 @@ rules::Match gateConditionHolds(Server_Game *game,
     if (context && context->attackedPlayersKnown) {
         board.attackedPlayerIds = context->attackedPlayerIds;
     }
+    if (context && context->attackerControllerId >= 0) {
+        board.triggeredAttackerControllerId = context->attackerControllerId;
+    }
     // A gate count that looks inside the controller's own library (`Count$ValidLibrary ...`) gets the same listing the
     // effect amounts get: only the count leaves this function, and the library is the controller's own.
     const auto looksInLibrary = [&face](const QString &name) {
