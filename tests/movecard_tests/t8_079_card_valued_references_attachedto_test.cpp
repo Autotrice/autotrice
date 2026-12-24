@@ -113,12 +113,11 @@ const char *kScripts[][2] = {
      "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Aura | "
      "AttachedTo$ Creature.sharesCreatureTypeWith TriggeredCardLKICopy\n"},
     // Reins of the Vinesteed: when a creature dies, return this Aura attached to a creature sharing a type with it.
-    {"reins",
-     "Name:Test Reins\nManaCost:2 G\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
-     "T:Mode$ ChangesZone | ValidCard$ Card.EnchantedBy | Origin$ Battlefield | Destination$ Graveyard | "
-     "Execute$ DBReturn\n"
-     "SVar:DBReturn:DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
-     "AttachedTo$ Creature.sharesCreatureTypeWith TriggeredCardLKICopy\n"},
+    {"reins", "Name:Test Reins\nManaCost:2 G\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+              "T:Mode$ ChangesZone | ValidCard$ Card.EnchantedBy | Origin$ Battlefield | Destination$ Graveyard | "
+              "Execute$ DBReturn\n"
+              "SVar:DBReturn:DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
+              "AttachedTo$ Creature.sharesCreatureTypeWith TriggeredCardLKICopy\n"},
     // Magnetic Snuffler returning Blackblade Reforged (a limited equip cost and a plain one).
     {"snuffler",
      "Name:Test Snuffler\nManaCost:5\nTypes:Artifact Creature Construct\nPT:4/4\n"

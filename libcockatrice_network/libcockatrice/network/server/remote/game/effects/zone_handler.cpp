@@ -3015,8 +3015,7 @@ public:
                     }
                 }
             } else if (targets.size() == 1 && targets.first().card && ctx.caster &&
-                       rules::ValidSelector::parse(spec.attachedTo).isSupported() &&
-                       (ctx.targeted || useDefined) &&
+                       rules::ValidSelector::parse(spec.attachedTo).isSupported() && (ctx.targeted || useDefined) &&
                        (!spec.attachedTo.contains(QLatin1String("TriggeredCardLKICopy")) || triggerCard)) {
                 // CARD-HOST: `AttachedTo$ Creature.YouCtrl`: the caster picks, among the permanents the selector names
                 // that can host the returning card, the one it enters attached to. One host is taken unasked.
