@@ -1363,28 +1363,31 @@ void Server_AbstractPlayer::revealTopCardIfNeeded(Server_CardZone *zone, GameEve
     if (zone->getCards().isEmpty()) {
         return;
     }
+    // The zone's own player, not the one moving the card: an effect may take a card from another player's library, and
+    // only that library's player may look at the next one.
+    const int ownerId = zone->getPlayer()->getPlayerId();
     if (zone->getAlwaysRevealTopCard()) {
         Event_RevealCards revealEvent;
         revealEvent.set_zone_name(zone->getName().toStdString());
         revealEvent.add_card_id(0);
         zone->getCards().first()->getInfo(revealEvent.add_cards());
 
-        ges.enqueueGameEvent(revealEvent, playerId);
+        ges.enqueueGameEvent(revealEvent, ownerId);
         return;
     }
     if (zone->getAlwaysLookAtTopCard()) {
         Event_DumpZone dumpEvent;
-        dumpEvent.set_zone_owner_id(playerId);
+        dumpEvent.set_zone_owner_id(ownerId);
         dumpEvent.set_zone_name(zone->getName().toStdString());
         dumpEvent.set_number_cards(1);
-        ges.enqueueGameEvent(dumpEvent, playerId, GameEventStorageItem::SendToOthers, playerId);
+        ges.enqueueGameEvent(dumpEvent, ownerId, GameEventStorageItem::SendToOthers, ownerId);
 
         Event_RevealCards revealEvent;
         revealEvent.set_zone_name(zone->getName().toStdString());
         revealEvent.set_number_of_cards(1);
         revealEvent.add_card_id(0);
         zone->getCards().first()->getInfo(revealEvent.add_cards());
-        ges.enqueueGameEvent(revealEvent, playerId, GameEventStorageItem::SendToPrivate, playerId);
+        ges.enqueueGameEvent(revealEvent, ownerId, GameEventStorageItem::SendToPrivate, ownerId);
     }
 }
 

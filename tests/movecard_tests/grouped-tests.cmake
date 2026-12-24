@@ -314,6 +314,7 @@ set(MOVECARD_GROUPED_TESTS
     recruit_test
     reducecost_amount_test
     reducecost_relative_test
+    t8_593_remembered_and_noted_objects_test
     regenerate_test
     registered_condition_svar_test
     remember_tokens_test
@@ -442,6 +443,7 @@ set(MOVECARD_GROUPED_TESTS
     branch_conditionsvar_test
     branch_phasing_rest_test
     cantbecast_forms_test
+    train_t8_200_statics_counts_cast_bans_command_zone_test
     cantplayland_test
     cantregenerate_test
     cast_loyalty_flash_test

@@ -54,6 +54,9 @@ inline bool plainBeforePause(const QString &api)
         "Seek",
         "CopySpellAbility",
         "CopyPermanent",
+        // T8-593: the Goad / Animate that names the tokens a CopyPermanent remembered runs straight through.
+        "Goad",
+        "Animate",
         "ChooseCard",
         "ImmediateTrigger",
         // T8-512: a DigUntil after a shuffle reveals from the library the pause was made for.

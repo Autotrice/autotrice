@@ -54,10 +54,10 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         return out;
     }
 
-    static const QSet<QString> plain = {"Description", "Secondary",    "EffectZone",       "ValidCard", "ValidSA",
-                                        "Caster",      "Activator",    "NumLimitEachTurn", "Origin",    "AffectedZone",
-                                        "Mode",        "Phases",       "OnlySorcerySpeed", "Twice",     "Additional",
-                                        "cmcGT",       "OnlySourceAbs"};
+    static const QSet<QString> plain = {"Description", "Secondary",     "EffectZone",       "ValidCard", "ValidSA",
+                                        "Caster",      "Activator",     "NumLimitEachTurn", "Origin",    "AffectedZone",
+                                        "Mode",        "Phases",        "OnlySorcerySpeed", "Twice",     "Additional",
+                                        "cmcGT",       "OnlySourceAbs", "PlayerTurn"};
     static const QSet<QString> conditionKeys = {"Condition", "CheckSVar",      "SVarCompare",
                                                 "IsPresent", "PresentCompare", "PresentZone"};
     if (hosted && (ability.has(QStringLiteral("Affected")) || ability.has(QStringLiteral("AffectedDefined")))) {
@@ -223,8 +223,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                 } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
                            word == QLatin1String("withMostPermanentInPlay")) {
                     out.casterMostPermanents = true;
-                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
-                           word == QLatin1String("EnchantedBy")) {
+                } else if (i == 1 && (out.kind == CantBeCast || out.kind == CantBeActivated) &&
+                           out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("EnchantedBy")) {
                     out.casterSuffix = CasterSuffix::EnchantedBy;
                 } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
                            word == QLatin1String("EnchantedController")) {
@@ -295,12 +295,30 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("Phases"))) {
         // Only the whole-combat window is read: a spell cast, or (not in a combined mode line) an ability activated,
         // during combat.
-        if ((out.kind == CantBeCast || (out.kind == CantBeActivated && !combined)) &&
-            ability.param(QStringLiteral("Phases")).trimmed() == QLatin1String("BeginCombat->EndCombat")) {
+        if (out.kind == CastWithFlash &&
+            ability.param(QStringLiteral("Phases")).trimmed() == QLatin1String("End of Turn")) {
+            out.flashPhase = 10; // checked with the spell's timing; loyalty and equip flash reads stay below
+        } else if ((out.kind == CantBeCast || (out.kind == CantBeActivated && !combined)) &&
+                   ability.param(QStringLiteral("Phases")).trimmed() == QLatin1String("BeginCombat->EndCombat")) {
             out.combatOnly = true;
         } else {
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Phases")));
         }
+    }
+    if (ability.has(QStringLiteral("PlayerTurn"))) {
+        const QString turn = ability.param(QStringLiteral("PlayerTurn")).trimmed();
+        if (out.kind == CastWithFlash && turn == QLatin1String("Opponent")) {
+            out.turnOwner = CastRestrictionStatic::TurnOwner::Opponent;
+        } else if (out.kind == CastWithFlash && turn == QLatin1String("You")) {
+            out.turnOwner = CastRestrictionStatic::TurnOwner::You;
+        } else {
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:PlayerTurn")));
+        }
+    }
+    if ((out.flashPhase >= 0 || out.turnOwner != CastRestrictionStatic::TurnOwner::Any) && out.sa != SaKind::Spell &&
+        out.sa != SaKind::Any) {
+        // Only the spell-timing check reads the phase and turn; loyalty and equip flash would ignore them.
+        out.reasons.append(QStringLiteral("flash:phase-turn"));
     }
     if (ability.has(QStringLiteral("OnlySorcerySpeed"))) {
         if (out.kind == CantBeCast &&

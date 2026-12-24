@@ -335,7 +335,8 @@ QString planPumpArm(PlanArmContext &arm,
     if (readsTokens && !arm.remembered.pendingTokenGroups.isEmpty()) {
         // W16-REMEMBER-TOKENS: the tokens don't exist yet, so each group gets a step with a template buff that the
         // execution copies onto every token the group made.
-        if (!arm.remembered.cards.isEmpty() || noUntap || endStepAction != 0 || doubleAtt || doubleDef) {
+        if (!arm.remembered.cards.isEmpty() || noUntap || endStepAction != 0 || doubleAtt || doubleDef ||
+            (api == QLatin1String("PumpAll") && link.has(QStringLiteral("Defined")))) {
             return QStringLiteral("this pumps tokens made earlier in this resolve; resolve it by hand");
         }
         if (hasBuff && !durationOver) {
@@ -501,9 +502,27 @@ QString planPumpArm(PlanArmContext &arm,
         if (targeted && (!target.player || target.card || allTargets.size() != 1)) {
             return QStringLiteral("this spell targets a card, not a player");
         }
+        // ACTING-PLAYER: `Defined$` names the players whose permanents are pumped (Sleep: the player the earlier TapAll
+        // targeted). Without it a targeted link pumps its target's permanents, and any other link everyone's.
+        QList<Server_Player *> acting;
+        if (link.has(QStringLiteral("Defined"))) {
+            if (handlerContext.targets.size() > 1) {
+                return QStringLiteral("this pump names one of several targets; resolve it by hand");
+            }
+            if (const QString reason = definedresolver::resolvePlayers(
+                    rules::PlayerSpec::parse(link.param(QStringLiteral("Defined"))), handlerContext, acting);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            if (acting.isEmpty()) {
+                return QStringLiteral("this pump names no player the server can find; resolve it by hand");
+            }
+        } else if (targeted) {
+            acting.append(target.player);
+        }
         for (Server_Player *p : players) {
-            if (targeted && p != target.player) {
-                continue; // "creatures target player controls"
+            if (!acting.isEmpty() && !acting.contains(p)) {
+                continue; // "creatures that player controls"
             }
             for (const QString &zoneName : pumpZones) {
                 Server_CardZone *zone = p->getZones().value(zoneName);
@@ -547,7 +566,7 @@ QString planPumpArm(PlanArmContext &arm,
                     continue;
                 }
                 Server_Player *tokenOwner = prev.controller ? prev.controller : caster;
-                if (targeted && tokenOwner != target.player) {
+                if (!acting.isEmpty() && !acting.contains(tokenOwner)) {
                     continue;
                 }
                 QSet<QString> matchedScripts;

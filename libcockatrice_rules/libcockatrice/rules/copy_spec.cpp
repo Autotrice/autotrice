@@ -932,6 +932,9 @@ enum class RememberedTail
 {
     None,
     CountersOnly,
+    /// T8-593: a Goad / Animate link that names the tokens (`Defined$ Remembered`). The resolve pauses before it and
+    /// plans it in the resumed segment, once the tokens exist and are remembered (the Token link's TOKEN-MEMORY path).
+    Paused,
     Other
 };
 
@@ -957,10 +960,17 @@ static RememberedTail rememberedTail(const ScriptAbility &line, const QMap<QStri
                                       !link.has(QStringLiteral("ValidTgts")) &&
                                       !link.has(QStringLiteral("ConditionDefined")) &&
                                       !link.has(QStringLiteral("Optional"));
-                if (!counters) {
+                const bool pausedReader =
+                    (link.api == QLatin1String("Goad") || link.api == QLatin1String("Animate")) &&
+                    link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+                    !link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("ConditionDefined")) &&
+                    !link.has(QStringLiteral("Optional"));
+                if (!counters && !pausedReader) {
                     return RememberedTail::Other;
                 }
-                result = RememberedTail::CountersOnly;
+                if (pausedReader || result == RememberedTail::None) {
+                    result = pausedReader ? RememberedTail::Paused : RememberedTail::CountersOnly;
+                }
             }
         }
         next = link.param(QStringLiteral("SubAbility")).trimmed();
@@ -1017,7 +1027,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     if (out.rememberTokens) {
         const RememberedTail tail = rememberedTail(line, svars);
-        out.tokensReadLater = tail == RememberedTail::CountersOnly;
+        out.tokensReadLater = tail == RememberedTail::CountersOnly || tail == RememberedTail::Paused;
         if (tail == RememberedTail::Other) {
             p.refuse(QStringLiteral("param:%1.RememberTokens").arg(p.api));
         }

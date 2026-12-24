@@ -3,6 +3,7 @@
 # A test with non-standard sources/libs/properties gets an explicit cockatrice_add_test block in CMakeLists.txt.
 set(MOVECARD_STANDARD_TESTS
   ability_cast_kinds_test
+  acting_player_defined_test
   activate_ability_test
   activate_cost_undo_test
   activation_phases_rest_test
@@ -738,6 +739,8 @@ set(MOVECARD_STANDARD_TESTS
   t8_158_rest_of_effect_options_5_small_new_test
   t8_209_triggered_attackers_blockers_and_attacked_play_test
   t8_129_rest_of_enforce_activation_limits_on_mana_test
+  t8_079_card_valued_references_attachedto_test
+  train_t8_200_statics_counts_cast_bans_command_zone_test
   train_t8_481_names_a_permanent_has_already_chosen_test
   t8_485_damage_becomes_counters_test
   train_t8_484_damage_removes_counters_then_something_happens_test
@@ -771,6 +774,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_507_abilities_granted_to_a_card_kept_in_test
   train_t8_529_evolve_job_select_and_for_mirrodin_test
   t8_532_hideaway_test
+  train_t8_533_champion_test
   train_t8_542_infect_and_wither_combat_damage_to_creatures_test
   t8_543_infect_and_wither_on_noncombat_damage_test
   train_t8_544_printed_prevent_all_cardname_sentences_test
@@ -791,6 +795,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_566_extra_cost_per_mode_or_target_entwine_test
   t8_567_splice_offer_the_splice_and_charge_it_test
   t8_568_splice_run_the_spliced_text_test
+  train_t8_549_hand_and_self_cost_activated_keywords_level_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
   t8_599_loop_amounts_and_remembered_objects_in_loops_test

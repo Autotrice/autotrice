@@ -396,6 +396,9 @@ QString activationRefusal(Server_Game *game,
                 return false;
             }
         }
+        if (!casterSuffixHolds(game, p, activatorId)) {
+            return false; // `Activator$ Player.EnchantedBy`
+        }
         if (p.spec.combatOnly && (game->getActivePhase() < 4 || game->getActivePhase() > 8)) {
             return false; // W23-1: `Phases$ BeginCombat->EndCombat`
         }
@@ -614,6 +617,10 @@ bool flashPermission(Server_Game *game,
                     p.spec.sa == rules::CastRestrictionStatic::SaKind::Any) &&
                    p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) &&
                    cardMatches(library, p, spell, casterId) && conditionHolds(game, library, p) &&
+                   (p.spec.flashPhase < 0 || game->getActivePhase() == p.spec.flashPhase) &&
+                   (p.spec.turnOwner == rules::CastRestrictionStatic::TurnOwner::Any ||
+                    (game->getActivePlayer() == p.controller->getPlayerId()) ==
+                        (p.spec.turnOwner == rules::CastRestrictionStatic::TurnOwner::You)) &&
                    // Spell.<prop>: a No never grants flash; Unknown fails open (a cast is not refused on a fact the
                    // server could not read), like an unreadable Flash grant above.
                    p.spec.saSelector.matches(spellFacts) != rules::Match::No;

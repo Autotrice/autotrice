@@ -2047,8 +2047,9 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("Defined") && !allowed.contains(key)) {
             // ACTING-PLAYER: a group effect that sweeps one player's permanents reads `Defined$` as that player
             // (TapAll / UntapAll: Power Sink's target spell controller, Sands of Time's upkeep player; the
-            // server's sweep loop is restricted to them). PumpAll reads only the target-player word: the pump
-            // arm already sweeps the targeted player's permanents, and the chain supplies that target.
+            // server's sweep loop is restricted to them). PumpAll reads only the target-player word, which the pump
+            // arm resolves to the chain's target. The graveyard keyword pumps have their own handler, which reads no
+            // player, so a PumpZone$ stays manual.
             const QString who = value.trimmed();
             const bool group = ability.api == QLatin1String("TapAll") || ability.api == QLatin1String("UntapAll");
             if (group && PlayerSpec::parse(who).namesOnePlayer()) {
@@ -2056,16 +2057,17 @@ void checkParams(const ScriptAbility &ability,
                 // Triggered* word names (definedresolver), and a word it can't name refuses rather than guesses.
                 continue;
             }
-            if (ability.api == QLatin1String("PumpAll") &&
+            if (ability.api == QLatin1String("PumpAll") && !ability.has(QStringLiteral("PumpZone")) &&
                 (who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer")) &&
                 chainTargetPlayerSupported(ability, who, hasTarget)) {
                 continue;
             }
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
+            (ability.api == QLatin1String("Manifest") || ability.api == QLatin1String("Cloak")) &&
             !PlayerSpec::topOfLibraryPlayer(value).isEmpty()) {
-            // ACTING-PLAYER: the top card of one player's library (`ValidLibrary Card.TopLibrary+ControlledBy P`)
-            // is read as `DefinedPlayer$ P` by the handler; the card selector itself is not a DefinedSpec form.
+            // ACTING-PLAYER: the top card of one player's library (`ValidLibrary Card.TopLibrary+ControlledBy P`) is
+            // read by the manifest handler alone; the card selector itself is not a DefinedSpec form.
             continue;
         }
         if (ability.kind != QLatin1String("AB") &&
@@ -7654,6 +7656,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (!isInt || amount < 1) {
                 entry.reasons.append(QStringLiteral("keyword:Fabricate.shape"));
             }
+        } else if (entry.family == QLatin1String("Champion")) {
+            // KW-CHAMPION: CardScript::parse expands `Champion:<types>` into an enters trigger (exile another creature
+            // of the type or sacrifice this) and a leaves trigger returning it, judged by the `T:` checks. A type that
+            // is not a plain word is not expanded and stays manual.
+            entry.recognised = true;
+            if (!face.svars.contains(QStringLiteral("ChampionExile"))) {
+                entry.reasons.append(QStringLiteral("keyword:Champion.shape"));
+            }
         } else if (entry.family == QLatin1String("Cumulative upkeep")) {
             // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks
             // judge like any other (a non-mana cost shows there as `unless:cost:<cost>`).
@@ -7900,6 +7910,46 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             prefixed(etb.unsupported);
             if (etb.unsupported.isEmpty() && !etb.isValid()) {
                 entry.reasons.append(QStringLiteral("keyword:etbCounter.shape"));
+            }
+        } else if (entry.family == QLatin1String("Level up") || entry.family == QLatin1String("Transmute") ||
+                   entry.family == QLatin1String("Transfigure") || entry.family == QLatin1String("Reinforce")) {
+            // KW-HAND-SELF-COST: CardScript::parse expands the keyword into an activated ability (judged by the `A:`
+            // checks) whose cost discards or sacrifices this card. A line it could not expand (a cost with a
+            // parameter, a bad amount, a second Transmute reading the first one's SVar) stays manual.
+            entry.recognised = true;
+            const QStringList parts = line.split(QLatin1Char(':'));
+            const bool reinforce = entry.family == QLatin1String("Reinforce");
+            bool shape = parts.size() == (reinforce ? 3 : 2) && !parts.last().trimmed().isEmpty() &&
+                         !parts.last().contains(QLatin1Char('$')) && !parts.last().contains(QLatin1Char('|'));
+            if (shape && reinforce) {
+                bool isInt = false;
+                const int number = parts[1].trimmed().toInt(&isInt);
+                shape = parts[1].trimmed() == QLatin1String("X")
+                            ? !face.svars.value(QStringLiteral("ReinforceX")).isEmpty()
+                            : (isInt && number >= 1);
+            }
+            if (shape && (entry.family == QLatin1String("Transmute") || entry.family == QLatin1String("Transfigure") ||
+                          (reinforce && parts[1].trimmed() == QLatin1String("X")))) {
+                // CardScript::parse expands only the first such line (the others would read its SVar), so a second
+                // line of the family has no ability of its own.
+                int sameKind = 0;
+                for (const QString &other : face.keywords) {
+                    const QStringList otherParts = other.split(QLatin1Char(':'));
+                    if (otherParts[0].trimmed() == entry.family &&
+                        (!reinforce || (otherParts.size() > 1 && otherParts[1].trimmed() == QLatin1String("X")))) {
+                        ++sameKind;
+                    }
+                }
+                shape = sameKind == 1;
+            }
+            if (shape && entry.family == QLatin1String("Transmute")) {
+                shape = face.svars.value(QStringLiteral("TransmuteX")) == QLatin1String("Discarded$CardManaCost");
+            }
+            if (shape && entry.family == QLatin1String("Transfigure")) {
+                shape = face.svars.value(QStringLiteral("TransfigureX")) == QLatin1String("Sacrificed$CardManaCost");
+            }
+            if (!shape) {
+                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
         } else if (entry.family == QLatin1String("Class")) {
             // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
