@@ -284,6 +284,11 @@ public:
                 spec.options.removeAll(chosen);
             }
             if (spec.options.isEmpty()) {
+                if (ctx.remembered) {
+                    // #2806: an empty name tells the later links none was chosen this time, so they don't fall back
+                    // to the name still stored on the permanent.
+                    ctx.remembered->plannedChosenName = QString();
+                }
                 return {};
             }
         }
