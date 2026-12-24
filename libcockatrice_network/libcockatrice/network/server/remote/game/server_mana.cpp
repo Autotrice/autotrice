@@ -3482,7 +3482,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.overloadRecorded || record.kickRecorded || record.paidRecorded ||
+         record.dashRecorded || record.overloadRecorded || record.mutateRecorded || record.kickRecorded || record.paidRecorded ||
          record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
@@ -3512,6 +3512,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.dashRecorded) {
                     spell->setDashed(false);
+                }
+                if (record.mutateRecorded) {
+                    spell->setMutateCast(false);
                 }
                 if (record.overloadRecorded) {
                     spell->setOverloaded(false);
@@ -5736,6 +5739,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.blitzCharged = chosen->blitz;
         result.dashCharged = chosen->dash;
         result.overloadCharged = chosen->overload;
+        result.mutateCharged = chosen->mutate;
         awakenChosen = chosen->awaken;
 
         if (chosen->surge) {
@@ -7334,6 +7338,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.dashCharged) {
         spell->setDashed(true);
         record.dashRecorded = true;
+    }
+    if (result.mutateCharged) {
+        spell->setMutateCast(true);
+        record.mutateRecorded = true;
     }
     if (result.overloadCharged) {
         spell->setOverloaded(true);

@@ -2874,6 +2874,31 @@ private:
     QList<EnterPlan> plans;
 };
 
+/// KW-MUTATE (CR 702.140a): why @p host is not a legal target for the mutating @p spell of @p caster (a non-Human
+/// creature they own, on the battlefield, that can take the merge). Empty when it is.
+QString mutateTargetProblem(const rules::CardScriptLibrary &library,
+                            const Server_Player *caster,
+                            const Server_Card *host,
+                            const Server_Card *spell)
+{
+    const Server_CardZone *zone = host->getZone();
+    if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        return QStringLiteral("the target is not on the battlefield");
+    }
+    if (host->getOwnerPlayerId() != caster->getPlayerId()) {
+        return QStringLiteral("the target is not owned by the caster");
+    }
+    const FaceChoice choice = chooseFace(library, host);
+    if (!choice) {
+        return QStringLiteral("the target has no known face");
+    }
+    const QStringList types = choice.script->faces[choice.face].types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (!types.contains(QLatin1String("Creature")) || types.contains(QLatin1String("Human"))) {
+        return QStringLiteral("the target is not a non-Human creature");
+    }
+    return serverrules::mergeBlock(library, host, spell);
+}
+
 QString resolvePermanentSpellImpl(Server_Game *game,
                                   const rules::CardScriptLibrary &library,
                                   Server_Player *caster,
@@ -2898,9 +2923,35 @@ QString resolvePermanentSpellImpl(Server_Game *game,
         }
         return false;
     };
+    // KW-MUTATE (CR 702.140): a spell cast for its mutate cost merges with the creature it targets instead of entering.
+    // A target that is gone or can't take the merge leaves it a plain creature spell that enters (702.140b).
+    Server_Card *mutateHost = nullptr;
+    bool mutateOver = true;
+    if (card->isMutateCast() && !spellCopy && game->getAutomateCardEffects()) {
+        Server_Card *candidate = nullptr;
+        for (const Server_Arrow *arrow : arrowsFrom(caster, card)) {
+            if (auto *target = qobject_cast<Server_Card *>(arrow->getTargetItem())) {
+                candidate = target;
+                break;
+            }
+        }
+        if (candidate && mutateTargetProblem(library, caster, candidate, card).isEmpty()) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::Confirm;
+            spec.text = QStringLiteral("Put %1 on top of %2?").arg(card->getName(), candidate->getName());
+            spec.options = {{QStringLiteral("over"), QStringLiteral("On top")},
+                            {QStringLiteral("under"), QStringLiteral("Underneath")}};
+            QStringList keys;
+            if (!ask(spec, keys)) {
+                return prompts.refusal;
+            }
+            mutateOver = keys.value(0) != QLatin1String("under");
+            mutateHost = candidate;
+        }
+    }
     QList<EnterPlan> plans;
     QString staleError;
-    if (game->getAutomateCardEffects()) {
+    if (game->getAutomateCardEffects() && !mutateHost) {
         PreMoveEnterItem item;
         item.card = card;
         item.controller = caster;
@@ -2928,6 +2979,17 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::TABLE, 0);
     const QSet<int> blessingBefore = game->getCitysBlessingHolders();
+    if (mutateHost) {
+        QString mergeWhy;
+        if (!effecthandlers::mergeSpellIntoHost(game, library, caster, card, mutateHost, mutateOver, ges, record.steps,
+                                                &mergeWhy)) {
+            return QStringLiteral("the spell could not merge with its target (%1); use Play on it").arg(mergeWhy);
+        }
+        if (recordOut) {
+            *recordOut = std::move(record);
+        }
+        return {};
+    }
     if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
         return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
     }

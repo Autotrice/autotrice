@@ -6,12 +6,16 @@
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 #include "server_response_containers.h"
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_create_token.pb.h>
+#include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -78,11 +82,120 @@ public:
     }
 };
 
+const QString kMutateFamily = QStringLiteral("MutateMerge");
+
+/// KW-MUTATE: undoes the merge of a mutating spell: the last merged card goes back to its caster's stack.
+class MutateMergeHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kMutateFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {}; // never named by a script: the resolver records it for a mutating permanent spell
+    }
+
+    QString plan(const rules::ScriptAbility &, const EffectPlanContext &, EffectPlan &) const override
+    {
+        return QStringLiteral("a mutating spell merges through the resolver");
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+        const Server_Card *host = table ? table->getCard(step.cardId) : nullptr;
+        if (!host || host->getMergedCards().isEmpty() ||
+            host->getMergedCards().last()->getId() != step.data.value(QStringLiteral("spellId")).toInt()) {
+            return QStringLiteral("the merged permanent is no longer as the spell left it");
+        }
+        Server_Player *mover = findLivePlayer(game, step.data.value(QStringLiteral("moverId")).toInt());
+        if (!mover || !mover->getZones().value(ZoneNames::STACK)) {
+            return QStringLiteral("the caster's stack is unavailable");
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_Player *mover = findLivePlayer(game, step.data.value(QStringLiteral("moverId")).toInt());
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        Server_CardZone *stack = mover->getZones().value(ZoneNames::STACK);
+        Server_Card *host = table->getCard(step.cardId);
+        Server_Card *card = host->takeLastMergedCard();
+        host->setMergedTop(step.data.value(QStringLiteral("oldTop")).toInt());
+        host->setAnnotation(step.data.value(QStringLiteral("oldAnnotation")).toString());
+        stack->insertCard(
+            card, qMin(step.data.value(QStringLiteral("stackIndex")).toInt(), int(stack->getCards().size())), 0);
+        Event_CreateToken event;
+        event.set_zone_name(stack->getName().toStdString());
+        event.set_card_id(card->getId());
+        event.set_card_name(card->getName().toStdString());
+        event.set_card_provider_id(card->getProviderId().toStdString());
+        event.set_x(0);
+        event.set_y(0);
+        ges.enqueueGameEvent(event, mover->getPlayerId());
+        game->setStackSlot(mover->getPlayerId(), card->getId(), step.data.value(QStringLiteral("globalIndex")).toInt());
+        serverrules::invalidateActiveEvalCache(game);
+    }
+};
+
 } // namespace
 
 std::shared_ptr<const EffectHandler> effecthandlers::makePermanentEntersHandler()
 {
     return std::make_shared<PermanentEntersHandler>();
+}
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeMutateMergeHandler()
+{
+    return std::make_shared<MutateMergeHandler>();
+}
+
+bool effecthandlers::mergeSpellIntoHost(Server_Game *game,
+                                        const rules::CardScriptLibrary &library,
+                                        Server_Player *caster,
+                                        Server_Card *spell,
+                                        Server_Card *host,
+                                        bool over,
+                                        GameEventStorage &ges,
+                                        QList<ResolveUndoStep> &undoSteps,
+                                        QString *reason)
+{
+    Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
+    Server_CardZone *hostZone = host->getZone();
+    if (!stack || stack->getCard(spell->getId()) != spell || !hostZone || !hostZone->getPlayer()) {
+        return false;
+    }
+    const int cardId = spell->getId();
+    const int stackIndex = qMax(0, int(stack->getCards().indexOf(spell)));
+    const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), cardId);
+    const QString oldAnnotation = host->getAnnotation();
+    const int oldTop = host->getMergedTop();
+    if (!serverrules::mergeCardInto(game, library, host, spell, over, reason)) {
+        return false;
+    }
+    Event_DestroyCard gone;
+    gone.set_zone_name(stack->getName().toStdString());
+    gone.set_card_id(static_cast<google::protobuf::uint32>(cardId));
+    ges.enqueueGameEvent(gone, caster->getPlayerId());
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = kMutateFamily;
+    step.playerId = hostZone->getPlayer()->getPlayerId();
+    step.cardId = host->getId();
+    step.data.insert(QStringLiteral("spellId"), cardId);
+    step.data.insert(QStringLiteral("moverId"), caster->getPlayerId());
+    step.data.insert(QStringLiteral("stackIndex"), stackIndex);
+    step.data.insert(QStringLiteral("globalIndex"), globalIndex);
+    step.data.insert(QStringLiteral("oldTop"), oldTop);
+    step.data.insert(QStringLiteral("oldAnnotation"), oldAnnotation);
+    undoSteps.append(step);
+    return true;
 }
 
 bool effecthandlers::enterPermanentSpell(Server_Game *game,
