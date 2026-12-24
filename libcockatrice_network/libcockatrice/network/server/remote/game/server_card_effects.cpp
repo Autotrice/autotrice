@@ -1520,6 +1520,14 @@ QList<Server_Arrow *> arrowsFrom(Server_Player *caster, const Server_Card *spell
     return arrows;
 }
 
+/// t8-644: the APIs that read `TargetValidTargeting$` to narrow a stack object target (Counter, ChangeZone from the
+/// stack, CopySpellAbility, ControlSpell).
+bool readsTargetValidTargeting(const QString &api)
+{
+    return api == QLatin1String("Counter") || api == QLatin1String("ChangeZone") ||
+           api == QLatin1String("CopySpellAbility") || api == QLatin1String("ControlSpell");
+}
+
 /// `TargetValidTargeting$` of a Counter link: the countered @p spell (on @p controller's stack) must have at least one
 /// arrow at a player or card the filter names, judged from @p caster's side ("you" is the counterspell's caster). A
 /// trailing `inRealZoneBattlefield` needs the targeted card on the battlefield. Legal when the link has no filter.
@@ -1857,7 +1865,8 @@ void filterHandledStackTargets(const rules::ScriptAbility &link,
                                Response_ValidTargets &out)
 {
     const bool targeting = link.has(QStringLiteral("TargetValidTargeting")) &&
-                           (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("CopySpellAbility"));
+                           (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("CopySpellAbility") ||
+                            link.api == QLatin1String("ControlSpell"));
     const bool controllerType = link.api == QLatin1String("ChangeZone") &&
                                 (link.param(QStringLiteral("TargetType")).trimmed() == QLatin1String("Spell.YouCtrl") ||
                                  link.param(QStringLiteral("TargetType")).trimmed() == QLatin1String("Spell.OppCtrl"));
@@ -1946,9 +1955,7 @@ Legality readTarget(const rules::CardScriptLibrary &library,
     if (legality != Legality::Legal) {
         return legality;
     }
-    if (link.has(QStringLiteral("TargetValidTargeting")) &&
-        (link.api == QLatin1String("Counter") || link.api == QLatin1String("ChangeZone") ||
-         link.api == QLatin1String("CopySpellAbility"))) {
+    if (link.has(QStringLiteral("TargetValidTargeting")) && readsTargetValidTargeting(link.api)) {
         // T5-TARGET-KEYS: the targeted stack object must itself target what the filter names, judged from the
         // caster's side. Counter, ChangeZone (from the stack) and CopySpellAbility share the reader.
         const Legality targeting = targetValidTargetingLegality(library, caster, link, card, controller, reasonOut);
@@ -6238,7 +6245,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (!unless.perCounter.isEmpty() && unless.hasPart) {
                         // S3a1: a life cost per counter (`PayLife<N>`) is owed once for each counter; none owes
                         // nothing.
-                        unless.part.amount = qMax(0, unless.part.amount) * perCounterTimes;
+                        const QString where = unless.part.description.section(QLatin1Char('/'), 0, 0);
+                        if (unless.part.kind == QLatin1String("AddCounter") && !where.isEmpty() &&
+                            where != QLatin1String("CARDNAME")) {
+                            // t8-644: each counter is its own pick of a permanent (paymentLinks repeats them).
+                            unless.repeatPayments = perCounterTimes;
+                        } else {
+                            unless.part.amount = qMax(0, unless.part.amount) * perCounterTimes;
+                        }
                     }
                     if (amountsKnown && !unless.xText.isEmpty()) {
                         if (!unlessPoolLeft.contains(payer->getPlayerId())) {
@@ -14964,7 +14978,8 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                     // what TargetValidTargeting$ names (Shell of the Last Kappa, Mirror Sheen).
                     if (legality == Legality::Legal && zoneName == QLatin1String(ZoneNames::STACK) &&
                         link.has(QStringLiteral("TargetValidTargeting")) &&
-                        (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("CopySpellAbility"))) {
+                        (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("CopySpellAbility") ||
+                         link.api == QLatin1String("ControlSpell"))) {
                         legality = targetValidTargetingLegality(library, caster, link, card, controller, ignored);
                     }
                     if (legality == Legality::Legal && zoneName == QLatin1String(ZoneNames::STACK) &&

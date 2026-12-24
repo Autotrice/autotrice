@@ -59,6 +59,9 @@ struct UnlessSpec
     /// KW-CUMULATIVE-UPKEEP: `UnlessPerCounter$ AGE`, only synthesised by the keyword expansion. The mana cost is owed
     /// once for each counter of that type on the source (including PutCounter links earlier in the same resolve).
     QString perCounter;
+    /// t8-644: with `perCounter`, how many times the pick-and-put payment of an AddCounter on another permanent is
+    /// repeated (the counters on the source, set by the server when it plans the payment). Unused otherwise.
+    int repeatPayments = 1;
     QStringList unsupported; ///< why the server does not automate it, as `unless:...` reasons
     /// UNLESS-COSTS: UnlessPayer$ as written (`You` when none), the Defined$ of paymentLink().
     QString payerText;
