@@ -813,6 +813,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_555_aftermath_test
   train_t8_558_spell_copy_and_cast_triggers_demonstrate_grave_test
   t8_562_optional_non_mana_extra_cost_bargain_and_test
+  train_t8_579_printed_combat_sentences_that_the_hidden_keywo_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
   t8_599_loop_amounts_and_remembered_objects_in_loops_test
