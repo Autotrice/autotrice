@@ -22,9 +22,9 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -39,7 +39,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -97,11 +96,13 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     // Made-up cards in Forge syntax: an artifact that taps a creature and draws cards equal to its power.
-    {"tapper", "Name:Test Tapper\nManaCost:2\nTypes:Artifact\nA:AB$ Draw | Cost$ tapXType<1/Creature> | NumCards$ X\nSVar:X:Tapped$CardPower\n"},
+    {"tapper", "Name:Test Tapper\nManaCost:2\nTypes:Artifact\nA:AB$ Draw | Cost$ tapXType<1/Creature> | NumCards$ "
+               "X\nSVar:X:Tapped$CardPower\n"},
     {"brute", "Name:Test Brute\nManaCost:3 G\nTypes:Creature Brute\nPT:4/4\n"},
     // Impelled Giant's shape: pump itself by the power of the red creature tapped.
     {"giant", "Name:Test Giant\nManaCost:4 R R\nTypes:Creature Giant\nPT:3/3\n"
-              "A:AB$ Pump | Cost$ tapXType<1/Creature.Other/other creature> | Defined$ Self | NumAtt$ +X\nSVar:X:Tapped$CardPower\n"},
+              "A:AB$ Pump | Cost$ tapXType<1/Creature.Other/other creature> | Defined$ Self | NumAtt$ "
+              "+X\nSVar:X:Tapped$CardPower\n"},
 };
 
 std::string makeDeck()
@@ -375,9 +376,9 @@ void answerPick(Server_Game *game, Server_Player *p, const Server_Card *creature
 {
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage answerEvents;
-    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(creature->getId())},
-                                  answerEvents),
-              Response::RespOk);
+    ASSERT_EQ(
+        p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(creature->getId())}, answerEvents),
+        Response::RespOk);
 }
 
 } // namespace
@@ -432,11 +433,16 @@ TEST_F(TappedCostTest, UndoUntapsAndClearsTheFacts)
 
 TEST(TappedCostSupport, RealCardShapesAreAutomated)
 {
-    EXPECT_TRUE(supportReasons("Name:Impelled Giant\nManaCost:4 R R\nTypes:Creature Giant Warrior\nPT:3/3\nK:Trample\n"
-                               "A:AB$ Pump | Cost$ tapXType<1/Creature.Red+Other/other red creature> | Defined$ Self | NumAtt$ +X\n"
-                               "SVar:X:Tapped$CardPower\n").isEmpty());
-    EXPECT_TRUE(supportReasons("Name:Unerring Sling\nManaCost:3\nTypes:Artifact\n"
-                               "A:AB$ DealDamage | Cost$ 3 T tapXType<1/Creature> | ValidTgts$ Creature.attacking+withFlying | NumDmg$ X\n"
-                               "SVar:X:Tapped$CardPower\n").isEmpty());
+    EXPECT_TRUE(
+        supportReasons(
+            "Name:Impelled Giant\nManaCost:4 R R\nTypes:Creature Giant Warrior\nPT:3/3\nK:Trample\n"
+            "A:AB$ Pump | Cost$ tapXType<1/Creature.Red+Other/other red creature> | Defined$ Self | NumAtt$ +X\n"
+            "SVar:X:Tapped$CardPower\n")
+            .isEmpty());
+    EXPECT_TRUE(
+        supportReasons(
+            "Name:Unerring Sling\nManaCost:3\nTypes:Artifact\n"
+            "A:AB$ DealDamage | Cost$ 3 T tapXType<1/Creature> | ValidTgts$ Creature.attacking+withFlying | NumDmg$ X\n"
+            "SVar:X:Tapped$CardPower\n")
+            .isEmpty());
 }
-

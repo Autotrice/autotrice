@@ -2246,8 +2246,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                     value = listProp(QList<CardFacts>{*board.originalHostCard}, node);
                 }
             } else if (node.listName == QLatin1String("Sacrificed") || node.listName == QLatin1String("Discarded") ||
-                       node.listName == QLatin1String("Exiled") ||
-                       node.listName == QLatin1String("Tapped")) {
+                       node.listName == QLatin1String("Exiled") || node.listName == QLatin1String("Tapped")) {
                 // COST-PAID-LKI: the cards the ability's cost sacrificed, discarded or exiled, as they were when paid.
                 const std::optional<QList<CardFacts>> &paid =
                     node.listName == QLatin1String("Sacrificed")  ? board.paidSacrificed
