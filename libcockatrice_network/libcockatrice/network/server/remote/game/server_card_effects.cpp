@@ -13300,7 +13300,8 @@ QString runResolveSegment(SegmentContext &seg,
             case Step::Designation: {
                 Server_Player *holder = step.players.first();
                 const int previous = game->getDesignationHolder(step.designation);
-                if (step.designation == int(Command_SetDesignation::MONARCH) && !serverrules::canBecomeMonarch(holder)) {
+                if (step.designation == int(Command_SetDesignation::MONARCH) &&
+                    !serverrules::canBecomeMonarch(holder)) {
                     break; // a CantBecomeMonarch static names them: the designation stays where it is
                 }
                 if (previous != holder->getPlayerId()) {

@@ -1524,7 +1524,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // link reads `Player.IsRemembered` (Stigma Lasher): the server then reads it as the player the trigger hit.
         bool staticsReadPlayer = false;
         for (const QString &name : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
-            staticsReadPlayer = staticsReadPlayer || svars.value(name.trimmed()).contains(QLatin1String("Player.IsRemembered"));
+            staticsReadPlayer =
+                staticsReadPlayer || svars.value(name.trimmed()).contains(QLatin1String("Player.IsRemembered"));
         }
         for (RememberObjectPart part : rememberObjectParts(spec.rememberObjects)) {
             if (part.form == QLatin1String("TriggeredTarget") && staticsReadPlayer) {

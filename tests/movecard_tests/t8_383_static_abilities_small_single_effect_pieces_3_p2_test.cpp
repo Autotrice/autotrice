@@ -246,8 +246,9 @@ TEST_F(MonarchPiecesTest, PrintedCantTransformIsRead)
 TEST_F(MonarchPiecesTest, EffectHostedCantBecomeMonarchIsRead)
 {
     const auto parse = [](const QString &line) {
-        return rules::EffectStaticSpec::parse(rules::ScriptAbility::parse(QStringLiteral("DB$ Effect | StaticAbilities$ ST")),
-                                              {{QStringLiteral("ST"), line}});
+        return rules::EffectStaticSpec::parse(
+            rules::ScriptAbility::parse(QStringLiteral("DB$ Effect | StaticAbilities$ ST")),
+            {{QStringLiteral("ST"), line}});
     };
     const rules::EffectStaticSpec ok = parse(QStringLiteral("Mode$ CantBecomeMonarch | ValidPlayer$ You"));
     EXPECT_TRUE(ok.supported()) << ok.reasons.join(',').toStdString();
@@ -260,19 +261,19 @@ TEST_F(MonarchPiecesTest, EffectHostedCantGainLifeReadsRememberedPlayers)
     const QMap<QString, QString> svars = {
         {QStringLiteral("ST"), QStringLiteral("Mode$ CantGainLife | ValidPlayer$ Player.IsRemembered")}};
     const rules::EffectStaticSpec ok = rules::EffectStaticSpec::parse(
-        rules::ScriptAbility::parse(
-            QStringLiteral("DB$ Effect | StaticAbilities$ ST | Duration$ Permanent | RememberObjects$ TriggeredTarget")),
+        rules::ScriptAbility::parse(QStringLiteral(
+            "DB$ Effect | StaticAbilities$ ST | Duration$ Permanent | RememberObjects$ TriggeredTarget")),
         svars);
     EXPECT_TRUE(ok.supported());
     EXPECT_TRUE(ok.remembersPlayer);
-    const rules::EffectStaticSpec none =
-        rules::EffectStaticSpec::parse(rules::ScriptAbility::parse(QStringLiteral("DB$ Effect | StaticAbilities$ ST")),
-                                       svars);
+    const rules::EffectStaticSpec none = rules::EffectStaticSpec::parse(
+        rules::ScriptAbility::parse(QStringLiteral("DB$ Effect | StaticAbilities$ ST")), svars);
     EXPECT_FALSE(none.supported());
     // A printed line has no remembered set.
     const rules::FaceSupport printed = supportOf("Name:Test X\nManaCost:1\nTypes:Enchantment\n"
                                                  "S:Mode$ CantGainLife | ValidPlayer$ Player.IsRemembered\n");
-    EXPECT_TRUE(anyReasonContains(printed, QStringLiteral("CantGainLife"))) << printed.vetoReasons.join(',').toStdString();
+    EXPECT_TRUE(anyReasonContains(printed, QStringLiteral("CantGainLife")))
+        << printed.vetoReasons.join(',').toStdString();
 }
 
 TEST_F(MonarchPiecesTest, CantBecomeMonarchRefusesTheNamedPlayer)
