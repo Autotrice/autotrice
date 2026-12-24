@@ -3083,6 +3083,24 @@ bool askMoveChoice(MoveVerdict &verdict,
     return true;
 }
 
+void retireSpentPreventShields(Server_Game *game, ResolveRecord &record)
+{
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (!buff.preventSpent) {
+            continue;
+        }
+        game->removeEotBuffs({buff});
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = QStringLiteral("PreventDamage");
+        undoStep.playerId = buff.targetPlayerId;
+        undoStep.cardId = buff.targetCardId;
+        undoStep.delta = 0; // nothing was left over to take back: undo only puts the spent shield back
+        undoStep.addedBuffs = {buff};
+        record.steps.append(undoStep);
+    }
+}
+
 int usePreventShields(Server_Game *game,
                       Server_Player *controller,
                       const Server_Card *card,
@@ -3114,10 +3132,14 @@ int usePreventShields(Server_Game *game,
         const int taken = qMin(remaining, buff.preventAmount);
         remaining -= taken;
         // A once-only shield is gone after one damage event, whatever it had left.
-        const int left = buff.preventOnce ? 0 : buff.preventAmount - taken;
+        // A once-only shield with no victim filter covers every victim of this one event (CR 615.7): it is kept as
+        // spent until the event ends, and the caller retires it then.
+        const bool spends = buff.preventOnce && buff.preventAnyVictim;
+        const int left = spends ? buff.preventAmount : (buff.preventOnce ? 0 : buff.preventAmount - taken);
         game->removeEotBuffs({buff});
         if (left > 0) {
             EndOfTurnBuff rest = buff;
+            rest.preventSpent = spends;
             rest.preventAmount = left >= EndOfTurnBuff::kPreventAll ? EndOfTurnBuff::kPreventAll : left;
             game->addEotBuffs({rest});
         }

@@ -13594,6 +13594,8 @@ QString runResolveSegment(SegmentContext &seg,
                 break;
         }
     }
+    // A once-only chosen-source shield covered every victim of the damage this resolve dealt; it is used up now.
+    effectsupport::retireSpentPreventShields(game, record);
     // t8-488: the `RegenerationAbility$` follow-ups of the shields used above run now, after the destroy finished.
     runRegenFollowUps(game, library, record, ges);
     // F3-1: a card a later link moved is still the one this resolve imprinted (CR 400.7 is for later resolves).
