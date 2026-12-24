@@ -56,11 +56,13 @@ bool aimAtCard(EndOfTurnBuff &one, Server_Card *card, Server_AbstractPlayer *hol
     }
     one.targetPlayerId = holder->getPlayerId();
     one.targetCardId = card->getId();
-    if (onStack || (!onTable && !onStack)) {
-        // The card object is the identity across the zones (a hidden zone's ids are positions), so the buff holds
-        // it and ends when its zone-change count moves on.
+    if (!onTable) {
+        // Spells on the stack and cards kept outside the battlefield hold the buff by object identity across zones.
+        // A stack spell also carries keptFromStack so it follows a permanent spell one zone change onto the
+        // battlefield (CR 400.7a), while exile buffs end as soon as they next change zones (CR 400.7).
         one.targetCard = card;
         one.keptOnZoneChanges = card->getZoneChanges();
+        one.keptFromStack = onStack;
     }
     return true;
 }

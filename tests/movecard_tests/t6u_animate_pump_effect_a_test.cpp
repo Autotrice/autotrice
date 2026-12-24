@@ -317,6 +317,31 @@ TEST_F(T6uAnimatePumpEffectATest, LaceChangesASpellsColorOnTheStack)
     EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).colors.contains("Red"));
 }
 
+// #3010: a colour-change buff on a permanent spell stays across recomputeStatics on the stack and follows the spell
+// one zone change onto the battlefield (CR 400.7a). Leaving the battlefield again ends it.
+TEST_F(T6uAnimatePumpEffectATest, LacePersistsAcrossRecalculateAndFollowsPermanentSpellOntoBattlefield)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    Server_Card *lace = put(players[0], "Test Lace", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(lace, nullptr);
+    ASSERT_EQ(arrow(players[0], lace, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], lace, ges), Response::RespOk) << refusalOf(ges).toStdString();
+
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).colors.contains("Red"));
+    EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).colors.contains("Green"));
+
+    // Resolve the permanent spell onto the battlefield (one zone change from stack -> table).
+    ASSERT_EQ(resolve(players[0], bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::TABLE));
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).colors.contains("Red"));
+    EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).colors.contains("Green"));
+}
+
 // The battlefield half of the same link still overwrites a permanent's colour.
 TEST_F(T6uAnimatePumpEffectATest, LaceOverwritesAPermanentsColor)
 {
