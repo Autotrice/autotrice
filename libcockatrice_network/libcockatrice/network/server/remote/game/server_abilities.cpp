@@ -234,7 +234,7 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
             r.reason = QStringLiteral("this Equip is not automated yet; attach it by hand");
         } else if (const QStringList reasons = rules::checkAbilityLink(ability); !reasons.isEmpty()) {
             r.unsupported = true;
-            r.reason = QStringLiteral("not automated yet (%1)").arg(reasons.join(QStringLiteral(", ")));
+            r.reason = reasons.isEmpty() ? QStringLiteral("this Equip is not automated yet") : QStringLiteral("not automated yet (%1)").arg(reasons.join(QStringLiteral(", ")));
         }
         return r;
     }
@@ -257,7 +257,7 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
     for (const rules::AbilitySupport &a : support.abilities) {
         if (a.source == tag && !a.supported) {
             r.unsupported = true;
-            r.reason = QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
+            r.reason = a.reasons.isEmpty() ? QStringLiteral("this ability is not automated yet") : QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
             return r;
         }
     }
