@@ -2387,6 +2387,67 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
     }
 }
 
+/// T8-RADIANCE: `Radiance$ True` spreads a link's chosen card targets to every other permanent of the ValidTgts$ type
+/// that shares a colour with one of them. The spread permanents are not targeted (hexproof and protection don't stop
+/// them), so only the selector and the colours are read. Returns a refusal when a colour or a match can't be told.
+QString spreadRadiance(const rules::CardScriptLibrary &library,
+                       Server_Player *caster,
+                       const Server_Card *source,
+                       const rules::ScriptAbility &link,
+                       const QList<Server_Player *> &players,
+                       QList<Target> &targets)
+{
+    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, true, true, true, true);
+    if (!spec.isSupported() || !spec.hasCards) {
+        return QStringLiteral("can't tell which permanents Radiance reaches (%1); resolve it by hand").arg(valid);
+    }
+    QStringList seeds; // the colours of the chosen targets
+    for (const Target &each : targets) {
+        if (!each.card) {
+            continue;
+        }
+        const rules::CardFacts facts =
+            factsOf(library, each.card, each.controller == caster, false, false, source, false);
+        if (!facts.colorsKnown) {
+            return QStringLiteral("can't tell the colours of %1; resolve it by hand").arg(nameOf(each.card));
+        }
+        seeds.append(facts.colors);
+    }
+    QList<Target> added;
+    for (Server_Player *player : players) {
+        Server_CardZone *zone = player->getZones().value(QString::fromLatin1(ZoneNames::TABLE));
+        for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+            const bool taken =
+                std::any_of(targets.cbegin(), targets.cend(), [card](const Target &each) { return each.card == card; });
+            if (taken || !serverrules::exists(card)) {
+                continue;
+            }
+            const rules::CardFacts facts = factsOf(library, card, player == caster, source && card == source, false,
+                                                   source, !spec.cards.keywordsRead().isEmpty());
+            const rules::Match m = spec.cards.matches(facts);
+            if (m == rules::Match::No) {
+                continue;
+            }
+            if (m == rules::Match::Unknown || !facts.colorsKnown) {
+                return QStringLiteral("can't tell whether %1 shares a colour with the target; resolve it by hand")
+                    .arg(nameOf(card));
+            }
+            const bool shares = std::any_of(facts.colors.cbegin(), facts.colors.cend(),
+                                            [&seeds](const QString &color) { return seeds.contains(color); });
+            if (shares) {
+                Target target;
+                target.card = card;
+                target.controller = player;
+                target.zone = QString::fromLatin1(ZoneNames::TABLE);
+                added.append(target);
+            }
+        }
+    }
+    targets.append(added);
+    return {};
+}
+
 /// What is left to do by hand when the link at @p at of @p chain is skipped: its own text, else its name and the text
 /// of the link before it, uncut (a script often writes the whole effect on the first link, what is left at its end).
 QString describeSkippedLink(const QList<rules::ScriptAbility> &chain,
@@ -7880,6 +7941,26 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     }
     for (const int sub : std::as_const(droppedSubIdx)) {
         targetedIdx.removeAll(sub);
+    }
+
+    // T8-RADIANCE: one spread for every API, before any effect reads its targets (the later links that name them
+    // through ParentTarget see the spread set too).
+    for (auto it = linkTargets.begin(); it != linkTargets.end(); ++it) {
+        if (it.key() >= int(supportedLinks.size())) {
+            continue;
+        }
+        const rules::ScriptAbility &radiant = supportedLinks.at(it.key());
+        if (!radiant.has(QStringLiteral("ValidTgts")) ||
+            radiant.param(QStringLiteral("Radiance")).trimmed() != QLatin1String("True") || it.value().isEmpty()) {
+            continue;
+        }
+        const QString why =
+            spreadRadiance(library, caster, sourcePermanent ? sourcePermanent : card, radiant, players, it.value());
+        if (!why.isEmpty()) {
+            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, radiant.api, why,
+                              QStringLiteral("resolve"));
+            return why;
+        }
     }
 
     SegmentContext seg{game,
