@@ -4,6 +4,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_keyword_statics.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "resolve_arms.h"
@@ -85,6 +86,38 @@ QString planPumpArm(PlanArmContext &arm,
             QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand"));
     }
     proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
+    // SHARED-KEYWORDS: `SharedKeywordsZone$ | SharedRestrictions$` ("creatures you control gain flying if a creature you
+    // control has flying"): only the KW$ names some card in those zones matching the restriction has are given. The
+    // same helper reads it as the Continuous grants do.
+    bool sharedFiltered = false;
+    if (link.has(QStringLiteral("SharedKeywordsZone"))) {
+        const rules::SharedKeywordSpec shared = rules::SharedKeywordSpec::parse(link);
+        if (!shared.unsupported.isEmpty() || !handlerContext.game) {
+            return QStringLiteral("this pump shares keywords the server can't read; resolve it by hand");
+        }
+        QStringList kept;
+        for (const QString &part : link.param(QStringLiteral("KW")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+            const QString name = part.trimmed();
+            const rules::Match has = sharedKeywordAmong(handlerContext.game, library, shared.zones,
+                                                        shared.restrictions, caster, sourcePermanent, name);
+            if (has == rules::Match::Unknown) {
+                return QStringLiteral("can't tell which keywords are shared; resolve it by hand");
+            }
+            if (has != rules::Match::Yes) {
+                continue;
+            }
+            if (name == QLatin1String("Protection") || name == QLatin1String("Landwalk")) {
+                return QStringLiteral("a shared %1 names its own quality; resolve it by hand").arg(name);
+            }
+            for (const QString &keyword : rules::pumpKeywords(name)) {
+                if (!kept.contains(keyword)) {
+                    kept.append(keyword);
+                }
+            }
+        }
+        proto.addKeywords = kept;
+        sharedFiltered = true;
+    }
     // COMBAT-REQS: `CanBlockAny$ True` lifts the one-blocker limit for the turn; blockCapacity reads the buff.
     proto.canBlockAny = link.param(QStringLiteral("CanBlockAny")).trimmed() == QLatin1String("True");
     if (const QString choice = link.param(QStringLiteral("KWChoice")).trimmed(); !choice.isEmpty()) {
@@ -613,7 +646,8 @@ QString planPumpArm(PlanArmContext &arm,
                 QStringLiteral("Pump: a non-perpetual pump on a card outside the battlefield ends when it changes "
                                "zone; nothing is recorded"));
         }
-        if (hasBuff || noUntap || !step.buffs.isEmpty() || !tokenPumpSteps.isEmpty() || doubleAtt || doubleDef) {
+        if (hasBuff || noUntap || sharedFiltered || !step.buffs.isEmpty() || !tokenPumpSteps.isEmpty() || doubleAtt ||
+            doubleDef) {
             steps.append(step);
             for (Step &grant : tokenPumpSteps) {
                 steps.append(std::move(grant));
@@ -642,7 +676,7 @@ QString planPumpArm(PlanArmContext &arm,
         marksDying = steps.size() > before;
     }
     // A pump with something to give counts as done even when nothing matches (PumpAll over no creatures).
-    if (hasBuff || noUntap || !step.buffs.isEmpty() || doubleAtt || doubleDef || marksDying) {
+    if (hasBuff || noUntap || sharedFiltered || !step.buffs.isEmpty() || doubleAtt || doubleDef || marksDying) {
         steps.append(step);
         ++supportedEffects;
     }

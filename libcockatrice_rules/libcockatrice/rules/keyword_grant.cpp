@@ -324,6 +324,39 @@ bool effectZonesWalked(const ScriptAbility &ability)
     return true;
 }
 
+SharedKeywordSpec SharedKeywordSpec::parse(const ScriptAbility &ability)
+{
+    SharedKeywordSpec result;
+    if (!ability.has(QStringLiteral("SharedKeywordsZone"))) {
+        if (ability.has(QStringLiteral("SharedRestrictions"))) {
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
+        }
+        return result;
+    }
+    result.present = true;
+    ScriptAbility zoneLine;
+    zoneLine.params.append({QStringLiteral("AffectedZone"), ability.param(QStringLiteral("SharedKeywordsZone"))});
+    const AffectedZones zones = AffectedZones::parse(zoneLine);
+    // The library is hidden and no card shares keywords across it: refuse rather than read a whole deck.
+    if (!zones.isSupported() || zones.names(QStringLiteral("Library"))) {
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedKeywordsZone")));
+    } else if (zones.all) {
+        result.zones = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Exile"),
+                        QStringLiteral("Command"),     QStringLiteral("Stack"),     QStringLiteral("Hand")};
+    } else {
+        result.zones = zones.words;
+    }
+    if (!ability.has(QStringLiteral("SharedRestrictions"))) {
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
+    } else {
+        result.restrictions = ValidSelector::parse(ability.param(QStringLiteral("SharedRestrictions")).trimmed());
+        if (!result.restrictions.unsupported.isEmpty()) {
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
+        }
+    }
+    return result;
+}
+
 KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                  const QMap<QString, QString> &svars,
                                  bool battlefieldStatic,
@@ -400,32 +433,12 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
     }
     // SHARED-KEYWORDS: "as long as a creature card with flying is in a graveyard, CARDNAME has flying" (Cairn
     // Wanderer). Each written keyword is granted only while a card in the named zones matching the restriction has it.
-    if (ability.has(QStringLiteral("SharedKeywordsZone"))) {
-        result.shared = true;
-        ScriptAbility zoneLine;
-        zoneLine.params.append({QStringLiteral("AffectedZone"), ability.param(QStringLiteral("SharedKeywordsZone"))});
-        const AffectedZones zones = AffectedZones::parse(zoneLine);
-        // The library is hidden and no card shares keywords across it: refuse rather than read a whole deck.
-        if (!zones.isSupported() || zones.names(QStringLiteral("Library"))) {
-            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedKeywordsZone")));
-        } else if (zones.all) {
-            result.sharedZones = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Exile"),
-                                  QStringLiteral("Command"),     QStringLiteral("Stack"),     QStringLiteral("Hand")};
-        } else {
-            result.sharedZones = zones.words;
-        }
-        if (!ability.has(QStringLiteral("SharedRestrictions"))) {
-            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
-        } else {
-            result.sharedRestrictions =
-                ValidSelector::parse(ability.param(QStringLiteral("SharedRestrictions")).trimmed());
-            if (!result.sharedRestrictions.unsupported.isEmpty()) {
-                result.unsupported.append(
-                    attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
-            }
-        }
-    } else if (ability.has(QStringLiteral("SharedRestrictions"))) {
-        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
+    if (ability.has(QStringLiteral("SharedKeywordsZone")) || ability.has(QStringLiteral("SharedRestrictions"))) {
+        const SharedKeywordSpec spec = SharedKeywordSpec::parse(ability);
+        result.shared = spec.present;
+        result.sharedZones = spec.zones;
+        result.sharedRestrictions = spec.restrictions;
+        result.unsupported.append(spec.unsupported);
     }
 
     QString selector = continuousAffectedSelector(ability, result.unsupported);

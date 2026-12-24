@@ -30,6 +30,20 @@ struct GrantedKeywords
 };
 
 /**
+ * SHARED-KEYWORDS: whether some card in @p sharedZones (any live player's) that matches @p restrictions has @p keyword
+ * (by name: `Flying`, `Protection` matches any `Protection:...`). `you` is the controller the selector's YouCtrl reads
+ * and @p source the card whose line asks. Unknown when a card that might match can't be judged (face down, an
+ * ability-loss effect that may remove its keywords). Used by the Continuous grants and the Pump / PumpAll arm.
+ */
+rules::Match sharedKeywordAmong(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const QStringList &sharedZones,
+                                const rules::ValidSelector &restrictions,
+                                const Server_Player *you,
+                                const Server_Card *source,
+                                const QString &keyword);
+
+/**
  * KEYWORD-FACTS: true while grantedKeywordsOf is walking the board's statics on this thread. Whatever builds card facts
  * meanwhile (serverrules::factsOf) answers the printed keywords, so a keyword read inside a keyword walk can't loop.
  */

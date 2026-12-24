@@ -15,6 +15,21 @@ namespace rules
 {
 
 /**
+ * SHARED-KEYWORDS: `SharedKeywordsZone$ <zones> | SharedRestrictions$ <selector>` on a Continuous grant or a Pump /
+ * PumpAll: a keyword is given only while some card in those zones matching the restriction has it. The library is
+ * hidden and stays unsupported. Shared by KeywordGrant::parse and the Pump / PumpAll reader.
+ */
+struct SharedKeywordSpec
+{
+    bool present = false;
+    QStringList zones;           ///< the zones named (All expanded), canonical capitalisation
+    ValidSelector restrictions;  ///< which cards in those zones share their keywords
+    QStringList unsupported;     ///< `param:<Api>.SharedKeywordsZone` / `param:<Api>.SharedRestrictions`
+
+    static SharedKeywordSpec parse(const ScriptAbility &ability);
+};
+
+/**
  * What one `S:Mode$ Continuous | AddKeyword$ ...` line grants, as far as the server understands it.
  *
  * `Affected$ <selector>` names the cards, `AffectedDefined$ Self` the card itself, and
