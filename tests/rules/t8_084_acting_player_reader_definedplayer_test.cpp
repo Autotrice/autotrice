@@ -82,3 +82,51 @@ TEST(T8084ActingPlayerReaderDefinedPlayer, OtherChoosersStayManualWithImprint)
     EXPECT_FALSE(supported("SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Hand | Destination$ Exile | "
                            "ChangeType$ Card | ChangeNum$ 1 | Imprint$ True | Chooser$ Opponent | Mandatory$ True"));
 }
+
+namespace
+{
+QString cardReasons(const char *text)
+{
+    const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(text)).faces[0]);
+    QStringList all;
+    for (const auto &a : s.abilities) {
+        all += a.reasons;
+    }
+    return all.join(QLatin1Char(','));
+}
+} // namespace
+
+TEST(T8084ActingPlayerReaderDefinedPlayer, CloakByTheRememberedPermanentsController)
+{
+    // Unexplained Absence: each exiled permanent's controller cloaks the top card of their library.
+    EXPECT_EQ(cardReasons("Name:T\nManaCost:1\nTypes:Instant\nA:SP$ ChangeZone | Origin$ Battlefield | Destination$ "
+                          "Exile | ValidTgts$ Permanent.nonLand | TargetMin$ 0 | TargetMax$ OneEach | "
+                          "TargetsForEachPlayer$ True | RememberLKI$ True | SubAbility$ CloakEach\nSVar:CloakEach:DB$ "
+                          "Cloak | Amount$ 1 | Defined$ TopOfLibrary | DefinedPlayer$ RememberedController | "
+                          "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:OneEach:"
+                          "PlayerCountPlayers$Amount\n")
+                  .toStdString(),
+              "");
+    // With nothing remembered earlier in the chain there is nobody to name.
+    EXPECT_NE(cardReasons("Name:T\nManaCost:1\nTypes:Instant\nA:SP$ Cloak | Amount$ 1 | DefinedPlayer$ "
+                          "RememberedController\n")
+                  .toStdString(),
+              "");
+}
+
+TEST(T8084ActingPlayerReaderDefinedPlayer, ChangeZoneAllDefinedPlayerRestatingDefined)
+{
+    // Teferi's Puzzle Box: `DefinedPlayer$` repeats the `Defined$` player whose hand goes to the library.
+    EXPECT_EQ(cardReasons("Name:T\nManaCost:1\nTypes:Artifact\nT:Mode$ Phase | Phase$ Draw | ValidPlayer$ Player | "
+                          "TriggerZones$ Battlefield | Execute$ TrigChangeAll | TriggerDescription$ x\nSVar:"
+                          "TrigChangeAll:DB$ ChangeZoneAll | DefinedPlayer$ TriggeredPlayer | Defined$ "
+                          "TriggeredPlayer | Origin$ Hand | Destination$ Library | LibraryPosition$ -1 | "
+                          "RememberChanged$ True | ForgetOtherRemembered$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ "
+                          "Draw | NumCards$ X | Defined$ TriggeredPlayer | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ "
+                          "Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n")
+                  .toStdString(),
+              "");
+    // A DefinedPlayer$ that differs from Defined$ stays refused.
+    EXPECT_FALSE(supported("SP$ ChangeZoneAll | DefinedPlayer$ Opponent | Defined$ You | Origin$ Hand | "
+                           "Destination$ Library"));
+}
