@@ -26,6 +26,7 @@
 #include "server_rules_support.h"
 #include "server_sba.h"
 #include "server_trigger_offers.h"
+#include "undo_entries.h"
 
 #include <QMap>
 #include <QRegularExpression>
@@ -2858,7 +2859,8 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
         if (redirect.applies()) {
             // #2992: plan() judged the damage where it was aimed. The counters it puts where it lands (-1/-1 on a
-            // creature, poison from toxic on a player) need the same check; damage sent by hand is the players'.
+            // creature, poison from infect or toxic on a player) need the same check; damage sent by hand is the
+            // players'.
             if (cmd.assignments_size() == 0) {
                 const QStringList keywords = combatKeywordsOf(library, source);
                 bool putsCounters = false;
@@ -2868,8 +2870,12 @@ QString CombatResolver::deal(Server_Player *dealer,
                     putsCounters = !loses && (keywords.contains(QStringLiteral("Infect")) ||
                                               keywords.contains(QStringLiteral("Wither")));
                 } else {
+                    const bool infect = a.poison() || keywords.contains(QStringLiteral("Infect"));
+                    if (infect && redirect.player->getPoisonCounterId() == -1) {
+                        return QStringLiteral("%1 has no poison counter").arg(redirect.player->getPlayerName());
+                    }
                     int toxic = 0;
-                    putsCounters = a.poison() || !toxicOf(keywords, toxic) || toxic > 0;
+                    putsCounters = infect || !toxicOf(keywords, toxic) || toxic > 0;
                 }
                 const Server_Card *replacer =
                     putsCounters
@@ -3486,13 +3492,20 @@ QString CombatResolver::deal(Server_Player *dealer,
                     library, serverrules::livePlayers(game), victim, QStringLiteral("poison"), count, controller);
                 return effectsupport::putPoisonCounters(ges, victim, landing, record.steps);
             };
-            if (a.poison()) {
-                if (const int landed = givePoison(dealtAmount); landed != dealtAmount) {
+            // #3019: plan() only decides poison for damage aimed at a player; when a redirect sends damage from a
+            // creature or planeswalker to a player, read Infect from the source. Hand-sent damage keeps its choice.
+            const bool redirectedToPlayer = redirect != redirects.cend() && !toCard;
+            const bool poison = (redirectedToPlayer && cmd.assignments_size() == 0)
+                                    ? combatKeywordsOf(library, source).contains(QStringLiteral("Infect"))
+                                    : a.poison();
+            if (poison) {
+                if (const int landed = givePoison(dealtAmount);
+                    landed != dealtAmount || (redirectedToPlayer && !a.poison())) {
                     summary +=
                         QStringLiteral("; %1 gets %2 poison counter(s)").arg(victim->getPlayerName()).arg(landed);
                 }
             }
-            if (a.poison() && a.commander()) {
+            if (poison && a.commander()) {
                 // Infect from a commander: poison counters and commander damage, no life loss (so no life mirror).
                 undoStep.kind = ResolveUndoStep::Counter;
                 undoStep.counterId = victim->getCommanderDamageCounterId(source);
@@ -3511,7 +3524,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                     continue;
                 }
                 record.steps.append(undoStep);
-            } else if (!a.poison()) {
+            } else if (!poison) {
                 // S5c: combat damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
                 mutators::changeLife(victim, ges, -dealtAmount, &undoStep, true);
                 record.steps.append(undoStep);
@@ -3638,6 +3651,8 @@ QString CombatResolver::deal(Server_Player *dealer,
             record.steps.append(retired);
         }
     }
+    // A once-only chosen-source shield covered every victim of this one event; it is used up now.
+    effectsupport::retireSpentPreventShields(game, record);
     // DamageDone offers come before the deaths: every source is still on its battlefield for the watchers.
     record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
     QList<int> stealers = hitInitiativeHolder.values();
@@ -3931,9 +3946,16 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
     const CombatState &state = game->getCombat();
     const int phase = game->getActivePhase();
     constexpr int combatDamagePhase = combat::DECLARE_BLOCKERS_PHASE + 1;
-    if (last.kind != ResolveRecord::CombatDamage || last.combatStepAfter < 2 ||
-        last.turnHistoryEpoch != game->getTurnHistoryEpoch() || state.getDamageStep() != last.combatStepAfter ||
-        (phase != combatDamagePhase && phase != combat::LAST_PHASE)) {
+    const bool isDamage = last.kind == ResolveRecord::CombatDamage && last.combatStepAfter >= 2 &&
+                          last.turnHistoryEpoch == game->getTurnHistoryEpoch() &&
+                          state.getDamageStep() == last.combatStepAfter &&
+                          (phase == combatDamagePhase || phase == combat::LAST_PHASE);
+    // #2967: resolving the last trigger in a combat step (e.g. an attack trigger in declare attackers) can immediately
+    // advance to the next step; attach the same rewind snapshot to the resolve record so one undo restores both.
+    const bool isCombatResolve = last.kind == ResolveRecord::Spell && undoentries::commandMadeResolve(game) &&
+                                 last.turnHistoryEpoch == game->getTurnHistoryEpoch() && state.isActive() &&
+                                 phase >= combat::FIRST_PHASE && phase <= combat::LAST_PHASE;
+    if (!isDamage && !isCombatResolve) {
         return nullptr;
     }
     if (last.advance) {
@@ -3945,7 +3967,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
         }
         return nullptr;
     }
-    if (phase != combatDamagePhase) {
+    if (isDamage && phase != combatDamagePhase) {
         return nullptr; // a player moved the game on by hand first: not only the server's own step change
     }
     auto advance = std::make_shared<CombatAdvance>();
@@ -4101,8 +4123,12 @@ QString check(Server_Game *game, const CombatAdvance &advance)
 
 void apply(Server_Game *game, const CombatAdvance &advance, GameEventStorage &ges)
 {
+    const bool combatChanged = digestOf(game->getCombat()) != digestOf(advance.combat);
     game->rewindStep(advance.phaseBefore, advance.offeredPhases, advance.stopsNotified, advance.phaseSkipsBefore, ges);
     game->getCombat() = advance.combat;
+    if (combatChanged) {
+        combat::sendChanged(game, ges);
+    }
     for (const CombatAdvance::Flag &flag : advance.attacking) {
         if (Server_Player *player = findLivePlayer(game, flag.playerId)) {
             setAttr(ges, player, flag.cardId, AttrAttacking, "1");
@@ -4270,6 +4296,16 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 if (Server_Card *hasty =
                         table ? table->getCard(restored.value({step.playerId, step.cardId}, step.cardId)) : nullptr) {
                     hasty->setEnterHaste(false);
+                }
+                break;
+            }
+            case ResolveUndoStep::TributePaid: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                if (Server_Card *paid =
+                        table ? table->getCard(restored.value({step.playerId, step.cardId}, step.cardId)) : nullptr) {
+                    paid->setTributePaid(false);
+                    paid->setTributeDeclined(false);
                 }
                 break;
             }

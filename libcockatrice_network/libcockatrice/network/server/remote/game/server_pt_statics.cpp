@@ -15,6 +15,7 @@
 
 #include <QList>
 #include <QPair>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
@@ -91,6 +92,17 @@ QString printedPtToRestore(const Server_Card *card, const rules::CardFace &face)
     return (card->getPT().isEmpty() || card->getPT() == face.pt) ? QString() : face.pt;
 }
 
+/// Marks which cards of @p board's graveyards belong to the chosen player (`ChosenCtrl`): a card there is its owner's.
+void markChosenGraveyard(rules::BoardView &board, int chosenPlayerId)
+{
+    for (auto *graveyard : {&board.yourGraveyard, &board.oppGraveyards}) {
+        for (rules::CardFacts &facts : *graveyard) {
+            facts.chosenPlayerKnown = facts.ownerId >= 0;
+            facts.controlledByChosenPlayer = facts.ownerId == chosenPlayerId;
+        }
+    }
+}
+
 void populateSourceBoard(rules::BoardView &board,
                          const QList<Server_Player *> &players,
                          const rules::CardScriptLibrary &library,
@@ -114,6 +126,11 @@ void populateSourceBoard(rules::BoardView &board,
     }
     if (chosenPlayerId) {
         board.chosenPlayerId = chosenPlayerId;
+        board.chosenPlayerLeft =
+            std::none_of(players.cbegin(), players.cend(), [&chosenPlayerId](const Server_Player *other) {
+                return other->getPlayerId() == *chosenPlayerId;
+            });
+        markChosenGraveyard(board, *chosenPlayerId);
     }
     if (const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
         board.yourLife = life->getCount();
@@ -852,6 +869,40 @@ void recomputePtStatics(Server_Game *game,
                             manual = true; // a static the server can't evaluate, or can't tell applies
                         }
                     }
+                }
+                // A live `AddPower$ X` / `AddToughness$ X` of an Animate's `staticAbilities$` (layer 7c): read off
+                // the board with this card as its source on every pass.
+                for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                    if ((!buff.liveAddPowerExpr && !buff.liveAddToughnessExpr) ||
+                        buff.targetPlayerId != player->getPlayerId() || buff.targetCardId != card->getId()) {
+                        continue;
+                    }
+                    // The bonus is a granted static ability (CR 613.1f): a later ability-removing effect takes it away.
+                    const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp);
+                    if (survival == GrantedSurvival::Lost) {
+                        continue;
+                    }
+                    if (survival == GrantedSurvival::Unknown) {
+                        manual = true;
+                        continue;
+                    }
+                    if (!liveBoard) {
+                        liveBoard = serverrules::buildBoard(players, library, player, card, typesMutable);
+                        const int liveChosen = card->getChosenPlayerId();
+                        populateSourceBoard(*liveBoard, players, library, player, card, true,
+                                            liveChosen >= 0 ? std::optional<int>(liveChosen) : std::nullopt);
+                    }
+                    const std::optional<int> addP =
+                        buff.liveAddPowerExpr ? buff.liveAddPowerExpr->evaluate(*liveBoard) : std::optional<int>(0);
+                    const std::optional<int> addT = buff.liveAddToughnessExpr
+                                                        ? buff.liveAddToughnessExpr->evaluate(*liveBoard)
+                                                        : std::optional<int>(0);
+                    if (!addP || !addT) {
+                        manual = true; // a count the server can't work out leaves the card to the players
+                        continue;
+                    }
+                    power += *addP;
+                    toughness += *addT;
                 }
                 if (manual) {
                     if (uncertain) {

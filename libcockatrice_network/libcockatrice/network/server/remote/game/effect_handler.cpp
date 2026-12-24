@@ -76,6 +76,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeExploreHandler());
     add(effecthandlers::makeAttachHandler());
     add(effecthandlers::makePermanentEntersHandler());
+    add(effecthandlers::makeMutateMergeHandler());
     add(effecthandlers::makeChooseHandler());
     add(effecthandlers::makeChooseCardHandler());
     add(effecthandlers::makeChooseSourceHandler());

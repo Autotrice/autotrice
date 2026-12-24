@@ -103,6 +103,8 @@ struct Server_Game::RulesState
     int commandResolveDepth = 0;
     bool resolveEntered = false;
     QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
+    /// `Count$YouCastThisGame`: spells each player has cast this game (never reset by a turn).
+    QHash<int, int> spellsCastThisGame;
     /// CAST-OTHERS: the trigger offers a spell's cast made, by (caster id, spell card id), so taking the cast back can
     /// withdraw them. Dropped at the start of each turn.
     QHash<QPair<int, int>, QList<QPair<int, int>>> castOffers;

@@ -721,6 +721,8 @@ public:
     /// CAST-OTHERS: removes the newest cast from this turn's history when it is @p playerId's; false when it is not
     /// (a later cast came after it, or the history dropped entries), changing nothing.
     bool forgetLastCast(int playerId);
+    /// How many spells @p playerId has cast this game (`Count$YouCastThisGame`).
+    int spellsCastThisGame(int playerId) const;
     /// Werewolf conditions, read at an upkeep: no spell was cast last turn / some player cast two or more.
     bool noSpellsCastLastTurn() const;
     bool aPlayerCastTwoSpellsLastTurn() const;

@@ -33,6 +33,7 @@
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+// The global `RNG_Abstract *rng` is defined once in movecard_rng.cpp (grouped build), not here.
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -94,6 +95,8 @@ const char *kScripts[][2] = {
     // Made-up cards in Forge syntax: a creature that sacrifices itself, an artifact that sacrifices another creature,
     // an artifact that discards, and a plain 4/4 and a 3-mana card to pay with.
     {"ouphe", "Name:Test Ouphe\nManaCost:4 G\nTypes:Creature Ouphe\nPT:4/4\nA:AB$ Draw | Cost$ Sac<1/CARDNAME> | NumCards$ X\nSVar:X:Sacrificed$CardPower\n"},
+    // Reads its own charge counters: they are gone once the cost has sacrificed it (CR 113.7a / 608.2h).
+    {"obelisk", "Name:Test Obelisk\nManaCost:3\nTypes:Artifact\nA:AB$ Draw | Cost$ Sac<1/CARDNAME> | NumCards$ X\nSVar:X:Count$CardCounters.CHARGE\n"},
     {"altar", "Name:Test Altar\nManaCost:2\nTypes:Artifact\nA:AB$ Draw | Cost$ Sac<1/Creature> | NumCards$ X\nSVar:X:Count$Sacrificed$CardPower\n"},
     {"pit", "Name:Test Pit\nManaCost:2\nTypes:Artifact\nA:AB$ Draw | Cost$ Discard<1/Card> | NumCards$ X\nSVar:X:Discarded$CardManaCost\n"},
     {"brute", "Name:Test Brute\nManaCost:3 G\nTypes:Creature Brute\nPT:4/4\n"},
@@ -103,7 +106,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ouphe", "Test Altar", "Test Pit", "Test Brute", "Test Gem"}) {
+    for (const char *name : {"Test Ouphe", "Test Obelisk", "Test Altar", "Test Pit", "Test Brute", "Test Gem"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -376,6 +379,24 @@ TEST_F(CostPaidLkiTest, SelfSacrificeKeepsTheLastKnownPowerAndUndoRestoresIt)
     GameEventStorage resolveEvents;
     ASSERT_EQ(resolve(p, token, resolveEvents), Response::RespOk);
     EXPECT_EQ(handSize(p), before + 4) << "Sacrificed$CardPower read the 4 the Ouphe had";
+}
+
+TEST_F(CostPaidLkiTest, SelfSacrificeKeepsTheLastKnownCountersForCardCounters)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *obelisk = put(p, "Test Obelisk");
+    ASSERT_NE(obelisk, nullptr);
+    ASSERT_TRUE(obelisk->setCounterByType(QStringLiteral("charge"), 3));
+    GameEventStorage ges;
+    Server_Card *token = activate(p, obelisk, -1, ges);
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCard(obelisk->getId()), nullptr);
+
+    const int before = handSize(p);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, token, resolveEvents), Response::RespOk);
+    EXPECT_EQ(handSize(p), before + 3) << "Count$CardCounters.CHARGE read the 3 counters it had when sacrificed";
 }
 
 TEST_F(CostPaidLkiTest, UndoRestoresTheSacrificedCardAndClearsTheFacts)

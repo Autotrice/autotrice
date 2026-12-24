@@ -355,6 +355,18 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
     return {cache.insert_or_assign(key, std::move(script)).first->second, 0};
 }
 
+static bool mutateLeavingFlag = false;
+
+bool mutateLeavingSupported()
+{
+    return mutateLeavingFlag;
+}
+
+void setMutateLeavingSupportedForTest(bool supported)
+{
+    mutateLeavingFlag = supported;
+}
+
 QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell)
 {
     if (!host || !spell) {
@@ -1602,13 +1614,11 @@ void fillCombatRelations(rules::CardFacts &facts,
                 history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()));
             facts.combat.attackedYouThisTurnKnown = true;
             facts.combat.attackedYouThisTurn = attacked.contains(youPlayer->getPlayerId());
-            if (!attack) {
-                // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
-                // history kept the declaration (`attackingYouOrYourPWLKI`). A truncated history may have lost it:
-                // refuse rather than answer No.
-                attackingYou = attacked.contains(youPlayer->getPlayerId());
-                attackingYouKnown = !history->attackersTruncated || !attacked.isEmpty();
-            }
+            // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
+            // history kept the declaration (`attackingYouOrYourPWLKI`). A truncated history may have lost it:
+            // refuse rather than answer No.
+            facts.attackingYouLkiKnown = !history->attackersTruncated || !attacked.isEmpty();
+            facts.attackingYouLki = attacked.contains(youPlayer->getPlayerId());
         }
         facts.attackingYouKnown = attackingYouKnown;
         facts.attackingYou = attackingYou;
@@ -3196,6 +3206,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.saddledThisTurnKnown = true;
                     facts.saddledThisTurn = card->isSaddled(game->getTurnEpoch());
                     // Harnessed and a Room's fully-unlocked state are designations the permanent carries.
+                    // KW-TRIBUTE: `Card.Self+tributeDeclined`: the opponent was asked and said no.
+                    facts.tributeDeclinedKnown = true;
+                    facts.tributeDeclined = card->isTributeDeclined();
                     facts.harnessedKnown = true;
                     facts.harnessed = card->isHarnessed();
                     facts.fullyUnlockedKnown = true;
@@ -4864,6 +4877,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
         board.commanderCasts = commanderCastCount(controller);
+        board.spellsCastThisGame = controller->getGame()->spellsCastThisGame(controller->getPlayerId());
         // Only an automated game keeps this-turn history; otherwise those counts stay unknown (manual).
         if (controller->getGame()->getAutomateCardEffects()) {
             board.turnHistory = turnHistoryFor(controller->getGame());

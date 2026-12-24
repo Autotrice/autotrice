@@ -60,6 +60,11 @@ class PlannedEffect;
 struct RememberedCards
 {
     QList<Server_Card *> cards;
+    /// VOTE-COUNTS: how many votes each card in `cards` got, when a card vote kept every voted card
+    /// (`RememberVotedObjects$ True`); a RepeatEach with `AmountFromVotes$` reads it as `Votes`. Empty otherwise.
+    QHash<const Server_Card *, int> voteCounts;
+    /// True when such a card vote ran, even if nobody cast a vote (then `voteCounts` is empty).
+    bool votedAll = false;
     /// DRAFT-REMEMBER: the effect that conjures the card a `RememberDrafted$ True` Draft remembers. The card does not
     /// exist while the chain is planned, so the next ChangeZone of Remembered folds into this effect instead.
     /// Planning-time only, like the cards; null when no such Draft ran or its card was already moved.
@@ -235,6 +240,10 @@ struct EffectPlanContext
         markLeaving;                                            ///< records that this link does so
     std::function<bool(const Server_Card *)> isDamaged;         ///< a card an earlier link damages
     std::function<void(Server_Card *, int amount)> markDamaged; ///< records damage this link deals
+    /// `ReplaceDyingDefined$` on a handler link (Fight): notes at plan time that the creature is exiled instead of
+    /// dying this turn, so the lethal-damage pass planned after the links exiles it. Planning state only (Branch arms
+    /// snapshot it); the buff that makes it so for later deaths is the handler's own effect.
+    std::function<void(Server_Card *)> markDyingExile;
     /// EXCESS-DAMAGE: records an SVar this link computes (`ExcessSVar$`) so the links after it can read it.
     std::function<void(const QString &name, const QString &value)> setSVar;
     /// Asks the caster (or a named responder) a question, with the same stateless re-plan as the resolver's own
@@ -502,6 +511,18 @@ bool enterPermanentSpell(Server_Game *game,
                          GameEventStorage &ges,
                          QList<ResolveUndoStep> &undoSteps);
 
+/// KW-MUTATE (CR 702.140): merges @p spell from @p caster's stack into @p host (over or under) and appends the undo
+/// step. False, having changed nothing, when the spell isn't on the stack or the merge is refused (@p reason says why).
+bool mergeSpellIntoHost(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        Server_Player *caster,
+                        Server_Card *spell,
+                        Server_Card *host,
+                        bool over,
+                        GameEventStorage &ges,
+                        QList<ResolveUndoStep> &undoSteps,
+                        QString *reason = nullptr);
+
 /// The undo step for a permanent spell that @p moverId moved from their stack onto a battlefield with a plain move
 /// (the card is already there; @p stackIndex and @p globalIndex are its slots on the stack before the move).
 /// Undo takes it back to @p moverId's stack (effects/permanent_handler.cpp).
@@ -539,6 +560,8 @@ std::shared_ptr<const EffectHandler> makeAttachHandler();
 // TOKEN-ATTACHED: `DB$ Token | AttachedTo$` links (defined in effects/attach_handler.cpp)
 std::shared_ptr<const EffectHandler> makeTokenAttachedHandler();
 std::shared_ptr<const EffectHandler> makePermanentEntersHandler();
+/// KW-MUTATE: the merge of a mutating spell into its host (effects/permanent_handler.cpp); it undoes that merge.
+std::shared_ptr<const EffectHandler> makeMutateMergeHandler();
 std::shared_ptr<const EffectHandler> makeChooseHandler();
 /// CHOSEN-STATE: ChooseCard of permanents; its family also undoes the chosen / imprinted cards kept on a permanent.
 std::shared_ptr<const EffectHandler> makeChooseCardHandler();

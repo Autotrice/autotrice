@@ -110,6 +110,22 @@ QList<Server_Card *> candidatesFor(Server_Game *game,
     return candidates;
 }
 
+/// KW-TRIBUTE: the one opponent of @p controller still in the game, or -1 when there are none or several.
+int soleOpponentId(Server_Game *game, const Server_Player *controller)
+{
+    int found = -1;
+    for (Server_Player *p : serverrules::livePlayers(game)) {
+        if (p == controller) {
+            continue;
+        }
+        if (found >= 0) {
+            return -1;
+        }
+        found = p->getPlayerId();
+    }
+    return found;
+}
+
 /// An as-it-enters question about @p card for @p controller, still without its options.
 PendingResolve questionFor(const Server_Player *controller, const Server_Card *card)
 {
@@ -165,6 +181,24 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
             record.noSpell = true;
             record.spellName = QStringLiteral("Enters with a choice");
             record.casterPlayerId = controller->getPlayerId();
+            if (grantsCounter && keys.first() == QLatin1String("TributeCounter")) {
+                // KW-TRIBUTE: the opponent paid, which "if tribute wasn't paid" reads.
+                card->setTributePaid(true);
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::TributePaid;
+                step.playerId = controller->getPlayerId();
+                step.cardId = card->getId();
+                record.steps.append(step);
+            }
+            if (grantsNothing && keys.first() == QLatin1String("TributeNone")) {
+                // KW-TRIBUTE: the opponent declined, which "if tribute wasn't paid" reads.
+                card->setTributeDeclined(true);
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::TributePaid;
+                step.playerId = controller->getPlayerId();
+                step.cardId = card->getId();
+                record.steps.append(step);
+            }
             if (grantsHaste) {
                 card->setEnterHaste(true);
                 ResolveUndoStep step;
@@ -1022,11 +1056,25 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
     // T5B: a GenericChoice of self-Clone forms (Primal Clay, Aquamorph Entity): the chooser picks one form.
     if (!spec.branchSvars.isEmpty()) {
         PendingResolve pending = questionFor(controller, card);
+        if (spec.opponentChooses()) {
+            // KW-TRIBUTE: the opponent answers. Two players only: with several opponents the controller would pick
+            // which one, which the server does not ask yet, so the card stays manual.
+            const int opponentId = soleOpponentId(game, controller);
+            if (opponentId < 0) {
+                refuse(game, controller, card, QStringLiteral("the opponent to choose is not a single player"), ges,
+                       what);
+                settled = true;
+                refused = true;
+                return std::nullopt;
+            }
+            pending.responderId = opponentId;
+        }
         pending.enterChoice = true;
         pending.spec.kind = PromptSpec::PickMode;
         pending.spec.min = 1;
         pending.spec.max = 1;
-        pending.spec.text = QStringLiteral("Choose what %1 enters as").arg(card->getName());
+        pending.spec.text = spec.opponentChooses() ? QStringLiteral("Pay tribute for %1?").arg(card->getName())
+                                                   : QStringLiteral("Choose what %1 enters as").arg(card->getName());
         for (const QString &name : spec.branchSvars) {
             const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
             pending.spec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});

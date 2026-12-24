@@ -205,6 +205,7 @@ struct TriggerSpec
     /// server knows its controller when an effect discards (false: the cause is not read).
     bool validCauseSpellAbility = false;
     PlayerFilter validCausePlayer = PlayerFilter::Any; ///< ... and whose it must be, against the watcher's controller
+    bool notFirstLand = false; ///< LandPlayed triggers: only a land that was not its player's first land play this turn
     int drawNumber = 0; ///< Drawn triggers: only the Nth card its drawer drew this turn (`Number$ N`); 0 for every draw
     /// Drawn triggers: `FirstCardInDrawStep$ True` (only the first card its drawer draws in a draw step) or `False`
     /// (every card but that one). The server knows the ordinal within the draw step from the turn history.
