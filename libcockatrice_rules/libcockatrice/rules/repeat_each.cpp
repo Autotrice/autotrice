@@ -266,9 +266,9 @@ bool namesIterationCard(const QString &key)
 {
     // CloneTarget$ (Clone): the server turns the one remembered / imprinted card into a copy of the `Defined$` card
     // (copy_permanent_handler.cpp planFramedBecomer), so the framed iteration card is that card.
-    static const QSet<QString> keys = {"AttachedTo",  "Object",         "ConditionDefined", "ValidCard",
-                                       "CardChoices", "TokenAttacking", "TokenBlocking",    "DefinedName",
-                                       "CloneTarget"};
+    static const QSet<QString> keys = {"AttachedTo",    "Object",      "ConditionDefined",
+                                       "ValidCard",     "CardChoices", "TokenAttacking",
+                                       "TokenBlocking", "DefinedName", "CloneTarget"};
     return keys.contains(key);
 }
 
