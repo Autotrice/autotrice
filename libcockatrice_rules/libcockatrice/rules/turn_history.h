@@ -192,6 +192,8 @@ struct TurnHistory
     QHash<int, int> lifeLostLastTurn;
     QHash<int, int> drawnLastTurn;
     QList<TurnMove> moves;
+    /// Who held the monarch designation as this turn began (-1: nobody). `BeginTurn$ You` on a BecomeMonarch trigger.
+    int monarchAtTurnStart = -1;
     /// The previous turn's moves, carried over when a turn begins (`Count$LastTurnEntered_...`).
     QList<TurnMove> movesLastTurn;
     /// For each player, the players they attacked during their own last turn (`attackedYouTheirLastTurn`); refreshed
@@ -394,7 +396,8 @@ struct TurnHistory
     [[nodiscard]] std::optional<int> countCasts(const SpellFilter &filter,
                                                 int viewerId,
                                                 std::optional<quintptr> sourceCard = std::nullopt,
-                                                const QStringList &distinctTypes = {}) const;
+                                                const QStringList &distinctTypes = {},
+                                                bool greatestManaValue = false) const;
     /// True when no spell cast this turn could have been warped: every cast card's printed keywords are known and none
     /// is Warp, and no cast was dropped. False when one may have been (the server does not record the cost a spell was
     /// cast with).

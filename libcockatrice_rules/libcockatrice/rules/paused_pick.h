@@ -205,7 +205,17 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
             }
             continue;
         }
+        // T8-592: `Destroy$ True` destroys the picked permanents instead of sacrificing them; the server's
+        // sacrifice arm reads it the same way when the paused segment resumes.
+        if (!discard && pair.first == QLatin1String("Destroy") && value == QLatin1String("True")) {
+            continue;
+        }
         if (pair.first == QLatin1String("Defined")) {
+            // T8-592: ParentTarget is the earlier link's targeted player; the resumed segment carries that target
+            // (the server resolves it the same way as for an unpaused link).
+            if (value == QLatin1String("ParentTarget")) {
+                continue;
+            }
             if (PlayerSpec::parse(value).kind == PlayerSpec::Kind::Unsupported) {
                 return false;
             }

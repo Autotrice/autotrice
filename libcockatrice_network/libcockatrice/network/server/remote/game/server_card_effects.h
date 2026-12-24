@@ -157,6 +157,9 @@ struct EndOfTurnBuff
     /// COMBAT-REQS: a Pump's `CanBlockAny$ True`: the permanent may block any number of creatures this turn
     /// (blockCapacity reads it like a `CanBlockAny$` static).
     bool canBlockAny = false;
+    /// A Pump's `CanBlockAmount$ N`: the permanent may block N additional creatures this turn (blockCapacity adds
+    /// it to the base one; several buffs add up).
+    int canBlockExtra = 0;
     /// API-SMALL-1: Fog. All combat damage this turn is prevented. A game-wide buff (card id -1, keyed to the player
     /// whose effect made it), ended with the other buffs at the turn's end.
     bool combatFog = false;
@@ -175,6 +178,9 @@ struct EndOfTurnBuff
     /// CHOOSESOURCE-PREVENT: the shield stops the chosen source's damage to any victim, not only to the permanent or
     /// player it was keyed to (a line with no `ValidTarget$`). The key fields still say who made it, for undo/display.
     bool preventAnyVictim = false;
+    /// A once-only shield with no victim filter has stopped damage in the damage event under way: it covers the rest of
+    /// that event's victims and is retired when the event ends (effectsupport::retireSpentPreventShields).
+    bool preventSpent = false;
     /// RX2: "you gain life equal to the damage prevented this way": the player who gains it (-1: nobody).
     int preventGainLifePlayerId = -1;
     /// S5a: a `PreventionSubAbility$` the shield runs once it actually prevented damage, with `PreventedDamage` as
@@ -216,6 +222,9 @@ struct EndOfTurnBuff
     bool livePower = false;
     bool liveToughness = false;
     bool liveCda = false;
+    /// A `staticAbilities$` `AddPower$ X` / `AddToughness$ X` count (layer 7c): read against the board on every pass.
+    std::shared_ptr<const rules::CountExpr> liveAddPowerExpr;
+    std::shared_ptr<const rules::CountExpr> liveAddToughnessExpr;
     std::shared_ptr<const rules::CountExpr> livePowerExpr;
     std::shared_ptr<const rules::CountExpr> liveToughnessExpr;
     QStringList addTypes; ///< card types and subtypes the animation adds ("Creature", "Elemental")
@@ -290,27 +299,29 @@ struct EndOfTurnBuff
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
                removeAllAbilities == o.removeAllAbilities && goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
-               sameAttackerAs(o) && canBlockAny == o.canBlockAny && combatFog == o.combatFog &&
-               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
-               regenFollowUpSvar == o.regenFollowUpSvar && regenFollowUpFace == o.regenFollowUpFace &&
-               regenFollowUpCasterId == o.regenFollowUpCasterId && regenFollowUpSource == o.regenFollowUpSource &&
-               exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount &&
-               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
-               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
-               preventAnyVictim == o.preventAnyVictim && preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               sameAttackerAs(o) && canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra &&
+               combatFog == o.combatFog && sourceName == o.sourceName && regenShield == o.regenShield &&
+               exileIfDies == o.exileIfDies && regenFollowUpSvar == o.regenFollowUpSvar &&
+               regenFollowUpFace == o.regenFollowUpFace && regenFollowUpCasterId == o.regenFollowUpCasterId &&
+               regenFollowUpSource == o.regenFollowUpSource && exileIfLeaves == o.exileIfLeaves &&
+               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
+               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
+               preventOnce == o.preventOnce && preventAnyVictim == o.preventAnyVictim &&
+               preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
                setsPower == o.setsPower && setsToughness == o.setsToughness && setPower == o.setPower &&
                setToughness == o.setToughness && livePower == o.livePower && liveToughness == o.liveToughness &&
-               liveCda == o.liveCda && livePowerExpr == o.livePowerExpr && liveToughnessExpr == o.liveToughnessExpr &&
-               addTypes == o.addTypes && duration == o.duration && addTriggers == o.addTriggers &&
-               addAbilities == o.addAbilities && addStatics == o.addStatics && grantProviderId == o.grantProviderId &&
-               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
-               removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
-               removeTypes == o.removeTypes && allCreatureTypes == o.allCreatureTypes &&
-               removedAbilityIndex == o.removedAbilityIndex && revertCost == o.revertCost &&
-               enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
+               liveCda == o.liveCda && liveAddPowerExpr == o.liveAddPowerExpr &&
+               liveAddToughnessExpr == o.liveAddToughnessExpr && livePowerExpr == o.livePowerExpr &&
+               liveToughnessExpr == o.liveToughnessExpr && addTypes == o.addTypes && duration == o.duration &&
+               addTriggers == o.addTriggers && addAbilities == o.addAbilities && addStatics == o.addStatics &&
+               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
+               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
+               removeLandTypes == o.removeLandTypes && removeTypes == o.removeTypes &&
+               allCreatureTypes == o.allCreatureTypes && removedAbilityIndex == o.removedAbilityIndex &&
+               revertCost == o.revertCost && enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
                overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName &&
                keptOnZoneChanges == o.keptOnZoneChanges;
     }
@@ -364,6 +375,9 @@ struct ResolveUndoStep
         Counter,      ///< a player counter, commander damage and poison included (playerId, counterId, delta)
         MillExile,    ///< Mill whose cards a graveyard redirect sent to playerId's exile (milledCardIds)
         DayTime,      ///< day/night changed as a permanent entered (dayTimeBefore)
+        EnterHaste,   ///< KW-RIOT: the permanent entered with haste by its choice; undo clears it (cardId, playerId)
+        TributePaid,  ///< KW-TRIBUTE: the opponent paid tribute as the permanent entered; undo clears it (cardId,
+                      ///< playerId)
         Renowned,     ///< KW-RENOWN: the creature became renowned; undo clears it (cardId on playerId's battlefield)
     } kind = Draw;
     int playerId = -1;

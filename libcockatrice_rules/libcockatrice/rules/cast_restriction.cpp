@@ -85,11 +85,39 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     // ZONE-WORDS: the zones the static is active in, read by the one shared helper. A flash grant from an emblem or
     // effect in the command zone is read; `All` (every zone) is kept as a flag.
     QSet<QString> activeZones = {QStringLiteral("Battlefield")};
-    if (out.kind == CastWithFlash) {
+    if (out.kind == CastWithFlash || out.kind == CantBeCast) {
         activeZones.insert(QStringLiteral("Command"));
     }
     bool commandZone = false;
-    staticZoneOk(ability, activeZones, out.reasons, QStringLiteral("EffectZone"), &out.everyZone, &commandZone);
+    // SPLIT-SECOND: `EffectZone$ Stack` on a cast or activation restriction is active while the card is on the stack.
+    if (out.kind == CantBeCast || out.kind == CantBeActivated) {
+        const QStringList zoneWords =
+            ability.param(QStringLiteral("EffectZone")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (const QString &zone : zoneWords) {
+            if (zone.trimmed().compare(QLatin1String("Stack"), Qt::CaseInsensitive) == 0) {
+                out.stackZone = true;
+                activeZones.insert(QStringLiteral("Stack"));
+            }
+        }
+    }
+    // A `Card.Self` CantBeCast on a list of off-battlefield zones (Haakon: `EffectZone$ Graveyard,Hand,Library,Command,
+    // Stack`) restricts the card itself wherever it is cast from, so it reads as the every-zone self static.
+    bool selfZoneList = false;
+    if (out.kind == CantBeCast && ability.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+        ability.has(QStringLiteral("EffectZone"))) {
+        static const QSet<QString> offBattlefield = {"graveyard", "hand", "library", "stack", "command", "exile"};
+        const QStringList zones =
+            ability.param(QStringLiteral("EffectZone")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        selfZoneList = !zones.isEmpty();
+        for (const QString &zone : zones) {
+            selfZoneList = selfZoneList && offBattlefield.contains(zone.trimmed().toLower());
+        }
+    }
+    if (selfZoneList) {
+        out.everyZone = true;
+    } else {
+        staticZoneOk(ability, activeZones, out.reasons, QStringLiteral("EffectZone"), &out.everyZone, &commandZone);
+    }
     out.commandZone = out.commandZone || commandZone;
 
     if (ability.has(QStringLiteral("ValidCard"))) {
@@ -266,7 +294,7 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             // judged when the ability is activated (CastRestrictionStatic::saSelector). The other kinds keep
             // their own server check, which the enum above is, so a form it does not name stays a reason.
             SpellAbilitySelector selector = SpellAbilitySelector::parse(sa);
-            static const QSet<QString> activationKinds = {"ManaAbility", "Loyalty", "hasTapCost"};
+            static const QSet<QString> activationKinds = {"ManaAbility", "Loyalty", "hasTapCost", "PowerUp"};
             bool withinActivationKinds = true;
             for (const QString &kind : selector.namedActivatedKinds()) {
                 withinActivationKinds = withinActivationKinds && activationKinds.contains(kind);
@@ -340,7 +368,13 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Origin")));
         }
     }
-    out.affectedZones = zoneWords(ability.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")));
+    // Overwhelming Splendor: a CantBeActivated with Activator$ and no ValidCard$ (and no explicit AffectedZone$) applies in every zone.
+    const bool allZones = out.kind == CantBeActivated && ability.has(QStringLiteral("Activator")) && !ability.has(QStringLiteral("ValidCard"));
+    if (!ability.has(QStringLiteral("AffectedZone"))) {
+        out.affectedZones = allZones ? QStringList{"battlefield", "hand", "graveyard", "exile"} : QStringList{"battlefield"};
+    } else {
+        out.affectedZones = zoneWords(ability.param(QStringLiteral("AffectedZone")));
+    }
     static const QSet<QString> activationZones = {"battlefield", "hand", "graveyard", "exile"};
     for (const QString &zone : out.affectedZones) {
         if (!activationZones.contains(zone)) {

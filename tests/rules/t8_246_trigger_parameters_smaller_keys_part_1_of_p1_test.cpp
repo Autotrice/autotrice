@@ -130,12 +130,12 @@ TEST(T8246TriggerParameters, ConditionYouCastThisTurnBadCompareStaysManual)
         << joined(spec.unsupported).toStdString();
 }
 
-// Knights of the Black Rose: `BeginTurn$ You` needs who was monarch as the turn began, a state the server does not
-// keep, so the key keeps its reason.
+// Knights of the Black Rose: `BeginTurn$ You` is read now (TurnHistory::monarchAtTurnStart); any other word keeps the
+// reason.
 TEST(T8246TriggerParameters, BecomeMonarchBeginTurnStaysManual)
 {
     const TriggerSpec spec = parseTrigger(
-        "Mode$ BecomeMonarch | ValidPlayer$ Opponent | BeginTurn$ You | TriggerZones$ Battlefield | Execute$ X");
+        "Mode$ BecomeMonarch | ValidPlayer$ Opponent | BeginTurn$ Opponent | TriggerZones$ Battlefield | Execute$ X");
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("BeginTurn"))) << joined(spec.unsupported).toStdString();
 }
 

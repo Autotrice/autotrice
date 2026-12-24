@@ -107,6 +107,9 @@ struct Step
     /// `tokenGroup`; a NamedCounter or Pump step with the same id (no card) puts its counters or template buff on each
     /// matching token (if `tokenScripts` is non-empty, only tokens whose script is in `tokenScripts`).
     int tokenGroup = -1;
+    /// NamedCounter: PLACER: the player the counters are put by (`Placer$`), so a "whenever a player puts counters"
+    /// trigger and the turn history see that player; -1 keeps the resolving controller.
+    int placerId = -1;
     /// IMPRINT-TOKENS: the tokens this CreateTokens step makes are imprinted on the resolving source permanent, where
     /// a later link of the resolve reads them as `Defined$ Imprinted` (`ImprintTokens$ True`).
     bool imprintOnSource = false;
@@ -118,6 +121,10 @@ struct Step
     bool attackIn = false;
     int attackPlayerId = -1;
     int attackCardId = -1;
+    /// CreateTokens: TOKEN-BLOCKING: the tokens join the combat blocking this attacker (`TokenBlocking$`)
+    bool blockIn = false;
+    int blockAttackerPlayerId = -1;
+    int blockAttackerCardId = -1;
     /// Pump: the until-end-of-turn buffs to add
     QList<EndOfTurnBuff> buffs = {};
     /// Pump: (player id, card id) of the permanents marked to skip their controller's next untap step (PUMP-HIDDEN-KW)

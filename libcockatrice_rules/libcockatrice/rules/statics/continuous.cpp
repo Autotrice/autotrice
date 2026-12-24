@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-#include "../ability_change.h"
 #include "../ability_grant.h"
 #include "../block_count_grant.h"
 #include "../cant_target.h"
@@ -349,7 +348,14 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             // COMBAT-REFS: a battlefield keyword grant is matched with the source's combat relations filled, so
             // blockingSource / blockedBySource are not a reason there.
             const bool combatAffected = grant.present && grant.zones.names(QStringLiteral("Battlefield"));
-            for (const QString &part : ValidSelector::parse(selector, false, false, combatAffected).unsupported) {
+            // `Creature.attacking ChosenPlayer`: a P/T static reads the attack's defender from the combat state and
+            // the chosen player from its source card (PtStatic::parse reads the same selector the same way).
+            // Goad$ and RemoveAllAbilities$ skip valid: reasons in their own readers, so a line carrying either (or an
+            // unsupported P/T line) keeps the refusal here.
+            const bool attackingAffected = ptOnOthers && !goad.present && !loseAbilities.present;
+            for (const QString &part :
+                 ValidSelector::parse(selector, false, false, combatAffected, false, false, false, attackingAffected)
+                     .unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
         } else if (key == QLatin1String("RemoveKeyword")) {
@@ -363,7 +369,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         } else if (key == QLatin1String("TopCardOfLibraryIs")) {
             // TOP-CARD-GATE: KeywordGrant, PtStatic and GainedAbilities read it from the controller's live top card.
-            if (!grant.hasTopCard && !pt.hasTopCard && !gains.hasTopCard) {
+            if (!grant.hasTopCard && !pt.hasTopCard && !gains.hasTopCard && !abilityGrant.hasTopCard) {
                 reasons.append(attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs")));
             }
         } else if (key == QLatin1String("SharedKeywordsZone") || key == QLatin1String("SharedRestrictions")) {
@@ -422,14 +428,6 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // GoadStatic has read the affected set and the zone
         } else if (key == QLatin1String("RemoveAllAbilities")) {
             continue; // judged above
-        } else if (key == QLatin1String("RemoveNonManaAbilities")) {
-            // MANA-ABILITY-PROPS: the server's ability-facts reader drops the non-mana activated abilities and keeps
-            // the mana ones (Blood Sun). AbilityChangeSpec judges the selector and gate the same way the server does.
-            const std::shared_ptr<const AbilityChangeSpec> change = AbilityChangeSpec::of(face, ability);
-            if (ability.param(key).trimmed() != QLatin1String("True") || !change || !change->readable) {
-                reasons.append(QStringLiteral("static-param:Continuous.RemoveNonManaAbilities"));
-            }
-            continue;
         } else if (key == QLatin1String("CharacteristicDefining") &&
                    (color.present || grant.present || typeGrant.present || abilityGrant.present ||
                     loseAbilities.present || goad.present || block.present || zoneGrant.present || hold.present ||

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "copy_spec.h"
 
+#include "choose_spec.h"
 #include "defined_spec.h"
 #include "keyword_grant.h"
 #include "replacement_spec.h"
@@ -122,6 +123,9 @@ struct Parser
                                                 "AtEOT",
                                                 "Controller",
                                                 "DefinedName",
+                                                "ValidSupportedCopy",
+                                                "RandomCopied",
+                                                "RandomNum",
                                                 "SetColor",
                                                 "AddColors",
                                                 "SetCreatureTypes",
@@ -142,8 +146,10 @@ struct Parser
                                             "TargetUnique",     "TgtZone",         "ImprintRememberedNoCleanup"};
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
-        static const QSet<QString> spell = {"Amount",          "MayChooseTarget", "TargetType",          "NonLegendary",
-                                            "RememberNewCard", "RememberCopies",  "TargetValidTargeting"};
+        static const QSet<QString> spell = {
+            "Amount",         "MayChooseTarget",      "TargetType", "NonLegendary", "RememberNewCard",
+            "RememberCopies", "TargetValidTargeting", "AddTypes",   "SetPower",     "SetToughness",
+            "SetColor",       "CopyForEachCanTarget"};
         if (common.contains(key)) {
             return true;
         }
@@ -657,6 +663,16 @@ struct Parser
             // already read: ValidTgts$ depends on it
         } else if (key == QLatin1String("DefinedName")) {
             definedName(value);
+        } else if (key == QLatin1String("ValidSupportedCopy")) {
+            // POOL-COPY: the copy source is picked from the card scripts by a selector (Momir, Pool of Vigorous
+            // Growth). Only a random pick (RandomCopied$ True, one card) is run; a chosen pick stays manual.
+            spec.validSupportedCopy = value;
+        } else if (key == QLatin1String("RandomCopied")) {
+            boolFlag(key, value, spec.randomCopied);
+        } else if (key == QLatin1String("RandomNum")) {
+            if (value != QLatin1String("1")) {
+                refuse(QStringLiteral("value:%1.RandomNum").arg(api));
+            }
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             int n = 0;
             if (!parseInt(value, n)) {
@@ -845,6 +861,9 @@ struct Parser
             duration(value);
         } else if (key == QLatin1String("MayChooseTarget")) {
             boolFlag(key, value, spec.mayChooseTarget);
+        } else if (key == QLatin1String("CopyForEachCanTarget")) {
+            spec.copyForEachCanTarget = value;
+            validOf(value, spec.copyForEachSelector);
         } else if (key == QLatin1String("TargetType")) {
             targetType(value);
         } else if (key == QLatin1String("Choices")) {
@@ -1038,8 +1057,16 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     // Something must say what is copied. Clone may name it with Choices$, CopySpellAbility only with Defined$ or a
     // target. POPULATE: `Populate$ True` names it too (a creature token the caster controls, chosen on resolution).
+    if (!out.validSupportedCopy.isEmpty()) {
+        if (!out.randomCopied || !out.defined.isEmpty() || !out.definedName.isEmpty() || !out.validTgts.isEmpty() ||
+            !out.choices.isEmpty() || out.populate || !nameFilterSupportedAtRandom(out.validSupportedCopy, &svars)) {
+            p.refuse(QStringLiteral("param:%1.ValidSupportedCopy").arg(p.api));
+        }
+    } else if (out.randomCopied) {
+        p.refuse(QStringLiteral("param:%1.RandomCopied").arg(p.api));
+    }
     if (out.defined.isEmpty() && out.definedName.isEmpty() && out.validTgts.isEmpty() && out.choices.isEmpty() &&
-        !out.populate) {
+        out.validSupportedCopy.isEmpty() && !out.populate) {
         p.refuse(QStringLiteral("source:%1").arg(p.api));
     }
     return true;
