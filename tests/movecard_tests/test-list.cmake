@@ -856,6 +856,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_584_assist_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
+  t8_306_static_jump_start_outlives_its_source_test
   t8_599_loop_amounts_and_remembered_objects_in_loops_test
   t8_597_damage_replacements_with_triggers_and_new_vict_test
   train_t8_589_prevention_filters_and_other_replaced_events_rest_test
