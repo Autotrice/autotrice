@@ -1479,6 +1479,10 @@ void offerTriggers(Server_Game *game,
                 context.subjectIsMonarch =
                     event.controllerId >= 0 &&
                     game->getDesignationHolder(Command_SetDesignation::MONARCH) == event.controllerId;
+                // BecomeMonarch `BeginTurn$ You`: the watcher's controller held the monarchy as the turn began.
+                context.watcherWasMonarchAtTurnStart =
+                    game->getTurnHistory() &&
+                    game->getTurnHistory()->monarchAtTurnStart == watcher.controller->getPlayerId();
                 // `Player.IsRemembered` / `Player.controlsCard.IsRemembered`: the player an effect remembered, read
                 // only for an effect's own watcher (F3-10), the same set a Phase trigger judges.
                 context.subjectIsRemembered = false;

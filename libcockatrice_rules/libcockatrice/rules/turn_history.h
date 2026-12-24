@@ -192,6 +192,8 @@ struct TurnHistory
     QHash<int, int> lifeLostLastTurn;
     QHash<int, int> drawnLastTurn;
     QList<TurnMove> moves;
+    /// Who held the monarch designation as this turn began (-1: nobody). `BeginTurn$ You` on a BecomeMonarch trigger.
+    int monarchAtTurnStart = -1;
     /// The previous turn's moves, carried over when a turn begins (`Count$LastTurnEntered_...`).
     QList<TurnMove> movesLastTurn;
     /// For each player, the players they attacked during their own last turn (`attackedYouTheirLastTurn`); refreshed
