@@ -143,7 +143,7 @@ TEST(FlowPromptBranchAfter, BranchOnAStoredExcessAmountIsAccepted)
 
 TEST(FlowPromptBranchAfter, BranchOnForetoldAfterAChooseTypeIsAccepted)
 {
-    // Haunting Voyage: foretold is fixed before the cast. (The Branch reader still refuses the count itself, so
+    // Haunting Voyage: foretold is fixed before the cast. (The Branch reader accepts the count itself now; so
     // this pins only that no earlier-link reason is added.)
     QMap<QString, QString> svars = unguardableBranchSvars(QStringLiteral("Count$Foretold.1.0"));
     svars.insert(QStringLiteral("Later"), kBranch);

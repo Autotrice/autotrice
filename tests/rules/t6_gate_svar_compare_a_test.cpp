@@ -113,7 +113,7 @@ TEST(T6GateSvarCompareA, BranchLegacyCountFormsStayManual)
     // The dotless legacy SVar forms (a count head with no dot, a list head followed by `Valid`) are not read by
     // CountExpr yet: they need the count-expression / selector seams, not the gate. Listed in the PR's Still manual.
     for (const char *body :
-         {"Count$ChosenSize", "Count$Foretold.1.0", "Count$Intensity",
+         {"Count$ChosenSize", "Count$Intensity",
           "PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn",
           "Count$ValidCommand Effect.YouCtrl+namedWandering Effect", "Remembered$Valid Card.cmcLEY"}) {
         CardFace face;
