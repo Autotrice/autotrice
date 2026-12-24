@@ -802,7 +802,7 @@ CardScript CardScript::parse(const QString &text)
             }
             face.statics.append(ScriptAbility::parse(
                 QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
-                               "Cost$ %1 | EffectZone$ Hand | Dash$ True")
+                               "Cost$ %1 | EffectZone$ All | Dash$ True")
                     .arg(keyword.mid(5).trimmed())));
             face.statics.append(ScriptAbility::parse(QStringLiteral(
                 "Mode$ Continuous | Affected$ Card.Self+dashed | AddKeyword$ Haste | Description$ It has haste while "
