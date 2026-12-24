@@ -23,11 +23,22 @@ QStringList reasonsOf(const QString &ability)
 
 TEST(AllValidPhases, SelectorFormsAreSupported)
 {
-    for (const char *selector : {"Creature", "Creature.!token", "Artifact.!token", "Land.!token",
-                                 "Enchantment.nonAura+!token", "Permanent.Other+!IsRemembered"}) {
+    for (const char *selector :
+         {"Creature", "Creature.!token", "Artifact.!token", "Land.!token", "Enchantment.nonAura+!token"}) {
         const QStringList reasons =
             reasonsOf(QStringLiteral("SP$ Phases | AllValid$ %1 | Cost$ 1").arg(QString::fromLatin1(selector)));
         EXPECT_FALSE(reasons.contains(QStringLiteral("param:Phases.AllValid"))) << selector;
+    }
+}
+
+TEST(AllValidPhases, SelectorsNeedingSourceKeywordOrRememberedContextStayManual)
+{
+    // planMass supplies no source permanent, keyword facts or remembered cards, so these are refused, not misjudged.
+    for (const char *selector : {"Permanent.Other+!IsRemembered", "Creature.Other", "Creature.Self",
+                                 "Creature.withFlying", "Creature.hasKeywordPhasing", "Creature.IsRemembered"}) {
+        const QStringList reasons =
+            reasonsOf(QStringLiteral("SP$ Phases | AllValid$ %1 | Cost$ 1").arg(QString::fromLatin1(selector)));
+        EXPECT_TRUE(reasons.contains(QStringLiteral("param:Phases.AllValid"))) << selector;
     }
 }
 

@@ -24,6 +24,26 @@ namespace rules
 namespace
 {
 
+/// A selector the mass phase-out can judge from the card alone. The server's planMass supplies no source permanent,
+/// no keyword facts and no remembered cards, so a selector reading any of them (`Other`, `Self`, `hasKeyword...`,
+/// `IsRemembered`, an X or a share-with test...) stays manual rather than being judged wrongly.
+bool isCardOnlySelector(const ValidSelector &selector)
+{
+    if (!selector.isSupported() || selector.usesX() || selector.usesDefender() || selector.readsDamagedBy() ||
+        !selector.keywordsRead().isEmpty() || !selector.shareValidRefs().isEmpty()) {
+        return false;
+    }
+    static const QStringList sourceWords = {"Other",     "Self",     "Remembered", "Imprinted",   "Chosen",
+                                            "Triggered", "Targeted", "AttachedBy", "EnchantedBy", "EquippedBy",
+                                            "Enchanted", "Equipped", "hasKeyword", "withKeyword"};
+    for (const QString &word : sourceWords) {
+        if (selector.source.contains(word)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// `AllValid$ Creature.hasKeywordPhasing,Card.phasedOutCreature | PhaseInOrOut$ True` (Time and Tide).
 bool isPhasingSwap(const ScriptAbility &ability)
 {
@@ -68,7 +88,7 @@ QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const Q
         }
         // Mass phase-out: every permanent on the battlefield that matches the selector (Teferi's Realm).
         if (all && !inOrOut && !ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("ValidTgts")) &&
-            ValidSelector::parse(valid).isSupported()) {
+            isCardOnlySelector(ValidSelector::parse(valid))) {
             return reasons;
         }
         if (all) {
