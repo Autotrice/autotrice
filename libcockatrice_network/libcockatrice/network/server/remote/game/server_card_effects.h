@@ -293,14 +293,15 @@ struct EndOfTurnBuff
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
                removeAllAbilities == o.removeAllAbilities && goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
-               sameAttackerAs(o) && canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra && combatFog == o.combatFog &&
-               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
-               regenFollowUpSvar == o.regenFollowUpSvar && regenFollowUpFace == o.regenFollowUpFace &&
-               regenFollowUpCasterId == o.regenFollowUpCasterId && regenFollowUpSource == o.regenFollowUpSource &&
-               exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount &&
-               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
-               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
-               preventAnyVictim == o.preventAnyVictim && preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               sameAttackerAs(o) && canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra &&
+               combatFog == o.combatFog && sourceName == o.sourceName && regenShield == o.regenShield &&
+               exileIfDies == o.exileIfDies && regenFollowUpSvar == o.regenFollowUpSvar &&
+               regenFollowUpFace == o.regenFollowUpFace && regenFollowUpCasterId == o.regenFollowUpCasterId &&
+               regenFollowUpSource == o.regenFollowUpSource && exileIfLeaves == o.exileIfLeaves &&
+               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
+               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
+               preventOnce == o.preventOnce && preventAnyVictim == o.preventAnyVictim &&
+               preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
