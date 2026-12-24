@@ -469,7 +469,12 @@ TEST_F(TriggerOfferPerCreatureTest, AFaceDownCreatureIsNotNamedToAnyone)
     startGame();
     put(players[0], "Test Each");
     enterTogether({kBig, kSmall}, true);
-    EXPECT_TRUE(labels().filter("Lizard").isEmpty());
+    EXPECT_TRUE(offers().isEmpty()) << "a creature entering face down is not offered at all";
+    enterTogether({kBig});
+    EXPECT_EQ(labels(), QStringList{kBoth[0]});
+    for (auto *ui : uis) {
+        ui->notesSent.clear();
+    }
     for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
         if (card->getFaceDown()) {
             ASSERT_EQ(toGrave(card, ZoneNames::TABLE), Response::RespOk);
@@ -481,6 +486,33 @@ TEST_F(TriggerOfferPerCreatureTest, AFaceDownCreatureIsNotNamedToAnyone)
             EXPECT_FALSE(note.contains("Lizard")) << note.toStdString();
         }
     }
+}
+
+TEST_F(TriggerOfferPerCreatureTest, EachWatcherOffersForEachCreature)
+{
+    startGame();
+    put(players[0], "Test Each");
+    put(players[0], "Test Each");
+    put(players[0], "Test Once");
+    enterTogether({kBig, kSmall});
+    EXPECT_EQ(labels(), (QStringList{kBoth[0], kBoth[0], kBoth[0], kBoth[1], kBoth[1], kBoth[1]}));
+}
+
+TEST_F(TriggerOfferPerCreatureTest, OffersThePlayerMergesNameTheLastOneAgain)
+{
+    startGame();
+    put(players[0], "Test Each");
+    enterTogether({kBig, kSmall});
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_ResolveCard::ext);
+    cmd->set_card_id(offers().first()->getId());
+    cmd->set_merge(true);
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    ASSERT_EQ(offers().size(), 1);
+    EXPECT_EQ(labels(), QStringList{""}) << "a group names no single creature";
+    EXPECT_TRUE(offers().first()->getAnnotation().endsWith(" x2"));
+    ASSERT_EQ(resolve(players[0], offers().first()), Response::RespOk);
+    EXPECT_EQ(labels(), QStringList{life(players[0]) == 47 ? kBoth[1] : kBoth[0]});
 }
 
 TEST_F(TriggerOfferPerCreatureTest, ATriggerThatIsNotOptionalStillGroups)

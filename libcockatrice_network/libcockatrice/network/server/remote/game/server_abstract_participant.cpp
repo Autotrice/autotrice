@@ -1189,6 +1189,8 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     }
     const qint64 sbaNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
+    // Before the step advance below, which closes this command's undo entry: a later change would get one of its own.
+    effectsupport::refreshOfferNames(g, ges);
     serverrules::flushPlayState(g, ges);
     postCmdScope.reset();
     const qint64 playStateNs = stageTimer.nsecsElapsed();
@@ -1223,7 +1225,6 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
                 (stillWaiting && (handDraw || drawHopPending)) ? g->getTurnHistoryEpoch() : -1;
         }
     }
-    effectsupport::refreshOfferNames(g, ges);
     g->syncSpliceOffers(ges);
     if (undoScope) {
         // Not while a resolve waits on a prompt (its own paused record is what undo takes back), nor after a mana
