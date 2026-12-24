@@ -40,6 +40,12 @@ struct ChainLibraryUse
 {
     QHash<const Server_Player *, int> drawn;
     QHash<const Server_Player *, int> milled;
+    /// t8-597: the last RemoveCounter link that remembers what it removed (`RememberRemoved$ True`): the card, the
+    /// counters it held before the removal and the number asked for. A later `Sacrifice` gated on "fewer removed
+    /// than asked" reads these at plan time (the counters come off when the plan runs, not before).
+    Server_Card *removedFrom = nullptr;
+    int removedBefore = 0;
+    int removedWanted = 0;
 };
 
 struct ReplacementBodyRequest
@@ -91,6 +97,8 @@ struct ReplacementBodyRequest
     QList<Server_Card *> rememberedCards;
     QList<int> rememberedPlayers;
     bool hasRemembered = false;
+    /// t8-597: the Effect that holds the line (-1: a permanent's own). A body ending in the self-exile tail retires it.
+    int retireEffectId = -1;
 };
 
 /// Plans every link of the body (`spec.runChain`, followed through `SubAbility$`) with a context built fresh from
