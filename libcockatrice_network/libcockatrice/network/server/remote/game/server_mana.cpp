@@ -346,6 +346,9 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
         rules::SpendPurpose seen = purpose;
         seen.facts.youControl = byController;
         seen.facts.isSource = false;
+        // `Card.IsRemembered`: only the cards the Effect still remembers (Abstruse Appropriation's exiled card).
+        seen.rememberedChecked = subject && effect.remembers &&
+                                 (effect.remembered.contains(subject) || effect.rememberedCast.contains(subject));
         const rules::Match answer = spec.covers(seen, byController);
         if (answer == rules::Match::Yes) {
             conversion.merge(spec.conversion);

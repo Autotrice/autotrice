@@ -804,6 +804,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_530_echo_test
   train_t8_533_champion_test
   train_t8_535_enters_with_counters_bloodthirst_sunburst_rave_test
+  t8_538_modular_and_graft_counters_in_moved_out_test
   train_t8_537_compleated_loyalty_lowered_for_phyrexian_paid_test
   train_t8_539_riot_enter_choice_with_counter_or_haste_test
   train_t8_536_amplify_reveal_from_hand_enter_prompt_test
