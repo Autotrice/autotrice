@@ -698,7 +698,8 @@ std::optional<int> amountOf(const rules::ManaAbility &ability,
                             Server_Player *player,
                             Server_Game *game,
                             const rules::CardScriptLibrary &library,
-                            int tapPicks = -1)
+                            int tapPicks = -1,
+                            const Server_Card *exiledPick = nullptr)
 {
     if (!ability.counted) {
         return ability.amount;
@@ -708,6 +709,10 @@ std::optional<int> amountOf(const rules::ManaAbility &ability,
         serverrules::buildBoard(players, library, player, card, serverrules::anyTypeChangingStatic(players, library));
     if ((ability.tapAmountIsX || ability.sacAmountIsX) && tapPicks >= 0) {
         board.xPaid = tapPicks;
+    }
+    if (ability.sacToExile && exiledPick) {
+        // `Exile<1/Valid>` (Food Chain): `Exiled$CardManaCost` is the card the cost exiled, as it was when paid.
+        board.paidExiled = QList<rules::CardFacts>{serverrules::factsOf(library, exiledPick, true)};
     }
     return ability.count.evaluate(board);
 }
@@ -1872,9 +1877,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             }
             const effectsupport::MoveVerdict verdict =
                 effectsupport::moveVerdict(library, serverrules::livePlayers(game), victim, player, owner,
-                                           QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+                                           QStringLiteral("Battlefield"),
+                                           ability.sacToExile ? QStringLiteral("Exile") : QStringLiteral("Graveyard"));
             if (verdict.blocker || verdict.redirector) {
-                return refused(QStringLiteral("%1 changes where it goes when sacrificed; sacrifice it by hand")
+                return refused(QStringLiteral("%1 changes where it goes when it leaves; pay that cost by hand")
                                    .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
                                true);
             }
@@ -2135,8 +2141,11 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (ability.chosenColor && options.isEmpty()) {
         return refused(QStringLiteral("no colour has been chosen for this permanent; tap it by hand"), true);
     }
-    const std::optional<int> counted =
-        amountOf(ability, card, player, game, library, qMax(1, static_cast<int>(pickIds.size())));
+    std::optional<int> counted =
+        amountOf(ability, card, player, game, library, qMax(1, static_cast<int>(pickIds.size())), victim);
+    if (!counted && ability.sacToExile && !victim) {
+        counted = 1; // the amount reads the exiled pick, which is asked for once the rest is settled (below)
+    }
     if (!counted) {
         return refused(QStringLiteral("how much mana it adds can't be counted; tap it by hand"), true);
     }
@@ -2476,6 +2485,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     record.sacrificed = ability.sacrificesSelf || runsOut || sacrificedId >= 0;
     if (ability.sacrificesSelf && !runsOut) {
         record.leftTo = ability.selfDestination;
+    } else if (ability.sacToExile && sacrificedId >= 0) {
+        record.leftTo = QStringLiteral("Exile");
     }
     // Sacrificing the source itself is the self-sacrifice path (nothing is left to untap on undo).
     record.sacrificedCardId = sacrificedId == card->getId() ? -1 : sacrificedId;

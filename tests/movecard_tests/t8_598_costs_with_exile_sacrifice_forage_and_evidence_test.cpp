@@ -112,6 +112,10 @@ const char *kScripts[][2] = {
                 "A:AB$ Mana | Cost$ T Sac<X/Goat> | Produced$ Any | Amount$ X | Defined$ You | SubAbility$ DBGainLife\n"
                 "SVar:DBGainLife:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
                 "SVar:X:Count$xPaid\n"},
+    {"chain", "Name:Test Chain\nManaCost:2 G\nTypes:Enchantment\n"
+              "A:AB$ Mana | Cost$ Exile<1/Creature> | Produced$ Any | Amount$ X | RestrictValid$ Spell.Creature\n"
+              "SVar:X:Exiled$CardManaCost/Plus.1\n"},
+    {"brute", "Name:Test Brute\nManaCost:2 G\nTypes:Creature Ogre\nPT:3/3\n"},
     {"goat", "Name:Test Goat\nManaCost:W\nTypes:Creature Goat\nPT:0/1\n"},
     {"drum", "Name:Test Drum\nManaCost:1\nTypes:Artifact\n"
              "A:AB$ Mana | Cost$ T tapXType<1/Creature> | Produced$ Any\n"},
@@ -145,7 +149,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear", "Test Goat", "Test Goat", "Test Goat", "Test Pasture", "Test Bolt", "Test Drum", "Test Settlement", "Test Sentinel", "Test Hasty", "Test Proto",
+         {"Test Bear", "Test Chain", "Test Brute", "Test Goat", "Test Goat", "Test Goat", "Test Pasture", "Test Bolt", "Test Drum", "Test Settlement", "Test Sentinel", "Test Hasty", "Test Proto",
           "Test Urza", "Test Relic", "Test Architect", "Test Pair", "Test Watcher", "Test Cub"}) {
         deck.addCard(name, "main");
     }
@@ -500,6 +504,38 @@ TEST_F(TapCostTest, SacrificingXGoatsRefusesAPickThatIsNotAGoat)
     EXPECT_EQ(totalPool(players[0]), 0);
     EXPECT_FALSE(pasture->getTapped());
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId()), bear);
+}
+
+TEST_F(TapCostTest, ExilingACreatureAddsItsManaValuePlusOneAndUndoReturnsIt)
+{
+    startGame();
+    Server_Card *chain = put(players[0], QStringLiteral("Test Chain"));
+    put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *brute = put(players[0], QStringLiteral("Test Brute"));
+
+    GameEventStorage ask;
+    const Tapped asked = tap(players[0], chain, ask, 0, {QStringLiteral("R")});
+    ASSERT_EQ(asked.code, Response::RespOk);
+    ASSERT_TRUE(asked.response.needs_choice());
+    EXPECT_EQ(candidatesOf(asked).size(), 2);
+
+    GameEventStorage ges;
+    const Tapped paid = tap(players[0], chain, ges, 0, {QStringLiteral("R")}, brute->getId());
+    ASSERT_EQ(paid.code, Response::RespOk) << reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).toStdString();
+    EXPECT_EQ(totalPool(players[0]), 4) << "mana value 3 plus 1";
+    ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().first()->getName(), QStringLiteral("Test Brute"));
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty()) << "exiled, not sacrificed";
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+    int brutes = 0;
+    for (const Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        brutes += c->getName() == QLatin1String("Test Brute") ? 1 : 0;
+    }
+    EXPECT_EQ(brutes, 1);
 }
 
 TEST(SacXParse, OnlyThePlainManaPathReadsASacrificeOfX)

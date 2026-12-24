@@ -231,6 +231,8 @@ struct CostShape
     /// MANA-X-SAC: `Sac<X/Valid>`: the player picks at least one matching permanent and X is how many they sacrificed.
     bool sacAmountIsX = false;
     QString sacRaw;
+    /// `Exile<1/Valid>` of another permanent the player picks: the same pick as sacValid, sent to exile (Food Chain).
+    bool sacToExile = false;
     /// MANA-TAPX: `tapXType<N/Valid>`, another untapped permanent the player picks (Springleaf Drum, Urza). With `X`
     /// for N the picks are also the amount (MANA-X-TAP).
     QString tapValid;
@@ -362,6 +364,15 @@ CostShape costShape(const ScriptAbility &ability)
             shape.sacValid = costSelector(part.selector);
             shape.sacDescription = part.description;
             shape.sacAmountIsX = isXAmount(part);
+            shape.sacRaw = part.raw;
+        } else if (part.kind == QLatin1String("Exile") && !shape.sacSelf && shape.sacValid.isEmpty() &&
+                   !part.amountIsX && part.amount == 1 && part.amountText.trimmed() == QLatin1String("1") &&
+                   !part.selector.isEmpty() && !part.targetsSelf() &&
+                   ValidSelector::parse(costSelector(part.selector)).isSupported()) {
+            // Exile one permanent the player picks from the battlefield (Food Chain): a sacrifice pick that goes to exile.
+            shape.sacValid = costSelector(part.selector);
+            shape.sacDescription = part.description;
+            shape.sacToExile = true;
             shape.sacRaw = part.raw;
         } else if (part.kind == QLatin1String("tapXType") && shape.tapValid.isEmpty() &&
                    (isXAmount(part) || part.amount >= 1) && !part.selector.isEmpty() && !part.targetsSelf() &&
@@ -749,7 +760,7 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
         if (!shape.blocker.isEmpty()) {
             return {QStringLiteral("mana-cost:") + shape.blocker};
         }
-        if (shape.sacAmountIsX) {
+        if (shape.sacAmountIsX || shape.sacToExile) {
             return {QStringLiteral("mana-cost:") + shape.sacRaw}; // the stack path does not pay Sac<X>
         }
         return stackPathReasons(face, ability);
@@ -762,7 +773,7 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
         if (!shape.blocker.isEmpty()) {
             return {QStringLiteral("mana-cost:") + shape.blocker};
         }
-        if (shape.sacAmountIsX) {
+        if (shape.sacAmountIsX || shape.sacToExile) {
             return {QStringLiteral("mana-cost:") + shape.sacRaw}; // the stack path does not pay Sac<X>
         }
         return {};
@@ -852,6 +863,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         mana.sacSelector = ValidSelector::parse(shape.sacValid);
         mana.sacDescription = shape.sacDescription;
         mana.sacAmountIsX = shape.sacAmountIsX;
+        mana.sacToExile = shape.sacToExile;
         mana.sacRaw = shape.sacRaw;
         if (shape.sacAmountIsX && ability.api != QLatin1String("Mana")) {
             mana.unsupported << QStringLiteral("mana-cost:") + shape.sacRaw;

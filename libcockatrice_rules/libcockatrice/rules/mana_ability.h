@@ -79,6 +79,9 @@ struct ManaAbility
     /// sacrificed. The amount must then be that same X (`Amount$ X` with `SVar:X:Count$xPaid`).
     bool sacAmountIsX = false;
     QString sacRaw; ///< the whole cost part as written, for naming it in a reason
+    /// `Exile<1/Valid>` (Food Chain): the pick in sacValid is exiled, not sacrificed; the amount may read it as
+    /// `Exiled$CardManaCost`.
+    bool sacToExile = false;
     /// MANA-TAPX: `tapXType<N/Valid>` in the cost: the player taps N untapped permanents they control that match
     /// tapSelector. Picked like the sacrifice above (numeric entries of Command_TapForMana::choice); a cost never has
     /// both. Empty when the cost has none.
