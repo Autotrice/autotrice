@@ -65,8 +65,8 @@ TEST(T8149PoolCopy, UnknownMathVariableStaysManual)
 
 TEST(T8149PoolCopy, PoolAndNamedSourceTogetherStayManual)
 {
-    const CopySpec spec = parseLine(
-        "DB$ CopyPermanent | Defined$ Self | ValidSupportedCopy$ Creature.cmcEQX | RandomCopied$ True");
+    const CopySpec spec =
+        parseLine("DB$ CopyPermanent | Defined$ Self | ValidSupportedCopy$ Creature.cmcEQX | RandomCopied$ True");
     EXPECT_FALSE(spec.isSupported());
 }
 
