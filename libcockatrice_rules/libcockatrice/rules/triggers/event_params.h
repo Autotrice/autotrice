@@ -300,12 +300,12 @@ inline bool readOptionalDecider(const ScriptAbility &trigger, TriggerSpec &spec)
     // Combat words: the attacking player of an attack event, and the controller of the enchanted attacker an Aura
     // watches (AttackerUnblocked's subject). Both are the controller of the card the event is about.
     const QString word = trigger.param(QStringLiteral("OptionalDecider")).trimmed();
-    const bool attackWord = word == QLatin1String("TriggeredAttackingPlayer") &&
-                            (spec.mode == QLatin1String("AttackersDeclared") ||
-                             spec.mode == QLatin1String("AttackersDeclaredOneTarget") ||
-                             spec.mode == QLatin1String("Attacks"));
-    const bool enchantedWord = word == QLatin1String("EnchantedController") &&
-                               spec.mode == QLatin1String("AttackerUnblocked");
+    const bool attackWord =
+        word == QLatin1String("TriggeredAttackingPlayer") &&
+        (spec.mode == QLatin1String("AttackersDeclared") || spec.mode == QLatin1String("AttackersDeclaredOneTarget") ||
+         spec.mode == QLatin1String("Attacks"));
+    const bool enchantedWord =
+        word == QLatin1String("EnchantedController") && spec.mode == QLatin1String("AttackerUnblocked");
     if (attackWord || enchantedWord) {
         decider = TriggerSpec::TriggerPlayer::TriggeredCardController;
     } else if (!triggerPlayer(word, decider) || decider == TriggerSpec::TriggerPlayer::TriggeredOriginalController) {

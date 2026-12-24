@@ -1,7 +1,7 @@
 /** @file train_t8_229_trigger_parameters_player_filters_and_decider_p4_test.cpp
- *  @brief OptionalDecider$ TriggeredAttackingPlayer / EnchantedController on the attack triggers and CheckDefinedPlayer$
- *         "an opponent of the attacker who is not attacked". Scripts are the real Forge lines of Curse of Chaos,
- *         Farrel's Mantle and Suppressor Skyguard.
+ *  @brief OptionalDecider$ TriggeredAttackingPlayer / EnchantedController on the attack triggers and
+ * CheckDefinedPlayer$ "an opponent of the attacker who is not attacked". Scripts are the real Forge lines of Curse of
+ * Chaos, Farrel's Mantle and Suppressor Skyguard.
  *  @ingroup Tests
  */
 
@@ -26,9 +26,9 @@ rules::TriggerSpec parseLine(const char *line)
 
 TEST(T8229DeciderP4Test, AttackersDeclaredNamesTheAttackingPlayerAsDecider)
 {
-    const rules::TriggerSpec spec = parseLine(
-        "T:Mode$ AttackersDeclared | Execute$ TrigDiscard | TriggerZones$ Battlefield | AttackedTarget$ Player.EnchantedBy "
-        "| OptionalDecider$ TriggeredAttackingPlayer | TriggerDescription$ x");
+    const rules::TriggerSpec spec = parseLine("T:Mode$ AttackersDeclared | Execute$ TrigDiscard | TriggerZones$ "
+                                              "Battlefield | AttackedTarget$ Player.EnchantedBy "
+                                              "| OptionalDecider$ TriggeredAttackingPlayer | TriggerDescription$ x");
     EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(",").toStdString();
     EXPECT_TRUE(spec.optional);
     EXPECT_EQ(spec.optionalDecider, rules::TriggerSpec::TriggerPlayer::TriggeredCardController);
@@ -51,9 +51,9 @@ TEST(T8229DeciderP4Test, AttackersDeclaredStillTakesYouAndRefusesOtherWords)
 
 TEST(T8229DeciderP4Test, AttackerUnblockedNamesTheEnchantedCreaturesController)
 {
-    const rules::TriggerSpec spec = parseLine(
-        "T:Mode$ AttackerUnblocked | ValidCard$ Creature.EnchantedBy | Execute$ FarrelDmg | OptionalDecider$ "
-        "EnchantedController | TriggerDescription$ x");
+    const rules::TriggerSpec spec =
+        parseLine("T:Mode$ AttackerUnblocked | ValidCard$ Creature.EnchantedBy | Execute$ FarrelDmg | OptionalDecider$ "
+                  "EnchantedController | TriggerDescription$ x");
     EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(",").toStdString();
     EXPECT_TRUE(spec.optional);
     EXPECT_EQ(spec.optionalDecider, rules::TriggerSpec::TriggerPlayer::TriggeredCardController);
@@ -64,9 +64,9 @@ TEST(T8229DeciderP4Test, AttackerUnblockedNamesTheEnchantedCreaturesController)
 
 TEST(T8229DeciderP4Test, AnAttackedPlayerNeedsAnOpponentWhoIsNotAttacked)
 {
-    const rules::TriggerSpec spec = parseLine(
-        "T:Mode$ AttackersDeclared | AttackingPlayer$ Player | AttackedTarget$ You | CheckDefinedPlayer$ "
-        "Player.OpponentOf TriggeredAttackingPlayer+!Defending | TriggerZones$ Battlefield | Execute$ TrigS");
+    const rules::TriggerSpec spec =
+        parseLine("T:Mode$ AttackersDeclared | AttackingPlayer$ Player | AttackedTarget$ You | CheckDefinedPlayer$ "
+                  "Player.OpponentOf TriggeredAttackingPlayer+!Defending | TriggerZones$ Battlefield | Execute$ TrigS");
     EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(",").toStdString();
     EXPECT_EQ(spec.designation, rules::TriggerSpec::DesignationCondition::AttackerHasUnattackedOpponent);
 }
