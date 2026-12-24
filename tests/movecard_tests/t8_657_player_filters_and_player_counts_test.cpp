@@ -356,4 +356,16 @@ TEST_F(T8657PlayerFiltersAndPlayerCountsTest, TargetedPermanentStillGetsOneMoreO
     EXPECT_EQ(countOf(bear, "+1/+1"), 3);
 }
 
+TEST_F(T8657PlayerFiltersAndPlayerCountsTest, TargetedPlayerGetsOneMorePoisonCounterCreatedByName)
+{
+    startGame();
+    // The poison counter is made by cmdCreateCounter, which never updates poisonCounterId.
+    setPlayerCounter(players[1], QStringLiteral("poison"), 2);
+    Server_Card *spell = put(players[0], "Test Booster", ZoneNames::STACK);
+    ASSERT_EQ(arrowToPlayer(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(playerCounterValue(players[1], QStringLiteral("poison")), 3);
+}
+
 } // namespace
