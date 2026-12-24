@@ -74,6 +74,10 @@ struct TriggerEventRecord
     /// (`TriggerObjectsAttackers$Valid <selector>`), with the watcher's control relation filled; unset outside that
     /// event. Z: n/a (on the offer token); R: no; U: yes (whole record).
     std::optional<QList<rules::CardFacts>> attackers;
+    /// AttackersDeclared: only the declaration's attackers this trigger's ValidAttackers$ matched (as well as
+    /// AttackedTarget$), for `TriggerObjectsAttackers$CardPower` and `$GreatestCardPower`; unset outside that event.
+    /// Z: n/a (on the offer token); R: no; U: yes (whole record).
+    std::optional<QList<rules::CardFacts>> matchedAttackers;
     /// The permanent that entered (Defined$ TriggeredCard), or the spell a Ward offer is about. A Server_Card.
     QPointer<Server_ArrowTarget> card;
     /// The spell a SpellCast trigger is about (Defined$ TriggeredSpellAbility), while it is on a stack. A Server_Card.

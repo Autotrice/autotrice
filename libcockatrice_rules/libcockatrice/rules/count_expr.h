@@ -182,6 +182,9 @@ struct BoardView
     /// The attackers an AttackersDeclared trigger's declaration named, as the watcher's counts see them
     /// (`TriggerObjectsAttackers$Valid <selector>`); unset outside those triggers.
     std::optional<QList<CardFacts>> triggeredAttackers;
+    /// Only the attackers an AttackersDeclared trigger's ValidAttackers$ (and AttackedTarget$) matched
+    /// (`TriggerObjectsAttackers$CardPower`, `$GreatestCardPower`); unset outside those triggers.
+    std::optional<QList<CardFacts>> triggeredMatchedAttackers;
     /// The distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`); unset outside those triggers.
     std::optional<int> triggerOpponentsAttackedCount;

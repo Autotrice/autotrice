@@ -2222,9 +2222,15 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                     value = listProp(*paid, node);
                 }
             } else if (node.listName == QLatin1String("TriggerObjectsAttackers")) {
-                // The attackers of the declaration, as the watcher's counts see them; unset outside an attack trigger.
-                if (board.triggeredAttackers) {
-                    value = listProp(*board.triggeredAttackers, node);
+                // CardPower and GreatestCardPower read only the attackers this trigger matched (Witch-king,
+                // Sky Scourge; Aloy, Savior of Meridian). Valid and other properties read the declaration's
+                // attackers (already filtered by AttackedTarget$).
+                const bool matchedOnly = node.listProp == QLatin1String("CardPower") ||
+                                         node.listProp == QLatin1String("GreatestCardPower");
+                const std::optional<QList<CardFacts>> &attackers =
+                    matchedOnly ? board.triggeredMatchedAttackers : board.triggeredAttackers;
+                if (attackers) {
+                    value = listProp(*attackers, node);
                 }
             } else if (node.listName == QLatin1String("TriggeredBlocker")) {
                 if (board.triggeredBlocker) {
@@ -4106,8 +4112,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head.startsWith(QLatin1String("TriggerObjectsAttackers$"))) {
         // The declaration's attackers as a card list, read like every other list head: `$CardPower` (Witch-king,
-        // Sky Scourge sums them), `$GreatestCardPower` (Aloy, Savior of Meridian takes the largest). The attacker
-        // list is the same one `$Valid` filters, so the trigger scope check is the same (AttackersDeclared only).
+        // Sky Scourge sums the matched attackers) and `$GreatestCardPower` (Aloy, Savior of Meridian takes the
+        // largest among the matched attackers). `$Valid` reads the full declaration list (filtered by
+        // AttackedTarget$). The trigger scope check is the same (AttackersDeclared only).
         node->kind = Node::ListProp;
         node->listName = QStringLiteral("TriggerObjectsAttackers");
         if (!parseCardProp(head.section(QLatin1Char('$'), 1).trimmed(), *node, reasons)) {

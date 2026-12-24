@@ -933,8 +933,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.triggerAttackerCount = ctx.spell->getOfferedEventAmount(); // AttackersDeclared: matched attackers
     }
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
-        // TriggerObjectsAttackers$Valid: the declaration's attackers, as the watcher's counts see them.
+        // TriggerObjectsAttackers$Valid reads the declaration's attackers; $CardPower and $GreatestCardPower read
+        // only the attackers the trigger matched.
         board.triggeredAttackers = ctx.spell->getOfferedEvent().attackers;
+        board.triggeredMatchedAttackers = ctx.spell->getOfferedEvent().matchedAttackers;
     }
     if (ctx.spell && ctx.spell->getOfferedEventOpponentsAttacked() >= 0) {
         board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();
