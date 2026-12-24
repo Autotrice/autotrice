@@ -2790,7 +2790,7 @@ ValidSelector ValidSelector::parse(const QString &text,
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {
         "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast", "SecondSpellCastThisTurn", "prowled", "sneaked",
-        "spectacle", "activated", "wasDealtDamageThisTurn", "dealtDamageThisTurn", "dealtDamagetoAny",
+        "spectacle", "activated", "wasDealtDamageThisTurn", "dealtDamageThisTurn", "dealtDamageToYouThisTurn", "dealtDamagetoAny",
         "dealtCombatDamagetoAny", "Damaged", "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned",
         "Transformed", "milledThisTurn", "firstTurnControlled", "cameUnderControlSinceLastUpkeep", "CastSaSource",
         "CastSaSource$CardManaCost", "isDamaged", "!isDamaged", "IsRingbearer", "!IsRingbearer", "attackedThisTurn",
@@ -3977,9 +3977,14 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.powerKnown ? Match::Unknown : card.power == card.toughness ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("dealtDamageThisTurn")) {
-            // Damage the card dealt (not received), from the turn history's per-object record.
-            m = !card.dealtDamageByKnown ? Match::Unknown : card.dealtDamageByThisTurn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("dealtDamageThisTurn") || prop == QLatin1String("dealtDamageToYouThisTurn")) {
+            // Damage the card dealt (not received), from the turn history's per-object record; the ToYou form narrows
+            // it to damage dealt to the resolving player (a separate fact: a nested else-if here overflowed the
+            // compiler's block depth).
+            const bool toYou = prop == QLatin1String("dealtDamageToYouThisTurn");
+            const bool known = toYou ? card.dealtDamageToYouKnown : card.dealtDamageByKnown;
+            const bool dealt = toYou ? card.dealtDamageToYou : card.dealtDamageByThisTurn;
+            m = !known ? Match::Unknown : dealt ? Match::Yes : Match::No;
         } else if (bool toCreature = false; parseDealtCombatDamageProp(prop, toCreature)) {
             // COMPAT-DAMAGE: the combat part of the same record; the ` Creature` form asks whether it hit a creature.
             const bool recordKnown = toCreature ? card.dealtCombatDamageToCreatureKnown : card.dealtCombatDamageByKnown;

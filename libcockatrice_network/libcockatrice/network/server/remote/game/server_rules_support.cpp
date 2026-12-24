@@ -1613,6 +1613,26 @@ void fillCombatRelations(rules::CardFacts &facts,
         facts.attackingYouKnown = attackingYouKnown;
         facts.attackingYou = attackingYou;
     }
+    // `dealtDamageToYouThisTurn`: the turn history's damage events name the source object and the damaged player.
+    // A truncated history may have lost events, so it answers only where a hit was already found.
+    if (youPlayer) {
+        if (Server_Game *game = youPlayer->getGame(); game && game->getTurnHistory()) {
+            const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+            const auto cardKey = qMakePair(quintptr(card), card->getZoneChanges());
+            bool dealt = false;
+            for (const rules::TurnDamageEvent &event : history->damageEvents) {
+                if (event.recipientPlayerId == youPlayer->getPlayerId() && event.amount > 0 &&
+                    event.source == cardKey) {
+                    dealt = true;
+                    break;
+                }
+            }
+            if (dealt || !history->damageTruncated) {
+                facts.dealtDamageToYouKnown = true;
+                facts.dealtDamageToYou = dealt;
+            }
+        }
+    }
     if (!combat.getBlockersConfirmed() && !combat.getAttacks().isEmpty()) {
         return; // blockers are still being chosen
     }
@@ -2580,6 +2600,39 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     // colour static's) reads YouCtrl / OppCtrl on these facts: otherwise an unresolved "you" looks like a firm No.
     facts.youControl = youControl;
     facts.youControlKnown = youControlKnown;
+    // `IsGoaded`: a goad buff on the creature (Goad effect, until the goader's next turn). It stays unknown while any
+    // battlefield card carries a `Goad` static or an effect card is in play, since those goad by a continuous line
+    // this fill does not walk (a firm No would be wrong).
+    if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
+        card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        Server_Game *game = card->getZone()->getPlayer()->getGame();
+        const int controllerId = card->getZone()->getPlayer()->getPlayerId();
+        bool goaded = false;
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.goadedBy >= 0 && buff.targetPlayerId == controllerId && buff.targetCardId == card->getId()) {
+                goaded = true;
+                break;
+            }
+        }
+        bool staticGoad = false;
+        if (!goaded) {
+            for (const Server_AbstractPlayer *other : game->getPlayers()) {
+                const Server_CardZone *table = other ? other->getZones().value(ZoneNames::TABLE) : nullptr;
+                for (const Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
+                    const rules::CardFace *face = printedFaceOf(library, candidate);
+                    if (!face) {
+                        staticGoad = true; // an unreadable card might goad
+                    } else {
+                        for (const rules::ScriptAbility &line : face->statics) {
+                            staticGoad = staticGoad || line.has(QStringLiteral("Goad"));
+                        }
+                    }
+                }
+            }
+        }
+        facts.combat.goadedKnown = goaded || !staticGoad;
+        facts.combat.goaded = goaded;
+    }
     if (!baseHit) {
         facts.tapped = card->getTapped();
         facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
