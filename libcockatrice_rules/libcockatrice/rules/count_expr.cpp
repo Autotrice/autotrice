@@ -6343,7 +6343,8 @@ bool nodeUsesTarget(const Node &root)
     return anyNode(root, [](const Node &node) {
         return node.kind == Node::TargetPower || node.kind == Node::ParentTargetPower ||
                (node.kind == Node::ListProp &&
-                (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted"))) ||
+                (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted") ||
+                 node.listName == QLatin1String("SpellTargeted"))) ||
                node.kind == Node::TargetHand || node.targetHand || node.kind == Node::TargetedControllerZone ||
                node.kind == Node::TargetHistory || node.kind == Node::TargetView;
     });
@@ -6353,7 +6354,8 @@ bool nodeUsesTargetBeyondController(const Node &root)
     return anyNode(root, [](const Node &node) {
         return node.kind == Node::TargetPower || node.kind == Node::ParentTargetPower ||
                (node.kind == Node::ListProp &&
-                (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted"))) ||
+                (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted") ||
+                 node.listName == QLatin1String("SpellTargeted"))) ||
                node.kind == Node::TargetHand || node.targetHand || node.kind == Node::TargetHistory ||
                node.kind == Node::TargetView;
     });

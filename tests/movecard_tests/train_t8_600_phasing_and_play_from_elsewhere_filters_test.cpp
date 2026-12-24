@@ -295,12 +295,12 @@ protected:
     }
 
     /// Answers every pending prompt with its first option (yes / the first card).
-    void answerAll()
+    void answerAll(int option = 0)
     {
         for (int i = 0; i < 6 && game->getPendingResolve(); ++i) {
             Command_PromptResponse answer;
             answer.set_prompt_id(game->getPendingResolve()->promptId);
-            answer.add_option(0);
+            answer.add_option(option);
             GameEventStorage ges;
             players[0]->cmdPromptResponse(answer, rc, ges);
             ges.sendToGame(game);
@@ -308,7 +308,7 @@ protected:
     }
 
     /// Casts Press on @p target (an arrow to @p targetZone), with a Small and a Big in hand, and resolves it.
-    void pressAndResolve(Server_Card *target, Server_Player *targetOwner, const char *targetZone)
+    void pressAndResolve(Server_Card *target, Server_Player *targetOwner, const char *targetZone, int option = 0)
     {
         Server_Card *press = place(players[0], "Test Press", ZoneNames::HAND);
         ASSERT_NE(press, nullptr);
@@ -319,7 +319,7 @@ protected:
         ASSERT_EQ(moveCmd(players[0], press, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
         ASSERT_EQ(arrowCmd(press, targetOwner, targetZone, target), Response::RespOk);
         ASSERT_EQ(resolveCmd(press), Response::RespOk);
-        answerAll();
+        answerAll(option);
     }
 
     Server_Card *small = nullptr;
@@ -391,6 +391,24 @@ TEST_F(PressTheEnemyTest, AnXSpellOnTheStackCountsTheXItWasCastFor)
     EXPECT_EQ(x->getZone(), zone(players[1], ZoneNames::HAND));
     EXPECT_EQ(big->getZone(), zone(players[0], ZoneNames::STACK))
         << "mana value 4 <= 4 (X=3 counted): cast free; " << uis[0]->reasons.toStdString();
+}
+
+TEST_F(PressTheEnemyTest, DecliningTheOptionalCastLeavesBothCardsInHand)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear Two", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    pressAndResolve(bear, players[1], ZoneNames::TABLE, 1); // "No"
+    EXPECT_EQ(bear->getZone(), zone(players[1], ZoneNames::HAND)) << "the bounce still happens";
+    EXPECT_EQ(small->getZone(), zone(players[0], ZoneNames::HAND)) << "declined: nothing is cast";
+    EXPECT_EQ(big->getZone(), zone(players[0], ZoneNames::HAND));
+}
+
+TEST(PressTheEnemySupportTest, SpellTargetedCountsAsUsingTheTarget)
+{
+    const auto expr = rules::CountExpr::parseAmount(QStringLiteral("SpellTargeted$CardManaCostLKI"), {});
+    EXPECT_TRUE(expr.usesTarget());
+    EXPECT_TRUE(expr.usesTargetBeyondController());
 }
 
 } // namespace
