@@ -1308,6 +1308,9 @@ public:
                     }
                 }
             }
+            const bool readsExiledWithSource = spec.choices.contains(QLatin1String("ExiledWithSource"));
+            QSet<const Server_Card *> exiledWithSource;
+            bool exiledWithLoaded = false;
             for (Server_Card *card : pool) {
                 Server_CardZone *zone = card ? card->getZone() : nullptr;
                 auto *player = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
@@ -1352,6 +1355,18 @@ public:
                     facts.ownerKnown = true;
                     facts.ownerId = card->getOwnerPlayerId();
                     facts.youOwn = facts.ownerId == ctx.caster->getPlayerId();
+                }
+                // t8-590: `Card.ExiledWithSource` names the cards the source exiled that are still in exile.
+                if (readsExiledWithSource) {
+                    if (!exiledWithLoaded) {
+                        if (const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiledWithSource);
+                            !reason.isEmpty()) {
+                            return reason;
+                        }
+                        exiledWithLoaded = true;
+                    }
+                    facts.exiledWithSourceKnown = true;
+                    facts.exiledWithSource = exiledWithSource.contains(card);
                 }
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
