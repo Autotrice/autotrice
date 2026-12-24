@@ -323,4 +323,38 @@ TEST_F(MayplayP1Test, SurveilledThisTurnIsListedForTheTurn)
     EXPECT_FALSE(permits(game, server.library, p->getPlayerId(), surveilled));
 }
 
+// Command_MoveCard names a hidden-zone card by position, not id: the cast sources are still noted for it.
+TEST_F(MayplayP1Test, SideboardCastSourcesNotedByPosition)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePhase(3);
+    Server_Card *holodeck = put(p, "Test Holodeck");
+    put(p, "Test Giant", ZoneNames::SIDEBOARD);
+    Server_Card *outside = put(p, "Test Giant", ZoneNames::SIDEBOARD);
+    ASSERT_NE(holodeck, nullptr);
+    ASSERT_NE(outside, nullptr);
+    const int position = zone(p, ZoneNames::SIDEBOARD)->getCards().indexOf(outside);
+    ASSERT_GE(position, 0);
+    ASSERT_NE(position, outside->getId());
+
+    GameCommand command;
+    Command_MoveCard *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(p->getPlayerId());
+    move->set_start_zone(ZoneNames::SIDEBOARD);
+    move->set_target_player_id(p->getPlayerId());
+    move->set_target_zone(ZoneNames::STACK);
+    move->mutable_cards_to_move()->add_card()->set_card_id(position);
+    serverrules::beginManualPlay(game, p->getPlayerId(), command);
+
+    CardToMove cast;
+    cast.set_card_id(position);
+    GameEventStorage ges;
+    ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::SIDEBOARD), {&cast}, zone(p, ZoneNames::STACK), 0, 0),
+              Response::RespOk);
+    const QList<const Server_Card *> sources = game->getPlayBook().castSourcesOf(outside);
+    ASSERT_EQ(sources.size(), 1);
+    EXPECT_EQ(sources.first(), holodeck);
+}
+
 } // namespace

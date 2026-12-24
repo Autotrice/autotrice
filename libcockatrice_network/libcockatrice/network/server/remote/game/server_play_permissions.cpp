@@ -1418,7 +1418,10 @@ void noteCastThroughSources(Server_Game *game,
     const QList<PlayPermission> permissions = playPermissionsOf(game, library, playerId);
     PlayPermissionBook &book = game->getPlayBook();
     for (const CardToMove &entry : move.cards_to_move().card()) {
-        const Server_Card *card = findCard(game, startId, zone, entry.card_id());
+        // Command_MoveCard addresses a hidden zone (library, sideboard) by position, so go through getCard().
+        Server_AbstractPlayer *startPlayer = game->getPlayer(startId);
+        Server_CardZone *startZone = startPlayer ? startPlayer->getZones().value(zone, nullptr) : nullptr;
+        const Server_Card *card = startZone ? startZone->getCard(entry.card_id()) : nullptr;
         if (!card) {
             continue;
         }
