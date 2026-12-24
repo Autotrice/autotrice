@@ -104,8 +104,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
-        for (const char *name :
-             {"Test Goad", "Test Keyword Goad"}) {
+        for (const char *name : {"Test Goad", "Test Keyword Goad"}) {
             deck.addCard(name, "main");
         }
     }

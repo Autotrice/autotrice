@@ -63,8 +63,8 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen, con
         rest.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("Choices"); });
     }
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
-    // GRANT-TARGETONLY: `staticAbilities$ A` gives each target the combat-mode static (MustAttack, CantBlock ...) SVar A
-    // holds until end of turn (Norritt). It is the Animate reader's judgment of the same line, narrowed to statics
+    // GRANT-TARGETONLY: `staticAbilities$ A` gives each target the combat-mode static (MustAttack, CantBlock ...) SVar
+    // A holds until end of turn (Norritt). It is the Animate reader's judgment of the same line, narrowed to statics
     // the combat readers take from the buff: no P/T, keywords or SVar-naming lines, which a target-only link has no
     // way to apply.
     if (ability.has(QStringLiteral("staticAbilities"))) {
