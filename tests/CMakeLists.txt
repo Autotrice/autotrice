@@ -47,14 +47,12 @@ option(
   ON
 )
 
+# Programs with timing checks (cockatrice_add_test tells them by their file names) ignore this and keep the build
+# type's own level, so that a time limit means the same everywhere.
 set(COCKATRICE_TEST_OPTIMIZATION
     ""
-    CACHE STRING "Optimization flag for the test sources only, such as -O1 (empty keeps the build type's own)"
+    CACHE STRING "Optimization flag for the test programs' own sources, such as -O1 (empty keeps the build type's own)"
 )
-# Set before the first target: a precompiled header only works for sources with the same optimization level.
-if(COCKATRICE_TEST_OPTIMIZATION)
-  add_compile_options(${COCKATRICE_TEST_OPTIMIZATION})
-endif()
 
 # Shared PCH for test executables matching executable flags (-fPIE on GCC/Clang, Debug flags on MSVC).
 add_executable(cockatrice_pch_tests EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/cmake/pch/pch_stub.cpp")
@@ -63,6 +61,7 @@ if(NOT GTEST_FOUND)
   add_dependencies(cockatrice_pch_tests gtest gtest_main)
 endif()
 target_precompile_headers(cockatrice_pch_tests PRIVATE "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h" <gtest/gtest.h>)
+target_compile_options(cockatrice_pch_tests PRIVATE ${COCKATRICE_TEST_OPTIMIZATION})
 
 # --- Test registration ----------------------------------------------------------
 #
@@ -188,8 +187,23 @@ function(cockatrice_add_test)
     add_dependencies(${ARG_NAME} gtest gtest_main)
   endif()
 
+  # The whole program counts, not only the timed file: the linker keeps one copy of each shared inline function, and
+  # that copy may come from any of the program's files.
+  set(_optimization "${COCKATRICE_TEST_OPTIMIZATION}")
+  if(ARG_SOURCES MATCHES "(_perf_test|_performance_test|benchmark[a-z_]*|sim_runner)\\.cpp")
+    set(_optimization "")
+  endif()
+  target_compile_options(${ARG_NAME} PRIVATE ${_optimization})
+
   if(NOT ARG_DEFINITIONS AND NOT ARG_NO_SANITIZE AND NOT ARG_NAME STREQUAL "gap_guard_test")
-    target_precompile_headers(${ARG_NAME} REUSE_FROM cockatrice_pch_tests)
+    if("${_optimization}" STREQUAL "${COCKATRICE_TEST_OPTIMIZATION}")
+      target_precompile_headers(${ARG_NAME} REUSE_FROM cockatrice_pch_tests)
+    else()
+      # A precompiled header only works for sources with the same optimization level.
+      target_precompile_headers(
+        ${ARG_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h" <gtest/gtest.h>
+      )
+    endif()
   endif()
 
   # MANUAL targets are built but deliberately kept out of ctest: benchmarks that need a card

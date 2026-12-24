@@ -102,8 +102,8 @@ def library_cost(node):
 def test_cost(graph, node, uses_server):
     source = next((i for i in graph.inputs[node] if re.search(r"\.(c|cc|cpp)$", i)), None)
     # Generated sources appear during the build, and the plan must be the same before and after it.
-    generated = source is None or Path(source).resolve().is_relative_to(graph.build_dir)
-    size = 1024 if generated else os.path.getsize(source)
+    path = graph.build_dir / (source or "")
+    size = 1024 if path.is_relative_to(graph.build_dir) else os.path.getsize(path)
     return 790 + size * 15 // 1024 if uses_server else 210 + size * 33 // 1024
 
 
@@ -182,33 +182,31 @@ def list_tests(build_dir, *options):
     return json.loads(output.decode(errors="replace"))["tests"]
 
 
-def names(tests):
-    return [t["name"] for t in tests]
-
-
 def run_shard(args):
     plan = Plan(args.build_dir, args.count)
+    if plan.digest != plan_file(args.build_dir).read_text():
+        fail("the plan changed since the build; the split must not depend on anything the build makes")
     mine = {os.path.basename(p) for p in plan.members[args.index] if plan.graph.is_program(p)}
+    programs = registered_programs(args.build_dir)
+    if programs - set(plan.names):
+        fail(f"these test programs are in no shard: {sorted(programs - set(plan.names))}")
+
     tests = list_tests(args.build_dir)
-    entries = names(tests)
-    unbuilt = {n[: -len(NOT_BUILT)] for n in entries if n.endswith(NOT_BUILT)}
+    unbuilt = {t["name"][: -len(NOT_BUILT)] for t in tests if t["name"].endswith(NOT_BUILT)}
     if unbuilt & mine:
         fail(f"these programs of this shard were not built: {sorted(unbuilt & mine)}")
-
-    # Tests that are not a program of ours (a CMake script, for example) exist on every shard. The first runs them.
-    registered = registered_programs(args.build_dir)
-    loose = sorted(registered["loose"])
-    if registered["programs"] - set(plan.names):
-        fail(f"these test programs are in no shard: {sorted(registered['programs'] - set(plan.names))}")
-    foreign = registered["programs"] - mine - unbuilt
-    if foreign:
-        fail(f"these programs belong to other shards but were built here too: {sorted(foreign)}")
-    empty = (registered["programs"] & mine) - {os.path.basename(t["command"][0]) for t in tests if "command" in t}
+    if programs - mine - unbuilt:
+        fail(f"these programs belong to other shards but were built here too: {sorted(programs - mine - unbuilt)}")
+    empty = (programs & mine) - {program_of(t, plan) for t in tests}
     if empty:
         fail(f"no tests were found in these programs: {sorted(empty)}")
+
+    # Tests that are not in a program of ours (a CMake script, for example) exist on every shard. The first runs them.
+    wanted = [t for t in list_tests(args.build_dir, "-LE", "bench") if not t["name"].endswith(NOT_BUILT)]
+    loose = sorted(t["name"] for t in wanted if program_of(t, plan) is None)
     skip = [re.escape(n) for n in loose] if args.index else []
     options = ["-LE", "bench", "-E", f"^({'|'.join(['.*' + NOT_BUILT, *skip])})$"]
-    expected = collections.Counter(names(list_tests(args.build_dir, *options)))
+    expected = collections.Counter(t["name"] for t in wanted if args.index == 0 or program_of(t, plan) is not None)
 
     reports = Path(args.reports)
     reports.mkdir(parents=True, exist_ok=True)
@@ -216,22 +214,25 @@ def run_shard(args):
     command = ["ctest", "--test-dir", args.build_dir, "--output-on-failure", "-j", str(os.cpu_count())]
     code = subprocess.run([*command, *options, "--output-junit", str(junit)]).returncode
 
-    ran, failed = collections.Counter(), []
+    ran, failed, skipped = collections.Counter(), [], 0
     for case in ET.parse(junit).getroot().iter("testcase"):
         ran[case.get("name")] += 1
         if case.get("status") == "fail":
             failed.append(case.get("name"))
+        elif case.get("status") != "run":
+            skipped += 1
     report = {
         "index": args.index,
         "count": args.count,
         "commit": os.environ.get("GITHUB_SHA", ""),
         "plan": plan.digest,
-        "all_programs": sorted(registered["programs"]),
-        "programs": sorted(registered["programs"] & mine),
+        "all_programs": sorted(programs),
+        "programs": sorted(programs & mine),
         "loose": loose,
         "expected": expected,
         "ran": ran,
         "failed": sorted(failed),
+        "skipped": skipped,
         "ctest_exit": code,
     }
     (reports / f"shard-{args.index}.json").write_text(json.dumps(report))
@@ -241,15 +242,23 @@ def run_shard(args):
     sys.exit(code)
 
 
+def program_of(test, plan):
+    """The name of the program of ours that this CTest entry starts, if any."""
+    command = os.path.realpath((test.get("command") or [""])[0])
+    name = os.path.basename(command)
+    return name if name in plan.names and command == str(plan.graph.build_dir / plan.names[name]) else None
+
+
 def registered_programs(build_dir):
-    """The test programs CMake handed to CTest, read from the generated files, built or not, and the other tests."""
-    programs, loose = set(), set()
-    for path in Path(build_dir).rglob("*.cmake"):
-        if path.name.endswith("_include.cmake"):
-            programs.update(re.findall(r"add_test\(\"?(\S+?)" + NOT_BUILT, path.read_text()))
-        elif path.name == "CTestTestfile.cmake":
-            loose.update(re.findall(r"^add_test\((?:\[=*\[|\")?(.+?)(?:\]=*\]|\")? ", path.read_text(), re.M))
-    return {"programs": programs, "loose": loose}
+    """The test programs CMake handed to CTest, built or not, read from the files it generated."""
+    programs = set()
+    for path in Path(build_dir).rglob("*_include.cmake"):
+        programs.update(re.findall(r"add_test\(\"?(\S+?)" + NOT_BUILT, path.read_text()))
+    return programs
+
+
+def plan_file(build_dir):
+    return Path(build_dir) / "server-test-plan.txt"
 
 
 def verify(args):
@@ -291,7 +300,9 @@ def verify(args):
 
     total = sum(sum(r["ran"].values()) for r in reports)
     lines = [f"{total} tests from {len(owners)} of {len(everything)} test programs, on {len(reports)} of {count} shards."]
-    lines += ["", "Complete: every test CTest knows ran exactly once."] if not gaps else ["", "NOT complete:"]
+    skipped = sum(r["skipped"] for r in reports)
+    complete = f"Complete: every test CTest knows was run exactly once ({skipped} of them skip themselves here)."
+    lines += ["", complete] if not gaps else ["", "NOT complete:"]
     lines += [f"- {p}" for p in gaps]
     lines += ["", "Everything that ran passed."] if not failures else ["", "Not everything passed:"]
     lines += [f"- {p}" for p in failures]
@@ -312,6 +323,7 @@ def print_targets(args):
     else:
         plan = Plan(args.build_dir, args.count)
         targets = plan.members[args.index]
+        plan_file(args.build_dir).write_text(plan.digest)
         print(f"Planned CPU seconds per shard: {[x // 100 for x in plan.load]}", file=sys.stderr)
         if "GITHUB_OUTPUT" in os.environ:
             with open(os.environ["GITHUB_OUTPUT"], "a") as output:

@@ -45,9 +45,9 @@ runs:
 
     # AUTOGEN_ORIGIN_DEPENDS=OFF: otherwise compiling one library first builds the libraries it links, and the
     # library jobs repeat each other's work.
-    # COCKATRICE_TEST_OPTIMIZATION: tests compile about a fifth faster at -O1. The libraries keep -O2. Don't use
-    # -O0: the linker may then keep the tests' slow copies of shared inline functions, which doubled the time of
-    # the sim games.
+    # COCKATRICE_TEST_OPTIMIZATION: tests compile about a fifth faster at -O1. The libraries, and the test programs
+    # with timing checks, keep -O2. Don't use -O0: the linker may then keep the tests' slow copies of shared inline
+    # functions, which doubled the time of the sim games.
     - name: "Configure"
       shell: bash
       run: |
