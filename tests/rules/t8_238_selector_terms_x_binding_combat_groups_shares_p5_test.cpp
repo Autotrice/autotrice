@@ -25,11 +25,12 @@ QString reasons(const QString &face)
 // Still manual: the server records no tapped-as-cost / moved-to-graveyard cards for a selector to read.
 TEST(T8_238SharesP5, SharesCreatureTypeWithAllTappedStaysManual)
 {
-    EXPECT_NE(reasons(QStringLiteral(
-                  "Name:T1\nManaCost:5\nTypes:Artifact\n"
-                  "A:AB$ ChangeZone | Cost$ tapXType<2/Creature> | ChangeType$ Creature.sharesCreatureTypeWithAll Tapped "
-                  "| Origin$ Hand | Destination$ Battlefield | ChangeNum$ 1 | Optional$ True\n")),
-              QString());
+    EXPECT_NE(
+        reasons(QStringLiteral(
+            "Name:T1\nManaCost:5\nTypes:Artifact\n"
+            "A:AB$ ChangeZone | Cost$ tapXType<2/Creature> | ChangeType$ Creature.sharesCreatureTypeWithAll Tapped "
+            "| Origin$ Hand | Destination$ Battlefield | ChangeNum$ 1 | Optional$ True\n")),
+        QString());
 }
 
 TEST(T8_238SharesP5, SharesNameWithMovedToGraveStaysManual)
@@ -43,25 +44,27 @@ TEST(T8_238SharesP5, SharesNameWithMovedToGraveStaysManual)
 
 TEST(T8_238SharesP5, SharesNameWithValidCreatureYouCtrl)
 {
-    EXPECT_EQ(reasons(QStringLiteral(
-                  "Name:T3\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\n"
-                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
-                  "TrigChange | OptionalDecider$ You\n"
-                  "SVar:TrigChange:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card.sharesNameWith "
-                  "Valid Creature.YouCtrl+Other | ChangeNum$ 1 | ShuffleNonMandatory$ True\n")),
-              QString());
+    EXPECT_EQ(
+        reasons(QStringLiteral(
+            "Name:T3\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\n"
+            "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
+            "TrigChange | OptionalDecider$ You\n"
+            "SVar:TrigChange:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card.sharesNameWith "
+            "Valid Creature.YouCtrl+Other | ChangeNum$ 1 | ShuffleNonMandatory$ True\n")),
+        QString());
 }
 
 TEST(T8_238SharesP5, SharesOwnerWithTriggeredCard)
 {
-    EXPECT_EQ(reasons(QStringLiteral(
-                  "Name:T4\nManaCost:1 G G\nTypes:Instant\n"
-                  "A:SP$ DelayedTrigger | ValidTgts$ Creature | Mode$ ChangesZone | RememberObjects$ Targeted | "
-                  "ValidCard$ Card.IsTriggerRemembered | Origin$ Battlefield | Destination$ Graveyard | ThisTurn$ True | "
-                  "Execute$ TrigReturn\n"
-                  "SVar:TrigReturn:DB$ ChangeZone | ChangeType$ Creature.sharesOwnerWith TriggeredCard | Origin$ "
-                  "Graveyard | Destination$ Battlefield | Mandatory$ True | ChangeNum$ 1 | Hidden$ True\n")),
-              QString());
+    EXPECT_EQ(
+        reasons(QStringLiteral(
+            "Name:T4\nManaCost:1 G G\nTypes:Instant\n"
+            "A:SP$ DelayedTrigger | ValidTgts$ Creature | Mode$ ChangesZone | RememberObjects$ Targeted | "
+            "ValidCard$ Card.IsTriggerRemembered | Origin$ Battlefield | Destination$ Graveyard | ThisTurn$ True | "
+            "Execute$ TrigReturn\n"
+            "SVar:TrigReturn:DB$ ChangeZone | ChangeType$ Creature.sharesOwnerWith TriggeredCard | Origin$ "
+            "Graveyard | Destination$ Battlefield | Mandatory$ True | ChangeNum$ 1 | Hidden$ True\n")),
+        QString());
 }
 
 TEST(T8_238SharesP5, SharesPermanentTypeWithTriggered)
