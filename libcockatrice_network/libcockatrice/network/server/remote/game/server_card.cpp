@@ -142,6 +142,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenName.clear();
         chosenNames.clear();
         chosenMode.clear();
+        chosenPlayerId = -1;
     }
     // F3-6: a leaves-the-battlefield trigger reads what the permanent knew as it left; keep it before it is cleared.
     if (rememberedKnown || !rememberedCards.isEmpty() || !rememberedPlayers.isEmpty() || !imprintedCards.isEmpty()) {

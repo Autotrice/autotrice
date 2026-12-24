@@ -796,7 +796,8 @@ public:
     {
         Chosen,
         Imprinted,
-        Remembered
+        Remembered,
+        ChosenPlayer
     };
 
     CardStateEffect(Server_Card *_source,
@@ -816,6 +817,19 @@ public:
         auto *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
         if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
             return; // the source left the battlefield: a new object keeps nothing
+        }
+        if (kind == ChosenPlayer) {
+            ResolveUndoStep undo;
+            undo.kind = ResolveUndoStep::Handler;
+            undo.handler = kStateFamily;
+            undo.playerId = controller->getPlayerId();
+            undo.cardId = source->getId();
+            undo.data.insert(kKind, static_cast<int>(kind));
+            undo.data.insert(kBeforeKnown, source->getChosenPlayerId());
+            source->setChosenPlayerId(players.value(0, -1));
+            serverrules::invalidateActiveEvalCache(controller->getGame());
+            undoSteps.append(undo);
+            return;
         }
         const QList<Server_Card *> before = kind == Imprinted    ? source->getImprintedCards()
                                             : kind == Remembered ? source->getRememberedCards()
@@ -1581,6 +1595,11 @@ public:
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_Card *source = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
+        if (step.data.value(kKind).toInt() == CardStateEffect::ChosenPlayer) {
+            source->setChosenPlayerId(step.data.value(kBeforeKnown).toInt());
+            serverrules::invalidateActiveEvalCache(game);
+            return;
+        }
         const QList<Server_Card *> before = cardsOf(game, step.data.value(kBefore).toStringList());
         switch (step.data.value(kKind).toInt()) {
             case CardStateEffect::Imprinted:
@@ -1833,4 +1852,10 @@ std::shared_ptr<PlannedEffect> effecthandlers::makeRememberEffect(Server_Card *s
                                                                   RememberMode mode)
 {
     return std::make_shared<CardStateEffect>(source, CardStateEffect::Remembered, cards, false, players, mode);
+}
+
+std::shared_ptr<PlannedEffect> effecthandlers::makeChosenPlayerEffect(Server_Card *source, int playerId)
+{
+    return std::make_shared<CardStateEffect>(source, CardStateEffect::ChosenPlayer, QList<Server_Card *>(), false,
+                                             QList<int>{playerId}, effecthandlers::RememberMode::Replace);
 }

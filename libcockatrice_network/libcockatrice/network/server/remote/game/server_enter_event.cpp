@@ -4388,6 +4388,52 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                                      QStringLiteral("enter-copy")});
                         break;
                     } else {
+                        if (spec.playerChoice) {
+                            QList<int> live;
+                            for (Server_Player *p : serverrules::livePlayers(game)) {
+                                live.append(p->getPlayerId());
+                            }
+                            const QList<int> options = spec.choosablePlayerIds(live, controller->getPlayerId());
+                            if (options.isEmpty()) {
+                                plan.usedLines.insert(chooseKey);
+                                plan.manualFallback = true;
+                                plan.deferredNotices.append({QStringLiteral("there is no player to choose"),
+                                                             QStringLiteral("enters with a choice"),
+                                                             QStringLiteral("enter-copy")});
+                                break;
+                            }
+                            if (options.size() == 1) {
+                                plan.chosenPlayerId = options.first();
+                            } else {
+                                PromptSpec pspec;
+                                pspec.kind = PromptSpec::PickPlayer;
+                                pspec.responderId = controller->getPlayerId();
+                                pspec.min = 1;
+                                pspec.max = 1;
+                                pspec.text = QStringLiteral("Choose a player for %1").arg(cardLabel);
+                                for (int id : options) {
+                                    if (auto *p = qobject_cast<Server_Player *>(game->getPlayers().value(id))) {
+                                        pspec.options.append({QStringLiteral("p%1").arg(id),
+                                                              QString::fromStdString(p->getUserInfo()->name()), id});
+                                    }
+                                }
+                                QStringList keys;
+                                if (!ask(pspec, keys)) {
+                                    return false;
+                                }
+                                const int chosenId =
+                                    keys.value(0).startsWith(QLatin1Char('p')) ? keys.value(0).mid(1).toInt() : -1;
+                                if (!options.contains(chosenId)) {
+                                    if (errorOut) {
+                                        *errorOut = QStringLiteral("the choice is no longer on offer");
+                                    }
+                                    return false;
+                                }
+                                plan.chosenPlayerId = chosenId;
+                            }
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
                         const QStringList creatureTypes = library.creatureTypes();
                         const QStringList landTypes = library.landTypes();
                         const rules::ChooseSpec choose =
@@ -4674,6 +4720,9 @@ void EnterBatch::commitPreMove(Server_Game *game,
         }
         if (!plan.chosenName.isEmpty()) {
             effecthandlers::applyCardName(card, controller, plan.chosenName, ges, undoSteps);
+        }
+        if (plan.chosenPlayerId >= 0) {
+            effecthandlers::makeChosenPlayerEffect(card, plan.chosenPlayerId)->execute(ges, undoSteps);
         }
 
         for (const EnterPlan::DevourChoice &dev : plan.devourChoices) {

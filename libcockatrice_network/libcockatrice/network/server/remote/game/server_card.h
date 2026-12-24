@@ -317,6 +317,9 @@ struct CardRulesState
     /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
     QString chosenColor;
+    /// The player a ChoosePlayer link (an ETB `Cursed Rack` choice) picked for this permanent; statics read it as
+    /// `Player.Chosen`. -1 = none. Z: any reset (resetPermanent); R: no; U: yes (whole struct).
+    int chosenPlayerId = -1;
     /// E6: the card name a NameCard effect chose for this permanent. Z: any reset except onto the stack; R: chosen
     /// (summary); U: yes.
     QString chosenName;
@@ -1637,6 +1640,14 @@ public:
     void setPairedWith(Server_Card *partner)
     {
         rules.pairedWith = partner ? recordObject(partner) : RememberedObject{};
+    }
+    int getChosenPlayerId() const
+    {
+        return rules.chosenPlayerId;
+    }
+    void setChosenPlayerId(int id)
+    {
+        rules.chosenPlayerId = id;
     }
     void setChosenType(const QString &value)
     {
