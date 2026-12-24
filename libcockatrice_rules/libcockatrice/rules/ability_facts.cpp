@@ -106,13 +106,6 @@ ManaReach manaReachOf(const CardFace &face, const ScriptAbility &line)
     return reach;
 }
 
-/// CR 606: a loyalty ability is never a mana ability.
-bool isLoyaltyLine(const ScriptAbility &line)
-{
-    return line.param(QStringLiteral("Planeswalker")).trimmed() == QLatin1String("True") ||
-           line.param(QStringLiteral("Cost")).contains(QLatin1String("/LOYALTY>"));
-}
-
 /// `Affected$ You` / `Player.Opponent`: a keyword a player has gives no card an ability.
 bool affectsPlayersOnly(const ScriptAbility &line)
 {
@@ -453,7 +446,7 @@ void AbilityFacts::addLine(const CardFace &face, const ScriptAbility &line, bool
         manaKnown = manaKnown && !reach.unread;
         return;
     }
-    if (reach.targets || isLoyaltyLine(line)) {
+    if (reach.targets || isLoyaltyAbility(line)) {
         // CR 605.1a: not a mana ability, though the permanent can make mana with it, so no type is ruled out.
         producedKnown = false;
         return;
