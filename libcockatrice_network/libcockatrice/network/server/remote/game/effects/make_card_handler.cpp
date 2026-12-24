@@ -7,14 +7,15 @@
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../game_state_snapshot.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
-#include "../game_state_snapshot.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 
 #include <QVariant>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
@@ -24,6 +25,7 @@
 #include <libcockatrice/rules/effects/seek_make_card.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <random>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -32,6 +34,9 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("MakeCard");
+
+/// Draft offers this many cards from the spellbook.
+constexpr int kDraftOffered = 3;
 
 /// The card with id @p id in @p zone. A library addresses cards by position, so it is searched by id.
 Server_Card *findById(Server_CardZone *zone, int id)
@@ -128,11 +133,14 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("MakeCard")};
+        return {QStringLiteral("MakeCard"), QStringLiteral("Draft")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("Draft")) {
+            return planDraft(link, ctx, out);
+        }
         const QString manual = QStringLiteral("this MakeCard is not resolved by the server yet");
         if (ctx.targeted || !ctx.caster ||
             link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
@@ -183,6 +191,74 @@ public:
         out.effects.append(
             std::make_shared<MakeCardEffect>(ctx.caster, name, zoneName, amount, gridRow, onTop,
                                              link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True")));
+        return {};
+    }
+
+    /// Draft: the caster picks one of up to three spellbook cards and conjures it into their hand. Planning asks the
+    /// same question again on every pass, so the three cards come from a generator seeded by the game's state at this
+    /// resolve (not from the shared rng, which would offer different cards each pass and turn the answer stale).
+    QString planDraft(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        const QString manual = QStringLiteral("this Draft is not resolved by the server yet");
+        if (ctx.targeted || !ctx.caster || !ctx.library ||
+            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            return manual;
+        }
+        Server_CardZone *hand = ctx.caster->getZones().value(ZoneNames::HAND);
+        if (!hand) {
+            return QStringLiteral("the zone is unavailable");
+        }
+        QStringList pool;
+        for (const QString &name : rules::draftSpellbook(link.param(QStringLiteral("Spellbook")))) {
+            if (ctx.library->find(name)) {
+                pool.append(name);
+            }
+        }
+        if (pool.isEmpty()) {
+            const QString reason = QStringLiteral("the card database has none of the spellbook's cards; draft by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+        uint seed = uint(qHash(QStringLiteral("draft")));
+        for (const int part :
+             {ctx.game ? ctx.game->getGameId() : 0, ctx.game ? ctx.game->getTurnNumber() : 0,
+              ctx.spell ? ctx.spell->getId() : 0, ctx.caster->getPlayerId(), int(hand->getCards().size()),
+              int(ctx.caster->getZones().value(ZoneNames::GRAVE)
+                      ? ctx.caster->getZones().value(ZoneNames::GRAVE)->getCards().size()
+                      : 0)}) {
+            seed = seed * 31u + uint(part);
+        }
+        std::mt19937 gen(seed);
+        std::shuffle(pool.begin(), pool.end(), gen);
+        pool = pool.mid(0, kDraftOffered);
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickMode;
+        spec.responderId = ctx.caster->getPlayerId();
+        spec.min = 1;
+        spec.max = 1;
+        spec.text = QStringLiteral("Draft a card from %1's spellbook").arg(nameOf(ctx.spell));
+        for (const QString &name : pool) {
+            PromptOption option;
+            option.key = name;
+            option.label = name;
+            spec.options.append(option);
+        }
+        QStringList keys;
+        if (!ctx.ask(spec, keys)) {
+            return {}; // the resolver reports the question, or why the stored answer no longer fits
+        }
+        const QString name = keys.value(0);
+        const rules::CardScriptLibrary::Lookup found = ctx.library->find(name);
+        if (!found) {
+            return QStringLiteral("the card database has no card named %1; draft by hand").arg(name);
+        }
+        const int faceIndex = found.face >= 0 && found.face < found.script->faces.size() ? found.face : 0;
+        const int gridRow = found.script->faces.isEmpty()
+                                ? 0
+                                : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
+        out.effects.append(
+            std::make_shared<MakeCardEffect>(ctx.caster, name, QString(ZoneNames::HAND), 1, gridRow, false, false));
         return {};
     }
 
