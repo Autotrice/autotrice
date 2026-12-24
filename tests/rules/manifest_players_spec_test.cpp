@@ -89,8 +89,11 @@ TEST(ManifestPlayersSpecTest, OtherDefinedFormsAndShuffleStayManual)
     EXPECT_FALSE(supported("Manifest | Defined$ ValidLibrary Card.TopLibrary+ControlledBy TriggeredTarget"));
 }
 
-TEST(ManifestPlayersSpecTest, IncubateAndDreadCannotManifestRemembered)
+TEST(ManifestPlayersSpecTest, IncubateReadsOnePlayerAndDreadCannotManifestRemembered)
 {
-    EXPECT_FALSE(supported("Incubate | Amount$ 2 | Defined$ Remembered"));
+    // #2924: Defined$ names the player who incubates; a word for several players stays manual.
+    EXPECT_TRUE(supported("Destroy | ValidTgts$ Creature | SubAbility$ DBInc",
+                          "SVar:DBInc:DB$ Incubate | Amount$ 2 | Defined$ TargetedController\n"));
+    EXPECT_FALSE(supported("Incubate | Amount$ 2 | Defined$ Player"));
     EXPECT_FALSE(supported("ManifestDread | Defined$ Remembered"));
 }
