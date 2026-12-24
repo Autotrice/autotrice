@@ -11727,6 +11727,22 @@ QString runResolveSegment(SegmentContext &seg,
                 effectDamageSourceController = chosenController->getPlayerId();
                 namedSource = chosen;
                 namedSourceMine = chosenController == caster;
+            } else if (from == QLatin1String("Remembered")) {
+                // REMEMBERED-DAMAGE-SOURCE: the one permanent an earlier link of this resolve remembered deals the
+                // damage. Anything else (none, several, off the battlefield) is dealt by hand.
+                Server_Card *rememberedSource = remembered.cards.size() == 1 ? remembered.cards.first() : nullptr;
+                Server_CardZone *rememberedZone = rememberedSource ? rememberedSource->getZone() : nullptr;
+                auto *rememberedController =
+                    rememberedZone ? qobject_cast<Server_Player *>(rememberedZone->getPlayer()) : nullptr;
+                if (!rememberedController || rememberedZone->getName() != QLatin1String(ZoneNames::TABLE) ||
+                    !serverrules::exists(rememberedSource)) {
+                    return QStringLiteral("the remembered damage source is not one permanent on a battlefield; "
+                                          "deal the damage by hand");
+                }
+                effectDamageSource = rememberedSource;
+                effectDamageSourceController = rememberedController->getPlayerId();
+                namedSource = rememberedSource;
+                namedSourceMine = rememberedController == caster;
             } else if (const rules::DefinedSpec spec = rules::DefinedSpec::parse(from);
                        spec.kind == rules::DefinedSpec::Enchanted || spec.kind == rules::DefinedSpec::Equipped ||
                        spec.kind == rules::DefinedSpec::TriggeredTarget ||

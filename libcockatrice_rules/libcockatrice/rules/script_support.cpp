@@ -3304,7 +3304,11 @@ void checkParams(const ScriptAbility &ability,
             // "Target creature deals damage to itself": the link's own target, when no earlier link has one.
             const bool itself = !hasTarget && who == QLatin1String("Targeted") &&
                                 ability.api == QLatin1String("DealDamage") && ability.has(QStringLiteral("ValidTgts"));
-            if (!own && !triggered && !attached && !damaged && !attacker && !chosen && !itself) {
+            // REMEMBERED-DAMAGE-SOURCE: the one card an earlier link of the chain remembered (an Effect's
+            // RememberObjects, a DigUntil's RememberFound). The server reads the live remembered list and leaves the
+            // damage to the players unless it holds exactly one permanent on a battlefield.
+            const bool remembered = who == QLatin1String("Remembered");
+            if (!own && !triggered && !attached && !damaged && !attacker && !chosen && !itself && !remembered) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
