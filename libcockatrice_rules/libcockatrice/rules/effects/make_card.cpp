@@ -40,8 +40,10 @@ QStringList draftSpellbook(const QString &spellbook);
 namespace
 {
 
-QStringList
-checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
+QStringList checkMakeCard(const ScriptAbility &ability,
+                          bool playerChosen,
+                          const QMap<QString, QString> *svars = nullptr,
+                          const TriggerScope &triggerScope = TriggerScope())
 {
     static const QSet<QString> allowed = {"Name",    "Amount",          "Zone",   "Conjure",    "RememberMade",
                                           "Defined", "LibraryPosition", "Tapped", "DefinedName"};
@@ -63,10 +65,11 @@ checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QStrin
         }
     }
     // `DefinedName$ TriggeredCard`: a duplicate of the card whose event set the trigger off (the server reads its name
-    // from the offered event and refuses at resolve when the trigger has no live card). Every other reference
+    // from the offered event and refuses at resolve when the trigger has no live card). Only a trigger whose event
+    // records a card (the one that entered, or the one in the zone it moved to) can name it. Every other reference
     // (ChosenCard, Imprinted, Remembered, TriggeredCards...) stays manual.
     const bool namedByTrigger =
-        !ability.has(QStringLiteral("Name")) &&
+        !ability.has(QStringLiteral("Name")) && (triggerScope.hasTriggeredCard || triggerScope.hasTriggeredNewCard) &&
         ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("TriggeredCard") &&
         ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
     if (ability.has(QStringLiteral("DefinedName")) && !namedByTrigger) {
@@ -197,7 +200,13 @@ void registerMakeCardChecks(EffectRegistry &registry)
     makeCard.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkMakeCard(ability, playerChosen);
     };
-    makeCard.checkWithSvars = checkMakeCard;
+    makeCard.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
+        return checkMakeCard(ability, playerChosen, svars);
+    };
+    makeCard.checkWithScope = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
+                                 const TriggerScope &triggerScope) {
+        return checkMakeCard(ability, playerChosen, svars, triggerScope);
+    };
     makeCard.changesHand = true;
     makeCard.changesBoard = true;
     registry.add(QStringLiteral("MakeCard"), makeCard);

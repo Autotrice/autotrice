@@ -173,7 +173,12 @@ public:
         }
         if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("TriggeredCard")) {
             // A duplicate of the card whose event set this trigger off: its name, read while it is still that card.
-            const Server_Card *event = ctx.spell ? ctx.spell->getOfferedEvent().cardPtr() : nullptr;
+            // An entry hands over the card itself; a zone change or death names it in the zone it moved to.
+            const Server_Card *event = nullptr;
+            if (ctx.spell) {
+                const auto &offered = ctx.spell->getOfferedEvent();
+                event = offered.cardPtr() ? offered.cardPtr() : offered.newCardPtr();
+            }
             if (!event) {
                 const QString reason = QStringLiteral("the triggering card is gone; make the duplicate by hand");
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
