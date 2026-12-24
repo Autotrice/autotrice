@@ -314,6 +314,7 @@ set(MOVECARD_GROUPED_TESTS
     recruit_test
     reducecost_amount_test
     reducecost_relative_test
+    t8_593_remembered_and_noted_objects_test
     regenerate_test
     registered_condition_svar_test
     remember_tokens_test
