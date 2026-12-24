@@ -974,7 +974,7 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         out.append(std::make_shared<BodyEffect>(
             request.outer.game, std::make_shared<RedirectDamageEffect>(
                                     request.outer.game, request.outer.library, damageSource, damageSourceController,
-                                    named.first(), amount, request.combat, keywordDamage)));
+                                    named.first(), amount, fromEffect ? false : request.combat, keywordDamage)));
         return {};
     }
     if (link.api == QLatin1String("HealDamage")) {
