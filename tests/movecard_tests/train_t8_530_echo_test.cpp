@@ -1,6 +1,6 @@
 /** @file train_t8_530_echo_test.cpp
- *  @brief K:Echo expands to an upkeep trigger gated on cameUnderControlSinceLastUpkeep: sacrifice unless the echo cost is
- *         paid (KW-ECHO). Scripts are made-up cards in Forge syntax plus real cards when FORGE_CARDSFOLDER is set.
+ *  @brief K:Echo expands to an upkeep trigger gated on cameUnderControlSinceLastUpkeep: sacrifice unless the echo cost
+ * is paid (KW-ECHO). Scripts are made-up cards in Forge syntax plus real cards when FORGE_CARDSFOLDER is set.
  *  @ingroup Tests
  */
 
@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -19,47 +20,45 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/rules/valid_selector.h>
-
 
 // The server code's RNG entry point (a standard test defines it here).
 RNG_Abstract *rng = nullptr;
@@ -125,7 +124,8 @@ public:
 
 const char *kScripts[][2] = {
     {"patrol", "Name:Test Goblin Patrol\nManaCost:2 R\nTypes:Creature Goblin\nPT:2/2\nK:Echo:R\n"},
-    {"imp", "Name:Test Deepcavern Imp\nManaCost:2 B\nTypes:Creature Imp\nPT:2/2\nK:Echo:Discard<1/Card>:Discard a card.\n"},
+    {"imp",
+     "Name:Test Deepcavern Imp\nManaCost:2 B\nTypes:Creature Imp\nPT:2/2\nK:Echo:Discard<1/Card>:Discard a card.\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -270,8 +270,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -295,7 +295,8 @@ protected:
         return send(player, command);
     }
 
-    Response::ResponseCode stackArrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
+    Response::ResponseCode
+    stackArrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
@@ -438,8 +439,8 @@ protected:
 
 TEST(EchoParse, ExpandsToAnUpkeepTriggerWithTheEchoCostNotTheManaCost)
 {
-    const rules::CardScript script = rules::CardScript::parse(
-        QStringLiteral("Name:X\nManaCost:2 R R\nTypes:Creature Goblin\nPT:2/2\nK:Echo:R\nK:Echo:Discard<1/Card>:Discard a card.\n"));
+    const rules::CardScript script = rules::CardScript::parse(QStringLiteral(
+        "Name:X\nManaCost:2 R R\nTypes:Creature Goblin\nPT:2/2\nK:Echo:R\nK:Echo:Discard<1/Card>:Discard a card.\n"));
     ASSERT_EQ(script.faces.size(), 1);
     const rules::CardFace &face = script.faces[0];
     ASSERT_EQ(face.triggers.size(), 2);
@@ -454,21 +455,23 @@ TEST(EchoParse, ExpandsToAnUpkeepTriggerWithTheEchoCostNotTheManaCost)
     EXPECT_EQ(pay.param(QStringLiteral("UnlessPayer")), QStringLiteral("You"));
     const rules::ScriptAbility second =
         rules::ScriptAbility::parse(face.svars.value(face.triggers[1].param(QStringLiteral("Execute"))));
-    EXPECT_EQ(second.param(QStringLiteral("UnlessCost")), QStringLiteral("Discard<1/Card>")) << "the description is stripped";
+    EXPECT_EQ(second.param(QStringLiteral("UnlessCost")), QStringLiteral("Discard<1/Card>"))
+        << "the description is stripped";
 
     const rules::FaceSupport support = rules::checkSupport(face);
     ASSERT_EQ(support.keywordLines.size(), 2);
     EXPECT_TRUE(support.keywordLines[0].parsed);
     EXPECT_TRUE(support.keywordLines[1].parsed);
     for (const rules::AbilitySupport &ability : support.abilities) {
-        EXPECT_TRUE(ability.reasons.isEmpty()) << ability.source.toStdString() << ": " << ability.reasons.join(",").toStdString();
+        EXPECT_TRUE(ability.reasons.isEmpty())
+            << ability.source.toStdString() << ": " << ability.reasons.join(",").toStdString();
     }
 }
 
 TEST(EchoParse, EchoXIsNotExpandedAndStaysManual)
 {
-    const rules::CardScript script = rules::CardScript::parse(
-        QStringLiteral("Name:X\nManaCost:2 R R\nTypes:Creature\nPT:2/2\nK:Echo:X\n"));
+    const rules::CardScript script =
+        rules::CardScript::parse(QStringLiteral("Name:X\nManaCost:2 R R\nTypes:Creature\nPT:2/2\nK:Echo:X\n"));
     const rules::CardFace &face = script.faces[0];
     // X is a bare word the cost reader refuses: the line is not trusted as automated.
     const rules::FaceSupport support = rules::checkSupport(face);
@@ -482,7 +485,8 @@ TEST(EchoParse, EchoXIsNotExpandedAndStaysManual)
 TEST(EchoParse, TheSelectorWordIsReadAndAnUnknownFactIsNeverNo)
 {
     using rules::CardFacts;
-    const rules::ValidSelector selector = rules::ValidSelector::parse(QStringLiteral("Card.Self+cameUnderControlSinceLastUpkeep"));
+    const rules::ValidSelector selector =
+        rules::ValidSelector::parse(QStringLiteral("Card.Self+cameUnderControlSinceLastUpkeep"));
     ASSERT_TRUE(selector.isSupported());
     CardFacts facts;
     facts.isSource = true;
