@@ -7530,14 +7530,19 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
         }
         return true;
     }
-    static const QSet<QString> sentences = {"You may choose not to untap CARDNAME during your untap step.",
-                                            "Prevent all damage that would be dealt to CARDNAME.",
+    static const QSet<QString> sentences = {"Prevent all damage that would be dealt to CARDNAME.",
                                             "Prevent all damage that would be dealt by CARDNAME.",
                                             "Prevent all damage that would be dealt to and dealt by CARDNAME.",
                                             "Prevent all combat damage that would be dealt to CARDNAME.",
                                             "Prevent all combat damage that would be dealt by CARDNAME.",
                                             "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
-    return sentences.contains(text);
+    if (sentences.contains(text)) { return true; }
+    // ISSUE-3154: OPTIONAL-UNTAP - the server does not prompt in untap step, so flag manual
+    if (text == QLatin1String("You may choose not to untap CARDNAME during your untap step.")) {
+        reason = QStringLiteral("keyword:%1.manual").arg(family);
+        return true;
+    }
+    return false;
 }
 
 /// KW-COST-FORMS: whether a keyword's cost is one the cost reader understands. The `K:` line is reported only
