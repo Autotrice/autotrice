@@ -355,7 +355,8 @@ static const char *const kHeadEffectScript =
 
 TEST_F(T8601ZoneMovesTest, HeadEffectRememberingTargetedNamesALaterLinksTarget)
 {
-    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kHeadEffectScript)).faces[0]);
+    const rules::FaceSupport s =
+        rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kHeadEffectScript)).faces[0]);
     for (const auto &ability : s.abilities) {
         EXPECT_TRUE(ability.supported) << ability.reasons.join(QLatin1Char(',')).toStdString();
     }

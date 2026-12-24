@@ -9644,8 +9644,7 @@ QString runResolveSegment(SegmentContext &seg,
         // t8-601: a head Effect with no target of its own that remembers `Targeted` names the target the next
         // targeting link of the chain chose (all targets are chosen before the first link runs).
         QList<Target> effectParentTargets = parentTargets;
-        if (effectParentTargets.isEmpty() && api == QLatin1String("Effect") &&
-            !link.has(QStringLiteral("ValidTgts"))) {
+        if (effectParentTargets.isEmpty() && api == QLatin1String("Effect") && !link.has(QStringLiteral("ValidTgts"))) {
             const QString remembered = link.param(QStringLiteral("RememberObjects")).trimmed();
             if (remembered == QLatin1String("Targeted") || remembered == QLatin1String("ParentTarget") ||
                 link.param(QStringLiteral("ImprintCards")).trimmed() == QLatin1String("Targeted")) {
