@@ -5,6 +5,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/game_state_same.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -358,3 +359,17 @@ TEST_F(MayplayP1Test, SideboardCastSourcesNotedByPosition)
 }
 
 } // namespace
+
+// The undo comparison sees the two card-state fields this slice adds: a state that differs only in one of them is not
+// the same state, so the difference is kept in the undo data.
+TEST_F(MayplayP1Test, UndoComparisonSeesExiledByAndSurveilledEpoch)
+{
+    CardRulesState a;
+    CardRulesState b;
+    ASSERT_TRUE(gamestate::same(a, b));
+    b.exiledByPlayerId = 1;
+    EXPECT_FALSE(gamestate::same(a, b));
+    b = a;
+    b.surveilledEpoch = 3;
+    EXPECT_FALSE(gamestate::same(a, b));
+}

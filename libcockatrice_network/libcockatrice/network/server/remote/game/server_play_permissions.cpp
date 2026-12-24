@@ -243,7 +243,7 @@ void collectCandidates(Server_Game *game,
             if (!z) {
                 continue;
             }
-            if (zone == ZoneNames::SIDEBOARD && owner != host) {
+            if (zone == ZoneNames::SIDEBOARD && (owner != host || owner->getPlayerId() != forPlayerId)) {
                 continue; // an opponent's sideboard is hidden: only the host's own is "outside the game" to them
             }
             QList<Server_Card *> candidates = z->getCards();
