@@ -3561,7 +3561,8 @@ static bool parseStunRemovalBlock(const ScriptAbility &r, ReplacementSpec::StunR
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("RemoveCounter") ||
         r.has(QStringLiteral("ReplaceWith")) || !keysRead ||
         r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen") ||
-        r.param(QStringLiteral("ValidCounterType")).trimmed().compare(QLatin1String("STUN"), Qt::CaseInsensitive) != 0) {
+        r.param(QStringLiteral("ValidCounterType")).trimmed().compare(QLatin1String("STUN"), Qt::CaseInsensitive) !=
+            0) {
         return false;
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();

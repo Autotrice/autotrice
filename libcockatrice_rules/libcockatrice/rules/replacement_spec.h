@@ -1141,16 +1141,16 @@ struct ReplacementSpec
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == TurnFaceUpPrevention ||
-               kind == StunRemovalPrevention ||
-               kind == TurnFaceUpCounterLine || kind == TurnFaceUpPromptLine || kind == DamagePrevention ||
-               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
-               kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
-               kind == LifeGainAmountLine || kind == MillAmountLine || kind == RollDiceAdvantageLine ||
-               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
-               kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == DamageRedirectLine ||
-               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
-               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
-               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine;
+               kind == StunRemovalPrevention || kind == TurnFaceUpCounterLine || kind == TurnFaceUpPromptLine ||
+               kind == DamagePrevention || kind == TokenAmountLine || kind == DamageAmountLine ||
+               kind == EntersTappedLine || kind == EntersUntappedLine || kind == RememberedEntersWithCounters ||
+               kind == SelfEntersWithCounters || kind == LifeGainAmountLine || kind == MillAmountLine ||
+               kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
+               kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == SelfRegeneration ||
+               kind == DamageRedirectLine || kind == DamageBodyLine || kind == MoveBodyLine ||
+               kind == EnterDayTimeLine || kind == LoseManaConvertLine || kind == ManaProduceLine ||
+               kind == GameLossShieldLine || kind == GameWinShieldLine || kind == LifeReducedLine ||
+               kind == EnterPromptLine;
     }
     [[nodiscard]] QString reason() const
     {

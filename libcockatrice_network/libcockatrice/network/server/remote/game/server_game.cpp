@@ -4418,9 +4418,9 @@ static bool stunRemovalBlocked(Server_Game *game,
                                                     holder) != rules::Match::Yes) {
                     continue;
                 }
-                const rules::CardFacts facts = serverrules::factsOf(library, card, holderPlayer == cardController,
-                                                                    card == holder, holder->getParentCard() == card,
-                                                                    holder);
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
+                                         holder->getParentCard() == card, holder);
                 if (spec.stunRemovalBlock.validCard.matches(facts) == rules::Match::Yes) {
                     return true;
                 }
