@@ -152,6 +152,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"ValidTgts", "ValidCard", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration",
           "KWChoice", "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped",
           "ThisDefinedAndTgts",
+          // CounterNum$ is a vestigial Forge AI hint here (Pump puts no counters; a PutCounter sub-link does): ignored.
+          "CounterNum",
           // COMBAT-REQS: "can block any number of creatures this turn" (blockCapacity reads the buff).
           "CanBlockAny", "CanBlockAmount"}},
         {"PumpAll",
