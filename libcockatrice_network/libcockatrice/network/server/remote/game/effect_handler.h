@@ -508,6 +508,18 @@ bool enterPermanentSpell(Server_Game *game,
                          GameEventStorage &ges,
                          QList<ResolveUndoStep> &undoSteps);
 
+/// KW-MUTATE (CR 702.140): merges @p spell from @p caster's stack into @p host (over or under) and appends the undo
+/// step. False, having changed nothing, when the spell isn't on the stack or the merge is refused (@p reason says why).
+bool mergeSpellIntoHost(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        Server_Player *caster,
+                        Server_Card *spell,
+                        Server_Card *host,
+                        bool over,
+                        GameEventStorage &ges,
+                        QList<ResolveUndoStep> &undoSteps,
+                        QString *reason = nullptr);
+
 /// The undo step for a permanent spell that @p moverId moved from their stack onto a battlefield with a plain move
 /// (the card is already there; @p stackIndex and @p globalIndex are its slots on the stack before the move).
 /// Undo takes it back to @p moverId's stack (effects/permanent_handler.cpp).
@@ -540,6 +552,8 @@ std::shared_ptr<const EffectHandler> makeAttachHandler();
 // TOKEN-ATTACHED: `DB$ Token | AttachedTo$` links (defined in effects/attach_handler.cpp)
 std::shared_ptr<const EffectHandler> makeTokenAttachedHandler();
 std::shared_ptr<const EffectHandler> makePermanentEntersHandler();
+/// KW-MUTATE: the merge of a mutating spell into its host (effects/permanent_handler.cpp); it undoes that merge.
+std::shared_ptr<const EffectHandler> makeMutateMergeHandler();
 std::shared_ptr<const EffectHandler> makeChooseHandler();
 /// CHOSEN-STATE: ChooseCard of permanents; its family also undoes the chosen / imprinted cards kept on a permanent.
 std::shared_ptr<const EffectHandler> makeChooseCardHandler();

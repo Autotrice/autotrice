@@ -509,6 +509,9 @@ struct CardRulesState
     /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
     /// text. Z, R, U as evoked.
     bool overloaded = false;
+    /// KW-MUTATE, server-only: CostPayer charged the card's mutate cost (CR 702.140), so it merges with its target
+    /// as it resolves. Z, R, U as evoked.
+    bool mutateCast = false;
     /// COST-PAID-LKI, server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
     /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
     /// did not pay that part. Z: same as xPaid (a new stack entry, or a move to any zone but the stack and the
@@ -1380,6 +1383,14 @@ public:
     void setBlitzed(bool value)
     {
         rules.blitzed = value;
+    }
+    bool isMutateCast() const
+    {
+        return rules.mutateCast;
+    }
+    void setMutateCast(bool value)
+    {
+        rules.mutateCast = value;
     }
     bool isOverloaded() const
     {

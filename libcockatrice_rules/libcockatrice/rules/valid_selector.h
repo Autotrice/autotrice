@@ -269,6 +269,10 @@ struct CardFacts
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
+    
+    /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even if it has since left combat (`attackingYouOrYourPWLKI`).
+    bool attackingYouLkiKnown = false;
+    bool attackingYouLki = false;
     /// COMBAT-REFS: what a caller read of the card's place in the current combat, for the combat-reference forms
     /// (`attacking <player spec>`, `IsGoaded`, `enlisted`, `attackingAlone`, `blockingAlone`, `attackersBandedWith`,
     /// `hadToAttackThisCombat`, `TriggeredAttackers`, `attackedYouThisTurn`). Each form answers Unknown unless its
