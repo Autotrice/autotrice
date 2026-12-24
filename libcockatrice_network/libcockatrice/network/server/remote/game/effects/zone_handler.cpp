@@ -281,9 +281,8 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *table = battlefield->getZones().value(ZoneNames::TABLE);
-        Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
         Server_CardZone *to = owner->getZones().value(destination);
-        if (!table || !ownerTable || !to || table->getCard(card->getId()) != card) {
+        if (!table || !to || table->getCard(card->getId()) != card) {
             return;
         }
         ResolveUndoStep undoStep;
@@ -312,12 +311,7 @@ public:
                                                      battlefield->getPlayerId(), card->getId()});
             }
         }
-        // A card can only move to another player's battlefield, so one controlled by someone else first goes back
-        // to its owner's battlefield (as on concede), then to the owner's zone.
-        if (battlefield != owner) {
-            moveCards(ges, battlefield, table, {card}, ownerTable, 0);
-        }
-        moveCards(ges, owner, ownerTable, {card}, to, x);
+        effectsupport::leaveBattlefield(ges, battlefield, owner, {card}, destination, x);
         ResolveSnapshotCard &snap = undoStep.leftBattlefield.last();
         if (!snap.wasToken && destination != QLatin1String(ZoneNames::DECK)) {
             snap.movedCardId = card->getId();
