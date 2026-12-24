@@ -72,10 +72,10 @@ TEST(T8410ZoneMoveReplacements, CastViaMayPlaySubjectStaysManualForOtherEventSha
 TEST(T8410ZoneMoveReplacements, CastViaMayPlaySubjectReadsOtherCardPropertiesBesidesTheCast)
 {
     // Jaya Ballard: the line lives on an Effect in the command zone (`EffectZone$ Command`).
-    const ReplacementSpec s = parseLine(
-        "R:Event$ Moved | EffectZone$ Command | ValidLKI$ Card.CastSa Spell.MayPlaySource | Origin$ Stack | "
-        "Destination$ Graveyard | ReplaceWith$ JayaMoveExile",
-        "SVar:JayaMoveExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile");
+    const ReplacementSpec s =
+        parseLine("R:Event$ Moved | EffectZone$ Command | ValidLKI$ Card.CastSa Spell.MayPlaySource | Origin$ Stack | "
+                  "Destination$ Graveyard | ReplaceWith$ JayaMoveExile",
+                  "SVar:JayaMoveExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile");
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine);
     EXPECT_TRUE(s.isApplied());
     EXPECT_TRUE(s.moveBody.castMayPlay);
@@ -85,10 +85,10 @@ TEST(T8410ZoneMoveReplacements, DamagedBySubjectsStayManual)
 {
     // Etching of Kumano: "if a creature dealt damage this turn by a source you controlled would die, exile it
     // instead." The `DamagedByCard ...; Emblem ...` subject pair is not read by a Moved line yet.
-    const ReplacementSpec s = parseLine(
-        "R:Event$ Moved | ValidLKI$ Creature.DamagedByCard.YouCtrl;Emblem.YouCtrl | Destination$ Graveyard | "
-        "ReplaceWith$ DBExile | ActiveZones$ Battlefield",
-        "SVar:DBExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Battlefield | Destination$ Exile");
+    const ReplacementSpec s =
+        parseLine("R:Event$ Moved | ValidLKI$ Creature.DamagedByCard.YouCtrl;Emblem.YouCtrl | Destination$ Graveyard | "
+                  "ReplaceWith$ DBExile | ActiveZones$ Battlefield",
+                  "SVar:DBExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Battlefield | Destination$ Exile");
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
     EXPECT_FALSE(s.isApplied());
 }

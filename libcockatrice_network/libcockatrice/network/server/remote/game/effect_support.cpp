@@ -1393,7 +1393,8 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out, 
         // #1909: a card an earlier link moves can't be placed faithfully; the number holds only when it doesn't
         // depend on that card (counted or not, the same).
         int ignored = 0;
-        if (expr.evaluate(boardFor(ctx, listLibrary, expr.usesExiledWith(), &ignored, true, readableHand)) != computed) {
+        if (expr.evaluate(boardFor(ctx, listLibrary, expr.usesExiledWith(), &ignored, true, readableHand)) !=
+            computed) {
             computed.reset();
         }
     }
@@ -2804,9 +2805,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             // CAST-VIA-MAYPLAY: the line applies to the spell only when this holder's own play permission let it be
             // cast ("a spell cast this way"): the cast's noted sources name the granting permanents and Effects.
             Server_Game *castGame = p ? p->getGame() : nullptr;
-            const QList<const Server_Card *> sources = castGame && affected
-                                                           ? castGame->getPlayBook().castSourcesOf(affected)
-                                                           : QList<const Server_Card *>();
+            const QList<const Server_Card *> sources =
+                castGame && affected ? castGame->getPlayBook().castSourcesOf(affected) : QList<const Server_Card *>();
             if (!sources.contains(holder)) {
                 return false;
             }

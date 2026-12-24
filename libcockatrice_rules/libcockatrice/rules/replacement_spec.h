@@ -327,11 +327,11 @@ struct ReplacementSpec
         /// CAST-VIA-MAYPLAY: the subject is `Card.CastSa Spell.MayPlaySource` — the moved card is a spell cast through
         /// a play permission (a may-play static), which the move verdict judges against the cast's sources.
         bool castMayPlay = false;
-        QString newDestination;           ///< `Exile` or `Library` (Forge names)
-        int libraryPosition = 0;          ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
-        bool shuffle = false;             ///< `Shuffle$ True`: the card is shuffled in (no position)
-        bool notCycled = false;           ///< `Cycling$ False`: the line skips a card discarded by cycling
-        QString fromZone;                 ///< the body's `Origin$` when it names one zone (empty for `All` or none)
+        QString newDestination;  ///< `Exile` or `Library` (Forge names)
+        int libraryPosition = 0; ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
+        bool shuffle = false;    ///< `Shuffle$ True`: the card is shuffled in (no position)
+        bool notCycled = false;  ///< `Cycling$ False`: the line skips a card discarded by cycling
+        QString fromZone;        ///< the body's `Origin$` when it names one zone (empty for `All` or none)
         /// `RememberChanged$ True`: the moved card is the chain's `Remembered` card (only read with a follow-up).
         bool rememberChanged = false;
         /// The body's first `SubAbility$` SVar: the links after the move. The planner rewrites `ReplacedCard` to the

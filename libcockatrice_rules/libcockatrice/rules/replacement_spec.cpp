@@ -1354,8 +1354,8 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",       "ValidCard",         "ValidLKI",          "Origin",
-                                           "Destination", "ReplaceWith",       "ReplacementResult", "ActiveZones",
+    static const QSet<QString> lineKeys = {"Event",       "ValidCard",          "ValidLKI",          "Origin",
+                                           "Destination", "ReplaceWith",        "ReplacementResult", "ActiveZones",
                                            "Cycling",     "ExcludeDestination", "EffectZone"};
     if (!onlyKeys(r, lineKeys)) {
         return false;
