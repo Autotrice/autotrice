@@ -111,13 +111,19 @@ TEST(T5GrantsAnimateSpec, ReplacementGrantStaysManual)
                     .contains("grants:Replacements"));
 }
 
-TEST(T5GrantsAnimateSpec, TriggerFromExileStaysManual)
+TEST(T5GrantsAnimateSpec, TriggerZonesOtherThanBattlefieldAndExileStayManual)
 {
-    // The buff's trigger is offered from the battlefield permanent, so a trigger that fires in exile is not run.
-    EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Triggers$ T",
-                        "SVar:T:Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Exile | Execute$ D\n"
-                        "SVar:D:DB$ GainLife | LifeAmount$ 1")
-                    .contains("grants:Triggers.zone:Exile"));
+    // A granted trigger is offered from the battlefield, and since #2964 from exile, but from no other zone.
+    const QString grant = "Animate | Defined$ Remembered | Duration$ Permanent | Triggers$ T";
+    const QString trigger = "SVar:T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ %1 | Execute$ D\n"
+                            "SVar:D:DB$ GainLife | LifeAmount$ 1";
+    for (const char *zones : {"Battlefield", "Exile", "Battlefield,Exile"}) {
+        EXPECT_TRUE(supported(grant, trigger.arg(zones))) << zones;
+    }
+    for (const char *zones : {"Graveyard", "Hand", "Exile,Graveyard"}) {
+        EXPECT_TRUE(reasons(grant, trigger.arg(zones)).contains(QStringLiteral("grants:Triggers.zone:") + zones))
+            << zones;
+    }
 }
 
 TEST(T5GrantsAnimateSpec, CombatStaticRunsAndUnreadModesNameTheMode)

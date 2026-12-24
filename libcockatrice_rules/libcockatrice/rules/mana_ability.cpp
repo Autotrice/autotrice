@@ -724,13 +724,15 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     if (ability.has(QStringLiteral("ValidTgts"))) {
         return false;
     }
-    // MANA-ACTIVATION-GATES: the mana path reads none of these limits (who may activate, from which zone, in
-    // which phases, at sorcery speed), so a line carrying one stays manual rather than run with the limit ignored.
-    // PlayerTurn$ and Activation$ are not listed: both are read into mana.condition below, which the server
-    // checks on activation. InstantSpeed$ is not listed either: it only widens timing, and the server has no
-    // priority model to enforce it against.
-    static const QStringList vetoed = {QStringLiteral("ActivationZone"), QStringLiteral("Activator"),
-                                       QStringLiteral("ActivationPhases"), QStringLiteral("SorcerySpeed")};
+    // MANA-ACTIVATION-GATES: the mana path reads none of these limits (who may activate, from which zone), so a
+    // line carrying one stays manual rather than run with the limit ignored. `ActivationZone$ Hand/Graveyard`
+    // needs the server to offer a mana ability from a card outside the battlefield (Command_TapForMana lists
+    // battlefield sources only); `Activator$` changes who may tap. PlayerTurn$ and Activation$ are not listed:
+    // both are read into mana.condition below, which the server checks on activation. SorcerySpeed$ and
+    // ActivationPhases$ are not listed either: they are read below (MANA-ACTIVATION-GATES) and the server
+    // enforces them at the tap. InstantSpeed$ only widens timing, and the server has no priority model to
+    // enforce it against.
+    static const QStringList vetoed = {QStringLiteral("ActivationZone"), QStringLiteral("Activator")};
     const CostShape shape = costShape(ability);
     if (!shape.blocker.isEmpty()) {
         return false; // only the cost parts costShape() reads make a mana ability the server runs
@@ -815,6 +817,20 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
             mana.unsupported << QStringLiteral("param:%1.%2").arg(ability.api, key);
         }
     }
+    // MANA-ACTIVATION-GATES: the timing limits the mana path reads; the server enforces them at the tap
+    // (server_mana.cpp). A `SorcerySpeed$` other than True/False and an unreadable `ActivationPhases$` stay manual.
+    if (ability.has(QStringLiteral("SorcerySpeed"))) {
+        const QString speed = ability.param(QStringLiteral("SorcerySpeed")).trimmed();
+        if (speed.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+            mana.sorcerySpeed = true;
+        } else if (speed.compare(QLatin1String("False"), Qt::CaseInsensitive) != 0) {
+            mana.unsupported << QStringLiteral("param:%1.SorcerySpeed").arg(ability.api);
+        }
+    }
+    mana.activationPhases = activationPhaseNumbers(ability.param(QStringLiteral("ActivationPhases")));
+    if (ability.has(QStringLiteral("ActivationPhases")) && mana.activationPhases.isEmpty()) {
+        mana.unsupported << QStringLiteral("param:%1.ActivationPhases").arg(ability.api);
+    }
     if (ability.param(QStringLiteral("Activation")).trimmed() == QLatin1String("Blessing")) {
         // ACTIVATION-WORD: Blessing is not a condition StaticCondition reads (the stack path's
         // ActivationRestriction judges it), so the mana path would run the line ungated.
@@ -833,10 +849,8 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         } else {
             mana.unsupported << attributedParamReason(ability.api, QStringLiteral("param:ActivationLimit"));
         }
-        // A limited ability that is also gated by whose turn it is stays manual: the mana path does not read it.
-        if (ability.has(QStringLiteral("PlayerTurn"))) {
-            mana.unsupported << attributedParamReason(ability.api, QStringLiteral("param:PlayerTurn"));
-        }
+        // MANA-ACTIVATION-GATES: `PlayerTurn$` is no longer a refusal with a limit — it is read into
+        // mana.condition below (Vivi Ornitier's form), which the server checks at the tap beside the limit.
     }
     if (ability.has(QStringLiteral("Exhaust"))) {
         mana.exhaust =
