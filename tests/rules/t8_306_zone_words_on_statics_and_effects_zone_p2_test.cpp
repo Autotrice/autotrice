@@ -44,18 +44,18 @@ TEST(T8_306ZoneWordsP2, JumpStartGrantInGraveyardAndStackIsRead)
 
 TEST(T8_306ZoneWordsP2, JumpStartGrantInGraveyardAloneIsRead)
 {
-    const QStringList reasons = faceReasons(staticFace(
-        "S:Mode$ Continuous | Affected$ Instant.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Jump-start | "
-        "Description$ x"));
+    const QStringList reasons = faceReasons(
+        staticFace("S:Mode$ Continuous | Affected$ Instant.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Jump-start | "
+                   "Description$ x"));
     EXPECT_TRUE(reasons.isEmpty()) << joined(reasons);
 }
 
 TEST(T8_306ZoneWordsP2, JumpStartGrantInHandStaysManual)
 {
     // The hand reader runs no Jump-start: the zone word alone is not enough.
-    const QStringList reasons = faceReasons(staticFace(
-        "S:Mode$ Continuous | Affected$ Instant.YouOwn | AffectedZone$ Hand | AddKeyword$ Jump-start | "
-        "Description$ x"));
+    const QStringList reasons = faceReasons(
+        staticFace("S:Mode$ Continuous | Affected$ Instant.YouOwn | AffectedZone$ Hand | AddKeyword$ Jump-start | "
+                   "Description$ x"));
     EXPECT_FALSE(reasons.isEmpty());
 }
 
