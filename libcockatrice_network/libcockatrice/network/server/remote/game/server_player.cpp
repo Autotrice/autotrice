@@ -1247,6 +1247,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                         if (!paid.reason.isEmpty()) {
                             why.prepend(paid.reason);
                         }
+                        gaplog::recordGap(game, QStringLiteral("refused:plot-cost"), card->getName(),
+                                          QStringLiteral("plot"), {}, why.join(QStringLiteral("; ")),
+                                          QStringLiteral("activate"));
                         notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                         notice.set_reason(QStringLiteral("plotted: pay the plot cost by hand (%1)")
                                               .arg(why.join(QStringLiteral("; ")))
