@@ -1471,7 +1471,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     // `RememberObjects$ Valid <selector>`: the permanents matching the selector when the effect resolves.
     if (spec.rememberObjects.startsWith(QLatin1String("Valid "))) {
         spec.rememberValid = spec.rememberObjects.mid(6).trimmed();
-        const ValidSelector selector = ValidSelector::parse(spec.rememberValid);
+        const ValidSelector selector = ValidSelector::parse(spec.rememberValid, false, false, true);
         if (spec.rememberValid.isEmpty() || !selector.isSupported() || selector.usesDefender()) {
             spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.Valid"));
         } else {

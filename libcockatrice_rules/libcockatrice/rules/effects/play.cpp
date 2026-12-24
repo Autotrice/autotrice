@@ -122,6 +122,7 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                              "Amount",
                              "SuspendCast",
                              "ForgetPlayed",
+                             "RememberObjects",
                              "ReplaceGraveyard",
                              "ValidTgts",
                              "TgtZone",
@@ -245,6 +246,12 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     if (ability.has(QStringLiteral("SuspendCast")) &&
         ability.param(QStringLiteral("SuspendCast")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Play.SuspendCast"));
+    }
+    // REMEMBER-SAME: `RememberObjects$ Remembered` puts the already remembered cards back into the set they are
+    // in, so it changes nothing. Any other value names objects the Play handler does not store.
+    if (ability.has(QStringLiteral("RememberObjects")) &&
+        ability.param(QStringLiteral("RememberObjects")).trimmed() != QLatin1String("Remembered")) {
+        reasons.append(QStringLiteral("param:Play.RememberObjects"));
     }
     // FORGET-PLAYED: the cast card leaves Remembered, so later Remembered links only see what was not cast.
     if (ability.has(QStringLiteral("ForgetPlayed")) &&
