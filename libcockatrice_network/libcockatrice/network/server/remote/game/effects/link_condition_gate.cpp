@@ -701,6 +701,17 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                 return reason;
             }
             for (const Server_Card *card : cards) {
+                const bool offTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
+                if (ctx.targetLastKnown && !gate.parentTarget && gate.defined.kind == rules::DefinedSpec::Kind::Targeted &&
+                    cards.size() == 1 && offTable) {
+                    // CR 608.2h: the target left the battlefield after the plan: judge what it last was there.
+                    const rules::Match m = sel.matches(*ctx.targetLastKnown);
+                    if (m == rules::Match::Unknown) {
+                        return manual;
+                    }
+                    into += m == rules::Match::Yes ? 1 : 0;
+                    continue;
+                }
                 if (!tally(sel, card, remembered, into)) {
                     return manual;
                 }
@@ -814,7 +825,14 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
                 targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
                 writes.add(links.at(i));
             }
-            if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {
+            // CR 608.2h: a lone target that still stands on the battlefield now has its facts recorded, and the
+            // guard reads that record once an earlier link has moved it (gateReader, lastKnownTarget).
+            const Server_Card *lone = ctx.targets.size() == 1 ? ctx.targets.first().card : ctx.targetCard;
+            const bool recordable =
+                ctx.targetLastKnown ||
+                (lone && ctx.library && !lone->getFaceDown() && lone->getZone() &&
+                 lone->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && !gate.parentTarget);
+            if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield() && !recordable)) {
                 return manual;
             }
         }

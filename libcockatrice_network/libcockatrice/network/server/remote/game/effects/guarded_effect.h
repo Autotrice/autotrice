@@ -458,11 +458,20 @@ inline Reader gateReader(const QList<rules::ScriptAbility> &links, int index, co
     // are read where the move left them.
     auto remembered = planning.remembered ? std::make_shared<RememberedCards>(*planning.remembered)
                                           : std::shared_ptr<RememberedCards>();
-    return [copy, index, svars, remembered, planning](GameEventStorage &ges) {
+    // CR 608.2h: a gate on the chain's one target reads what it last was on the battlefield once an earlier link has
+    // moved it. The link has no target of its own, so the chain's single target stands in for it.
+    EffectPlanContext named = planning;
+    if (!named.targetCard && named.targets.size() == 1 && named.targets.first().card) {
+        named.targetCard = named.targets.first().card;
+        named.targetController = named.targets.first().controller;
+    }
+    const auto lastKnown = lastKnownTarget(named);
+    return [copy, index, svars, remembered, planning, lastKnown](GameEventStorage &ges) {
         if (planning.game) {
             planning.game->recomputeStatics(ges);
         }
         EffectPlanContext fresh = freshContext(planning);
+        fresh.targetLastKnown = lastKnown;
         fresh.remembered = remembered.get();
         fresh.svars = svars.get();
         fresh.players = serverrules::livePlayers(planning.game);

@@ -4284,11 +4284,16 @@ void checkChain(const CardFace &face,
             const bool targetMoveStable =
                 !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
                 linkfacts::selectorSurvivesMove(ability.param(QStringLiteral("ConditionPresent")));
-            const bool targetMovedGate = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
-                                         !targetMoveStable && !ownTargetLink &&
-                                         (flow.targetMoved || flow.writes.targetLinks > 1);
+            // CR 608.2h: the chain's one target has its facts recorded while the chain is planned, and the guard reads
+            // that record once an earlier link has moved it (a regenerated target still stands, so it is read live).
+            // Several targeting links keep the refusal.
             const bool isPausingLink = pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                        ability.api == QLatin1String("Surveil");
+            // A pausing link is resumed in a later segment that carries no record, so it keeps the refusal.
+            const bool targetRecorded = !gate.parentTarget && flow.writes.targetLinks <= 1 && !isPausingLink;
+            const bool targetMovedGate = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
+                                         !targetMoveStable && !ownTargetLink && !targetRecorded &&
+                                         (flow.targetMoved || flow.writes.targetLinks > 1);
             const bool pausesConditionHere = flow.plain && !flow.paused && !ability.has(QStringLiteral("Optional")) &&
                                              !remembered && !targetMovedGate && isPausingLink;
             // P1a: a pausing link's gate on the chain's target is measured when the pause is planned, before the
@@ -4301,7 +4306,8 @@ void checkChain(const CardFace &face,
             const bool plansOwnImprinted = plansImprintedCards(ability);
             const bool guardOk = guardedWhenReached(
                 face, ability,
-                ownTargetLink || ((!flow.targetMoved || targetMoveStable) && flow.writes.targetLinks <= 1 &&
+                ownTargetLink || ((!flow.targetMoved || targetMoveStable || targetRecorded) &&
+                                  flow.writes.targetLinks <= 1 &&
                                   !ability.has(QStringLiteral("ValidTgts"))),
                 rememberedGate || plansOwnRemembered, imprintedGate || plansOwnImprinted,
                 (flow.rememberedPlanned || plansOwnRemembered) && !flow.rememberedPending);
