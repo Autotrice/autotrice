@@ -2261,6 +2261,15 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         if (toDefender <= 0) {
             continue;
         }
+        // #2992: a counter line the server can't apply to the poison counters keeps the damage by hand.
+        if (infect || toxic > 0) {
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    library, serverrules::livePlayers(game), rules::ReplacementSpec::AddCounterEvent)) {
+                refuse(QStringLiteral("%1 changes how counters are put; send the damage by hand").arg(nameOf(replacer)),
+                       pid, cid);
+                continue;
+            }
+        }
         CombatAssignment *a = describeDamage(card, victim, toDefender, infect, lifelink);
         a->set_source_player_id(pid);
         a->set_trample_over(attack.blocked && !asUnblocked);
@@ -3432,17 +3441,18 @@ QString CombatResolver::deal(Server_Player *dealer,
             dealtAmount = amount;
             ResolveUndoStep undoStep;
             undoStep.playerId = victim->getPlayerId();
+            // #2992: the counter lines the server reads apply to poison counters from combat damage too. It is still
+            // damage dealt when they leave no counters.
+            const auto givePoison = [&](int count) {
+                const int landing = effectsupport::replacedPlayerCounterCount(
+                    library, serverrules::livePlayers(game), victim, QStringLiteral("poison"), count, controller);
+                return effectsupport::putPoisonCounters(ges, victim, landing, record.steps);
+            };
+            if (a.poison()) {
+                givePoison(dealtAmount);
+            }
             if (a.poison() && a.commander()) {
                 // Infect from a commander: poison counters and commander damage, no life loss (so no life mirror).
-                ResolveUndoStep poisonStep;
-                poisonStep.playerId = victim->getPlayerId();
-                poisonStep.kind = ResolveUndoStep::Counter;
-                poisonStep.counterId = victim->getPoisonCounterId();
-                poisonStep.delta = dealtAmount;
-                if (!victim->changeCounter(poisonStep.counterId, dealtAmount, ges)) {
-                    continue;
-                }
-                record.steps.append(poisonStep);
                 undoStep.kind = ResolveUndoStep::Counter;
                 undoStep.counterId = victim->getCommanderDamageCounterId(source);
                 undoStep.delta = dealtAmount;
@@ -3450,20 +3460,21 @@ QString CombatResolver::deal(Server_Player *dealer,
                 if (!victim->changeCounter(undoStep.counterId, dealtAmount, ges, false)) {
                     continue;
                 }
-            } else if (a.poison() || a.commander()) {
+                record.steps.append(undoStep);
+            } else if (a.commander()) {
                 // Commander damage goes through the counter only: the counter mirrors it onto life.
                 undoStep.kind = ResolveUndoStep::Counter;
-                undoStep.counterId =
-                    a.poison() ? victim->getPoisonCounterId() : victim->getCommanderDamageCounterId(source);
+                undoStep.counterId = victim->getCommanderDamageCounterId(source);
                 undoStep.delta = dealtAmount;
                 if (!victim->changeCounter(undoStep.counterId, dealtAmount, ges)) {
                     continue;
                 }
-            } else {
+                record.steps.append(undoStep);
+            } else if (!a.poison()) {
                 // S5c: combat damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
                 mutators::changeLife(victim, ges, -dealtAmount, &undoStep, true);
+                record.steps.append(undoStep);
             }
-            record.steps.append(undoStep);
             noteDamage(source, controller, victim, nullptr, dealtAmount);
             // KW-RENOWN (CR 702.111): combat damage to a player from a creature with Renown that is not renowned
             // yet puts that many +1/+1 counters on it and makes it renowned (the trigger sees the new state).
@@ -3496,16 +3507,10 @@ QString CombatResolver::deal(Server_Player *dealer,
             int toxic = 0;
             if (cmd.assignments_size() == 0 && toxicOf(combatKeywordsOf(library, source), toxic) && toxic > 0 &&
                 victim->getPoisonCounterId() != -1) {
-                ResolveUndoStep poisonStep;
-                poisonStep.playerId = victim->getPlayerId();
-                poisonStep.kind = ResolveUndoStep::Counter;
-                poisonStep.counterId = victim->getPoisonCounterId();
-                poisonStep.delta = toxic;
-                if (victim->changeCounter(poisonStep.counterId, toxic, ges)) {
-                    record.steps.append(poisonStep);
+                if (const int landed = givePoison(toxic); landed > 0) {
                     summary += QStringLiteral("; %1 gets %2 poison counter(s) from toxic")
                                    .arg(victim->getPlayerName())
-                                   .arg(toxic);
+                                   .arg(landed);
                 }
             }
             if (game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == victim->getPlayerId() &&

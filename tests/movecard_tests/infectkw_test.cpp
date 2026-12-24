@@ -95,6 +95,24 @@ const char *kScripts[][2] = {
     {"rat", "Name:Test Plague Rat\nManaCost:1 B\nTypes:Creature Rat\nPT:2/2\nK:Infect\n"},
     {"banner", "Name:Test Banner\nManaCost:2 B\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | "
                "AddKeyword$ Infect\n"},
+    {"snake", "Name:Test Snake\nManaCost:1 B\nTypes:Creature Snake\nPT:2/2\nK:Toxic:1\n"},
+    // #2992: Melira, the Living Cure's line, which the server can't apply.
+    {"cure", "Name:Test Cure\nManaCost:G W\nTypes:Creature Human\nPT:3/3\n"
+             "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCounterType$ POISON | "
+             "ReplaceWith$ OnlyOnePoison | Description$ only one\n"
+             "SVar:OnlyOnePoison:DB$ ReplaceCounter | ValidCounterType$ POISON | Amount$ 1 | "
+             "SubAbility$ DBImmediateTrigger\n"
+             "SVar:DBImmediateTrigger:DB$ ImmediateTrigger | Static$ True | Execute$ TrigEffect | "
+             "AfterReplacement$ True\n"
+             "SVar:TrigEffect:DB$ Effect | StaticAbilities$ NoMorePoison\n"
+             "SVar:NoMorePoison:Mode$ CantPutCounter | ValidPlayer$ You | CounterType$ POISON\n"},
+    {"outcast", "Name:Test Outcast\nManaCost:1 G\nTypes:Creature Human\nPT:2/2\n"
+                "S:Mode$ CantPutCounter | ValidPlayer$ You | CounterType$ POISON | Description$ no poison\n"},
+    {"winder", "Name:Test Winder\nManaCost:B G\nTypes:Creature Snake\nPT:2/3\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | "
+               "ReplaceWith$ AddOneMoreCounters | Description$ one more\n"
+               "SVar:AddOneMoreCounters:DB$ ReplaceCounter | Amount$ X\n"
+               "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
 };
 
 std::string makeDeck()
@@ -104,6 +122,9 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Plague Rat", "main");
         deck.addCard("Test Banner", "main");
+        for (const char *name : {"Test Snake", "Test Cure", "Test Outcast", "Test Winder"}) {
+            deck.addCard(name, "main");
+        }
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -211,7 +232,7 @@ protected:
     static Server_Card *table(Server_Player *player, const QString &name)
     {
         Server_Card *card = put(player, name);
-        if (card && (name == "Test Bear" || name == "Test Plague Rat")) {
+        if (card && (name == "Test Bear" || name == "Test Plague Rat" || name == "Test Snake")) {
             card->setPT("2/2");
         }
         return card;
@@ -340,6 +361,81 @@ TEST_F(InfectkwTest, AutomationOffRefusesTheDeal)
     GameEventStorage ges;
     EXPECT_EQ(deal(ges), Response::RespFunctionNotAllowed);
     EXPECT_EQ(poisonOf(players[1]), 0);
+}
+
+TEST_F(InfectkwTest, UnreadCounterLineLeavesInfectAndToxicCombatDamageToThePlayers)
+{
+    for (const char *name : {"Test Plague Rat", "Test Snake"}) {
+        SCOPED_TRACE(name);
+        startGame(true);
+        table(players[1], "Test Cure");
+        attack(table(players[0], name));
+        GameEventStorage ges;
+        EXPECT_EQ(deal(ges), Response::RespContextError);
+        EXPECT_EQ(poisonOf(players[1]), 0);
+        EXPECT_EQ(players[1]->getLifeTotal(), 40);
+        delete game;
+        game = nullptr;
+        for (int i = 0; i < 3; ++i) {
+            delete uis[i];
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+}
+
+TEST_F(InfectkwTest, UnreadCounterLineDoesNotStopPlainCombatDamage)
+{
+    startGame(true);
+    table(players[1], "Test Cure");
+    attack(table(players[0], "Test Bear"));
+    GameEventStorage ges;
+    ASSERT_EQ(deal(ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+}
+
+TEST_F(InfectkwTest, CounterLinesApplyToPoisonFromCombatDamage)
+{
+    startGame(true);
+    table(players[1], "Test Winder");
+    attack(table(players[0], "Test Plague Rat"));
+    GameEventStorage ges;
+    ASSERT_EQ(deal(ges), Response::RespOk);
+    EXPECT_EQ(poisonOf(players[1]), 3) << "two, plus one";
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(poisonOf(players[1]), 0);
+}
+
+TEST_F(InfectkwTest, CounterLinesApplyToPoisonFromToxic)
+{
+    startGame(true);
+    table(players[1], "Test Winder");
+    attack(table(players[0], "Test Snake"));
+    GameEventStorage ges;
+    ASSERT_EQ(deal(ges), Response::RespOk);
+    EXPECT_EQ(poisonOf(players[1]), 2) << "one, plus one";
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+}
+
+/// The player can't get poison counters, but the commander's damage is still dealt and counted.
+TEST_F(InfectkwTest, NoPoisonForAPlayerWhoCantGetItButCommanderDamageCounts)
+{
+    startGame(true);
+    table(players[1], "Test Outcast");
+    Server_Card *rat = table(players[0], "Test Plague Rat");
+    GameEventStorage reg;
+    players[0]->registerCommander(rat, &reg, true);
+    const int counterId = players[1]->getCommanderDamageCounterId(rat);
+    ASSERT_NE(counterId, -1);
+    attack(rat);
+    GameEventStorage ges;
+    ASSERT_EQ(deal(ges), Response::RespOk);
+    EXPECT_EQ(poisonOf(players[1]), 0);
+    EXPECT_EQ(players[1]->getCounters().value(counterId)->getCount(), 2);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(counterId)->getCount(), 0);
 }
 
 } // namespace
