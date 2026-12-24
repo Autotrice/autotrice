@@ -15,6 +15,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "player_edit_helpers.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -324,7 +325,7 @@ protected:
     Server_Card *creature(int player, const QString &name, const QString &pt)
     {
         Server_Card *card = put(players[player], name, ZoneNames::TABLE);
-        card->setPT(pt);
+        typePt(card, pt);
         return card;
     }
 

@@ -71,6 +71,18 @@ bool readAsLiveStatic(const ScriptAbility &line)
     return true;
 }
 
+/// TOP-CARD-GATE: the one reader of `TopCardOfLibraryIs$` for AbilityGrant and GainedAbilities. Returns false when the
+/// selector is unreadable (the caller refuses the line).
+bool readTopCardGate(const ScriptAbility &ability, bool &hasTopCard, ValidSelector &topCard)
+{
+    if (!ability.has(QStringLiteral("TopCardOfLibraryIs"))) {
+        return true;
+    }
+    hasTopCard = true;
+    topCard = ValidSelector::parse(ability.param(QStringLiteral("TopCardOfLibraryIs")).trimmed());
+    return topCard.unsupported.isEmpty();
+}
+
 } // namespace
 
 bool isGrantedCombatMode(const QString &mode)
@@ -101,7 +113,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         "Affected", "AffectedDefined", "AddAbility", "AddTrigger", "AddStaticAbility", "AddReplacementEffect",
         "AddReplacementEffects", "AddSVar", "AddKeyword", "AddPower", "AddToughness", "AddType", "AffectedZone",
         "EffectZone", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare", "PresentZone", "Condition", "Station",
-        "SetPower", "SetToughness", "SetColor",
+        "SetPower", "SetToughness", "SetColor", "TopCardOfLibraryIs",
         // STATIC-CONDITIONS: the rest of the gate StaticCondition reads (whose zone, a second count, a second
         // presence).
         "PresentPlayer", "PresentDefined", "CheckSecondSVar", "SecondSVarCompare", "IsPresent2", "PresentCompare2",
@@ -120,6 +132,9 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
+    }
+    if (!readTopCardGate(ability, result.hasTopCard, result.topCard)) {
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs")));
     }
     result.condition = StaticCondition::parse(ability);
     if (result.condition.conditional) {
@@ -232,6 +247,11 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     result.replacements = namesOf(ability, QStringLiteral("AddReplacementEffect")) +
                           namesOf(ability, QStringLiteral("AddReplacementEffects"));
     result.replacementStatics = !result.replacements.isEmpty() && !hasStation && grantorWalked;
+    // TOP-CARD-GATE: only AddAbility$ / AddTrigger$ are gated by the server; granted statics and replacements are read
+    // from the face's statics unconditionally, so the gate on such a line would be silently ignored.
+    if (result.hasTopCard && (!result.statics.isEmpty() || !result.replacements.isEmpty())) {
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs")));
+    }
     for (const QString &name : result.replacements) {
         const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
         const ReplacementSpec spec = ReplacementSpec::parse(grantorFace, line);
@@ -413,13 +433,9 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     }
     // TOP-CARD-GATE: "as long as the top card of your library is ..." is matched against the controller's live top
     // card, like KeywordGrant and PtStatic.
-    if (ability.has(QStringLiteral("TopCardOfLibraryIs"))) {
-        result.hasTopCard = true;
-        result.topCard = ValidSelector::parse(ability.param(QStringLiteral("TopCardOfLibraryIs")).trimmed());
-        if (!result.topCard.unsupported.isEmpty()) {
-            refuse(QStringLiteral("TopCardOfLibraryIs"),
-                   {attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs"))});
-        }
+    if (!readTopCardGate(ability, result.hasTopCard, result.topCard)) {
+        refuse(QStringLiteral("TopCardOfLibraryIs"),
+               {attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs"))});
     }
     // EffectZone$ is where the line is hosted; the walk reads it from any zone it hosts statics in.
     if (!effectZonesWalked(ability)) {
@@ -579,17 +595,6 @@ bool grantedCostPayable(const QString &costText)
         // UNATTACH-COST: the granting card comes off the permanent; the activation path pays it, asking nobody.
         if (part.kind == QLatin1String("Unattach") &&
             part.amountText.trimmed().startsWith(QLatin1String("OriginalHost"))) {
-            ++picks;
-            continue;
-        }
-        // COUNTER-COST: a fixed counter cost on the receiving permanent is paid by the activation path without
-        // asking anybody (it reads the part from the granted line). `All` / X amounts and a cost naming another
-        // host stay manual.
-        if ((part.kind == QLatin1String("AddCounter") || part.kind == QLatin1String("SubCounter")) &&
-            part.selector != QLatin1String("LOYALTY") && !part.amountIsX && part.amount >= 1 &&
-            part.amountText.trimmed() == QString::number(part.amount) &&
-            (part.description.isEmpty() || part.description == QLatin1String("CARDNAME") ||
-             part.description == QLatin1String("NICKNAME"))) {
             ++picks;
             continue;
         }

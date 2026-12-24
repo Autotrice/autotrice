@@ -899,3 +899,38 @@ Match SpentProvenance::atLeastFromSource(int id, int zoneChanges, int atLeast) c
 }
 
 } // namespace rules
+
+namespace rules
+{
+
+SpendSourceRule SpendSourceRule::parse(const QString &validSource, bool invert, const QString &effectZone)
+{
+    SpendSourceRule rule;
+    rule.present = true;
+    rule.invert = invert;
+    if (effectZone.trimmed() != QLatin1String("All")) {
+        // Only a spell's own rule (it works from the hand and the stack) is read: another host's would have to be
+        // matched against the spell.
+        rule.reasons.append(QStringLiteral("zone:") + effectZone.trimmed());
+    }
+    if (validSource.trimmed().isEmpty()) {
+        rule.reasons.append(QStringLiteral("valid:empty"));
+        return rule;
+    }
+    rule.source = ValidSelector::parse(validSource.trimmed());
+    for (const QString &why : rule.source.unsupported) {
+        rule.reasons.append(QStringLiteral("valid:") + why);
+    }
+    return rule;
+}
+
+Match SpendSourceRule::allows(const CardFacts &sourceFacts) const
+{
+    const Match m = source.matches(sourceFacts);
+    if (m == Match::Unknown || !invert) {
+        return m;
+    }
+    return m == Match::Yes ? Match::No : Match::Yes;
+}
+
+} // namespace rules

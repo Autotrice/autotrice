@@ -12,6 +12,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace rules
 {
@@ -100,6 +101,11 @@ struct CardFacts
     /// Opponent.IsCorrupted`, `Player.IsCorrupted`). Known only where the caller read the controller's counters.
     bool controllerIsCorruptedKnown = false;
     bool controllerIsCorrupted = false;
+    /// `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: the sources that dealt combat damage to the
+    /// card's controller this turn: one entry per distinct source. Known only where the
+    /// caller read the turn history (and it is not truncated).
+    bool controllerDamagersKnown = false;
+    std::vector<CardFacts> controllerDamagers;
     /// `ControllerControls<sel>[_<cmp><n>]`: how many permanents of each type word the card's controller controls,
     /// from one board pass. A selector not in the map counts as zero once the counts are known; without them the
     /// property answers Unknown, never No.
@@ -263,6 +269,10 @@ struct CardFacts
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
+    
+    /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even if it has since left combat (`attackingYouOrYourPWLKI`).
+    bool attackingYouLkiKnown = false;
+    bool attackingYouLki = false;
     /// COMBAT-REFS: what a caller read of the card's place in the current combat, for the combat-reference forms
     /// (`attacking <player spec>`, `IsGoaded`, `enlisted`, `attackingAlone`, `blockingAlone`, `attackersBandedWith`,
     /// `hadToAttackThisCombat`, `TriggeredAttackers`, `attackedYouThisTurn`). Each form answers Unknown unless its
@@ -333,6 +343,12 @@ struct CardFacts
     /// card state is not read; on the server a card it never saw evoked is not evoked.
     bool evokedKnown = false;
     bool evoked = false;
+    /// KW-BLITZ: `blitzed`: the permanent was cast for its blitz cost (CR 702.152); known as evokedKnown is.
+    bool blitzedKnown = false;
+    bool blitzed = false;
+    /// KW-DASH: `dashed`: the permanent was cast for its dash cost (CR 702.109); known as evokedKnown is.
+    bool dashedKnown = false;
+    bool dashed = false;
     /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the
     /// zone the spell was cast from (`hand`, `command`, ...). castFromKnown is false for a card the server did not see
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
@@ -510,6 +526,10 @@ struct CardFacts
     /// summoning sick). controlledSinceTurnKnown is false where the server does not read that flag.
     bool controlledSinceTurnKnown = false;
     bool controlledSinceTurnStart = false;
+    /// `cameUnderControlSinceLastUpkeep` (Echo): it came under its controller's control after that player's previous
+    /// upkeep began. cameUnderControlKnown is false where the server has no stamp (never answer "no echo due").
+    bool cameUnderControlKnown = false;
+    bool cameUnderControlSinceUpkeep = false;
     /// Q1b: `CastSaSource` / `CastSaSource$CardManaCost`: the card is the source of the resolving spell or ability
     /// (the plain form), or its mana cost is the source's (the `$CardManaCost` form). Each Known flag is set only where
     /// the caller could compare the card with the source; else the property is unanswerable.
@@ -614,6 +634,10 @@ struct CardFacts
     /// `harnessed`: the Mount/Vehicle is harnessed (a designation the server keeps on the permanent).
     bool harnessedKnown = false;
     bool harnessed = false;
+    /// `tributeDeclined`: the opponent was asked to pay tribute and declined (a record the server keeps on the
+    /// permanent; false while the Tribute was left to the player).
+    bool tributeDeclinedKnown = false;
+    bool tributeDeclined = false;
     /// `FullyUnlocked`: a Room whose doors are all unlocked (CR 709.5), from the permanent's unlocked doors.
     bool fullyUnlockedKnown = false;
     bool fullyUnlocked = false;
@@ -645,6 +669,9 @@ struct CardFacts
     bool nameless = false;
     bool manaCostKnown = false;
     QString manaCost;
+    /// `Mode$ Devotion | ValidPlayer$ You` statics this permanent carries: each adds one to its controller's devotion
+    /// to every colour (Altar of the Pantheon), read by Count$Devotion.
+    int devotionBonus = 0;
     /// True when the card is a split/Room card away from the stack and battlefield, so it definitively has both
     /// halves' names (CR 709.4b / 709.5c).
     bool nameBothHalves = false;
@@ -680,16 +707,16 @@ struct CardFacts
         bool known = false;
         QStringList colors;
     };
-    NameRef sourceNameRef;               ///< bare / `Self`
-    NameRef attachedHostNameRef;         ///< `Enchanted` / `Equipped`
-    NameRef yourGraveyardNames;          ///< `YourGraveyard`
-    NameRef graveyardNames;              ///< `Graveyard`
-    NameRef battlefieldNames;            ///< `Battlefield`
-    NameRef nonTokenNames;               ///< `NonToken` (nontoken permanents on the battlefield)
-    NameRef otherYourBattlefieldNames;   ///< `OtherYourBattlefield` (other permanents you control)
-    NameRef roomYouCtrlNames;            ///< `Room.YouCtrl` (unlocked door names of Rooms you control)
-    NameRef chosenCardNames;             ///< `ChosenCard` (names of the cards a ChooseCard link kept on the source)
-    NameRef imprintedNames;              ///< `Imprinted` (names of the cards imprinted on the source)
+    NameRef sourceNameRef;             ///< bare / `Self`
+    NameRef attachedHostNameRef;       ///< `Enchanted` / `Equipped`
+    NameRef yourGraveyardNames;        ///< `YourGraveyard`
+    NameRef graveyardNames;            ///< `Graveyard`
+    NameRef battlefieldNames;          ///< `Battlefield`
+    NameRef nonTokenNames;             ///< `NonToken` (nontoken permanents on the battlefield)
+    NameRef otherYourBattlefieldNames; ///< `OtherYourBattlefield` (other permanents you control)
+    NameRef roomYouCtrlNames;          ///< `Room.YouCtrl` (unlocked door names of Rooms you control)
+    NameRef chosenCardNames;           ///< `ChosenCard` (names of the cards a ChooseCard link kept on the source)
+    NameRef imprintedNames;            ///< `Imprinted` (names of the cards imprinted on the source)
     /// `ThisTurnCast`: the names of the spells cast this turn, for a Play pool that casts a card sharing one's name
     /// (Twinning Glass). The play handler supplies it; unknown where it did not.
     NameRef thisTurnCastNames;

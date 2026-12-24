@@ -70,6 +70,8 @@ struct TokenEffect
         TriggeredTarget,  ///< `TriggeredAttackedTarget`: what the triggering attacker attacks
         TriggeredDefender ///< `TriggeredDefender`: the player the triggering attacker attacks
     } attacking = Attacking::None;
+    /// `TokenBlocking$ TriggeredAttacker`: the tokens enter blocking the attacker of the trigger's event (Brimaz).
+    bool blockingTriggeredAttacker = false;
     int attackPlayerId = -1;       ///< Attacking::Player: the remembered player (-1 until a RepeatEach fills it in)
     bool attackPlaneswalkers = false; ///< "...that player or a planeswalker they control"
     PlayerSpec owner{PlayerSpec::Kind::You, QStringLiteral("You"), -1}; ///< `TokenOwner$` player specification.

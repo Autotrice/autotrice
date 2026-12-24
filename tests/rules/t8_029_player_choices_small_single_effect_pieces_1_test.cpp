@@ -81,6 +81,8 @@ TEST(T8_029PlayerChoices, ChooseNumberByAnotherPlayerStaysManual)
     EXPECT_TRUE(
         numberReasons("DB$ ChooseNumber | Defined$ TargetedAndYou | Min$ 1 | Max$ 3").contains("choosenumber:defined"));
     EXPECT_TRUE(numberReasons("DB$ ChooseNumber | Defined$ You | Min$ 1 | Max$ 3").isEmpty());
+    // t8-594: the enchanted permanent's controller is one player, found when the choice is made.
+    EXPECT_TRUE(numberReasons("DB$ ChooseNumber | Defined$ EnchantedController | ChooseAnyNumber$ True").isEmpty());
 }
 
 // choose:name-excludechosen (Garth One-Eye, The Disciple of Nissa): the offered list must drop the names

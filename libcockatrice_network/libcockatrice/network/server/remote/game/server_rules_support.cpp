@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/ability_change.h>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -352,6 +353,18 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
     auto script = std::make_shared<rules::CardScript>();
     script->faces.append(merged);
     return {cache.insert_or_assign(key, std::move(script)).first->second, 0};
+}
+
+static bool mutateLeavingFlag = false;
+
+bool mutateLeavingSupported()
+{
+    return mutateLeavingFlag;
+}
+
+void setMutateLeavingSupportedForTest(bool supported)
+{
+    mutateLeavingFlag = supported;
 }
 
 QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell)
@@ -1601,13 +1614,11 @@ void fillCombatRelations(rules::CardFacts &facts,
                 history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()));
             facts.combat.attackedYouThisTurnKnown = true;
             facts.combat.attackedYouThisTurn = attacked.contains(youPlayer->getPlayerId());
-            if (!attack) {
-                // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
-                // history kept the declaration (`attackingYouOrYourPWLKI`). A truncated history may have lost it:
-                // refuse rather than answer No.
-                attackingYou = attacked.contains(youPlayer->getPlayerId());
-                attackingYouKnown = !history->attackersTruncated || !attacked.isEmpty();
-            }
+            // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
+            // history kept the declaration (`attackingYouOrYourPWLKI`). A truncated history may have lost it:
+            // refuse rather than answer No.
+            facts.attackingYouLkiKnown = !history->attackersTruncated || !attacked.isEmpty();
+            facts.attackingYouLki = attacked.contains(youPlayer->getPlayerId());
         }
         facts.attackingYouKnown = attackingYouKnown;
         facts.attackingYou = attackingYou;
@@ -2718,6 +2729,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.exerted = card->getExerted();
         facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
         facts.evoked = card->isEvoked();
+        facts.blitzedKnown = true; // as evoked
+        facts.blitzed = card->isBlitzed();
+        facts.dashedKnown = true;
+        facts.dashed = card->isDashed();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
@@ -2764,6 +2779,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         if (card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
             facts.controlledSinceTurnKnown = true;
             facts.controlledSinceTurnStart = !card->getSummoningSick();
+            // ECHO: `cameUnderControlSinceLastUpkeep`: stamped after its controller's previous upkeep began. A card
+            // with no stamp (placed by hand) stays unknown.
+            const Server_AbstractPlayer *holder = card->getZone()->getPlayer();
+            if (holder && holder->getGame() && card->getControlStamp() != 0) {
+                facts.cameUnderControlKnown = true;
+                facts.cameUnderControlSinceUpkeep =
+                    card->getControlStamp() > holder->getGame()->getUpkeepMarks(holder->getPlayerId()).first;
+            }
         }
         // THIS-TURN-ENTERED: read the turn history's record of the card; unknown outside a game or with automation off.
         if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
@@ -3023,6 +3046,15 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
             facts.manaCostKnown = true;
             facts.manaCost = face->manaCost;
+            // Devotion statics work on the battlefield only, and not once the card has lost its abilities.
+            if (card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
+                const rules::CardFace *effective = faceOf(library, card);
+                for (const rules::ScriptAbility &line : effective ? effective->statics : face->statics) {
+                    if (line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion")) {
+                        ++facts.devotionBonus;
+                    }
+                }
+            }
             facts.keywordsKnown = true;
             facts.keywords = face->keywords;
             if (int bp = 0, bt = 0; basePtOf(library, card, bp, bt)) {
@@ -3052,7 +3084,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 !abilityLossWalkActive() && zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE &&
                 zone->getPlayer()->getGame()) {
                 const bool anyOwnPotential = !facts.keywords.isEmpty() || card->isSuspected() ||
-                                             card->getSuspendCastBy() >= 0 || cardMayHaveCounterKeywords(card);
+                                             card->getSuspendCastBy() >= 0 || card->hasEnterHaste() ||
+                                             cardMayHaveCounterKeywords(card);
                 if (anyOwnPotential || anyKeywordGrantOnBoard(zone->getPlayer()->getGame(), library)) {
                     bool unknown = false;
                     facts.keywords = combatKeywordsOf(library, card, &unknown);
@@ -3173,6 +3206,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.saddledThisTurnKnown = true;
                     facts.saddledThisTurn = card->isSaddled(game->getTurnEpoch());
                     // Harnessed and a Room's fully-unlocked state are designations the permanent carries.
+                    // KW-TRIBUTE: `Card.Self+tributeDeclined`: the opponent was asked and said no.
+                    facts.tributeDeclinedKnown = true;
+                    facts.tributeDeclined = card->isTributeDeclined();
                     facts.harnessedKnown = true;
                     facts.harnessed = card->isHarnessed();
                     facts.fullyUnlockedKnown = true;
@@ -3195,8 +3231,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             const QString &castFrom =
                 zone->getName() == ZoneNames::STACK ? card->getCastFromZone() : card->getEnteredCastFrom();
             if (!castFrom.isEmpty()) {
-                facts.teamworkKnown = true;
-                facts.teamwork = false;
+                const std::optional<bool> teamwork = rules::teamworkPaid(facts.keywords, card->getTeamwork());
+                facts.teamworkKnown = teamwork.has_value();
+                facts.teamwork = teamwork.value_or(false);
                 facts.escapedKnown = true;
                 bool hasEscape = false;
                 for (const QString &keyword : facts.keywords) {
@@ -3267,6 +3304,23 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.controllerIsCorruptedKnown = true;
             const Server_Counter *poison = controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
             facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
+            // `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: the distinct sources that dealt
+            // combat damage to that player this turn (one entry per source, however many times it hit).
+            const std::shared_ptr<const rules::TurnHistory> damageHistory =
+                controller->getGame() ? controller->getGame()->getTurnHistory() : nullptr;
+            if (damageHistory && !damageHistory->damageTruncated) {
+                facts.controllerDamagersKnown = true;
+                facts.controllerDamagers.clear(); // facts can be filled more than once
+                QSet<QPair<quintptr, int>> seen;
+                for (const rules::TurnDamageEvent &damage : damageHistory->damageEvents) {
+                    if (!damage.combat || damage.amount <= 0 || damage.recipientPlayerId != controller->getPlayerId() ||
+                        seen.contains(damage.source)) {
+                        continue;
+                    }
+                    seen.insert(damage.source);
+                    facts.controllerDamagers.push_back(damage.sourceFacts);
+                }
+            }
         }
         const QString &zoneName = zone->getName();
         if (zoneName == QLatin1String(ZoneNames::TABLE)) {
@@ -4823,6 +4877,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
         board.commanderCasts = commanderCastCount(controller);
+        board.spellsCastThisGame = controller->getGame()->spellsCastThisGame(controller->getPlayerId());
         // Only an automated game keeps this-turn history; otherwise those counts stay unknown (manual).
         if (controller->getGame()->getAutomateCardEffects()) {
             board.turnHistory = turnHistoryFor(controller->getGame());
@@ -5026,6 +5081,23 @@ rules::Match phaseGateHolds(Server_Game *game,
         if (!context->attackedHasMostLife) {
             return rules::Match::No;
         }
+    } else if (spec.designation == rules::TriggerSpec::DesignationCondition::AttackerHasUnattackedOpponent) {
+        // `Player.OpponentOf TriggeredAttackingPlayer+!Defending`: some other player in the game is not among the
+        // players this declaration attacks. Only the attack event names the attacker and the attacked players.
+        if (!context || !context->attackedPlayersKnown || context->attackerPlayerId < 0) {
+            return rules::Match::Unknown;
+        }
+        bool found = false;
+        for (const Server_Player *other : livePlayers(game)) {
+            if (other->getPlayerId() != context->attackerPlayerId &&
+                !context->attackedPlayerIds.contains(other->getPlayerId())) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return rules::Match::No;
+        }
     } else if (spec.designation != rules::TriggerSpec::DesignationCondition::None) {
         const bool initiative = spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
         const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE
@@ -5136,6 +5208,11 @@ rules::Match gateConditionHolds(Server_Game *game,
     }
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+    }
+    // The X the server charged when the source was cast (`Count$xPaid`, Ravenous): kept while it is on the battlefield.
+    if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+        source->getXPaid() >= 0) {
+        board.xPaid = source->getXPaid();
     }
     if (source) {
         board.sourceIdentity = reinterpret_cast<quintptr>(source); // Q1b: `CastSaSource` in cast-history counts

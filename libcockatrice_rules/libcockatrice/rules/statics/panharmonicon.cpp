@@ -19,6 +19,12 @@ bool checkPanharmonicon(const CardFace &, const ScriptAbility &ability, QStringL
     for (const QString &reason : spec.reasons) {
         reasons.append(QStringLiteral("static:Panharmonicon:") + reason);
     }
+    // `IsRemembered` is only read from an Effect's own static (effect_static.cpp); a permanent's `S:` line has no
+    // remembered set, so it would cover nothing.
+    if (spec.watcherRemembered) {
+        reasons.append(QStringLiteral("static:Panharmonicon:remembered-on-permanent"));
+        return true;
+    }
     return spec.isSupported();
 }
 

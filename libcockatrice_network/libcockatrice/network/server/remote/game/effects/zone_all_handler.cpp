@@ -189,8 +189,8 @@ private:
         }
     }
 
-    /// Same move as DestroyAll: one snapshot per card, a card controlled by someone else goes back to its owner's
-    /// battlefield first, and the undo is the core LeaveBattlefield undo.
+    /// Same move as DestroyAll: one snapshot per card, a card controlled by someone else goes straight to its
+    /// owner's zone (see effectsupport::leaveBattlefield), and the undo is the core LeaveBattlefield undo.
     void leaveBattlefield(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
     {
         QList<Move> live;
@@ -244,11 +244,8 @@ private:
             Server_Player *battlefield = m.holder;
             Server_Player *owner = m.owner;
             Server_Card *permanent = m.card;
-            if (battlefield != owner) {
-                effectsupport::moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), {permanent},
-                                         owner->getZones().value(ZoneNames::TABLE), 0);
-            }
-            moveOneCard(ges, owner, owner->getZones().value(ZoneNames::TABLE), permanent,
+            const Server_AbstractPlayer::CrossOwnerMoves cross(owner);
+            moveOneCard(ges, owner, battlefield->getZones().value(ZoneNames::TABLE), permanent,
                         owner->getZones().value(destination),
                         destination == ZoneNames::TABLE ? 0 : (toLibrary ? libraryX : -1),
                         destination == ZoneNames::TABLE ? kAutoTableRow : 0, exileFaceDown);
@@ -971,6 +968,14 @@ public:
             // `Card.IsRemembered`: what this resolve remembered (e.g. each player's ChooseCard in a RepeatEach).
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = facts.rememberedKnown && ctx.remembered->cards.contains(card);
+            // T8-601: `Card.IsImprinted`: the cards an earlier link of this resolve imprinted (DigUntil ImprintFound$).
+            // An ImprintFound$ link does not set `produced` (only Remember* does), and the source permanent keeps the
+            // cards earlier resolves imprinted, so both are read; the answer is known whenever the resolve has a
+            // memory.
+            facts.imprintedKnown = ctx.remembered != nullptr;
+            facts.isImprinted = facts.imprintedKnown &&
+                                (ctx.remembered->imprinted.contains(card) ||
+                                 (ctx.sourcePermanent && ctx.sourcePermanent->getImprintedCards().contains(card)));
             // `Card.nonChosenCard`: a ChooseCard link of this resolve keeps its picks on the plan until the resolve
             // runs (a spell has no permanent to keep them on), so they are read from there, not from the source.
             if (ctx.remembered && ctx.remembered->chosenProduced) {

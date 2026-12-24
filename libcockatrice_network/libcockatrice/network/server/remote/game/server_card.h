@@ -219,6 +219,10 @@ struct CardRulesState
     /// Not continuously controlled since its controller's turn began (rule 302.6). Z: any reset; R: summoning_sick
     /// on the battlefield; U: no, kept live (restoreCardState re-sends it as an attribute event).
     bool summoningSick = false;
+    /// ECHO: Server_Game::nextTimestamp() when the permanent last entered the battlefield or changed controller (0:
+    /// never stamped, e.g. a manual placement). Compared with the controller's upkeep marks for
+    /// `cameUnderControlSinceLastUpkeep`. Z: any reset; R: no; U: yes (whole-struct snapshot).
+    quint64 controlStamp = 0;
     /// HASTE-SICKNESS: the effective Haste last reported to clients (AttrHasHaste / has_haste), so a change is sent
     /// once. Z: any reset; R: has_haste (recomputed from the board); U: no, kept live (recomputed after the undo).
     bool hasteReported = false;
@@ -313,6 +317,9 @@ struct CardRulesState
     /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
     QString chosenColor;
+    /// The player a ChoosePlayer link (an ETB `Cursed Rack` choice) picked for this permanent; statics read it as
+    /// `Player.Chosen`. -1 = none. Z: any reset (resetPermanent); R: no; U: yes (whole struct).
+    int chosenPlayerId = -1;
     /// E6: the card name a NameCard effect chose for this permanent. Z: any reset except onto the stack; R: chosen
     /// (summary); U: yes.
     QString chosenName;
@@ -401,6 +408,11 @@ struct CardRulesState
     /// permanent may be gone when the card is cast. Z: cleared with foretoldEpoch; R: no; U: yes (whole-struct
     /// snapshot).
     QString foretoldGrantedCost;
+    /// KW-PLOT, server-only: the game's turn epoch in which this card was plotted (CR 702.170: exiled face up from its
+    /// owner's hand by the plot special action, or given Plotted), -1 when it was not. Read when the card is cast from
+    /// exile: on a later turn it is cast without paying its mana cost. Z: cleared on any zone change except exile ->
+    /// stack (the spell stays plotted while it is cast); R: no; U: yes (whole-struct snapshot).
+    int plottedEpoch = -1;
     /// KW-CLOAK (CR 701.58), server-only: this card was put onto the battlefield face down by `DB$ Cloak`, so it is a
     /// 2/2 creature and its controller may turn it face up for its mana cost if it is a creature card. Its ward {2}
     /// is read where a face-down permanent's keywords are (#1986). A manual face-down flip clears it. Read only while
@@ -462,6 +474,9 @@ struct CardRulesState
     /// KW-BARGAIN, server-only: the caster's answer, asked as the spell with K:Bargain resolves, to whether the
     /// bargain additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
     int bargained = -1;
+    /// KW-TEAMWORK, server-only: the caster's answer, asked as the spell with K:Teamwork is cast, to whether the
+    /// teamwork additional cost (tap creatures) is paid (-1: not asked, 0: no, 1: yes). Z, R, U as bargained.
+    int teamwork = -1;
     /// GIFT, server-only: who the caster promised the gift to when CostPayer asked (-2: unknown, a manual cast; -1: no
     /// gift; otherwise the opponent's player id). Z, R, U as timesKicked; copied by a copied spell (707.10).
     int giftPromisedTo = -2;
@@ -488,9 +503,15 @@ struct CardRulesState
     /// KW-BLITZ, server-only: CostPayer charged the card's blitz cost (CR 702.152), so its haste, dies-draw and
     /// end-step sacrifice riders run. Z, R, U as evoked.
     bool blitzed = false;
+    /// KW-DASH, server-only: CostPayer charged the card's dash cost (CR 702.109), so its haste and return to hand
+    /// apply. Z, R, U as evoked.
+    bool dashed = false;
     /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
     /// text. Z, R, U as evoked.
     bool overloaded = false;
+    /// KW-MUTATE, server-only: CostPayer charged the card's mutate cost (CR 702.140), so it merges with its target
+    /// as it resolves. Z, R, U as evoked.
+    bool mutateCast = false;
     /// COST-PAID-LKI, server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
     /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
     /// did not pay that part. Z: same as xPaid (a new stack entry, or a move to any zone but the stack and the
@@ -557,6 +578,19 @@ struct CardRulesState
     /// the permanent stays; a change of control keeps it. Z: any reset and any move off the battlefield; R: no
     /// (server-only until a client field exists); U: yes (whole-struct snapshot; the renown undo step clears it).
     bool renowned = false;
+    /// KW-RIOT (CR 702.136): the permanent entered with haste by its choice (Riot's `Animate | Keywords$ Haste |
+    /// Duration$ Permanent` branch). A property of this object, so a change of control keeps it. Z: any reset and any
+    /// move off the battlefield; R: no (server-only; grantedKeywordsOf recomputes haste from it); U: yes (whole-struct
+    /// snapshot; the enter-haste undo step clears it).
+    bool enterHaste = false;
+    /// KW-TRIBUTE (CR 702.104): the opponent paid tribute as this permanent entered (put the counters on it), which
+    /// "if tribute wasn't paid" reads. Z: any reset and any move off the battlefield; R: no (server-only); U: yes
+    /// (whole-struct snapshot; the tribute undo step clears it).
+    bool tributePaid = false;
+    /// KW-TRIBUTE: the opponent was asked and declined to pay (the "no counters" answer). "If tribute wasn't paid" reads
+    /// this, not the absence of tributePaid, so a Tribute left to the player (several opponents, a cancelled prompt)
+    /// never fires it on its own. Z: same as tributePaid; R: no; U: yes (the tribute undo step clears it).
+    bool tributeDeclined = false;
     /// TRIGGER-VALID-SADDLE (CR 702.171): the game's turn epoch in which this Mount was saddled, -1 when it never was.
     /// It is saddled while that epoch is the current one, so it ends with the turn without a cleanup step. Z: any move
     /// off the battlefield (a new object is not saddled); R: no (server-only, factsOf exposes it to `IsSaddled`
@@ -968,6 +1002,30 @@ public:
     {
         rules.renowned = value;
     }
+    bool hasEnterHaste() const
+    {
+        return rules.enterHaste;
+    }
+    void setEnterHaste(bool value)
+    {
+        rules.enterHaste = value;
+    }
+    bool isTributePaid() const
+    {
+        return rules.tributePaid;
+    }
+    void setTributePaid(bool value)
+    {
+        rules.tributePaid = value;
+    }
+    bool isTributeDeclined() const
+    {
+        return rules.tributeDeclined;
+    }
+    void setTributeDeclined(bool value)
+    {
+        rules.tributeDeclined = value;
+    }
     /// TRIGGER-VALID-SADDLE: saddled in the turn with epoch @p epoch (Server_Game::getTurnEpoch).
     bool isSaddled(int epoch) const
     {
@@ -1125,6 +1183,15 @@ public:
     void setForetoldEpoch(int epoch)
     {
         rules.foretoldEpoch = epoch;
+    }
+    /// KW-PLOT: the turn epoch the card was plotted in, -1 when it is not.
+    int getPlottedEpoch() const
+    {
+        return rules.plottedEpoch;
+    }
+    void setPlottedEpoch(int epoch)
+    {
+        rules.plottedEpoch = epoch;
     }
     int getXPaid() const
     {
@@ -1305,9 +1372,25 @@ public:
     {
         return rules.blitzed;
     }
+    bool isDashed() const
+    {
+        return rules.dashed;
+    }
+    void setDashed(bool value)
+    {
+        rules.dashed = value;
+    }
     void setBlitzed(bool value)
     {
         rules.blitzed = value;
+    }
+    bool isMutateCast() const
+    {
+        return rules.mutateCast;
+    }
+    void setMutateCast(bool value)
+    {
+        rules.mutateCast = value;
     }
     bool isOverloaded() const
     {
@@ -1425,6 +1508,14 @@ public:
     void setBargained(int bargained)
     {
         rules.bargained = bargained;
+    }
+    int getTeamwork() const
+    {
+        return rules.teamwork;
+    }
+    void setTeamwork(int teamwork)
+    {
+        rules.teamwork = teamwork;
     }
     void setKickerPaid(int kicks, bool buyback)
     {
@@ -1633,6 +1724,14 @@ public:
     void setPairedWith(Server_Card *partner)
     {
         rules.pairedWith = partner ? recordObject(partner) : RememberedObject{};
+    }
+    int getChosenPlayerId() const
+    {
+        return rules.chosenPlayerId;
+    }
+    void setChosenPlayerId(int id)
+    {
+        rules.chosenPlayerId = id;
     }
     void setChosenType(const QString &value)
     {
@@ -2105,6 +2204,14 @@ public:
     void setHasteReported(bool haste)
     {
         rules.hasteReported = haste;
+    }
+    quint64 getControlStamp() const
+    {
+        return rules.controlStamp;
+    }
+    void setControlStamp(quint64 stamp)
+    {
+        rules.controlStamp = stamp;
     }
     void setSummoningSick(bool sick)
     {

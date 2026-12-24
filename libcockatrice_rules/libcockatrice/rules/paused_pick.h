@@ -54,6 +54,9 @@ inline bool plainBeforePause(const QString &api)
         "Seek",
         "CopySpellAbility",
         "CopyPermanent",
+        // T8-593: the Goad / Animate that names the tokens a CopyPermanent remembered runs straight through.
+        "Goad",
+        "Animate",
         "ChooseCard",
         "ImmediateTrigger",
         // T8-512: a DigUntil after a shuffle reveals from the library the pause was made for.
@@ -181,6 +184,12 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
         if (ignored.contains(pair.first)) {
             continue;
         }
+        // The cards the pick took are remembered when the resumed segment plans the link (the server's pick arm reads
+        // the flag for every planned link), so the flag asks nothing more of the player.
+        if (value == QLatin1String("True") &&
+            pair.first == (discard ? QStringLiteral("RememberDiscarded") : QStringLiteral("RememberSacrificed"))) {
+            continue;
+        }
         if (pair.first == validKey) {
             if (value.isEmpty() ||
                 (!discard && (value == QLatin1String("Self") || value == QLatin1String("Card.Self")))) {
@@ -202,7 +211,17 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
             }
             continue;
         }
+        // T8-592: `Destroy$ True` destroys the picked permanents instead of sacrificing them; the server's
+        // sacrifice arm reads it the same way when the paused segment resumes.
+        if (!discard && pair.first == QLatin1String("Destroy") && value == QLatin1String("True")) {
+            continue;
+        }
         if (pair.first == QLatin1String("Defined")) {
+            // T8-592: ParentTarget is the earlier link's targeted player; the resumed segment carries that target
+            // (the server resolves it the same way as for an unpaused link).
+            if (value == QLatin1String("ParentTarget")) {
+                continue;
+            }
             if (PlayerSpec::parse(value).kind == PlayerSpec::Kind::Unsupported) {
                 return false;
             }

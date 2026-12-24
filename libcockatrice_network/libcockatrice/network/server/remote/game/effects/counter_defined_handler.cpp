@@ -13,6 +13,7 @@
 #include "../server_cardzone.h"
 #include "../server_counter.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
@@ -70,13 +71,40 @@ struct Subject
     int count = 0; ///< counters that land here, after counter replacements (COUNTER-REPLACE)
 };
 
+/// PLACER: while it lives, counter placements are noted as @p placerId's (`Placer$`; -1 keeps the resolving player).
+class PlacerScope
+{
+public:
+    PlacerScope(Server_Game *_game, int placerId)
+        : game(placerId >= 0 ? _game : nullptr), before(game ? game->setCounterActor(placerId) : -1)
+    {
+    }
+    ~PlacerScope()
+    {
+        if (game) {
+            game->setCounterActor(before);
+        }
+    }
+    PlacerScope(const PlacerScope &) = delete;
+    PlacerScope &operator=(const PlacerScope &) = delete;
+
+private:
+    Server_Game *game;
+    int before;
+};
+
 /// Puts @p count counters of @p type on each subject that is still on its battlefield and, for Monstrosity, marks it.
 class CounterDefinedEffect : public PlannedEffect
 {
 public:
-    CounterDefinedEffect(QList<Subject> _subjects, QString _type, bool _adapt, bool _monstrosity, int _number)
+    CounterDefinedEffect(QList<Subject> _subjects,
+                         QString _type,
+                         bool _adapt,
+                         bool _monstrosity,
+                         int _number,
+                         int _placerId)
         : subjects(std::move(_subjects)), type(std::move(_type)), adapt(_adapt), monstrosity(_monstrosity),
-          number(_number)
+          number(_number), placerId(_placerId)
     {
     }
 
@@ -102,7 +130,10 @@ public:
             cmd.set_counter_type(type.toStdString());
             cmd.set_counter_value(before + subject.count);
             ResponseContainer rc(0);
-            subject.controller->cmdSetCardCounter(cmd, rc, ges);
+            {
+                const PlacerScope scope(subject.controller->getGame(), placerId);
+                subject.controller->cmdSetCardCounter(cmd, rc, ges);
+            }
             const int delta = subject.card->getCounter(counterId) - before;
             if (delta != 0) {
                 ResolveUndoStep undoStep;
@@ -150,7 +181,8 @@ private:
     QString type;
     bool adapt;
     bool monstrosity;
-    int number; ///< the link's amount before counter replacements
+    int number;   ///< the link's amount before counter replacements
+    int placerId; ///< PLACER: who puts the counters; -1 is the resolving player
 };
 
 /// PLAYER-COUNTERS: counters of a player kind (energy, experience, poison, ticket; rules::playerCounterName) on each
@@ -160,9 +192,10 @@ private:
 class PlayerCounterEffect : public PlannedEffect
 {
 public:
-    /// REPLACE-QW-2: @p _amounts holds each player's own count, after their replacement lines.
-    PlayerCounterEffect(QList<Server_Player *> _players, QString _name, QList<int> _amounts)
-        : players(std::move(_players)), name(std::move(_name)), amounts(std::move(_amounts))
+    /// REPLACE-QW-2: @p _amounts holds each player's own count, after their replacement lines. @p _placerId as for
+    /// CounterDefinedEffect.
+    PlayerCounterEffect(QList<Server_Player *> _players, QString _name, QList<int> _amounts, int _placerId = -1)
+        : players(std::move(_players)), name(std::move(_name)), amounts(std::move(_amounts)), placerId(_placerId)
     {
     }
 
@@ -207,6 +240,7 @@ public:
                 // paying or losing counters is what `Count$CountersRemovedThisTurn` tallies.
                 if (Server_Game *game = p->getGame()) {
                     if (change > 0) {
+                        const PlacerScope scope(game, placerId);
                         game->notePlayerCounterEvent(p->getPlayerId(), name, change);
                     } else {
                         game->notePlayerCountersRemoved(p->getPlayerId(), name, -change);
@@ -226,6 +260,7 @@ private:
     QList<Server_Player *> players;
     QString name;
     QList<int> amounts;
+    int placerId;
 };
 
 /// RemoveCounterAll: removes counters from every permanent found at plan time. @p _kind empty means every kind;
@@ -239,15 +274,15 @@ public:
         Server_Player *controller;
     };
 
-    RemoveCounterAllEffect(QList<Entry> _entries, QString _kind, int _number)
-        : entries(std::move(_entries)), kind(std::move(_kind)), number(_number)
+    RemoveCounterAllEffect(QList<Entry> _entries, QString _kind, int _number, QString _zone = ZoneNames::TABLE)
+        : entries(std::move(_entries)), kind(std::move(_kind)), number(_number), zone(std::move(_zone))
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         for (const Entry &entry : entries) {
-            Server_CardZone *table = entry.controller->getZones().value(ZoneNames::TABLE);
+            Server_CardZone *table = entry.controller->getZones().value(zone);
             if (!table || table->getCard(entry.card->getId()) != entry.card) {
                 continue;
             }
@@ -263,16 +298,22 @@ public:
                     continue;
                 }
                 const QString type = entry.card->getCounterType(counterId);
-                Command_SetCardCounter cmd;
-                cmd.set_zone(ZoneNames::TABLE);
-                cmd.set_card_id(entry.card->getId());
-                if (!type.isEmpty()) {
-                    cmd.set_counter_type(type.toStdString());
+                if (zone != QLatin1String(ZoneNames::TABLE)) {
+                    // ZONE-FILTER: a card in exile has no coordinates, so no client command: set the counter directly.
+                    (void)mutators::setCardCounterByType(ges, entry.controller->getPlayerId(), table, entry.card, type,
+                                                         number < 0 ? 0 : qMax(0, before - number));
+                } else {
+                    Command_SetCardCounter cmd;
+                    cmd.set_zone(ZoneNames::TABLE);
+                    cmd.set_card_id(entry.card->getId());
+                    if (!type.isEmpty()) {
+                        cmd.set_counter_type(type.toStdString());
+                    }
+                    cmd.set_counter_id(counterId);
+                    cmd.set_counter_value(number < 0 ? 0 : qMax(0, before - number));
+                    ResponseContainer rc(0);
+                    entry.controller->cmdSetCardCounter(cmd, rc, ges);
                 }
-                cmd.set_counter_id(counterId);
-                cmd.set_counter_value(number < 0 ? 0 : qMax(0, before - number));
-                ResponseContainer rc(0);
-                entry.controller->cmdSetCardCounter(cmd, rc, ges);
                 const int delta = entry.card->getCounter(counterId) - before;
                 if (delta != 0) {
                     ResolveUndoStep undoStep;
@@ -281,6 +322,9 @@ public:
                     undoStep.cardId = entry.card->getId();
                     undoStep.counterId = counterId;
                     undoStep.counterType = Server_Card::normalizeCounterType(type);
+                    if (zone != QLatin1String(ZoneNames::TABLE)) {
+                        undoStep.counterZone = zone;
+                    }
                     undoStep.delta = delta;
                     undoSteps.append(undoStep);
                 }
@@ -292,6 +336,7 @@ private:
     QList<Entry> entries;
     QString kind;
     int number;
+    QString zone;
 };
 
 /// A PutCounter of a player counter kind whose Defined$ is a player form rather than a card form.
@@ -439,10 +484,14 @@ public:
             out.effects.append(std::make_shared<PlayerCounterEffect>(who, kind, amounts));
             return {};
         }
+        Server_Player *placer = nullptr;
+        if (const QString why = definedresolver::resolvePlacer(link, ctx, placer); !why.isEmpty()) {
+            return why;
+        }
         // REPLACE-QW-2: "one more" lines about a player (`ValidPlayer$ You`), per player that gets the counters.
         for (const Server_Player *p : who) {
             amounts.append(ctx.library ? effectsupport::replacedPlayerCounterCount(*ctx.library, ctx.players, p, kind,
-                                                                                   count, ctx.caster)
+                                                                                   count, placer ? placer : ctx.caster)
                                        : count);
         }
         rememberTotal(amounts);
@@ -456,7 +505,8 @@ public:
                 }
             }
         }
-        out.effects.append(std::make_shared<PlayerCounterEffect>(who, kind, amounts));
+        out.effects.append(
+            std::make_shared<PlayerCounterEffect>(who, kind, amounts, placer ? placer->getPlayerId() : -1));
         return {};
     }
 
@@ -619,8 +669,12 @@ public:
             return QStringLiteral("ValidCards$ %1 is not resolved by the server yet").arg(valid);
         }
         QList<RemoveCounterAllEffect::Entry> entries;
+        // ZONE-FILTER: `ValidZone$ Exile` scans exile (suspended cards) instead of the battlefield.
+        const QString scanZone = link.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String("Exile")
+                                     ? QString::fromLatin1(ZoneNames::EXILE)
+                                     : QString::fromLatin1(ZoneNames::TABLE);
         for (Server_Player *p : ctx.players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            Server_CardZone *table = p->getZones().value(scanZone);
             for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                 if (!serverrules::exists(permanent)) {
                     continue; // phased out
@@ -661,7 +715,7 @@ public:
             }
         }
         if (!entries.isEmpty()) {
-            out.effects.append(std::make_shared<RemoveCounterAllEffect>(entries, kind, number));
+            out.effects.append(std::make_shared<RemoveCounterAllEffect>(entries, kind, number, scanZone));
         }
         return {};
     }
@@ -1027,6 +1081,10 @@ public:
                 return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
             }
         }
+        Server_Player *placer = nullptr;
+        if (const QString why = definedresolver::resolvePlacer(link, ctx, placer); !why.isEmpty()) {
+            return why;
+        }
         int totalAdded = 0; // counters that really land, for RememberAmount
         for (auto it = placed.cbegin(); it != placed.cend(); ++it) {
             for (int i = 0; i < subjects.size(); ++i) {
@@ -1034,13 +1092,15 @@ public:
                 // CHOICES-PICK: a divided pick gives each chosen permanent its own share of the total.
                 const int base = splitChosen ? shares.value(i, 0) : it.value();
                 // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
-                subject.count =
-                    ctx.library ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject.card,
-                                                                      subject.controller, it.key(), base, ctx.caster)
-                                : base;
+                subject.count = ctx.library
+                                    ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject.card,
+                                                                          subject.controller, it.key(), base,
+                                                                          placer ? placer : ctx.caster)
+                                    : base;
                 totalAdded += subject.count;
             }
-            out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, it.key(), adapt, monstrosity, count));
+            out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, it.key(), adapt, monstrosity, count,
+                                                                      placer ? placer->getPlayerId() : -1));
             // RememberCards$ remembers every subject; RememberPut$ those this kind of counter lands on (a counter
             // prevention can cut it to none). Planning-time bookkeeping, undone with the resolve's plan.
             if (ctx.remembered && (rememberAll || rememberPut)) {

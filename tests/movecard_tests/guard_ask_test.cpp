@@ -79,22 +79,29 @@ public:
     }
 };
 
+const char *const kDraw = "Draw | NumCards$ 1";
+// The top card of the library goes to the hand, which planning doesn't count.
+const char *const kDig = "Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Hand";
 
-// A draw, then an optional cast of a card from hand behind a condition on the hand size. The compare is the only
-// difference between the spells.
-std::string spell(const char *name, const char *compare)
+// A draw (or @p first), then an optional cast of a card from hand behind a condition on the hand size.
+std::string spell(const char *name, const char *compare, const char *first = kDraw)
 {
-    return std::string("Name:") + name + "\nManaCost:no cost\nTypes:Sorcery\n"
-           "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBCast | SpellDescription$ Draw, then maybe cast.\n"
+    return std::string("Name:") + name +
+           "\nManaCost:no cost\nTypes:Sorcery\n"
+           "A:SP$ " +
+           first +
+           " | SubAbility$ DBCast | SpellDescription$ Draw, then maybe cast.\n"
            "SVar:DBCast:DB$ Play | Valid$ Card.YouOwn | ValidZone$ Hand | ValidSA$ Spell | WithoutManaCost$ True | "
-           "Optional$ True | ConditionCheckSVar$ X | ConditionSVarCompare$ " + compare + "\n"
+           "Optional$ True | ConditionCheckSVar$ X | ConditionSVarCompare$ " +
+           compare +
+           "\n"
            "SVar:X:Count$ValidHand Card.YouOwn\n";
 }
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Never", "Test Always", "Test Later"}) {
+    for (const char *name : {"Test Never", "Test Always", "Test Sooner", "Test Later"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -134,7 +141,8 @@ protected:
         rng = &testRng;
         server.library.addScript("never", QString::fromStdString(spell("Test Never", "LE0")));
         server.library.addScript("always", QString::fromStdString(spell("Test Always", "GE1")));
-        server.library.addScript("later", QString::fromStdString(spell("Test Later", "GE2")));
+        server.library.addScript("later", QString::fromStdString(spell("Test Later", "GE2", kDig)));
+        server.library.addScript("sooner", QString::fromStdString(spell("Test Sooner", "GE2")));
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -310,9 +318,21 @@ TEST_F(GuardAskTest, UndoRestoresAsOneUnit)
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Never"), 1);
 }
 
-/// A bear in hand is the one candidate. Planning reads one card in hand (it does not count the draw), so the step is
-/// expected to be skipped; the draw makes it two when the step runs. The step is reported as "do it by hand", never
-/// silently skipped, asks nothing, and the draw is undone with the rest.
+/// #3109: the draw before it makes the condition true, and planning counts the drawn card, so the question is asked.
+TEST_F(GuardAskTest, ConditionTheDrawMakesTrueStillAsks)
+{
+    startGame();
+    GameEventStorage ges;
+    cast("Test Sooner", ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(players[0], 0);
+    EXPECT_EQ(partialNotices(ges), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bear"), 1);
+}
+
+/// A bear in hand is the one candidate. Planning reads one card in hand (it does not count what a Dig puts there), so
+/// the step is expected to be skipped; the Dig makes it two when the step runs. The step is reported as "do it by
+/// hand", never silently skipped, asks nothing, and the Dig is undone with the rest.
 TEST_F(GuardAskTest, ConditionThatUnexpectedlyHoldsIsReportedNotSkipped)
 {
     startGame();

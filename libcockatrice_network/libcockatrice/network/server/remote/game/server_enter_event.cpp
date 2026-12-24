@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_attach.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -44,6 +45,7 @@
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -163,7 +165,8 @@ bool anyKeywordModifiersLookahead(Server_Game *game,
             if (excluded.contains(perm)) {
                 continue;
             }
-            if (!perm->getCopyMods().addKeywords.isEmpty() || perm->isSuspected() || perm->getSuspendCastBy() >= 0) {
+            if (!perm->getCopyMods().addKeywords.isEmpty() || perm->isSuspected() || perm->getSuspendCastBy() >= 0 ||
+                perm->hasEnterHaste()) {
                 return true;
             }
             for (const QString &type : perm->getCounterTypes()) {
@@ -1279,6 +1282,45 @@ QString preMoveCardKey(const Server_Card *card)
     return QStringLiteral("p%1c%2").arg(playerId).arg(card ? card->getId() : -1);
 }
 
+// CR 702.145b: a daybound permanent entering while it is night enters with its night face up. Empty when none.
+QString nightEntryFaceOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!game || !card || game->getDayTime() != Server_Game::DayTime::Night || card->getFaceDown() ||
+        !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty()) {
+        return {};
+    }
+    const auto lookup = library.find(card->getName());
+    if (!lookup) {
+        return {};
+    }
+    for (const rules::CardFace &scriptFace : lookup.script->faces) {
+        if (rules::DayNightKeywords::parse(scriptFace).nightbound) {
+            return scriptFace.name;
+        }
+    }
+    return {};
+}
+
+/// Turns the entering card to its night face before any enter replacement reads its characteristics.
+void turnNightFaceUpOnEntry(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            Server_Player *controller,
+                            Server_Card *card,
+                            GameEventStorage &ges)
+{
+    Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (!table || !table->getCards().contains(card)) {
+        return;
+    }
+    const QString wanted = nightEntryFaceOf(game, library, card);
+    if (wanted.isEmpty() || card->getActiveFace() == wanted) {
+        return;
+    }
+    controller->setCardAttrHelper(ges, controller->getPlayerId(), table->getName(), card->getId(), AttrActiveFace,
+                                  wanted);
+    serverrules::invalidateActiveEvalCache(game);
+}
+
 const rules::CardFace *
 projectedFaceOf(const rules::CardScriptLibrary &library, const PreMoveEnterItem &item, const EnterPlan &plan)
 {
@@ -1492,8 +1534,9 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         const QString castFrom =
             !item.card->getEnteredCastFrom().isEmpty() ? item.card->getEnteredCastFrom() : item.card->getCastFromZone();
         if (!castFrom.isEmpty()) {
-            facts.teamworkKnown = true;
-            facts.teamwork = false;
+            const std::optional<bool> teamwork = rules::teamworkPaid(facts.keywords, item.card->getTeamwork());
+            facts.teamworkKnown = teamwork.has_value();
+            facts.teamwork = teamwork.value_or(false);
             facts.escapedKnown = true;
             bool hasEscape = false;
             for (const QString &keyword : facts.keywords) {
@@ -1503,6 +1546,10 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         }
         facts.evokedKnown = true;
         facts.evoked = item.card->isEvoked();
+        facts.blitzedKnown = true;
+        facts.blitzed = item.card->isBlitzed();
+        facts.dashedKnown = true;
+        facts.dashed = item.card->isDashed();
         facts.surgedKnown = true;
         facts.surged = item.card->isSurged();
         facts.castFromKnown = !item.card->getCastFromZone().isEmpty();
@@ -1619,6 +1666,10 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     facts.solved = card->isSolved();
     facts.evokedKnown = true;
     facts.evoked = card->isEvoked();
+    facts.blitzedKnown = true;
+    facts.blitzed = card->isBlitzed();
+    facts.dashedKnown = true;
+    facts.dashed = card->isDashed();
     facts.surgedKnown = true;
     facts.surged = card->isSurged();
     const QString castZone =
@@ -1628,8 +1679,9 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     if (!castZone.isEmpty()) {
         // T6U-CAST-FLAGS: the server never offers the teamwork additional cost, so a cast it saw was not cast
         // that way; an escape is a graveyard cast of a card with the Escape ability (CR 702.138b).
-        facts.teamworkKnown = true;
-        facts.teamwork = false;
+        const std::optional<bool> teamwork = rules::teamworkPaid(facts.keywords, card->getTeamwork());
+        facts.teamworkKnown = teamwork.has_value();
+        facts.teamwork = teamwork.value_or(false);
         facts.escapedKnown = true;
         bool hasEscape = false;
         for (const QString &keyword : facts.keywords) {
@@ -2887,6 +2939,40 @@ QList<Server_Card *> preMoveDevourCandidates(const rules::CardScriptLibrary &lib
     return candidates;
 }
 
+/// Whether a type line that works in several zones (`AffectedZone$ All`: Conspiracy, Maskwood Nexus) could apply to the
+/// entering permanent. evaluateEnterLookahead leaves those lines out, so its creature types can't be relied on then.
+/// Only for a @p lookahead whose types are otherwise certain: a line for lands doesn't count for a creature.
+bool typeLineInSeveralZonesMayApply(Server_Game *game,
+                                    const rules::CardScriptLibrary &library,
+                                    const EnterLookahead &lookahead,
+                                    const Server_Player *controller,
+                                    const Server_Card *entering,
+                                    const QSet<const Server_Card *> &excludedFromBoard)
+{
+    for (const Server_Player *player : serverrules::livePlayers(game)) {
+        for (const Server_Card *holder : serverrules::permanentsOf(player)) {
+            const rules::CardFace *face = excludedFromBoard.contains(holder) || holder->getFaceDown()
+                                              ? nullptr
+                                              : serverrules::printedFaceOf(library, holder);
+            for (const rules::ScriptAbility &ability : face ? face->statics : QList<rules::ScriptAbility>()) {
+                if (!rules::changesTypes(ability) || hasBattlefieldEffectZone(ability) ||
+                    !rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
+                    continue;
+                }
+                const rules::CardFacts facts =
+                    holderFactsForLookahead(lookahead, library, controller, player, entering, holder);
+                QStringList why;
+                const rules::ValidSelector affected =
+                    rules::ValidSelector::parse(rules::continuousAffectedSelector(ability, why));
+                if (!why.isEmpty() || !affected.isSupported() || matchQuietly(affected, facts) != rules::Match::No) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 bool evaluatePreMoveTapAndUntap(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const PreMoveEnterItem &item,
@@ -3137,6 +3223,8 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                 pspec.min = 1;
                 pspec.max = 1;
                 pspec.text = QStringLiteral("Reveal a card from your hand so %1 enters untapped?").arg(cardLabel);
+                // The number of matching cards in hand is hidden information; do not leak it through total (#3165).
+                pspec.hidesAmounts = true;
                 for (const auto &choice : choices) {
                     pspec.options.append({choice.first, choice.second});
                 }
@@ -3783,6 +3871,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
                 pending.cardId = card->getId();
                 pending.cardName = card->getName();
                 pending.enterTapUnlessReveal = true;
+                pending.spec.hidesAmounts = true;
                 pending.spec.kind = PromptSpec::UnlessPay;
                 pending.spec.responderId = playerId;
                 pending.spec.min = 1;
@@ -3829,6 +3918,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         card->getFaceDown() || card->isOfferedTrigger()) {
         return;
     }
+    turnNightFaceUpOnEntry(game, library, controller, card, ges);
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     if (!face) {
         return;
@@ -4168,6 +4258,18 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
     }
 }
 
+/// KW-RIOT: true when every branch of the enter choice puts a counter or animates (haste), not a self-Clone form.
+static bool riotBranchesOnly(const rules::CardFace &face, const rules::EtbChooseSpec &spec)
+{
+    for (const QString &name : spec.branchSvars) {
+        const QString api = rules::ScriptAbility::parse(face.svars.value(name)).api;
+        if (api != QLatin1String("PutCounter") && api != QLatin1String("Animate") && api != QLatin1String("Pump")) {
+            return false;
+        }
+    }
+    return !spec.branchSvars.isEmpty();
+}
+
 bool EnterBatch::planPreMove(Server_Game *game,
                              const rules::CardScriptLibrary &library,
                              const QList<PreMoveEnterItem> &items,
@@ -4191,7 +4293,10 @@ bool EnterBatch::planPreMove(Server_Game *game,
         plan.displayName =
             !item.displayName.isEmpty() ? item.displayName : (item.card ? item.card->getName() : item.tokenScript);
         plan.faceDown = item.faceDown;
-        plan.backFaceUp = !item.initialFace.isEmpty();
+        if (plan.initialFace.isEmpty() && !plan.faceDown && !plan.token) {
+            plan.initialFace = nightEntryFaceOf(game, library, item.card);
+        }
+        plan.backFaceUp = !plan.initialFace.isEmpty();
     }
 
     if (!game || !game->getAutomateCardEffects() || items.isEmpty()) {
@@ -4383,7 +4488,97 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                                      QStringLiteral("enters with a choice"),
                                                      QStringLiteral("enter-copy")});
                         break;
+                    } else if (!spec.branchSvars.isEmpty() && riotBranchesOnly(*face, spec)) {
+                        // KW-RIOT: a counter or haste, asked like the Command_MoveCard enter prompt.
+                        PromptSpec pspec;
+                        pspec.kind = PromptSpec::PickMode;
+                        pspec.responderId = controller->getPlayerId();
+                        if (spec.opponentChooses()) {
+                            // KW-TRIBUTE: the one opponent answers; with several opponents the card stays manual.
+                            int opponentId = -1;
+                            int opponents = 0;
+                            for (Server_Player *p : serverrules::livePlayers(game)) {
+                                if (p != controller) {
+                                    ++opponents;
+                                    opponentId = p->getPlayerId();
+                                }
+                            }
+                            if (opponents != 1) {
+                                plan.usedLines.insert(chooseKey);
+                                plan.manualFallback = true;
+                                plan.deferredNotices.append(
+                                    {QStringLiteral("the opponent to choose is not a single player"),
+                                     QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                                break;
+                            }
+                            pspec.responderId = opponentId;
+                        }
+                        pspec.min = 1;
+                        pspec.max = 1;
+                        pspec.text = spec.opponentChooses() ? QStringLiteral("Pay tribute for %1?").arg(cardLabel)
+                                                            : QStringLiteral("Choose what %1 enters as").arg(cardLabel);
+                        for (const QString &name : spec.branchSvars) {
+                            const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
+                            pspec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
+                        }
+                        QStringList keys;
+                        if (!ask(pspec, keys)) {
+                            return false;
+                        }
+                        if (keys.size() != 1 || !spec.branchSvars.contains(keys.first())) {
+                            if (errorOut) {
+                                *errorOut = QStringLiteral("the choice is no longer on offer");
+                            }
+                            return false;
+                        }
+                        plan.chosenBranch = keys.first();
                     } else {
+                        if (spec.playerChoice) {
+                            QList<int> live;
+                            for (Server_Player *p : serverrules::livePlayers(game)) {
+                                live.append(p->getPlayerId());
+                            }
+                            const QList<int> options = spec.choosablePlayerIds(live, controller->getPlayerId());
+                            if (options.isEmpty()) {
+                                plan.usedLines.insert(chooseKey);
+                                plan.manualFallback = true;
+                                plan.deferredNotices.append({QStringLiteral("there is no player to choose"),
+                                                             QStringLiteral("enters with a choice"),
+                                                             QStringLiteral("enter-copy")});
+                                break;
+                            }
+                            if (options.size() == 1) {
+                                plan.chosenPlayerId = options.first();
+                            } else {
+                                PromptSpec pspec;
+                                pspec.kind = PromptSpec::PickPlayer;
+                                pspec.responderId = controller->getPlayerId();
+                                pspec.min = 1;
+                                pspec.max = 1;
+                                pspec.text = QStringLiteral("Choose a player for %1").arg(cardLabel);
+                                for (int id : options) {
+                                    if (auto *p = qobject_cast<Server_Player *>(game->getPlayers().value(id))) {
+                                        pspec.options.append({QStringLiteral("p%1").arg(id),
+                                                              QString::fromStdString(p->getUserInfo()->name()), id});
+                                    }
+                                }
+                                QStringList keys;
+                                if (!ask(pspec, keys)) {
+                                    return false;
+                                }
+                                const int chosenId =
+                                    keys.value(0).startsWith(QLatin1Char('p')) ? keys.value(0).mid(1).toInt() : -1;
+                                if (!options.contains(chosenId)) {
+                                    if (errorOut) {
+                                        *errorOut = QStringLiteral("the choice is no longer on offer");
+                                    }
+                                    return false;
+                                }
+                                plan.chosenPlayerId = chosenId;
+                            }
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
                         const QStringList creatureTypes = library.creatureTypes();
                         const QStringList landTypes = library.landTypes();
                         const rules::ChooseSpec choose =
@@ -4459,6 +4654,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                 const rules::EtbDevour devour = rules::EtbDevour::parseFace(*face);
                 const QString devourUnreadable = devour.unsupported.join(QStringLiteral(", "));
                 const bool devourSeveral = devour.unsupported.contains(QStringLiteral("etbdevour:several"));
+                const QString devourWhat = devour.reveal ? QStringLiteral("amplifies") : QStringLiteral("devours");
                 if ((devour.isValid() || !devourUnreadable.isEmpty()) && !etbVetoed) {
                     if (lookahead.losesOwnEtbAbilities()) {
                         plan.usedLines.insert(devourKey);
@@ -4466,37 +4662,53 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         plan.usedLines.insert(devourKey);
                         plan.manualFallback = true;
                         plan.deferredNotices.append(
-                            {lookahead.uncertaintyReason, QStringLiteral("devours"), QStringLiteral("enter-copy")});
+                            {lookahead.uncertaintyReason, devourWhat, QStringLiteral("enter-copy")});
                         break;
                     } else if (!devour.isValid() || devourSeveral) {
                         plan.usedLines.insert(devourKey);
                         plan.manualFallback = true;
                         plan.deferredNotices.append(
                             {devourSeveral ? QStringLiteral("more than one Devour keyword") : devourUnreadable,
-                             QStringLiteral("devours"), QStringLiteral("enter-copy")});
+                             devourWhat, QStringLiteral("enter-copy")});
+                        break;
+                    } else if (devour.reveal && (lookahead.typesUncertain ||
+                                                 typeLineInSeveralZonesMayApply(game, library, lookahead, controller,
+                                                                                item.card, boardExcluded))) {
+                        plan.usedLines.insert(devourKey);
+                        plan.manualFallback = true;
+                        plan.deferredNotices.append({QStringLiteral("its creature types are not known"), devourWhat,
+                                                     QStringLiteral("enter-copy")});
                         break;
                     } else {
+                        // boardExcluded holds every card of this batch: one that enters too can't be revealed.
                         const QList<Server_Card *> candidates =
-                            preMoveDevourCandidates(library, devour, controller, boardExcluded);
+                            devour.reveal ? handCardsToReveal(library, devour.selector, controller, lookahead.facts,
+                                                              boardExcluded)
+                                          : preMoveDevourCandidates(library, devour, controller, boardExcluded);
                         if (!candidates.isEmpty()) {
                             PromptSpec pspec;
                             pspec.kind = PromptSpec::PickCards;
                             pspec.responderId = controller->getPlayerId();
                             pspec.min = 0;
                             pspec.max = candidates.size();
+                            pspec.hidesAmounts = devour.reveal; // how many hand cards match is hidden information
                             pspec.text =
-                                QStringLiteral(
-                                    "Sacrifice any number of permanents to devour %1 for %2 (%3 +1/+1 counter(s) "
-                                    "each)")
-                                    .arg(devour.perCreature)
-                                    .arg(cardLabel)
-                                    .arg(devour.perCreature);
+                                devour.reveal
+                                    ? QStringLiteral("Reveal any number of cards from your hand that share a creature "
+                                                     "type with %1 (%2 +1/+1 counter(s) each)")
+                                          .arg(cardLabel)
+                                          .arg(devour.perCreature)
+                                    : QStringLiteral("Sacrifice any number of permanents to devour %1 for %2 (%3 "
+                                                     "+1/+1 counter(s) each)")
+                                          .arg(devour.perCreature)
+                                          .arg(cardLabel)
+                                          .arg(devour.perCreature);
                             for (const Server_Card *candidate : candidates) {
                                 PromptOption o;
                                 o.key = preMoveCardKey(candidate);
                                 o.label = candidate->getName();
                                 o.playerId = controller->getPlayerId();
-                                o.zoneName = ZoneNames::TABLE;
+                                o.zoneName = devour.reveal ? ZoneNames::HAND : ZoneNames::TABLE;
                                 o.cardId = candidate->getId();
                                 pspec.options.append(o);
                             }
@@ -4505,6 +4717,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                 return false;
                             }
                             EnterPlan::DevourChoice choice;
+                            choice.reveal = devour.reveal;
                             choice.perCreature = devour.perCreature;
                             for (const QString &key : keys) {
                                 Server_Card *match = nullptr;
@@ -4516,12 +4729,17 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                 }
                                 if (!match) {
                                     if (errorOut) {
-                                        *errorOut = QStringLiteral("a chosen permanent can no longer be sacrificed");
+                                        *errorOut =
+                                            devour.reveal
+                                                ? QStringLiteral("a chosen card can no longer be revealed")
+                                                : QStringLiteral("a chosen permanent can no longer be sacrificed");
                                     }
                                     return false;
                                 }
                                 choice.targets.append(match);
-                                boardExcluded.insert(match);
+                                if (!devour.reveal) { // a revealed card stays: another entering card may reveal it too
+                                    boardExcluded.insert(match);
+                                }
                             }
                             if (!choice.targets.isEmpty()) {
                                 plan.devourChoices.append(choice);
@@ -4636,11 +4854,12 @@ void EnterBatch::commitPreMove(Server_Game *game,
             undoSteps.append(lifeStep);
         }
 
-        if (!plan.revealCards.isEmpty()) {
+        // Shows everyone those of @p cards that are still in the controller's hand; returns how many.
+        const auto revealFromHand = [&](const QList<QPointer<QObject>> &cards) {
             Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
             QList<Server_Card *> toShow;
             QList<int> ids;
-            for (const QPointer<QObject> &ptr : plan.revealCards) {
+            for (const QPointer<QObject> &ptr : cards) {
                 if (auto *rc = qobject_cast<Server_Card *>(ptr.data()); hand && rc && hand->getCards().contains(rc)) {
                     toShow.append(rc);
                     ids.append(rc->getId());
@@ -4649,7 +4868,9 @@ void EnterBatch::commitPreMove(Server_Game *game,
             if (!toShow.isEmpty()) {
                 controller->revealCards(hand, toShow, ids, false, -1, false, ges);
             }
-        }
+            return int(toShow.size());
+        };
+        revealFromHand(plan.revealCards);
 
         if (!plan.chosenCopyName.isEmpty()) {
             rules::EtbCopySpec copySpec;
@@ -4671,8 +4892,56 @@ void EnterBatch::commitPreMove(Server_Game *game,
         if (!plan.chosenName.isEmpty()) {
             effecthandlers::applyCardName(card, controller, plan.chosenName, ges, undoSteps);
         }
+        if (plan.chosenPlayerId >= 0) {
+            effecthandlers::makeChosenPlayerEffect(card, plan.chosenPlayerId)->execute(ges, undoSteps);
+        }
+        if (!plan.chosenBranch.isEmpty()) {
+            if (const rules::CardFace *face = serverrules::faceOf(library, card)) {
+                const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(plan.chosenBranch));
+                if (branch.api == QLatin1String("Pump") && plan.chosenBranch == QLatin1String("TributeNone")) {
+                    // KW-TRIBUTE: the opponent declined, which "if tribute wasn't paid" reads.
+                    card->setTributeDeclined(true);
+                    ResolveUndoStep step;
+                    step.kind = ResolveUndoStep::TributePaid;
+                    step.playerId = controller->getPlayerId();
+                    step.cardId = card->getId();
+                    undoSteps.append(step);
+                } else if (branch.api == QLatin1String("Animate")) {
+                    card->setEnterHaste(true);
+                    ResolveUndoStep step;
+                    step.kind = ResolveUndoStep::EnterHaste;
+                    step.playerId = controller->getPlayerId();
+                    step.cardId = card->getId();
+                    undoSteps.append(step);
+                } else if (branch.api == QLatin1String("PutCounter")) {
+                    if (plan.chosenBranch == QLatin1String("TributeCounter")) {
+                        // KW-TRIBUTE: the opponent paid, which "if tribute wasn't paid" reads.
+                        card->setTributePaid(true);
+                        ResolveUndoStep step;
+                        step.kind = ResolveUndoStep::TributePaid;
+                        step.playerId = controller->getPlayerId();
+                        step.cardId = card->getId();
+                        undoSteps.append(step);
+                    }
+                    const QString type =
+                        Server_Card::normalizeCounterType(branch.param(QStringLiteral("CounterType")).trimmed());
+                    const int amount = effectsupport::replacedCounterCount(
+                        library, serverrules::livePlayers(game), card, controller, type,
+                        branch.param(QStringLiteral("CounterNum")).trimmed().toInt(), controller, enteringSet);
+                    addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
+                }
+            }
+        }
 
         for (const EnterPlan::DevourChoice &dev : plan.devourChoices) {
+            if (dev.reveal) {
+                const QString type = QStringLiteral("+1/+1");
+                const int amount = effectsupport::replacedCounterCount(
+                    library, serverrules::livePlayers(game), card, controller, type,
+                    revealFromHand(dev.targets) * dev.perCreature, controller, enteringSet);
+                addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
+                continue;
+            }
             QList<QPair<Server_Player *, Server_Card *>> leaving;
             QList<QPair<QPointer<Server_Card>, rules::CardFacts>> devouredCards;
             for (const QPointer<QObject> &ptr : dev.targets) {
@@ -4819,6 +5088,7 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
         {
             serverrules::BoardEvalScope evalScope(game, *library);
             for (PendingItem &item : batch) {
+                turnNightFaceUpOnEntry(game, *library, item.controller, item.card, ges);
                 if (item.card->getEtbReplacementApplied()) {
                     continue;
                 }
@@ -4846,6 +5116,7 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
     {
         serverrules::BoardEvalScope evalScope(game, *library);
         for (PendingItem &item : batch) {
+            turnNightFaceUpOnEntry(game, *library, item.controller, item.card, ges);
             const QSet<const Server_Card *> enteringSet = enteringWith(game, item.card);
             if (std::optional<EnterPlan> refused =
                     game->getEnterPrompts().takeRefusedPlan(item.card, item.plan.zoneChanges)) {
