@@ -854,6 +854,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_650_repeat_loops_optional_passes_and_defined_cards_test
   t8_628_zone_moves_entering_under_control_or_attacking_test
   train_t8_605_conditions_and_amounts_read_after_an_earlier_test
+  train_t8_617_granting_static_abilities_and_continuous_param_test
   train_t8_635_counts_over_hands_libraries_and_statics_test
   twisted_fates_test
   tap_untap_chosen_test
