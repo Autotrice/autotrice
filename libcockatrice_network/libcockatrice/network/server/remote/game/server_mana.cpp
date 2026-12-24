@@ -2892,6 +2892,17 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                 (!purpose || restrictionAnswer(ability.restriction, *purpose, card) != rules::Match::Yes)) {
                 continue;
             }
+            if (purpose && !purpose->sourceRules.isEmpty()) {
+                // ManaRestriction on the spell being paid: only a source every rule allows is tapped.
+                const rules::CardFacts sourceFacts = serverrules::factsOf(library, card, true, false, false, nullptr);
+                bool allowed = true;
+                for (const rules::SpendSourceRule &rule : purpose->sourceRules) {
+                    allowed = allowed && rule.allows(sourceFacts) == rules::Match::Yes;
+                }
+                if (!allowed) {
+                    continue;
+                }
+            }
             if (!serverrules::activationRefusal(game, library, player->getPlayerId(), card, nullptr, true).isEmpty()) {
                 continue; // CAST-RESTRICT: a `{T}` ability the auto-payer may not activate
             }
@@ -6206,6 +6217,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 purpose.facts.kickedKnown = false;
                 purpose.facts.kicked = false;
                 if (spellFace) {
+                    // ManaRestriction: the spell's own rule on what produced the mana that pays for it.
+                    for (const rules::ScriptAbility &line : spellFace->statics) {
+                        if (line.kind == QLatin1String("Mode") && line.api == QLatin1String("ManaRestriction")) {
+                            rules::SpendSourceRule rule = rules::SpendSourceRule::parse(
+                                line.param(QStringLiteral("ValidSource")),
+                                line.param(QStringLiteral("InvertValidSource")).trimmed() == QLatin1String("True"),
+                                line.param(QStringLiteral("EffectZone")));
+                            if (rule.reasons.isEmpty()) {
+                                purpose.sourceRules.append(rule);
+                            }
+                        }
+                    }
                     if (request.hasKicks && costProblems.isEmpty() && result.kickCharged) {
                         purpose.facts.kickedKnown = true;
                         purpose.facts.kicked = result.kicksValue > 0;
@@ -6246,6 +6269,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     rules::ManaPool sure = ledger.usable(pool, purpose, false);
     rules::ManaPool possible = ledger.usable(pool, purpose, true);
+    if (!purpose.sourceRules.isEmpty()) {
+        // Floating mana keeps no record of what produced it, so a spell with a spend rule on its source is never
+        // paid from the pool automatically; the sources the rule allows are tapped instead.
+        if (pool.total() > 0) {
+            gaplog::recordGap(game, QStringLiteral("refused:mana"), spell->getName(), QStringLiteral("ManaRestriction"),
+                              {}, QStringLiteral("floating mana has no recorded source"), QStringLiteral("mana"));
+            result.issues << QStringLiteral(
+                "floating mana is not spent here: the spell may use only mana from certain sources");
+        }
+        sure = rules::ManaPool();
+        possible = rules::ManaPool();
+    }
     // F4-S4: the floating restricted mana this payment may not use, for a client that can show it.
     auto fillRestricted = [&]() {
         if (!request.understandsRefusal) {
@@ -6368,6 +6403,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         if (checked.status == ManaTapResult::Refused) {
             return refusedPayment(result, QStringLiteral("%1: %2").arg(source->getName(), checked.reason));
+        }
+        if (!pickTap && checked.status == ManaTapResult::Done && !purpose.sourceRules.isEmpty()) {
+            // ManaRestriction on the spell being paid: mana from a source a rule doesn't allow can't pay for it.
+            const rules::CardFacts sourceFacts = serverrules::factsOf(*library, source, true, false, false, nullptr);
+            for (const rules::SpendSourceRule &rule : purpose.sourceRules) {
+                if (rule.allows(sourceFacts) != rules::Match::Yes) {
+                    return refusedPayment(result, QStringLiteral("%1: this spell can't be paid with mana from that source")
+                                                      .arg(source->getName()));
+                }
+            }
         }
         if (!pickTap && checked.status == ManaTapResult::Done && checked.restricted) {
             // F4-S2: a tap the caster asked for still works; mana that may not pay for this is an issue.

@@ -652,6 +652,9 @@ struct CardFacts
     bool nameless = false;
     bool manaCostKnown = false;
     QString manaCost;
+    /// `Mode$ Devotion | ValidPlayer$ You` statics this permanent carries: each adds one to its controller's devotion
+    /// to every colour (Altar of the Pantheon), read by Count$Devotion.
+    int devotionBonus = 0;
     /// True when the card is a split/Room card away from the stack and battlefield, so it definitively has both
     /// halves' names (CR 709.4b / 709.5c).
     bool nameBothHalves = false;
