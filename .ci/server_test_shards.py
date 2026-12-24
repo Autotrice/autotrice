@@ -32,7 +32,7 @@ SIM_PROGRAM = "sim_runner"
 # Whole numbers on purpose: every job works the plan out again, and the rounding of a sum of fractions depends on
 # the order of the terms, which differs from one Python process to the next.
 LINK_COST = 190
-SIM_COST = 75000  # three long games, played once by ctest and again by the sim gate
+SIM_COST = 110000  # three long games, played once by ctest and again by the sim gate
 
 
 def fail(message):
