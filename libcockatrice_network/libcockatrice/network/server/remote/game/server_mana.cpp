@@ -840,7 +840,41 @@ QString bonusLetters(Server_Game *game,
                 }
             }
             if (bonus.reflectProduced) {
-                reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
+                int times = 1;
+                if (bonus.repeatEach) {
+                    // RepeatEach: one reflected mana per matching card, read with the tapped permanent as
+                    // `TriggeredCard` ("for each other land you control with the same name").
+                    times = 0;
+                    const serverrules::RefCardsScope refs(nullptr, false, tapped, true);
+                    for (Server_Player *owner : players) {
+                        const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE, nullptr);
+                        for (const Server_Card *other : table ? table->getCards() : QList<Server_Card *>{}) {
+                            if (bonus.repeatExcludesTapped && other == tapped) {
+                                continue;
+                            }
+                            const rules::Match counted = bonus.repeatSelector.matches(serverrules::factsOf(
+                                library, other, owner == holder, source == other, source->getParentCard() == other,
+                                source));
+                            if (counted == rules::Match::Unknown) {
+                                unreadable = source->getName();
+                                times = -1;
+                                break;
+                            }
+                            if (counted == rules::Match::Yes) {
+                                ++times;
+                            }
+                        }
+                        if (times < 0) {
+                            break;
+                        }
+                    }
+                    if (times < 0) {
+                        continue;
+                    }
+                }
+                for (int i = 0; i < times; ++i) {
+                    reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
+                }
                 continue;
             }
             if (bonus.anyColor) {

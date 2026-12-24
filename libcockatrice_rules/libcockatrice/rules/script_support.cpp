@@ -6029,7 +6029,12 @@ void checkTrigger(const CardFace &face,
     if (spec.event == TriggerSpec::Event::TapsForMana && spec.staticMana) {
         // A triggered mana ability: the mana path adds its mana at once (manaBonuses), so it is judged there, not as a
         // chain.
-        const ScriptAbility effect = ScriptAbility::parse(face.svars.value(execute));
+        ScriptAbility effect = ScriptAbility::parse(face.svars.value(execute));
+        if (effect.isValid() && effect.api == QLatin1String("RepeatEach")) {
+            // The reflected mana once per card (manaBonuses reads the repeat); any other repeated effect is not mana.
+            effect = ScriptAbility::parse(
+                face.svars.value(effect.param(QStringLiteral("RepeatSubAbility")).trimmed()));
+        }
         if (!effect.isValid() ||
             (effect.api != QLatin1String("Mana") && effect.api != QLatin1String("ManaReflected")) ||
             effect.kind == QLatin1String("Mode")) {

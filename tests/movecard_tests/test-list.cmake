@@ -869,6 +869,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_606_dice_coin_and_vote_results_test
   train_t8_617_granting_static_abilities_and_continuous_param_test
   train_t8_619_voting_test
+  t8_626_mana_triggers_with_effects_test
   train_t8_635_counts_over_hands_libraries_and_statics_test
   train_t8_636_announced_amounts_and_damage_ranges_test
   train_t8_669_combat_and_other_static_restrictions_test
