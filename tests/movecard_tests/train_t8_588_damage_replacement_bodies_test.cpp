@@ -7,8 +7,8 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
-#include "game/server_counter.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -96,10 +96,11 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     // Curse of Bloodletting shape.
-    {"curse", "Name:Test Curse\nManaCost:3 R R\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
-              "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.EnchantedBy | ReplaceWith$ DmgTwice\n"
-              "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
-              "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
+    {"curse",
+     "Name:Test Curse\nManaCost:3 R R\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
+     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.EnchantedBy | ReplaceWith$ DmgTwice\n"
+     "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+     "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
 };
 
 std::string makeDeck()
