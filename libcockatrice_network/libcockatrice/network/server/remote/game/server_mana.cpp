@@ -5083,6 +5083,29 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 spellAbility = spellLine;
                 cost = rules::Cost::forSpell(*spellFace, spellLine);
+                // KW-AFTERMATH (CR 702.127a): the Aftermath half is cast only from the graveyard, and the other half of
+                // the card never from there. Such a cast is the player's to sort out.
+                {
+                    const auto hasAftermath = [](const rules::CardFace &f) {
+                        return rules::AltCastSpec::firstSupported(f, rules::AltCastSpec::Aftermath).kind !=
+                               rules::AltCastSpec::None;
+                    };
+                    const bool thisHalf = hasAftermath(*spellFace);
+                    const bool otherHalf = !thisHalf && std::any_of(chosen.script->faces.cbegin(),
+                                                                    chosen.script->faces.cend(), hasAftermath);
+                    const bool fromGrave = spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE);
+                    if ((thisHalf && !fromGrave) || (otherHalf && fromGrave)) {
+                        gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                          QStringLiteral("aftermath half cast from the wrong zone"),
+                                          QStringLiteral("mana"));
+                        return refusedPayment(
+                            result, thisHalf ? QStringLiteral("%1 has Aftermath: it is cast only from the graveyard")
+                                                   .arg(spellFace->name)
+                                             : QStringLiteral("%1 can't be cast from the graveyard: only the Aftermath "
+                                                              "half of the card can")
+                                                   .arg(spellFace->name));
+                    }
+                }
                 // MAYPLAY-FREE: cast through a `MayPlayWithoutManaCost$ True` static from a zone: the mana cost is
                 // waived (CR 118.9); non-mana costs and cost increases (commander tax, RaiseCost statics) still apply.
                 const serverrules::CastPrice staticPrice =
