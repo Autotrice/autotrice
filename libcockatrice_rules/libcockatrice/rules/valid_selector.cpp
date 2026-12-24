@@ -2751,7 +2751,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         "greatestCMC_Creature", "yardGreatestPower", "greatestRememberedCMC", "AllColors", "Other", "otherAbility",
         "Self", "EffectSource", "tapped", "untapped", "EquippedBy", "EnchantedBy", "AttachedBy", "FortifiedBy",
         "CanEnchantSource", "CanBeEnchantedBy", "CanEnchantEquippedBy", "EquippedByEnchanted", "!EquippedBy",
-        "!EnchantedBy", "!AttachedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf", "attacking",
+        "!EnchantedBy", "!AttachedBy", "!FortifiedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf", "attacking",
         "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl", "nonToken",
         "copiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "Kicked", "evoked",
         "blitzed", "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou", "!wasCastFromYourHand",
@@ -3104,8 +3104,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                 // TGT-SAC-SOURCE: attackingYouOrYourPW reads the attack's player, not the source's entry.
                 const bool attackingOnly =
                     allowAttackingRefs && !allowCombatRefs &&
-                    (prop == QLatin1String("attackingYouOrYourPW") ||
-                     prop == QLatin1String("attackingYouOrYourPWLKI"));
+                    (prop == QLatin1String("attackingYouOrYourPW") || prop == QLatin1String("attackingYouOrYourPWLKI"));
                 if (!allowCombatRefs && !attackingOnly) {
                     selector.unsupported.append(prop);
                 }
@@ -3998,8 +3997,11 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
                 : (card.attached == (prop == QLatin1String("Attached"))) ? Match::Yes
                                                                          : Match::No;
 
-        } else if (prop == QLatin1String("FortifiedBy")) {
+        } else if (prop == QLatin1String("FortifiedBy") || prop == QLatin1String("!FortifiedBy")) {
             m = matchFortifiedBy(card);
+            if (prop.startsWith(QLatin1Char('!')) && m != Match::Unknown) {
+                m = m == Match::Yes ? Match::No : Match::Yes;
+            }
         } else if (prop == QLatin1String("CanEnchantSource")) {
             // An Aura/Equipment that may be attached to the source: its Enchant/Equip restriction against the
             // source's facts.
@@ -4078,8 +4080,7 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             // name.
             const Match attack = attackingPlayerMatch(attackingWho, card);
             m = attackingNegated ? notType(attack) : attack;
-        } else if (prop == QLatin1String("attackingYouOrYourPW") ||
-                   prop == QLatin1String("attackingYouOrYourPWLKI")) {
+        } else if (prop == QLatin1String("attackingYouOrYourPW") || prop == QLatin1String("attackingYouOrYourPWLKI")) {
             // The attack on you or on a planeswalker/battle you control: the same fact attackingYou reads. The LKI
             // spelling is the one an attack trigger uses for a creature that already left combat.
             m = !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::Yes : Match::No;
