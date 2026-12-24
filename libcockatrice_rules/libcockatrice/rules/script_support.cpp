@@ -1670,6 +1670,28 @@ bool xBoundIsReadable(const QString &value,
     return bound.isSupported() && triggerValuesAvailable(bound, triggerScope) && (!bound.usesTarget() || hasTarget);
 }
 
+/// ANNOUNCE-PICK-X: the cost's only picked-card part is a sacrifice or exile of one card whose selector says
+/// `cmcEQX` (`Sac<1/Creature.cmcEQX>`): the server sets X to the mana value of the card the payer picks
+/// (server_mana.cpp ANNOUNCE-PICK-X). Any other shape of pick (two picks, a variable count) is not recorded.
+bool costPickFillsX(const Cost &cost)
+{
+    int picks = 0;
+    bool fillsX = false;
+    for (const CostPart &part : cost.parts) {
+        const QString &kind = part.kind;
+        if (kind == QLatin1String("Sac") || kind == QLatin1String("Discard") || kind == QLatin1String("Return") ||
+            kind == QLatin1String("ExileFromGrave") || kind == QLatin1String("ExileFromHand") ||
+            kind == QLatin1String("tapXType") || kind == QLatin1String("Reveal") || kind == QLatin1String("Behold") ||
+            kind == QLatin1String("Unattach")) {
+            ++picks;
+            fillsX = (kind == QLatin1String("Sac") || kind == QLatin1String("Discard") ||
+                      kind == QLatin1String("ExileFromGrave") || kind == QLatin1String("ExileFromHand")) &&
+                     part.amountText.trimmed() == QLatin1String("1") && part.selector.contains(QLatin1String("cmcEQX"));
+        }
+    }
+    return picks == 1 && fillsX;
+}
+
 /// COST-ANNOUNCE: `Announce$ <names>` names the values the player announces while paying a cost. The effect reads
 /// them through their SVars, which the server resolves: a name is readable when it is the paid `X` or an SVar
 /// holding a real count (not a `Number$0` placeholder only the announce itself fills). The paid X exists only when
@@ -1700,7 +1722,7 @@ bool announceIsReadable(const ScriptAbility &ability,
         if (name.compare(QLatin1String("X"), Qt::CaseInsensitive) == 0) {
             if (ability.has(QStringLiteral("Cost"))) {
                 const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
-                if (cost.mana.xCount() == 0 && cost.lifeXCount() == 0) {
+                if (cost.mana.xCount() == 0 && cost.lifeXCount() == 0 && !costPickFillsX(cost)) {
                     return false;
                 }
             }
