@@ -2801,9 +2801,19 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         return true;
     }
     if (replace.api == QLatin1String("ReplaceDamage")) {
+        // t8-647: a once-only shield ends in the self-exile tail (Dark Sphere's "the next time ... prevent half"); the
+        // server retires the Effect after the first damage event the line changes, as it does for ReplaceEffect.
         static const QSet<QString> keys = {"Amount"};
-        if (!prevention || !onlyKeys(replace, keys)) {
+        static const QSet<QString> keysWithTail = {"Amount", "SubAbility"};
+        const bool shieldTail =
+            replace.has(QStringLiteral("SubAbility")) &&
+            isSelfExileTailValue(face.svars.value(replace.param(QStringLiteral("SubAbility")).trimmed()));
+        if (!prevention || !onlyKeys(replace, shieldTail ? keysWithTail : keys)) {
             return false;
+        }
+        if (shieldTail) {
+            out.filter.retiresEffect = true;
+            out.filter.permanentReasons.append(QStringLiteral("prevent:RetiresEffect"));
         }
         QString amountText = replace.param(QStringLiteral("Amount")).trimmed();
         if (!amountText.startsWith(QLatin1String("ReplaceCount$"))) {
