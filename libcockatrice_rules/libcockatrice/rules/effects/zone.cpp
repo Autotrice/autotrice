@@ -2516,6 +2516,17 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
 
 QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
+    // T8-293 REDUNDANT-CHANGENUM: `ChangeNum$ 1` beside `Defined$` (and no `ChangeType$` pick) only restates that one
+    // defined card moves; the move acts on whatever Defined$ names, so the key is dropped before the shapes read it.
+    if (ability.has(QStringLiteral("ChangeNum")) && ability.has(QStringLiteral("Defined")) &&
+        !ability.has(QStringLiteral("ChangeType")) &&
+        ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("1")) {
+        ScriptAbility stripped = ability;
+        stripped.params.removeIf([](const QPair<QString, QString> &pair) {
+            return pair.first == QLatin1String("ChangeNum");
+        });
+        return checkChangeZone(stripped, playerChosen, svars);
+    }
     QStringList reasons = checkChangeZoneShapes(ability, playerChosen, svars);
     // T5A-REVEAL-VISIBILITY: the visibility parameters say who is shown the moved cards, never which cards move.
     // Read once for every shape: a shape's refusal for a key the shared reader accepts goes away.

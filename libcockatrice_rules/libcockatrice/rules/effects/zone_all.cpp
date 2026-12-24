@@ -194,6 +194,12 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             ability.param(QStringLiteral("Defined")).trimmed()) {
         allowedHere.insert(QStringLiteral("DefinedPlayer"));
     }
+    // T8-293: `ChangeNum$ 1` on a mass move restates nothing the move reads (the cards are the ChangeType$ set; a
+    // selector such as TopGraveyardCreature already names one). Larger or computed amounts stay refused.
+    if (ability.has(QStringLiteral("ChangeNum")) &&
+        ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("1")) {
+        allowedHere.insert(QStringLiteral("ChangeNum"));
+    }
     QStringList reasons = checkLinkParams(ability, allowedHere, playerChosen);
     // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
     // nothing. Any other value would name them to the table.

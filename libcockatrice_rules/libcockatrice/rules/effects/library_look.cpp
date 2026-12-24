@@ -400,7 +400,11 @@ QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, co
     asDig.api = QStringLiteral("Dig");
     asDig.params.clear();
     for (const auto &pair : ability.params) {
-        if (pair.first != QLatin1String("ChangeValid") && pair.first != QLatin1String("SourceZone")) {
+        // T8-293: `ChooseAmount$ 1` is how many of the picked cards go to ChosenZone$; the literal 1 is the one-card
+        // form, read with ChosenZone$ (refused below until the resolver runs it), so the amount itself is not a gap.
+        const bool oneChosen =
+            pair.first == QLatin1String("ChooseAmount") && pair.second.trimmed() == QLatin1String("1");
+        if (pair.first != QLatin1String("ChangeValid") && pair.first != QLatin1String("SourceZone") && !oneChosen) {
             asDig.params.append(pair);
         }
     }
