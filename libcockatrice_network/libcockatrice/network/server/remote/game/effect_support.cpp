@@ -3428,7 +3428,9 @@ bool effectPreventsDamage(Server_Game *game,
             // incomplete: only a keyword that is certainly there counts, a missing one is not taken as "prevented"
             // (the caller's refusal paths flag it).
             bool unknown = false;
-            const QStringList keywords = combatKeywordsOf(library, card, &unknown);
+            QStringList keywords = combatKeywordsOf(library, card, &unknown);
+            // #3058: a spell gets the sentence from an `AffectedZone$ Stack` grant (Hidden Retreat).
+            keywords.append(grantedStackKeywordsOf(game, library, card).keywords);
             return keywords.contains(any) || (combat && keywords.contains(combatOnly));
         };
         if (holds(victimCard, "to CARDNAME.") || holds(victimCard, "to and dealt by CARDNAME.") ||
