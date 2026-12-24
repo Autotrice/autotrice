@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""Splits the Server Tests build across machines, and proves that no test was lost doing it.
+
+Nothing here is a list to maintain. What there is to build comes from ninja's `all` target and what there is to
+test comes from CTest, so a new test file is picked up as soon as CMake knows it.
+
+  libs    print the ninja targets of one part of the objects that several shards need
+  shard   print the ninja targets of one shard
+  test    run the CTest entries of one shard and write a report
+  verify  read the reports of every shard and fail unless together they ran every test exactly once
+
+Every job configures the same commit and computes the same plan, so the jobs do not have to pass a plan around;
+`verify` compares the plans' digests to be sure.
+"""
+
+import argparse
+import collections
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+NOT_BUILT = "_NOT_BUILT"  # gtest_discover_tests() registers <program>_NOT_BUILT until the program is built
+SERVER_LIB = "liblibcockatrice_network_server_remote.a"
+SIM_PROGRAM = "sim_runner"
+
+# Rough costs in CPU seconds. They only decide how even the shards are, never what is built or run.
+LINK_COST = 1.5
+SIM_COST = 600  # three long games, played once by ctest and again by the sim gate
+
+
+def fail(message):
+    print(f"::error::{message}")
+    sys.exit(1)
+
+
+# --- The build graph -------------------------------------------------------------------------------------------
+
+
+def split_paths(text):
+    """Splits a ninja path list on unescaped spaces and undoes the escapes."""
+    return [re.sub(r"\$([ :$])", r"\1", p) for p in re.findall(r"(?:\$.|[^ $])+", text)]
+
+
+class Graph:
+    """The build edges of a build.ninja: which rule makes an output, and from what."""
+
+    def __init__(self, build_dir):
+        self.rule, self.inputs, self.main_output = {}, {}, {}
+        text = (Path(build_dir) / "build.ninja").read_text().replace("$\n", "")
+        for line in text.splitlines():
+            if not line.startswith("build "):
+                continue
+            left, right = re.match(r"build ((?:\$.|[^:$])*):(.*)", line).groups()
+            outputs = [p for p in split_paths(left) if p != "|"]
+            rule, *words = split_paths(right)
+            inputs = [w for w in words if w not in ("|", "||", "|@")]
+            for output in outputs:
+                self.rule[output], self.inputs[output] = rule, inputs
+                self.main_output[output] = outputs[0]
+
+    def closure(self, root):
+        seen, todo = set(), [root]
+        while todo:
+            node = todo.pop()
+            if node in seen or node not in self.rule:
+                continue
+            seen.add(node)
+            todo.extend(self.inputs[node])
+        return seen
+
+    def roots(self, target="all"):
+        """What `ninja all` asks for, with the per-directory `<dir>/all` groups opened up."""
+        found = []
+        for item in self.inputs[target]:
+            if item.endswith("/all") and self.rule.get(item) == "phony":
+                found.extend(self.roots(item))
+            elif item in self.rule:
+                found.append(self.main_output[item])
+        return list(dict.fromkeys(found))
+
+    def is_program(self, node):
+        return re.match(r"C(XX)?_EXECUTABLE_LINKER", self.rule[node]) is not None
+
+    def is_object(self, node):
+        return re.match(r"C(XX)?_COMPILER", self.rule[node]) is not None
+
+
+def object_cost(graph, node, uses_server):
+    source = next((i for i in graph.inputs[node] if re.search(r"\.(c|cc|cpp)$", i)), None)
+    kilobytes = os.path.getsize(source) / 1024 if source and os.path.exists(source) else 1
+    if node.endswith(".pb.cc.o"):
+        return 4
+    if uses_server:
+        return 7.5 + 0.17 * kilobytes
+    return 1 + 0.5 * kilobytes
+
+
+# --- The plan --------------------------------------------------------------------------------------------------
+
+
+class Plan:
+    """Gives every root of `ninja all` to exactly one shard."""
+
+    def __init__(self, build_dir, shards):
+        graph = self.graph = Graph(build_dir)
+        roots = graph.roots()
+        programs = [r for r in roots if graph.is_program(r)]
+        self.names = {os.path.basename(p): p for p in programs}
+        if len(self.names) != len(programs):
+            fail("two programs have the same name, so their tests cannot be told apart")
+
+        closures = {r: graph.closure(r) for r in roots}
+        users = collections.Counter(n for r in programs for n in closures[r])
+        costs = {}
+        for program in programs:
+            uses_server = any(n.endswith(SERVER_LIB) for n in closures[program])
+            own = [n for n in closures[program] if users[n] == 1 and graph.is_object(n)]
+            costs[program] = LINK_COST + sum(object_cost(graph, n, uses_server) for n in own)
+            if os.path.basename(program) == SIM_PROGRAM:
+                costs[program] += SIM_COST
+
+        # Largest first, each to the shard with the least work so far. Ties go by name, so every job agrees.
+        self.members, self.load = [[] for _ in range(shards)], [0.0] * shards
+        for program in sorted(programs, key=lambda p: (-costs[p], p)):
+            shard = min(range(shards), key=lambda s: (self.load[s], s))
+            self.members[shard].append(program)
+            self.load[shard] += costs[program]
+
+        # Libraries nothing links and other leftovers of `all` still have to build.
+        self.members[0].extend(r for r in roots if r not in costs)
+
+        wanted = {n for n in graph.closure("all") if graph.rule[n] != "phony"}
+        shard_closures = [set().union(*(closures[r] for r in m)) if m else set() for m in self.members]
+        missing = wanted - set().union(*shard_closures)
+        if missing:
+            fail(f"{len(missing)} build outputs are in no shard, such as {sorted(missing)[:5]}")
+
+        times_needed = collections.Counter(n for c in shard_closures for n in c)
+        self.shared = sorted(n for n in wanted if graph.is_object(n) and times_needed[n] > 1)
+
+        text = json.dumps([sorted(m) for m in self.members])
+        self.digest = hashlib.sha256(text.encode()).hexdigest()
+
+    def library_part(self, part, parts):
+        """Neighbouring objects stay together, because they share precompiled headers."""
+        costs = [object_cost(self.graph, n, "/server/remote/" in n) for n in self.shared]
+        total, before, chosen = sum(costs), 0.0, []
+        for node, cost in zip(self.shared, costs):
+            if min(parts - 1, int(before * parts / total)) == part:
+                chosen.append(node)
+            before += cost
+        return chosen
+
+
+# --- Running and checking the tests ----------------------------------------------------------------------------
+
+
+def list_tests(build_dir, *options):
+    command = ["ctest", "--test-dir", build_dir, "--show-only=json-v1", *options]
+    output = subprocess.run(command, check=True, capture_output=True).stdout
+    return [t["name"] for t in json.loads(output.decode(errors="replace"))["tests"]]
+
+
+def run_shard(args):
+    plan = Plan(args.build_dir, args.count)
+    mine = {os.path.basename(p) for p in plan.members[args.index] if plan.graph.is_program(p)}
+    entries = list_tests(args.build_dir)
+    unbuilt = {n[: -len(NOT_BUILT)] for n in entries if n.endswith(NOT_BUILT)}
+    if unbuilt & mine:
+        fail(f"these programs of this shard were not built: {sorted(unbuilt & mine)}")
+    unknown = unbuilt - set(plan.names)
+    if unknown:
+        fail(f"these test programs are in no shard: {sorted(unknown)}")
+
+    # Tests that are not a program of ours (a CMake script, for example) exist on every shard. The first runs them.
+    registered = registered_programs(args.build_dir)
+    loose = sorted(registered["loose"])
+    skip = [re.escape(n) for n in loose] if args.index else []
+    options = ["-LE", "bench", "-E", f"^({'|'.join(['.*' + NOT_BUILT, *skip])})$"]
+    expected = collections.Counter(list_tests(args.build_dir, *options))
+
+    reports = Path(args.reports)
+    reports.mkdir(parents=True, exist_ok=True)
+    junit = (reports / f"junit-{args.index}.xml").resolve()
+    command = ["ctest", "--test-dir", args.build_dir, "--output-on-failure", "-j", str(os.cpu_count())]
+    code = subprocess.run([*command, *options, "--output-junit", str(junit)]).returncode
+
+    ran, failed = collections.Counter(), []
+    for case in ET.parse(junit).getroot().iter("testcase"):
+        ran[case.get("name")] += 1
+        if case.get("status") == "fail":
+            failed.append(case.get("name"))
+    report = {
+        "index": args.index,
+        "count": args.count,
+        "commit": os.environ.get("GITHUB_SHA", ""),
+        "plan": plan.digest,
+        "all_programs": sorted(registered["programs"]),
+        "programs": sorted(registered["programs"] & mine),
+        "loose": loose,
+        "expected": expected,
+        "ran": ran,
+        "failed": sorted(failed),
+        "ctest_exit": code,
+    }
+    (reports / f"shard-{args.index}.json").write_text(json.dumps(report))
+    print(f"Shard {args.index + 1}/{args.count}: {len(report['programs'])} programs, {sum(ran.values())} tests")
+    if ran != expected:
+        fail(f"the tests that ran differ from the tests that exist: {dict((expected - ran) + (ran - expected))}")
+    sys.exit(code)
+
+
+def registered_programs(build_dir):
+    """The test programs CMake handed to CTest, read from the generated files, built or not, and the other tests."""
+    programs, loose = set(), set()
+    for path in Path(build_dir).rglob("*.cmake"):
+        if path.name.endswith("_include.cmake"):
+            programs.update(re.findall(r"add_test\(\"?(\S+?)" + NOT_BUILT, path.read_text()))
+        elif path.name == "CTestTestfile.cmake":
+            loose.update(re.findall(r"^add_test\((?:\[=*\[|\")?(.+?)(?:\]=*\]|\")? ", path.read_text(), re.M))
+    return {"programs": programs, "loose": loose}
+
+
+def verify(args):
+    needs = json.loads(os.environ["NEEDS"])
+    problems = [f"job '{job}' ended as '{r['result']}'" for job, r in needs.items() if r["result"] != "success"]
+    reports = [json.loads(p.read_text()) for p in sorted(Path(args.reports).rglob("shard-*.json"))]
+    if not reports:
+        fail("; ".join([*problems, "no shard delivered a report"]))
+
+    count = reports[0]["count"]
+    missing = sorted(set(range(count)) - {r["index"] for r in reports})
+    if missing or len(reports) != count:
+        problems.append(f"expected one report from each of {count} shards; missing: {[m + 1 for m in missing]}")
+    for key in ("count", "commit", "plan", "all_programs", "loose"):
+        if any(r[key] != reports[0][key] for r in reports):
+            problems.append(f"the shards disagree about '{key}'")
+
+    everything = set(reports[0]["all_programs"])
+    owners = collections.Counter(p for r in reports for p in r["programs"])
+    if everything - set(owners):
+        problems.append(f"test programs no shard ran: {sorted(everything - set(owners))}")
+    if [p for p, n in owners.items() if n > 1]:
+        problems.append(f"test programs more than one shard ran: {[p for p, n in owners.items() if n > 1]}")
+    for r in reports:
+        if r["ran"] != r["expected"]:
+            problems.append(f"shard {r['index'] + 1} did not run exactly its tests")
+        if r["ctest_exit"] or r["failed"]:
+            problems.append(f"shard {r['index'] + 1}: {len(r['failed'])} failed tests, ctest exit {r['ctest_exit']}")
+    for name in reports[0]["loose"]:
+        if sum(r["ran"].get(name, 0) for r in reports) != 1:
+            problems.append(f"{name} did not run exactly once")
+    gates = [p.read_text().strip() for p in Path(args.reports).rglob("sim-gate")]
+    if gates != ["0"]:
+        problems.append(f"the sim gate should have passed once; its exit codes: {gates}")
+
+    total = sum(sum(r["ran"].values()) for r in reports)
+    lines = [f"{total} tests from {len(owners)} of {len(everything)} test programs, on {len(reports)} shards.", ""]
+    lines += [f"- {p}" for p in problems] or ["Every test ran exactly once and passed."]
+    failed = sorted(name for r in reports for name in r["failed"])
+    if failed:
+        lines += ["", f"Failed tests ({len(failed)}):", "```", *failed, "```"]
+    print("\n".join(lines))
+    if "GITHUB_STEP_SUMMARY" in os.environ:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            summary.write("\n".join(lines) + "\n")
+    if problems:
+        fail(f"{len(problems)} problems, listed above")
+
+
+def print_targets(args):
+    if args.command == "libs":
+        targets = Plan(args.build_dir, args.shards).library_part(args.index, args.count)
+    else:
+        plan = Plan(args.build_dir, args.count)
+        targets = plan.members[args.index]
+        print(f"Planned CPU seconds per shard: {[round(x) for x in plan.load]}", file=sys.stderr)
+        if "GITHUB_OUTPUT" in os.environ:
+            with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                output.write(f"has_sim={str(plan.names.get(SIM_PROGRAM) in targets).lower()}\n")
+    print(f"{len(targets)} targets", file=sys.stderr)
+    print("\n".join(targets))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, function in (("libs", print_targets), ("shard", print_targets), ("test", run_shard), ("verify", verify)):
+        command = commands.add_parser(name)
+        command.set_defaults(function=function)
+        if name in ("test", "verify"):
+            command.add_argument("--reports", default="reports")
+        if name != "verify":
+            command.add_argument("--build-dir", default="build")
+            command.add_argument("--index", type=int, required=True, help="which part, from 0")
+            command.add_argument("--count", type=int, required=True, help="how many parts")
+        if name == "libs":
+            command.add_argument("--shards", type=int, required=True, help="how many test shards there are")
+    args = parser.parse_args()
+    args.function(args)
+
+
+if __name__ == "__main__":
+    main()

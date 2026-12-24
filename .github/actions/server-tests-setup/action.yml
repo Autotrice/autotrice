@@ -1,0 +1,54 @@
+name: Server Tests setup
+description: Installs the build dependencies, restores the compiler cache and configures the headless build.
+
+runs:
+  using: composite
+  steps:
+    - name: "Choose the compiler cache's folder"
+      shell: bash
+      run: echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+
+    - name: "Install dependencies"
+      shell: bash
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          ccache \
+          cmake \
+          g++ \
+          libgl-dev \
+          libgtest-dev \
+          liblzma-dev \
+          libmariadb-dev-compat \
+          libprotobuf-dev \
+          libssl-dev \
+          ninja-build \
+          protobuf-compiler \
+          qt6-base-dev \
+          qt6-tools-dev \
+          qt6-tools-dev-tools \
+          qt6-l10n-tools \
+          qt6-svg-dev \
+          qt6-websockets-dev \
+          zlib1g-dev
+
+    # Only develop saves this cache (see "Save compiler cache" in server-tests.yml), so the newest entry is
+    # always one complete build of develop. The key itself never matches; restore-keys finds the newest.
+    - name: "Restore compiler cache"
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .ccache
+        key: server-tests-ccache-${{ runner.os }}-none
+        restore-keys: server-tests-ccache-${{ runner.os }}-
+
+    - name: "Configure"
+      shell: bash
+      run: |
+        ccache -z
+        echo "BUILD_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+        cmake -S . -B build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DWITH_CLIENT=OFF -DWITH_ORACLE=OFF -DWITH_SERVER=ON -DTEST=ON \
+          -DWARNING_AS_ERROR=OFF -DUSE_CCACHE=ON
