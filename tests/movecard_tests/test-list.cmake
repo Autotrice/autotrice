@@ -559,6 +559,7 @@ set(MOVECARD_STANDARD_TESTS
   recruit_test
   redo_granted_ability_test
   reducecost_amount_test
+  fix_3198_trinisphere_minimum_test
   reducecost_first_spell_test
   reducecost_relative_test
   regenerate_remember_test
@@ -755,6 +756,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_150_key_sharedrestrictions_param_across_4_effects_test
   t8_079_card_valued_references_attachedto_test
   t8_231_cast_and_cost_statics_remaining_forms_reducec_p2_test
+  train_t8_137_shield_or_replace_dying_follow_up_that_test
   train_t8_198_statics_look_at_hands_haste_for_abilities_rest_test
   train_t8_109_combat_static_whose_gate_or_selector_the_test
   train_t8_200_statics_counts_cast_bans_command_zone_test
@@ -854,7 +856,9 @@ set(MOVECARD_STANDARD_TESTS
   t8_650_repeat_loops_optional_passes_and_defined_cards_test
   t8_628_zone_moves_entering_under_control_or_attacking_test
   train_t8_605_conditions_and_amounts_read_after_an_earlier_test
+  train_t8_617_granting_static_abilities_and_continuous_param_test
   train_t8_635_counts_over_hands_libraries_and_statics_test
+  train_t8_636_announced_amounts_and_damage_ranges_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test

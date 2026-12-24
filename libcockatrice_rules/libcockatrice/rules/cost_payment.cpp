@@ -37,7 +37,9 @@ struct ManaNeeds
 {
     QList<Alt> alts{Alt()};
     bool valid = true; ///< false when a shard names a type outside `WUBRGC`
-    bool snow = false; ///< the cost has `{S}`: any mana pays it here (the pool does not know its source)
+    /// The `{S}` symbols: any mana pays one here (the pool does not know its source), so each reading counts them in
+    /// its generic mana, but they are not generic: Delve and Improvise can't pay them (CR 107.4h).
+    int snow = 0;
 
     /// Folds one shard's options in: every reading so far crossed with every option.
     void apply(const QList<Alt> &options)
@@ -76,7 +78,7 @@ QList<Alt> colorOptions(const QString &colors, bool &valid)
     return options;
 }
 
-ManaNeeds needsOf(const ManaCost &mana, int minimumMana = 0)
+ManaNeeds needsOf(const ManaCost &mana, int minimumMana = 0, int genericPaid = 0)
 {
     ManaNeeds needs;
     for (const ManaShard &s : mana.shards) {
@@ -128,7 +130,7 @@ ManaNeeds needsOf(const ManaCost &mana, int minimumMana = 0)
             case ManaShard::Snow: {
                 Alt a;
                 a.generic = 1;
-                needs.snow = true;
+                ++needs.snow;
                 needs.apply({a});
                 break;
             }
@@ -148,6 +150,16 @@ ManaNeeds needsOf(const ManaCost &mana, int minimumMana = 0)
             }
         }
         needs.alts = raised;
+    }
+    if (genericPaid > 0) {
+        QList<Alt> left;
+        for (Alt a : std::as_const(needs.alts)) {
+            a.generic -= genericPaid;
+            if (a.generic >= needs.snow && !left.contains(a)) {
+                left.append(a);
+            }
+        }
+        needs.alts = left;
     }
     return needs;
 }
@@ -466,6 +478,16 @@ bool ManaPool::operator==(const ManaPool &other) const
     return w == other.w && u == other.u && b == other.b && r == other.r && g == other.g && c == other.c;
 }
 
+int mostGenericOwed(const Cost &effectiveCost)
+{
+    int most = 0;
+    const ManaNeeds needs = needsOf(effectiveCost.mana, effectiveCost.minimumMana, effectiveCost.genericPaid);
+    for (const Alt &alt : needs.alts) {
+        most = qMax(most, alt.generic - needs.snow);
+    }
+    return most;
+}
+
 PaymentPlan planPayment(const Cost &cost,
                         const ManaPool &pool,
                         int commanderTax,
@@ -495,8 +517,8 @@ PaymentPlan planPayment(const Cost &cost,
     }
     plan.payment.life = lifeOf(effective);
 
-    const ManaNeeds needs = needsOf(effective.mana, effective.minimumMana);
-    if (needs.snow) {
+    const ManaNeeds needs = needsOf(effective.mana, effective.minimumMana, effective.genericPaid);
+    if (needs.snow > 0) {
         plan.notes.append(QStringLiteral("{S} must be paid with mana from a snow source; the server does not track "
                                          "where mana came from, so pay it from one"));
     }
@@ -639,7 +661,7 @@ QString checkPayment(const Cost &effectiveCost,
         return QStringLiteral("negative life payment");
     }
 
-    const ManaNeeds needs = needsOf(effectiveCost.mana, effectiveCost.minimumMana);
+    const ManaNeeds needs = needsOf(effectiveCost.mana, effectiveCost.minimumMana, effectiveCost.genericPaid);
     const int paid = chosen.spend.total();
     // The readings that take exactly the mana paid; if none does, report against the nearest.
     QList<Alt> sameCount;

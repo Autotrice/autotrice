@@ -232,6 +232,10 @@ struct EffectPlanContext
         markLeaving;                                            ///< records that this link does so
     std::function<bool(const Server_Card *)> isDamaged;         ///< a card an earlier link damages
     std::function<void(Server_Card *, int amount)> markDamaged; ///< records damage this link deals
+    /// `ReplaceDyingDefined$` on a handler link (Fight): notes at plan time that the creature is exiled instead of dying
+    /// this turn, so the lethal-damage pass planned after the links exiles it. Planning state only (Branch arms
+    /// snapshot it); the buff that makes it so for later deaths is the handler's own effect.
+    std::function<void(Server_Card *)> markDyingExile;
     /// EXCESS-DAMAGE: records an SVar this link computes (`ExcessSVar$`) so the links after it can read it.
     std::function<void(const QString &name, const QString &value)> setSVar;
     /// Asks the caster (or a named responder) a question, with the same stateless re-plan as the resolver's own

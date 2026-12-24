@@ -972,6 +972,41 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         out.kind = Reveal; // `Reveal<N/Valid>`: show N matching cards from the payer's hand; they stay there
     } else if (part.kind == QLatin1String("Behold")) {
         out.kind = Behold; // `Behold<N/Valid>`: a matching hand card or a matching permanent the payer controls
+    } else if (part.kind == QLatin1String("Unattach") &&
+               !part.amountText.trimmed().startsWith(QLatin1String("OriginalHost"))) {
+        // UNATTACH-PICK: `Unattach<Equipment.Attached+cmcEQX/text>`: the first field is the selector (the `Attached`
+        // word means attached to the ability's own permanent); the payer picks one such permanent to take off.
+        out.kind = Unattach;
+        out.attachedToSource = true;
+        out.raw = part.raw;
+        out.count = 1;
+        QString selector = part.amountText.trimmed();
+        if (selector.isEmpty() || selector.contains(QLatin1Char(',')) || selector.contains(QLatin1Char(';'))) {
+            reasons.append(QStringLiteral("cost:Unattach:selector"));
+            return false;
+        }
+        QString base = selector;
+        QStringList props;
+        const int dot = selector.indexOf(QLatin1Char('.'));
+        if (dot >= 0) {
+            base = selector.left(dot);
+            for (const QString &prop : selector.mid(dot + 1).split(QLatin1Char('+'))) {
+                if (prop == QLatin1String("Attached")) {
+                    continue;
+                }
+                if (prop == QLatin1String("cmcEQX")) {
+                    out.cmcEqualsX = true;
+                } else {
+                    props.append(prop);
+                }
+            }
+        }
+        out.selector =
+            ValidSelector::parse(props.isEmpty() ? base : base + QLatin1Char('.') + props.join(QLatin1Char('+')));
+        for (const QString &bad : out.selector.unsupported) {
+            reasons.append(QStringLiteral("valid:") + bad);
+        }
+        return out.selector.isSupported();
     } else {
         return false;
     }
