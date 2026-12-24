@@ -402,8 +402,32 @@ TEST_F(TappedCostTest, TappedCreaturePowerIsReadAndUndoClearsIt)
     ASSERT_EQ(token->getPaidTapped()->size(), 1);
     EXPECT_EQ(token->getPaidTapped()->first().power, 4);
 
-    // The power is the one it had when tapped, not what it becomes afterwards.
+    // CR 608.2h: the creature is still on the battlefield, so the power it has as the ability resolves counts.
     brute->setPT(QStringLiteral("9/9"));
+    const int before = handSize(p);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, token, resolveEvents), Response::RespOk);
+    EXPECT_EQ(handSize(p), before + 9);
+}
+
+TEST_F(TappedCostTest, ATappedCreatureThatLeftIsReadAsItWasTapped)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *tapper = put(p, "Test Tapper");
+    Server_Card *brute = put(p, "Test Brute");
+    ASSERT_NE(tapper, nullptr);
+    ASSERT_NE(brute, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activate(p, tapper, -1, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
+    answerPick(game, p, brute);
+    ASSERT_TRUE(brute->getTapped());
+
+    // It leaves before the ability resolves: its last known power (as it was tapped) is used.
+    move(p, brute, ZoneNames::TABLE, ZoneNames::GRAVE);
     const int before = handSize(p);
     GameEventStorage resolveEvents;
     ASSERT_EQ(resolve(p, token, resolveEvents), Response::RespOk);
