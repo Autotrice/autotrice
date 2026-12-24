@@ -11711,25 +11711,13 @@ QString runResolveSegment(SegmentContext &seg,
             }
             // PLACER: `Placer$` names the player the counters are put by; the counters still land where the link
             // says, but the placement is attributed to that one player.
-            int placerId = -1;
+            Server_Player *placer = nullptr;
             if (api != QLatin1String("RemoveCounter")) {
-                const QString placerWord = link.param(QStringLiteral("Placer")).trimmed();
-                if (!placerWord.isEmpty() && placerWord != QLatin1String("You") &&
-                    placerWord != QLatin1String("Controller")) {
-                    QList<Server_Player *> placers;
-                    if (const QString why = definedresolver::resolvePlayers(rules::PlayerSpec::parse(placerWord),
-                                                                            handlerContext, placers);
-                        !why.isEmpty()) {
-                        return why;
-                    }
-                    placers.removeAll(nullptr);
-                    if (placers.size() != 1) {
-                        return QStringLiteral("can't tell which player puts the counters (%1); resolve it by hand")
-                            .arg(placerWord);
-                    }
-                    placerId = placers.first()->getPlayerId();
+                if (const QString why = definedresolver::resolvePlacer(link, handlerContext, placer); !why.isEmpty()) {
+                    return why;
                 }
             }
+            const int placerId = placer ? placer->getPlayerId() : -1;
             int counterTotal = 0;                // counters this link really puts or takes off, for RememberAmount
             QList<Server_Card *> counteredCards; // permanents that really got counters, for RememberPut
             auto addCounters = [&](Server_Card *permanent, Server_Player *battlefield, int share = 0) {
@@ -11743,10 +11731,10 @@ QString runResolveSegment(SegmentContext &seg,
                         .arg(nameOf(permanent), type);
                 }
                 // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
-                const int landing = shareSigned > 0
-                                        ? effectsupport::replacedCounterCount(library, players, permanent, battlefield,
-                                                                              type, shareSigned, caster)
-                                        : shareSigned;
+                const int landing =
+                    shareSigned > 0 ? effectsupport::replacedCounterCount(library, players, permanent, battlefield,
+                                                                          type, shareSigned, placer ? placer : caster)
+                                    : shareSigned;
                 Step step{Step::NamedCounter, {}, landing};
                 step.card = permanent;
                 step.controller = battlefield;

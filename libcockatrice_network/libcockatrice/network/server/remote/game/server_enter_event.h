@@ -82,6 +82,7 @@ struct EnterPlan
     QString copySourceCard;
     QString copySourceFace;
     QList<QPair<bool, QString>> chosenValues;
+    int chosenPlayerId = -1; ///< an "as it enters, choose a player" line was answered with this player
     QString chosenBranch; ///< KW-RIOT: the key of the counter-or-haste branch the enter choice was answered with
     QString chosenName;   ///< N3: the card name an "as it enters, choose a card name" line was answered with
     QList<DevourChoice> devourChoices;

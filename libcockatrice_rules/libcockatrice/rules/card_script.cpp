@@ -1441,6 +1441,40 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-COMBAT-SENTENCE: a printed combat sentence the hidden-keyword reader knows
+    // (CombatRestriction::fromHiddenKeyword) is the `Mode$ Continuous | AddHiddenKeyword$` static it stands for.
+    // KW-DECAYED (CR 702.147): Decayed is "can't block" plus an Attacks trigger that sets up an end-of-combat sacrifice
+    // of itself; each instance has its own SVars, and a second sacrifice of a card that is already gone is a no-op.
+    for (CardFace &face : script.faces) {
+        static const QSet<QString> sentences = {QStringLiteral("CARDNAME can't attack or block."),
+                                                QStringLiteral("CARDNAME must be blocked if able."),
+                                                QStringLiteral("All creatures able to block CARDNAME do so."),
+                                                QStringLiteral("CARDNAME can only attack alone.")};
+        int decayed = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QString text = keyword.trimmed();
+            if (sentences.contains(text)) {
+                face.statics.append(ScriptAbility::parse(
+                    QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddHiddenKeyword$ %1").arg(text)));
+            } else if (text == QLatin1String("Decayed")) {
+                const QString trig = QStringLiteral("DecayedDelTrig%1").arg(decayed);
+                const QString sac = QStringLiteral("DecayedSac%1").arg(decayed);
+                face.statics.append(ScriptAbility::parse(QStringLiteral(
+                    "Mode$ Continuous | Affected$ Card.Self | AddHiddenKeyword$ CARDNAME can't block.")));
+                face.triggers.append(ScriptAbility::parse(
+                    QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | Execute$ %1 | TriggerDescription$ Decayed "
+                                   "(This creature can't block. When it attacks, sacrifice it at end of combat.)")
+                        .arg(trig)));
+                face.svars.insert(trig, QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ EndCombat | "
+                                                       "RememberObjects$ Self | Execute$ %1")
+                                            .arg(sac));
+                // The delayed trigger has no source permanent: it finds the creature by what it remembered (that object only,
+                // so a blinked Decayed creature is a new object and stays), and its controller sacrifices it.
+                face.svars.insert(sac, QStringLiteral("DB$ SacrificeAll | Defined$ Remembered | Controller$ You"));
+                ++decayed;
+            }
+        }
+    }
     // KW-BLOODTHIRST / KW-SUNBURST / KW-RAVENOUS (CR 702.54 / 702.44 / 702.156): enters-with-counters keywords written
     // as the `etbCounter` line the server already applies as the permanent enters, with its own SVars. Each is written
     // only when its whole shape parses and none of its SVar names is already taken by the face (otherwise the keyword
