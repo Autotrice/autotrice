@@ -1,41 +1,83 @@
-#include <QDebug>
-#include <QFile>
+// t8-084: ChangeZone's acting-player word. `DefinedPlayer$ Targeted` beside a `Chooser$` only names the library's
+// owner (the player the link targets); the caster's own search of a targeted library may remember what it found; and
+// `Chooser$ Targeted` on a hand pick names the same player as `DefinedPlayer$ Targeted`, so its imprint is kept.
+// Scripts are made-up cards.
+
+#include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
 
-TEST(T8084Probe, Cards)
+namespace
 {
-    const char *cards[] = {"a/auditore_ambush", "e/earwig_squad", "g/grinning_totem", "i/invasion_of_gobakhan_lightshield_array",
-                           "l/lavabrink_floodgates", "p/parallax_nexus", "p/praetors_grasp", "s/seek", "t/teferis_puzzle_box",
-                           "u/unexplained_absence", "u/unidentified_hovership", "s/strategic_betrayal", "t/thought_prison", "v/vendilion_clique", "o/oath_of_lieges"};
-    for (const char *c : cards) {
-        QFile f(QStringLiteral("C:/Users/Dan/projects/forge-cards/forge-gui/res/cardsfolder/") + QString::fromLatin1(c) + ".txt");
-        if (!f.open(QIODevice::ReadOnly)) { fprintf(stderr, "PROBE %s missing\n", c); continue; }
-        const CardScript s = CardScript::parse(QString::fromUtf8(f.readAll()));
-        for (const auto &face : s.faces) {
-            const FaceSupport fs = checkSupport(face);
-             for (const auto &a : fs.abilities)
-                if (!a.reasons.isEmpty()) { FILE *o = fopen("C:/Users/Dan/projects/cockatrice-train-t8-084-ac-57b749/probe84.txt", "a"); fprintf(o, "%s: %s\n", c, a.reasons.join(",").toLatin1().constData()); fclose(o); }
-        }
-    }
+FaceSupport check(const char *ability, const char *types = "Sorcery")
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:%1\nA:%2\n")
+                             .arg(QString::fromLatin1(types), QString::fromLatin1(ability));
+    return checkSupport(CardScript::parse(text).faces[0]);
 }
 
-TEST(T8084Probe, Variants)
+QString reasons(const char *ability)
 {
-    const char *v[] = {
-        "A:SP$ ChangeZone | ValidTgts$ Player | Origin$ Library | OriginAlternative$ Graveyard | Destination$ Hand | ChangeType$ Card.namedFoo | Optional$ True | ChangeNum$ 1 | Chooser$ Targeted",
-        "A:SP$ ChangeZone | ValidTgts$ Player | Origin$ Library | Destination$ Hand | ChangeType$ Card.namedFoo | ChangeNum$ 1 | Chooser$ Targeted",
-        "A:SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | Chooser$ You | RememberChanged$ True",
-        "A:SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | RememberChanged$ True",
-        "A:SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 3 | DefinedPlayer$ Targeted | Chooser$ You | Mandatory$ True",
-        "A:SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Hand | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | Imprint$ True | Chooser$ Targeted | Mandatory$ True | Hidden$ True",
-    };
-    for (const char *a : v) {
-        const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\n") + QString::fromLatin1(a) + "\n";
-        const FaceSupport fs = checkSupport(CardScript::parse(text).faces[0]);
-        { FILE *o = fopen("C:/Users/Dan/projects/cockatrice-train-t8-084-ac-57b749/probe84.txt", "a"); fprintf(o, "%s\n",  fs.abilities.isEmpty() ? "none" : fs.abilities[0].reasons.join(",").toLatin1().constData()); fclose(o); }
-    }
+    const FaceSupport s = check(ability);
+    return s.abilities.isEmpty() ? QStringLiteral("none") : s.abilities[0].reasons.join(QLatin1Char(','));
+}
+
+bool supported(const char *ability)
+{
+    const FaceSupport s = check(ability);
+    return s.abilities.size() == 1 && s.abilities[0].supported;
+}
+} // namespace
+
+TEST(T8084ActingPlayerReaderDefinedPlayer, TargetedOwnerBesideCasterChooserSearchesTheTargetsLibrary)
+{
+    // Earwig Squad: "search target opponent's library for three cards and exile them".
+    EXPECT_TRUE(supported("SP$ ChangeZone | ValidTgts$ Opponent | DefinedPlayer$ Targeted | Chooser$ You | "
+                          "ChangeType$ Card | ChangeNum$ 3 | Mandatory$ True | Origin$ Library | Destination$ Exile"))
+        << reasons("SP$ ChangeZone | ValidTgts$ Opponent | DefinedPlayer$ Targeted | Chooser$ You | ChangeType$ Card "
+                   "| ChangeNum$ 3 | Mandatory$ True | Origin$ Library | Destination$ Exile")
+               .toStdString();
+    EXPECT_TRUE(supported("SP$ ChangeZone | ValidTgts$ Opponent | DefinedPlayer$ TargetedPlayer | Chooser$ You | "
+                          "ChangeType$ Card | ChangeNum$ 1 | Origin$ Library | Destination$ Exile"));
+}
+
+TEST(T8084ActingPlayerReaderDefinedPlayer, CasterSearchRemembersWhatItFound)
+{
+    // Grinning Totem / Praetor's Grasp: the caster searches the target's library and exiles a card, remembered.
+    EXPECT_TRUE(supported("SP$ ChangeZone | ValidTgts$ Opponent | Chooser$ You | Origin$ Library | Destination$ Exile | "
+                          "ChangeType$ Card | ChangeNum$ 1 | RememberChanged$ True"));
+    EXPECT_TRUE(supported("SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Library | Destination$ Exile | "
+                          "ChangeType$ Card | ChangeNum$ 1 | ExileFaceDown$ True | RememberChanged$ True"));
+}
+
+TEST(T8084ActingPlayerReaderDefinedPlayer, TargetsOwnPickIsStillNotRemembered)
+{
+    // The target's own pick from their library stays manual (their choice is not the caster's to remember), as does
+    // a remembered pick that must forget the others or is put back in order.
+    EXPECT_FALSE(supported("SP$ ChangeZone | ValidTgts$ Opponent | Chooser$ Targeted | Origin$ Library | "
+                           "Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | RememberChanged$ True"));
+    EXPECT_FALSE(supported("SP$ ChangeZone | ValidTgts$ Opponent | Chooser$ You | Origin$ Library | "
+                           "Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | RememberChanged$ True | "
+                           "ForgetOtherRemembered$ True"));
+}
+
+TEST(T8084ActingPlayerReaderDefinedPlayer, ChooserTargetedHandPickIsImprinted)
+{
+    // Parallax Nexus: "target opponent exiles a card from their hand", kept on the source.
+    EXPECT_TRUE(supported("SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Hand | Destination$ Exile | "
+                          "ChangeType$ Card | ChangeNum$ 1 | Imprint$ True | Chooser$ Targeted | Mandatory$ True | "
+                          "Hidden$ True"))
+        << reasons("SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Hand | Destination$ Exile | ChangeType$ Card | "
+                   "ChangeNum$ 1 | Imprint$ True | Chooser$ Targeted | Mandatory$ True | Hidden$ True")
+               .toStdString();
+}
+
+TEST(T8084ActingPlayerReaderDefinedPlayer, OtherChoosersStayManualWithImprint)
+{
+    // Chooser$ You on a targeted player's hand with no DefinedPlayer$ is the caster looking at the hand: not read.
+    EXPECT_FALSE(supported("SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Hand | Destination$ Exile | "
+                           "ChangeType$ Card | ChangeNum$ 1 | Imprint$ True | Chooser$ Opponent | Mandatory$ True"));
 }
