@@ -3525,11 +3525,11 @@ Match greatestRememberedCMCMatch(const CardFacts &card)
 /// Unknown, never No.
 Match attackingPlayerMatch(const QString &who, const CardFacts &card)
 {
+    if (!card.attacking) {
+        return Match::No; // no attack, no defender
+    }
     const PlayerSpec spec = PlayerSpec::parse(who);
     auto single = [&card](int id) -> Match {
-        if (!card.attacking) {
-            return Match::No; // no attack, no defender
-        }
         if (!card.combat.attackingDefenderKnown || id < 0) {
             return Match::Unknown;
         }
@@ -3539,9 +3539,6 @@ Match attackingPlayerMatch(const QString &who, const CardFacts &card)
     // answers You / Opponents against the source's controller. A player the facts don't name stays Unknown.
     auto youOrOpponent = [&card](bool opponent) -> Match {
         if (!card.attackingYouKnown) {
-            if (!card.attacking) {
-                return Match::No;
-            }
             if (!card.combat.attackingDefenderKnown || card.sourceControllerId < 0) {
                 return Match::Unknown;
             }
@@ -3555,7 +3552,7 @@ Match attackingPlayerMatch(const QString &who, const CardFacts &card)
         case PlayerSpec::Kind::Opponents:
             return youOrOpponent(true);
         case PlayerSpec::Kind::Each:
-            return card.attacking ? Match::Yes : Match::No;
+            return Match::Yes;
         case PlayerSpec::Kind::ChosenPlayer:
             return single(card.ownedBy.chosen);
         case PlayerSpec::Kind::TargetedPlayer:
