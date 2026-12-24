@@ -3482,8 +3482,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.overloadRecorded || record.kickRecorded || record.paidRecorded ||
-         record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
+         record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.mutateRecorded ||
+         record.kickRecorded ||
+         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -3512,6 +3513,12 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.dashRecorded) {
                     spell->setDashed(false);
+                }
+                if (record.impendRecorded) {
+                    spell->setImpended(false);
+                }
+                if (record.mutateRecorded) {
+                    spell->setMutateCast(false);
                 }
                 if (record.overloadRecorded) {
                     spell->setOverloaded(false);
@@ -5616,8 +5623,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
             return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
         }
-        if (alts.size() > 1 &&
-            std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) { return alt.dash; })) {
+        if (alts.size() > 1 && std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) {
+                return alt.dash || alt.impending;
+            })) {
             // The request only says "an alternative cost": with dash beside another, which one is meant is not known.
             gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
                               QStringLiteral("dash beside another alternative cost: the payer can't pick which"),
@@ -5636,6 +5644,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                   QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
                                   QStringLiteral("mana"));
                 unavailable << QStringLiteral("alt-cost: the permission is for the %1 cast only").arg(permissionMode);
+                continue;
+            }
+            if (alt.mutate && !serverrules::mutateLeavingSupported()) {
+                // KW-MUTATE (CR 702.140): the merged card can't leave with its host yet (the zone-change split is a
+                // later slice), so a mutate cast would lose it for the game: pay by hand until then.
+                gaplog::recordGap(game, QStringLiteral("refused:mutate"), spell->getName(), {}, {},
+                                  QStringLiteral("mutate: a merged card can't yet leave with its host"),
+                                  QStringLiteral("mana"));
+                unavailable << QStringLiteral("mutate: merging isn't automated yet; pay by hand");
                 continue;
             }
             if (!alt.isSupported()) {
@@ -5735,7 +5752,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.surgeCharged = chosen->surge;
         result.blitzCharged = chosen->blitz;
         result.dashCharged = chosen->dash;
+        result.impendCharged = chosen->impending;
         result.overloadCharged = chosen->overload;
+        result.mutateCharged = chosen->mutate;
         awakenChosen = chosen->awaken;
 
         if (chosen->surge) {
@@ -7341,6 +7360,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.dashCharged) {
         spell->setDashed(true);
         record.dashRecorded = true;
+    }
+    if (result.impendCharged) {
+        spell->setImpended(true);
+        record.impendRecorded = true;
+    }
+    if (result.mutateCharged) {
+        spell->setMutateCast(true);
+        record.mutateRecorded = true;
     }
     if (result.overloadCharged) {
         spell->setOverloaded(true);
