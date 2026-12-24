@@ -172,6 +172,20 @@ bool amountOf(const rules::ScriptAbility &link,
               int *out,
               const QString &fallback = {});
 
+/// WITH-TOTAL-CMC: reads `WithTotalCMC$` of @p link. *present says whether the key is there; returns false when it
+/// is there but can't be worked out (the caller refuses and the effect stays manual).
+bool totalCmcLimit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, bool *present, int *limit);
+
+/// The mana value a picked card counts for in a `WithTotalCMC$` bound (a card with no known mana value counts 0).
+int pickManaValue(const EffectPlanContext &ctx, const Server_Card *card);
+
+/// Bounds the answer of the PickCards @p prompt to a summed mana value of @p limit: each option weighs the mana value
+/// of the matching card in @p cards (same order as the options), and the server refuses an answer over the bound.
+void budgetPromptByManaValue(PromptSpec &prompt,
+                             int limit,
+                             const EffectPlanContext &ctx,
+                             const QList<Server_Card *> &cards);
+
 /// Evaluates an amount string (plain integer, SVar name such as "X", or Count$ expression) against @p ctx.
 bool evalAmount(const QString &text,
                 const EffectPlanContext &ctx,

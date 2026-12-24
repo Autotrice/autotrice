@@ -903,6 +903,12 @@ public:
                 }
                 return list;
             };
+            // WITH-TOTAL-CMC: the taken cards' mana values may add up to this at most (Dig only).
+            bool hasCmcLimit = false;
+            int cmcLimit = 0;
+            if (isDig && !effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit)) {
+                return QStringLiteral("this Dig's WithTotalCMC$ can't be worked out; resolve it by hand");
+            }
             auto pick = [&](const QString &text, int min, int max, const QList<Server_Card *> &cards,
                             QList<Server_Card *> &chosen) {
                 PromptSpec spec;
@@ -912,6 +918,10 @@ public:
                 spec.max = max;
                 spec.text = text;
                 spec.options = options(cards);
+                if (hasCmcLimit && isDig) {
+                    spec.min = 0;
+                    effectsupport::budgetPromptByManaValue(spec, cmcLimit, ctx, cards);
+                }
                 QStringList keys;
                 if (!ctx.ask(spec, keys)) {
                     return false;
@@ -996,11 +1006,11 @@ public:
                     }
                     sureCount = maxAssignment(sureRows, int(kinds.size()));
                 }
-                const int least = (optional || takeAny) ? 0 : qMin(take, sureCount);
+                const int least = (optional || takeAny || hasCmcLimit) ? 0 : qMin(take, sureCount);
                 uncheckedCards = unchecked;
                 if (take == 0) {
                     // nothing to take
-                } else if (unchecked.isEmpty() && least == eligible.size() && least == take) {
+                } else if (!hasCmcLimit && unchecked.isEmpty() && least == eligible.size() && least == take) {
                     chosen = eligible; // nothing to choose
                 } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3")
                                          .arg(n)

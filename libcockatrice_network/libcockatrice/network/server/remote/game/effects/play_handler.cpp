@@ -866,8 +866,14 @@ public:
         // PLAY-ANY: "you may cast any number of them" picks which ones (a lone card is the Optional$ confirm's yes/no).
         const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
         const bool anyNumber = castAll && candidates.size() > 1 && optional;
+        // WITH-TOTAL-CMC: the cast cards' mana values may add up to this at most, so the player always picks which.
+        bool hasCmcLimit = false;
+        int cmcLimit = 0;
+        if (!effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit)) {
+            return QStringLiteral("this Play's WithTotalCMC$ can't be worked out; resolve it by hand");
+        }
         QList<Candidate> chosen;
-        if (!anyNumber && (castAll || candidates.size() <= amount)) {
+        if (!anyNumber && !hasCmcLimit && (castAll || candidates.size() <= amount)) {
             chosen = candidates;
         } else {
             PromptSpec spec;
@@ -879,8 +885,8 @@ public:
                         : optional    ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
                                       : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
             // CR 608.2d style "up to": an optional Play takes any number of the cards, not exactly the amount.
-            spec.min = anyNumber || optional ? 0 : amount;
-            spec.max = amount;
+            spec.min = anyNumber || optional || hasCmcLimit ? 0 : amount;
+            spec.max = hasCmcLimit ? qMin(amount, int(candidates.size())) : amount;
             for (int i = 0; i < candidates.size(); ++i) {
                 Server_Card *c = candidates[i].card;
                 Server_CardZone *z = c->getZone();
@@ -889,6 +895,13 @@ public:
                 // A library is addressed by position: a card id there would preview some other card.
                 const int ref = zname == QLatin1String(ZoneNames::DECK) ? int(z->getCards().indexOf(c)) : c->getId();
                 spec.options.append({QStringLiteral("c%1").arg(c->getId()), c->getName(), pid, zname, ref});
+            }
+            if (hasCmcLimit) {
+                QList<Server_Card *> cards;
+                for (const Candidate &cand : std::as_const(candidates)) {
+                    cards.append(cand.card);
+                }
+                effectsupport::budgetPromptByManaValue(spec, cmcLimit, ctx, cards);
             }
             QStringList keys;
             if (!ctx.ask || !ctx.ask(spec, keys)) {
