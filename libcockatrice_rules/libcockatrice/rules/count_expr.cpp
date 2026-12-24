@@ -633,7 +633,8 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
             if (!offField && board.triggeredAttackerControllerId &&
                 board.battlefieldControllers.size() == board.battlefield.size()) {
                 seen.triggeredAttackerKnown = true;
-                seen.controlledByTriggeredAttacker = board.battlefieldControllers[i] == *board.triggeredAttackerControllerId;
+                seen.controlledByTriggeredAttacker =
+                    board.battlefieldControllers[i] == *board.triggeredAttackerControllerId;
             }
             const Match m = node.selector.matches(seen);
             if (m == Match::Unknown) {
