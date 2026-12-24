@@ -134,6 +134,7 @@ const char *kScripts[][2] = {
     {"press", kPress},
     {"bear2", "Name:Test Bear Two\nManaCost:1 1\nTypes:Creature Bear\nPT:2/2\n"},
     {"mid", "Name:Test Mid\nManaCost:1 1 1\nTypes:Instant\nA:SP$ GainLife | Cost$ 3 | LifeAmount$ 1\n"},
+    {"xspell", "Name:Test Xspell\nManaCost:X 1\nTypes:Instant\nA:SP$ GainLife | Cost$ X 1 | LifeAmount$ 1\n"},
     {"small", "Name:Test Small\nManaCost:1\nTypes:Instant\nA:SP$ GainLife | Cost$ 1 | LifeAmount$ 1\n"},
     {"big", "Name:Test Big\nManaCost:4\nTypes:Sorcery\nA:SP$ GainLife | Cost$ 4 | LifeAmount$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -142,7 +143,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Press", "Test Bear Two", "Test Mid", "Test Small", "Test Big"}) {
+    for (const char *name : {"Test Press", "Test Bear Two", "Test Mid", "Test Small", "Test Big", "Test Xspell"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -359,6 +360,18 @@ TEST_F(PressTheEnemyTest, ABouncedSpellSetsTheCeilingToItsManaValueOnce)
     EXPECT_EQ(small->getZone(), zone(players[0], ZoneNames::STACK))
         << "mana value 1 <= 3: cast free; " << uis[0]->reasons.toStdString();
     EXPECT_EQ(big->getZone(), zone(players[0], ZoneNames::HAND)) << "mana value 4 > 3: counted once, not twice";
+}
+
+TEST_F(PressTheEnemyTest, AnXSpellOnTheStackCountsTheXItWasCastFor)
+{
+    startGame();
+    Server_Card *x = place(players[1], "Test Xspell", ZoneNames::STACK); // {X}{1}
+    ASSERT_NE(x, nullptr);
+    x->setXPaid(3); // CR 202.3e: mana value 4 on the stack, not 1
+    pressAndResolve(x, players[1], ZoneNames::STACK);
+    EXPECT_EQ(x->getZone(), zone(players[1], ZoneNames::HAND));
+    EXPECT_EQ(big->getZone(), zone(players[0], ZoneNames::STACK))
+        << "mana value 4 <= 4 (X=3 counted): cast free; " << uis[0]->reasons.toStdString();
 }
 
 } // namespace
