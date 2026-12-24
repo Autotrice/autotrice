@@ -783,6 +783,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_511_choices_while_turning_face_up_test
   t8_526_myriad_test
   t8_527_enlist_test
+  train_t8_510_chosen_player_or_number_kept_on_the_test
   train_t8_517_three_small_value_readers_test
   t8_507_abilities_granted_to_a_card_kept_in_test
   train_t8_529_evolve_job_select_and_for_mirrodin_test
@@ -790,6 +791,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_530_echo_test
   train_t8_533_champion_test
   train_t8_535_enters_with_counters_bloodthirst_sunburst_rave_test
+  train_t8_537_compleated_loyalty_lowered_for_phyrexian_paid_test
   train_t8_539_riot_enter_choice_with_counter_or_haste_test
   train_t8_536_amplify_reveal_from_hand_enter_prompt_test
   train_t8_540_unleash_optional_counter_can_t_block_while_test
@@ -819,6 +821,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_558_spell_copy_and_cast_triggers_demonstrate_grave_test
   t8_562_optional_non_mana_extra_cost_bargain_and_test
   train_t8_579_printed_combat_sentences_that_the_hidden_keywo_test
+  train_t8_580_creatures_that_need_companions_to_attack_or_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
   t8_599_loop_amounts_and_remembered_objects_in_loops_test
