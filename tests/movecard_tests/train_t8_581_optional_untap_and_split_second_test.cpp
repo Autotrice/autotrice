@@ -134,7 +134,8 @@ const char *kScripts[][2] = {
     {"grip", "Name:Test Grip\nManaCost:2 G\nTypes:Instant\nK:Split second\n"
              "A:SP$ Draw | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
     {"redspell", "Name:Test Red Spell\nManaCost:R\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
-    {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\nA:AB$ Draw | Cost$ 0 | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
+    {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\nA:AB$ Draw | Cost$ 0 | NumCards$ 1 | SpellDescription$ Draw "
+             "a card.\n"},
     {"tapmana",
      "Name:Tap Rock\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ G | SpellDescription$ Add {G}.\n"},
     {"shackles", "Name:Test Shackles\nManaCost:3\nTypes:Artifact\n"
@@ -373,12 +374,11 @@ protected:
     }
 };
 
-
 TEST(SplitSecondParser, ExpandsToTwoStackZoneStaticsThatAreSupported)
 {
-    rules::CardScript script = rules::CardScript::parse(
-        QStringLiteral("Name:Krosan Grip\nManaCost:2 G\nTypes:Instant\nK:Split second\n"
-                       "A:SP$ Destroy | ValidTgts$ Artifact,Enchantment\n"));
+    rules::CardScript script =
+        rules::CardScript::parse(QStringLiteral("Name:Krosan Grip\nManaCost:2 G\nTypes:Instant\nK:Split second\n"
+                                                "A:SP$ Destroy | ValidTgts$ Artifact,Enchantment\n"));
     ASSERT_FALSE(script.faces.isEmpty());
     const rules::CardFace &face = script.faces.first();
     int seen = 0;
@@ -393,8 +393,10 @@ TEST(SplitSecondParser, ExpandsToTwoStackZoneStaticsThatAreSupported)
     }
     EXPECT_EQ(seen, 2);
     rules::CardFace plain;
-    EXPECT_TRUE(rules::checkStaticLine(plain, rules::ScriptAbility::parse(QStringLiteral(
-                    "Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | EffectZone$ Stack"))).isEmpty());
+    EXPECT_TRUE(
+        rules::checkStaticLine(plain, rules::ScriptAbility::parse(QStringLiteral(
+                                          "Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | EffectZone$ Stack")))
+            .isEmpty());
 }
 
 TEST_F(SplitSecondTest, WhileOnTheStackNoSpellsOrNonManaAbilitiesButManaAbilitiesAndAfterResolutionAllowed)
@@ -411,16 +413,15 @@ TEST_F(SplitSecondTest, WhileOnTheStackNoSpellsOrNonManaAbilitiesButManaAbilitie
     ASSERT_NE(tapRock, nullptr);
     ASSERT_NE(grip, nullptr);
     const rules::ScriptAbility draw = rules::ScriptAbility::parse(QStringLiteral("AB$ Draw | Cost$ 0 | NumCards$ 1"));
-    EXPECT_FALSE(serverrules::castRestriction(game, server.library, other->getPlayerId(), redSpell, ZoneNames::HAND)
-                     .isEmpty());
+    EXPECT_FALSE(
+        serverrules::castRestriction(game, server.library, other->getPlayerId(), redSpell, ZoneNames::HAND).isEmpty());
     EXPECT_FALSE(serverrules::activationRefusal(game, server.library, other->getPlayerId(), rock, &draw).isEmpty());
     // The caster of the split-second spell is bound too.
     EXPECT_FALSE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), rock, &draw).isEmpty());
     // Mana abilities are not activated abilities this restricts.
-    const rules::ScriptAbility mana =
-        rules::ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ G"));
-    EXPECT_TRUE(serverrules::activationRefusal(game, server.library, other->getPlayerId(), tapRock, &mana, true)
-                    .isEmpty());
+    const rules::ScriptAbility mana = rules::ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ G"));
+    EXPECT_TRUE(
+        serverrules::activationRefusal(game, server.library, other->getPlayerId(), tapRock, &mana, true).isEmpty());
     // Through the command: the activation is refused and nothing is put on the stack.
     const int before = zone(other, ZoneNames::STACK)->getCards().size();
     GameEventStorage ges;
@@ -432,8 +433,8 @@ TEST_F(SplitSecondTest, WhileOnTheStackNoSpellsOrNonManaAbilitiesButManaAbilitie
     EXPECT_EQ(zone(other, ZoneNames::STACK)->getCards().size(), before);
     // After the spell leaves the stack both are allowed again.
     ASSERT_EQ(play(p, ZoneNames::STACK, grip, ZoneNames::GRAVE), Response::RespOk);
-    EXPECT_TRUE(serverrules::castRestriction(game, server.library, other->getPlayerId(), redSpell, ZoneNames::HAND)
-                    .isEmpty());
+    EXPECT_TRUE(
+        serverrules::castRestriction(game, server.library, other->getPlayerId(), redSpell, ZoneNames::HAND).isEmpty());
     EXPECT_TRUE(serverrules::activationRefusal(game, server.library, other->getPlayerId(), rock, &draw).isEmpty());
 }
 
@@ -445,11 +446,11 @@ TEST_F(SplitSecondTest, ASplitSecondCardInHandOrOnTheBattlefieldRestrictsNothing
     Server_Card *redSpell = place(p, "Test Red Spell", ZoneNames::DECK, ZoneNames::HAND);
     ASSERT_NE(grip, nullptr);
     ASSERT_NE(redSpell, nullptr);
-    EXPECT_TRUE(serverrules::castRestriction(game, server.library, p->getPlayerId(), redSpell, ZoneNames::HAND)
-                    .isEmpty());
+    EXPECT_TRUE(
+        serverrules::castRestriction(game, server.library, p->getPlayerId(), redSpell, ZoneNames::HAND).isEmpty());
     ASSERT_NE(place(p, "Test Grip", ZoneNames::HAND, ZoneNames::TABLE), nullptr);
-    EXPECT_TRUE(serverrules::castRestriction(game, server.library, p->getPlayerId(), redSpell, ZoneNames::HAND)
-                    .isEmpty());
+    EXPECT_TRUE(
+        serverrules::castRestriction(game, server.library, p->getPlayerId(), redSpell, ZoneNames::HAND).isEmpty());
 }
 
 TEST_F(SplitSecondTest, ChoosingNotToUntapKeepsTheCardTappedThroughTheUntapStep)

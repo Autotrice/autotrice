@@ -1307,8 +1307,8 @@ CardScript CardScript::parse(const QString &text)
                                         .arg(amount));
         }
     }
-    // KW-SPLIT-SECOND (CR 702.61): while the spell is on the stack, players can't cast spells or activate abilities that
-    // aren't mana abilities. Triggered abilities, mana abilities and special actions stay allowed.
+    // KW-SPLIT-SECOND (CR 702.61): while the spell is on the stack, players can't cast spells or activate abilities
+    // that aren't mana abilities. Triggered abilities, mana abilities and special actions stay allowed.
     for (CardFace &face : script.faces) {
         if (!face.keywords.contains(QStringLiteral("Split second"))) {
             continue;
