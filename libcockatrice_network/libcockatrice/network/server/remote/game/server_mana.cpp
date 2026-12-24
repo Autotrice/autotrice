@@ -706,7 +706,7 @@ std::optional<int> amountOf(const rules::ManaAbility &ability,
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     rules::BoardView board =
         serverrules::buildBoard(players, library, player, card, serverrules::anyTypeChangingStatic(players, library));
-    if (ability.tapAmountIsX && tapPicks >= 0) {
+    if ((ability.tapAmountIsX || ability.sacAmountIsX) && tapPicks >= 0) {
         board.xPaid = tapPicks;
     }
     return ability.count.evaluate(board);
@@ -1365,6 +1365,13 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         runRider(checked, ges);
         return;
     }
+    QList<Server_Card *> allSacrificed{card};
+    for (const int extraId : std::as_const(checked.record.sacrificedCardIds)) {
+        Server_Card *extraCard = table->getCard(extraId);
+        if (extraCard && extraCard != card) {
+            allSacrificed.append(extraCard);
+        }
+    }
     ResolveUndoStep step;
     step.kind = ResolveUndoStep::LeaveBattlefield;
     const bool leavesElsewhere =
@@ -1372,9 +1379,11 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     const QString leftZone = checked.record.leftTo == QLatin1String("Exile")  ? QString::fromLatin1(ZoneNames::EXILE)
                              : checked.record.leftTo == QLatin1String("Hand") ? QString::fromLatin1(ZoneNames::HAND)
                                                                               : QString::fromLatin1(ZoneNames::GRAVE);
-    step.leftBattlefield.append(
-        effectsupport::snapshotCard(card, player->getPlayerId(), owner->getPlayerId(), leftZone, 0));
-    step.leftBattlefield.last().damage = card->getDamage();
+    for (Server_Card *sacCard : std::as_const(allSacrificed)) {
+        step.leftBattlefield.append(
+            effectsupport::snapshotCard(sacCard, player->getPlayerId(), owner->getPlayerId(), leftZone, 0));
+        step.leftBattlefield.last().damage = sacCard->getDamage();
+    }
     rules::CardFacts sacFacts = serverrules::factsOf(library, card, true, false);
     if (card->getFaceDown()) {
         sacFacts.typesKnown = false;
@@ -1389,16 +1398,27 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         }
     }
     if (!leavesElsewhere) {
-        game->noteSacrificed(card, player->getPlayerId());
+        for (Server_Card *sacCard : std::as_const(allSacrificed)) {
+            game->noteSacrificed(sacCard, player->getPlayerId());
+        }
     }
     applyKeepingLifeLost(checked, ges);
     runRider(checked, ges); // while the permanent is still there: the rider's token names it as its source
     if (!leavesElsewhere) {
-        game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
+        for (Server_Card *sacCard : std::as_const(allSacrificed)) {
+            rules::CardFacts facts = sacCard == card ? sacFacts : serverrules::factsOf(library, sacCard, true, false);
+            if (sacCard != card && sacCard->getFaceDown()) {
+                facts.typesKnown = false;
+                facts.types.clear();
+            }
+            game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), facts);
+        }
     }
-    effectsupport::leaveBattlefield(ges, player, owner, {card}, leftZone, 0);
-    if (!step.leftBattlefield.last().wasToken) {
-        step.leftBattlefield.last().movedCardId = card->getId();
+    effectsupport::leaveBattlefield(ges, player, owner, allSacrificed, leftZone, 0);
+    for (int i = 0; i < step.leftBattlefield.size() && i < allSacrificed.size(); ++i) {
+        if (!step.leftBattlefield.at(i).wasToken) {
+            step.leftBattlefield[i].movedCardId = allSacrificed.at(i)->getId();
+        }
     }
     checked.record.leftStep = step;
 }
@@ -1423,6 +1443,9 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
         QString(), QString(), AbilityTokenMark{source, -1, rules::kImmediateTriggerOffer});
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(record.riderSvar);
+    if (record.xPaid >= 0) {
+        token->setXPaid(record.xPaid); // MANA-X-SAC: the rider's `Count$xPaid` is the permanents sacrificed
+    }
     TriggerEventRecord riderEvent;
     riderEvent.player = player->getPlayerId();
     riderEvent.activator = player->getPlayerId(); // the player who tapped
@@ -1676,7 +1699,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     // ExileFrom...), in order; the remaining entries are the ability's mana choices. Only an ability with such a cost
     // reads them, so a storage counter's leading number still names X.
     QList<int> pickIds;
-    if (!ability.tapValid.isEmpty() || !ability.cardPick.kind.isEmpty()) {
+    if (!ability.tapValid.isEmpty() || !ability.cardPick.kind.isEmpty() || ability.sacAmountIsX) {
         for (int i = 0; i < choice.size();) {
             bool isNumber = false;
             const int id = choice[i].toInt(&isNumber);
@@ -1783,7 +1806,51 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     // sent once everything else is settled (below).
     QList<Server_Card *> sacCandidates;
     Server_Card *victim = nullptr;
-    if (!ability.sacValid.isEmpty()) {
+    QList<Server_Card *> victims; ///< MANA-X-SAC: every permanent a `Sac<X/Valid>` cost sacrifices
+    if (ability.sacAmountIsX && !ability.sacValid.isEmpty()) {
+        sacCandidates = sacrificeCandidates(ability, card);
+        QSet<int> seen;
+        for (const int id : std::as_const(pickIds)) {
+            Server_Card *chosen = nullptr;
+            for (Server_Card *candidate : std::as_const(sacCandidates)) {
+                if (candidate->getId() == id) {
+                    chosen = candidate;
+                }
+            }
+            if (!chosen || seen.contains(id)) {
+                return refused(QStringLiteral("that permanent can't be sacrificed for this cost"));
+            }
+            seen.insert(id);
+            victims.append(chosen);
+        }
+        if (sacCandidates.isEmpty()) {
+            return refused(QStringLiteral("you control nothing it can sacrifice (%1)")
+                               .arg(ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription));
+        }
+        Server_Player *firstOwner = nullptr;
+        for (Server_Card *chosen : std::as_const(victims)) {
+            Server_Player *owner = nullptr;
+            const QString ownerProblem = effectsupport::findOwner(game, chosen, player, owner);
+            if (!ownerProblem.isEmpty()) {
+                return refused(ownerProblem, true);
+            }
+            if (firstOwner && owner != firstOwner) {
+                return refused(QStringLiteral("sacrifice permanents with one owner at a time; do it by hand"), true);
+            }
+            firstOwner = owner;
+            const effectsupport::MoveVerdict verdict =
+                effectsupport::moveVerdict(library, serverrules::livePlayers(game), chosen, player, owner,
+                                           QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+            if (verdict.blocker || verdict.redirector) {
+                return refused(QStringLiteral("%1 changes where it goes when sacrificed; sacrifice it by hand")
+                                   .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
+                               true);
+            }
+        }
+        if (!victims.isEmpty()) {
+            victim = victims.first();
+        }
+    } else if (!ability.sacValid.isEmpty()) {
         sacCandidates = sacrificeCandidates(ability, card);
         if (sacCandidates.isEmpty()) {
             return refused(QStringLiteral("you control nothing it can sacrifice (%1)")
@@ -2364,7 +2431,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
 
     // MANA-SAC, MANA-TAPX, MANA-COST-PICK: no pick yet: send the candidates (and the option, so a multi-ability
     // prompt can offer it).
-    if ((!ability.sacValid.isEmpty() && !victim) ||
+    if ((!ability.sacValid.isEmpty() && !victim) || 
         (!ability.tapValid.isEmpty() &&
          tapChosen.size() < qMax(1, ability.tapAmountIsX ? static_cast<int>(pickIds.size()) : ability.tapAmount)) ||
         (!ability.cardPick.kind.isEmpty() && !ability.cardPick.wholeHand &&
@@ -2412,6 +2479,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     }
     // Sacrificing the source itself is the self-sacrifice path (nothing is left to untap on undo).
     record.sacrificedCardId = sacrificedId == card->getId() ? -1 : sacrificedId;
+    for (Server_Card *extraVictim : std::as_const(victims)) {
+        record.sacrificedCardIds.append(extraVictim->getId());
+    }
+    record.xPaid = ability.sacAmountIsX ? static_cast<int>(victims.size()) : -1;
     for (Server_Card *tapPick : std::as_const(tapChosen)) {
         if (ability.tapUntaps) {
             // MANA-UNTAP-PICK: it was untapped, on its controller's battlefield; undo taps it again.

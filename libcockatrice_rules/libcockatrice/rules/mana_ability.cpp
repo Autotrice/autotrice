@@ -40,12 +40,13 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
     bool amountOk = true;
     const QString amountText = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
     int amount = amountText.toInt(&amountOk);
-    if (out.tapAmountIsX) {
-        // MANA-X-TAP: X is how many permanents the cost taps, so the amount must be that same X.
+    if (out.tapAmountIsX || out.sacAmountIsX) {
+        // MANA-X-TAP / MANA-X-SAC: X is how many permanents the cost taps or sacrifices, so the amount must be that
+        // same X.
         const bool paidX = amountText == QLatin1String("Count$xPaid") ||
                            svars.value(amountText).trimmed() == QLatin1String("Count$xPaid");
         if (!paidX) {
-            out.unsupported << QStringLiteral("mana-cost:") + out.tapRaw;
+            out.unsupported << QStringLiteral("mana-cost:") + (out.sacAmountIsX ? out.sacRaw : out.tapRaw);
             return;
         }
     }
@@ -227,6 +228,9 @@ struct CostShape
     /// MANA-SAC: `Sac<1/Valid>` of another permanent the player picks (Ashnod's Altar, Phyrexian Tower).
     QString sacValid;
     QString sacDescription;
+    /// MANA-X-SAC: `Sac<X/Valid>`: the player picks at least one matching permanent and X is how many they sacrificed.
+    bool sacAmountIsX = false;
+    QString sacRaw;
     /// MANA-TAPX: `tapXType<N/Valid>`, another untapped permanent the player picks (Springleaf Drum, Urza). With `X`
     /// for N the picks are also the amount (MANA-X-TAP).
     QString tapValid;
@@ -352,11 +356,13 @@ CostShape costShape(const ScriptAbility &ability)
             shape.sacSelf = true;
             shape.selfDestination =
                 part.kind == QLatin1String("Exile") ? QStringLiteral("Exile") : QStringLiteral("Hand");
-        } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && shape.sacValid.isEmpty() && !part.amountIsX &&
-                   part.amount == 1 && !part.selector.isEmpty() &&
+        } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && shape.sacValid.isEmpty() &&
+                   (isXAmount(part) || part.amount == 1) && !part.selector.isEmpty() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             shape.sacValid = costSelector(part.selector);
             shape.sacDescription = part.description;
+            shape.sacAmountIsX = isXAmount(part);
+            shape.sacRaw = part.raw;
         } else if (part.kind == QLatin1String("tapXType") && shape.tapValid.isEmpty() &&
                    (isXAmount(part) || part.amount >= 1) && !part.selector.isEmpty() && !part.targetsSelf() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
@@ -419,6 +425,10 @@ CostShape costShape(const ScriptAbility &ability)
         }
         shape.hasMana = true;
         shape.mana = manaOnly;
+    }
+    if (shape.sacAmountIsX && shape.sacSelf) {
+        shape.blocker = shape.sacRaw; // one sacrifice shape at a time
+        return shape;
     }
     if (!shape.xCounter.isEmpty() && (shape.sacSelf || !shape.sacValid.isEmpty())) {
         shape.blocker = QStringLiteral("SubCounter<X/%1>").arg(shape.xCounter);
@@ -739,6 +749,9 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
         if (!shape.blocker.isEmpty()) {
             return {QStringLiteral("mana-cost:") + shape.blocker};
         }
+        if (shape.sacAmountIsX) {
+            return {QStringLiteral("mana-cost:") + shape.sacRaw}; // the stack path does not pay Sac<X>
+        }
         return stackPathReasons(face, ability);
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -748,6 +761,9 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
         const CostShape shape = costShape(ability);
         if (!shape.blocker.isEmpty()) {
             return {QStringLiteral("mana-cost:") + shape.blocker};
+        }
+        if (shape.sacAmountIsX) {
+            return {QStringLiteral("mana-cost:") + shape.sacRaw}; // the stack path does not pay Sac<X>
         }
         return {};
     }
@@ -835,6 +851,11 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         mana.sacValid = shape.sacValid;
         mana.sacSelector = ValidSelector::parse(shape.sacValid);
         mana.sacDescription = shape.sacDescription;
+        mana.sacAmountIsX = shape.sacAmountIsX;
+        mana.sacRaw = shape.sacRaw;
+        if (shape.sacAmountIsX && ability.api != QLatin1String("Mana")) {
+            mana.unsupported << QStringLiteral("mana-cost:") + shape.sacRaw;
+        }
     }
     if (!shape.tapValid.isEmpty()) {
         mana.tapValid = shape.tapValid;
