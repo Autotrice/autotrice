@@ -57,3 +57,20 @@ TEST(T8_275CardValuedReferencesPart1P2, WithoutAnyChoiceTheChosenPlayerStaysManu
                                           "A:AB$ DealDamage | Cost$ T | NumDmg$ 1 | Defined$ ChosenPlayer\n");
     EXPECT_TRUE(reasonsOf(support).contains(QStringLiteral("ChosenPlayer"))) << qPrintable(reasonsOf(support));
 }
+
+TEST(T8_275CardValuedReferencesPart1P2, EnteringChoiceDoesNotStopAStaticTriggerLineRunning)
+{
+    const CardFace face =
+        CardScript::parse(QStringLiteral("Name:Test Idol\nManaCost:1\nTypes:Artifact\n"
+                                         "K:ETBReplacement:Other:ChooseP\n"
+                                         "SVar:ChooseP:DB$ ChoosePlayer | Defined$ You | Choices$ Player\n"
+                                         "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ TrigDraw | "
+                                         "TriggerZones$ Battlefield\n"
+                                         "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"))
+            .faces[0];
+    ASSERT_FALSE(face.triggers.isEmpty());
+    const bool plain = staticTriggerRuns(face, face.triggers[0]);
+    CardFace noChoice = face;
+    noChoice.keywords.clear();
+    EXPECT_EQ(plain, staticTriggerRuns(noChoice, noChoice.triggers[0]));
+}

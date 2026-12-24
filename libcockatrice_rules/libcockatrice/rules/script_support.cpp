@@ -5900,13 +5900,14 @@ bool staticLineRuns(const CardFace &face,
     }
     QStringList chainReasons;
     int targeted = 0;
-    bool playerChosen = entersChoosingPlayer(face);
+    const bool enteredChoosing = entersChoosingPlayer(face);
+    bool playerChosen = enteredChoosing;
     ChainFlow flow;
     flow.remembers = remembers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
     checkChain(scratch, UnlessSpec::fromTriggerCost(ScriptAbility::parse(scratch.svars.value(execute))), chainReasons,
                targeted, playerChosen, flow, 0, triggerScopeForSpec(spec));
-    return chainReasons.isEmpty() && targeted == 0 && !playerChosen;
+    return chainReasons.isEmpty() && targeted == 0 && playerChosen == enteredChoosing;
 }
 
 /// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$
