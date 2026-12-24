@@ -97,13 +97,12 @@ TEST(F17PauseMultiSpecTest, TrailingLinksAfterPausedPicksAreSupported)
 
 TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
 {
-    // Optional / AnyNumber / RememberDiscarded after earlier hand change stay refused
+    // Optional / AnyNumber after an earlier hand change stay refused; RememberDiscarded asks nothing more (#3294)
     EXPECT_TRUE(reasonsOf("ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
                           "SVar:DB:DB$ Discard | Defined$ You | Mode$ TgtChoose | AnyNumber$ True\n")
                     .contains(QStringLiteral("prompt:after-changezone")));
-    EXPECT_TRUE(reasonsOf("ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
-                          "SVar:DB:DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True\n")
-                    .contains(QStringLiteral("prompt:after-changezone")));
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
+                          "SVar:DB:DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True\n"));
     EXPECT_TRUE(reasonsOf("Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ DB",
                           "SVar:DB:DB$ Sacrifice | SacValid$ Creature | Optional$ True\n")
                     .contains(QStringLiteral("prompt:after-token")));

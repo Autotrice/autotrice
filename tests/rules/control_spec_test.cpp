@@ -128,7 +128,9 @@ TEST(ControlSpecGain, UnsupportedParamsGetReasons)
     // not refuse it.
     EXPECT_FALSE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | ConditionCheckSVar$ X"))
                      .reasons.contains("param:GainControl.ConditionCheckSVar"));
-    EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | Optional$ True"))
+    // "You may" is asked of the caster since #3168; any other value is not read.
+    EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | Optional$ True")).isSupported());
+    EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | Optional$ Targeted"))
                     .reasons.contains("param:GainControl.Optional"));
 }
 
