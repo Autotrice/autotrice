@@ -33,11 +33,13 @@ void parseTaps(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     // Teamwork$ True / False: whether the tap paid a teamwork additional cost. The server never offers a teamwork
-    // cost, so every tap it raises is False; True never matches until that cost is automated.
+    // cost, so every tap it raises is False: False is always true and supported; True could never fire, so it stays
+    // manual until that cost is automated.
     if (trigger.has(QStringLiteral("Teamwork"))) {
         const QString text = trigger.param(QStringLiteral("Teamwork")).trimmed();
         if (text == QLatin1String("True")) {
             spec.tapTeamwork = 1;
+            spec.unsupported.append(QStringLiteral("trigger-param:Taps.Teamwork"));
         } else if (text == QLatin1String("False")) {
             spec.tapTeamwork = -1;
         } else {

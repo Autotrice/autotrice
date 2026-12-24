@@ -58,12 +58,13 @@ const TriggerEventRule *ruleFor(TriggerSpec::Event event)
 
 } // namespace
 
-// Agent Maria Hill: `Mode$ Taps | Teamwork$ True` is read (the server never offers a teamwork cost, so its taps are
-// False and the True form only matches a tap marked as teamwork).
+// Agent Maria Hill: `Mode$ Taps | Teamwork$ True` stays manual (the server never offers a teamwork cost, so it could
+// never fire); `Teamwork$ False` is always true today and is supported.
 TEST(T8300TriggerParameters, TapsReadsTeamwork)
 {
     const TriggerSpec spec = parseTrigger("Mode$ Taps | ValidCard$ Card.Self | Teamwork$ True | Execute$ X");
-    EXPECT_TRUE(spec.supported()) << joined(spec.unsupported).toStdString();
+    EXPECT_FALSE(spec.supported());
+    EXPECT_TRUE(spec.unsupported.contains(QStringLiteral("trigger-param:Taps.Teamwork")));
     EXPECT_EQ(spec.tapTeamwork, 1);
 
     const TriggerSpec notTeamwork = parseTrigger("Mode$ Taps | ValidCard$ Card.Self | Teamwork$ False | Execute$ X");
@@ -143,6 +144,29 @@ TEST(T8300TriggerParameters, SpellCastValidActivatingPlayerUsesTheSharedPlayerFi
     EXPECT_TRUE(arboria.supported()) << joined(arboria.unsupported).toStdString();
     EXPECT_TRUE(arboria.activatorActive);
     EXPECT_TRUE(arboria.activatorNotRemembered);
+
+    // The words the hand-rolled reader took before still mean the same thing.
+    const struct
+    {
+        const char *word;
+        TriggerSpec::PlayerFilter filter;
+        bool active, enchantedBy;
+    } words[] = {{"Player", TriggerSpec::PlayerFilter::Any, false, false},
+                 {"You", TriggerSpec::PlayerFilter::You, false, false},
+                 {"Opponent", TriggerSpec::PlayerFilter::Opponent, false, false},
+                 {"Player.Opponent", TriggerSpec::PlayerFilter::Opponent, false, false},
+                 {"Player.Other", TriggerSpec::PlayerFilter::Opponent, false, false},
+                 {"Player.Active", TriggerSpec::PlayerFilter::Any, true, false},
+                 {"Player.EnchantedBy", TriggerSpec::PlayerFilter::EnchantedPlayer, false, true}};
+    for (const auto &w : words) {
+        const QByteArray line = QByteArray("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ ") + w.word +
+                                " | Execute$ X";
+        const TriggerSpec s = parseTrigger(line.constData());
+        EXPECT_TRUE(s.supported()) << w.word;
+        EXPECT_EQ(s.activator, w.filter) << w.word;
+        EXPECT_EQ(s.activatorActive, w.active) << w.word;
+        EXPECT_EQ(s.activatorEnchantedBy, w.enchantedBy) << w.word;
+    }
 
     const TriggerEventRule *rule = ruleFor(TriggerSpec::Event::SpellCast);
     ASSERT_NE(rule, nullptr);
