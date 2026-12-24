@@ -844,6 +844,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_598_costs_with_exile_sacrifice_forage_and_evidence_test
   train_t8_601_zone_moves_with_shuffles_and_defined_players_test
   t8_646_new_mechanics_and_one_off_effects_test
+  t8_628_zone_moves_entering_under_control_or_attacking_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
