@@ -1550,6 +1550,8 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         facts.blitzed = item.card->isBlitzed();
         facts.dashedKnown = true;
         facts.dashed = item.card->isDashed();
+        facts.impendedKnown = true;
+        facts.impended = item.card->isImpended();
         facts.surgedKnown = true;
         facts.surged = item.card->isSurged();
         facts.castFromKnown = !item.card->getCastFromZone().isEmpty();
@@ -1670,6 +1672,8 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     facts.blitzed = card->isBlitzed();
     facts.dashedKnown = true;
     facts.dashed = card->isDashed();
+    facts.impendedKnown = true;
+    facts.impended = card->isImpended();
     facts.surgedKnown = true;
     facts.surged = card->isSurged();
     const QString castZone =
@@ -1935,6 +1939,27 @@ QStringList canonicalLookaheadColors(QStringList colors)
     return colors;
 }
 
+/// CR 702.176a / 614.12: an impended permanent enters with its time counters, so the lookahead must already see them
+/// (its creature-type loss reads `counters_GE1_TIME`). applyEtbCounters adds them later; only the plain-count lines
+/// gated on `Card.Self+impended` are projected, and a type already present is left alone.
+void projectImpendedEtbCounters(rules::CardFacts &facts, const rules::CardFace *face)
+{
+    if (!face || !facts.impendedKnown || !facts.impended || !facts.countersKnown) {
+        return;
+    }
+    for (const QString &keyword : face->keywords) {
+        const rules::EtbCounter etb = rules::EtbCounter::parse(keyword, face->svars);
+        if (!etb.isValid() || etb.count <= 0 || !etb.countExpr.isEmpty() || !etb.checkSvar.isEmpty() ||
+            !etb.adamant.isEmpty() || !etb.selfProps.contains(QLatin1String("impended"))) {
+            continue;
+        }
+        const QString forge = etb.type.toUpper();
+        if (facts.counters.value(forge) == 0) {
+            facts.counters[forge] = etb.count;
+        }
+    }
+}
+
 EnterLookahead evaluateEnterLookahead(Server_Game *game,
                                       const rules::CardScriptLibrary &library,
                                       const Server_Player *controller,
@@ -1951,6 +1976,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     } else if (selfCard) {
         result.facts = baseBattlefieldFactsOf(library, selfCard, face);
     }
+    projectImpendedEtbCounters(result.facts, face);
     if (!game || !controller) {
         return result;
     }
@@ -4493,9 +4519,30 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         PromptSpec pspec;
                         pspec.kind = PromptSpec::PickMode;
                         pspec.responderId = controller->getPlayerId();
+                        if (spec.opponentChooses()) {
+                            // KW-TRIBUTE: the one opponent answers; with several opponents the card stays manual.
+                            int opponentId = -1;
+                            int opponents = 0;
+                            for (Server_Player *p : serverrules::livePlayers(game)) {
+                                if (p != controller) {
+                                    ++opponents;
+                                    opponentId = p->getPlayerId();
+                                }
+                            }
+                            if (opponents != 1) {
+                                plan.usedLines.insert(chooseKey);
+                                plan.manualFallback = true;
+                                plan.deferredNotices.append(
+                                    {QStringLiteral("the opponent to choose is not a single player"),
+                                     QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                                break;
+                            }
+                            pspec.responderId = opponentId;
+                        }
                         pspec.min = 1;
                         pspec.max = 1;
-                        pspec.text = QStringLiteral("Choose what %1 enters as").arg(cardLabel);
+                        pspec.text = spec.opponentChooses() ? QStringLiteral("Pay tribute for %1?").arg(cardLabel)
+                                                            : QStringLiteral("Choose what %1 enters as").arg(cardLabel);
                         for (const QString &name : spec.branchSvars) {
                             const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
                             pspec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
@@ -4877,7 +4924,15 @@ void EnterBatch::commitPreMove(Server_Game *game,
         if (!plan.chosenBranch.isEmpty()) {
             if (const rules::CardFace *face = serverrules::faceOf(library, card)) {
                 const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(plan.chosenBranch));
-                if (branch.api == QLatin1String("Animate")) {
+                if (branch.api == QLatin1String("Pump") && plan.chosenBranch == QLatin1String("TributeNone")) {
+                    // KW-TRIBUTE: the opponent declined, which "if tribute wasn't paid" reads.
+                    card->setTributeDeclined(true);
+                    ResolveUndoStep step;
+                    step.kind = ResolveUndoStep::TributePaid;
+                    step.playerId = controller->getPlayerId();
+                    step.cardId = card->getId();
+                    undoSteps.append(step);
+                } else if (branch.api == QLatin1String("Animate")) {
                     card->setEnterHaste(true);
                     ResolveUndoStep step;
                     step.kind = ResolveUndoStep::EnterHaste;
@@ -4885,6 +4940,15 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     step.cardId = card->getId();
                     undoSteps.append(step);
                 } else if (branch.api == QLatin1String("PutCounter")) {
+                    if (plan.chosenBranch == QLatin1String("TributeCounter")) {
+                        // KW-TRIBUTE: the opponent paid, which "if tribute wasn't paid" reads.
+                        card->setTributePaid(true);
+                        ResolveUndoStep step;
+                        step.kind = ResolveUndoStep::TributePaid;
+                        step.playerId = controller->getPlayerId();
+                        step.cardId = card->getId();
+                        undoSteps.append(step);
+                    }
                     const QString type =
                         Server_Card::normalizeCounterType(branch.param(QStringLiteral("CounterType")).trimmed());
                     const int amount = effectsupport::replacedCounterCount(

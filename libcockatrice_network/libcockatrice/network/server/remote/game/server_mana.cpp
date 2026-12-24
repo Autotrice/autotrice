@@ -346,6 +346,9 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
         rules::SpendPurpose seen = purpose;
         seen.facts.youControl = byController;
         seen.facts.isSource = false;
+        // `Card.IsRemembered`: only the cards the Effect still remembers (Abstruse Appropriation's exiled card).
+        seen.rememberedChecked = subject && effect.remembers &&
+                                 (effect.remembered.contains(subject) || effect.rememberedCast.contains(subject));
         const rules::Match answer = spec.covers(seen, byController);
         if (answer == rules::Match::Yes) {
             conversion.merge(spec.conversion);
@@ -3479,8 +3482,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.overloadRecorded || record.kickRecorded || record.paidRecorded ||
-         record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
+         record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.mutateRecorded ||
+         record.kickRecorded ||
+         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -3509,6 +3513,12 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.dashRecorded) {
                     spell->setDashed(false);
+                }
+                if (record.impendRecorded) {
+                    spell->setImpended(false);
+                }
+                if (record.mutateRecorded) {
+                    spell->setMutateCast(false);
                 }
                 if (record.overloadRecorded) {
                     spell->setOverloaded(false);
@@ -3930,6 +3940,9 @@ void considerCostStatic(CostChanges &out,
         }
     };
     if (s.api == QLatin1String("SetCost")) {
+        if (forAbility && s.param(QStringLiteral("Type")).trimmed() == QLatin1String("Spell")) {
+            return; // a minimum for spells (Trinisphere) never touches an activated ability
+        }
         const rules::CostModifier mod = rules::CostModifier::parseSetCost(s, sourceFace.svars);
         if (!mod.isSupported()) {
             veto();
@@ -4611,7 +4624,7 @@ QList<Server_Card *> altPickCards(Server_Game *game,
     return result;
 }
 
-/// KW-IMPROVISE (CR 702.127): @p card is an untapped artifact @p player controls, so it may be tapped to pay {1}
+/// KW-IMPROVISE (CR 702.126): @p card is an untapped artifact @p player controls, so it may be tapped to pay {1}
 /// generic of a spell's cost. It adds no mana: it can never pay a coloured or {C} pip.
 bool canImprovise(Server_Player *player, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -5610,8 +5623,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
             return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
         }
-        if (alts.size() > 1 &&
-            std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) { return alt.dash; })) {
+        if (alts.size() > 1 && std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) {
+                return alt.dash || alt.impending;
+            })) {
             // The request only says "an alternative cost": with dash beside another, which one is meant is not known.
             gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
                               QStringLiteral("dash beside another alternative cost: the payer can't pick which"),
@@ -5630,6 +5644,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                   QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
                                   QStringLiteral("mana"));
                 unavailable << QStringLiteral("alt-cost: the permission is for the %1 cast only").arg(permissionMode);
+                continue;
+            }
+            if (alt.mutate && !serverrules::mutateLeavingSupported()) {
+                // KW-MUTATE (CR 702.140): the merged card can't leave with its host yet (the zone-change split is a
+                // later slice), so a mutate cast would lose it for the game: pay by hand until then.
+                gaplog::recordGap(game, QStringLiteral("refused:mutate"), spell->getName(), {}, {},
+                                  QStringLiteral("mutate: a merged card can't yet leave with its host"),
+                                  QStringLiteral("mana"));
+                unavailable << QStringLiteral("mutate: merging isn't automated yet; pay by hand");
                 continue;
             }
             if (!alt.isSupported()) {
@@ -5729,11 +5752,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.surgeCharged = chosen->surge;
         result.blitzCharged = chosen->blitz;
         result.dashCharged = chosen->dash;
+        result.impendCharged = chosen->impending;
         result.overloadCharged = chosen->overload;
+        result.mutateCharged = chosen->mutate;
         awakenChosen = chosen->awaken;
 
         if (chosen->surge) {
             castFacts.modes.insert(QStringLiteral("Surge"));
+        }
+        if (!chosen->castMode.isEmpty()) {
+            castFacts.modes.insert(chosen->castMode);
         }
         if (chosen->blitz) {
             castFacts.modes.insert(QStringLiteral("Blitz"));
@@ -5993,10 +6021,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         const rules::ExtraCostChoice extra = rules::ExtraCostChoice::forFace(*spellFace);
         if (extra.isSupported()) {
             const int chosen = spell->getExtraCostChoice();
+            // Bargain is an optional additional cost: when unanswered (-1), treat it as "don't pay" for pricing.
+            // This allows paying mana to succeed without sacrificing, and leaves extraCostChoice unset (-1) so resolve can ask again.
+            const bool isOptional = extra.optional;
             teamworkMin = (chosen == 0 && extra.teamworkPower > 0) ? extra.teamworkPower : 0;
             if (chosen < 0 || chosen >= extra.options.size()) {
-                costProblems << QStringLiteral("cost:extra-choice");
-                result.issues << QStringLiteral("choose the additional cost first");
+                if (isOptional && chosen < 0) {
+                    // Optional cost unanswered: treat as "don't pay" and leave choice unset for resolve to ask again.
+                } else {
+                    costProblems << QStringLiteral("cost:extra-choice");
+                    result.issues << QStringLiteral("choose the additional cost first");
+                }
             } else {
                 cost = cost.plus(extra.options.at(chosen));
                 // The cost text stays readable: one generic shard ("2 G", not "1 G 1").
@@ -6474,7 +6509,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     QList<ManaTapResult> taps;
     QSet<int> tapIds;
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    // KW-CONVOKE (CR 702.51) / KW-IMPROVISE (CR 702.127) / KW-DELVE (CR 702.65): each object picked pays part of the
+    // KW-CONVOKE (CR 702.51) / KW-IMPROVISE (CR 702.126) / KW-DELVE (CR 702.66): each object picked pays part of the
     // cost. Convoke taps a creature and adds {1} or one mana of its colour to the pool; Improvise taps an artifact and
     // Delve exiles a graveyard card, each paying exactly {1} generic (never a coloured or {C} pip). All three arrive
     // as picks in convokePicks, through the convoke-shaped optional prompt.
@@ -6800,13 +6835,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         taps.append(checked);
     }
-    // KW-DELVE / KW-IMPROVISE: each picked card or artifact pays {1} generic. The reduction is a plain generic
-    // CostModifier (no colours), added before the plan so the pool pays only what is left. It never touches a coloured
-    // or {C} shard, and picking more than the generic left is refused rather than silently ignored.
+    // KW-DELVE / KW-IMPROVISE: each picked card or artifact pays {1} generic of the total cost, so after commander tax,
+    // cost changes and any minimum (Trinisphere). It is added before the plan so the pool pays only what is left. It
+    // never touches a coloured or {C} shard, and picking more than the generic left is refused rather than silently
+    // ignored.
     const int countPicks = int(delvePickIds.size() + improvisePickIds.size());
     if (countPicks > 0 && costProblems.isEmpty()) {
-        const int genericLeft =
-            rules::applyCostModifiers(cost, changes.modifiers).mana.genericAmount() + result.commanderTax;
+        const int genericLeft = rules::mostGenericOwed(
+            rules::planPayment(cost, sure, result.commanderTax, changes.modifiers).effectiveCost);
         if (countPicks > genericLeft) {
             return refusedPayment(result, QStringLiteral("%1 pays {1} only: %2 object(s) picked, %3 generic left")
                                               .arg(result.cardName)
@@ -6817,6 +6853,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         picked.kind = rules::CostModifier::Kind::Reduce;
         picked.applies = rules::CostModifier::Applies::Spell;
         picked.amount = countPicks;
+        picked.paysGeneric = true;
         changes.modifiers.append(picked);
         changes.adjustments.append({spell->getId(), spell->getName(), false});
         result.issues << QStringLiteral("%1 object(s) pay {1} each").arg(countPicks);
@@ -7326,6 +7363,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.dashCharged) {
         spell->setDashed(true);
         record.dashRecorded = true;
+    }
+    if (result.impendCharged) {
+        spell->setImpended(true);
+        record.impendRecorded = true;
+    }
+    if (result.mutateCharged) {
+        spell->setMutateCast(true);
+        record.mutateRecorded = true;
     }
     if (result.overloadCharged) {
         spell->setOverloaded(true);

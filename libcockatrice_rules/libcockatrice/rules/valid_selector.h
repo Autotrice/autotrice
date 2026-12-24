@@ -269,6 +269,10 @@ struct CardFacts
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
+    
+    /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even if it has since left combat (`attackingYouOrYourPWLKI`).
+    bool attackingYouLkiKnown = false;
+    bool attackingYouLki = false;
     /// COMBAT-REFS: what a caller read of the card's place in the current combat, for the combat-reference forms
     /// (`attacking <player spec>`, `IsGoaded`, `enlisted`, `attackingAlone`, `blockingAlone`, `attackersBandedWith`,
     /// `hadToAttackThisCombat`, `TriggeredAttackers`, `attackedYouThisTurn`). Each form answers Unknown unless its
@@ -345,6 +349,9 @@ struct CardFacts
     /// KW-DASH: `dashed`: the permanent was cast for its dash cost (CR 702.109); known as evokedKnown is.
     bool dashedKnown = false;
     bool dashed = false;
+    /// KW-IMPENDING: `impended`: the permanent was cast for its impending cost (CR 702.176); known as evokedKnown is.
+    bool impendedKnown = false;
+    bool impended = false;
     /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the
     /// zone the spell was cast from (`hand`, `command`, ...). castFromKnown is false for a card the server did not see
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
@@ -634,6 +641,10 @@ struct CardFacts
     /// `harnessed`: the Mount/Vehicle is harnessed (a designation the server keeps on the permanent).
     bool harnessedKnown = false;
     bool harnessed = false;
+    /// `tributeDeclined`: the opponent was asked to pay tribute and declined (a record the server keeps on the
+    /// permanent; false while the Tribute was left to the player).
+    bool tributeDeclinedKnown = false;
+    bool tributeDeclined = false;
     /// `FullyUnlocked`: a Room whose doors are all unlocked (CR 709.5), from the permanent's unlocked doors.
     bool fullyUnlockedKnown = false;
     bool fullyUnlocked = false;

@@ -829,7 +829,10 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         out.svar = svar;
         static const QSet<QString> choiceKeys = {"Choices", "Defined", "ChoicePrompt", "SpellDescription",
                                                  "StackDescription"};
-        if (!onlyKeys(body, choiceKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+        // KW-TRIBUTE: `Defined$ Opponent` is the opponent the controller chose answering instead of the controller.
+        const QString chooser = body.param(QStringLiteral("Defined")).trimmed();
+        out.opponentChooses = chooser == QLatin1String("Opponent");
+        if (!onlyKeys(body, choiceKeys) || (chooser != QLatin1String("You") && !out.opponentChooses)) {
             out.reasons.append(QStringLiteral("etbchoice:shape"));
             return true;
         }
@@ -2256,7 +2259,7 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     // t8-407: a line that names no victim at all filters only the source: the shield stops that source's damage to
     // anything (a player or a card), so any victim is read. Only the turn-long form: a once-only shield is used up by
     // the first victim of an event that damages several at once, so it stays manual.
-    const bool anyVictim = out.anyTarget && !out.nextOnly && out.redirectTo.isEmpty();
+    const bool anyVictim = out.anyTarget && out.redirectTo.isEmpty();
     const bool victimRead = (out.targetYou && !out.hasTargetCard) || (out.nextOnly && onlyCard) || anyVictim;
     // A redirect (`DamageTarget$ You` / `ReplacedSourceController`) is not a prevention: the shield has no field to
     // send the damage on, so it stays manual even when the victim is readable.
@@ -2798,9 +2801,19 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         return true;
     }
     if (replace.api == QLatin1String("ReplaceDamage")) {
+        // t8-647: a once-only shield ends in the self-exile tail (Dark Sphere's "the next time ... prevent half"); the
+        // server retires the Effect after the first damage event the line changes, as it does for ReplaceEffect.
         static const QSet<QString> keys = {"Amount"};
-        if (!prevention || !onlyKeys(replace, keys)) {
+        static const QSet<QString> keysWithTail = {"Amount", "SubAbility"};
+        const bool shieldTail =
+            replace.has(QStringLiteral("SubAbility")) &&
+            isSelfExileTailValue(face.svars.value(replace.param(QStringLiteral("SubAbility")).trimmed()));
+        if (!prevention || !onlyKeys(replace, shieldTail ? keysWithTail : keys)) {
             return false;
+        }
+        if (shieldTail) {
+            out.filter.retiresEffect = true;
+            out.filter.permanentReasons.append(QStringLiteral("prevent:RetiresEffect"));
         }
         QString amountText = replace.param(QStringLiteral("Amount")).trimmed();
         if (!amountText.startsWith(QLatin1String("ReplaceCount$"))) {
@@ -3149,9 +3162,16 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
     }
     if (link.api == QLatin1String("DealDamage")) {
         // Reflected damage goes to a player the planner can name; a creature's damage has its own replacement path.
-        static const QSet<QString> keys = {"Defined", "NumDmg", "SubAbility", "SpellDescription", "StackDescription"};
+        // t8-613: DamageSource$ EffectSource is the replacing Effect's own card (Deflecting Palm's damage comes from
+        // the spell, not from the source it prevented).
+        static const QSet<QString> keys = {"Defined",          "NumDmg",           "SubAbility",
+                                           "SpellDescription", "StackDescription", "DamageSource"};
         static const QStringList forms = {"You",      "ReplacedTarget", "ReplacedPlayer", "ReplacedSourceController",
                                           "Opponent", "Player"};
+        const QString damageSource = link.param(QStringLiteral("DamageSource")).trimmed();
+        if (!damageSource.isEmpty() && damageSource != QLatin1String("EffectSource")) {
+            return false;
+        }
         return onlyKeys(link, keys) && forms.contains(who) &&
                damageBodyAmountOk(face, link.param(QStringLiteral("NumDmg")), true);
     }
@@ -3254,9 +3274,10 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
                damageBodyAmountOk(face, link.param(QStringLiteral("TokenAmount")), true);
     }
     if (link.api == QLatin1String("Dig")) {
-        static const QSet<QString> digKeys = {
-            "DigNum",          "ChangeNum",        "ChangeValid",      "Reveal",           "NoReveal",        "Defined",
-            "DestinationZone", "DestinationZone2", "LibraryPosition2", "SpellDescription", "StackDescription"};
+        static const QSet<QString> digKeys = {"DigNum",           "ChangeNum",        "ChangeValid",
+                                              "Reveal",           "NoReveal",         "Defined",
+                                              "DestinationZone",  "DestinationZone2", "LibraryPosition2",
+                                              "SpellDescription", "StackDescription", "SubAbility"};
         const QString zone2 = link.param(QStringLiteral("DestinationZone2")).trimmed();
         const QString pos2 = link.param(QStringLiteral("LibraryPosition2")).trimmed();
         return onlyKeys(link, digKeys) && whoOk({"You", "ReplacedPlayer", "ReplacedTarget"}) &&
@@ -3267,7 +3288,9 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
                 damageBodyAmountOk(face, link.param(QStringLiteral("ChangeNum")), true)) &&
                (zone2.isEmpty() || zone2 == QLatin1String("Graveyard") || zone2 == QLatin1String("Library")) &&
                (pos2.isEmpty() || (pos2 == QLatin1String("-1") && zone2 != QLatin1String("Graveyard"))) &&
-               !link.has(QStringLiteral("SubAbility"));
+               // t8-613: only the Effect's self-exile tail may follow a dig (Bone Mask exiles what it digs).
+               (!link.has(QStringLiteral("SubAbility")) || isSelfExileTailLink(ScriptAbility::parse(face.svars.value(
+                                                               link.param(QStringLiteral("SubAbility")).trimmed()))));
     }
     return false;
 }
@@ -3291,6 +3314,11 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {
+            // A chain whose body is only a self-exile tail is not a real damage replacement — it's a prevention
+            // shield. Refuse when the entire chain is just the tail (no other step).
+            if (isSelfExileTailLink(link)) {
+                return count > 0;
+            }
             return true;
         }
         if (seen.contains(next)) {
@@ -3377,9 +3405,14 @@ static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, Repla
         (!effectHost && zones != QLatin1String("Battlefield")) || !r.has(QStringLiteral("ReplaceWith"))) {
         return false;
     }
+    // t8-613: a chosen source (`Card.ChosenCardStrict`) is a shield tied to the card a ChooseSource link picked; that
+    // shield carries no body, so a line with a body would run for every source. It stays manual.
+    if (r.param(QStringLiteral("ValidSource")).contains(QLatin1String("ChosenCard"))) {
+        return false;
+    }
     const QString svar = r.param(QStringLiteral("ReplaceWith")).trimmed();
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
-    if (svar.isEmpty() || !body.isValid() || !damageChainOk(face, body)) {
+    if (svar.isEmpty() || !body.isValid()) {
         return false;
     }
     ScriptAbility filterLine = r;
@@ -3402,6 +3435,9 @@ static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, Repla
     }
     out.filter = parsePrevention(filterLine, true);
     const ReplacementSpec::Prevention &f = out.filter;
+    if (!damageChainOk(face, body)) {
+        return false;
+    }
     // A player or a card can be the damaged victim (a creature is a card).
     if (!f.permanentSupported() ||
         !(f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer || f.hasTargetCard)) {

@@ -53,7 +53,8 @@ TEST(UnpromptedAfter, OtherChosenPicksStayRefused)
     EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose | Optional$ True"),
               afterFetch);
     EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose | AnyNumber$ True"), afterFetch);
-    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True"), afterFetch);
+    // Remembering what the pick took asks nothing more (#3294).
+    EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True").isEmpty());
     EXPECT_EQ(reasonsOf(kToken, "DB$ Sacrifice | SacValid$ Creature | Optional$ True"),
               QStringList{"prompt:after-token"});
     EXPECT_EQ(reasonsOf(kToken, "DB$ Sacrifice | SacValid$ Self | Optional$ True"), QStringList{"prompt:after-token"});

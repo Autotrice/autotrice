@@ -743,6 +743,12 @@ public:
             if (link.has(QStringLiteral("RememberChanged"))) {
                 unsupported.removeAll(QStringLiteral("zone-param:RememberChanged"));
             }
+            // Beside a Defined$ naming the same player, DefinedPlayer$ only restates whose zone it is (Teferi's Puzzle
+            // Box); the support check refuses any other.
+            if (link.has(QStringLiteral("Defined")) && link.param(QStringLiteral("DefinedPlayer")).trimmed() ==
+                                                           link.param(QStringLiteral("Defined")).trimmed()) {
+                unsupported.removeAll(QStringLiteral("zone-param:DefinedPlayer"));
+            }
             const bool hasShuffle = link.has(QStringLiteral("Shuffle"));
             const QString shuffleVal = link.param(QStringLiteral("Shuffle")).trimmed();
             shuffle = shuffleVal == QLatin1String("True");

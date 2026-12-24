@@ -33,12 +33,14 @@
 #include "../mana_ability.h"
 #include "../mana_convert_spec.h"
 #include "../memory_spec.h"
+#include "../panharmonicon_static.h"
 #include "../play_permission_static.h"
 #include "../player_spec.h"
 #include "../pt_static.h"
 #include "../replacement_spec.h"
 #include "../script_support.h"
 #include "../target_spec.h"
+#include "../token_effect.h"
 #include "../untap_other_static.h"
 #include "../valid_selector.h"
 
@@ -1354,11 +1356,22 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "StaticAbilities", "Triggers",      "ReplacementEffects", "IsCurse",      "Duration",      "Name",
         "Defined",         "Image",         "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
         "TargetMin",       "TargetMax",     "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
-        "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon",         "Abilities"};
+        "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon",         "Abilities",     "AtEOT"};
     spec.reasons = checkLinkParams(link, allowed, false);
     // `Defined$ You` is validated below (lines 1403-1410); checkAbilityLink strips `defined:Effect.You`, so strip it
     // here too so direct callers of EffectStaticSpec::parse (effect_static_handler.cpp) agree with checkSupport().
     spec.reasons.removeAll(QStringLiteral("defined:Effect.You"));
+    // `AtEOT$ Exile|Sacrifice|Destroy`: the effect's source permanent is dealt with at the next end step (Dark Maze).
+    // The combat and "your" forms stay manual.
+    if (link.has(QStringLiteral("AtEOT"))) {
+        const QString value = link.param(QStringLiteral("AtEOT")).trimmed();
+        if (value == QLatin1String("Exile") || value == QLatin1String("Sacrifice") ||
+            value == QLatin1String("Destroy")) {
+            spec.atEot = int(TokenEffect::endStepFromName(value));
+        } else {
+            spec.reasons.append(QStringLiteral("param:Effect.AtEOT"));
+        }
+    }
     // `Boon$ True`: the effect's trigger is a one-time boon, removed once it resolves. `False` is Forge's default.
     if (link.has(QStringLiteral("Boon"))) {
         const QString value = link.param(QStringLiteral("Boon")).trimmed();
@@ -2696,11 +2709,27 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // server's boardSpendConversion from the effect statics; a line that takes ways to spend away, or names the
         // remembered cards, stays manual.
         if (const ManaConvertStatic convert = ManaConvertStatic::parse(ability); convert.present) {
+            // A line about the remembered cards is read from the Effect's remembered set (boardSpendConversion).
+            const bool namesRemembered =
+                ability.param(QStringLiteral("ValidCard")).contains(QLatin1String("IsRemembered"));
             if (convert.isSupported() && !convert.restricts &&
-                !ability.param(QStringLiteral("ValidCard")).contains(QLatin1String("IsRemembered"))) {
+                (!namesRemembered || (convert.remembered && spec.remembersCards))) {
                 usable = true;
             } else {
                 spec.reasons.append(QStringLiteral("static:ManaConvert"));
+                anyReason = true;
+            }
+        }
+        // PANHARMONICON-EFFECT: "for as long as ..., triggered abilities of that creature trigger an additional time".
+        // The server reads it from the effect statics when it builds the offers; the watcher must be a card this link
+        // remembers.
+        if (const PanharmoniconStatic doubler = PanharmoniconStatic::parse(ability);
+            doubler.isPanharmonicon && !doubler.disable) {
+            if (doubler.isSupported() && doubler.watcherRemembered && !doubler.condition.conditional &&
+                spec.remembersCards) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:Panharmonicon"));
                 anyReason = true;
             }
         }

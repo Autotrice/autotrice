@@ -150,8 +150,6 @@ TEST(T5EffectStaticProhibitB, ModesWithoutAServerReaderStayManual)
         {QStringLiteral("CantTransform"), QStringLiteral("Mode$ CantTransform")},
         {QStringLiteral("CanAdapt"), QStringLiteral("Mode$ CanAdapt")},
         {QStringLiteral("CantBecomeMonarch"), QStringLiteral("Mode$ CantBecomeMonarch")},
-        {QStringLiteral("Panharmonicon"),
-         QStringLiteral("Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Creature.YouCtrl")},
         {QStringLiteral("AlternativeCost"),
          QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | Cost$ 1")},
     };
@@ -161,4 +159,9 @@ TEST(T5EffectStaticProhibitB, ModesWithoutAServerReaderStayManual)
         EXPECT_TRUE(spec.reasons.contains(QStringLiteral("static:mode.") + api))
             << line.toStdString() << ": " << joined(spec).toStdString();
     }
+    // Panharmonicon is read for the cards the Effect remembers (#3272); any other line keeps its own reason.
+    const EffectStaticSpec doubler =
+        parseOne(QStringLiteral("Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Creature.YouCtrl"));
+    EXPECT_FALSE(doubler.supported());
+    EXPECT_TRUE(doubler.reasons.contains(QStringLiteral("static:Panharmonicon"))) << joined(doubler).toStdString();
 }

@@ -751,6 +751,23 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-SPECTACLE: `K:Spectacle:<cost>` (CR 702.137) is a way to cast the spell for <cost> if an opponent lost life
+    // this turn: the generic AlternativeCost static gated by the turn's life-lost count (measured only with automation
+    // on).
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Spectacle:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ Hand | CheckSVar$ SpectacleX | SVarCompare$ GE1 | "
+                               "CastMode$ Spectacle")
+                    .arg(keyword.mid(10).trimmed())));
+            face.svars.insert(QStringLiteral("SpectacleX"), QStringLiteral("Count$LifeOppsLostThisTurn"));
+            break;
+        }
+    }
     // KW-EMERGE: `K:Emerge:<cost>[:<valid>]` (CR 702.119) is a way to cast the spell by sacrificing a creature (or the
     // <valid> permanent) and paying <cost> reduced by its mana value. The sacrifice is the one pick of the generic
     // AlternativeCost static (Emerge$ marks it); the payment prices the reduction once the pick is made.
@@ -766,6 +783,21 @@ CardScript CardScript::parse(const QString &text)
                 QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
                                "Cost$ %1 Sac<1/%2> | EffectZone$ All | Emerge$ True")
                     .arg(fields.at(1).trimmed(), valid)));
+            break;
+        }
+    }
+    // KW-MUTATE: `K:Mutate:<cost>` (CR 702.140) is a way to cast a creature spell for <cost>, targeting a non-Human
+    // creature its caster owns; as it resolves it merges with that creature instead of entering. The alternative cost
+    // is the generic AlternativeCost static (Mutate$ marks it); the target is the spell's arrow, read on resolution.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Mutate:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ All | Mutate$ True")
+                    .arg(keyword.mid(7).trimmed())));
             break;
         }
     }
@@ -838,6 +870,42 @@ CardScript CardScript::parse(const QString &text)
                                              "Destination$ Hand"));
             break;
         }
+    }
+    // KW-IMPENDING (CR 702.176): `K:Impending:<N>:<cost>` is a way to cast the permanent from hand for <cost>; cast so,
+    // it enters with N time counters (the etbCounter keyword, judged on the cast record), is not a creature while it
+    // has a time counter, and at the beginning of its controller's end step loses one. The cost is the generic
+    // AlternativeCost static (marked Impending$, hand only) and the payment records it on the card, so everything else
+    // is offered only for an impended card (`Card.Self+impended`); the record stays while it is on the battlefield and
+    // goes when it leaves.
+    for (CardFace &face : script.faces) {
+        QStringList added;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
+            if (parts.value(0).trimmed() != QLatin1String("Impending") || parts.size() != 3) {
+                continue;
+            }
+            bool isInt = false;
+            const int amount = parts.value(1).trimmed().toInt(&isInt);
+            if (!isInt || amount < 1 || parts.value(2).trimmed().isEmpty()) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ Hand | Impending$ True")
+                    .arg(parts.value(2).trimmed())));
+            added.append(QStringLiteral("etbCounter:TIME:%1:ValidCard$ Card.Self+impended").arg(amount));
+            face.statics.append(ScriptAbility::parse(QStringLiteral(
+                "Mode$ Continuous | Affected$ Card.Self+impended+counters_GE1_TIME | "
+                "RemoveType$ Creature | Description$ It isn't a creature while it has a time counter.")));
+            face.triggers.append(ScriptAbility::parse(QStringLiteral(
+                "Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                "IsPresent$ Card.Self+impended+counters_GE1_TIME | Execute$ ImpendingTick | "
+                "TriggerDescription$ At the beginning of your end step, remove a time counter from it.")));
+            face.svars.insert(QStringLiteral("ImpendingTick"),
+                              QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1"));
+            break;
+        }
+        face.keywords.append(added);
     }
     // KW-OVERLOAD (CR 702.96): `K:Overload:<cost>` is a way to cast the spell for <cost> instead of its mana cost, and
     // if you do its text says "each" where it said "target". The cost is the generic AlternativeCost static (marked
@@ -1616,6 +1684,8 @@ CardScript CardScript::parse(const QString &text)
         bool bloodthirst = false;
         bool sunburst = false;
         bool ravenous = false;
+        bool modular = false;
+        bool graft = false;
         auto free = [&face](const char *name) { return !face.svars.contains(QLatin1String(name)); };
         for (const QString &keyword : std::as_const(face.keywords)) {
             const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
@@ -1654,6 +1724,55 @@ CardScript CardScript::parse(const QString &text)
                     "Ravenous (When this creature enters, if X is 5 or more, draw a card.)")));
                 addedSvars.insert(QStringLiteral("RavenousDraw"),
                                   QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1"));
+            } else if (family == QLatin1String("Modular") && !modular && parts.size() == 2 && free("ModularPut") &&
+                       free("ModularCount")) {
+                // KW-MODULAR (CR 702.43): enters with N counters; when it dies, its counters may move onto a target
+                // artifact creature. The count is the dying card's counters as last known (TriggeredCard).
+                const QString amount = parts.value(1).trimmed();
+                bool isInt = false;
+                const int n = amount.toInt(&isInt);
+                const bool bySunburst = amount == QLatin1String("Sunburst");
+                if (!bySunburst && !(isInt && n >= 1)) {
+                    continue;
+                }
+                if (bySunburst && (sunburst || !free("SunburstCount"))) {
+                    continue;
+                }
+                modular = true;
+                if (bySunburst) {
+                    sunburst = true;
+                    added.append(QStringLiteral("etbCounter:P1P1:SunburstCount:Modular - enters with a counter for "
+                                                "each color spent"));
+                    addedSvars.insert(QStringLiteral("SunburstCount"), QStringLiteral("Count$Converge"));
+                } else {
+                    added.append(QStringLiteral("etbCounter:P1P1:%1:Modular %1").arg(n));
+                }
+                addedTriggers.append(ScriptAbility::parse(QStringLiteral(
+                    "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                    "OptionalDecider$ You | Execute$ ModularPut | TriggerDescription$ Modular (When this creature "
+                    "dies, you may put its +1/+1 counters on target artifact creature.)")));
+                addedSvars.insert(QStringLiteral("ModularPut"),
+                                  QStringLiteral("DB$ PutCounter | ValidTgts$ Artifact.Creature | CounterType$ P1P1 | "
+                                                 "CounterNum$ ModularCount"));
+                addedSvars.insert(QStringLiteral("ModularCount"), QStringLiteral("TriggeredCard$CardCounters.P1P1"));
+            } else if (family == QLatin1String("Graft") && !graft && parts.size() == 2 && free("GraftMove")) {
+                // KW-GRAFT (CR 702.58): enters with N counters; whenever another creature enters, a counter may move
+                // from this permanent onto it (any controller's creature).
+                bool isInt = false;
+                const int n = parts.value(1).trimmed().toInt(&isInt);
+                if (!isInt || n < 1) {
+                    continue;
+                }
+                graft = true;
+                added.append(QStringLiteral("etbCounter:P1P1:%1:Graft %1").arg(n));
+                addedTriggers.append(ScriptAbility::parse(QStringLiteral(
+                    "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other | "
+                    "TriggerZones$ Battlefield | OptionalDecider$ You | IsPresent$ Card.Self+counters_GE1_P1P1 | "
+                    "Execute$ GraftMove | TriggerDescription$ Graft (Whenever another creature enters, you may move "
+                    "a +1/+1 counter from this permanent onto it.)")));
+                addedSvars.insert(QStringLiteral("GraftMove"),
+                                  QStringLiteral("DB$ MoveCounter | Source$ Self | Defined$ TriggeredCard | "
+                                                 "CounterType$ P1P1 | CounterNum$ 1"));
             }
         }
         for (const QString &line : std::as_const(added)) {
@@ -1715,6 +1834,45 @@ CardScript CardScript::parse(const QString &text)
                                          "CounterNum$ 1 | SpellDescription$ +1/+1 counter"));
         face.svars.insert(QStringLiteral("UnleashNone"),
                           QStringLiteral("DB$ Pump | Defined$ Self | SpellDescription$ No counter"));
+    }
+    // KW-TRIBUTE (CR 702.104): "as this creature enters, an opponent of your choice may put N +1/+1 counters on it",
+    // and "when it enters, if tribute wasn't paid, <TrigNotTribute>". Written the way Forge scripts it: an enters
+    // replacement asking an opponent a GenericChoice (the counters, or nothing) plus the enters trigger gated on the
+    // `tributeDeclined` property the "no counters" branch sets. Written for a face with exactly one `Tribute:N` line (N a
+    // number) and a `TrigNotTribute` SVar, and only while the face has none of the other SVar names (otherwise manual).
+    for (CardFace &face : script.faces) {
+        auto free = [&face](const char *name) { return !face.svars.contains(QLatin1String(name)); };
+        QString amount;
+        int lines = 0;
+        for (const QString &k : std::as_const(face.keywords)) {
+            if (k.trimmed().startsWith(QLatin1String("Tribute:"))) {
+                ++lines;
+                amount = k.section(QLatin1Char(':'), 1).trimmed();
+            }
+        }
+        bool numeric = false;
+        const int count = amount.toInt(&numeric);
+        if (lines != 1 || !numeric || count < 1 || !face.svars.contains(QStringLiteral("TrigNotTribute")) ||
+            !free("TributeChoice") || !free("TributeCounter") || !free("TributeNone")) {
+            continue;
+        }
+        face.replacements.append(ScriptAbility::parse(
+            QStringLiteral("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ "
+                           "TributeChoice | Description$ Tribute %1 (As this creature enters, an opponent of your "
+                           "choice may put %1 +1/+1 counter(s) on it.)")
+                .arg(count)));
+        face.triggers.append(ScriptAbility::parse(QStringLiteral(
+            "Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+tributeDeclined | Execute$ "
+            "TrigNotTribute | TriggerDescription$ When this creature enters, if tribute wasn't paid, ...")));
+        face.svars.insert(
+            QStringLiteral("TributeChoice"),
+            QStringLiteral("DB$ GenericChoice | Defined$ Opponent | Choices$ TributeCounter,TributeNone"));
+        face.svars.insert(QStringLiteral("TributeCounter"),
+                          QStringLiteral("DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ P1P1 | "
+                                         "CounterNum$ %1 | SpellDescription$ Put %1 +1/+1 counter(s)")
+                              .arg(count));
+        face.svars.insert(QStringLiteral("TributeNone"),
+                          QStringLiteral("DB$ Pump | Defined$ Self | SpellDescription$ No counters"));
     }
     // KW-EXALTED: each plain `K:Exalted` line is "whenever a creature you control attacks alone, that
     // creature gets +1/+1 until end of turn". Written the way Forge scripts it, so the generic Attacks trigger
