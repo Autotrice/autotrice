@@ -4578,7 +4578,15 @@ QList<Server_Card *> altPickCards(Server_Game *game,
             }
             // A pick that leaves the battlefield checks the move; a tap, a reveal or a behold changes nothing, so
             // the permanent is taken as it is.
-            if (tableZone && pick.kind != rules::AltCostPick::Tap && pick.kind != rules::AltCostPick::Behold) {
+            if (pick.kind == rules::AltCostPick::Unattach) {
+                // UNATTACH-PICK: only what is attached to the ability's own permanent can come off it.
+                const Server_Card *host = spell ? spell->getOfferedTriggerSource() : nullptr;
+                if (!host || card->getParentCard() != host) {
+                    continue;
+                }
+            }
+            if (tableZone && pick.kind != rules::AltCostPick::Tap && pick.kind != rules::AltCostPick::Behold &&
+                pick.kind != rules::AltCostPick::Unattach) {
                 Server_Player *owner = nullptr;
                 if (!effectsupport::findOwner(game, card, player, owner).isEmpty()) {
                     continue;
@@ -6170,7 +6178,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 cost.parts = rest;
                 altPickSpec = pick;
-                if (pick.kind == rules::AltCostPick::Unattach) {
+                if (pick.kind == rules::AltCostPick::Unattach && pick.originalHost) {
                     // UNATTACH-COST: the granting card comes off the permanent that has the ability. No pick is asked:
                     // the card is known, and the activation path detaches it (applyAltPicks).
                     Server_Card *source = spell->getOriginalHost();
@@ -6276,7 +6284,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                          ? QStringLiteral("exile from your graveyard")
                                      : pick.kind == rules::AltCostPick::ExileFromHand
                                          ? QStringLiteral("exile from your hand")
-                                         : QStringLiteral("sacrifice"),
+                                     : pick.kind == rules::AltCostPick::Unattach ? QStringLiteral("unattach")
+                                                                                 : QStringLiteral("sacrifice"),
                                      result.cardName);
                         const QString zoneName =
                             pick.kind == rules::AltCostPick::Discard ? QString(ZoneNames::HAND)
@@ -6311,7 +6320,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         library && spellAbility.param(QStringLiteral("Announce")).trimmed() == QLatin1String("X") &&
         (altPickSpec->kind == rules::AltCostPick::Sacrifice || altPickSpec->kind == rules::AltCostPick::Discard ||
          altPickSpec->kind == rules::AltCostPick::ExileFromGrave ||
-         altPickSpec->kind == rules::AltCostPick::ExileFromHand)) {
+         altPickSpec->kind == rules::AltCostPick::ExileFromHand ||
+         (altPickSpec->kind == rules::AltCostPick::Unattach && altPickSpec->cmcEqualsX))) {
         Server_CardZone *from = player->getZones().value(
             altPickSpec->kind == rules::AltCostPick::ExileFromGrave ? ZoneNames::GRAVE
             : altPickSpec->kind == rules::AltCostPick::ExileFromHand || altPickSpec->kind == rules::AltCostPick::Discard
