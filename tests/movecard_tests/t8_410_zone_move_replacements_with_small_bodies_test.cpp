@@ -21,6 +21,7 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -110,14 +111,27 @@ const char *kScripts[][2] = {
      "SVar:REMoved:Event$ Moved | ValidLKI$ Card.CastSa Spell.MayPlaySource | Origin$ Stack | Destination$ Graveyard "
      "| ReplaceWith$ MoveExile\n"
      "SVar:MoveExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // Mox Diamond shape: discard a land card to keep it, otherwise it goes to the graveyard.
+    {"moxlike",
+     "Name:Test Moxlike\nManaCost:0\nTypes:Artifact\n"
+     "R:Event$ Moved | Destination$ Battlefield | ValidCard$ Card.Self | ReplaceWith$ PayBeforeETB\n"
+     "SVar:PayBeforeETB:DB$ Discard | DiscardValid$ Land | Mode$ TgtChoose | RememberDiscarded$ True | Optional$ True "
+     "| AILogic$ Always | SubAbility$ MoveToGraveyard\n"
+     "SVar:MoveToGraveyard:DB$ ChangeZone | Origin$ All | Destination$ Graveyard | Defined$ ReplacedCard | "
+     "ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0 | SubAbility$ MoveToBattlefield\n"
+     "SVar:MoveToBattlefield:DB$ ChangeZone | Origin$ All | Destination$ Battlefield | Defined$ ReplacedCard | "
+     "ConditionCheckSVar$ X | ConditionSVarCompare$ EQ1 | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:Remembered$Amount\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    const char *names[] = {"Test Bear", "Test Castwise", "Test Plain Spell", "Test Stripper"};
+    const char *names[] = {"Test Bear", "Test Castwise", "Test Plain Spell", "Test Stripper", "Test Moxlike", "Forest"};
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(names[i % 4], "main");
+        deck.addCard(names[i % 6], "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -285,6 +299,19 @@ protected:
     }
 
     ResponseContainer commandRc{0};
+
+    Response::ResponseCode answerPrompt(Server_Player *player, std::initializer_list<unsigned> options)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        EXPECT_NE(pending, nullptr);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(pending ? pending->promptId : 0);
+        for (unsigned o : options) {
+            cmd->add_option(o);
+        }
+        return send(player, command);
+    }
 };
 
 TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, CastwiseSpellCastFromGraveyardIsExiledInstead)
@@ -363,6 +390,39 @@ TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, AutomationOffLeavesTheSpell
     // Without automation the player resolves the spell by hand; a redirect is only planned with automation on.
     EXPECT_EQ(moveCmd(p, spell, ZoneNames::STACK, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_EQ(find(p, ZoneNames::GRAVE, "Test Castwise"), spell);
+}
+
+TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, DiscardingALandKeepsTheMoxLikeCard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *land = put(p, "Forest", ZoneNames::HAND);
+    Server_Card *mox = put(p, "Test Moxlike", ZoneNames::HAND);
+    ASSERT_NE(land, nullptr);
+    ASSERT_NE(mox, nullptr);
+    EXPECT_EQ(moveCmd(p, mox, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_TRUE(pending->enterPayBefore);
+    ASSERT_GE(pending->spec.options.size(), 1);
+    EXPECT_EQ(answerPrompt(p, {0}), Response::RespOk);
+    EXPECT_NE(find(p, ZoneNames::TABLE, "Test Moxlike"), nullptr);
+    EXPECT_EQ(find(p, ZoneNames::GRAVE, "Test Moxlike"), nullptr);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1) << "the discarded land";
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().first()->getName(), QString("Forest"));
+}
+
+TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, DecliningTheDiscardSendsTheMoxLikeCardToTheGraveyard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *mox = put(p, "Test Moxlike", ZoneNames::HAND);
+    ASSERT_NE(mox, nullptr);
+    EXPECT_EQ(moveCmd(p, mox, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(answerPrompt(p, {}), Response::RespOk);
+    EXPECT_EQ(find(p, ZoneNames::TABLE, "Test Moxlike"), nullptr);
+    EXPECT_NE(find(p, ZoneNames::GRAVE, "Test Moxlike"), nullptr);
 }
 
 } // namespace

@@ -779,6 +779,8 @@ struct ReplacementSpec
      *   Destination$ Battlefield | Defined$ ReplacedCard | ConditionSVarCompare$ GE<N>>>` with `X:Remembered$Amount`
      *   (Lotus Vale, Kjeldoran Outpost, Scorched Ruins): the card stays only if the controller sacrificed the
      *   permanents; otherwise it goes to its owner's graveyard. @ref paySelector and @ref payAmount are read.
+     *   The same shape with `DB$ Discard | DiscardValid$ <selector> | Mode$ TgtChoose | RememberDiscarded$ True |
+     *   Optional$ True` asks for a card discarded from hand instead (Mox Diamond); @ref payDiscard is then set.
      * The reasons are empty when the server can ask and apply it; otherwise they say what it can't read.
      */
     struct EnterPrompt
@@ -801,6 +803,9 @@ struct ReplacementSpec
         /// PayBefore: the permanents the controller sacrifices to keep the card, and how many.
         QString paySelector;
         int payAmount = 1;
+        /// PayBefore: the payment is a discard from hand (`DB$ Discard | DiscardValid$ <selector>`, Mox Diamond), not a
+        /// sacrifice; @ref paySelector then names the cards that may be discarded.
+        bool payDiscard = false;
         /// Copy: "you may" (Optional$ True) and the CountExpr gate (CheckSVar$) the line names.
         bool optional = false;
         QString checkSvar;

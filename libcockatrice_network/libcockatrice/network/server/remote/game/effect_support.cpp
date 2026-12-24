@@ -2810,7 +2810,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             if (!sources.contains(holder)) {
                 return false;
             }
-        } else if (selfOnly) {
+        }
+        if (selfOnly) {
             if (fromEffect || holder != affected) {
                 return false;
             }

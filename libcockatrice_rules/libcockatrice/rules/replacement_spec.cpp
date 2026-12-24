@@ -494,9 +494,17 @@ bool parsePayBefore(const CardFace &face,
                     const ScriptAbility &body,
                     ReplacementSpec::EnterPrompt &out)
 {
-    if (body.kind != QLatin1String("DB") || body.api != QLatin1String("Sacrifice") ||
-        body.param(QStringLiteral("RememberSacrificed")).trimmed() != QLatin1String("True") ||
+    const bool discard = body.api == QLatin1String("Discard");
+    if (body.kind != QLatin1String("DB") || (body.api != QLatin1String("Sacrifice") && !discard) ||
+        body.param(QString::fromLatin1(discard ? "RememberDiscarded" : "RememberSacrificed")).trimmed() !=
+            QLatin1String("True") ||
         body.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+        return false;
+    }
+    // A discard is a question only when the player may decline ("you may discard"): the move links below read the
+    // remembered amount, so a mandatory or any-number discard is another shape.
+    if (discard && (body.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
+                    body.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True"))) {
         return false;
     }
     const ScriptAbility toGrave =
@@ -506,6 +514,7 @@ bool parsePayBefore(const CardFace &face,
         return false;
     }
     out.kind = ReplacementSpec::EnterPrompt::Kind::PayBefore;
+    out.payDiscard = discard;
     out.svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
 
     static const QSet<QString> lineKeys = {"ValidCard",         "Destination", "ReplaceWith",
@@ -517,17 +526,28 @@ bool parsePayBefore(const CardFace &face,
         out.reasons.append(QStringLiteral("etbpaybefore:line"));
         return true;
     }
-    if (!onlyKeys(body, sacKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+    static const QSet<QString> discardKeys = {"DiscardValid",       "Mode",       "RememberDiscarded",
+                                              "Optional",           "AILogic",    "SubAbility",
+                                              "SpellDescription",   "StackDescription", "NumCards",
+                                              "Defined"};
+    const QString definedWho = body.param(QStringLiteral("Defined")).trimmed();
+    if (!onlyKeys(body, discard ? discardKeys : sacKeys) ||
+        (discard ? (!definedWho.isEmpty() && definedWho != QLatin1String("You") &&
+                    definedWho != QLatin1String("Player.You")) ||
+                       (body.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
+                        (body.has(QStringLiteral("NumCards")) &&
+                         body.param(QStringLiteral("NumCards")).trimmed() != QLatin1String("1")))
+                 : definedWho != QLatin1String("You"))) {
         out.reasons.append(QStringLiteral("etbpaybefore:sacrifice"));
         return true;
     }
-    const QString selector = body.param(QStringLiteral("SacValid")).trimmed();
+    const QString selector = body.param(QString::fromLatin1(discard ? "DiscardValid" : "SacValid")).trimmed();
     if (selector.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
         out.reasons.append(QStringLiteral("etbpaybefore:sacvalid"));
         return true;
     }
     out.paySelector = selector;
-    const QString amountText = body.param(QStringLiteral("Amount")).trimmed();
+    const QString amountText = discard ? QString() : body.param(QStringLiteral("Amount")).trimmed();
     bool amountOk = false;
     const int amount = amountText.isEmpty() ? 1 : amountText.toInt(&amountOk);
     if (!amountText.isEmpty() && (!amountOk || amount < 1 || amount > 20)) {
@@ -597,7 +617,8 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
     const QString layer = line.param(QStringLiteral("Layer")).trimmed();
     const QString subject = line.param(QStringLiteral("ValidCard")).trimmed();
 
-    if (body.api == QLatin1String("Sacrifice") && layer.isEmpty() && parsePayBefore(face, line, body, out)) {
+    if ((body.api == QLatin1String("Sacrifice") || body.api == QLatin1String("Discard")) && layer.isEmpty() &&
+        parsePayBefore(face, line, body, out)) {
         return true;
     }
 
@@ -1133,9 +1154,17 @@ void readMovedSubject(const ScriptAbility &r,
     QString subject = r.param(lki ? QStringLiteral("ValidLKI") : QStringLiteral("ValidCard")).trimmed();
     // CAST-VIA-MAYPLAY: only a `ValidLKI$` names the spell's last-known state ("if a spell cast this way ...");
     // the LKI of a resolving spell is the spell itself, so the move verdict reads the cast's sources.
-    if (lki && subject == QLatin1String("Card.CastSa Spell.MayPlaySource")) {
-        castMayPlay = true;
-        return;
+    // The `CastSa Spell.MayPlaySource` term is lifted out; whatever else the subject says (`Card.IsRemembered`) is read
+    // by the general selector.
+    if (lki) {
+        const int dot = subject.indexOf(QLatin1Char('.'));
+        if (dot >= 0 && !subject.contains(QLatin1Char(','))) {
+            QStringList props = subject.mid(dot + 1).split(QLatin1Char('+'));
+            if (props.removeAll(QStringLiteral("CastSa Spell.MayPlaySource")) > 0) {
+                castMayPlay = true;
+                subject = props.isEmpty() ? subject.left(dot) : subject.left(dot + 1) + props.join(QLatin1Char('+'));
+            }
+        }
     }
     // A single alternative carrying the `Other` property ("another creature") is the global line minus the permanent
     // holding it; the server knows the holder, so it skips the holder itself. Several alternatives stay manual.

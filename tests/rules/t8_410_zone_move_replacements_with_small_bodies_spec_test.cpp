@@ -92,3 +92,47 @@ TEST(T8410ZoneMoveReplacements, DamagedBySubjectsStayManual)
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
     EXPECT_FALSE(s.isApplied());
 }
+
+TEST(T8410ZoneMoveReplacements, CastViaMayPlaySubjectReadsRememberedBesideTheCast)
+{
+    // Intrepid Paleontologist shape: `Card.IsRemembered+CastSa Spell.MayPlaySource` is the cast term plus a plain
+    // selector property read by the general selector.
+    const ReplacementSpec s =
+        parseLine("R:Event$ Moved | EffectZone$ Command | ValidLKI$ Card.IsRemembered+CastSa Spell.MayPlaySource | "
+                  "Destination$ Graveyard | ReplaceWith$ MoveExile",
+                  kMayPlayExileBody);
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine);
+    EXPECT_TRUE(s.isApplied());
+    EXPECT_TRUE(s.moveBody.castMayPlay);
+}
+
+TEST(T8410ZoneMoveReplacements, DiscardOrGraveyardLineIsAnEnterPrompt)
+{
+    // Mox Diamond: "you may discard a land card instead; if you do, put it onto the battlefield, else graveyard".
+    const ReplacementSpec s = parseLine(
+        "R:Event$ Moved | Destination$ Battlefield | ValidCard$ Card.Self | ReplaceWith$ PayBeforeETB",
+        "SVar:PayBeforeETB:DB$ Discard | DiscardValid$ Land | Mode$ TgtChoose | RememberDiscarded$ True | "
+        "Optional$ True | AILogic$ Always | SubAbility$ ToGrave\n"
+        "SVar:ToGrave:DB$ ChangeZone | Origin$ All | Destination$ Graveyard | Defined$ ReplacedCard | "
+        "ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0 | SubAbility$ ToField\n"
+        "SVar:ToField:DB$ ChangeZone | Origin$ All | Destination$ Battlefield | Defined$ ReplacedCard | "
+        "ConditionCheckSVar$ X | ConditionSVarCompare$ EQ1 | SubAbility$ DBCleanup\n"
+        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+        "SVar:X:Remembered$Amount");
+    ASSERT_EQ(s.kind, ReplacementSpec::EnterPromptLine);
+    EXPECT_EQ(s.enterPrompt.kind, ReplacementSpec::EnterPrompt::Kind::PayBefore);
+    EXPECT_TRUE(s.enterPrompt.reasons.isEmpty());
+    EXPECT_TRUE(s.enterPrompt.payDiscard);
+    EXPECT_EQ(s.enterPrompt.paySelector, QString("Land"));
+    EXPECT_EQ(s.enterPrompt.payAmount, 1);
+}
+
+TEST(T8410ZoneMoveReplacements, AnyNumberDiscardIsNotAPayBeforePrompt)
+{
+    const ReplacementSpec s = parseLine(
+        "R:Event$ Moved | Destination$ Battlefield | ValidCard$ Card.Self | ReplaceWith$ D",
+        "SVar:D:DB$ Discard | DiscardValid$ Creature | AnyNumber$ True | Optional$ True | Mode$ TgtChoose | "
+        "RememberDiscarded$ True | SubAbility$ ToGrave\nSVar:ToGrave:DB$ ChangeZone | Origin$ All | Destination$ "
+        "Graveyard | Defined$ ReplacedCard");
+    EXPECT_NE(s.enterPrompt.kind, ReplacementSpec::EnterPrompt::Kind::PayBefore);
+}

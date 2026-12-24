@@ -335,6 +335,24 @@ QList<Server_Card *> sacrificeCandidates(const Server_Game *game,
     return candidates;
 }
 
+/// The cards in @p controller's hand that match @p selectorText: what an enter discard may take (Mox Diamond).
+QList<Server_Card *> discardCandidates(const rules::CardScriptLibrary &library,
+                                       const QString &selectorText,
+                                       Server_Player *controller)
+{
+    QList<Server_Card *> candidates;
+    const rules::ValidSelector selector = rules::ValidSelector::parse(selectorText);
+    const Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
+    for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
+        const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
+        const rules::Match m = selector.matches(facts);
+        if (m == rules::Match::Yes || (m == rules::Match::Unknown && facts.typesKnown)) {
+            candidates.append(card);
+        }
+    }
+    return candidates;
+}
+
 /// T6: the face's sacrifice-or-graveyard enter question (Lotus Vale family); @p several is set when it has more than
 /// one, and @p unreadable gets the reasons of one the server can't read.
 rules::ReplacementSpec::EnterPrompt payBeforeOf(const rules::CardFace &face, QStringList &unreadable, bool &several)
@@ -390,11 +408,12 @@ bool finishPayBefore(Server_Game *game,
                      Server_Card *card,
                      const QList<Server_Card *> &chosen,
                      int amount,
-                     GameEventStorage &ges)
+                     GameEventStorage &ges,
+                     bool discard = false)
 {
     ResolveRecord record;
     record.noSpell = true;
-    record.spellName = QStringLiteral("Enter sacrifice");
+    record.spellName = discard ? QStringLiteral("Enter discard") : QStringLiteral("Enter sacrifice");
     record.casterPlayerId = controller->getPlayerId();
     if (chosen.size() != amount) {
         // Not paid: no permanent is consumed, and the card never entered (the "if you don't" branch). The move's own
@@ -419,7 +438,32 @@ bool finishPayBefore(Server_Game *game,
         }
         return false;
     }
-    sacrificeChosen(game, library, controller, chosen, record, ges);
+    if (discard) {
+        // "You may discard a card": the chosen cards go from hand to graveyard as one undoable Discard step.
+        Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
+        Server_CardZone *grave = controller->getZones().value(ZoneNames::GRAVE);
+        QList<int> ids;
+        for (const Server_Card *c : chosen) {
+            ids.append(c->getId());
+        }
+        if (hand && grave) {
+            ResolveUndoStep step;
+            step.kind = ResolveUndoStep::Discard;
+            step.playerId = controller->getPlayerId();
+            effectsupport::moveCards(ges, controller, hand, chosen, grave, 0);
+            for (const int id : ids) {
+                if (Server_Card *gone = grave->getCard(id)) {
+                    step.discardedCardIds.append(id);
+                    game->noteDiscard(gone, controller->getPlayerId());
+                }
+            }
+            if (!step.discardedCardIds.isEmpty()) {
+                record.steps.append(step);
+            }
+        }
+    } else {
+        sacrificeChosen(game, library, controller, chosen, record, ges);
+    }
     if (!record.steps.isEmpty()) {
         game->pushResolveRecord(record);
         QList<QPair<int, int>> offers;
@@ -551,8 +595,10 @@ Response::ResponseCode answerEnterPayBefore(Server_Game *game,
     const rules::ReplacementSpec::EnterPrompt spec = payBeforeOf(*face, unreadable, several);
     bool stale = several || spec.kind != rules::ReplacementSpec::EnterPrompt::Kind::PayBefore;
     QList<Server_Card *> chosen;
-    QList<Server_Card *> candidates =
-        stale ? QList<Server_Card *>() : sacrificeCandidates(game, *library, spec.paySelector, controller, card);
+    QList<Server_Card *> candidates = stale ? QList<Server_Card *>()
+                                      : spec.payDiscard
+                                          ? discardCandidates(*library, spec.paySelector, controller)
+                                          : sacrificeCandidates(game, *library, spec.paySelector, controller, card);
     for (const QString &key : keys) {
         Server_Card *match = nullptr;
         for (Server_Card *candidate : candidates) {
@@ -576,7 +622,7 @@ Response::ResponseCode answerEnterPayBefore(Server_Game *game,
         game->getEnterPrompts().markNotEntered(pending.promptId);
     }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
-    finishPayBefore(game, *library, controller, card, chosen, spec.payAmount, ges);
+    finishPayBefore(game, *library, controller, card, chosen, spec.payAmount, ges, spec.payDiscard);
     game->openDeferredEnterPrompt(ges);
     return Response::RespOk;
 }
@@ -1034,7 +1080,7 @@ std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
     if (rules::checkSupport(*face).etbVetoed) {
         return std::nullopt;
     }
-    const QString what = QStringLiteral("enters with a sacrifice");
+    const QString what = spec.payDiscard ? QStringLiteral("enters with a discard") : QStringLiteral("enters with a sacrifice");
     if (several || spec.kind != rules::ReplacementSpec::EnterPrompt::Kind::PayBefore) {
         refuse(game, controller, card,
                several ? QStringLiteral("more than one enter sacrifice") : unreadable.join(QStringLiteral(", ")), ges,
@@ -1043,14 +1089,17 @@ std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
         refused = true;
         return std::nullopt;
     }
-    const QList<Server_Card *> candidates = sacrificeCandidates(game, library, spec.paySelector, controller, card);
+    const QList<Server_Card *> candidates = spec.payDiscard
+                                                ? discardCandidates(library, spec.paySelector, controller)
+                                                : sacrificeCandidates(game, library, spec.paySelector, controller, card);
     PendingResolve pending = questionFor(controller, card);
     pending.enterPayBefore = true;
     pending.spec.kind = PromptSpec::PickCards;
     pending.spec.min = 0;
     pending.spec.max = qMin(spec.payAmount, candidates.size());
     pending.spec.text =
-        candidates.isEmpty()
+        spec.payDiscard ? QStringLiteral("Discard a card to keep %1, or it goes to the graveyard").arg(card->getName())
+        : candidates.isEmpty()
             ? QStringLiteral("%1 enters: sacrifice %2 permanent(s) or it goes to the graveyard (none to sacrifice)")
                   .arg(card->getName())
                   .arg(spec.payAmount)
@@ -1062,7 +1111,7 @@ std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
         o.key = keyOf(candidate);
         o.label = candidate->getName();
         o.playerId = controller->getPlayerId();
-        o.zoneName = ZoneNames::TABLE;
+        o.zoneName = spec.payDiscard ? ZoneNames::HAND : ZoneNames::TABLE;
         o.cardId = candidate->getId();
         pending.spec.options.append(o);
     }
