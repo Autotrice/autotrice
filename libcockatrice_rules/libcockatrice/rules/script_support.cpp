@@ -7949,6 +7949,17 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             const EtbDevour devour = EtbDevour::parse(line);
             prefixed(devour.unsupported);
+        } else if (entry.family == QLatin1String("Amplify")) {
+            // KW-AMPLIFY: CardScript::parse expands `Amplify:N` into the Reveal enter prompt line; a second Amplify or a
+            // count it can't read is not expanded and stays manual.
+            entry.recognised = true;
+            bool countOk = false;
+            const int n = line.section(QLatin1Char(':'), 1).trimmed().toInt(&countOk);
+            if (!countOk || n <= 0 || n > 99) {
+                entry.reasons.append(QStringLiteral("keyword:Amplify.count"));
+            } else if (!face.svars.contains(QStringLiteral("AmplifyReveal"))) {
+                entry.reasons.append(QStringLiteral("keyword:Amplify.several"));
+            }
         } else if (entry.family == QLatin1String("Backup")) {
             // BACKUP: applied as the creature enters (server_enter_copy.cpp asks for the target,
             // server_etb_counters.cpp puts the counters, the Animate handler grants the SVar's abilities). The keyword
