@@ -508,6 +508,16 @@ TEST_F(ImpendingTest, CastNormallyItIsACreatureWithNoCounters)
     EXPECT_TRUE(offers(p).isEmpty());
 }
 
+TEST_F(ImpendingTest, ImpendingTypeLossIsNotABoardWideTypeChange)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *card = castOverlord(p, false);
+    ASSERT_NE(card, nullptr);
+    EXPECT_FALSE(serverrules::anyTypeChangingStatic({players[0], players[1]}, server.library))
+        << "the selector reads no card type, so the layer-4 removal is decided in layer order";
+}
+
 TEST_F(ImpendingTest, UndoingThePaymentClearsTheRecord)
 {
     startGame();
