@@ -102,11 +102,12 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
-    {"essence", "Name:Test Essence\nManaCost:1 G G\nTypes:Legendary Enchantment\n"
-                "T:Mode$ TapsForMana | ValidCard$ Land.YouCtrl | TriggerZones$ Battlefield | Execute$ DBRepeat | Static$ True\n"
-                "SVar:DBRepeat:DB$ RepeatEach | RepeatCards$ Land.YouCtrl+!TriggeredCard+sharesNameWith TriggeredCard | "
-                "RepeatSubAbility$ DBManaReflect\n"
-                "SVar:DBManaReflect:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | Defined$ You\n"},
+    {"essence",
+     "Name:Test Essence\nManaCost:1 G G\nTypes:Legendary Enchantment\n"
+     "T:Mode$ TapsForMana | ValidCard$ Land.YouCtrl | TriggerZones$ Battlefield | Execute$ DBRepeat | Static$ True\n"
+     "SVar:DBRepeat:DB$ RepeatEach | RepeatCards$ Land.YouCtrl+!TriggeredCard+sharesNameWith TriggeredCard | "
+     "RepeatSubAbility$ DBManaReflect\n"
+     "SVar:DBManaReflect:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | Defined$ You\n"},
 };
 
 std::string makeDeck(const QStringList &extra = {})
@@ -344,11 +345,11 @@ TEST(T8_626_ManaTriggerParse, RepeatedReflectedManaIsReadAsACountedBonus)
 
 TEST(T8_626_ManaTriggerParse, ARepeatedEffectThatIsNotManaStaysManual)
 {
-    const rules::CardScript script = rules::CardScript::parse(QStringLiteral(
-        "Name:T\nTypes:Enchantment\n"
-        "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ R | Static$ True\n"
-        "SVar:R:DB$ RepeatEach | RepeatCards$ Land.YouCtrl | RepeatSubAbility$ D\n"
-        "SVar:D:DB$ DealDamage | Defined$ You | NumDmg$ 1\n"));
+    const rules::CardScript script = rules::CardScript::parse(
+        QStringLiteral("Name:T\nTypes:Enchantment\n"
+                       "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ R | Static$ True\n"
+                       "SVar:R:DB$ RepeatEach | RepeatCards$ Land.YouCtrl | RepeatSubAbility$ D\n"
+                       "SVar:D:DB$ DealDamage | Defined$ You | NumDmg$ 1\n"));
     EXPECT_TRUE(rules::manaBonuses(script.faces[0]).isEmpty());
     const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
     bool any = false;

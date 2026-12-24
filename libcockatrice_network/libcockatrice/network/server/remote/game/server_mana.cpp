@@ -852,9 +852,9 @@ QString bonusLetters(Server_Game *game,
                             if (bonus.repeatExcludesTapped && other == tapped) {
                                 continue;
                             }
-                            const rules::Match counted = bonus.repeatSelector.matches(serverrules::factsOf(
-                                library, other, owner == holder, source == other, source->getParentCard() == other,
-                                source));
+                            const rules::Match counted = bonus.repeatSelector.matches(
+                                serverrules::factsOf(library, other, owner == holder, source == other,
+                                                     source->getParentCard() == other, source));
                             if (counted == rules::Match::Unknown) {
                                 unreadable = source->getName();
                                 times = -1;

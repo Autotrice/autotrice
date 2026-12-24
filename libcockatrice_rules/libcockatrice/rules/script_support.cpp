@@ -6032,8 +6032,7 @@ void checkTrigger(const CardFace &face,
         ScriptAbility effect = ScriptAbility::parse(face.svars.value(execute));
         if (effect.isValid() && effect.api == QLatin1String("RepeatEach")) {
             // The reflected mana once per card (manaBonuses reads the repeat); any other repeated effect is not mana.
-            effect = ScriptAbility::parse(
-                face.svars.value(effect.param(QStringLiteral("RepeatSubAbility")).trimmed()));
+            effect = ScriptAbility::parse(face.svars.value(effect.param(QStringLiteral("RepeatSubAbility")).trimmed()));
         }
         if (!effect.isValid() ||
             (effect.api != QLatin1String("Mana") && effect.api != QLatin1String("ManaReflected")) ||

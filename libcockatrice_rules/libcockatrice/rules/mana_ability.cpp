@@ -1408,8 +1408,8 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         if (effect.isValid() && effect.api == QLatin1String("RepeatEach") && effect.kind != QLatin1String("Mode")) {
             const ScriptAbility inner =
                 ScriptAbility::parse(face.svars.value(effect.param(QStringLiteral("RepeatSubAbility")).trimmed()));
-            if (!inner.isValid() || inner.api != QLatin1String("ManaReflected") || inner.has(QStringLiteral("SubAbility")) ||
-                !effect.has(QStringLiteral("RepeatCards"))) {
+            if (!inner.isValid() || inner.api != QLatin1String("ManaReflected") ||
+                inner.has(QStringLiteral("SubAbility")) || !effect.has(QStringLiteral("RepeatCards"))) {
                 continue;
             }
             repeat = effect;
@@ -1500,7 +1500,8 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             // A mana ability is activated by the permanent's controller, so the card's controller is the activator.
             if (defined != QLatin1String("TriggeredActivator") && defined != QLatin1String("TriggeredCardController") &&
                 !(defined == QLatin1String("You") &&
-                  (bonus.activatorYou || trigger.param(QStringLiteral("ValidCard")).contains(QLatin1String("YouCtrl"))))) {
+                  (bonus.activatorYou ||
+                   trigger.param(QStringLiteral("ValidCard")).contains(QLatin1String("YouCtrl"))))) {
                 bonus.unsupported << QStringLiteral("defined:") + defined;
             }
             bonus.reflectProduced = true;
