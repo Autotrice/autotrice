@@ -785,6 +785,7 @@ struct ReplacementSpec
         {
             None,
             Devour,
+            Reveal, ///< Amplify: reveal matching cards from hand, a counter each (no zone change)
             Copy,
             Choice,
             ChoosePlayer,
