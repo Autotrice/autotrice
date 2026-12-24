@@ -2714,17 +2714,10 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 }
             }
         }
-        // A card can only move to another player's battlefield, so a card controlled by someone
-        // else first goes back to its owner's battlefield (as on concede), then to the owner's
-        // zone. Moving to another player gives the card a new id, so ids are read at each move.
-        if (battlefield != owner) {
-            moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
-                      owner->getZones().value(ZoneNames::TABLE), 0);
-        }
         {
             const Server_Game::DestroyScope destroying(game, step.destroyed);
-            if (moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
-                          owner->getZones().value(step.destination), step.x) != Response::RespOk) {
+            if (effectsupport::leaveBattlefield(ges, battlefield, owner, it.value(), step.destination, step.x) !=
+                Response::RespOk) {
                 notMoved(QStringLiteral("some cards of %1 could not leave the battlefield; move them by hand")
                              .arg(owner->getPlayerName()));
                 // Undo must not bring back what is still here.
@@ -8698,9 +8691,15 @@ QString runResolveSegment(SegmentContext &seg,
         guardedeffect::Reader reader;
         QString label;
         guardedeffect::AmountReader late;
+        QMap<std::pair<QString, int>, Step> otherRedirects; // redirectedSteps of the links before
     } pendingGuard;
     const auto flushGuard = [&]() {
         if (pendingGuard.from >= 0) {
+            // The link's redirected cards leave with the link, under its condition; those of other links stay last.
+            for (const Step &redirected : std::as_const(redirectedSteps)) {
+                steps.append(redirected);
+            }
+            redirectedSteps = pendingGuard.otherRedirects;
             for (int i = pendingGuard.from; i < int(steps.size()); ++i) {
                 steps[i].guard = pendingGuard.reader;
                 steps[i].guardLabel = pendingGuard.label;
@@ -8734,7 +8733,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             if (pendingGuard.from >= 0 && leavingTo.value(aura) != step.destination) {
-                // A redirected card leaves in its own step, which doesn't carry this link's condition.
+                // Left to the players: a conditional destroy whose Aura leaves apart from the rest.
                 return QStringLiteral("%1 would go to another zone and the effect has a condition; resolve it by hand")
                     .arg(nameOf(aura));
             }
@@ -10069,6 +10068,7 @@ QString runResolveSegment(SegmentContext &seg,
         if (!handler && (guardCheckSvar || guardGate)) {
             // F1-5: a built-in step is planned as if it will run and carries the guard (checked when it is reached).
             pendingGuard.from = int(steps.size());
+            pendingGuard.otherRedirects = std::exchange(redirectedSteps, {});
             pendingGuard.label = QStringLiteral("the %1 step").arg(api);
             const guardedeffect::Reader checkReader = armGuard ? armGuard
                                                       : guardCheckSvar
@@ -10076,12 +10076,20 @@ QString runResolveSegment(SegmentContext &seg,
                                                           : guardedeffect::Reader();
             const guardedeffect::Reader gateReaderNow =
                 guardGate ? guardedeffect::gateReader(linkGates, linkIndex, handlerContext) : guardedeffect::Reader();
-            pendingGuard.reader = [checkReader, gateReaderNow](GameEventStorage &ges) {
+            // Read once, at the link's first step: that step can change what the condition counts. An unreadable
+            // condition is reported by that step only.
+            const auto measured = std::make_shared<std::optional<guardedeffect::Verdict>>();
+            pendingGuard.reader = [checkReader, gateReaderNow, measured](GameEventStorage &ges) {
+                if (*measured) {
+                    return **measured == guardedeffect::Verdict::Run ? guardedeffect::Verdict::Run
+                                                                     : guardedeffect::Verdict::Skip;
+                }
                 // the condition of the link itself first, then its gate (the gate reads the board as it is then)
                 guardedeffect::Verdict verdict = checkReader ? checkReader(ges) : guardedeffect::Verdict::Run;
                 if (verdict == guardedeffect::Verdict::Run && gateReaderNow) {
                     verdict = gateReaderNow(ges);
                 }
+                *measured = verdict;
                 return verdict;
             };
             int sign = 1;
@@ -15915,14 +15923,9 @@ void moveDying(GameEventStorage &ges,
                     }
                 }
             }
-            if (battlefield != owner) {
-                moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
-                          owner->getZones().value(ZoneNames::TABLE), 0);
-            }
             {
                 const Server_Game::DestroyScope destroying(owner->getGame(), destroyed);
-                moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
-                          owner->getZones().value(zone), x);
+                effectsupport::leaveBattlefield(ges, battlefield, owner, it.value(), zone, x);
             }
             for (int k = 0; k < it.value().size(); ++k) {
                 ResolveSnapshotCard &snap = undoStep.leftBattlefield[batchStart + k];
@@ -16468,14 +16471,10 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         const int oldId = token->getId();
         undoStep.leftBattlefield.append(
             snapshotCard(token, controllerId, owner->getPlayerId(), destination, destinationX));
-        if (controller != owner) {
-            moveCards(ges, controller, table, {token}, owner->getZones().value(ZoneNames::TABLE), 0);
-        }
         {
             // #2269: an `AtEOT$ Destroy` duty destroys the permanent (Mode$ Destroyed); a sacrifice or exile does not.
             const Server_Game::DestroyScope destroying(game, what == EndStepDuty::What::Destroy);
-            moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), {token},
-                      owner->getZones().value(destination), destinationX);
+            effectsupport::leaveBattlefield(ges, controller, owner, {token}, destination, destinationX);
         }
         if (!undoStep.leftBattlefield.last().wasToken && destination != QLatin1String(ZoneNames::DECK)) {
             undoStep.leftBattlefield.last().movedCardId = token->getId();

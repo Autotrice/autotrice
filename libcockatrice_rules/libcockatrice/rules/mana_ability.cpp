@@ -544,6 +544,51 @@ bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSel
     return support.abilities.size() == 1 && support.abilities.first().reasons.isEmpty();
 }
 
+/// CR 605.1a: a loyalty ability is not a mana ability, and neither is one whose rider chain targets. Such a `Mana` line
+/// is activated on the stack like any other ability (the server's isManaAbilityLine leaves it out of manaAbilities()).
+bool usesStackPath(const CardFace &face, const ScriptAbility &ability)
+{
+    if (ability.api != QLatin1String("Mana") || ability.kind != QLatin1String("AB")) {
+        return false;
+    }
+    if (ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+        0) {
+        return true;
+    }
+    QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
+    for (int depth = 0; !next.isEmpty() && depth < 8; ++depth) {
+        const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
+        if (!link.isValid()) {
+            return false;
+        }
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            return true;
+        }
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return false;
+}
+
+/// The reasons the stack path would give @p ability: the line judged as the spell-like chain the stack resolves (the
+/// loyalty cost and `Planeswalker$` are paid and checked elsewhere).
+QStringList stackPathReasons(const CardFace &face, const ScriptAbility &ability)
+{
+    ScriptAbility line = ability;
+    line.kind = QStringLiteral("SP");
+    for (int i = line.params.size() - 1; i >= 0; --i) {
+        if (line.params[i].first == QLatin1String("Cost") || line.params[i].first == QLatin1String("Planeswalker")) {
+            line.params.removeAt(i);
+        }
+    }
+    CardFace probe = face;
+    probe.abilities = {line};
+    probe.statics.clear();
+    probe.replacements.clear();
+    probe.triggers.clear();
+    const FaceSupport support = checkSupport(probe);
+    return support.abilities.size() == 1 ? support.abilities.first().reasons : QStringList{};
+}
+
 /// True when @p sub has no params but @p allowed (and the ignored descriptive ones).
 bool onlyParams(const ScriptAbility &sub, const QStringList &allowed)
 {
@@ -688,6 +733,14 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
         (ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected"))) {
         return {};
     }
+    if (usesStackPath(face, ability) && !ability.has(QStringLiteral("ValidTgts"))) {
+        // T8-110: a loyalty Mana line, or one whose rider chain targets, resolves on the stack; judged as that chain.
+        const CostShape shape = costShape(ability);
+        if (!shape.blocker.isEmpty()) {
+            return {QStringLiteral("mana-cost:") + shape.blocker};
+        }
+        return stackPathReasons(face, ability);
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         // MANA-TARGET: a mana ability that targets is not a mana ability (CR 605.1a); it goes on the stack as an
         // activated ability. The cost parts that path cannot pay are still named, with the reasons the mana path
@@ -721,7 +774,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     // MANA-TARGET: a mana ability that targets is not a mana ability (CR 605.1a): it uses the stack, where the
     // target is chosen and the activation cost is paid like any activated ability's. Reading it here would run it
     // at tap speed with no target. The Mana effect's stack path resolves it (mana_handler.cpp).
-    if (ability.has(QStringLiteral("ValidTgts"))) {
+    if (ability.has(QStringLiteral("ValidTgts")) || usesStackPath(face, ability)) {
         return false;
     }
     // MANA-ACTIVATION-GATES: the mana path reads none of these limits (who may activate, from which zone), so a

@@ -64,6 +64,7 @@ set(MOVECARD_STANDARD_TESTS
   behold_exile_test
   blessing_gates_server_test
   blight_test
+  blitz_test
   blocking_selector_test
   branch_conditionsvar_test
   branch_phasing_rest_test
@@ -190,6 +191,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_2106_archon_valor_cast_test
   fix_2121_charm_targets_test
   fix_2579_mana_ability_facts_test
+  fix_2943_conditional_redirect_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test
@@ -733,6 +735,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_234_selector_terms_x_binding_combat_groups_shares_p1_test
   t8_337_effect_memory_remembered_and_imprinted_produc_p3_test
   t8_236_selector_terms_x_binding_combat_groups_shares_p3_test
+  t8_237_selector_terms_x_binding_combat_groups_shares_p4_test
   t8_386_acting_player_reader_defined_p1_test
   t8_348_condition_gates_smaller_keys_p2_test
   t8_305_zone_words_on_statics_and_effects_zone_p1_test
@@ -741,6 +744,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_129_rest_of_enforce_activation_limits_on_mana_test
   t8_150_key_sharedrestrictions_param_across_4_effects_test
   t8_079_card_valued_references_attachedto_test
+  t8_231_cast_and_cost_statics_remaining_forms_reducec_p2_test
   train_t8_200_statics_counts_cast_bans_command_zone_test
   t8_419_zone_filters_on_mass_effects_test
   train_t8_443_trigger_flags_test
@@ -800,10 +804,12 @@ set(MOVECARD_STANDARD_TESTS
   t8_567_splice_offer_the_splice_and_charge_it_test
   t8_568_splice_run_the_spliced_text_test
   train_t8_549_hand_and_self_cost_activated_keywords_level_test
+  train_t8_550_fortify_and_aura_swap_test
   train_t8_558_spell_copy_and_cast_triggers_demonstrate_grave_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
   t8_599_loop_amounts_and_remembered_objects_in_loops_test
+  t8_597_damage_replacements_with_triggers_and_new_vict_test
   train_t8_595_selector_words_and_target_shapes_test
   twisted_fates_test
   tap_untap_chosen_test

@@ -255,6 +255,10 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     } else if (mod.activatorText == QLatin1String("Player.!Active")) {
         // Defense Grid: "except during its controller's turn", i.e. the caster is not the active player.
         mod.activator = Activator::NotActive;
+    } else if (mod.activatorText == QLatin1String("Player.IsRemembered")) {
+        // An Effect object's static: only the players the effect remembers pay the change. The server reads the
+        // effect's remembered players; a static not hosted by an effect has none and stays unpriced.
+        mod.activator = Activator::Remembered;
     } else {
         mod.activator = Activator::Other;
     }

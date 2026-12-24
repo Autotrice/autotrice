@@ -1396,12 +1396,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     if (!leavesElsewhere) {
         game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
     }
-    Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
-    Server_CardZone *grave = owner->getZones().value(leftZone);
-    if (owner != player) {
-        effectsupport::moveCards(ges, player, table, {card}, ownerTable, 0);
-    }
-    effectsupport::moveCards(ges, owner, ownerTable, {card}, grave, 0);
+    effectsupport::leaveBattlefield(ges, player, owner, {card}, leftZone, 0);
     if (!step.leftBattlefield.last().wasToken) {
         step.leftBattlefield.last().movedCardId = card->getId();
     }
@@ -3813,7 +3808,8 @@ void considerCostStatic(CostChanges &out,
                         const Server_Player *caster,
                         bool fromEffect = false,
                         std::optional<int> chosenNumber = std::nullopt,
-                        const CastFacts &castFacts = {})
+                        const CastFacts &castFacts = {},
+                        const QList<int> *rememberedPlayers = nullptr)
 {
     if (s.kind != QLatin1String("Mode")) {
         return;
@@ -3892,6 +3888,17 @@ void considerCostStatic(CostChanges &out,
     if (!mod.pricesSpells() || mod.activator == rules::CostModifier::Activator::Other) {
         veto();
         return;
+    }
+    if (mod.activator == rules::CostModifier::Activator::Remembered) {
+        // `Activator$ Player.IsRemembered`: the caster must be a player the hosting effect remembers. A static with
+        // no effect behind it has no remembered players to read, so it can't be judged.
+        if (!rememberedPlayers) {
+            veto();
+            return;
+        }
+        if (!caster || !rememberedPlayers->contains(caster->getPlayerId())) {
+            return;
+        }
     }
     if (mod.activator == rules::CostModifier::Activator::You && controller != caster) {
         return;
@@ -4294,7 +4301,8 @@ CostChanges costChanges(Server_Game *game,
             continue;
         }
         considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card, ZoneNames::COMMAND,
-                           effect.controller, subject, caster, true, effect.chosenNumber, castFacts);
+                           effect.controller, subject, caster, true, effect.chosenNumber, castFacts,
+                           &effect.rememberedPlayers);
     }
     // CS6: the cost statics of an effect bound to a spell (`ForgetOnCast$`) price that spell only.
     if (forSpell) {
@@ -4305,7 +4313,7 @@ CostChanges costChanges(Server_Game *game,
             }
             considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card,
                                ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber,
-                               castFacts);
+                               castFacts, &effect.rememberedPlayers);
         }
     }
     return out;
@@ -4757,12 +4765,7 @@ void applyAltPicks(Server_Game *game,
             }
             game->noteSacrificed(card, player->getPlayerId());
         }
-        Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
-        Server_CardZone *to = owner->getZones().value(destination);
-        if (owner != player) {
-            effectsupport::moveCards(ges, player, table, {card}, ownerTable, 0);
-        }
-        effectsupport::moveCards(ges, owner, ownerTable, {card}, to, 0);
+        effectsupport::leaveBattlefield(ges, player, owner, {card}, destination, 0);
         if (sacrifice) {
             game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
         }
@@ -5289,6 +5292,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, QStringLiteral("alt-cost: not combined with a graveyard cast: pay by hand"));
         }
         if (alts.isEmpty()) {
+            if (hasGrantedBlitz(game, *library, spell)) {
+                return refusedPayment(result, QStringLiteral("blitz given by another card isn't automated: pay the "
+                                                             "blitz cost by hand"));
+            }
             return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
         }
         QStringList unavailable;
