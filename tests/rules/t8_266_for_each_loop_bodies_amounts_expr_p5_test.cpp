@@ -175,3 +175,13 @@ TEST(T8_266ForEachExpr, BendOrBreakPileBranchesAreNotAmounts)
     EXPECT_FALSE(reasons.contains(QStringLiteral("repeat:TwoPiles.ChosenPile.expr")));
     EXPECT_FALSE(reasons.contains(QStringLiteral("repeat:TwoPiles.UnchosenPile.expr")));
 }
+
+TEST(T8_266ForEachExpr, PileBranchChainIsStillChecked)
+{
+    // A pile branch whose SubAbility$ chain holds an unsupported effect keeps the loop manual.
+    QString script = kBend;
+    script.replace(QStringLiteral("SVar:DBBend:DB$ TapAll | ValidCards$ Land.IsRemembered\n"),
+                   QStringLiteral("SVar:DBBend:DB$ TapAll | ValidCards$ Land.IsRemembered | SubAbility$ DBBad\n"
+                                  "SVar:DBBad:DB$ NoSuchEffectApi | Defined$ You\n"));
+    EXPECT_FALSE(reasonsOf(script).isEmpty());
+}

@@ -660,12 +660,10 @@ QString countedSelector(const RepeatEachPlan::Amount &amount)
     return amount.stat.section(QLatin1Char(' '), 1).section(QLatin1Char('/'), 0, 0);
 }
 
-/// A token enters the battlefield only: a count of graveyard or hand cards doesn't read anything it writes.
+/// A token enters the battlefield only: a count of graveyard cards doesn't read anything it writes.
 bool leavesGraveyardAlone(const RepeatEachPlan::Amount &amount, const ScriptAbility &sub)
 {
-    return sub.api == QLatin1String("Token") &&
-           (amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard ")) ||
-            amount.stat.startsWith(QLatin1String("Count$ValidHand ")));
+    return sub.api == QLatin1String("Token") && amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard "));
 }
 
 /// A count of the iteration player's own cards on the battlefield: the plan reads `RememberedPlayerCtrl` as
@@ -1862,6 +1860,31 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
         // @p hasTarget: the chain's latest target, which the resolver keeps as the parent target of a body link
         // with no target of its own (`UnlessPayer$ Targeted`, Sirocco).
         reasons.append(checkAbilityLink(sub, playerChosen, svars, scope, hasTarget));
+        if (sub.api == QLatin1String("TwoPiles")) {
+            // The pile branches are not read by the link check above (the plan leaves them as written), so each
+            // branch and the SubAbility$ chain under it is judged link by link here.
+            for (const QString &key : {QStringLiteral("ChosenPile"), QStringLiteral("UnchosenPile")}) {
+                QString branch = sub.param(key).trimmed();
+                QSet<QString> walked;
+                while (!branch.isEmpty() && !walked.contains(branch)) {
+                    walked.insert(branch);
+                    if (!svars->contains(branch)) {
+                        reasons << QStringLiteral("svar-missing:") + branch;
+                        break;
+                    }
+                    const ScriptAbility link = ScriptAbility::parse(svars->value(branch));
+                    if (!link.isValid()) {
+                        reasons << QStringLiteral("unparsed");
+                        break;
+                    }
+                    if (link.has(QStringLiteral("ValidTgts"))) {
+                        reasons << QStringLiteral("param:TwoPiles.targetedSub");
+                    }
+                    reasons.append(checkAbilityLink(link, playerChosen, svars, TriggerScope(), false));
+                    branch = link.param(QStringLiteral("SubAbility")).trimmed();
+                }
+            }
+        }
     }
     if (plan.over == RepeatEachPlan::Over::Players) {
         for (int i = 0; i < chain.size(); ++i) {
