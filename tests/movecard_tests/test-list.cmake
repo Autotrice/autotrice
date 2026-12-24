@@ -749,6 +749,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_231_cast_and_cost_statics_remaining_forms_reducec_p2_test
   train_t8_200_statics_counts_cast_bans_command_zone_test
   t8_419_zone_filters_on_mass_effects_test
+  train_t8_377_amount_and_count_reader_announce_p1_test
   train_t8_443_trigger_flags_test
   train_t8_481_names_a_permanent_has_already_chosen_test
   t8_485_damage_becomes_counters_test

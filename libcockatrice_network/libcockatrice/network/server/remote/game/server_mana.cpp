@@ -5020,6 +5020,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     haveOffered = rules::AttachSpec::activatedAbility(*spellFace, index, offered);
                 }
                 if (haveOffered) {
+                    spellAbility = offered;
                     cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
                     // COST-S1: ReduceCost / RaiseCost statics that name abilities price it too.
                     changes = costChanges(game, *library, spell, player, *spellFace, false, PricedFor::Ability);
@@ -5945,6 +5946,28 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         }
                     }
                 }
+            }
+        }
+    }
+    // ANNOUNCE-PICK-X: `Announce$ X` with a `Sac<1/..cmcEQX>` / `ExileFromHand<..cmcEQX>` part in the spell's or
+    // ability's own cost: X is the mana value of the card the payer picked, and the effect reads it as `Count$xPaid`.
+    if (abilityPicked && altPickSpec && altPickSpec->cmcEqualsX && !altChosen.isEmpty() && !altNeeded.needed &&
+        library && spellAbility.param(QStringLiteral("Announce")).trimmed() == QLatin1String("X") &&
+        (altPickSpec->kind == rules::AltCostPick::Sacrifice || altPickSpec->kind == rules::AltCostPick::Discard ||
+         altPickSpec->kind == rules::AltCostPick::ExileFromGrave ||
+         altPickSpec->kind == rules::AltCostPick::ExileFromHand)) {
+        Server_CardZone *from = player->getZones().value(
+            altPickSpec->kind == rules::AltCostPick::ExileFromGrave ? ZoneNames::GRAVE
+            : altPickSpec->kind == rules::AltCostPick::ExileFromHand || altPickSpec->kind == rules::AltCostPick::Discard
+                ? ZoneNames::HAND
+                : ZoneNames::TABLE,
+            nullptr);
+        const Server_Card *picked = from ? from->getCard(altChosen.first()) : nullptr;
+        if (picked) {
+            const rules::CardFacts facts = serverrules::factsOf(*library, picked, true);
+            if (facts.cmcKnown) {
+                result.xValue = facts.cmc;
+                result.xCharged = true;
             }
         }
     }
