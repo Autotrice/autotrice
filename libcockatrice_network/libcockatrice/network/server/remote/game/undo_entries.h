@@ -144,6 +144,9 @@ int newGroupId(Server_Game *game);
 /// takes it back: the command records no Snapshot entry of its own. No-op outside a command.
 void noteJoinedRecord(Server_Game *game);
 
+/// True when the open command pushed a resolve record of its own (not an earlier command's record).
+bool commandMadeResolve(Server_Game *game);
+
 /// "Play Forest", "Create token: Goblin", "Tap Sol Ring", ... read before the command runs.
 /// @p hidden (when given) is set when the label names a card read from a hidden zone (hand, library): the entry is then
 /// pushed with a hidden name, shown only to its actor and a judge.

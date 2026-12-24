@@ -43,6 +43,13 @@ bool scryAsksEachPlayer(const ScriptAbility &ability)
 namespace
 {
 
+/// The `Attacking$` value of a Dig that enters the picked creature attacking the trigger's defending player (or a
+/// planeswalker they control). The server and script_support read the same literal.
+QString digAttackingDefenderForm()
+{
+    return QStringLiteral("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer");
+}
+
 /// The most cards one look may cover (design approach, principle 8); a larger N stays manual.
 constexpr int kMaxLook = 20;
 
@@ -317,7 +324,15 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     // the source is a spell (no permanent to keep them on).
     flag(QStringLiteral("Imprint"), true);
     flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
-    flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
+    // DIG-ATTACKING-DEFENDER: `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` (Hans
+    // Eriksson) enters attacking the player the trigger's event defended; script_support judges the trigger scope.
+    if (ability.param(QStringLiteral("Attacking")).trimmed() == digAttackingDefenderForm()) {
+        if (destination != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("param:Dig.Attacking"));
+        }
+    } else {
+        flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
+    }
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
     // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library instead of the top.
