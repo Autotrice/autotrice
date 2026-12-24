@@ -738,7 +738,12 @@ public:
         }
         const bool tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
         const bool hasAttacking = link.has(QStringLiteral("Attacking"));
-        const bool attacking = isDig && link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("True");
+        // DIG-ATTACKING-DEFENDER: the creature attacks the player the trigger's event defended (Hans Eriksson).
+        const bool attackingDefender =
+            isDig && link.param(QStringLiteral("Attacking")).trimmed() ==
+                         QLatin1String("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer");
+        const bool attacking =
+            attackingDefender || (isDig && link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("True"));
         if (hasAttacking && (!attacking || pickedZone != QLatin1String(ZoneNames::TABLE))) {
             const QString reason =
                 QStringLiteral("Dig Attacking$ is only supported for Battlefield; resolve it by hand");
@@ -1172,7 +1177,18 @@ public:
             int defenderPlayerId = -1;
             if (attacking && !chosen.isEmpty()) {
                 bool pending = false;
-                if (const QString reason = chooseAttackDefender(ctx, p, defenderPlayerId, pending); !reason.isEmpty()) {
+                if (attackingDefender) {
+                    defenderPlayerId =
+                        ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().defendingPlayer : -1;
+                    if (defenderPlayerId < 0) {
+                        const QString reason =
+                            QStringLiteral("can't tell which player the trigger defended; resolve the attack by hand");
+                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api,
+                                          reason, QStringLiteral("resolve"));
+                        return reason;
+                    }
+                } else if (const QString reason = chooseAttackDefender(ctx, p, defenderPlayerId, pending);
+                           !reason.isEmpty()) {
                     gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
                                       QStringLiteral("resolve"));
                     return reason;
