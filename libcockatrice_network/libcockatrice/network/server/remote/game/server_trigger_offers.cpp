@@ -2871,6 +2871,15 @@ void offerTriggers(Server_Game *game,
         QString name;
     };
     QList<OfferNotice> offerNotices; // sent after the loop, when each group knows its size
+    // #3103: a trigger its controller decides on creature by creature gets a token for each, so each can be told apart
+    // and declined alone. A crowd entering together still groups: past this many for one watcher's trigger, or when
+    // tokens for all of them could reach a flood cap (which would drop triggers a group keeps).
+    constexpr int kMostNamedOffers = 10;
+    QHash<QPair<int, int>, int> perWatcherTrigger;
+    for (const Candidate &c : candidates) {
+        ++perWatcherTrigger[{c.watcher, c.trigger}];
+    }
+    QHash<const Server_Player *, bool> roomForAll; // by whose stack it is, as it was before this command's offers
     for (const Candidate &c : candidates) {
         if (c.rank != openRank) {
             openGroups.clear();
@@ -2942,8 +2951,22 @@ void offerTriggers(Server_Game *game,
         const bool resolvedFull =
             resolvedLimit > 0 && watcher.card &&
             watcher.card->getActivationCount(rules::TriggerSpec::resolvedKey(c.trigger), turnEpoch) >= resolvedLimit;
+        bool ownToken = false;
+        if (c.ward < 0 && !fromEffect && !granted && face && c.trigger < face->triggers.size() &&
+            perWatcherTrigger.value({c.watcher, c.trigger}) <= kMostNamedOffers &&
+            effectsupport::triggerNamesEntered(face->triggers[c.trigger], *face)) {
+            if (!roomForAll.contains(controller)) {
+                int waiting = 0;
+                for (const Server_Card *card : stack->getCards()) {
+                    waiting += card->isOfferedTrigger() && !card->isOfferedAbility() ? 1 : 0;
+                }
+                roomForAll.insert(controller,
+                                  candidates.size() <= capPerCommand && waiting + candidates.size() <= capPerPlayer);
+            }
+            ownToken = roomForAll.value(controller);
+        }
         OpenGroup *grp = nullptr;
-        if (c.ward < 0 && !fromEffect) {
+        if (c.ward < 0 && !fromEffect && !ownToken) {
             for (OpenGroup &open : openGroups) {
                 if (open.offer && open.controller == controller && open.name == watcher.name &&
                     open.providerId == watcher.providerId && open.activeFace == watcher.activeFace &&
@@ -3127,7 +3150,7 @@ void offerTriggers(Server_Game *game,
         // A trigger with a plain event can take later candidates into its token; one with a per-watcher limit only
         // from the same watcher permanent.
         const bool limited = limit > 0 || resolvedLimit > 0;
-        if (!fromEffect && event.kind != rules::TriggerSpec::Event::State && (!limited || watcher.card)) {
+        if (!fromEffect && !ownToken && event.kind != rules::TriggerSpec::Event::State && (!limited || watcher.card)) {
             openGroups.append({offer, controller, watcher.name, watcher.providerId, watcher.activeFace, c.trigger,
                                event.kind, limited ? watcher.card.data() : nullptr, granted,
                                granted ? watcher.grantName : QString(), granted ? watcher.grantProviderId : QString(),
