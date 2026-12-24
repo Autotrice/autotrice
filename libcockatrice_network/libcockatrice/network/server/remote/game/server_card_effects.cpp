@@ -8642,8 +8642,6 @@ QString runResolveSegment(SegmentContext &seg,
                            nullptr);
     }
     handlerContext.chosenPlayer = chosenPlayer;
-    // #3153: when a permanent's own ability chooses a player, store it on the permanent too so combat statics
-    // (attacking ChosenPlayer) can see it. Undo will restore the previous choice.
     handlerContext.targetedController = targetedController;
     handlerContext.targetedOwner = targetedOwner;
     handlerContext.tokensPlanned = &tokensPlanned;
@@ -8718,6 +8716,7 @@ QString runResolveSegment(SegmentContext &seg,
         Step step{Step::Handler, {}, 0};
         step.effect = effecthandlers::makeChosenPlayerEffect(sourcePermanent, chosenPlayer->getPlayerId());
         steps.append(step);
+        ++supportedEffects; // a chain that only chooses a player (Beckoning Will-o'-Wisp) is still a resolved effect
     }
     // TARGET-DAMAGE-SOURCE: the targets of the latest targeted link, and of the one before it.
     QList<Target> latestTargets = seg.latestTargets;
