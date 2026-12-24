@@ -95,7 +95,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     if (out.kind == CantBeCast && ability.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
         ability.has(QStringLiteral("EffectZone"))) {
         static const QSet<QString> offBattlefield = {"graveyard", "hand", "library", "stack", "command", "exile"};
-        const QStringList zones = ability.param(QStringLiteral("EffectZone")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        const QStringList zones =
+            ability.param(QStringLiteral("EffectZone")).split(QLatin1Char(','), Qt::SkipEmptyParts);
         selfZoneList = !zones.isEmpty();
         for (const QString &zone : zones) {
             selfZoneList = selfZoneList && offBattlefield.contains(zone.trimmed().toLower());

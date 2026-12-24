@@ -36,5 +36,6 @@ TEST(T8153CantBeCastTest, SelfStaticOnOffBattlefieldZonesReadsAsEveryZone)
 TEST(T8153CantBeCastTest, OtherCardsOnOffBattlefieldZonesStayManual)
 {
     EXPECT_FALSE(parse("Mode$ CantBeCast | ValidCard$ Instant | EffectZone$ Graveyard").isSupported());
-    EXPECT_FALSE(parse("Mode$ CantBeCast | ValidCard$ Card.Self | EffectZone$ Graveyard,Battlefield,Foo").isSupported());
+    EXPECT_FALSE(
+        parse("Mode$ CantBeCast | ValidCard$ Card.Self | EffectZone$ Graveyard,Battlefield,Foo").isSupported());
 }
