@@ -5463,6 +5463,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             if (word == QLatin1String("Loyalty") || word == QLatin1String("Cycling")) {
                 word.prepend(QLatin1String("with"));
                 mapped = true;
+            } else if (word == QLatin1String("Equip") || word == QLatin1String("Exhaust") ||
+                       word == QLatin1String("PowerUp") || word == QLatin1String("Unearth")) {
+                // These activation kinds are not tracked by the activation record yet. Refuse them so they stay
+                // manual instead of being silently misread as card types.
+                reasons.append(QStringLiteral("count:ThisTurnActivated_Activated"));
+                return nullptr;
             }
         }
         // A selector written with its properties first (`YouCtrl+inZoneGraveyard`) has no base of its own: the
