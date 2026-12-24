@@ -89,7 +89,24 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         activeZones.insert(QStringLiteral("Command"));
     }
     bool commandZone = false;
-    staticZoneOk(ability, activeZones, out.reasons, QStringLiteral("EffectZone"), &out.everyZone, &commandZone);
+    // A `Card.Self` CantBeCast on a list of off-battlefield zones (Haakon: `EffectZone$ Graveyard,Hand,Library,Command,
+    // Stack`) restricts the card itself wherever it is cast from, so it reads as the every-zone self static.
+    bool selfZoneList = false;
+    if (out.kind == CantBeCast && ability.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+        ability.has(QStringLiteral("EffectZone"))) {
+        static const QSet<QString> offBattlefield = {"graveyard", "hand", "library", "stack", "command", "exile"};
+        const QStringList zones =
+            ability.param(QStringLiteral("EffectZone")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        selfZoneList = !zones.isEmpty();
+        for (const QString &zone : zones) {
+            selfZoneList = selfZoneList && offBattlefield.contains(zone.trimmed().toLower());
+        }
+    }
+    if (selfZoneList) {
+        out.everyZone = true;
+    } else {
+        staticZoneOk(ability, activeZones, out.reasons, QStringLiteral("EffectZone"), &out.everyZone, &commandZone);
+    }
     out.commandZone = out.commandZone || commandZone;
 
     if (ability.has(QStringLiteral("ValidCard"))) {
