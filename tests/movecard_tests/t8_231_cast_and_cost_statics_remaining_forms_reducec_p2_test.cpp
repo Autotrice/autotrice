@@ -44,8 +44,8 @@ TEST(T8_231CostActivator, RaiseCostForARememberedPlayerIsSupported)
 
 TEST(T8_231CostActivator, StaticReasonsNoLongerNameTheActivator)
 {
-    const ScriptAbility line = ScriptAbility::parse(
-        QStringLiteral("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ Player.IsRemembered | Amount$ 2"));
+    const ScriptAbility line = ScriptAbility::parse(QStringLiteral(
+        "Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ Player.IsRemembered | Amount$ 2"));
     EXPECT_TRUE(CostModifier::staticReasons(line, {}).isEmpty());
 }
 

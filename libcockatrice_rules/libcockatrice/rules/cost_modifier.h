@@ -40,14 +40,14 @@ struct CostModifier
     };
     enum class Activator
     {
-        Any,       ///< no `Activator$`
-        You,       ///< `You`: the controller of the static
-        Opponent,  ///< `Opponent`, `Player.Opponent`
-        YouActive, ///< `You.Active`: the controller of the static, during their own turn
-        Active,    ///< `Player.Active`: whoever is the active player
-        NotActive, ///< `Player.!Active`: whoever is not the active player
+        Any,        ///< no `Activator$`
+        You,        ///< `You`: the controller of the static
+        Opponent,   ///< `Opponent`, `Player.Opponent`
+        YouActive,  ///< `You.Active`: the controller of the static, during their own turn
+        Active,     ///< `Player.Active`: whoever is the active player
+        NotActive,  ///< `Player.!Active`: whoever is not the active player
         Remembered, ///< `Player.IsRemembered`: a player the hosting effect remembers (Will Kenrith, Academy Loremaster)
-        Other,     ///< anything else, kept in activatorText
+        Other,      ///< anything else, kept in activatorText
     };
 
     Kind kind = Kind::Reduce;
