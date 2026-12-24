@@ -1929,4 +1929,23 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
     return QStringLiteral("Defined$ %1 names players the server does not read; resolve it by hand").arg(spec.form);
 }
 
+QString resolvePlacer(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Server_Player *&placer)
+{
+    placer = nullptr;
+    const QString word = link.param(QStringLiteral("Placer")).trimmed();
+    if (word.isEmpty() || word == QLatin1String("You") || word == QLatin1String("Controller")) {
+        return {};
+    }
+    QList<Server_Player *> placers;
+    if (const QString why = resolvePlayers(rules::PlayerSpec::parse(word), ctx, placers); !why.isEmpty()) {
+        return why;
+    }
+    placers.removeAll(nullptr);
+    if (placers.size() != 1) {
+        return QStringLiteral("can't tell which player puts the counters (%1); resolve it by hand").arg(word);
+    }
+    placer = placers.first();
+    return {};
+}
+
 } // namespace definedresolver

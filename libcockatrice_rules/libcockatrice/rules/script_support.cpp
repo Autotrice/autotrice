@@ -644,13 +644,15 @@ const QSet<QString> &actorParams()
 }
 
 /// ACTOR-PARAMS: the actor params whose action is attributed to the named player. The server attributes a counter
-/// placement, a sacrifice, a decision and a delayed trigger to the link's controller, so only the controller word
-/// is read for them.
+/// placement to the one player `Placer$` names, and a sacrifice, a decision and a delayed trigger to the link's
+/// controller, so only the controller word is read for those three.
 static bool actorIsAttributed(const QString &key)
 {
     return key == QLatin1String("Placer") || key == QLatin1String("Sacrificer") || key == QLatin1String("Decider") ||
            key == QLatin1String("DelayedTriggerDefinedPlayer");
 }
+
+bool chainTargetPlayerSupported(const ScriptAbility &ability, const QString &who, bool hasTarget);
 
 /// ACTOR-PARAMS: whether a parameter naming the acting player is read. The server performs the action itself, as
 /// the link's controller, so `You` (and Forge's `Controller` word) is the default. A tap or a coin flip carries no
@@ -688,6 +690,11 @@ static bool actorParamSupported(const ScriptAbility &ability,
     const bool targeted = spec.kind == PlayerSpec::Kind::TargetedPlayer ||
                           spec.kind == PlayerSpec::Kind::TargetedController ||
                           spec.kind == PlayerSpec::Kind::TargetedOwner;
+    if (targeted && key == QLatin1String("Placer")) {
+        // The server resolves the placer, so the link's own target has to be able to be one: a creature is no
+        // `TargetedPlayer`. An earlier link's target is taken as it comes: a card there is refused when it resolves.
+        return chainTargetPlayerSupported(ability, who, hasTarget);
+    }
     return targeted && (hasTarget || ability.has(QStringLiteral("ValidTgts")));
 }
 
