@@ -226,11 +226,13 @@ public:
     }
 
     /// `AtEOT$`: the end-step duty on the effect's source permanent (a rules::TokenEffect::EndStep value).
-    void setEndStep(int _action, const Server_Card *_subject, int _playerId)
+    /// @p _creatorId is the player who activated the ability ("your"), not whoever controls the permanent by now.
+    void setEndStep(int _action, const Server_Card *_subject, int _playerId, int _creatorId)
     {
         endStepAction = _action;
         endStepSubject = _subject;
         endStepPlayerId = _playerId;
+        endStepCreatorId = _creatorId;
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
@@ -336,6 +338,7 @@ public:
             // AtEOT$: one duty on the source permanent, kept by Server_Game like a token's; undo drops it.
             EndStepDuty duty;
             duty.playerId = endStepPlayerId;
+            duty.creatorId = endStepCreatorId; // CR 603.7c, 701.21a, 800.4a
             duty.cardId = endStepSubject->getId();
             duty.card = endStepSubject;
             duty.action = endStepAction;
@@ -352,6 +355,7 @@ private:
     int endStepAction = 0;
     const Server_Card *endStepSubject = nullptr;
     int endStepPlayerId = -1;
+    int endStepCreatorId = -1;
     QString emblemName; ///< empty: no card is shown
     QString emblemText;
     /// A permission for each remembered card still in the zone a MayPlay static names and that its selector accepts.
@@ -897,9 +901,20 @@ public:
             }
             emblemText = lines.join(QLatin1Char('\n'));
         }
+        // `AtEOT$`: the duty on the source permanent, armed on every path below.
+        const auto armEndStep = [&](const std::shared_ptr<EffectStaticEffect> &target) {
+            if (spec.atEot == 0) {
+                return;
+            }
+            const Server_CardZone *sourceZone = ctx.sourcePermanent ? ctx.sourcePermanent->getZone() : nullptr;
+            target->setEndStep(spec.atEot, ctx.sourcePermanent,
+                               sourceZone ? sourceZone->getPlayer()->getPlayerId() : -1,
+                               ctx.caster ? ctx.caster->getPlayerId() : -1);
+        };
         if (form.isEmpty() && imprintForm.isEmpty()) {
             auto plain = std::make_shared<EffectStaticEffect>(ctx.game, entry);
             plain->setStackable(spec.stackable);
+            armEndStep(plain);
             plain->setEmblemCard(emblemName, emblemText);
             out.effects.append(plain);
             // CE7: one entry per further player the owner word names; each is its own effect, so undo takes all.
@@ -1142,12 +1157,7 @@ public:
         const QStringList zones = zoneNamesOf(moved);
         auto effect = std::make_shared<EffectStaticEffect>(ctx.game, entry, cards, zones);
         effect->setStackable(spec.stackable);
-        if (spec.atEot != 0) {
-            effect->setEndStep(spec.atEot, ctx.sourcePermanent,
-                               ctx.sourcePermanent && ctx.sourcePermanent->getZone()
-                                   ? ctx.sourcePermanent->getZone()->getPlayer()->getPlayerId()
-                                   : -1);
-        }
+        armEndStep(effect);
         effect->setImprinted(imprintCards);
         effect->setMayPlay(ctx.library, mayPlay);
         effect->setCastKeywords(castKeywords);
