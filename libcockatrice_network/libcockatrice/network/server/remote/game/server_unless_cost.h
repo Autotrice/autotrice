@@ -167,20 +167,34 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
             // On the source. Without it the link refuses with its own reason.
             return !sourcePermanent || sourcePermanent->counterIdForType(part.selector) >= 0;
         }
-        // On another permanent of that type the payer picks: one that can hold the counter.
-        const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            return false;
-        }
+        // On another permanent of that type the payer picks: one that can hold the counter. A selector naming an
+        // opponent's permanent (`Creature.OppCtrl`, Sheltering Ancient) reads every player's battlefield, with "you"
+        // being the caster; otherwise only the payer's own.
         const rules::ValidSelector selector = rules::ValidSelector::parse(where);
-        for (const Server_Card *card : table->getCards()) {
-            if (card->counterIdForType(part.selector) < 0) {
+        const bool anyController = where.contains(QLatin1String("OppCtrl"));
+        QList<const Server_Player *> owners;
+        if (anyController && payer->getGame()) {
+            for (const Server_AbstractPlayer *each : payer->getGame()->getPlayers()) {
+                owners.append(static_cast<const Server_Player *>(each));
+            }
+        } else {
+            owners.append(payer);
+        }
+        for (const Server_Player *owner : owners) {
+            const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE, nullptr);
+            if (!table) {
                 continue;
             }
-            const rules::Match m =
-                selector.matches(serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
-            if (m != rules::Match::No) {
-                return true;
+            const bool youControl = anyController ? owner == caster : true;
+            for (const Server_Card *card : table->getCards()) {
+                if (card->counterIdForType(part.selector) < 0) {
+                    continue;
+                }
+                const rules::Match m = selector.matches(
+                    serverrules::factsOf(library, card, youControl, sourcePermanent && card == sourcePermanent));
+                if (m != rules::Match::No) {
+                    return true;
+                }
             }
         }
         return false;

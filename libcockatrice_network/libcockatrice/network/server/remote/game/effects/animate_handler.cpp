@@ -633,6 +633,12 @@ public:
             buff.setToughness = toughness;
             buff.addPower = spec.addPower;
             buff.addToughness = spec.addToughness;
+            if (spec.liveAddPower) {
+                buff.liveAddPowerExpr = std::make_shared<const rules::CountExpr>(spec.addPowerExpr);
+            }
+            if (spec.liveAddToughness) {
+                buff.liveAddToughnessExpr = std::make_shared<const rules::CountExpr>(spec.addToughnessExpr);
+            }
         }
         if (spec.defineRemembered || !arriving.isEmpty()) {
             out.effects.append(std::make_shared<AnimateRememberedEffect>(

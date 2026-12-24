@@ -1767,6 +1767,45 @@ CardScript CardScript::parse(const QString &text)
         face.svars.insert(QStringLiteral("UnleashNone"),
                           QStringLiteral("DB$ Pump | Defined$ Self | SpellDescription$ No counter"));
     }
+    // KW-TRIBUTE (CR 702.104): "as this creature enters, an opponent of your choice may put N +1/+1 counters on it",
+    // and "when it enters, if tribute wasn't paid, <TrigNotTribute>". Written the way Forge scripts it: an enters
+    // replacement asking an opponent a GenericChoice (the counters, or nothing) plus the enters trigger gated on the
+    // `tributeDeclined` property the "no counters" branch sets. Written for a face with exactly one `Tribute:N` line (N a
+    // number) and a `TrigNotTribute` SVar, and only while the face has none of the other SVar names (otherwise manual).
+    for (CardFace &face : script.faces) {
+        auto free = [&face](const char *name) { return !face.svars.contains(QLatin1String(name)); };
+        QString amount;
+        int lines = 0;
+        for (const QString &k : std::as_const(face.keywords)) {
+            if (k.trimmed().startsWith(QLatin1String("Tribute:"))) {
+                ++lines;
+                amount = k.section(QLatin1Char(':'), 1).trimmed();
+            }
+        }
+        bool numeric = false;
+        const int count = amount.toInt(&numeric);
+        if (lines != 1 || !numeric || count < 1 || !face.svars.contains(QStringLiteral("TrigNotTribute")) ||
+            !free("TributeChoice") || !free("TributeCounter") || !free("TributeNone")) {
+            continue;
+        }
+        face.replacements.append(ScriptAbility::parse(
+            QStringLiteral("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ "
+                           "TributeChoice | Description$ Tribute %1 (As this creature enters, an opponent of your "
+                           "choice may put %1 +1/+1 counter(s) on it.)")
+                .arg(count)));
+        face.triggers.append(ScriptAbility::parse(QStringLiteral(
+            "Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+tributeDeclined | Execute$ "
+            "TrigNotTribute | TriggerDescription$ When this creature enters, if tribute wasn't paid, ...")));
+        face.svars.insert(
+            QStringLiteral("TributeChoice"),
+            QStringLiteral("DB$ GenericChoice | Defined$ Opponent | Choices$ TributeCounter,TributeNone"));
+        face.svars.insert(QStringLiteral("TributeCounter"),
+                          QStringLiteral("DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ P1P1 | "
+                                         "CounterNum$ %1 | SpellDescription$ Put %1 +1/+1 counter(s)")
+                              .arg(count));
+        face.svars.insert(QStringLiteral("TributeNone"),
+                          QStringLiteral("DB$ Pump | Defined$ Self | SpellDescription$ No counters"));
+    }
     // KW-EXALTED: each plain `K:Exalted` line is "whenever a creature you control attacks alone, that
     // creature gets +1/+1 until end of turn". Written the way Forge scripts it, so the generic Attacks trigger
     // (Alone$) and Pump paths run it. Several instances are separate triggers, each with its own SVar.
