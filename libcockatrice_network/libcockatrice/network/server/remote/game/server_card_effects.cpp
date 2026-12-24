@@ -2714,13 +2714,10 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 }
             }
         }
-        // Straight from its controller's battlefield to its owner's zone: its leaves and dies triggers belong to the
-        // player who last controlled it (CR 603.10a), so it must not pass through its owner's battlefield first.
         {
             const Server_Game::DestroyScope destroying(game, step.destroyed);
-            const Server_AbstractPlayer::CrossOwnerMoves cross(battlefield);
-            if (moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
-                          owner->getZones().value(step.destination), step.x) != Response::RespOk) {
+            if (effectsupport::leaveBattlefield(ges, battlefield, owner, it.value(), step.destination, step.x) !=
+                Response::RespOk) {
                 notMoved(QStringLiteral("some cards of %1 could not leave the battlefield; move them by hand")
                              .arg(owner->getPlayerName()));
                 // Undo must not bring back what is still here.
@@ -15805,14 +15802,9 @@ void moveDying(GameEventStorage &ges,
                     }
                 }
             }
-            if (battlefield != owner) {
-                moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
-                          owner->getZones().value(ZoneNames::TABLE), 0);
-            }
             {
                 const Server_Game::DestroyScope destroying(owner->getGame(), destroyed);
-                moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
-                          owner->getZones().value(zone), x);
+                effectsupport::leaveBattlefield(ges, battlefield, owner, it.value(), zone, x);
             }
             for (int k = 0; k < it.value().size(); ++k) {
                 ResolveSnapshotCard &snap = undoStep.leftBattlefield[batchStart + k];
@@ -16358,14 +16350,10 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         const int oldId = token->getId();
         undoStep.leftBattlefield.append(
             snapshotCard(token, controllerId, owner->getPlayerId(), destination, destinationX));
-        if (controller != owner) {
-            moveCards(ges, controller, table, {token}, owner->getZones().value(ZoneNames::TABLE), 0);
-        }
         {
             // #2269: an `AtEOT$ Destroy` duty destroys the permanent (Mode$ Destroyed); a sacrifice or exile does not.
             const Server_Game::DestroyScope destroying(game, what == EndStepDuty::What::Destroy);
-            moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), {token},
-                      owner->getZones().value(destination), destinationX);
+            effectsupport::leaveBattlefield(ges, controller, owner, {token}, destination, destinationX);
         }
         if (!undoStep.leftBattlefield.last().wasToken && destination != QLatin1String(ZoneNames::DECK)) {
             undoStep.leftBattlefield.last().movedCardId = token->getId();

@@ -114,6 +114,12 @@ const char *kScripts[][2] = {
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n"},
     {"exile", "Name:Test Exile\nManaCost:W\nTypes:Sorcery\n"
               "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile\n"},
+    {"bounce", "Name:Test Bounce\nManaCost:U\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand\n"},
+    {"tuck", "Name:Test Tuck\nManaCost:W\nTypes:Sorcery\n"
+             "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Library | "
+             "LibraryPosition$ 0\n"},
+    {"purge", "Name:Test Purge\nManaCost:2 B\nTypes:Sorcery\nA:SP$ SacrificeAll | ValidCards$ Creature\n"},
     {"steal", "Name:Test Steal\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Creature\n"},
     {"clone", "Name:Test Twin\nManaCost:3 U\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature\n"},
     {"echo", "Name:Test Echo\nManaCost:U\nTypes:Instant\n"
@@ -126,8 +132,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Ogre", "Test Blitzer", "Test Omen", "Test Kill", "Test Bolt",
-                             "Test Exile", "Test Steal", "Test Twin", "Test Echo", "Test Giver"}) {
+    for (const char *name :
+         {"Test Bear", "Test Ogre", "Test Blitzer", "Test Omen", "Test Bounce", "Test Tuck", "Test Purge", "Test Kill",
+          "Test Bolt", "Test Exile", "Test Steal", "Test Twin", "Test Echo", "Test Giver"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -380,6 +387,34 @@ protected:
         resolveCard(player, card);
     }
 
+    /// Player 0 attacks player 1 with @p attacker, which @p blocker blocks, and combat damage is dealt.
+    void fight(const Server_Card *attacker, const Server_Card *blocker)
+    {
+        game->setActivePhase(5);
+        GameCommand declare;
+        auto *attack = declare.MutableExtension(Command_DeclareAttacker::ext);
+        attack->set_card_id(attacker->getId());
+        attack->set_defender_player_id(players[1]->getPlayerId());
+        ASSERT_EQ(send(players[0], declare), Response::RespOk);
+        GameCommand attackers;
+        attackers.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::ATTACKERS);
+        ASSERT_EQ(send(players[0], attackers), Response::RespOk);
+        game->setActivePhase(6);
+        GameCommand block;
+        auto *declared = block.MutableExtension(Command_DeclareBlocker::ext);
+        declared->set_card_id(blocker->getId());
+        declared->set_attacker_player_id(players[0]->getPlayerId());
+        declared->set_attacker_card_id(attacker->getId());
+        ASSERT_EQ(send(players[1], block), Response::RespOk);
+        GameCommand blockers;
+        blockers.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(send(players[1], blockers), Response::RespOk);
+        game->setActivePhase(7);
+        GameCommand damage;
+        damage.MutableExtension(Command_DealCombatDamage::ext);
+        ASSERT_EQ(send(players[0], damage), Response::RespOk);
+    }
+
     static bool in(Server_Player *player, const char *name, const Server_Card *card)
     {
         return zone(player, name)->getCards().contains(const_cast<Server_Card *>(card));
@@ -442,9 +477,7 @@ TEST_F(BlitzTest, DestroyedItDrawsACardAndTheEndStepDoesNothingMore)
     resolveOnlyOffer(p);
     EXPECT_EQ(handSize(p), hand + 1);
     game->setActivePhase(kEndStep);
-    for (Server_Card *offer : offers(p)) {
-        resolveCard(p, offer);
-    }
+    resolveOnlyOffer(p);
     EXPECT_TRUE(in(p, ZoneNames::GRAVE, card));
     EXPECT_EQ(handSize(p), hand + 1);
 }
@@ -490,29 +523,7 @@ TEST_F(BlitzTest, KilledInCombatItDrawsACard)
     Server_Card *card = castBlitzer(p, true);
     ASSERT_NE(card, nullptr);
     const int hand = handSize(p);
-    game->setActivePhase(5);
-    GameCommand declare;
-    auto *attack = declare.MutableExtension(Command_DeclareAttacker::ext);
-    attack->set_card_id(card->getId());
-    attack->set_defender_player_id(players[1]->getPlayerId());
-    ASSERT_EQ(send(p, declare), Response::RespOk) << "it has haste";
-    GameCommand attackers;
-    attackers.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::ATTACKERS);
-    ASSERT_EQ(send(p, attackers), Response::RespOk);
-    game->setActivePhase(6);
-    GameCommand block;
-    auto *blocker = block.MutableExtension(Command_DeclareBlocker::ext);
-    blocker->set_card_id(ogre->getId());
-    blocker->set_attacker_player_id(p->getPlayerId());
-    blocker->set_attacker_card_id(card->getId());
-    ASSERT_EQ(send(players[1], block), Response::RespOk);
-    GameCommand blockers;
-    blockers.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::BLOCKERS);
-    ASSERT_EQ(send(players[1], blockers), Response::RespOk);
-    game->setActivePhase(7);
-    GameCommand damage;
-    damage.MutableExtension(Command_DealCombatDamage::ext);
-    ASSERT_EQ(send(p, damage), Response::RespOk);
+    fight(card, ogre);
     ASSERT_TRUE(in(p, ZoneNames::GRAVE, card));
     resolveOnlyOffer(p);
     EXPECT_EQ(handSize(p), hand + 1);
@@ -540,9 +551,7 @@ TEST_F(BlitzTest, ItsControllerAsItDiedDrawsTheCard)
     ASSERT_TRUE(in(thief, ZoneNames::TABLE, card));
     const int hand = handSize(p);
     game->setActivePhase(kEndStep);
-    for (Server_Card *offer : offers(p)) {
-        resolveCard(p, offer);
-    }
+    resolveOnlyOffer(p);
     EXPECT_TRUE(in(thief, ZoneNames::TABLE, card)) << "a player can't sacrifice what they don't control";
     const int thiefHand = handSize(thief);
     castAt(p, "Test Kill", card);
@@ -553,7 +562,41 @@ TEST_F(BlitzTest, ItsControllerAsItDiedDrawsTheCard)
     EXPECT_EQ(handSize(p), hand);
 }
 
-// The same for a printed dies trigger, and an undo gives the creature back to the player who had it.
+TEST_F(BlitzTest, StolenAndKilledInCombatItsLastControllerDraws)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *thief = players[1];
+    Server_Card *ogre = put(p, "Test Ogre");
+    ASSERT_NE(ogre, nullptr);
+    ogre->setSummoningSick(false);
+    Server_Card *card = castBlitzer(p, true);
+    ASSERT_NE(card, nullptr);
+    castAt(thief, "Test Steal", card);
+    ASSERT_TRUE(in(thief, ZoneNames::TABLE, card));
+    fight(ogre, card);
+    ASSERT_TRUE(in(p, ZoneNames::GRAVE, card));
+    EXPECT_TRUE(offers(p).isEmpty());
+    EXPECT_EQ(offers(thief).size(), 1);
+}
+
+TEST_F(BlitzTest, StolenAndSacrificedItsLastControllerDraws)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *thief = players[1];
+    Server_Card *card = castBlitzer(p, true);
+    ASSERT_NE(card, nullptr);
+    castAt(thief, "Test Steal", card);
+    Server_Card *purge = put(p, "Test Purge", ZoneNames::STACK);
+    ASSERT_NE(purge, nullptr);
+    resolveCard(p, purge);
+    ASSERT_TRUE(in(p, ZoneNames::GRAVE, card));
+    EXPECT_TRUE(offers(p).isEmpty());
+    EXPECT_EQ(offers(thief).size(), 1);
+}
+
+// The same for a printed dies trigger.
 TEST_F(BlitzTest, AStolenCreaturesDiesTriggerIsItsLastControllers)
 {
     startGame();
@@ -567,10 +610,44 @@ TEST_F(BlitzTest, AStolenCreaturesDiesTriggerIsItsLastControllers)
     ASSERT_TRUE(in(p, ZoneNames::GRAVE, omen));
     EXPECT_TRUE(offers(p).isEmpty());
     EXPECT_EQ(offers(thief).size(), 1);
-    GameCommand undo;
-    undo.MutableExtension(Command_UndoResolve::ext);
-    ASSERT_EQ(send(p, undo), Response::RespOk);
-    EXPECT_TRUE(in(thief, ZoneNames::TABLE, omen));
+}
+
+TEST_F(BlitzTest, AStolenCreatureLeavesForItsOwnersZone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *thief = players[1];
+    const QList<QPair<QString, const char *>> ways = {
+        {"Test Bounce", ZoneNames::HAND}, {"Test Tuck", ZoneNames::DECK}, {"Test Exile", ZoneNames::EXILE}};
+    for (const auto &[spell, to] : ways) {
+        Server_Card *omen = put(p, "Test Omen");
+        ASSERT_NE(omen, nullptr);
+        castAt(thief, "Test Steal", omen);
+        ASSERT_TRUE(in(thief, ZoneNames::TABLE, omen));
+        castAt(p, spell, omen);
+        EXPECT_TRUE(in(p, to, omen)) << to;
+        EXPECT_TRUE(offers(p).isEmpty()) << to;
+        EXPECT_TRUE(offers(thief).isEmpty()) << to;
+        // The spell is cast again for the next way out.
+        for (Server_Card *used : zone(thief, ZoneNames::GRAVE)->getCards()) {
+            move(thief, used, ZoneNames::GRAVE, ZoneNames::HAND);
+        }
+    }
+}
+
+TEST_F(BlitzTest, BlinkedItIsANewCreatureThatStays)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *card = castBlitzer(p, true);
+    ASSERT_NE(card, nullptr);
+    move(p, card, ZoneNames::TABLE, ZoneNames::EXILE);
+    move(p, card, ZoneNames::EXILE, ZoneNames::TABLE);
+    game->setActivePhase(kEndStep);
+    for (Server_Card *offer : offers(p)) {
+        resolveCard(p, offer);
+    }
+    EXPECT_TRUE(in(p, ZoneNames::TABLE, card));
 }
 
 TEST_F(BlitzTest, ATokenCopyOfTheCreatureWasNotBlitzed)

@@ -1396,12 +1396,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     if (!leavesElsewhere) {
         game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
     }
-    Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
-    Server_CardZone *grave = owner->getZones().value(leftZone);
-    if (owner != player) {
-        effectsupport::moveCards(ges, player, table, {card}, ownerTable, 0);
-    }
-    effectsupport::moveCards(ges, owner, ownerTable, {card}, grave, 0);
+    effectsupport::leaveBattlefield(ges, player, owner, {card}, leftZone, 0);
     if (!step.leftBattlefield.last().wasToken) {
         step.leftBattlefield.last().movedCardId = card->getId();
     }
@@ -4737,12 +4732,7 @@ void applyAltPicks(Server_Game *game,
             }
             game->noteSacrificed(card, player->getPlayerId());
         }
-        Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
-        Server_CardZone *to = owner->getZones().value(destination);
-        if (owner != player) {
-            effectsupport::moveCards(ges, player, table, {card}, ownerTable, 0);
-        }
-        effectsupport::moveCards(ges, owner, ownerTable, {card}, to, 0);
+        effectsupport::leaveBattlefield(ges, player, owner, {card}, destination, 0);
         if (sacrifice) {
             game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
         }

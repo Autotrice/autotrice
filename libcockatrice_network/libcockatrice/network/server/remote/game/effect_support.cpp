@@ -1504,8 +1504,7 @@ QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player
     if (owner->getConceded()) {
         return QStringLiteral("the owner of %1 has left the game; remove it by hand").arg(nameOf(permanent));
     }
-    // The way back to the owner's battlefield refuses cards that are attached or have attachments, which
-    // would leave the card behind and stop the rest of the move.
+    // A stolen permanent that is attached or has attachments is left to the players.
     if (owner != battlefield && (permanent->getParentCard() || !permanent->getAttachedCards().isEmpty())) {
         return QStringLiteral("%1 is attached or has attachments; resolve it by hand").arg(nameOf(permanent));
     }
@@ -1535,6 +1534,18 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
         mover, ges, from, QList<const CardToMove *>(moves.cbegin(), moves.cend()), to, x, toTable ? kAutoTableRow : 0);
     qDeleteAll(moves);
     return result;
+}
+
+Response::ResponseCode leaveBattlefield(GameEventStorage &ges,
+                                        Server_Player *holder,
+                                        Server_Player *owner,
+                                        const QList<Server_Card *> &cards,
+                                        const QString &destination,
+                                        int x)
+{
+    const Server_AbstractPlayer::CrossOwnerMoves cross(owner);
+    return moveCards(ges, owner, holder->getZones().value(ZoneNames::TABLE), cards,
+                     owner->getZones().value(destination), x);
 }
 
 ResolveSnapshotCard

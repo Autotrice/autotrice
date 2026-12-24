@@ -701,8 +701,8 @@ CardScript CardScript::parse(const QString &text)
             face.triggers.append(ScriptAbility::parse(
                 QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
                                "ValidCard$ Card.Self+blitzed | Execute$ BlitzEnter | TriggerDescription$ Blitz (If "
-                               "this creature was cast for its blitz cost, it gains haste and \"When this creature dies, draw a card.\" Sacrifice it "
-                               "at the beginning of the next end step.)")));
+                               "this creature was cast for its blitz cost, it gains haste and \"When this creature "
+                               "dies, draw a card.\" Sacrifice it at the beginning of the next end step.)")));
             face.svars.insert(QStringLiteral("BlitzEnter"),
                               QStringLiteral("DB$ Pump | KW$ Haste | Defined$ Self | Duration$ Permanent | "
                                              "Condition$ Blitzed | SubAbility$ BlitzSchedule"));
