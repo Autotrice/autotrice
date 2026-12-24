@@ -1532,10 +1532,6 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                      svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 }
-            } else if (sub.api == QLatin1String("TwoPiles") && key == QLatin1String("ValidCards")) {
-                // #2527: the handler separates the remembered cards or `DefinedCards$` and never reads ValidCards$
-                // (Make an Example, Stand or Fall), so the resolver refuses this link.
-                r << QStringLiteral("repeat:TwoPiles.ValidCards");
             } else if (namesRememberedPlayerCounters(value, svars)) {
                 // Phyresis Outbreak: `-X` from the pass player's counters. A baked number would be worked out when
                 // the resolve is planned, before an earlier link (`Poison`) gives them, so the pump is left as

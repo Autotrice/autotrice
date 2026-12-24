@@ -383,6 +383,50 @@ private:
             }
             ctx.remembered->cards = cards;
             ctx.remembered->produced = true;
+        } else if (link.has(QStringLiteral("ValidCards")) && link.param(QStringLiteral("DefinedCards")).isEmpty()) {
+            // ValidCards$ + Zone$: every card of that zone the selector names, whoever holds it. A pass of a
+            // RepeatEach frames its player as the remembered one, so `RememberedPlayerCtrl` reads that player's cards.
+            const QString zoneWord = link.param(QStringLiteral("Zone")).trimmed();
+            const rules::ValidSelector selector =
+                rules::ValidSelector::parse(link.param(QStringLiteral("ValidCards")).trimmed());
+            const char *zoneName = zoneWord == QLatin1String("Graveyard")   ? ZoneNames::GRAVE
+                                   : zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
+                                                                              : nullptr;
+            if (!zoneName || !selector.isSupported() || !ctx.library) {
+                return QStringLiteral("the cards to separate can't be picked by the server; resolve it by hand");
+            }
+            QList<Server_Card *> cards;
+            for (Server_Player *player : ctx.players) {
+                Server_CardZone *zone = player->getZones().value(QString::fromLatin1(zoneName));
+                for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+                        continue;
+                    }
+                    rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster, false,
+                                                                  false, ctx.sourcePermanent);
+                    facts.rememberedPlayerKnown = false;
+                    if (ctx.remembered && ctx.remembered->playersProduced) {
+                        facts.rememberedPlayerKnown = true;
+                        for (const Server_Player *p : ctx.remembered->players) {
+                            if (p) {
+                                facts.controlledByRememberedPlayer = facts.controlledByRememberedPlayer || p == player;
+                                facts.rememberedPlayerIds.append(p->getPlayerId());
+                            }
+                        }
+                    }
+                    const rules::Match m = selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is one of the cards to separate; resolve it by "
+                                              "hand")
+                            .arg(card->getName());
+                    }
+                    if (m == rules::Match::Yes) {
+                        cards.append(card);
+                    }
+                }
+            }
+            ctx.remembered->cards = cards;
+            ctx.remembered->produced = true;
         } else if (!ctx.remembered->produced) {
             return QStringLiteral("the cards to separate are not known here; resolve it by hand");
         }
