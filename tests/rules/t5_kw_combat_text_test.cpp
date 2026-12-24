@@ -209,7 +209,8 @@ TEST(KwCombatText, OptionalUntapSentenceIsManualButPreventAllDamageSentencesAreA
     const KeywordSupport untap = keywordOf("You may choose not to untap CARDNAME during your untap step.");
     EXPECT_TRUE(untap.recognised);
     EXPECT_FALSE(untap.parsed);
-    EXPECT_TRUE(untap.reasons.contains(QStringLiteral("keyword:You may choose not to untap CARDNAME during your untap step..manual")))
+    EXPECT_TRUE(untap.reasons.contains(
+        QStringLiteral("keyword:You may choose not to untap CARDNAME during your untap step..manual")))
         << untap.reasons.join(',').toStdString();
 
     // All six "Prevent all damage..." sentences stay fully accepted (no reasons).

@@ -35,8 +35,8 @@ bool isCastModeProp(const QString &prop)
 /// Dash with this slice.
 bool castModeIsRunImpl(const QString &mode)
 {
-    static const QSet<QString> modes = {"Blitz",     "Surge",   "Prowl",  "Sneak",     "Miracle", "Harmonize",
-                                        "Madness",   "Mayhem",  "Flashback", "Buyback", "Dash"};
+    static const QSet<QString> modes = {"Blitz",   "Surge",  "Prowl",     "Sneak",   "Miracle", "Harmonize",
+                                        "Madness", "Mayhem", "Flashback", "Buyback", "Dash"};
     return modes.contains(mode);
 }
 
@@ -44,8 +44,7 @@ bool castModeIsRunImpl(const QString &mode)
 /// that names one would never apply, so the word stays a reason and the card stays manual until the mode is run.
 bool castModeTheServerCannotRun(const QString &prop)
 {
-    static const QSet<QString> modes = {"Teamwork",  "Mutate",  "Warp",   "Bestow",
-                                        "Spectacle", "Disturb", "Emerge"};
+    static const QSet<QString> modes = {"Teamwork", "Mutate", "Warp", "Bestow", "Spectacle", "Disturb", "Emerge"};
     return modes.contains(prop) && !castModeIsRunImpl(prop);
 }
 
