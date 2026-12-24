@@ -315,7 +315,7 @@ struct CombatAdvance
     bool finished = false;
     QString coreBefore, coreAfter;   ///< board, zones, stack and bookkeeping, without what a step change may change
     QString flagsAfter, combatAfter; ///< attacking flags and the combat after the hops
-    QString ptBefore, ptAfter;       ///< derived power/toughness (only compared when no effect expired)
+    QString ptAfter;                 ///< derived power/toughness (only compared when no effect expired)
     QMap<int, QString> effectFlagsBefore, effectFlagsAfter; ///< fired/armed state of every effect, by id
     std::shared_ptr<const rules::TurnHistory> historyBefore, historyAfter;
 };

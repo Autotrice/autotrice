@@ -3951,7 +3951,6 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
     }
     const Print print = printOf(game);
     advance->coreBefore = print.core;
-    advance->ptBefore = print.pt;
     advance->effectFlagsBefore = effectFlagsOf(game);
     advance->historyBefore = game->getTurnHistory();
     game->attachCombatAdvance(advance);
@@ -3991,9 +3990,9 @@ void finish(Server_Game *game, CombatAdvance &advance)
         advance.blockedBy = QStringLiteral("the step change added to this turn's history");
     } else if (advance.effectFlagsAfter != expected) {
         advance.blockedBy = QStringLiteral("the step change used up a delayed trigger or changed an effect");
-    } else if (advance.statics.isEmpty() && advance.buffs.isEmpty() && advance.ptBefore != advance.ptAfter) {
-        advance.blockedBy = QStringLiteral("the step change changed a creature's power or toughness");
     }
+    // Power and toughness may have changed: a bonus for attacking creatures ends with combat (CR 511.3). No player
+    // acts during the step change, so the server worked that out itself, and does again once the attack is back.
 }
 
 void noteExpired(Server_Game *game,
