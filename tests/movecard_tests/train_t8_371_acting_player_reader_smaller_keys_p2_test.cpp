@@ -74,8 +74,7 @@ TEST(ActingPlayerReaderSmallerKeysP2, DelayedTriggerOptionalDeciderYouIsRead)
         "Execute$ AddMana | OptionalDecider$ You | TriggerDescription$ At the beginning of your next main phase, "
         "you may add mana.\n"
         "SVar:AddMana:DB$ Mana | Produced$ C | Amount$ 1\n"));
-    EXPECT_FALSE(anyContains(reasons, QStringLiteral("DelayedTrigger.OptionalDecider")))
-        << reasons.join(", ").toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
 }
 
 TEST(ActingPlayerReaderSmallerKeysP2, DealDamageOptionalDeciderTargetedControllerIsRead)
@@ -111,6 +110,5 @@ TEST(ActingPlayerReaderSmallerKeysP2, GrantedDelayedTriggerOptionalDeciderYouIsR
         "TriggerDescription$ You may return it at the beginning of your next upkeep.\n"
         "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | "
         "Destination$ Battlefield\n"));
-    EXPECT_FALSE(anyContains(reasons, QStringLiteral("DelayedTrigger.OptionalDecider")))
-        << reasons.join(", ").toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
 }
