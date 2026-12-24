@@ -268,8 +268,9 @@ protected:
             CardToMove move;
             move.set_card_id(0);
             GameEventStorage ges;
-            ASSERT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::GRAVE), 0, 0),
-                      Response::RespOk);
+            ASSERT_EQ(
+                player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::GRAVE), 0, 0),
+                Response::RespOk);
         }
     }
 
