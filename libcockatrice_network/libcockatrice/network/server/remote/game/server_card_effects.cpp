@@ -8700,6 +8700,11 @@ QString runResolveSegment(SegmentContext &seg,
         guardedeffect::AmountReader late;
     } pendingGuard;
     const auto flushGuard = [&]() {
+        // The link's redirected cards leave with the link: at its place in the order and under its condition.
+        for (const Step &redirected : std::as_const(redirectedSteps)) {
+            steps.append(redirected);
+        }
+        redirectedSteps.clear();
         if (pendingGuard.from >= 0) {
             for (int i = pendingGuard.from; i < int(steps.size()); ++i) {
                 steps[i].guard = pendingGuard.reader;
@@ -8734,7 +8739,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             if (pendingGuard.from >= 0 && leavingTo.value(aura) != step.destination) {
-                // A redirected card leaves in its own step, which doesn't carry this link's condition.
+                // Left to the players: a conditional destroy whose Aura leaves apart from the rest.
                 return QStringLiteral("%1 would go to another zone and the effect has a condition; resolve it by hand")
                     .arg(nameOf(aura));
             }
@@ -10076,12 +10081,20 @@ QString runResolveSegment(SegmentContext &seg,
                                                           : guardedeffect::Reader();
             const guardedeffect::Reader gateReaderNow =
                 guardGate ? guardedeffect::gateReader(linkGates, linkIndex, handlerContext) : guardedeffect::Reader();
-            pendingGuard.reader = [checkReader, gateReaderNow](GameEventStorage &ges) {
+            // Read once, at the link's first step: that step can change what the condition counts. An unreadable
+            // condition is reported by that step only.
+            const auto measured = std::make_shared<std::optional<guardedeffect::Verdict>>();
+            pendingGuard.reader = [checkReader, gateReaderNow, measured](GameEventStorage &ges) {
+                if (*measured) {
+                    return **measured == guardedeffect::Verdict::Run ? guardedeffect::Verdict::Run
+                                                                     : guardedeffect::Verdict::Skip;
+                }
                 // the condition of the link itself first, then its gate (the gate reads the board as it is then)
                 guardedeffect::Verdict verdict = checkReader ? checkReader(ges) : guardedeffect::Verdict::Run;
                 if (verdict == guardedeffect::Verdict::Run && gateReaderNow) {
                     verdict = gateReaderNow(ges);
                 }
+                *measured = verdict;
                 return verdict;
             };
             int sign = 1;
