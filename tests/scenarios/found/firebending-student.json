@@ -115,8 +115,7 @@
           }
         }
       }
-    ],
-    "xfail": "Firebending X (K:Firebending:X:, where X is ...) is not expanded: no trigger, no mana, nothing says manual (#2925)"
+    ]
   },
   {
     "name": "firebending-student-undo",
@@ -182,7 +181,6 @@
           }
         }
       }
-    ],
-    "xfail": "Firebending X (K:Firebending:X:, where X is ...) is not expanded: no trigger, no mana, nothing says manual (#2925)"
+    ]
   }
 ]

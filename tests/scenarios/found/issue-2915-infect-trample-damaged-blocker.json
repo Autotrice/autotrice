@@ -95,6 +95,5 @@
         }
       }
     }
-  ],
-  "xfail": "#2915: the plan gives the damaged blocker its full toughness (4) as lethal and refuses the infect trampler instead of sending 2 to the blocker and 3 poison to the player"
+  ]
 }

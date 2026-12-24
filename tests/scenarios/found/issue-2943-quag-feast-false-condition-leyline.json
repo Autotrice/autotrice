@@ -88,6 +88,5 @@
         }
       }
     }
-  ],
-  "xfail": "#2943 (open): with Leyline of the Void out, the condition-false Quag Feast (MV 5 vs 2 cards in graveyard) still removes Air Elemental from the battlefield"
+  ]
 }

@@ -147,6 +147,5 @@
         }
       }
     }
-  ],
-  "xfail": "#2959 (open): the count restarts from 0 when your turn begins, so Kaboomist deals 0 instead of 2 (same line-up in one turn deals 2)"
+  ]
 }

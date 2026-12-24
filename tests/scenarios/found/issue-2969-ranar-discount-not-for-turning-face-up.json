@@ -76,6 +76,5 @@
         ]
       }
     }
-  ],
-  "xfail": "#2969 (open): the turn-up is discounted by {2}: after paying {1}{R}{R} with three Mountains tapped, 1 R is left floating (the foretell static is applied to the morph special action)"
+  ]
 }

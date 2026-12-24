@@ -778,6 +778,11 @@ private:
     SeededRng probeRng;
     bool probesDisabled = false; ///< after an XFAIL the state may have diverged; stop probing this game
     int promptsAnswered = 0;
+    QList<GameCommand> answerLog;     ///< every accepted prompt answer, index = promptsAnswered at the time it was given
+    QList<QStringList> answerLabels;  ///< the labels of the options each logged answer picked (option order can change on a redo)
+    QList<QStringList> replayLabels;
+    QList<GameCommand> replayAnswers; ///< answers a redo gives first, in order, so it makes the same choices as the first resolve
+    int replayUsed = 0;
     int promptsClosedByRefusal = 0; ///< answers the server refused that still closed the prompt (the spell stays on the stack)
 
     bool adversarial() const
@@ -936,6 +941,18 @@ private:
     /// Empty when the two dumps agree; library order only counts when @p compareOrder.
     mutable bool lastTriggerIdOnly = false; ///< the last mismatch differed only in trigger-offer card ids
     mutable bool lastPtOnly = false;        ///< the last mismatch differed only in a card's pt field
+    mutable bool lastIdOnly = false;        ///< the last mismatch differed only in card ids (same names, zones and state)
+
+    /// A dump line or library-order entry without the card ids in it, so cards compare by name, zone and state.
+    static QString stripCardIds(QString l)
+    {
+        static const QRegularExpression label(QStringLiteral("#\\d+"));
+        static const QRegularExpression field(
+            QStringLiteral("\\b(id|card_id|attach_card_id|ability_source_id|source_id|target_card_id): \\d+"));
+        l.replace(label, QStringLiteral("#"));
+        l.replace(field, QStringLiteral("\\1: "));
+        return l;
+    }
     QString compareDumps(const Dump &want, const Dump &got, bool compareOrder) const
     {
         // A history at its cap (Server_Game::MAX_UNDO_ENTRIES, 50 non-step entries) drops its oldest entry when the probed
@@ -986,6 +1003,25 @@ private:
         }
         if (compareOrder && want.order != got.order) {
             diff += (diff.isEmpty() ? "" : "\n") + QString("  library order differs");
+        }
+        lastIdOnly = false;
+        if (!diff.isEmpty()) {
+            // The server legitimately issues a new id to a created copy or token and to a card that changes owner or
+            // goes face down (server_abstract_player.cpp moveCard / newCardId): compare by name, zone and state.
+            QStringList a, b, oa, ob;
+            for (const QString &l : want.lines) {
+                a << stripCardIds(l);
+            }
+            for (const QString &l : got.lines) {
+                b << stripCardIds(l);
+            }
+            for (const QString &l : want.order) {
+                oa << stripCardIds(l);
+            }
+            for (const QString &l : got.order) {
+                ob << stripCardIds(l);
+            }
+            lastIdOnly = diffLines(a, b).isEmpty() && (!compareOrder || oa == ob);
         }
         return diff;
     }
@@ -1064,10 +1100,34 @@ private:
         }
         const bool soft = promptsAnswered > promptsBefore;
         const bool usedRng = seededRng.calls != rngBefore;
+        const int answeredAtPost = promptsAnswered;
         const Dump post = dumpState();
         (combat ? result.probesCombatDamage : result.probesResolve) += 1;
         GameCommand undo;
-        undo.MutableExtension(Command_UndoResolve::ext);
+        auto *undoCmd = undo.MutableExtension(Command_UndoResolve::ext);
+        {
+            // The resolve and the state-based actions after it are separate undo records: undo back to the first record this
+            // command made, or a plain undo takes only the "State-based action" one (server_sba.cpp runAdvisorySbas).
+            static const QRegularExpression histId(QStringLiteral("^game resolve_history id: (\\d+)$"));
+            int preMax = -1;
+            for (const QString &l : pre.lines) {
+                const QRegularExpressionMatch m = histId.match(l);
+                if (m.hasMatch()) {
+                    preMax = qMax(preMax, m.captured(1).toInt());
+                }
+            }
+            const Event_GameStateChanged hist = SimGameAccess::snapshot(game, players[viewerSeat()], true);
+            int firstNew = -1, newCount = 0;
+            for (const ServerInfo_ResolveHistoryEntry &e : hist.resolve_history()) {
+                if (e.id() > preMax && !e.is_step()) {
+                    ++newCount;
+                    firstNew = firstNew < 0 ? int(e.id()) : qMin(firstNew, int(e.id()));
+                }
+            }
+            if (newCount >= 2) {
+                undoCmd->set_to_record_id(firstNew);
+            }
+        }
         if (send(seat, undo, "probe: undo " + subject) != Response::RespOk) {
             // A refused undo must change nothing.
             const QString diff = compareDumps(post, dumpState(), true);
@@ -1080,8 +1140,13 @@ private:
         }
         const QString undone = compareDumps(pre, dumpState(), !usedRng);
         if (!undone.isEmpty()) {
-            reportProbe(combat ? "undo-combat-damage" : "undo-resolve", subject, undone, soft);
-            return;
+            if (lastIdOnly) {
+                // Everything is back where it was, under another id: a finding of its own, and the probe plays on.
+                probeFinding("undo_id_changed", "undo probe: undo of " + subject + " gave cards back under different ids:\n" + undone);
+            } else {
+                reportProbe(combat ? "undo-combat-damage" : "undo-resolve", subject, undone, soft);
+                return;
+            }
         }
         GameCommand redo = command;
         if (tokenSource >= 0 && !combat) {
@@ -1095,6 +1160,10 @@ private:
                 }
             }
         }
+        const int replaySize = answeredAtPost - promptsBefore;
+        replayAnswers = answerLog.mid(promptsBefore, replaySize);
+        replayLabels = answerLabels.mid(promptsBefore, replaySize);
+        replayUsed = 0;
         send(seat, redo, "probe: redo " + subject);
         answerPrompts();
         // A mode answer the server refused (no legal target) leaves the spell on the stack: resolve it again, with the
@@ -1107,10 +1176,13 @@ private:
                 break;
             }
         }
-        if (!soft && !usedRng) {
+        const bool replayedAll = replaySize > 0 && replayUsed == replaySize;
+        replayAnswers.clear();
+        replayLabels.clear();
+        if ((!soft || replayedAll) && !usedRng) {
             const QString redone =
                 compareDumps(withResolveIdsByPosition(post), withResolveIdsByPosition(dumpState()), true);
-            if (!redone.isEmpty()) {
+            if (!redone.isEmpty() && !lastIdOnly) {
                 reportProbe(combat ? "redo-combat-damage" : "redo-resolve", subject, redone, false);
             }
         }
@@ -2746,6 +2818,33 @@ private:
             cc->set_prompt_id(prompt.prompt_id());
             cc->set_cancel(true);
             attempts << cancel;
+            if (!replayAnswers.isEmpty()) {
+                GameCommand again = replayAnswers.takeFirst();
+                const QStringList labels = replayLabels.takeFirst();
+                auto *ar = again.MutableExtension(Command_PromptResponse::ext);
+                ar->set_prompt_id(prompt.prompt_id());
+                if (!labels.isEmpty() && ar->option_size() == labels.size()) {
+                    // The same choices by what they are, not by position: the options can come in another order now.
+                    QList<unsigned> picked;
+                    bool all = true;
+                    for (const QString &lab : labels) {
+                        int found = -1;
+                        for (int i = 0; i < optionCount && found < 0; ++i) {
+                            found = !picked.contains(unsigned(i)) && QString::fromStdString(prompt.options(i).label()) == lab ? i : -1;
+                        }
+                        all = all && found >= 0;
+                        picked << unsigned(qMax(found, 0));
+                    }
+                    if (all) {
+                        ar->clear_option();
+                        for (const unsigned o : picked) {
+                            ar->add_option(o);
+                        }
+                    }
+                }
+                attempts.prepend(again);
+                ++replayUsed;
+            }
             bool answered = false;
             // The server answered "resolve it by hand": re-resolving the same spell only asks again, so the probe notes the
             // refusal once and leaves the spell alone (a player would move it by hand).
@@ -2760,6 +2859,14 @@ private:
                 const GameCommand &attempt = attempts[ai];
                 if (send(seat, attempt, "prompt kind " + QString::number(int(prompt.kind()))) == Response::RespOk) {
                     ++promptsAnswered;
+                    answerLog << attempt;
+                    {
+                        QStringList labels;
+                        for (const unsigned o : attempt.GetExtension(Command_PromptResponse::ext).option()) {
+                            labels << (int(o) < prompt.options_size() ? QString::fromStdString(prompt.options(int(o)).label()) : QString());
+                        }
+                        answerLabels << labels;
+                    }
                     answered = true;
                     if (ai == attempts.size() - 1 && attempt.GetExtension(Command_PromptResponse::ext).cancel()) {
                         refusedByHand("no option of the prompt could be answered (cancelled)");
