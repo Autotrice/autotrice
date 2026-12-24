@@ -39,10 +39,10 @@ TEST(RepeatTargeted, TrueFlagWithCardTargetsIsSupported)
 
 TEST(RepeatTargeted, TargetedFlagIsTheSameLoop)
 {
-    const QStringList reasons = reasonsOf(
-        "SP$ RepeatEach | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3 | RepeatTargeted$ Targeted | "
-        "RepeatSubAbility$ DBPump",
-        kPump);
+    const QStringList reasons =
+        reasonsOf("SP$ RepeatEach | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3 | RepeatTargeted$ Targeted | "
+                  "RepeatSubAbility$ DBPump",
+                  kPump);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
 
@@ -100,23 +100,23 @@ TEST(RepeatTargeted, LoopsOverTargetedPlayersStayManual)
 TEST(RepeatTargeted, ALoopOverRepeatPlayersKeepsItsTargetKeysRefused)
 {
     // The target keys only make sense with a loop over the targets.
-    EXPECT_FALSE(reasonsOf("SP$ RepeatEach | ValidTgts$ Creature | RepeatPlayers$ Player | RepeatSubAbility$ DBPump",
-                           kPump)
-                     .isEmpty());
+    EXPECT_FALSE(
+        reasonsOf("SP$ RepeatEach | ValidTgts$ Creature | RepeatPlayers$ Player | RepeatSubAbility$ DBPump", kPump)
+            .isEmpty());
 }
 
 TEST(RepeatTargeted, FlowSpecReadsTheFlagAsDefinedTargeted)
 {
     const CardFace face = faceOf("DB$ RepeatEach | RepeatTargeted$ True | RepeatSubAbility$ DBPump", kPump);
     FlowSpec out;
-    ASSERT_TRUE(FlowSpec::parse(face, ScriptAbility::parse(QStringLiteral(
-                                          "DB$ RepeatEach | RepeatTargeted$ True | RepeatSubAbility$ DBPump")),
-                                out));
+    ASSERT_TRUE(FlowSpec::parse(
+        face, ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | RepeatTargeted$ True | RepeatSubAbility$ DBPump")),
+        out));
     EXPECT_EQ(out.repeatDefined, QStringLiteral("Targeted"));
     FlowSpec players;
     FlowSpec::parse(face,
-                    ScriptAbility::parse(QStringLiteral(
-                        "DB$ RepeatEach | RepeatTargeted$ TargetedPlayer | RepeatSubAbility$ DBPump")),
+                    ScriptAbility::parse(
+                        QStringLiteral("DB$ RepeatEach | RepeatTargeted$ TargetedPlayer | RepeatSubAbility$ DBPump")),
                     players);
     EXPECT_FALSE(players.reasons.isEmpty());
 }

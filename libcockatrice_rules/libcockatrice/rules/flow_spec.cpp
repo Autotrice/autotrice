@@ -189,8 +189,8 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
             out.repeatPlayers = p(line, "RepeatPlayers");
             out.repeatCards = p(line, "RepeatCards");
             out.repeatDefined = p(line, "DefinedCards");
-            // RepeatTargeted$ True / Targeted: one pass per chosen target card, the same loop as DefinedCards$ Targeted.
-            // (TargetedPlayer iterates players and stays refused below.)
+            // RepeatTargeted$ True / Targeted: one pass per chosen target card, the same loop as DefinedCards$
+            // Targeted. (TargetedPlayer iterates players and stays refused below.)
             const QString targetedFlag = p(line, "RepeatTargeted");
             const bool targetedCards =
                 targetedFlag == QLatin1String("True") || targetedFlag == QLatin1String("Targeted");
@@ -214,7 +214,8 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
             rejectParams(line,
                          {QStringLiteral("RepeatSpellAbilities"), QStringLiteral("AmountFromVotes"),
                           QStringLiteral("NextTurnForEachPlayer"), QStringLiteral("RepeatOptionalForEachPlayer"),
-                          QStringLiteral("ChooseOrder"), QStringLiteral("ClearRememberedBeforeLoop"), QStringLiteral("XMax")},
+                          QStringLiteral("ChooseOrder"), QStringLiteral("ClearRememberedBeforeLoop"),
+                          QStringLiteral("XMax")},
                          line.api, r);
             if (line.has(QStringLiteral("RepeatTargeted")) && !targetedCards) {
                 r << QStringLiteral("param:RepeatEach.RepeatTargeted"); // TargetedPlayer: a pass per player

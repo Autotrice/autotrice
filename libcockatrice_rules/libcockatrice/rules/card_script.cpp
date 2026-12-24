@@ -81,9 +81,9 @@ QString abilityText(const ScriptAbility &ability)
     return text;
 }
 
-/// REPEAT-TARGETED: `RepeatEach | ValidTgts$ ... | RepeatTargeted$ True` (or `DefinedCards$ Targeted`) picks its targets
-/// on the link itself and then runs the body once per target. Written out as the pair the engine already runs: a
-/// TargetOnly link (the targets, the cost and the description) followed by the RepeatEach over `DefinedCards$
+/// REPEAT-TARGETED: `RepeatEach | ValidTgts$ ... | RepeatTargeted$ True` (or `DefinedCards$ Targeted`) picks its
+/// targets on the link itself and then runs the body once per target. Written out as the pair the engine already runs:
+/// a TargetOnly link (the targets, the cost and the description) followed by the RepeatEach over `DefinedCards$
 /// Targeted`. Returns the RepeatEach half's text and rewrites @p ability into the TargetOnly head; empty (and
 /// @p ability untouched) when the link is not that form. `RepeatTargeted$ TargetedPlayer` iterates players and is
 /// left as written (the plan refuses it).
