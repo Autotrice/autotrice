@@ -136,8 +136,8 @@ TEST(T8300TriggerParameters, SpellCastValidActivatingPlayerUsesTheSharedPlayerFi
 
     const TriggerSpec chosen =
         parseTrigger("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Chosen | Execute$ X");
-    EXPECT_TRUE(chosen.supported()) << joined(chosen.unsupported).toStdString();
-    EXPECT_EQ(chosen.activator, TriggerSpec::PlayerFilter::Chosen);
+    // The server records no chosen player without RememberChosen$ (Sewer Nemesis has none), so it stays manual.
+    EXPECT_FALSE(chosen.supported());
 
     const TriggerSpec arboria = parseTrigger(
         "Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Active+!IsRemembered | Execute$ X");
@@ -175,10 +175,6 @@ TEST(T8300TriggerParameters, SpellCastValidActivatingPlayerUsesTheSharedPlayerFi
     context.spell.card.types = {QStringLiteral("Instant")};
     context.turnPlayerKnown = true;
     context.casterIsTurnPlayer = true;
-    context.casterIsChosenPlayer = false;
-    EXPECT_FALSE(rule->matches(chosen, context));
-    context.casterIsChosenPlayer = true;
-    EXPECT_TRUE(rule->matches(chosen, context));
 
     context.casterIsRemembered = false;
     EXPECT_TRUE(rule->matches(arboria, context));

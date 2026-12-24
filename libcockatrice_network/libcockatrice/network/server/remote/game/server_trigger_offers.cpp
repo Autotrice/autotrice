@@ -1426,13 +1426,13 @@ void offerTriggers(Server_Game *game,
                             continue;
                         }
                         context.casterIsRemembered = entry.rememberedPlayers.contains(event.controllerId);
-                        context.casterIsChosenPlayer = context.casterIsRemembered;
+                        // No chosen player is stored (only RememberChosen$ remembers one): `Player.Chosen` is not
+                        // parsed as supported, so this stays false.
                         break;
                     }
                 } else if (watcher.card && event.controllerId >= 0) {
                     const QList<int> remembered = watcher.card->getRememberedPlayers();
                     context.casterIsRemembered = remembered.contains(event.controllerId);
-                    context.casterIsChosenPlayer = remembered.contains(event.controllerId);
                 }
                 context.spell.card.youControl = context.casterIsController;
                 // IsSingleTarget$: the event says whether the spell or ability has one target and can have no other.

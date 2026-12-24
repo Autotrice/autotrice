@@ -117,8 +117,9 @@ inline bool playerFilter(const QString &text,
         out = TriggerSpec::PlayerFilter::CardOwner;
     } else if ((base == QLatin1String("Player.Chosen") || base == QLatin1String("ChosenPlayer")) &&
                words != PlayerWords::Base) {
-        // The player the watcher chose (ChoosePlayer); modes that cannot say who that is never match it.
-        out = TriggerSpec::PlayerFilter::Chosen;
+        // The player the watcher chose (ChoosePlayer). The server keeps no chosen player on a permanent (only
+        // RememberChosen$ remembers one), so it cannot judge this: the trigger stays manual instead of never firing.
+        return false;
     } else if (words == PlayerWords::Base ||
                (words == PlayerWords::Event && base == QLatin1String("Player.EnchantedController"))) {
         return false; // a property word this caller's matcher never judges
