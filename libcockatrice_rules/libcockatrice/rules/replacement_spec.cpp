@@ -3292,8 +3292,11 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {
             // A chain whose body is only a self-exile tail is not a real damage replacement — it's a prevention
-            // shield. Accept it only when there was at least one other step before the tail.
-            return count > 0;
+            // shield. Refuse when the entire chain is just the tail (no other step).
+            if (isSelfExileTailLink(link)) {
+                return count > 0;
+            }
+            return true;
         }
         if (seen.contains(next)) {
             return false;
@@ -3355,8 +3358,6 @@ static bool drawChainOk(const CardFace &face, const ScriptAbility &first)
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {
-            // A chain whose body is only a self-exile tail is not a real damage replacement — it's a prevention
-            // shield. Accept it only when there was at least one other step before the tail.
             return true;
         }
         if (seen.contains(next)) {
@@ -4739,8 +4740,6 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {
-            // A chain whose body is only a self-exile tail is not a real damage replacement — it's a prevention
-            // shield. Accept it only when there was at least one other step before the tail.
             return true;
         }
         if (seen.contains(next)) {
