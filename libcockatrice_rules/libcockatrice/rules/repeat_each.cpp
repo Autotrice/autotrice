@@ -453,14 +453,6 @@ bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, 
         }
         if (hand) {
             // Only the size of a hand is public: a plain card selector reads it as that player's own cards.
-            // T8-266: a hand count may also keep to the cards the chain remembered (the cards the player revealed
-            // from it): `Card.IsRemembered+RememberedPlayerCtrl`. The resolver reads the remembered set when it
-            // plans the link, after the links that fill it.
-            if (part == QLatin1String("Card.IsRemembered+TargetedPlayerCtrl") ||
-                part == QLatin1String("Card.TargetedPlayerCtrl+IsRemembered")) {
-                counted << QStringLiteral("Card.IsRemembered+TargetedPlayerOwn");
-                continue;
-            }
             if (part != QLatin1String("Card.TargetedPlayerCtrl")) {
                 return false;
             }
