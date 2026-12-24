@@ -21,6 +21,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -915,6 +916,21 @@ public:
                 ctx.remembered->produced = true;
             }
             // The player picks the kind (when none is fixed) and then whether to put counters on or take them off.
+            // DefinedPlayer$: the player who decides (the trigger's player), else the caster.
+            int deciderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+            if (link.has(QStringLiteral("DefinedPlayer"))) {
+                QList<Server_Player *> deciders;
+                if (const QString why = definedresolver::resolvePlayers(
+                        rules::PlayerSpec::parse(link.param(QStringLiteral("DefinedPlayer")).trimmed()), ctx, deciders);
+                    !why.isEmpty()) {
+                    return why;
+                }
+                deciders.removeAll(nullptr);
+                if (deciders.size() != 1) {
+                    return QStringLiteral("can't tell who chooses the counters; do it by hand");
+                }
+                deciderId = deciders.first()->getPlayerId();
+            }
             QString kind;
             if (!wanted.isEmpty() && wanted != QLatin1String("Any")) {
                 kind = Server_Card::normalizeCounterType(wanted);
@@ -924,6 +940,7 @@ public:
                 kind = available.firstKey();
             } else {
                 PromptSpec spec;
+                spec.responderId = deciderId;
                 spec.kind = PromptSpec::PickMode;
                 spec.min = 1;
                 spec.max = 1;
@@ -947,6 +964,7 @@ public:
             bool remove = false;
             if (available.value(kind) >= count) {
                 PromptSpec spec;
+                spec.responderId = deciderId;
                 spec.kind = PromptSpec::PickMode;
                 spec.min = 1;
                 spec.max = 1;
