@@ -139,6 +139,7 @@ struct CountExpr::Node
         HistoryVoid,       ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
         HistoryLeftGrave,  ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
         HistoryLifeLost,   ///< Count$LifeYouLostThisTurn
+        HistoryExplored,   ///< PlayerCountPropertyYou$ExploredThisTurn: times your permanents explored this turn
         HistoryPlayerSum,  ///< PlayerCount*$CardsDiscardedThisTurn / $LifeLostLastTurn, Count$YouDrewLastTurn: the
                            ///< `statName` tally summed over the `listName` players (PropertyYou, Opponents, Players)
         HistoryNonCombatDamage, ///< Count$NonCombatDamageThisTurn <source> Any
@@ -2860,6 +2861,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->lifeLost.value(board.viewerId, 0);
             }
             break;
+        case Node::HistoryExplored:
+            if (board.turnHistory) {
+                value = board.turnHistory->explored.value(board.viewerId, 0);
+            }
+            break;
         case Node::HistoryPlayerSum:
             if (board.turnHistory) {
                 const auto &tally =
@@ -4362,6 +4368,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisTurn")) {
         node->kind = Node::HistoryOpponentsAttacked;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountPropertyYou$ExploredThisTurn")) {
+        node->kind = Node::HistoryExplored;
         return node;
     }
     if (head == QLatin1String("PlayerCountPropertyYou$LifeLostThisTurn")) {
