@@ -1355,7 +1355,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "StaticAbilities", "Triggers",      "ReplacementEffects", "IsCurse",      "Duration",      "Name",
         "Defined",         "Image",         "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
         "TargetMin",       "TargetMax",     "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
-        "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon",         "Abilities"};
+        "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon",         "Abilities",     "sVars",
+        "AddSVar"};
     spec.reasons = checkLinkParams(link, allowed, false);
     // `Defined$ You` is validated below (lines 1403-1410); checkAbilityLink strips `defined:Effect.You`, so strip it
     // here too so direct callers of EffectStaticSpec::parse (effect_static_handler.cpp) agree with checkSupport().
@@ -1367,6 +1368,20 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.boon = true;
         } else if (value != QLatin1String("False")) {
             spec.reasons.append(QStringLiteral("param:Effect.Boon"));
+        }
+    }
+    // `sVars$ A,B` hands SVars to the effect; the effect's triggers read every line from the casting face's SVars
+    // (where they already live), so only a name the face lacks is a refusal. `AddSVar$` is an AI-only hint naming
+    // SVars to copy for the AI; nothing runs from it, so it is accepted when the names exist.
+    for (const char *key : {"sVars", "AddSVar"}) {
+        if (!link.has(QString::fromLatin1(key))) {
+            continue;
+        }
+        for (const QString &raw : link.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString name = raw.trimmed();
+            if (!name.isEmpty() && !svars.contains(name)) {
+                spec.reasons.append(QStringLiteral("svar-missing:") + name);
+            }
         }
     }
     // `ForgetOnCast$ False` is Forge's default (the effect is not dropped when a spell is cast). A selector asks for a
@@ -1995,7 +2010,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // accepts on a printed card.
                 for (const QString &zone :
                      trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                    if (zone.trimmed() != QLatin1String("Battlefield")) {
+                    if (zone.trimmed() != QLatin1String("Battlefield") && zone.trimmed() != QLatin1String("Command")) {
                         spec.reasons.append(QStringLiteral("trigger-zone:TriggerZones.") + zone.trimmed());
                     }
                 }
