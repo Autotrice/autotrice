@@ -460,7 +460,7 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
         }
         if (complete) {
             sources.append({entry.id, controller, card, face, entry.triggers, entry.spentTriggers, entry.isPermanent(),
-                            entry.delayed});
+                            entry.delayed, entry.extraTurnDelayed, entry.delayedExecute});
         }
     }
     return sources;
@@ -489,9 +489,11 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
         }
     }
     for (const EffectTriggerSource &source : effectTriggerSources(game, library)) {
-        QString what = rules::ScriptAbility::parse(source.face->svars.value(source.triggers.value(0)))
-                           .param(QStringLiteral("TriggerDescription"))
-                           .trimmed();
+        const QString firstSvar = source.face->svars.value(source.triggers.value(0));
+        const rules::ScriptAbility parsed =
+            source.extraTurnDelayed ? rules::extraTurnDelayedTriggerLine(firstSvar, source.delayedExecute)
+                                    : rules::ScriptAbility::parse(firstSvar);
+        QString what = parsed.param(QStringLiteral("TriggerDescription")).trimmed();
         what.replace(QLatin1String("CARDNAME"), source.card->getName());
         if (what.isEmpty()) {
             what = source.delayed     ? QStringLiteral("delayed trigger")

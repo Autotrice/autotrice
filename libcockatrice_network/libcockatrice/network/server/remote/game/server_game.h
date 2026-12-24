@@ -1196,8 +1196,12 @@ public:
         return secondsElapsed;
     }
     /// EXTRA-TURNS: queue @p count extra turns for @p playerId, taken after the current turn, most recent first;
-    /// @p skipUntap starts each without its untap step (`AddTurn | SkipUntap$ True`).
-    void addExtraTurns(int playerId, int count, bool skipUntap = false);
+    /// @p skipUntap starts each without its untap step (`AddTurn | SkipUntap$ True`), and @p delayedTrigger is
+    /// registered as an EndOfTurn delayed trigger when each extra turn begins (`AddTurn | ExtraTurnDelayedTrigger$`).
+    void addExtraTurns(int playerId,
+                       int count,
+                       bool skipUntap = false,
+                       const EffectStatic *delayedTrigger = nullptr);
     /// Removes the @p count most recently queued extra turns of @p playerId (undo). False, changing nothing, when
     /// fewer are still queued (one of them already started).
     bool removeExtraTurns(int playerId, int count);

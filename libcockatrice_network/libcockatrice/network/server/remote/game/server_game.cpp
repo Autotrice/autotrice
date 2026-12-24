@@ -4245,6 +4245,12 @@ void Server_Game::setActivePlayer(int _activePlayer)
 
     rules->turnHooks.runTurnEnded(*this);
 
+    // EXTRA-TURN-DELAYED: register the extra turn's delayed trigger after the previous turn's EndOfTurn effects
+    // have been swept so it lives for this extra turn only.
+    if (rules->startingExtraTurn && rules->startingExtraTurnDelayed) {
+        addEffectStatic(*rules->startingExtraTurnDelayed);
+    }
+
     Event_SetActivePlayer event;
     event.set_active_player_id(activePlayer);
     event.set_turn_number(turnNumber);
@@ -5671,8 +5677,11 @@ bool Server_Game::passTurn(bool force)
                 for (const serverrules::EffectTriggerSource &source :
                      serverrules::effectTriggerSources(this, *library)) {
                     for (const QString &name : source.triggers) {
-                        addSpec(
-                            rules::TriggerSpec::parse(rules::effectTriggerLine(source.face->svars.value(name), true)));
+                        addSpec(rules::TriggerSpec::parse(
+                            source.extraTurnDelayed
+                                ? rules::extraTurnDelayedTriggerLine(source.face->svars.value(name),
+                                                                     source.delayedExecute)
+                                : rules::effectTriggerLine(source.face->svars.value(name), true)));
                     }
                 }
             }
@@ -5969,9 +5978,11 @@ void Server_Game::nextTurn(bool force)
         rolledFirstPlayer = -1;
         rules->startingExtraTurn = true;
         rules->startingExtraTurnSkipUntap = extraTurn.skipUntap;
+        rules->startingExtraTurnDelayed = extraTurn.delayedTrigger;
         setActivePlayer(extraPlayer);
         rules->startingExtraTurn = false;
         rules->startingExtraTurnSkipUntap = false;
+        rules->startingExtraTurnDelayed.reset();
         return;
     }
     int listPos = -1;
@@ -6035,11 +6046,13 @@ void Server_Game::nextTurn(bool force)
     setActivePlayer(keys[listPos]);
 }
 
-void Server_Game::addExtraTurns(int playerId, int count, bool skipUntap)
+void Server_Game::addExtraTurns(int playerId, int count, bool skipUntap, const EffectStatic *delayedTrigger)
 {
     QMutexLocker locker(&gameMutex);
+    const std::optional<EffectStatic> entry =
+        delayedTrigger ? std::optional<EffectStatic>(*delayedTrigger) : std::nullopt;
     for (int i = 0; i < count; ++i) {
-        rules->extraTurnQueue.append({playerId, skipUntap});
+        rules->extraTurnQueue.append({playerId, skipUntap, entry});
     }
 }
 

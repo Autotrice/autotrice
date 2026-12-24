@@ -66,11 +66,13 @@ struct Server_Game::RulesState
         bool live = true;
         bool used = false;
     };
-    /// A queued extra turn: whose it is, and whether its untap step is skipped (`AddTurn | SkipUntap$ True`).
+    /// A queued extra turn: whose it is, whether its untap step is skipped (`AddTurn | SkipUntap$ True`), and any
+    /// delayed trigger (`AddTurn | ExtraTurnDelayedTrigger$`) registered when that extra turn begins.
     struct PendingExtraTurn
     {
         int playerId = -1;
         bool skipUntap = false;
+        std::optional<EffectStatic> delayedTrigger;
     };
 
     mutable std::unique_ptr<gaplog::GapRecorder> gapRecorderPtr;
@@ -166,6 +168,7 @@ struct Server_Game::RulesState
     int lastRegularTurnPlayer = -1;
     bool startingExtraTurn = false;
     bool startingExtraTurnSkipUntap = false;
+    std::optional<EffectStatic> startingExtraTurnDelayed;
     QList<ExtraPhaseEntry> extraPhaseQueue;
     int nextExtraPhaseId = 1;
     bool extraPhasesDirty = false;

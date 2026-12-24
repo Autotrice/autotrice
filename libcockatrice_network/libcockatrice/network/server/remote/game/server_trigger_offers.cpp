@@ -62,6 +62,8 @@ struct Watcher
     int leaverCard = -1; ///< ChangesZoneAll leaver: index into the event's batch
     // FX-S3: a watcher that stands for a resolved Effect with triggers (no card of its own; the name is its source's).
     int effectId = -1;
+    bool extraTurnDelayed = false;
+    QString delayedExecute;
     QStringList effectSvars; ///< the trigger SVars of the source face, parallel to effectPrep.specs
     Prepared effectPrep;
     // ANIM-TRIG: a watcher for a trigger an Animate granted to this permanent (effectPrep holds the granter's trigger
@@ -778,6 +780,8 @@ void offerTriggers(Server_Game *game,
             nullptr,          -1, source.card->getName(), source.card->getProviderId(), source.card->getActiveFace(),
             source.controller};
         watcher.effectId = source.effectId;
+        watcher.extraTurnDelayed = source.extraTurnDelayed;
+        watcher.delayedExecute = source.delayedExecute;
         watcher.effectSvars = source.triggers;
         watcher.effectPrep.face = source.face;
         for (const QString &name : source.triggers) {
@@ -788,11 +792,14 @@ void offerTriggers(Server_Game *game,
             }
             // STATIC-ENDS: a `Static$` trigger that exiles its Effect is matched like a watcher; the match ends it.
             const QString svarValue = source.face->svars.value(name);
-            const bool endsEffect = rules::effectTriggerEndsEffect(source.face->svars, name);
+            const bool endsEffect =
+                !source.extraTurnDelayed && rules::effectTriggerEndsEffect(source.face->svars, name);
             const rules::ScriptAbility line =
-                endsEffect ? rules::effectEndsTriggerLine(svarValue) : rules::effectTriggerLine(svarValue, true);
+                endsEffect              ? rules::effectEndsTriggerLine(svarValue)
+                : source.extraTurnDelayed ? rules::extraTurnDelayedTriggerLine(svarValue, source.delayedExecute)
+                                          : rules::effectTriggerLine(svarValue, true);
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
-            const bool remembers = rules::effectTriggerRemembers(svarValue);
+            const bool remembers = !source.extraTurnDelayed && rules::effectTriggerRemembers(svarValue);
             if (!endsEffect) {
                 // P3b: an Effect's `Static$ True` line whose chain asks nothing is offered, then run at the end of the
                 // command (runStaticOffers), as a printed one is.
@@ -2943,7 +2950,10 @@ void offerTriggers(Server_Game *game,
             continue;
         }
         const rules::ScriptAbility line =
-            fromEffect ? rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)), true)
+            fromEffect ? (watcher.extraTurnDelayed
+                              ? rules::extraTurnDelayedTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)),
+                                                                   watcher.delayedExecute)
+                              : rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)), true))
             : granted  ? grantedTriggerLineOf(*face, grantSvar)
                        : face->triggers[c.trigger];
         Server_Card *offer = controller->createTokenCard(

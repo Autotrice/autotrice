@@ -3580,7 +3580,11 @@ rules::ScriptAbility offeredRoot(Server_Game *game,
             }
             const QString svar = candidate.triggers.value(rules::effectOrdinalOfOffer(index));
             if (face.svars.contains(svar)) {
-                root = chainOf(rules::effectTriggerLine(face.svars.value(svar), true));
+                const rules::ScriptAbility triggerLine =
+                    candidate.extraTurnDelayed
+                        ? rules::extraTurnDelayedTriggerLine(face.svars.value(svar), candidate.delayedExecute)
+                        : rules::effectTriggerLine(face.svars.value(svar), true);
+                root = chainOf(triggerLine);
             }
         }
     } else if (rules::isSagaOffer(index)) {
@@ -3954,7 +3958,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (triggerSvar.isEmpty() || !face.svars.contains(triggerSvar)) {
                 return QStringLiteral("the effect this trigger came from has ended; move it away");
             }
-            const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar), true);
+            const rules::ScriptAbility triggerLine =
+                entry->extraTurnDelayed
+                    ? rules::extraTurnDelayedTriggerLine(face.svars.value(triggerSvar), entry->delayedExecute)
+                    : rules::effectTriggerLine(face.svars.value(triggerSvar), true);
             // The number the Effect stamped with `SetChosenNumber$` is read by its trigger's chain.
             delayedChosenNumber = entry->chosenNumber;
             // DELAY-S1: a delayed trigger carries the cards it remembered; the chain reads them as Remembered.
@@ -3989,7 +3996,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             if (const QStringList why = rules::checkEffectTriggerLine(
-                    face, triggerLine, rules::effectTriggerRemembers(face.svars.value(triggerSvar)), entry->delayed);
+                    face, triggerLine,
+                    !entry->extraTurnDelayed && rules::effectTriggerRemembers(face.svars.value(triggerSvar)),
+                    entry->delayed);
                 !why.isEmpty()) {
                 return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
             }
@@ -14439,7 +14448,10 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 refuse(Response_ValidTargets::NO_TARGETS, QStringLiteral("this trigger has no effect"));
                 return;
             }
-            const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar));
+            const rules::ScriptAbility triggerLine =
+                entry->extraTurnDelayed
+                    ? rules::extraTurnDelayedTriggerLine(face.svars.value(triggerSvar), entry->delayedExecute)
+                    : rules::effectTriggerLine(face.svars.value(triggerSvar));
             if (!checkExecute(triggerLine.param(QStringLiteral("Execute")).trimmed())) {
                 return;
             }

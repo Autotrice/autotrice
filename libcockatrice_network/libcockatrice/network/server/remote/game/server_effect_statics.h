@@ -104,6 +104,11 @@ struct EffectStatic
     // that offer to leave the stack. It outlives its source card moving (found by object, never dereferenced unless
     // found).
     bool delayed = false;
+    /// EXTRA-TURN-DELAYED: true when @ref triggers holds an `AddTurn` link's `ExtraTurnDelayedTrigger$` SVar (parsed
+    /// with extraTurnDelayedTriggerLine). @ref delayedExecute overrides `Execute$` when non-empty (abilities sharing
+    /// the same delayed trigger SVar with different executes, e.g. normal vs Cleave).
+    bool extraTurnDelayed = false;
+    QString delayedExecute;
     /// SPAWNER-REF: the event record of the trigger that made this delayed trigger, read by `Spawner>` subjects of
     /// its chain when the offer resolves. Null for an effect no trigger spawned.
     std::shared_ptr<const TriggerEventRecord> spawnerEvent;
@@ -146,7 +151,8 @@ struct EffectStatic
                statics == o.statics && replacements == o.replacements && id == o.id && triggers == o.triggers &&
                abilities == o.abilities && isPermanent() == o.isPermanent() &&
                (duration.kind == serverrules::Duration::Kind::UntilPlayerTurn) ==
-                   (o.duration.kind == serverrules::Duration::Kind::UntilPlayerTurn);
+                   (o.duration.kind == serverrules::Duration::Kind::UntilPlayerTurn) &&
+               extraTurnDelayed == o.extraTurnDelayed && delayedExecute == o.delayedExecute;
     }
 };
 Q_DECLARE_METATYPE(EffectStatic) // STATIC-ENDS: an ended effect rides in its undo step
@@ -263,6 +269,8 @@ struct EffectTriggerSource
     QSet<QString> spentTriggers;           ///< the one-off ones already offered, skipped at their ordinal
     bool permanent = false;
     bool delayed = false;
+    bool extraTurnDelayed = false;
+    QString delayedExecute;
 };
 
 /// The card with identity @p card (an object, not an id) in any zone of a live player, or nullptr.

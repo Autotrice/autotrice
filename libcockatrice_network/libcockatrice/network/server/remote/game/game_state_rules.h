@@ -357,7 +357,9 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.remembers, b.remembers) && rsame(a.imprints, b.imprints) && rsame(a.imprinted, b.imprinted) &&
            rsame(a.rememberedNumber, b.rememberedNumber) && rsame(a.chosenNumber, b.chosenNumber) &&
            rsame(a.chosenPlayerId, b.chosenPlayerId) && rsame(a.remembersPlayer, b.remembersPlayer) &&
-           rsame(a.rememberedPlayers, b.rememberedPlayers) && rsame(a.delayed, b.delayed) && rsame(a.armed, b.armed) &&
+           rsame(a.rememberedPlayers, b.rememberedPlayers) && rsame(a.delayed, b.delayed) &&
+           rsame(a.extraTurnDelayed, b.extraTurnDelayed) && rsame(a.delayedExecute, b.delayedExecute) &&
+           rsame(a.armed, b.armed) &&
            rsame(a.fired, b.fired) && rsame(a.oneOffTriggers, b.oneOffTriggers) &&
            rsame(a.spentTriggers, b.spentTriggers) && rsame(a.sourceCard, b.sourceCard) &&
            rsame(a.sourceObject, b.sourceObject) && rsame(a.sourceRecorded, b.sourceRecorded) &&
@@ -506,11 +508,12 @@ inline bool rsame(const RulesAccess::RulesState::PhaseSkipEntry &a, const RulesA
            rsame(a.span, b.span) && rsame(a.live, b.live) && rsame(a.used, b.used);
 }
 
-/// PendingExtraTurn: every field (2).
+/// PendingExtraTurn: every field (3).
 inline bool rsame(const RulesAccess::RulesState::PendingExtraTurn &a,
                   const RulesAccess::RulesState::PendingExtraTurn &b)
 {
-    return rsame(a.playerId, b.playerId) && rsame(a.skipUntap, b.skipUntap);
+    return rsame(a.playerId, b.playerId) && rsame(a.skipUntap, b.skipUntap) &&
+           rsame(a.delayedTrigger, b.delayedTrigger);
 }
 
 // ---- the five groups ------------------------------------------------------------------------------------------
@@ -541,7 +544,8 @@ struct RuleFields
                         r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.phaseStops, r.stopsNotifiedThisTurn,
                         r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld, r.turnStartPending,
                         r.untapHolds, r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer, r.startingExtraTurn,
-                        r.startingExtraTurnSkipUntap, r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty,
+                        r.startingExtraTurnSkipUntap, r.startingExtraTurnDelayed, r.extraPhaseQueue,
+                        r.nextExtraPhaseId, r.extraPhasesDirty,
                         r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId);
     }
     static auto effects(auto &r)

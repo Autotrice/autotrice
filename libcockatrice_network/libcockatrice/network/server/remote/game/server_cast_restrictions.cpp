@@ -360,6 +360,9 @@ QString activationRefusal(Server_Game *game,
         ability &&
         ability->param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
             0;
+    const bool isPowerUp =
+        ability &&
+        ability->param(QStringLiteral("PowerUp")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
     // `Activated.hasTapCost`: the cost has the {T} symbol; an activation whose ability is unknown can't be told apart.
     // A mana ability reached through Command_TapForMana has no ScriptAbility; the caller says whether it taps.
     const bool hasTapCost = ability ? rules::Cost::parse(ability->param(QStringLiteral("Cost"))).tap : manaAbilityTaps;
@@ -383,6 +386,7 @@ QString activationRefusal(Server_Game *game,
             facts.isManaAbility = isMana;
             facts.isLoyaltyAbility = isLoyalty;
             facts.isTapCost = hasTapCost;
+            facts.isPowerUpAbility = isPowerUp;
             if (p.spec.saSelector.matches(facts) == rules::Match::No) {
                 return false;
             }
