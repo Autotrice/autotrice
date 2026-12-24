@@ -157,6 +157,9 @@ const char *kScripts[][2] = {
                "Battlefield | Execute$ BackGain\n"
                "SVar:BackGain:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"spiritmimic", "Name:Test Spirit Mimic\nManaCost:U U\nTypes:Instant\n"
+                    "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Spell | SetPower$ 1 | SetToughness$ 1 | "
+                    "AddTypes$ Spirit | SetColor$ Red\n"},
 };
 
 std::string makeDeck()
@@ -164,7 +167,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Bolt", "Test Twin", "Test Twin Instant", "Test Twin Instant", "Test Rite", "Test Twin Ctrl",
-          "Test Mimic", "Test Echo", "Test Gainer", "Test Resonator", "Test Herald", "Test Bear"}) {
+          "Test Mimic", "Test Spirit Mimic", "Test Echo", "Test Gainer", "Test Resonator", "Test Herald", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -670,6 +673,32 @@ TEST_F(CopySpellTest, CopyOfAPermanentSpellBecomesATokenPermanentAndUndoRestores
     EXPECT_TRUE(table->getCards().isEmpty()) << "undo takes the token off the battlefield";
     EXPECT_EQ(copiesOn(players[0]).size(), 1) << "and puts the copy spell back";
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(bear)) << "the original is untouched";
+}
+
+// T8-152: "except the copy is a 1/1 red Spirit in addition to its other types" rides the copy token's mods.
+TEST_F(CopySpellTest, CopyExceptionsSetPowerToughnessTypesAndColour)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *twin = place(players[0], "Test Spirit Mimic", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], twin, players[0], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    const CardRulesState::CopyMods mods = copies.first()->getCopyMods();
+    EXPECT_TRUE(mods.setsPower);
+    EXPECT_EQ(mods.power, 1);
+    EXPECT_TRUE(mods.setsToughness);
+    EXPECT_EQ(mods.toughness, 1);
+    EXPECT_EQ(mods.addTypes, QStringList{"Spirit"});
+    EXPECT_TRUE(mods.setsColor);
+    EXPECT_EQ(mods.colors, QStringList{"Red"});
+    ASSERT_EQ(resolveCmd(players[0], copies.first()), Response::RespOk);
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    EXPECT_EQ(table->getCards().first()->getPT(), QString("1/1"));
 }
 
 // COPY-SPELL: the copy keeps the choices made for the original: X and the chosen modes (707.10).
