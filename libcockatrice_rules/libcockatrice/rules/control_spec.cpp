@@ -226,8 +226,14 @@ ControlSpec parseGainControl(const ScriptAbility &line,
                        QStringLiteral("TargetMin"), QStringLiteral("TargetMax"), QStringLiteral("TargetingPlayer"),
                        QStringLiteral("TargetingPlayerControls"), QStringLiteral("RememberControlled"),
                        // The arrow reader takes one target per player (readLinkTargets).
-                       QStringLiteral("TargetsForEachPlayer")},
+                       QStringLiteral("TargetsForEachPlayer"),
+                       // M374: the resolver's generic "may" asks the caster before the link runs (True only).
+                       QStringLiteral("Optional")},
                       s);
+    if (line.has(QStringLiteral("Optional")) &&
+        line.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True")) {
+        addReason(s, attributedParamReason(line.api, QStringLiteral("param:Optional")));
+    }
     readValidTgts(line, s, allowX, svars);
     if (s.targetsPlayer && line.has(QStringLiteral("TargetingPlayer"))) {
         // S1a2: another player picking a target player is a different choice; the server reads card targets only.

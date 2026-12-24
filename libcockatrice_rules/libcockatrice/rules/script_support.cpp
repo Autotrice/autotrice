@@ -6150,7 +6150,7 @@ bool activationKeyValueReadable(const ScriptAbility &ability, const QString &key
     if (key == QLatin1String("Activator")) {
         return value == QLatin1String("Player") || value == QLatin1String("Player.Opponent") ||
                value == QLatin1String("Opponent") || value == QLatin1String("You.!Active") ||
-               value == QLatin1String("You");
+               value == QLatin1String("You") || value == QLatin1String("Player.EnchantedController");
     }
     return false;
 }
@@ -7335,12 +7335,15 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability,
     printedOnly(QStringLiteral("ActivationPhases"), !r.phases.isEmpty());
     if (ability.has(QStringLiteral("Activator"))) {
         // I6: read only where the server checks who activates (a printed activated ability), so a granted line with
-        // one stays manual (printedOnly). Player.Owner / Player.EnchantedController need facts the server lacks.
+        // one stays manual (printedOnly). Player.Owner needs a fact the server lacks; Player.EnchantedController is the
+        // controller of the permanent the source is attached to (server_abilities reads it).
         const QString who = ability.param(QStringLiteral("Activator")).trimmed();
         const bool readable = who == QLatin1String("Player") || who == QLatin1String("Player.Opponent") ||
                               who == QLatin1String("Opponent") || who == QLatin1String("You.!Active") ||
-                              who == QLatin1String("You");
-        if (who == QLatin1String("Player")) {
+                              who == QLatin1String("You") || who == QLatin1String("Player.EnchantedController");
+        if (who == QLatin1String("Player.EnchantedController")) {
+            r.activator = ActivationRestriction::Activator::EnchantedController;
+        } else if (who == QLatin1String("Player")) {
             r.activator = ActivationRestriction::Activator::AnyPlayer;
         } else if (who == QLatin1String("Player.Opponent") || who == QLatin1String("Opponent")) {
             r.activator = ActivationRestriction::Activator::Opponents;
@@ -7364,9 +7367,11 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability,
     return r;
 }
 
-bool ActivationRestriction::activatorAllows(bool isController, bool isActivePlayer) const
+bool ActivationRestriction::activatorAllows(bool isController, bool isActivePlayer, bool isHostController) const
 {
     switch (activator) {
+        case Activator::EnchantedController:
+            return isHostController;
         case Activator::AnyPlayer:
             return true;
         case Activator::Opponents:
@@ -7530,14 +7535,19 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
         }
         return true;
     }
-    static const QSet<QString> sentences = {"You may choose not to untap CARDNAME during your untap step.",
-                                            "Prevent all damage that would be dealt to CARDNAME.",
+    static const QSet<QString> sentences = {"Prevent all damage that would be dealt to CARDNAME.",
                                             "Prevent all damage that would be dealt by CARDNAME.",
                                             "Prevent all damage that would be dealt to and dealt by CARDNAME.",
                                             "Prevent all combat damage that would be dealt to CARDNAME.",
                                             "Prevent all combat damage that would be dealt by CARDNAME.",
                                             "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
-    return sentences.contains(text);
+    if (sentences.contains(text)) { return true; }
+    // ISSUE-3154: OPTIONAL-UNTAP - the server does not prompt in untap step, so flag manual
+    if (text == QLatin1String("You may choose not to untap CARDNAME during your untap step.")) {
+        reason = QStringLiteral("keyword:%1.manual").arg(family);
+        return true;
+    }
+    return false;
 }
 
 /// KW-COST-FORMS: whether a keyword's cost is one the cost reader understands. The `K:` line is reported only

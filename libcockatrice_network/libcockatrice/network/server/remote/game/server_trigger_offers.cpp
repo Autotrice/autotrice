@@ -1790,6 +1790,10 @@ void offerTriggers(Server_Game *game,
                         // isOfferedTrigger() is true for trigger offers and activated-ability tokens alike.
                         const auto *source = qobject_cast<const Server_Card *>(event.sourceCard.data());
                         context.sourceIsSpell = source && !source->isOfferedTrigger();
+                        if (context.sourceIsSpell) {
+                            context.sourceCard = serverrules::factsOf(*library, source, true);
+                            context.sourceCardKnown = true;
+                        }
                         context.targetIsPlayer = event.playerSubject;
                         context.targetPlayerIsYou =
                             event.playerSubject && event.controllerId == watcher.controller->getPlayerId();
