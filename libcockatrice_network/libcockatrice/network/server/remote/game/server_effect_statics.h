@@ -122,7 +122,7 @@ struct EffectStatic
     std::shared_ptr<const TriggerEventRecord> spawnerEvent;
     bool armed =
         true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
-    bool fired = false;  ///< its offer was made; it offers nothing more
+    bool fired = false; ///< its offer was made; it offers nothing more
     /// `OneOff$ True` on these triggers: each is spent after its one offer, the entry keeping its other triggers.
     QStringList oneOffTriggers;
     /// The one-off triggers already offered: skipped at their original ordinal, so a pending offer keeps its place.
@@ -208,6 +208,8 @@ struct EffectStaticSource
     const Server_Card *scopedTo = nullptr;
     bool imprints = false;                     ///< F3-9/CE5: the static reads `IsImprinted` from @ref imprinted
     QList<const Server_Card *> imprinted = {}; ///< CE5: the imprinted cards still in their zones
+    /// Remembered cards now on the stack as a spell cast from their remembered zone (see rememberedObjectCast).
+    QList<const Server_Card *> rememberedCast = {};
 };
 
 /// CS6: the sources of the `ForgetOnCast$` effects that are bound to a spell on the stack (effectStaticSources leaves
@@ -257,6 +259,11 @@ Server_Card *rememberedCard(Server_Game *game, const RememberedObject &object);
 /// Whether the card @p object names is still in its watched zone of a live player, under anyone's control and without
 /// having left it meanwhile (CR 400.7).
 bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object);
+
+/// Whether the card @p object names was cast from its watched zone and is now on the stack, one zone change on (CR
+/// 400.7: the spell is a new object, but the cast is the very act the effect's permission was for). The effect keeps
+/// it while it pays (Abstruse Appropriation's mana conversion); it is let go once the spell leaves the stack.
+bool rememberedObjectCast(Server_Game *game, const RememberedObject &object);
 
 /// Marks @p facts for the effect @p source being judged: the card is remembered by it or not. Leaves the property
 /// unanswerable when the effect remembers nothing.

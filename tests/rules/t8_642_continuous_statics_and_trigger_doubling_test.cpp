@@ -76,3 +76,44 @@ TEST(T8642Panharmonicon, APermanentsOwnLineNamingTheRememberedStaysManual)
     EXPECT_FALSE(allSupported("Name:Test\nManaCost:2 U\nTypes:Creature Human\nPT:1/1\n"
                               "S:Mode$ Panharmonicon | ValidCard$ Card.IsRemembered\n"));
 }
+
+TEST(T8642ManaConvert, TheRememberedWordKeepsTheTraitsAfterIt)
+{
+    const ManaConvertStatic spec = ManaConvertStatic::parse(ScriptAbility::parse(
+        QStringLiteral("Mode$ ManaConvert | ValidCard$ Card.IsRemembered+nonLand | ValidSA$ Spell.MayPlaySource | "
+                       "ManaConversion$ C->AnyColor | AffectedZone$ Exile")));
+    ASSERT_TRUE(spec.isSupported()) << spec.reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.remembered);
+    SpendPurpose purpose;
+    purpose.kind = SpendPurpose::Spell;
+    purpose.rememberedChecked = true;
+    purpose.facts.typesKnown = true;
+    purpose.facts.types = {QStringLiteral("Land")}; // `Card.nonLand` rejects a land: the trait survived
+    EXPECT_EQ(spec.covers(purpose, true), Match::No);
+}
+
+TEST(T8642ManaConvert, AnAffectedZoneOtherThanExileStaysManual)
+{
+    const ManaConvertStatic spec = ManaConvertStatic::parse(ScriptAbility::parse(
+        QStringLiteral("Mode$ ManaConvert | ValidCard$ Card.IsRemembered | ValidSA$ Spell.MayPlaySource | "
+                       "ManaConversion$ C->AnyColor | AffectedZone$ Graveyard")));
+    EXPECT_FALSE(spec.isSupported());
+}
+
+TEST(T8642Panharmonicon, TheRememberedWordKeepsTheTraitsAfterIt)
+{
+    const PanharmoniconStatic spec = PanharmoniconStatic::parse(
+        ScriptAbility::parse(QStringLiteral("Mode$ Panharmonicon | ValidCard$ Card.IsRemembered+Creature")));
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_TRUE(spec.watcherRemembered);
+}
+
+TEST(T8642Panharmonicon, AConditionalEffectLineStaysManual)
+{
+    EXPECT_FALSE(
+        allSupported("Name:Test\nManaCost:2 U\nTypes:Creature Human\nPT:1/1\n"
+                     "A:AB$ Effect | Cost$ 2 T | ValidTgts$ Creature.Other+YouCtrl | StaticAbilities$ STExtraTrigger | "
+                     "Duration$ UntilUntaps | RememberObjects$ Targeted | ExileOnMoved$ Battlefield\n"
+                     "SVar:STExtraTrigger:Mode$ Panharmonicon | ValidCard$ Card.IsRemembered | "
+                     "CheckSVar$ X | SVarCompare$ GE1\nSVar:X:Count$YouCtrl\n"));
+}

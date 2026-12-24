@@ -285,6 +285,9 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
     static const QRegularExpression rememberedWord(QStringLiteral("[.+]IsRemembered\\b"));
     if (!disable && card.contains(rememberedWord)) {
         result.watcherRemembered = true;
+        // `Card.IsRemembered+Trait` is `Card.Trait`: the first trait follows a dot, the rest a plus.
+        static const QRegularExpression leadingWord(QStringLiteral("\\.IsRemembered\\+"));
+        card.replace(leadingWord, QStringLiteral("."));
         card.remove(rememberedWord);
     }
     result.validCard = ValidSelector::parse(card);

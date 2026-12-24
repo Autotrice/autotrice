@@ -2713,7 +2713,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // remembers.
         if (const PanharmoniconStatic doubler = PanharmoniconStatic::parse(ability);
             doubler.isPanharmonicon && !doubler.disable) {
-            if (doubler.isSupported() && doubler.watcherRemembered && spec.remembersCards) {
+            if (doubler.isSupported() && doubler.watcherRemembered && !doubler.condition.conditional &&
+                spec.remembersCards) {
                 usable = true;
             } else {
                 spec.reasons.append(QStringLiteral("static:Panharmonicon"));

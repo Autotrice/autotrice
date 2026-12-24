@@ -28,6 +28,15 @@ ManaConvertStatic ManaConvertStatic::parse(const ScriptAbility &ability)
         }
     }
 
+    // AffectedZone$ is the zone the remembered spell is cast from: only the exile zone's `Spell.MayPlaySource` is read
+    // (covers() answers it through `rememberedChecked`); any other zone stays manual.
+    if (ability.has(QStringLiteral("AffectedZone"))) {
+        const QString affectedZone = ability.param(QStringLiteral("AffectedZone")).trimmed();
+        if (affectedZone != QLatin1String("Exile")) {
+            result.reasons.append(QStringLiteral("affected-zone.") + affectedZone);
+        }
+    }
+
     const QString conversion = ability.param(QStringLiteral("ManaConversion")).trimmed();
     result.restricts = conversion.contains(QLatin1String("<-"));
     if (const std::optional<ManaConversion> parsed = ManaConversion::parse(conversion)) {
@@ -100,6 +109,9 @@ ManaConvertStatic ManaConvertStatic::parse(const ScriptAbility &ability)
         static const QRegularExpression rememberedWord(QStringLiteral("[.+]IsRemembered\\b"));
         if (selector.contains(rememberedWord)) {
             result.remembered = true;
+            // `Card.IsRemembered+Trait` is `Card.Trait`: the first trait follows a dot, the rest a plus.
+            static const QRegularExpression leadingWord(QStringLiteral("\\.IsRemembered\\+"));
+            selector.replace(leadingWord, QStringLiteral("."));
             selector.remove(rememberedWord);
         }
         result.affected = ValidSelector::parse(selector);
