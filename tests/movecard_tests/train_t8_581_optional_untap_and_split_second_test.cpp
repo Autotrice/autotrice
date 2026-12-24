@@ -140,13 +140,14 @@ const char *kScripts[][2] = {
      "Name:Tap Rock\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ G | SpellDescription$ Add {G}.\n"},
     {"shackles", "Name:Test Shackles\nManaCost:3\nTypes:Artifact\n"
                  "K:You may choose not to untap CARDNAME during your untap step.\n"},
+    {"cycler", "Name:Test Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Cycling:2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Grip", "Test Red Spell", "Test Rock", "Tap Rock", "Test Shackles"}) {
+    for (const char *name : {"Test Grip", "Test Red Spell", "Test Rock", "Tap Rock", "Test Shackles", "Test Cycler"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -436,6 +437,40 @@ TEST_F(SplitSecondTest, WhileOnTheStackNoSpellsOrNonManaAbilitiesButManaAbilitie
     EXPECT_TRUE(
         serverrules::castRestriction(game, server.library, other->getPlayerId(), redSpell, ZoneNames::HAND).isEmpty());
     EXPECT_TRUE(serverrules::activationRefusal(game, server.library, other->getPlayerId(), rock, &draw).isEmpty());
+}
+
+TEST_F(SplitSecondTest, TheSplitSecondSpellItselfAndCyclingFromHandAreHandledOnTheStack)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *grip = place(p, "Test Grip", ZoneNames::DECK, ZoneNames::STACK);
+    Server_Card *cycler = place(p, "Test Cycler", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(grip, nullptr);
+    ASSERT_NE(cycler, nullptr);
+    // The spell on the stack never forbids itself being cast or paid for.
+    EXPECT_TRUE(serverrules::castRestriction(game, server.library, p->getPlayerId(), grip, ZoneNames::HAND).isEmpty());
+    // Cycling is an activated ability in the hand: refused, and the card stays put.
+    GameEventStorage ges;
+    Command_ActivateAbility cmd;
+    cmd.set_zone(ZoneNames::HAND);
+    cmd.set_card_id(cycler->getId());
+    cmd.set_ability_index(0);
+    cmd.set_cycle(true);
+    EXPECT_NE(p->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::HAND)->getCard(cycler->getId()), cycler);
+}
+
+TEST_F(SplitSecondTest, AFaceDownCardOnTheStackRestrictsNothing)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *redSpell = place(p, "Test Red Spell", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *grip = place(p, "Test Grip", ZoneNames::DECK, ZoneNames::STACK);
+    ASSERT_NE(redSpell, nullptr);
+    ASSERT_NE(grip, nullptr);
+    grip->setFaceDown(true);
+    EXPECT_TRUE(
+        serverrules::castRestriction(game, server.library, p->getPlayerId(), redSpell, ZoneNames::HAND).isEmpty());
 }
 
 TEST_F(SplitSecondTest, ASplitSecondCardInHandOrOnTheBattlefieldRestrictsNothing)

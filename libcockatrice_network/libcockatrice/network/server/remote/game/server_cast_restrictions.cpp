@@ -121,7 +121,7 @@ bool eachProvider(Server_Game *game,
             continue;
         }
         for (const Server_Card *card : stack->getCards()) {
-            if (!card || card->isOfferedTrigger() || !exists(card)) {
+            if (!card || card->getFaceDown() || card->isOfferedTrigger() || !exists(card)) {
                 continue;
             }
             const rules::CardFace *face = faceOf(library, card);
