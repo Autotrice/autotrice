@@ -1190,7 +1190,19 @@ std::optional<int> countLibraryCards(const Node &node, const BoardView &board)
         if (m == Match::Unknown) {
             return std::nullopt;
         }
-        total += m == Match::Yes ? 1 : 0;
+        if (m != Match::Yes) {
+            continue;
+        }
+        if (node.greatest.isEmpty()) {
+            total += 1;
+            continue;
+        }
+        // `ValidLibrary <sel>$GreatestCardManaCost`: the largest value among the matching cards, 0 for none.
+        const bool cmc = node.greatest == QLatin1String("CardManaCost");
+        if (cmc ? !card.cmcKnown : !card.powerKnown) {
+            return std::nullopt;
+        }
+        total = qMax(total, cmc ? card.cmc : node.greatest == QLatin1String("CardPower") ? card.power : card.toughness);
     }
     return total;
 }
@@ -5182,7 +5194,21 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     // CHANGEZONE-NUM: any other selector looks inside the caster's own library, which the server lists for the caster
     // only when an expression needs it.
     if (keyword == QLatin1String("ValidLibrary")) {
-        if (!arg.isEmpty() && selectorLimitedToCaster(arg) && parseCountSelector(arg, true, *node, reasons)) {
+        // `<sel>$GreatestCardManaCost` (also CardPower, CardToughness): the largest value, not the number of cards.
+        QString librarySelector = arg;
+        const int greatestAt = arg.indexOf(QLatin1String("$Greatest"));
+        if (greatestAt >= 0) {
+            const QString stat = arg.mid(greatestAt + 9).trimmed();
+            static const QStringList stats = {"CardPower", "CardToughness", "CardManaCost"};
+            if (!stats.contains(stat)) {
+                reasons.append(QStringLiteral("valid:") + arg.mid(greatestAt));
+                return nullptr;
+            }
+            node->greatest = stat;
+            librarySelector = arg.left(greatestAt).trimmed();
+        }
+        if (!librarySelector.isEmpty() && selectorLimitedToCaster(librarySelector) &&
+            parseCountSelector(librarySelector, true, *node, reasons, &svars, depth)) {
             node->kind = Node::LibraryCards;
             return node;
         }
