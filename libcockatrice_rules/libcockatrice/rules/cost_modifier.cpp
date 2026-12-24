@@ -125,6 +125,8 @@ bool parseTally(const QString &text, CostModifier &mod)
         mod.tally = CostModifier::Tally::TotalCommanderCasts;
     } else if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisTurn")) {
         mod.tally = CostModifier::Tally::OpponentsAttacked;
+    } else if (head == QLatin1String("Count$TypesSharedWith ValidExile Card.ExiledWithSource")) {
+        mod.tally = CostModifier::Tally::SharedTypesExiled;
     } else {
         const int space = head.indexOf(QLatin1Char(' '));
         if (!head.startsWith(QLatin1String("Count$Valid")) || space < 0) {
@@ -278,6 +280,27 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.reasons.append(QStringLiteral("type:") + type);
     }
     mod.validSpell = ability.param(key("ValidSpell")).trimmed();
+    // `ValidCard$ Card.IsRemembered+CastSa Spell.MayPlaySource` (Elite Spellbinder, Zero): the spell is the remembered
+    // card, cast through a play permission. The permission half is a fact of the cast, so it is read as the spell
+    // selector `Spell.MayPlaySource` the pricing seam already answers; the card half stays in ValidCard.
+    QString validCardParam =
+        ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
+    {
+        static const QString permission = QStringLiteral("CastSa Spell.MayPlaySource");
+        if (!validCardParam.contains(QLatin1Char(',')) && validCardParam.contains(permission)) {
+            QString rest = validCardParam;
+            rest.remove(QLatin1Char('+') + permission);
+            rest.remove(permission + QLatin1Char('+'));
+            rest.remove(QLatin1Char('.') + permission);
+            if (rest == permission) {
+                rest = QStringLiteral("Card");
+            }
+            if (!rest.contains(permission) && mod.validSpell.isEmpty()) {
+                validCardParam = rest;
+                mod.validSpell = QStringLiteral("Spell.MayPlaySource");
+            }
+        }
+    }
     if (!mod.validSpell.isEmpty() && mod.applies == Applies::Any &&
         mod.validSpell.startsWith(QLatin1String("Activated"))) {
         mod.applies = Applies::Ability;
@@ -325,8 +348,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     }
     parseActivator(ability.param(key("Activator")).trimmed(), mod);
 
-    mod.validCardText =
-        ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
+    mod.validCardText = validCardParam;
     mod.validCard = ValidSelector::parse(mod.validCardText);
     for (const QString &part : mod.validCard.unsupported) {
         mod.reasons.append(QStringLiteral("valid:") + part);

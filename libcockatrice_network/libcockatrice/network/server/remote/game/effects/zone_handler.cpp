@@ -441,7 +441,11 @@ bool readsExiledWith(const rules::CardFace *face)
     return std::any_of(face->abilities.cbegin(), face->abilities.cend(), reads) ||
            std::any_of(face->statics.cbegin(), face->statics.cend(), reads) ||
            std::any_of(face->svars.cbegin(), face->svars.cend(),
-                       [&](const QString &line) { return reads(rules::ScriptAbility::parse(line)); });
+                       [&](const QString &line) {
+                           // A cost static's amount (`Count$TypesSharedWith ValidExile Card.ExiledWithSource`).
+                           return line.contains(QLatin1String("TypesSharedWith ValidExile Card.ExiledWithSource")) ||
+                                  reads(rules::ScriptAbility::parse(line));
+                       });
 }
 
 QList<Server_Card *> cardsInExile(Server_Game *game)
