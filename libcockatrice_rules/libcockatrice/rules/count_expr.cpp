@@ -176,6 +176,8 @@ struct CountExpr::Node
         PlayersControl,  ///< PlayerCountOpponents$HasPropertycontrols<sel>: opponents controlling a match
         OppPoison,       ///< Count$TotalOppPoisonCounters
         Monarch,         ///< Count$Monarch.A.B
+        Initiative,      ///< Count$Initiative.A.B
+        UrzaLands,       ///< Count$UrzaLands.A.B: you control Urza's Mine, Tower and Power Plant
         Blessing,        ///< Count$Blessing.A.B
         DefenderHand,    ///< TriggeredDefendingPlayer$CardsInHand
         TriggeredPlayerProp, ///< Triggered<Object>$LifeTotal / $CardsInHand / $Counters.<Kind>: a named player's number
@@ -2288,6 +2290,16 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::Monarch:
             if (board.youAreMonarch) {
                 value = *board.youAreMonarch ? node.number : node.number2;
+            }
+            break;
+        case Node::Initiative:
+            if (board.youHaveInitiative) {
+                value = *board.youHaveInitiative ? node.number : node.number2;
+            }
+            break;
+        case Node::UrzaLands:
+            if (board.youControlUrzaSet) {
+                value = *board.youControlUrzaSet ? node.number : node.number2;
             }
             break;
         case Node::Blessing:
@@ -5228,6 +5240,20 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::Monarch;
         node->number = crown.captured(1).toInt();
         node->number2 = crown.captured(2).toInt();
+        return node;
+    }
+    static const QRegularExpression initiativeForm{QStringLiteral("^Initiative\\.(\\d+)\\.(\\d+)$")};
+    if (const auto hold = initiativeForm.match(keyword); hold.hasMatch() && arg.isEmpty()) {
+        node->kind = Node::Initiative;
+        node->number = hold.captured(1).toInt();
+        node->number2 = hold.captured(2).toInt();
+        return node;
+    }
+    static const QRegularExpression urzaForm{QStringLiteral("^UrzaLands\\.(\\d+)\\.(\\d+)$")};
+    if (const auto tron = urzaForm.match(keyword); tron.hasMatch() && arg.isEmpty()) {
+        node->kind = Node::UrzaLands;
+        node->number = tron.captured(1).toInt();
+        node->number2 = tron.captured(2).toInt();
         return node;
     }
     static const QRegularExpression blessingForm{QStringLiteral("^Blessing\\.(\\d+)\\.(\\d+)$")};

@@ -289,6 +289,11 @@ struct BoardView
     int relativePlayerId = -1;
     /// Whether you are the monarch (`Count$Monarch.A.B`); unset when the game does not track it.
     std::optional<bool> youAreMonarch;
+    /// Whether you have the initiative (`Count$Initiative.A.B`); unset when the game does not track it.
+    std::optional<bool> youHaveInitiative;
+    /// Whether you control Urza's Mine, Urza's Tower and Urza's Power Plant (`Count$UrzaLands.A.B`); unset when the
+    /// server did not read your battlefield.
+    std::optional<bool> youControlUrzaSet;
     /// Whether you have the city's blessing (`Condition$ Blessing`, `Count$Blessing.A.B`); unset when not tracked.
     std::optional<bool> youHaveCitysBlessing;
     /// Your speed, 0..4 (`Count$YourSpeed`, `Condition$ MaxSpeed`); unset when the game does not track it.

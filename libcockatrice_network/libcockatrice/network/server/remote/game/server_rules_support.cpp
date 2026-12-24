@@ -4466,9 +4466,21 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
     if (controller->getGame() && controller->getGame()->getAutomateCardEffects()) {
         board.youAreMonarch =
             controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) == controller->getPlayerId();
+        board.youHaveInitiative =
+            controller->getGame()->getDesignationHolder(Command_SetDesignation::INITIATIVE) == controller->getPlayerId();
         board.youHaveCitysBlessing = controller->getGame()->hasCitysBlessing(controller->getPlayerId());
         board.completedDungeons = controller->getCompletedDungeons();
         board.yourSpeed = controller->getSpeed();
+    }
+    if (const Server_CardZone *table = controller->getZones().value("table")) {
+        bool mine = false, tower = false, plant = false;
+        for (const Server_Card *card : table->getCards()) {
+            const QString name = card->getName();
+            mine = mine || name == QLatin1String("Urza's Mine");
+            tower = tower || name == QLatin1String("Urza's Tower");
+            plant = plant || name == QLatin1String("Urza's Power Plant");
+        }
+        board.youControlUrzaSet = mine && tower && plant;
     }
     const int monarch =
         controller->getGame() ? controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) : -1;
