@@ -8698,14 +8698,15 @@ QString runResolveSegment(SegmentContext &seg,
         guardedeffect::Reader reader;
         QString label;
         guardedeffect::AmountReader late;
+        QMap<std::pair<QString, int>, Step> otherRedirects; // redirectedSteps of the links before
     } pendingGuard;
     const auto flushGuard = [&]() {
-        // The link's redirected cards leave with the link: at its place in the order and under its condition.
-        for (const Step &redirected : std::as_const(redirectedSteps)) {
-            steps.append(redirected);
-        }
-        redirectedSteps.clear();
         if (pendingGuard.from >= 0) {
+            // The link's redirected cards leave with the link, under its condition; those of other links stay last.
+            for (const Step &redirected : std::as_const(redirectedSteps)) {
+                steps.append(redirected);
+            }
+            redirectedSteps = pendingGuard.otherRedirects;
             for (int i = pendingGuard.from; i < int(steps.size()); ++i) {
                 steps[i].guard = pendingGuard.reader;
                 steps[i].guardLabel = pendingGuard.label;
@@ -10074,6 +10075,7 @@ QString runResolveSegment(SegmentContext &seg,
         if (!handler && (guardCheckSvar || guardGate)) {
             // F1-5: a built-in step is planned as if it will run and carries the guard (checked when it is reached).
             pendingGuard.from = int(steps.size());
+            pendingGuard.otherRedirects = std::exchange(redirectedSteps, {});
             pendingGuard.label = QStringLiteral("the %1 step").arg(api);
             const guardedeffect::Reader checkReader = armGuard ? armGuard
                                                       : guardCheckSvar

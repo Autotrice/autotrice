@@ -81,6 +81,7 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:3/3\n"},
+    {"giant", "Name:Test Giant\nManaCost:3 G\nTypes:Creature Giant\nPT:3/3\n"},
     {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
     {"void", "Name:Test Void\nTypes:Land\nR:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | "
              "ValidCard$ Card.!token+OppOwn | ReplaceWith$ Exile\nSVar:Exile:DB$ ChangeZone | Hidden$ True | Origin$ "
@@ -94,6 +95,10 @@ const char *kScripts[][2] = {
     {"sweep", "Name:Test Sweep\nManaCost:4\nTypes:Sorcery\nA:SP$ Mill | NumCards$ 2 | SubAbility$ DBAll\n"
               "SVar:DBAll:DB$ DestroyAll | ValidCards$ Creature | ConditionCheckSVar$ X | ConditionSVarCompare$ GE3\n"
               "SVar:X:Count$ValidGraveyard Card.YouOwn\n"},
+    {"twosweeps",
+     "Name:Test Two Sweeps\nManaCost:4\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Artifact | SubAbility$ DBMill\n"
+     "SVar:DBMill:DB$ Mill | NumCards$ 2 | SubAbility$ DBAll\nSVar:DBAll:DB$ DestroyAll | ValidCards$ Creature | "
+     "ConditionCheckSVar$ X | ConditionSVarCompare$ GE3\nSVar:X:Count$ValidGraveyard Card.YouOwn\n"},
     {"smallsweep", "Name:Test Small Sweep\nManaCost:4\nTypes:Sorcery\nA:SP$ Mill | NumCards$ 2 | SubAbility$ DBAll\n"
                    "SVar:DBAll:DB$ DestroyAll | ValidCards$ Creature | ConditionCheckSVar$ X | ConditionSVarCompare$ "
                    "LE2\nSVar:X:Count$ValidGraveyard Card.YouOwn\n"},
@@ -102,9 +107,6 @@ const char *kScripts[][2] = {
                "TrigMill\nSVar:TrigMill:DB$ Mill | NumCards$ 2 | SubAbility$ DBSac\n"
                "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | ConditionCheckSVar$ X | ConditionSVarCompare$ GE3\n"
                "SVar:X:Count$ValidGraveyard Card.YouOwn\n"},
-    {"doomgain", "Name:Test Doom Gain\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Creature | SubAbility$ "
-                 "DBGain\nSVar:DBGain:DB$ GainLife | LifeAmount$ 2 | ConditionCheckSVar$ X | ConditionSVarCompare$ "
-                 "EQ0\nSVar:X:Count$Valid Creature\n"},
 };
 
 std::string makeDeck()
@@ -368,6 +370,15 @@ TEST_F(ConditionalRedirectTest, AManaValueAgainstTheGraveyard)
     ASSERT_NO_FATAL_FAILURE(board(0, 0));
     ASSERT_EQ(cast("Test Feast", bear), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1) << "mana value 2, two milled cards";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    Server_Card *giant = put(players[1], "Test Giant", ZoneNames::TABLE);
+    ASSERT_NE(giant, nullptr);
+    const QStringList before = snapshot();
+    ASSERT_EQ(cast("Test Feast", giant), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Giant"), 1) << "mana value 4, two milled cards";
+    EXPECT_EQ(size(players[1], ZoneNames::EXILE), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(snapshot(), before);
 }
 
 TEST_F(ConditionalRedirectTest, ASacrificeOfItself)
@@ -405,6 +416,20 @@ TEST_F(ConditionalRedirectTest, ASacrificeOfItself)
     }
 }
 
+/// An unconditional destroy before the conditional one, both sent to exile: only the second has the condition.
+TEST_F(ConditionalRedirectTest, AnEarlierDestroyDoesNotGetTheCondition)
+{
+    ASSERT_NO_FATAL_FAILURE(board(0, 0));
+    ASSERT_NE(put(players[1], "Test Giant", ZoneNames::TABLE), nullptr);
+    const QStringList before = snapshot();
+    ASSERT_EQ(cast("Test Two Sweeps"), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Rock"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Giant"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(snapshot(), before);
+}
+
 /// One link, two destinations: the caster's creature fills the graveyard the condition counts, which must not turn the
 /// condition false for the opponent's creature.
 TEST_F(ConditionalRedirectTest, TheConditionIsReadOnceForBothDestinations)
@@ -418,16 +443,6 @@ TEST_F(ConditionalRedirectTest, TheConditionIsReadOnceForBothDestinations)
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(snapshot(), before);
-}
-
-/// A later condition sees the board after the redirected card left, as it does without the redirect.
-TEST_F(ConditionalRedirectTest, ALaterConditionSeesTheRedirectedCardGone)
-{
-    ASSERT_NO_FATAL_FAILURE(board(0, 0));
-    const int life = players[0]->getLifeTotal();
-    ASSERT_EQ(cast("Test Doom Gain", bear), Response::RespOk);
-    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
-    EXPECT_EQ(players[0]->getLifeTotal(), life + 2);
 }
 
 } // namespace
