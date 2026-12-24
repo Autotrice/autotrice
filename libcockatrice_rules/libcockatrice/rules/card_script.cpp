@@ -8,6 +8,7 @@
 #include "dice_spec.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
+#include "target_spec.h"
 #include "unless_spec.h"
 
 #include <QRegularExpression>
@@ -78,6 +79,52 @@ QString abilityText(const ScriptAbility &ability)
         text += QStringLiteral(" | ") + pair.first + QStringLiteral("$ ") + pair.second;
     }
     return text;
+}
+
+/// REPEAT-TARGETED: `RepeatEach | ValidTgts$ ... | RepeatTargeted$ True` (or `DefinedCards$ Targeted`) picks its targets
+/// on the link itself and then runs the body once per target. Written out as the pair the engine already runs: a
+/// TargetOnly link (the targets, the cost and the description) followed by the RepeatEach over `DefinedCards$
+/// Targeted`. Returns the RepeatEach half's text and rewrites @p ability into the TargetOnly head; empty (and
+/// @p ability untouched) when the link is not that form. `RepeatTargeted$ TargetedPlayer` iterates players and is
+/// left as written (the plan refuses it).
+QString splitRepeatTargets(ScriptAbility &ability, const QString &eachName)
+{
+    if (ability.api != QLatin1String("RepeatEach") || !ability.has(QStringLiteral("ValidTgts"))) {
+        return {};
+    }
+    const QString flag = ability.param(QStringLiteral("RepeatTargeted")).trimmed();
+    const QString defined = ability.param(QStringLiteral("DefinedCards")).trimmed();
+    const bool cards = (flag == QLatin1String("True") || flag == QLatin1String("Targeted")) &&
+                       (defined.isEmpty() || defined == QLatin1String("Targeted"));
+    if (!cards && !(flag.isEmpty() && defined == QLatin1String("Targeted"))) {
+        return {};
+    }
+    // Only target cards are iterated: a loop over targeted players (or "any target") stays as written, refused.
+    const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    if (!spec.isSupported() || spec.players != TargetSpec::None || !spec.hasCards) {
+        return {};
+    }
+    static const QStringList loopKeys = {"RepeatSubAbility", "SubAbility", "ChangeZoneTable", "Zone"};
+    ScriptAbility each;
+    each.kind = QStringLiteral("DB");
+    each.api = QStringLiteral("RepeatEach");
+    each.params.append({QStringLiteral("DefinedCards"), QStringLiteral("Targeted")});
+    ScriptAbility head;
+    head.kind = ability.kind;
+    head.api = QStringLiteral("TargetOnly");
+    for (const auto &pair : ability.params) {
+        if (pair.first == QLatin1String("RepeatTargeted") || pair.first == QLatin1String("DefinedCards")) {
+            continue;
+        }
+        if (loopKeys.contains(pair.first)) {
+            each.params.append(pair);
+        } else {
+            head.params.append(pair);
+        }
+    }
+    head.params.append({QStringLiteral("SubAbility"), eachName});
+    ability = head;
+    return abilityText(each);
 }
 
 /// Forge reads a missing Defined$ (with no ValidTgts$) as Self for the effects that act on a card. Make that explicit
@@ -634,6 +681,25 @@ CardScript CardScript::parse(const QString &text)
             if (face.abilities[i].api == QLatin1String("Earthbend")) {
                 const ScriptAbility line = face.abilities[i];
                 face.abilities[i] = ScriptAbility::parse(expandEarthbend(face, line, QString::number(i)));
+            }
+        }
+        // REPEAT-TARGETED: the loop's own targets become a TargetOnly link ahead of the RepeatEach.
+        for (int i = 0; i < face.abilities.size(); ++i) {
+            const QString eachName = QStringLiteral("__RepeatEachTargets%1").arg(i);
+            ScriptAbility line = face.abilities[i];
+            const QString each = splitRepeatTargets(line, eachName);
+            if (!each.isEmpty()) {
+                face.svars.insert(eachName, each);
+                face.abilities[i] = line;
+            }
+        }
+        for (const QString &name : names) {
+            ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
+            const QString eachName = name + QStringLiteral("__RepeatEachTargets");
+            const QString each = line.isValid() ? splitRepeatTargets(line, eachName) : QString();
+            if (!each.isEmpty()) {
+                face.svars.insert(eachName, each);
+                face.svars.insert(name, abilityText(line));
             }
         }
         // SUPPORT-N: a Support$ count is written out as targets once the face's SVars are known; the number of

@@ -189,6 +189,14 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
             out.repeatPlayers = p(line, "RepeatPlayers");
             out.repeatCards = p(line, "RepeatCards");
             out.repeatDefined = p(line, "DefinedCards");
+            // RepeatTargeted$ True / Targeted: one pass per chosen target card, the same loop as DefinedCards$ Targeted.
+            // (TargetedPlayer iterates players and stays refused below.)
+            const QString targetedFlag = p(line, "RepeatTargeted");
+            const bool targetedCards =
+                targetedFlag == QLatin1String("True") || targetedFlag == QLatin1String("Targeted");
+            if (targetedCards && out.repeatDefined.isEmpty()) {
+                out.repeatDefined = QStringLiteral("Targeted");
+            }
             out.repeatTypes = p(line, "RepeatTypesFrom");
             out.repeatZone = p(line, "Zone");
             const int sources = !out.repeatPlayers.isEmpty() + !out.repeatCards.isEmpty() +
@@ -206,9 +214,11 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
             rejectParams(line,
                          {QStringLiteral("RepeatSpellAbilities"), QStringLiteral("AmountFromVotes"),
                           QStringLiteral("NextTurnForEachPlayer"), QStringLiteral("RepeatOptionalForEachPlayer"),
-                          QStringLiteral("ChooseOrder"), QStringLiteral("RepeatTargeted"),
-                          QStringLiteral("ClearRememberedBeforeLoop"), QStringLiteral("XMax")},
+                          QStringLiteral("ChooseOrder"), QStringLiteral("ClearRememberedBeforeLoop"), QStringLiteral("XMax")},
                          line.api, r);
+            if (line.has(QStringLiteral("RepeatTargeted")) && !targetedCards) {
+                r << QStringLiteral("param:RepeatEach.RepeatTargeted"); // TargetedPlayer: a pass per player
+            }
             const QString first = p(line, "StartingWith");
             if (!first.isEmpty() && (out.repeatPlayers.isEmpty() ||
                                      (first != QLatin1String("You") && first != QLatin1String("Opponent")))) {
