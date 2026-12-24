@@ -107,18 +107,19 @@ TEST(T8_310ContinuousStaticKeysPart2, GrantedActivatedAbilityWithTwoPicksStaysMa
         << veto.join(',').toStdString();
 }
 
-TEST(T8_310ContinuousStaticKeysPart2, GrantedUntapAbilityWithCounterCostRuns)
+TEST(T8_310ContinuousStaticKeysPart2, GrantedUntapAbilityWithCounterCostStaysManual)
 {
     // Sinking Feeling's carried shape: "{1}, Put a -1/-1 counter on this creature: Untap this creature."
+    // #3026: the activation path doesn't move the counters of a granted ability's cost.
     const QStringList veto = vetoOfLine(granted(QStringLiteral("AB$ Untap | Cost$ 1 AddCounter<1/M1M1>")));
-    EXPECT_TRUE(veto.isEmpty()) << veto.join(',').toStdString();
+    EXPECT_TRUE(veto.contains(QStringLiteral("static-param:Continuous.AddAbility.Untap")))
+        << veto.join(',').toStdString();
 }
 
-TEST(T8_310ContinuousStaticKeysPart2, GrantedCounterCostIsPayableOnlyWhenFixedAndOnTheReceiver)
+TEST(T8_310ContinuousStaticKeysPart2, GrantedCounterCostIsNotPayable)
 {
-    EXPECT_TRUE(grantedCostPayable(QStringLiteral("1 T AddCounter<1/M1M1>")));
-    EXPECT_TRUE(grantedCostPayable(QStringLiteral("T SubCounter<2/AIM>")));
-    // X / All amounts and a counter taken from another host stay manual.
+    EXPECT_FALSE(grantedCostPayable(QStringLiteral("1 T AddCounter<1/M1M1>")));
+    EXPECT_FALSE(grantedCostPayable(QStringLiteral("T SubCounter<2/AIM>")));
     EXPECT_FALSE(grantedCostPayable(QStringLiteral("T SubCounter<X/AIM>")));
     EXPECT_FALSE(grantedCostPayable(QStringLiteral("T SubCounter<All/AIM/OriginalHost/Hankyu>")));
 }

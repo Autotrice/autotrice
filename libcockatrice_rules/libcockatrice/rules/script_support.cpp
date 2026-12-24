@@ -3125,6 +3125,30 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if ((key == QLatin1String("SharedKeywordsZone") || key == QLatin1String("SharedRestrictions")) &&
+            (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
+            // SHARED-KEYWORDS: "creatures you control gain flying if a creature you control has flying". The pump arm
+            // keeps only the KW$ names some card in the zones matching the restriction has (shared helper
+            // sharedKeywordAmong). Judged once, on the zone key.
+            if (key == QLatin1String("SharedKeywordsZone") || !ability.has(QStringLiteral("SharedKeywordsZone"))) {
+                reasons.append(SharedKeywordSpec::parse(ability).unsupported);
+            }
+            continue;
+        }
+        if (key == QLatin1String("KW") && allowed.contains(key) && ability.has(QStringLiteral("SharedKeywordsZone")) &&
+            (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
+            // Each name is looked up among the shared cards. A parameterised family (Protection, Landwalk) names
+            // which keyword is shared only at resolve time; the pump arm refuses to guess there.
+            for (const QString &part : value.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+                const QString name = part.trimmed();
+                QStringList unsupported;
+                if (name != QLatin1String("Protection") && name != QLatin1String("Landwalk") &&
+                    pumpKeywords(name, &unsupported).isEmpty()) {
+                    reasons.append(QStringLiteral("pump-param:KW.") + name);
+                }
+            }
+            continue;
+        }
         if (key == QLatin1String("KW") && allowed.contains(key)) {
             QStringList unsupported;
             pumpKeywords(value, &unsupported);
@@ -6992,7 +7016,8 @@ static bool costBearingPumpKeyword(const QString &keyword)
                Cost::parse(parts[1]).isSupported();
     }
     if (family == QLatin1String("Rebound") || family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
-        family == QLatin1String("Jump-start") || family == QLatin1String("Storm")) {
+        family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
+        family == QLatin1String("Gravestorm")) {
         return noParam; // these have no parameter of their own
     }
     if (family == QLatin1String("Vanishing")) {
@@ -7736,9 +7761,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-NINJUTSU: CardScript::parse expands `Ninjutsu:<cost>` into an activated ChangeZone from the hand,
             // which the `A:` checks judge; `Ninjutsu:<cost>:Commander` adds the same ability from the command zone.
             entry.recognised = true;
-        } else if (line.trimmed() == QLatin1String("Storm")) {
-            // KW-STORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell; the trigger and
-            // its SVars are checked as ordinary lines, so the keyword itself is recognised.
+        } else if (line.trimmed() == QLatin1String("Storm") || line.trimmed() == QLatin1String("Gravestorm")) {
+            // KW-STORM / KW-GRAVESTORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell;
+            // the trigger and its SVars are checked as ordinary lines, so the keyword itself is recognised.
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Devoid")) {
             entry.recognised = true; // KW-DEVOID: colourless in all zones, applied where colours are read (factsOf)
