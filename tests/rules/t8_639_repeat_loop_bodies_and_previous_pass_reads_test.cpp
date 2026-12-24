@@ -25,7 +25,8 @@ TEST(T8639RepeatLoopBodies, PumpAllFromThePassPlayersCountersIsRefused)
 {
     const auto plan = planFor("DB$ PumpAll | ValidCards$ Creature.RememberedPlayerCtrl | NumAtt$ -X | NumDef$ -X",
                               "PlayerCountRemembered$Counters.Poison");
-    EXPECT_FALSE(plan.isSupported());
+    EXPECT_EQ(plan.reasons, (QStringList{"repeat:PumpAll.NumAtt.expr", "repeat:PumpAll.NumDef.expr"}))
+        << plan.reasons.join(",").toStdString();
 }
 
 TEST(T8639RepeatLoopBodies, OtherLinksStillRefuseTheCounterRead)

@@ -2376,19 +2376,36 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
     }
 }
 
-QString describeSkippedLink(const rules::ScriptAbility &link, const QStringList &reasons, const QString &cardName)
+/// The rules text @p link carries, for a notice. Empty when it has none.
+QString linkText(const rules::ScriptAbility &link, const QString &cardName)
 {
     QString text = link.param(QStringLiteral("SpellDescription")).trimmed();
     if (text.isEmpty()) {
         text = link.param(QStringLiteral("StackDescription")).trimmed();
     }
-    if (!text.isEmpty()) {
-        text.replace(QLatin1String("CARDNAME"), cardName);
-        text.replace(QLatin1String("NICKNAME"), cardName);
-        if (text.size() > 160) {
-            text = text.left(157) + QStringLiteral("...");
-        }
+    text.replace(QLatin1String("CARDNAME"), cardName);
+    text.replace(QLatin1String("NICKNAME"), cardName);
+    if (text.size() > 160) {
+        text = text.left(157) + QStringLiteral("...");
+    }
+    return text;
+}
+
+/// What is left to do by hand when the link at @p at of @p chain is skipped: its own text, else that it is the rest of
+/// the text of the link before it (a script often writes the whole effect on the first link).
+QString describeSkippedLink(const QList<rules::ScriptAbility> &chain,
+                            int at,
+                            const QStringList &reasons,
+                            const QString &cardName)
+{
+    const rules::ScriptAbility &link = chain.at(at);
+    if (const QString text = linkText(link, cardName); !text.isEmpty()) {
         return text;
+    }
+    for (int before = at - 1; before >= 0; --before) {
+        if (const QString text = linkText(chain.at(before), cardName); !text.isEmpty()) {
+            return QStringLiteral("the rest of \"%1\"").arg(text);
+        }
     }
     const QString api = link.api.isEmpty() ? QStringLiteral("effect") : link.api;
     if (reasons.isEmpty() || (reasons.size() == 1 && reasons.first() == QStringLiteral("api:") + api)) {
@@ -6672,7 +6689,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             skippedHasTarget = skippedHasTarget || link.has(QStringLiteral("ValidTgts"));
             if (link.api != QLatin1String("Cleanup") && link.api != QLatin1String("DamageResolve") &&
                 link.api != QLatin1String("Nothing")) {
-                skippedWarnings.append(describeSkippedLink(link, linkReasons, spellDisplayName));
+                if (const QString left = describeSkippedLink(chain, at, linkReasons, spellDisplayName);
+                    !skippedWarnings.contains(left)) {
+                    skippedWarnings.append(left);
+                }
                 if (!linkReasons.isEmpty()) {
                     gaplog::recordGaps(game, linkReasons, card->getName(), QStringLiteral("SP"), link.api,
                                        QStringLiteral("resolve"));
@@ -6683,7 +6703,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (!linkReasons.isEmpty()) {
             stoppedAtUnsupported = true;
             skippedHasTarget = skippedHasTarget || link.has(QStringLiteral("ValidTgts"));
-            skippedWarnings.append(describeSkippedLink(link, linkReasons, spellDisplayName));
+            skippedWarnings.append(describeSkippedLink(chain, at, linkReasons, spellDisplayName));
             gaplog::recordGaps(game, linkReasons, card->getName(), QStringLiteral("SP"), link.api,
                                QStringLiteral("resolve"));
             continue;

@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -89,14 +90,17 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"phyresis_outbreak", "Name:Phyresis Outbreak\n"
-                          "ManaCost:2 B\n"
-                          "Types:Sorcery\n"
-                          "A:SP$ Poison | Defined$ Opponent | Num$ 1 | SubAbility$ RepeatPlayers\n"
-                          "SVar:RepeatPlayers:DB$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBDebuff\n"
-                          "SVar:DBDebuff:DB$ PumpAll | ValidCards$ Creature.RememberedPlayerCtrl | NumAtt$ -X | "
-                          "NumDef$ -X\n"
-                          "SVar:X:PlayerCountRemembered$Counters.Poison\n"},
+    {"phyresis_outbreak",
+     "Name:Phyresis Outbreak\n"
+     "ManaCost:2 B\n"
+     "Types:Sorcery\n"
+     "A:SP$ Poison | Defined$ Opponent | Num$ 1 | SubAbility$ RepeatPlayers | "
+     "SpellDescription$ Each opponent gets a poison counter. Then each creature your opponents control get "
+     "-1/-1 for each poison counter its controller has.\n"
+     "SVar:RepeatPlayers:DB$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBDebuff\n"
+     "SVar:DBDebuff:DB$ PumpAll | ValidCards$ Creature.RememberedPlayerCtrl | NumAtt$ -X | "
+     "NumDef$ -X\n"
+     "SVar:X:PlayerCountRemembered$Counters.Poison\n"},
     {"giant", "Name:Test Giant\n"
               "ManaCost:4 G\n"
               "Types:Creature Giant\n"
@@ -268,8 +272,13 @@ TEST_F(PhyresisOutbreakTest, ThePoisonIsGivenAndThePlayersAreToldToDoTheRest)
                 byHand += event.GetExtension(Event_GameLogNotice::ext).reason();
             }
         }
-        EXPECT_NE(byHand.find("finish by hand"), std::string::npos) << byHand;
+        EXPECT_EQ(byHand, "finish by hand: the rest of \"Each opponent gets a poison counter. Then each creature your "
+                          "opponents control get -1/-1 for each poison counter its controller has.\"");
     }
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(poison(players[1]), 1);
 }
 
 } // namespace
