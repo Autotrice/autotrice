@@ -810,6 +810,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_556_jump_start_and_harmonize_granted_to_a_test
   t8_599_loop_amounts_and_remembered_objects_in_loops_test
   t8_597_damage_replacements_with_triggers_and_new_vict_test
+  train_t8_594_choices_votes_and_chosen_numbers_test
   train_t8_595_selector_words_and_target_shapes_test
   twisted_fates_test
   tap_untap_chosen_test

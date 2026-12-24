@@ -532,6 +532,15 @@ public:
             out.counts = false;
             return {};
         }
+        if (!spec.chooserDefined.isEmpty()) {
+            // A single named player (the enchanted permanent's controller) chooses; refuse unless exactly one is found.
+            const QList<Server_Player *> choosers =
+                ctx.definedPlayers && ctx.game ? ctx.definedPlayers(spec.chooserDefined) : QList<Server_Player *>();
+            if (choosers.size() != 1 || choosers.first()->getConceded()) {
+                return refuseBounds(QStringLiteral("can't tell which player chooses"));
+            }
+            spec.chooserId = choosers.first()->getPlayerId();
+        }
         int value = spec.min;
         if (spec.unbounded) {
             // Q3b2: no bounds: any non-negative whole number, asked as one free amount (a whole number only: the
