@@ -561,6 +561,20 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
             continue;
         }
 
+        if (zone == QLatin1String("Hand")) {
+            // A shared reveal of hands (Revelation, Telepathy). A private look at a hand has no event to stand on.
+            if (result.show != Show::Reveal) {
+                result.reasons.append(QStringLiteral("maylookat:zone.Hand"));
+            } else if (selector.isEmpty()) {
+                result.handScope = LookTopStatic::HandScope::All;
+            } else if (selector == QLatin1String("Card.OppOwn")) {
+                result.handScope = LookTopStatic::HandScope::Opponents;
+            } else {
+                result.reasons.append(QStringLiteral("maylookat:selector.") + selector);
+            }
+            continue;
+        }
+
         if (zone != QLatin1String("Library")) {
             // The hand is a hidden zone the server sends only to its owner, so a hand reveal stays manual with its
             // own reason; any other zone has nothing to show.

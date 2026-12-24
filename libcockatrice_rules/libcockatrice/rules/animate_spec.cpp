@@ -173,12 +173,12 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
 }
 
 /// ACTIVATION-ZONE (t8-507): whether every zone an `ActivationZone$` names is one the activation command can
-/// activate from (server_abilities.cpp maps them: the battlefield, hand, graveyard, exile or command zone). A card
-/// kept in exile is activated from there, so `Exile` is not a restriction; a zone the server never activates from is.
+/// activate from. Granted abilities are only offered from the battlefield or exile (matching the trigger zone check),
+/// so any other zone is a restriction that stays manual.
 bool activationZoneReadable(const QString &value)
 {
-    static const QStringList zones = {QStringLiteral("Battlefield"), QStringLiteral("Hand"),
-                                      QStringLiteral("Graveyard"), QStringLiteral("Exile"), QStringLiteral("Command")};
+    static const QStringList zones = {QStringLiteral("Battlefield"),
+                                      QStringLiteral("Exile")};
     for (const QString &raw : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString part = raw.trimmed();
         bool known = false;

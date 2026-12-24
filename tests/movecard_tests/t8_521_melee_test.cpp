@@ -358,10 +358,9 @@ TEST_F(MeleeTest, MeleeLeavesOutAPlaneswalker)
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
     Server_Card *offer = offers(players[0]).first();
-    EXPECT_EQ(offer->getOfferedEventOpponentsAttacked(), 1)
-        << "attacking a planeswalker attacks its controller, counted once";
-    ASSERT_EQ(resolveOffer(players[0], offer), Response::RespOk);
-    EXPECT_EQ(ptOf(melee), "2/2") << "base 1/1, +1/+1 for the planeswalker's controller";
+    EXPECT_EQ(offer->getOfferedEventOpponentsAttacked(), 0)
+        << "attacking a planeswalker does not count as attacking an opponent";
+    EXPECT_EQ(ptOf(melee), "1/1") << "base 1/1, no pump since only a planeswalker was attacked";
 }
 
 } // namespace

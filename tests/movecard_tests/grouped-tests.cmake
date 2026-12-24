@@ -443,6 +443,7 @@ set(MOVECARD_GROUPED_TESTS
     branch_conditionsvar_test
     branch_phasing_rest_test
     cantbecast_forms_test
+    train_t8_198_statics_look_at_hands_haste_for_abilities_rest_test
     train_t8_200_statics_counts_cast_bans_command_zone_test
     cantplayland_test
     cantregenerate_test

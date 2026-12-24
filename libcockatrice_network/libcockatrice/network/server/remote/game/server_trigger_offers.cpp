@@ -634,9 +634,9 @@ void offerTriggers(Server_Game *game,
                             spec.staticRuns = false;
                         }
                     }
-                    // M1-3: Untap and Cleanup have no priority, so a line there that the runner cannot run is never an
+                    // M1-3: Untap has no priority, so a line there that the runner cannot run is never an
                     // ordinary offer either.
-                    if (spec.event == rules::TriggerSpec::Event::Phase && (spec.phase == 0 || spec.phase == 11) &&
+                    if (spec.event == rules::TriggerSpec::Event::Phase && spec.phase == 0 &&
                         !spec.staticRuns) {
                         spec.unsupported.append(QStringLiteral("chain"));
                     }
@@ -730,6 +730,16 @@ void offerTriggers(Server_Game *game,
         for (const QString &name : buff.addTriggers) {
             const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
+            const QString triggerZones = line.param(QStringLiteral("TriggerZones")).trimmed();
+            if (!triggerZones.isEmpty()) {
+                bool here = false; // only a trigger naming Battlefield watches from it
+                for (const QString &raw : triggerZones.split(QLatin1Char(','))) {
+                    here = here || raw.trimmed() == QStringLiteral("Battlefield");
+                }
+                if (!here) {
+                    spec.unsupported.append(QStringLiteral("zone")); // never matches here
+                }
+            }
             if (!rules::checkTriggerLine(*granter.face, line).isEmpty()) {
                 spec.unsupported.append(QStringLiteral("chain")); // never matches
             }
@@ -2249,7 +2259,7 @@ void offerTriggers(Server_Game *game,
                         // controllers) this watcher's controller attacked in this declaration.
                         QSet<int> defenders;
                         for (const auto &declared : event.declared) {
-                            if (declared.controllerId == event.controllerId) {
+                            if (declared.controllerId == event.controllerId && declared.defenderCardId < 0) {
                                 defenders.insert(declared.defenderPlayerId);
                             }
                         }
@@ -2261,7 +2271,7 @@ void offerTriggers(Server_Game *game,
                         // history records the defender the same way).
                         QSet<int> defenders;
                         for (const auto &declared : event.declared) {
-                            if (declared.controllerId == event.controllerId) {
+                            if (declared.controllerId == event.controllerId && declared.defenderCardId < 0) {
                                 defenders.insert(declared.defenderPlayerId);
                             }
                         }

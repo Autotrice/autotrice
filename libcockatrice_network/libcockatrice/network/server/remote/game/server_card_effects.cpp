@@ -9237,6 +9237,26 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
                 subjects = matching;
+            } else if (!plan.definedValid.isEmpty()) {
+                // `DefinedCards$ Remembered.<selector>`: only the remembered cards the selector matches get a pass.
+                // The earlier links are planned but not run, so a card is read where it was (last-known state).
+                const rules::ValidSelector selector = rules::ValidSelector::parse(plan.definedValid);
+                QList<Server_Card *> matching;
+                for (Server_Card *each : std::as_const(subjects)) {
+                    rules::CardFacts facts = factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+                    facts.rememberedKnown = true;
+                    facts.isRemembered = true;
+                    const rules::Match m = selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return refuseRepeat(QStringLiteral("repeat:RepeatEach.cards-unknown"),
+                                            QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                                .arg(nameOf(each), plan.definedValid));
+                    }
+                    if (m == rules::Match::Yes) {
+                        matching.append(each);
+                    }
+                }
+                subjects = matching;
             }
             if (plan.chooseOrder && subjects.size() > 1) {
                 // ChooseOrder$ True on a remembered loop: the caster orders the cards before the passes are

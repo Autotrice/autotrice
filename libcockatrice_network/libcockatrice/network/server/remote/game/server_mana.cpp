@@ -4023,6 +4023,16 @@ void considerCostStatic(CostChanges &out,
     if (forSpecialAction != (mod.applies == rules::CostModifier::Applies::SpecialAction)) {
         return;
     }
+    if (forSpecialAction && mod.applies == rules::CostModifier::Applies::SpecialAction) {
+        const bool foretellStatic = mod.specialActionKind == rules::CostModifier::SpecialActionKind::Foretell;
+        const bool morphUpStatic = mod.specialActionKind == rules::CostModifier::SpecialActionKind::MorphUp;
+        if (foretellStatic && !castFacts.turnUpKeyword.isEmpty()) {
+            return;
+        }
+        if (morphUpStatic && castFacts.turnUpKeyword != QLatin1String("Morph")) {
+            return;
+        }
+    }
     // COST-S1: a static prices spells or activated abilities; the one being priced decides which it is.
     if (mod.applies == (forAbility ? rules::CostModifier::Applies::Spell : rules::CostModifier::Applies::Ability)) {
         return;

@@ -231,6 +231,7 @@ set(MOVECARD_STANDARD_TESTS
   combat_damage_toughness_test
   combat_damage_undo_test
   combat_pt_in_play_test
+  combat_undo_attack_bonus_test
   combat_no_damage_test
   combat_restrictions_test
   combat_rules_rest_test
@@ -754,6 +755,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_150_key_sharedrestrictions_param_across_4_effects_test
   t8_079_card_valued_references_attachedto_test
   t8_231_cast_and_cost_statics_remaining_forms_reducec_p2_test
+  train_t8_198_statics_look_at_hands_haste_for_abilities_rest_test
   train_t8_109_combat_static_whose_gate_or_selector_the_test
   train_t8_200_statics_counts_cast_bans_command_zone_test
   t8_419_zone_filters_on_mass_effects_test
@@ -848,6 +850,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_598_costs_with_exile_sacrifice_forage_and_evidence_test
   train_t8_601_zone_moves_with_shuffles_and_defined_players_test
   t8_646_new_mechanics_and_one_off_effects_test
+  t8_650_repeat_loops_optional_passes_and_defined_cards_test
   t8_628_zone_moves_entering_under_control_or_attacking_test
   train_t8_605_conditions_and_amounts_read_after_an_earlier_test
   twisted_fates_test

@@ -97,17 +97,24 @@ const char *kScripts[][2] = {
              "A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ DBSearch\n"
              "SVar:DBSearch:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature | "
              "ChangeNum$ 1 | GainControl$ Targeted | Tapped$ True\n"},
+    {"betray", "Name:Test Betray\nManaCost:1 B\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | "
+               "RememberChanged$ True | SubAbility$ DBChoose\n"
+               "SVar:DBChoose:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ DBMove\n"
+               "SVar:DBMove:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Battlefield | "
+               "Defined$ Remembered | GainControl$ ChosenPlayer | SubAbility$ DBClean\n"
+               "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ramp"}) {
+    for (const char *name : {"Test Ramp", "Test Betray"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
     }
-    for (int i = 0; i < 36; ++i) {
+    for (int i = 0; i < 32; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -236,6 +243,21 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
+    static Response::ResponseCode
+    arrowToCard(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
     static int count(const Server_Player *player, const char *zone, const QString &name)
     {
         int found = 0;
@@ -268,6 +290,18 @@ TEST_F(T8628Test, SearchGainControlNamedPlayerIsSupported)
     EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature | "
                         "ChangeNum$ 1 | GainControl$ Opponent")
                     .contains(QStringLiteral("param:ChangeZone.GainControl")));
+}
+
+TEST_F(T8628Test, RememberedCardReturnsUnderChosenPlayerIsSupported)
+{
+    const auto face = rules::CardScript::parse(QString::fromLatin1(kScripts[2][1])).faces[0];
+    for (const auto &a : rules::checkSupport(face).abilities) {
+        EXPECT_TRUE(a.supported) << a.source.toStdString();
+    }
+    auto reasons = [](const char *line) { return rules::checkAbilityLink(rules::ScriptAbility::parse(line)); };
+    EXPECT_FALSE(reasons("DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Hand | Defined$ Remembered | "
+                         "GainControl$ ChosenPlayer")
+                     .isEmpty());
 }
 
 TEST_F(T8628Test, SearchedCardEntersUnderTheTargetedPlayersControl)
@@ -305,4 +339,30 @@ TEST_F(T8628Test, SearchedCardEntersUnderTheTargetedPlayersControl)
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), before);
+}
+
+TEST_F(T8628Test, ExiledCardReturnsUnderTheChosenOpponentsControl)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Betray"), ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(arrowToCard(players[0], spell, bear), Response::RespOk);
+    const int before = count(players[0], ZoneNames::TABLE, "Test Bear");
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
+    const Event_PromptRequest request = requestOf(asked);
+    ASSERT_GT(request.prompt().options_size(), 0);
+    Command_PromptResponse reply;
+    reply.set_prompt_id(request.prompt().prompt_id());
+    reply.add_option(0);
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(reply, rc, done), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), before - 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear") + count(players[2], ZoneNames::TABLE, "Test Bear"), 1);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), before);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear") + count(players[2], ZoneNames::TABLE, "Test Bear"), 0);
 }
