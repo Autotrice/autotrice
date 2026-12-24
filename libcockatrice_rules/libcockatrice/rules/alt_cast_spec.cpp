@@ -737,6 +737,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     out.blitz = line.param(QStringLiteral("Blitz")).trimmed() == QLatin1String("True");
     out.dash = line.param(QStringLiteral("Dash")).trimmed() == QLatin1String("True");
     out.impending = line.param(QStringLiteral("Impending")).trimmed() == QLatin1String("True");
+    out.warp = line.param(QStringLiteral("Warp")).trimmed() == QLatin1String("True");
     out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
     out.mutate = line.param(QStringLiteral("Mutate")).trimmed() == QLatin1String("True");
     out.awaken = line.param(QStringLiteral("Awaken")).trimmed() == QLatin1String("True");
@@ -745,7 +746,8 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
         "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Emerge",    "Blitz",
         "Overload",    "Awaken",          "StackDescription",  "Dash",        "Impending", "Mutate",
-        "CastMode"};
+        "CastMode",
+        "Warp"};
     for (const auto &pair : line.params) {
         if (pair.first == QLatin1String("Announce")) {
             continue; // read below: a hint for X, which the cost itself must fill
@@ -827,6 +829,9 @@ bool AlternativeCostStatic::isCastMode(const QString &mode) const
     }
     if (mode == QLatin1String("Dash")) {
         return dash;
+    }
+    if (mode == QLatin1String("Warp")) {
+        return warp;
     }
     if (mode == QLatin1String("Surge")) {
         return surge;

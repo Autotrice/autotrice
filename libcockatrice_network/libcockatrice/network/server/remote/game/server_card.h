@@ -513,6 +513,9 @@ struct CardRulesState
     /// KW-IMPENDING, server-only: CostPayer charged the card's impending cost (CR 702.176), so it enters with time
     /// counters and is not a creature while it has one. Z, R, U as evoked; kept on the battlefield.
     bool impended = false;
+    /// KW-WARP, server-only: CostPayer charged the card's warp cost (CR 702.185), so it is exiled at the next end step.
+    /// Z, R, U as evoked.
+    bool warped = false;
     /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
     /// text. Z, R, U as evoked.
     bool overloaded = false;
@@ -1394,6 +1397,14 @@ public:
     void setImpended(bool value)
     {
         rules.impended = value;
+    }
+    bool isWarped() const
+    {
+        return rules.warped;
+    }
+    void setWarped(bool value)
+    {
+        rules.warped = value;
     }
     void setBlitzed(bool value)
     {

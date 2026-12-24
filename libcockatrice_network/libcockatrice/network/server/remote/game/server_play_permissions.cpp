@@ -1179,6 +1179,9 @@ QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScri
         if (g.playerId != playerId || book.liveLimitSpent(g.limitGroup) || !gateHolds(game, library, g)) {
             continue;
         }
+        if (g.laterTurnOnly && g.epoch == game->getTurnHistoryEpoch()) {
+            continue; // WARP: not on the turn the card was exiled
+        }
         // A face-down exiled card the player may play is one they may look at: the list is theirs alone.
         if (g.zone == ZoneNames::EXILE) {
             if (const Server_Card *card = findCard(game, g.cardPlayerId, g.zone, g.cardId);

@@ -91,6 +91,8 @@ struct PlayPermission
     /// cast through it is priced by the mode's alternative cost, never the normal cost.
     QString castMode;
     bool withFlash = false; ///< MayPlayWithFlash$ True: a spell cast with it may be cast at instant speed
+    /// MayPlayLaterTurn$ True: listed only once the turn it was granted in (epoch) is over (Warp)
+    bool laterTurnOnly = false;
     int cardZoneChanges =
         -1; ///< with card: its Server_Card::getZoneChanges() when granted; a later visit doesn't count
     QPointer<QObject> source; ///< WhileSource grants: the source itself, so one that came back doesn't keep them

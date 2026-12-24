@@ -3482,7 +3482,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.mutateRecorded ||
+         record.dashRecorded || record.impendRecorded || record.warpRecorded || record.overloadRecorded || record.mutateRecorded ||
          record.kickRecorded ||
          record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
@@ -3519,6 +3519,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.mutateRecorded) {
                     spell->setMutateCast(false);
+                }
+                if (record.warpRecorded) {
+                    spell->setWarped(false);
                 }
                 if (record.overloadRecorded) {
                     spell->setOverloaded(false);
@@ -5558,6 +5561,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     if (dashAlts.size() == 1 && dashAlts.first().dash) {
                         castFacts.modes.insert(QStringLiteral("Dash"));
                     }
+                    if (dashAlts.size() == 1 && dashAlts.first().warp) {
+                        castFacts.modes.insert(QStringLiteral("Warp"));
+                    }
                 }
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
                                       PricedFor::Spell, castFacts);
@@ -5624,7 +5630,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
         }
         if (alts.size() > 1 && std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) {
-                return alt.dash || alt.impending;
+                return alt.dash || alt.impending || alt.warp;
             })) {
             // The request only says "an alternative cost": with dash beside another, which one is meant is not known.
             gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
@@ -5753,6 +5759,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.blitzCharged = chosen->blitz;
         result.dashCharged = chosen->dash;
         result.impendCharged = chosen->impending;
+        result.warpCharged = chosen->warp;
         result.overloadCharged = chosen->overload;
         result.mutateCharged = chosen->mutate;
         awakenChosen = chosen->awaken;
@@ -7371,6 +7378,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.mutateCharged) {
         spell->setMutateCast(true);
         record.mutateRecorded = true;
+    }
+    if (result.warpCharged) {
+        spell->setWarped(true);
+        record.warpRecorded = true;
     }
     if (result.overloadCharged) {
         spell->setOverloaded(true);

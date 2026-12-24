@@ -445,7 +445,7 @@ inline bool rsame(const serverrules::PlayPermission &a, const serverrules::PlayP
            rsame(a.limitGroup, b.limitGroup) && rsame(a.card, b.card) && rsame(a.withoutManaCost, b.withoutManaCost) &&
            rsame(a.ignoreColor, b.ignoreColor) && rsame(a.ignoreType, b.ignoreType) &&
            rsame(a.altManaCost, b.altManaCost) && rsame(a.lapseEpoch, b.lapseEpoch) &&
-           rsame(a.exileAfter, b.exileAfter) && rsame(a.withFlash, b.withFlash) &&
+           rsame(a.exileAfter, b.exileAfter) && rsame(a.withFlash, b.withFlash) && rsame(a.laterTurnOnly, b.laterTurnOnly) &&
            rsame(a.cardZoneChanges, b.cardZoneChanges) && rsame(a.source, b.source) &&
            rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.gate, b.gate) && rsame(a.castMode, b.castMode);
 }

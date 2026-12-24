@@ -443,6 +443,7 @@ private:
                 g.ignoreType = m.spec.ignoreType;
                 g.exileAfter = m.spec.exileAfter;
                 g.withFlash = m.spec.withFlash;
+                g.laterTurnOnly = m.spec.laterTurn;
                 g.gate = m.gate;
                 if (m.whileControlled) {
                     g.sourceCardId = m.whileControlled->getId();
