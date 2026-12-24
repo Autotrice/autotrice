@@ -140,13 +140,9 @@ jobs:
           # Tier A = the synthetic 4-player pod (clean-room scripts in tests/sim/fixtures), 8 turns x 3
           # fixed seeds. Run it as its own step so a 4P runtime regression is named in the job log, with
           # per-game telemetry and wall time. Tier B needs FORGE_CARDSFOLDER and stays out of CI.
-          start=$(date +%s)
-          rc=0
-          build/tests/sim/sim_runner --gtest_filter='*TierASyntheticPod*' || rc=$?
-          echo "sim_runner Tier A wall time: $(( $(date +%s) - start )) s (exit $rc)"
-          mkdir -p reports
-          echo "$rc" > reports/sim-gate
-          exit "$rc"
+          # "Run tests" leaves these three games to this step, which plays them one at a time.
+          python3 .ci/server_test_shards.py gate \
+            --index ${{ strategy.job-index }} --count ${{ strategy.job-total }}
 
       - name: "Add build times to the report"
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

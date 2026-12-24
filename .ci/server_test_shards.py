@@ -7,6 +7,7 @@ test comes from CTest, so a new test file is picked up as soon as CMake knows it
   libs    print the ninja targets of one part of the objects that several shards need
   shard   print the ninja targets of one shard
   test    run the CTest entries of one shard and write a report
+  gate    run the sim gate, which `test` leaves out, and write a report
   verify  read the reports of every shard and fail unless together they ran every test exactly once
 
 Every job configures the same commit and computes the same plan, so the jobs do not have to pass a plan around;
@@ -27,12 +28,13 @@ from pathlib import Path
 NOT_BUILT = "_NOT_BUILT"  # gtest_discover_tests() registers <program>_NOT_BUILT until the program is built
 SERVER_LIB = "liblibcockatrice_network_server_remote.a"
 SIM_PROGRAM = "sim_runner"
+GATE = "TierASyntheticPod"  # part of the names of the sim gate's tests
 
 # Rough costs in hundredths of a CPU second. They only decide how even the shards are, never what is built or run.
 # Whole numbers on purpose: every job works the plan out again, and the rounding of a sum of fractions depends on
 # the order of the terms, which differs from one Python process to the next.
 LINK_COST = 190
-SIM_COST = 110000  # three long games, played once by ctest and again by the sim gate
+SIM_COST = 110000  # three long games, one after the other, while the other cores idle
 
 
 def fail(message):
@@ -213,23 +215,13 @@ def run_shard(args):
     # Tests that are not in a program of ours (a CMake script, for example) exist on every shard. The first runs them.
     wanted = [t for t in list_tests(args.build_dir, "-LE", "bench") if not t["name"].endswith(NOT_BUILT)]
     loose = sorted(t["name"] for t in wanted if program_of(t, plan) is None)
-    skip = [re.escape(n) for n in loose] if args.index else []
+    gate = sorted(t["name"] for t in wanted if GATE in t["name"] and program_of(t, plan) in mine)
+    skip = [re.escape(n) for n in [*gate, *(loose if args.index else [])]]
     options = ["-LE", "bench", "-E", f"^({'|'.join(['.*' + NOT_BUILT, *skip])})$"]
     expected = collections.Counter(t["name"] for t in wanted if args.index == 0 or program_of(t, plan) is not None)
+    expected -= collections.Counter(gate)
 
-    reports = Path(args.reports)
-    reports.mkdir(parents=True, exist_ok=True)
-    junit = (reports / f"junit-{args.index}.xml").resolve()
-    command = ["ctest", "--test-dir", args.build_dir, "--output-on-failure", "-j", str(os.cpu_count())]
-    code = subprocess.run([*command, *options, "--output-junit", str(junit)]).returncode
-
-    ran, failed, skipped = collections.Counter(), [], 0
-    for case in ET.parse(junit).getroot().iter("testcase"):
-        ran[case.get("name")] += 1
-        if case.get("status") == "fail":
-            failed.append(case.get("name"))
-        elif case.get("status") != "run":
-            skipped += 1
+    ran, failed, skipped, code = run_ctest(args, "--output-on-failure", "-j", str(os.cpu_count()), *options)
     report = {
         "index": args.index,
         "count": args.count,
@@ -238,17 +230,44 @@ def run_shard(args):
         "all_programs": sorted(programs),
         "programs": sorted(programs & mine),
         "loose": loose,
+        "gate": gate,
         "expected": expected,
         "ran": ran,
-        "failed": sorted(failed),
+        "failed": failed,
         "skipped": skipped,
         "ctest_exit": code,
     }
-    (reports / f"shard-{args.index}.json").write_text(json.dumps(report))
+    (Path(args.reports) / f"shard-{args.index}.json").write_text(json.dumps(report))
     print(f"Shard {args.index + 1}/{args.count}: {len(report['programs'])} programs, {sum(ran.values())} tests")
     if ran != expected:
         fail(f"the tests that ran differ from the tests that exist: {dict((expected - ran) + (ran - expected))}")
     sys.exit(code)
+
+
+def run_gate(args):
+    """Plays the sim gate's games one at a time and shows all of their output."""
+    ran, failed, skipped, code = run_ctest(args, "-V", "-R", GATE)
+    report = {"ran": ran, "failed": failed, "skipped": skipped, "ctest_exit": code}
+    (Path(args.reports) / "sim-gate.json").write_text(json.dumps(report))
+    if not ran:
+        fail("the sim gate has no tests")
+    sys.exit(code)
+
+
+def run_ctest(args, *options):
+    reports = Path(args.reports)
+    reports.mkdir(parents=True, exist_ok=True)
+    junit = (reports / f"junit-{args.command}-{args.index}.xml").resolve()
+    command = ["ctest", "--test-dir", args.build_dir, *options, "--output-junit", str(junit)]
+    code = subprocess.run(command).returncode
+    ran, failed, skipped = collections.Counter(), [], 0
+    for case in ET.parse(junit).getroot().iter("testcase"):
+        ran[case.get("name")] += 1
+        if case.get("status") == "fail":
+            failed.append(case.get("name"))
+        elif case.get("status") != "run":
+            skipped += 1
+    return ran, sorted(failed), skipped, code
 
 
 def program_of(test, plan):
@@ -299,24 +318,28 @@ def verify(args):
         if sum(r["ran"].get(name, 0) for r in reports) != 1:
             gaps.append(f"{name} did not run exactly once")
 
+    gates = [json.loads(p.read_text()) for p in sorted(Path(args.reports).rglob("sim-gate.json"))]
+    planned = collections.Counter(name for r in reports for name in r["gate"])
+    if not planned or [g["ran"] for g in gates] != [planned]:
+        gaps.append(f"the sim gate should have run once, with these tests: {sorted(planned)}")
+
     # Did everything pass?
     for r in reports:
         if r["ctest_exit"] or r["failed"]:
             failures.append(f"shard {r['index'] + 1}: {len(r['failed'])} failed tests, ctest exit {r['ctest_exit']}")
-    gates = [p.read_text().strip() for p in Path(args.reports).rglob("sim-gate")]
-    if gates != ["0"]:
-        failures.append(f"the sim gate should have passed once; its exit codes: {gates}")
+    if any(g["ctest_exit"] or g["failed"] or g["skipped"] for g in gates):
+        failures.append("the sim gate did not pass")
 
-    total = sum(sum(r["ran"].values()) for r in reports)
+    total = sum(sum(r["ran"].values()) for r in [*reports, *gates])
     programs = f"{len(owners)} of {len(everything)} test programs"
     lines = [f"{total} tests from {programs}, on {len(reports)} of {count} shards."]
-    skipped = sum(r["skipped"] for r in reports)
+    skipped = sum(r["skipped"] for r in [*reports, *gates])
     complete = f"Complete: every test CTest knows was run exactly once ({skipped} of them skip themselves here)."
     lines += ["", complete] if not gaps else ["", "NOT complete:"]
     lines += [f"- {p}" for p in gaps]
     lines += ["", "Everything that ran passed."] if not failures else ["", "Not everything passed:"]
     lines += [f"- {p}" for p in failures]
-    failed = sorted(name for r in reports for name in r["failed"])
+    failed = sorted(name for r in [*reports, *gates] for name in r["failed"])
     if failed:
         lines += ["", f"Failed tests ({len(failed)}):", "```", *failed, "```"]
     print("\n".join(lines))
@@ -347,10 +370,11 @@ def print_targets(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, function in (("libs", print_targets), ("shard", print_targets), ("test", run_shard), ("verify", verify)):
+    functions = {"libs": print_targets, "shard": print_targets, "test": run_shard, "gate": run_gate, "verify": verify}
+    for name, function in functions.items():
         command = commands.add_parser(name)
         command.set_defaults(function=function)
-        if name in ("test", "verify"):
+        if name in ("test", "gate", "verify"):
             command.add_argument("--reports", default="reports")
         if name != "verify":
             command.add_argument("--build-dir", default="build")
