@@ -5919,26 +5919,37 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 PromptSpec spec;
                 const QString controllerParam = link.param(QStringLiteral("Controller")).trimmed();
                 spec.kind = PromptSpec::Confirm;
+                // CopySpellAbility `Controller$ TargetedController`: the target permanent's controller decides, read
+                // like the other target-controller deciders below (the targets aren't known during prompt expansion).
+                const bool copyTargetCtrl = link.api == QLatin1String("CopySpellAbility") &&
+                                            controllerParam == QLatin1String("TargetedController");
                 const bool forTargetCtrl =
-                    targetControllerDecides ||
+                    targetControllerDecides || copyTargetCtrl ||
                     link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") ||
                     link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController");
                 if (link.api == QLatin1String("CopySpellAbility") && !controllerParam.isEmpty() &&
-                    controllerParam != QLatin1String("You")) {
+                    controllerParam != QLatin1String("You") && !copyTargetCtrl) {
+                    const QString earlierRefusal = definedRefusal;
+                    definedRefusal.clear();
                     const QList<Server_Player *> copyControllers = definedPlayers(controllerParam);
                     QString why = definedRefusal;
-                    definedRefusal.clear();
-                    if (why.isEmpty()) {
-                        if (copyControllers.size() == 1) {
-                            spec.responderId = copyControllers.first()->getPlayerId();
-                        } else {
-                            why = QStringLiteral("this effect needs one player to decide whether to copy");
-                        }
+                    definedRefusal = earlierRefusal;
+                    if (why.isEmpty() && copyControllers.size() > 1) {
+                        why = QStringLiteral("this effect needs one player to decide whether to copy");
                     }
                     if (!why.isEmpty()) {
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, link.api, why,
+                                          QStringLiteral("resolve"));
                         halted = true;
                         prompts.refusal = why;
                         return;
+                    }
+                    if (copyControllers.isEmpty()) {
+                        // The named player has left the game: nobody is left to choose, so the copy is declined.
+                        run = false;
+                        choiceResolvedToNoOp = true;
+                    } else {
+                        spec.responderId = copyControllers.first()->getPlayerId();
                     }
                 }
                 if (forTargetCtrl) {
