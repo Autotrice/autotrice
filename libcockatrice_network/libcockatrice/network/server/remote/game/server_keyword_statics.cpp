@@ -1152,7 +1152,8 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
                 }
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);
-                } else if (keyword.startsWith(QLatin1String("Affinity"))) {
+                } else if (keyword.startsWith(QLatin1String("Affinity")) || keyword.trimmed() == QLatin1String("Undaunted")) {
+                    // CR 702.41b / 702.125b: repeats are cumulative; the list names each keyword once
                     result.repeated = true;
                 }
             }

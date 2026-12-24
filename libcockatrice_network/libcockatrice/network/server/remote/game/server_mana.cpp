@@ -4303,7 +4303,7 @@ CostChanges costChanges(Server_Game *game,
             }
         }
     }
-    // STACK-AFFINITY: plus the Affinity a battlefield static gives this spell while it is on the stack. Affinity from
+    // STACK-AFFINITY: plus the Affinity a battlefield static gives this spell while it is on the stack. Affinity or Undaunted from
     // two grantors adds up (CR 702.41b) but the granted list names each keyword once, so a repeat is left to the payer.
     if (forSpell && !spell->getFaceDown()) {
         const GrantedKeywords granted = grantedStackKeywordsOf(game, library, spell);
@@ -4311,7 +4311,7 @@ CostChanges costChanges(Server_Game *game,
             out.vetoer = spell->getName();
         }
         for (const QString &keyword : granted.keywords) {
-            if (keyword.startsWith(QLatin1String("Affinity"))) {
+            if (keyword.startsWith(QLatin1String("Affinity")) || keyword.trimmed() == QLatin1String("Undaunted")) {
                 keywords.append(keyword);
             }
         }
