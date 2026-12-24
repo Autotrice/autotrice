@@ -194,6 +194,11 @@ struct GrantedManaLine
     const CardFace *grantor = nullptr;
 };
 
+/// The reasons the activate path can't run the chain of @p line, a granted activated ability whose SVars are on
+/// @p grantor. A Mana line that is no mana ability is judged as the stack resolves it, like a printed one.
+/// @p remembers says the host keeps cards the chain can read (an Effect's emblem).
+QStringList checkGrantedChain(const CardFace &grantor, const ScriptAbility &line, bool remembers = false);
+
 /// One granted line as a ManaAbility whose `source` is @p key. A rider (`SubAbility$`) or an activation condition is
 /// reported unsupported: both read the grantor's SVars at tap time and the mana path reads the permanent's own face.
 ManaAbility parseGrantedMana(const CardFace &grantor, const ScriptAbility &line, const QString &key);

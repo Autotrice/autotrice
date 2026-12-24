@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "animate_spec.h"
 
+#include "ability_facts.h"
 #include "ability_grant.h"
 #include "attach_spec.h"
 #include "combat_restriction.h"
@@ -219,7 +220,7 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             refuse(spec, QStringLiteral("grants:Abilities.unparsed"));
             continue;
         }
-        if (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected")) {
+        if (isManaAbility(scratch, line)) {
             // GRANTED-MANA: the mana path reads a buff's mana lines like a static's AddAbility$ ones; a rider, a
             // condition or a limit it can't place on the receiver stays manual.
             const ManaAbility mana = parseGrantedMana(scratch, line, name);
@@ -275,7 +276,7 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }
-        const QStringList why = checkAbilityChain(scratch, line);
+        const QStringList why = checkGrantedChain(scratch, line);
         for (const QString &reason : why) {
             refuse(spec, reason);
         }

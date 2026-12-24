@@ -16,6 +16,7 @@
 #include "server_rules_support.h"
 
 #include <QRegularExpression>
+#include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -328,16 +329,17 @@ void noteActivation(Server_Player *player,
                     const rules::CardScriptLibrary &library,
                     Server_Card *source,
                     Server_Card *token,
+                    const rules::CardFace &face,
                     const rules::ScriptAbility &ability,
                     const rules::ActivationRestriction &restriction)
 {
-    const bool loyalty = rules::isLoyaltyAbility(ability);
-    // A loyalty ability is never a mana ability (CR 605.1a), so one that adds mana is noted like any other (#2846).
-    if (!loyalty && (ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ManaReflected"))) {
-        return; // whether a Mana line is a mana ability is not judged here (checkAbility keeps printed ones out)
+    // A mana ability is noted where it is tapped for mana (server_mana). A Mana line that targets or is a loyalty
+    // ability is not one (CR 605.1a) and is noted here like any other (#2846).
+    if (rules::isManaAbility(face, ability)) {
+        return;
     }
     QStringList kinds = activationKindsOfCost(rules::Cost::parse(ability.param(QStringLiteral("Cost"))));
-    if (loyalty) {
+    if (rules::isLoyaltyAbility(ability)) {
         kinds.append(QStringLiteral("Loyalty"));
     }
     static const QRegularExpression xInCost(QStringLiteral("(^|[ <])X([ >/]|$)"));
@@ -792,7 +794,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     if (restriction.powerUp || restriction.oncePerGame) {
         source->exhaust(exhaustKey, token);
     }
-    noteActivation(player, library, source, token, ability, restriction);
+    noteActivation(player, library, source, token, face, ability, restriction);
     if (combatNumberUnsure) {
         result.advisory = QStringLiteral("normally only in the turn's first combat");
     }
@@ -953,7 +955,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (restriction.oncePerGame) {
         source->exhaust(QStringLiteral("G:%1").arg(key), token);
     }
-    noteActivation(player, library, source, token, granted.line, restriction);
+    noteActivation(player, library, source, token, *granted.face, granted.line, restriction);
     if (loyaltyAbility || restriction.sorcerySpeed) {
         const int phase = game->getActivePhase();
         bool otherOnStack = false;
