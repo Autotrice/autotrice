@@ -5,14 +5,13 @@
  * of them rebuilds the tests with or without this file; a rarer header would make its changes rebuild them all.
  */
 
-#include "qtcore_pch.h"
-
 #include "../../tests/movecard_tests/server_test_helpers.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "qtcore_pch.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
