@@ -162,13 +162,16 @@ public:
         if (!stack) {
             return;
         }
-        // The original's arrows, by whoever drew them: each copy gets the same targets.
+        // The original's arrows from the original spell's controller only (other players' arrows are just pointers).
+        Server_Player *originalController =
+            original->getZone() ? qobject_cast<Server_Player *>(original->getZone()->getPlayer()) : caster;
+        if (!originalController) {
+            originalController = caster;
+        }
         QList<Server_Arrow *> originalArrows;
-        for (auto *player : game->getPlayers()) {
-            for (Server_Arrow *arrow : player->getArrows()) {
-                if (arrow->getStartCard() == original) {
-                    originalArrows.append(arrow);
-                }
+        for (Server_Arrow *arrow : originalController->getArrows()) {
+            if (arrow->getStartCard() == original) {
+                originalArrows.append(arrow);
             }
         }
         QVariantList ids;
@@ -206,6 +209,9 @@ public:
             copy->setDashed(original->isDashed());
             copy->setGiftPromisedTo(original->getGiftPromisedTo());
             copy->setForetoldEpoch(original->getForetoldEpoch());
+            copy->setOverloaded(original->isOverloaded());
+            copy->setEvoked(original->isEvoked());
+            copy->setSurged(original->isSurged());
             if (original->getCastModesChosen()) {
                 copy->setCastModes(original->getCastModes());
             }
@@ -405,18 +411,16 @@ QString forEachTargets(const rules::CopySpec &spec,
     if (!restriction.isSupported() || !restriction.hasCards || restriction.cards.usesX()) {
         return QStringLiteral("can't tell what %1 could target; copy by hand").arg(nameOf(spell));
     }
-    QList<const Server_Card *> already;
-    for (auto *player : ctx.game->getPlayers()) {
-        for (const Server_Arrow *arrow : player->getArrows()) {
-            if (arrow->getStartCard() == spell) {
-                already.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
-            }
-        }
-    }
     Server_Player *spellController =
         spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : ctx.caster;
     if (!spellController) {
         spellController = ctx.caster;
+    }
+    QList<const Server_Card *> already;
+    for (const Server_Arrow *arrow : spellController->getArrows()) {
+        if (arrow->getStartCard() == spell) {
+            already.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
+        }
     }
     for (Server_Player *owner : ctx.players) {
         // permanentsOf leaves out a phased-out permanent, which can't be targeted (CR 702.26b). A face-down
@@ -514,11 +518,10 @@ public:
                     "draw an arrow from this to the spell or ability on the stack to copy, then resolve");
             }
             int targetCount = 0;
-            for (auto *player : ctx.game->getPlayers()) {
-                for (const Server_Arrow *arrow : player->getArrows()) {
-                    if (arrow->getStartCard() == ctx.targetCard) {
-                        ++targetCount;
-                    }
+            Server_Player *targetOwner = ctx.targetController ? ctx.targetController : ctx.caster;
+            for (const Server_Arrow *arrow : targetOwner->getArrows()) {
+                if (arrow->getStartCard() == ctx.targetCard) {
+                    ++targetCount;
                 }
             }
             if (!targetTypeAllows(spec.targetTypeSpec, ctx.targetCard, ctx.targetController, ctx.caster, ctx.library,

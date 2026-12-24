@@ -365,3 +365,21 @@ TEST(ManaCostSelfLeaves, OtherFormsStayManualWithTheirPartNamed)
     EXPECT_FALSE(manaReasons("T Exile<1/CARDNAME> Sac<1/CARDNAME>").isEmpty()) << "two self-leaving parts";
     EXPECT_EQ(manaReasons("T ExileFromGrave<X/Card>"), QStringList{QStringLiteral("mana-cost:ExileFromGrave<X/Card>")});
 }
+
+TEST(PlanPayment, SetCostFloorStillAppliesWhenPhyrexianShardsArePaidWithLife)
+{
+    // CR 601.2f: life-or-mana is chosen before the RaiseTo floor applies, so a life-paid spell still costs {3}.
+    const CostModifier sphere = CostModifier::parseSetCost(ScriptAbility::parse(
+        QStringLiteral("Mode$ SetCost | ValidCard$ Card | Type$ Spell | Amount$ 3 | RaiseTo$ True")));
+    const ManaPool plenty = pool(0, 0, 3, 0, 0, 3);
+
+    const Cost dismember = applyCostModifiers(cost("1 BP BP"), {sphere});
+    EXPECT_EQ(checkPayment(dismember, plenty, pay(pool(0, 0, 0, 0, 0, 3), 4)), QString());
+    EXPECT_NE(checkPayment(dismember, plenty, pay(pool(0, 0, 0, 0, 0, 1), 4)), QString());
+    EXPECT_EQ(checkPayment(dismember, plenty, pay(pool(0, 0, 2, 0, 0, 1))), QString());
+
+    const Cost probe = applyCostModifiers(cost("UP"), {sphere});
+    const ManaPool blue = pool(0, 3, 0, 0, 0, 0);
+    EXPECT_EQ(checkPayment(probe, blue, pay(pool(0, 3, 0, 0, 0, 0), 2)), QString());
+    EXPECT_NE(checkPayment(probe, blue, pay(pool(0, 2, 0, 0, 0, 0), 2)), QString());
+}

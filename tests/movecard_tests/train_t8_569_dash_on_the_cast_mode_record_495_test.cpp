@@ -130,7 +130,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Dasher", "Test Dasher", "Test Storm", "Test Rival", "Test Warbringer", "Test Kill"}) {
+    for (const char *name :
+         {"Test Dasher", "Test Dasher", "Test Storm", "Test Rival", "Test Warbringer", "Test Kill"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {

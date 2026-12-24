@@ -69,6 +69,8 @@ struct AltCastSpec
         JumpStart,   ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
                      ///< (CR 702.133)
         Aftermath, ///< `Aftermath`: this half of a split card is cast only from the graveyard, then exiled (CR 702.127)
+        Plot,      ///< `Plot:<cost>`: special action at sorcery speed: exile from hand for the cost; cast it free on a
+                   ///< later turn (CR 702.170)
         Splice,    ///< `Splice:<types>:<cost>`: as you cast a spell of one of the types, reveal this card from your
                    ///< hand and pay the cost to add its effect to that spell (CR 702.46)
     };
@@ -267,6 +269,9 @@ struct AltCostPick
     bool self = false; ///< COST-PAID-LKI, ability costs only: `Sac<N/CARDNAME>`, the ability's own permanent
     /// R6a: ability costs only: `Sac<N/OriginalHost/...>` names the grantor, not the receiving permanent.
     bool originalHost = false;
+    /// `Unattach<Equipment.Attached+cmcEQX/...>`: the payer picks one matching permanent attached to the ability's own
+    /// permanent, which comes off it. Set only for kind Unattach.
+    bool attachedToSource = false;
     /// `GainLife<N/Player.Other>`: every other player gains the life (not just one opponent of the payer's choice).
     bool eachOther = false;
     int count = 1;
@@ -327,6 +332,12 @@ struct AlternativeCostStatic
     bool dash = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
+    /// `Emerge$ True`: made by CardScript::parse from `K:Emerge:<cost>[:<valid>]` (CR 702.119); the cost carries the
+    /// one sacrifice pick, and the payment takes the sacrificed permanent's mana value off the generic mana of it
+    bool emerge = false;
+    /// `Mutate$ True`: made by CardScript::parse from `K:Mutate:<cost>` (CR 702.140); paying it marks the spell as a
+    /// mutating cast, which merges it with its target as it resolves
+    bool mutate = false;
     /// `Awaken$ True`: made by CardScript::parse from `K:Awaken:<N>:<cost>`; paying it counts as the awakened (kicked)
     /// cast
     bool awaken = false;

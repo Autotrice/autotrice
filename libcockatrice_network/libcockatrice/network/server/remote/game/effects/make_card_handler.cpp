@@ -64,6 +64,16 @@ public:
     {
     }
 
+    bool foldConjureMove(const QString &zone, bool _tapped) override
+    {
+        if (!player->getZones().value(zone)) {
+            return false;
+        }
+        zoneName = zone;
+        tapped = _tapped;
+        return true;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *zone = player->getZones().value(zoneName);
@@ -220,16 +230,16 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
-        uint seed = uint(qHash(QStringLiteral("draft")));
+        quint64 seed = ctx.game ? ctx.game->getDraftSecret() : 0;
         for (const int part :
              {ctx.game ? ctx.game->getGameId() : 0, ctx.game ? ctx.game->getTurnNumber() : 0,
               ctx.spell ? ctx.spell->getId() : 0, ctx.caster->getPlayerId(), int(hand->getCards().size()),
               int(ctx.caster->getZones().value(ZoneNames::GRAVE)
                       ? ctx.caster->getZones().value(ZoneNames::GRAVE)->getCards().size()
                       : 0)}) {
-            seed = seed * 31u + uint(part);
+            seed = seed * 31ull + static_cast<quint64>(part);
         }
-        std::mt19937 gen(seed);
+        std::mt19937_64 gen(static_cast<std::uint64_t>(seed));
         std::shuffle(pool.begin(), pool.end(), gen);
         pool = pool.mid(0, kDraftOffered);
         PromptSpec spec;
@@ -257,8 +267,15 @@ public:
         const int gridRow = found.script->faces.isEmpty()
                                 ? 0
                                 : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
-        out.effects.append(
-            std::make_shared<MakeCardEffect>(ctx.caster, name, QString(ZoneNames::HAND), 1, gridRow, false, false));
+        auto effect =
+            std::make_shared<MakeCardEffect>(ctx.caster, name, QString(ZoneNames::HAND), 1, gridRow, false, false);
+        if (link.param(QStringLiteral("RememberDrafted")).trimmed() == QLatin1String("True")) {
+            if (!ctx.remembered) {
+                return QStringLiteral("Draft can't remember its card here yet");
+            }
+            ctx.remembered->pendingConjure = effect.get();
+        }
+        out.effects.append(effect);
         return {};
     }
 

@@ -1008,7 +1008,8 @@ bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
         return true;
     }
     // `hasKeywordFlash` is the same test as `withFlash`.
-    static const QRegularExpression shape(QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z]+)*)$"));
+    static const QRegularExpression shape(
+        QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z']+)*(?:'s(?: [A-Za-z]+)*)?)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     // J5d: the name may have more words (`withFirst Strike`, `withStart your engines`). Player and card-set tests
     // that share the `with` prefix (`withMostLife`, `withSharedCardType`) are not keywords. `withTypeCycling` is one
@@ -2309,6 +2310,21 @@ bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
            spec.kind == PlayerSpec::Kind::EnchantedController;
 }
 
+/// `Player.wasDealtCombatDamageThisTurnBy <selector> GE<n>`: the controller was dealt combat damage this turn by at
+/// least n distinct sources matching the selector (Admiral Beckett Brass). False for any other text.
+bool parseDamagedController(const QString &who, QString &selector, int &count)
+{
+    static const QRegularExpression form{
+        QStringLiteral("^(?:Player\\.)?wasDealtCombatDamageThisTurnBy (.+) GE(\\d+)$")};
+    const auto m = form.match(who.trimmed());
+    if (!m.hasMatch()) {
+        return false;
+    }
+    selector = m.captured(1).trimmed();
+    count = m.captured(2).toInt();
+    return !selector.isEmpty() && ValidSelector::parse(selector).isSupported();
+}
+
 /// CONTROLLER-REFS: `ControlledBy <player spec>` / `!ControlledBy <player spec>`: the card's controller is one of
 /// the players the spec names. @p who is the spec text and @p negated is true for the `!` form.
 bool parseControlledByProp(const QString &prop, QString &who, bool &negated)
@@ -2323,7 +2339,10 @@ bool parseControlledByProp(const QString &prop, QString &who, bool &negated)
         return false;
     }
     who = rest.mid(name.size()).trimmed();
-    return !who.isEmpty() && namesController(controllerSpec(who));
+    QString damagedBy;
+    int damagedCount = 0;
+    return !who.isEmpty() &&
+           (namesController(controllerSpec(who)) || parseDamagedController(who, damagedBy, damagedCount));
 }
 
 /// ENTERED-UNDER: `EnteredUnder <player spec>` / `!EnteredUnder <player spec>`: the card entered its current zone
@@ -2779,9 +2798,9 @@ ValidSelector ValidSelector::parse(const QString &text,
         "!attackedThisTurn", "attackedLastTurn", "!attackedLastTurn", "blockedThisTurn", "!blockedThisTurn",
         "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached",
         "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn",
-        "IsSuspected", "harnessed", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard",
-        "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield",
-        "inRealZoneGraveyard", "inRealZoneHand", "inRealZoneExile",
+        "IsSuspected", "harnessed", "tributeDeclined", "FullyUnlocked", "foretold", "prepared", "IsPrepared",
+        "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn",
+        "inRealZoneBattlefield", "inRealZoneGraveyard", "inRealZoneHand", "inRealZoneExile",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved",
         // OPT-ATTACK-COST: the exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
@@ -3798,7 +3817,25 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = negated ? notType(owned) : owned;
         } else if (parseControlledByProp(prop, controlledWho, controlledNegated)) {
             // CONTROLLER-REFS: the controller is one of the players the spec names.
-            const Match controlled = controllerMatch(controllerSpec(controlledWho), card);
+            QString damagedSel;
+            int damagedCount = 0;
+            Match controlled = Match::Unknown;
+            if (parseDamagedController(controlledWho, damagedSel, damagedCount)) {
+                // Enough matching sources dealt combat damage to the controller this turn (the damage record).
+                if (card.controllerDamagersKnown) {
+                    const ValidSelector attackerSel = ValidSelector::parse(damagedSel);
+                    int hits = 0;
+                    bool unknown = false;
+                    for (const CardFacts &attacker : card.controllerDamagers) {
+                        const Match am = attackerSel.matches(attacker);
+                        unknown = unknown || am == Match::Unknown;
+                        hits += am == Match::Yes ? 1 : 0;
+                    }
+                    controlled = hits >= damagedCount ? Match::Yes : unknown ? Match::Unknown : Match::No;
+                }
+            } else {
+                controlled = controllerMatch(controllerSpec(controlledWho), card);
+            }
             m = controlledNegated ? notType(controlled) : controlled;
         } else if (parseControllerControlsProp(prop, controllerControlsSel, controllerControlsOp,
                                                controllerControlsAmount)) {
@@ -4248,6 +4285,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.saddledThisTurnKnown ? Match::Unknown : card.saddledThisTurn ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("harnessed")) {
         m = !card.harnessedKnown ? Match::Unknown : card.harnessed ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("tributeDeclined")) {
+        m = !card.tributeDeclinedKnown ? Match::Unknown : card.tributeDeclined ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("FullyUnlocked")) {
         m = !card.fullyUnlockedKnown ? Match::Unknown : card.fullyUnlocked ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("IsSuspected")) {

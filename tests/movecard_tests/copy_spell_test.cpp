@@ -179,7 +179,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Bolt", "Test Twin", "Test Twin Instant", "Test Twin Instant", "Test Rite", "Test Twin Ctrl",
           "Test Mimic", "Test Spirit Mimic", "Test Echo", "Test Gainer", "Test Resonator", "Test Herald", "Test Bear",
-          "Test Bear", "Test Bear", "Test Fork", "Test Chorus", "Test Growth", "Test Warden"}) {
+          "Test Bear", "Test Bear", "Test Fork", "Test Chorus", "Test Growth", "Test Warden", "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -861,6 +861,42 @@ TEST_F(CopyForEachTest, CopyStillAimedWhenTheOriginalTargetLeftPlay)
     const QList<Server_Card *> copies = copiesOn(players[0]);
     ASSERT_EQ(copies.size(), 1);
     EXPECT_EQ(targetOf(players[0], copies.first()), b);
+}
+
+// COPY-SPELL: the copy keeps the overloaded, evoked, and surged flags (707.10).
+TEST_F(CopySpellTest, ACopyKeepsOverloadedEvokedAndSurgedFlags)
+{
+    startGame();
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *mimic = place(players[0], "Test Mimic", ZoneNames::HAND);
+
+    // Put bolt on stack and set the flags
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    bolt->setOverloaded(true);
+    bolt->setEvoked(true);
+    bolt->setSurged(true);
+
+    // Put mimic on stack and target bolt
+    ASSERT_EQ(moveCmd(players[0], {mimic}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], mimic, players[0], bolt), Response::RespOk);
+
+    // Resolve the copy ability
+    ASSERT_EQ(resolveCmd(players[0], mimic), Response::RespOk) << refusalText().toStdString();
+
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+
+    // The copy should have the same flags as the original
+    EXPECT_TRUE(copies.first()->isOverloaded());
+    EXPECT_TRUE(copies.first()->isEvoked());
+    EXPECT_TRUE(copies.first()->isSurged());
+
+    // A normal spell should not have these flags by default
+    Server_Card *normalBolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {normalBolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    EXPECT_FALSE(normalBolt->isOverloaded());
+    EXPECT_FALSE(normalBolt->isEvoked());
+    EXPECT_FALSE(normalBolt->isSurged());
 }
 
 } // namespace

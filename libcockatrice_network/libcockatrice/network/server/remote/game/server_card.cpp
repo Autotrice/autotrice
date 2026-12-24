@@ -182,6 +182,8 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     exerted = false;
     renowned = false;
     enterHaste = false;
+    tributePaid = false; // KW-TRIBUTE: a new object was not paid tribute
+    tributeDeclined = false;
     saddledEpoch = -1;
     crewedEpoch = -1;
     pendingCrewCount = 0;
@@ -217,6 +219,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         foretoldEpoch = -1;
         foretoldGrantedCost.clear();
     }
+    // KW-PLOT: a plotted card stays plotted in exile and while it is cast from there; any other move ends it.
+    if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
+        plottedEpoch = -1;
+    }
     // KW-SUSPEND: a suspend cast lasts while the spell resolves onto the battlefield; any other move ends it.
     if (fromZone != toZone && !(fromZone == ZoneNames::STACK && toTable)) {
         suspendCastBy = -1;
@@ -250,6 +256,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         blitzed = false;
         dashed = false;
         overloaded = false;
+        mutateCast = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
@@ -288,6 +295,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         blitzed = false;
         dashed = false;
         overloaded = false;
+        mutateCast = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
@@ -303,6 +311,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         exerted = false;       // OPT-ATTACK-COST: a new object is not exerted
         renowned = false;      // KW-RENOWN: nor renowned
         enterHaste = false;    // KW-RIOT: nor does it have the haste it entered with
+        tributePaid = false;   // KW-TRIBUTE: nor was tribute paid for it
+        tributeDeclined = false;
         saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
         crewedEpoch = -1;      // KW-CREW: a new object was not crewed
         pendingCrewCount = 0;  // and has no crew waiting to resolve

@@ -113,7 +113,7 @@ public:
     {
         auto refuse = [&](const QString &why) -> QString {
             if (!why.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), ctx.spell ? ctx.spell->getName() : QStringLiteral("Balance"), {}, link.api, why,
                                   QStringLiteral("resolve"));
             }
             return why;

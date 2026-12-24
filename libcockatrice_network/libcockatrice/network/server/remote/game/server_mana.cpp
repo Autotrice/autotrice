@@ -346,6 +346,9 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
         rules::SpendPurpose seen = purpose;
         seen.facts.youControl = byController;
         seen.facts.isSource = false;
+        // `Card.IsRemembered`: only the cards the Effect still remembers (Abstruse Appropriation's exiled card).
+        seen.rememberedChecked = subject && effect.remembers &&
+                                 (effect.remembered.contains(subject) || effect.rememberedCast.contains(subject));
         const rules::Match answer = spec.covers(seen, byController);
         if (answer == rules::Match::Yes) {
             conversion.merge(spec.conversion);
@@ -3104,14 +3107,18 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         // A payment is undone only while its spell is still on the stack it was paid on. KW-MORPH: a turn-face-up
         // payment, while its permanent is still on the battlefield face up.
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
-        Server_CardZone *foretoldIn =
-            record.foretoldRecorded ? player->getZones().value(ZoneNames::EXILE, nullptr) : nullptr;
+        Server_CardZone *foretoldIn = (record.foretoldRecorded || record.plotRecorded)
+                                          ? player->getZones().value(ZoneNames::EXILE, nullptr)
+                                          : nullptr;
         const Server_Card *spell = record.turnedUpRecorded ? (table ? table->getCard(record.cardId) : nullptr)
                                    : foretoldIn            ? foretoldIn->getCard(record.cardId)
                                    : stack                 ? stack->getCard(record.cardId)
                                                            : nullptr;
         if (record.foretoldRecorded && (!spell || !spell->getFaceDown() || spell->getForetoldEpoch() < 0)) {
             return QStringLiteral("the foretold card is no longer in exile");
+        }
+        if (record.plotRecorded && (!spell || spell->getPlottedEpoch() < 0)) {
+            return QStringLiteral("the plotted card is no longer in exile");
         }
         if (record.turnedUpRecorded && (!spell || spell->getName() != record.cardName)) {
             return QStringLiteral("the permanent turned face up is no longer on the battlefield");
@@ -3419,8 +3426,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             mutators::setCardCounterByType(ges, player->getPlayerId(), table, source, record.xCounter, record.xBefore);
         }
     }
-    if (record.foretoldRecorded && record.kind == ManaRecord::PayCost) {
-        // FORETELL-PAY: foretelling is undone as a whole: the card goes back to hand (which ends it being foretold).
+    if ((record.foretoldRecorded || record.plotRecorded) && record.kind == ManaRecord::PayCost) {
+        // FORETELL-PAY / KW-PLOT: foretelling is undone as a whole: the card goes back to hand (which ends it being
+        // foretold).
         Server_CardZone *exiled = player->getZones().value(ZoneNames::EXILE, nullptr);
         Server_CardZone *hand = player->getZones().value(ZoneNames::HAND, nullptr);
         if (exiled && hand && exiled->getCard(record.cardId)) {
@@ -3474,8 +3482,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.overloadRecorded || record.kickRecorded || record.paidRecorded ||
-         record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
+         record.dashRecorded || record.overloadRecorded || record.mutateRecorded || record.kickRecorded ||
+         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -3504,6 +3512,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.dashRecorded) {
                     spell->setDashed(false);
+                }
+                if (record.mutateRecorded) {
+                    spell->setMutateCast(false);
                 }
                 if (record.overloadRecorded) {
                     spell->setOverloaded(false);
@@ -3592,11 +3603,11 @@ void grantSpentManaKeywords(Server_Game *game,
 const QStringList kCostKeywords = {
     // Convoke, Improvise and Delve are priced by CostPayer itself (KW-CONVOKE, KW-IMPROVISE, KW-DELVE): the
     // objects tapped or exiled are chosen with the payment.
-    QStringLiteral("Affinity"),     QStringLiteral("Emerge"),
-    QStringLiteral("Kicker"),       QStringLiteral("Multikicker"),
-    QStringLiteral("Buyback"),      QStringLiteral("Flashback"),
-    QStringLiteral("Escape"),       QStringLiteral("AlternativeCost"),
-    QStringLiteral("OptionalCost"), QStringLiteral("AlternateAdditionalCost"),
+    QStringLiteral("Affinity"),        QStringLiteral("Kicker"),       QStringLiteral("Multikicker"),
+    QStringLiteral("Buyback"),         QStringLiteral("Flashback"),    QStringLiteral("Escape"),
+    QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"), QStringLiteral("AlternateAdditionalCost"),
+    // CR 702.132: another player pays part of the generic cost; CostPayer has no second payer, so auto-pay is refused.
+    QStringLiteral("Assist"),
 };
 
 /// What the board does to a spell's cost (plan-mana-costs.md decision 7, CM-S2).
@@ -3925,7 +3936,62 @@ void considerCostStatic(CostChanges &out,
         }
     };
     if (s.api == QLatin1String("SetCost")) {
-        veto();
+        if (forAbility && s.param(QStringLiteral("Type")).trimmed() == QLatin1String("Spell")) {
+            return; // a minimum for spells (Trinisphere) never touches an activated ability
+        }
+        const rules::CostModifier mod = rules::CostModifier::parseSetCost(s, sourceFace.svars);
+        if (!mod.isSupported()) {
+            veto();
+            return;
+        }
+        const QString effectZone = s.has(QStringLiteral("EffectZone")) ? s.param(QStringLiteral("EffectZone")).trimmed()
+                                                                       : QStringLiteral("Battlefield");
+        if (forSpecialAction || !zoneListHas(effectZone, sourceZone)) {
+            return;
+        }
+        if (!mod.pricesSpells() || mod.activator == rules::CostModifier::Activator::Other) {
+            veto();
+            return;
+        }
+        using Act = rules::CostModifier::Activator;
+        if (mod.activator == Act::You && controller != caster) {
+            return;
+        }
+        if (mod.activator == Act::Opponent && controller == caster) {
+            return;
+        }
+        const bool casterIsActive = caster && caster->getPlayerId() == game->getActivePlayer();
+        if ((mod.activator == Act::YouActive && (controller != caster || !casterIsActive)) ||
+            (mod.activator == Act::Active && !casterIsActive) || (mod.activator == Act::NotActive && casterIsActive)) {
+            return;
+        }
+        // ValidCard$ names the spells floored: matched against the spell being cast, not the static's source.
+        const rules::CardFacts spellFacts =
+            serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
+        switch (mod.validCard.matches(spellFacts)) {
+            case rules::Match::No:
+                return;
+            case rules::Match::Unknown:
+                veto();
+                return;
+            case rules::Match::Yes:
+                break;
+        }
+        // IsPresent$ / PresentZone$ / PresentCompare$ (Trinisphere: this permanent untapped), measured from the
+        // static's own side of the table.
+        if (mod.condition.conditional) {
+            const rules::BoardView board = costBoard(game, library, controller, source, nullptr);
+            const rules::Match holds = mod.condition.evaluate(mod.condition.measure(board, sourceFace.svars));
+            if (holds == rules::Match::No) {
+                return;
+            }
+            if (holds == rules::Match::Unknown) {
+                veto();
+                return;
+            }
+        }
+        out.modifiers.append(mod);
+        out.adjustments.append({source->getId(), source->getName(), true});
         return;
     }
     if (s.api == QLatin1String("OptionalCost")) {
@@ -3964,6 +4030,16 @@ void considerCostStatic(CostChanges &out,
     // it, and that static never touches a spell's or an ability's cost.
     if (forSpecialAction != (mod.applies == rules::CostModifier::Applies::SpecialAction)) {
         return;
+    }
+    if (forSpecialAction && mod.applies == rules::CostModifier::Applies::SpecialAction) {
+        const bool foretellStatic = mod.specialActionKind == rules::CostModifier::SpecialActionKind::Foretell;
+        const bool morphUpStatic = mod.specialActionKind == rules::CostModifier::SpecialActionKind::MorphUp;
+        if (foretellStatic && !castFacts.turnUpKeyword.isEmpty()) {
+            return;
+        }
+        if (morphUpStatic && castFacts.turnUpKeyword != QLatin1String("Morph")) {
+            return;
+        }
     }
     // COST-S1: a static prices spells or activated abilities; the one being priced decides which it is.
     if (mod.applies == (forAbility ? rules::CostModifier::Applies::Spell : rules::CostModifier::Applies::Ability)) {
@@ -4248,7 +4324,7 @@ CostChanges costChanges(Server_Game *game,
             }
         }
     }
-    // STACK-AFFINITY: plus the Affinity a battlefield static gives this spell while it is on the stack. Affinity from
+    // STACK-AFFINITY: plus the Affinity a battlefield static gives this spell while it is on the stack. Affinity or Undaunted from
     // two grantors adds up (CR 702.41b) but the granted list names each keyword once, so a repeat is left to the payer.
     if (forSpell && !spell->getFaceDown()) {
         const GrantedKeywords granted = grantedStackKeywordsOf(game, library, spell);
@@ -4256,7 +4332,7 @@ CostChanges costChanges(Server_Game *game,
             out.vetoer = spell->getName();
         }
         for (const QString &keyword : granted.keywords) {
-            if (keyword.startsWith(QLatin1String("Affinity"))) {
+            if (keyword.startsWith(QLatin1String("Affinity")) || keyword.trimmed() == QLatin1String("Undaunted")) {
                 keywords.append(keyword);
             }
         }
@@ -4508,7 +4584,15 @@ QList<Server_Card *> altPickCards(Server_Game *game,
             }
             // A pick that leaves the battlefield checks the move; a tap, a reveal or a behold changes nothing, so
             // the permanent is taken as it is.
-            if (tableZone && pick.kind != rules::AltCostPick::Tap && pick.kind != rules::AltCostPick::Behold) {
+            if (pick.kind == rules::AltCostPick::Unattach) {
+                // UNATTACH-PICK: only what is attached to the ability's own permanent can come off it.
+                const Server_Card *host = spell ? spell->getOfferedTriggerSource() : nullptr;
+                if (!host || card->getParentCard() != host) {
+                    continue;
+                }
+            }
+            if (tableZone && pick.kind != rules::AltCostPick::Tap && pick.kind != rules::AltCostPick::Behold &&
+                pick.kind != rules::AltCostPick::Unattach) {
                 Server_Player *owner = nullptr;
                 if (!effectsupport::findOwner(game, card, player, owner).isEmpty()) {
                     continue;
@@ -4536,7 +4620,7 @@ QList<Server_Card *> altPickCards(Server_Game *game,
     return result;
 }
 
-/// KW-IMPROVISE (CR 702.127): @p card is an untapped artifact @p player controls, so it may be tapped to pay {1}
+/// KW-IMPROVISE (CR 702.126): @p card is an untapped artifact @p player controls, so it may be tapped to pay {1}
 /// generic of a spell's cost. It adds no mana: it can never pay a coloured or {C} pip.
 bool canImprovise(Server_Player *player, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -5085,6 +5169,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     std::optional<rules::AltCostPick> graveyardPick; ///< Cast from the graveyard with Escape / Retrace / Jump-start:
                                                      ///< the cards the payer exiles or discards with it
     int harmonizeTapId = -1;     ///< KW-HARMONIZE: the creature tapped to reduce the cost (its power is in the plan)
+    bool emergeAsked = false;    ///< KW-EMERGE: the cast is paid with an emerge cost, whose sacrifice sets the price
     bool harmonizeAsked = false; ///< KW-HARMONIZE: the tap-a-creature question was set up for the cost prompt
     bool sneakChosen = false;    ///< KW-SNEAK: the alternative cost paid is Sneak's (its pick returns an attacker)
     const rules::CardFace *spellFace = nullptr;
@@ -5374,6 +5459,34 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         result.issues << QStringLiteral("priced with its Foretell cost");
                     }
                 }
+                // KW-PLOT (CR 702.170d): a plotted card cast from exile is cast without paying its mana cost, but
+                // not in the turn it was plotted, and only as a sorcery (own main phase, empty stack). Plotted by the
+                // keyword's special action or by an `AlterAttribute Plotted` effect: both record the epoch.
+                if (!freeThroughStatic && spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE) &&
+                    spell->getPlottedEpoch() >= 0) {
+                    if (spell->getPlottedEpoch() >= game->getTurnEpoch()) {
+                        return refusedPayment(result,
+                                              QStringLiteral("plotted this turn: it can be cast on a later turn"));
+                    }
+                    bool otherOnStack = false;
+                    for (const StackRef &ref : game->getStackOrder()) {
+                        if (!(ref.playerId == player->getPlayerId() && ref.cardId == spell->getId())) {
+                            otherOnStack = true;
+                            break;
+                        }
+                    }
+                    const int phase = game->getActivePhase(); // the two main phases are 3 and 9
+                    if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) ||
+                        otherOnStack) {
+                        return refusedPayment(
+                            result,
+                            QStringLiteral("a plotted card is cast only in your main phase with an empty stack"));
+                    }
+                    keywordAltApplied = true;
+                    cost.mana = rules::ManaCost{};
+                    cost.empty = cost.parts.isEmpty() && !cost.tap && !cost.untap;
+                    result.issues << QStringLiteral("cast without paying its mana cost (Plot)");
+                }
                 // KW-AFTERMATH (CR 702.127a): the non-Aftermath half can't be cast from the graveyard unless another
                 // effect or keyword allows casting the card from there (Flashback, Escape, Jump-start, Retrace,
                 // Harmonize, Mayhem, or a MayPlay / granted-Flashback permission).
@@ -5528,6 +5641,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 unavailable << QStringLiteral("alt-cost: the permission is for the %1 cast only").arg(permissionMode);
                 continue;
             }
+            if (alt.mutate && !serverrules::mutateLeavingSupported()) {
+                // KW-MUTATE (CR 702.140): the merged card can't leave with its host yet (the zone-change split is a
+                // later slice), so a mutate cast would lose it for the game: pay by hand until then.
+                gaplog::recordGap(game, QStringLiteral("refused:mutate"), spell->getName(), {}, {},
+                                  QStringLiteral("mutate: a merged card can't yet leave with its host"),
+                                  QStringLiteral("mana"));
+                unavailable << QStringLiteral("mutate: merging isn't automated yet; pay by hand");
+                continue;
+            }
             if (!alt.isSupported()) {
                 unavailable << QStringLiteral("alt-cost:unreadable: %1; pay by hand")
                                    .arg(alt.reasons.join(QStringLiteral(", ")));
@@ -5581,8 +5703,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
             } else if (alt.condition.conditional) {
                 const QList<Server_Player *> players = serverrules::livePlayers(game);
-                const rules::BoardView board = serverrules::buildBoard(
-                    players, *library, player, spell, serverrules::anyTypeChangingStatic(players, *library));
+                rules::BoardView board = serverrules::buildBoard(players, *library, player, spell,
+                                                                 serverrules::anyTypeChangingStatic(players, *library));
+                // `Count$YouCastThisGame` asks about the spells cast before this one; its cast was recorded when it
+                // went to the stack. A preview from another zone has not been recorded yet: nothing to take off.
+                if (spell->getZone() && spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+                    board.spellsCastThisGame && *board.spellsCastThisGame > 0) {
+                    --*board.spellsCastThisGame;
+                }
                 holds = alt.condition.evaluate(alt.condition.measure(board, spellFace->svars));
             }
             if (holds == rules::Match::Yes) {
@@ -5613,13 +5741,22 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                   QStringLiteral("the alternative cost has X: send x to choose it, or pay by hand"));
         }
         result.altCharged = true;
+        emergeAsked = chosen->emerge;
         sneakChosen = chosen->sneak;
         result.evokeCharged = chosen->evoke;
         result.surgeCharged = chosen->surge;
         result.blitzCharged = chosen->blitz;
         result.dashCharged = chosen->dash;
         result.overloadCharged = chosen->overload;
+        result.mutateCharged = chosen->mutate;
         awakenChosen = chosen->awaken;
+
+        if (chosen->surge) {
+            castFacts.modes.insert(QStringLiteral("Surge"));
+        }
+        if (chosen->blitz) {
+            castFacts.modes.insert(QStringLiteral("Blitz"));
+        }
         {
             QStringList written;
             for (const rules::ManaShard &shard : chosen->cost.mana.shards) {
@@ -5732,6 +5869,27 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                 }
             }
+        }
+        // KW-EMERGE: the sacrificed permanent's mana value comes off the generic mana of the cost (CR 702.119). The
+        // pick is made before any mana is paid, so the price is known when the pool is charged; a mana value that
+        // can't be read refuses the payment rather than charging the full price.
+        if (chosen->emerge && altPickSpec && !altNeeded.needed && !altChosen.isEmpty() && library) {
+            Server_CardZone *emergeTable = player->getZones().value(ZoneNames::TABLE, nullptr);
+            const Server_Card *sacrificed = emergeTable ? emergeTable->getCard(altChosen.first()) : nullptr;
+            const rules::CardFacts facts =
+                sacrificed ? serverrules::factsOf(*library, sacrificed, true) : rules::CardFacts();
+            if (!sacrificed || !facts.cmcKnown || sacrificed->getFaceDown()) {
+                gaplog::recordGap(game, QStringLiteral("refused:emerge"), spell->getName(), {}, {},
+                                  QStringLiteral("the sacrificed permanent's mana value is not known"),
+                                  QStringLiteral("mana"));
+                return refusedPayment(result, QStringLiteral("emerge: the sacrificed permanent's mana value can't be "
+                                                             "read: pay by hand"));
+            }
+            changes.modifiers.append(rules::CostModifier::fromEmergeSacrifice(facts.cmc));
+            changes.adjustments.append({sacrificed->getId(), sacrificed->getName(), false});
+            result.issues << QStringLiteral("emerge: %1 is sacrificed, the cost is %2 less")
+                                 .arg(sacrificed->getName())
+                                 .arg(qMax(0, facts.cmc));
         }
         // SHOAL-X: `Announce$ X` with a `cmcEQX` pick: the X is the mana value of the card the payer exiled, and the
         // spell's effect reads it back as `Count$xPaid`.
@@ -5854,10 +6012,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         const rules::ExtraCostChoice extra = rules::ExtraCostChoice::forFace(*spellFace);
         if (extra.isSupported()) {
             const int chosen = spell->getExtraCostChoice();
+            // Bargain is an optional additional cost: when unanswered (-1), treat it as "don't pay" for pricing.
+            // This allows paying mana to succeed without sacrificing, and leaves extraCostChoice unset (-1) so resolve can ask again.
+            const bool isOptional = extra.optional;
             teamworkMin = (chosen == 0 && extra.teamworkPower > 0) ? extra.teamworkPower : 0;
             if (chosen < 0 || chosen >= extra.options.size()) {
-                costProblems << QStringLiteral("cost:extra-choice");
-                result.issues << QStringLiteral("choose the additional cost first");
+                if (isOptional && chosen < 0) {
+                    // Optional cost unanswered: treat as "don't pay" and leave choice unset for resolve to ask again.
+                } else {
+                    costProblems << QStringLiteral("cost:extra-choice");
+                    result.issues << QStringLiteral("choose the additional cost first");
+                }
             } else {
                 cost = cost.plus(extra.options.at(chosen));
                 // The cost text stays readable: one generic shard ("2 G", not "1 G 1").
@@ -6036,7 +6201,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 cost.parts = rest;
                 altPickSpec = pick;
-                if (pick.kind == rules::AltCostPick::Unattach) {
+                if (pick.kind == rules::AltCostPick::Unattach && pick.originalHost) {
                     // UNATTACH-COST: the granting card comes off the permanent that has the ability. No pick is asked:
                     // the card is known, and the activation path detaches it (applyAltPicks).
                     Server_Card *source = spell->getOriginalHost();
@@ -6142,7 +6307,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                          ? QStringLiteral("exile from your graveyard")
                                      : pick.kind == rules::AltCostPick::ExileFromHand
                                          ? QStringLiteral("exile from your hand")
-                                         : QStringLiteral("sacrifice"),
+                                     : pick.kind == rules::AltCostPick::Unattach ? QStringLiteral("unattach")
+                                                                                 : QStringLiteral("sacrifice"),
                                      result.cardName);
                         const QString zoneName =
                             pick.kind == rules::AltCostPick::Discard ? QString(ZoneNames::HAND)
@@ -6177,7 +6343,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         library && spellAbility.param(QStringLiteral("Announce")).trimmed() == QLatin1String("X") &&
         (altPickSpec->kind == rules::AltCostPick::Sacrifice || altPickSpec->kind == rules::AltCostPick::Discard ||
          altPickSpec->kind == rules::AltCostPick::ExileFromGrave ||
-         altPickSpec->kind == rules::AltCostPick::ExileFromHand)) {
+         altPickSpec->kind == rules::AltCostPick::ExileFromHand ||
+         (altPickSpec->kind == rules::AltCostPick::Unattach && altPickSpec->cmcEqualsX))) {
         Server_CardZone *from = player->getZones().value(
             altPickSpec->kind == rules::AltCostPick::ExileFromGrave ? ZoneNames::GRAVE
             : altPickSpec->kind == rules::AltCostPick::ExileFromHand || altPickSpec->kind == rules::AltCostPick::Discard
@@ -6333,7 +6500,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     QList<ManaTapResult> taps;
     QSet<int> tapIds;
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    // KW-CONVOKE (CR 702.51) / KW-IMPROVISE (CR 702.127) / KW-DELVE (CR 702.65): each object picked pays part of the
+    // KW-CONVOKE (CR 702.51) / KW-IMPROVISE (CR 702.126) / KW-DELVE (CR 702.66): each object picked pays part of the
     // cost. Convoke taps a creature and adds {1} or one mana of its colour to the pool; Improvise taps an artifact and
     // Delve exiles a graveyard card, each paying exactly {1} generic (never a coloured or {C} pip). All three arrive
     // as picks in convokePicks, through the convoke-shaped optional prompt.
@@ -6380,6 +6547,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 purpose.turnUpKeyword = request.turnUpKeyword;
                 break;
             case rules::SpendPurpose::Foretell:
+            case rules::SpendPurpose::Plot:
             default:
                 break; // the card in hand is hidden from the others: no facts of it are given
         }
@@ -6658,13 +6826,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         taps.append(checked);
     }
-    // KW-DELVE / KW-IMPROVISE: each picked card or artifact pays {1} generic. The reduction is a plain generic
-    // CostModifier (no colours), added before the plan so the pool pays only what is left. It never touches a coloured
-    // or {C} shard, and picking more than the generic left is refused rather than silently ignored.
+    // KW-DELVE / KW-IMPROVISE: each picked card or artifact pays {1} generic of the total cost, so after commander tax,
+    // cost changes and any minimum (Trinisphere). It is added before the plan so the pool pays only what is left. It
+    // never touches a coloured or {C} shard, and picking more than the generic left is refused rather than silently
+    // ignored.
     const int countPicks = int(delvePickIds.size() + improvisePickIds.size());
     if (countPicks > 0 && costProblems.isEmpty()) {
-        const int genericLeft =
-            rules::applyCostModifiers(cost, changes.modifiers).mana.genericAmount() + result.commanderTax;
+        const int genericLeft = rules::mostGenericOwed(
+            rules::planPayment(cost, sure, result.commanderTax, changes.modifiers).effectiveCost);
         if (countPicks > genericLeft) {
             return refusedPayment(result, QStringLiteral("%1 pays {1} only: %2 object(s) picked, %3 generic left")
                                               .arg(result.cardName)
@@ -6675,6 +6844,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         picked.kind = rules::CostModifier::Kind::Reduce;
         picked.applies = rules::CostModifier::Applies::Spell;
         picked.amount = countPicks;
+        picked.paysGeneric = true;
         changes.modifiers.append(picked);
         changes.adjustments.append({spell->getId(), spell->getName(), false});
         result.issues << QStringLiteral("%1 object(s) pay {1} each").arg(countPicks);
@@ -6936,6 +7106,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.issues << QStringLiteral("choose the creature to tap for harmonize (none is fine)");
         payNow = false;
     }
+    if (emergeAsked && altNeeded.needed && !payNow && !request.preview && ges) {
+        // KW-EMERGE: the price depends on the creature sacrificed, so the pick is asked even while the pool alone is
+        // short; the payment is priced again with the answer.
+        result.altPick = altNeeded;
+        result.issues << QStringLiteral("choose what to sacrifice for emerge");
+    }
     // GIFT (CR 702.174): "as you cast this spell, you may promise an opponent a gift". Asked once, through the same
     // opponent pick an alternative cost uses; option -1 is "no gift". A spell whose alt cost already asks a pick stays
     // manual.
@@ -7178,6 +7354,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.dashCharged) {
         spell->setDashed(true);
         record.dashRecorded = true;
+    }
+    if (result.mutateCharged) {
+        spell->setMutateCast(true);
+        record.mutateRecorded = true;
     }
     if (result.overloadCharged) {
         spell->setOverloaded(true);

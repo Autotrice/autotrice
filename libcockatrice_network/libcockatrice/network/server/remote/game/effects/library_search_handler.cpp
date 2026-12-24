@@ -490,6 +490,23 @@ QString planSearchBy(const rules::ScriptAbility &link,
     Server_Player *receiver = nullptr;
     if (spec.gainControl && spec.destination == Zone::Battlefield) {
         receiver = ctx.caster;
+        // `GainControl$ Targeted | ParentTarget | <one player>`: the named player takes the found card (Yavimaya
+        // Dryad).
+        const QString who = spec.gainControlWho.trimmed();
+        if (who != QLatin1String("True") && who != QLatin1String("You")) {
+            QList<Server_Player *> named;
+            if (who == QLatin1String("ParentTarget")) {
+                effecthandlers::parentTargetPlayers(ctx, named);
+            } else if (const QString reason =
+                           definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
+                       !reason.isEmpty()) {
+                return reason;
+            }
+            if (named.size() != 1) {
+                return QStringLiteral("can't tell who gets the found card; resolve it by hand");
+            }
+            receiver = named.first();
+        }
         if (!receiver || receiver->getConceded()) {
             return QStringLiteral("can't tell who gets the found card; resolve it by hand");
         }

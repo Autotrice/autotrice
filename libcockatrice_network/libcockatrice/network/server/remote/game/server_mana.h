@@ -157,6 +157,8 @@ struct ManaRecord
     QList<UnattachedForCost> unattachedForCost;
     bool giftRecorded =
         false; ///< PayCost (GIFT): the payment recorded who the gift was promised to; undoing it forgets that
+    bool mutateRecorded =
+        false; ///< PayCost: the payment marked the spell as a mutating cast; undoing it clears the mark
     bool overloadRecorded = false; ///< PayCost: the payment marked the spell overloaded; undoing it clears the mark
     bool evokeRecorded = false;    ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
     bool surgeRecorded = false;    ///< PayCost: the payment marked the spell surged; undoing it clears the mark
@@ -178,6 +180,9 @@ struct ManaRecord
     /// PayCost (FORETELL-PAY): the payment was the {2} for foretelling card `cardId` (face down in the payer's exile);
     /// undoing it returns the card to hand, while it is still there foretold.
     bool foretoldRecorded = false;
+    /// PayCost (KW-PLOT): the payment was the plot cost of card `cardId` (face up in the payer's exile); undoing it
+    /// returns the card to hand, while it is still there plotted.
+    bool plotRecorded = false;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool paidRecorded =
         false; ///< PayCost (COST-PAID-LKI): the payment set the ability token's paid-card facts; undoing clears them
@@ -483,6 +488,7 @@ struct CostPayResult
     bool kickCharged = false; ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;
     bool buybackCharged = false;
+    bool mutateCharged = false;   ///< altCharged, and the alternative cost is a Mutate cost
     bool overloadCharged = false; ///< altCharged, and the alternative cost is an Overload cost
     bool evokeCharged = false;    ///< altCharged, and the alternative cost is an Evoke cost
     bool surgeCharged = false;    ///< altCharged, and the alternative cost is a Surge cost

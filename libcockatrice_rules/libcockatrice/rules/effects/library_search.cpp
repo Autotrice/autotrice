@@ -378,11 +378,10 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     // Q2d: "search target opponent's library ... put that card onto the battlefield under your control" (Acquire,
     // Bribery). Only the caster taking the found card onto the battlefield is read.
     if (ability.has(QStringLiteral("GainControl"))) {
-        const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
-        if ((gain != QLatin1String("True") && gain != QLatin1String("You")) ||
-            ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
-            reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
-        }
+        // A named single player (`Targeted`, `ParentTarget`...) takes the card too (Yavimaya Dryad): the server
+        // resolves it when the search is planned.
+        reasons.append(gainControlReasons(ability, ability.param(QStringLiteral("Destination")).trimmed(),
+                                          QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
     }
     if (alternatives) {
         const QString to = ability.param(QStringLiteral("Destination")).trimmed();

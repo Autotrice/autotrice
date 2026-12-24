@@ -424,7 +424,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
                 refuse(QStringLiteral("expr:ChangeZone.WithCountersAmount"));
             }
         } else if (key == QLatin1String("AlternativeDecider") && !spec.all) {
-            spec.alternativeDecider = value;
+            spec.alternativeDecider =
+                value.trimmed() == QLatin1String("ThisTargetedOwner") ? QStringLiteral("TargetedOwner") : value;
         } else if (key == QLatin1String("DestinationAlternative") && !spec.all) {
             Zone zone;
             if (!ZoneMoveSpec::zoneFromName(value, zone)) {
