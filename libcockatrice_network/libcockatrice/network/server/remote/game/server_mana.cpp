@@ -3482,8 +3482,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.kickRecorded || record.paidRecorded ||
-         record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
+         record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.kickRecorded ||
+         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -5619,8 +5619,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
             return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
         }
-        if (alts.size() > 1 &&
-            std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) { return alt.dash || alt.impending; })) {
+        if (alts.size() > 1 && std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) {
+                return alt.dash || alt.impending;
+            })) {
             // The request only says "an alternative cost": with dash beside another, which one is meant is not known.
             gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
                               QStringLiteral("dash beside another alternative cost: the payer can't pick which"),

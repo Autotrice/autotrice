@@ -11,9 +11,9 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
-#include "game/server_rules_support.h"
 #include "game/server_prompt.h"
 #include "game/server_rules_capabilities.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -120,14 +120,14 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"plains", "Name:Plains\nTypes:Basic Land Plains\n"},
-    {"overlord", "Name:Test Overlord\nManaCost:5 W W\nTypes:Enchantment Creature Avatar\nPT:6/6\nK:Impending:4:2 W W\n"},
+    {"overlord",
+     "Name:Test Overlord\nManaCost:5 W W\nTypes:Enchantment Creature Avatar\nPT:6/6\nK:Impending:4:2 W W\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Overlord", "Test Overlord", "Test Overlord"}) {
+    for (const char *name : {"Test Overlord", "Test Overlord", "Test Overlord"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -446,7 +446,8 @@ TEST_F(ImpendingTest, ParsesIntoCostCountersTypeLossAndTick)
     ASSERT_EQ(script.faces.size(), 1);
     const rules::CardFace &face = script.faces.first();
     EXPECT_TRUE(face.keywords.contains(QStringLiteral("etbCounter:TIME:4:ValidCard$ Card.Self+impended")));
-    const rules::EtbCounter etb = rules::EtbCounter::parse(QStringLiteral("etbCounter:TIME:4:ValidCard$ Card.Self+impended"));
+    const rules::EtbCounter etb =
+        rules::EtbCounter::parse(QStringLiteral("etbCounter:TIME:4:ValidCard$ Card.Self+impended"));
     EXPECT_TRUE(etb.isValid());
     EXPECT_EQ(etb.selfProps, QStringList{QStringLiteral("impended")});
     const QList<rules::AlternativeCostStatic> alts = rules::AlternativeCostStatic::forSpell(face);
