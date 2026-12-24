@@ -290,6 +290,11 @@ struct CombatAdvance
         int cardId = -1;
         int zoneChanges = 0;
     };
+    struct KeptPt
+    {
+        Flag card;
+        QString pt;
+    };
     struct ExpiredStatic
     {
         int index = 0; ///< place in the list when it was removed (removals in order, so put back in reverse)
@@ -309,13 +314,14 @@ struct CombatAdvance
     QList<PhaseSkipState> phaseSkipsBefore; ///< and the pending phase skips
     CombatState combat;                     ///< the whole combat before the hops
     QList<Flag> attacking;                  ///< permanents that carried the attacking flag before the hops
+    QList<KeptPt> keptPt;                   ///< P/T shown on cards the server could not work out before the hops
     QList<ExpiredStatic> statics;
     QList<ExpiredBuff> buffs;
     QString blockedBy; ///< non-empty: undo is refused with this reason
     bool finished = false;
     QString coreBefore, coreAfter;   ///< board, zones, stack and bookkeeping, without what a step change may change
     QString flagsAfter, combatAfter; ///< attacking flags and the combat after the hops
-    QString ptBefore, ptAfter;       ///< derived power/toughness (only compared when no effect expired)
+    QString ptAfter;                 ///< derived power/toughness (only compared when no effect expired)
     QMap<int, QString> effectFlagsBefore, effectFlagsAfter; ///< fired/armed state of every effect, by id
     std::shared_ptr<const rules::TurnHistory> historyBefore, historyAfter;
 };

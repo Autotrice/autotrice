@@ -24,6 +24,7 @@
 #include "server_prompt.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "server_sba.h"
 #include "server_trigger_offers.h"
 
 #include <QMap>
@@ -3530,21 +3531,46 @@ QString CombatResolver::deal(Server_Player *dealer,
                 Server_CardZone *heroTable = controller->getZones().value(ZoneNames::TABLE);
                 if (renown > 0 && heroTable) {
                     const QString kind = QStringLiteral("P1P1");
-                    const int before = hero->getCounter(hero->counterIdForType(kind));
-                    ResolveUndoStep counterStep;
-                    counterStep.kind = ResolveUndoStep::CardCounter;
-                    counterStep.playerId = controller->getPlayerId();
-                    if (mutators::setCardCounterByType(ges, controller->getPlayerId(), heroTable, hero, kind,
-                                                       before + renown, &counterStep)) {
-                        record.steps.append(counterStep);
-                        hero->setRenowned(true);
-                        ResolveUndoStep renownStep;
-                        renownStep.kind = ResolveUndoStep::Renowned;
-                        renownStep.playerId = controller->getPlayerId();
-                        renownStep.cardId = hero->getId();
-                        record.steps.append(renownStep);
-                        game->noteCardEvent(rules::TriggerSpec::Event::BecomeRenowned, hero);
-                        summary += QStringLiteral("; %1 becomes renowned").arg(nameOf(hero));
+                    // COUNTER-REPLACE: the counters are put on, so "that many plus one" / doubling lines apply (CR
+                    // 614.5).
+                    const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
+                    // A counter replacement the server can't read: leave the counters and renown to the players.
+                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                            library, livePlayers, rules::ReplacementSpec::AddCounterEvent, hero)) {
+                        const QString why =
+                            QStringLiteral("%1 changes how counters are put; renown is left to the players")
+                                .arg(nameOf(replacer));
+                        gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(replacer), {},
+                                          QStringLiteral("Renown"), why, QStringLiteral("combat"));
+                        summary += QStringLiteral("; ") + why;
+                    } else {
+                        const int landing = effectsupport::replacedCounterCount(library, livePlayers, hero, controller,
+                                                                                kind, renown, controller);
+                        const int before = hero->getCounter(hero->counterIdForType(kind));
+                        ResolveUndoStep counterStep;
+                        counterStep.kind = ResolveUndoStep::CardCounter;
+                        counterStep.playerId = controller->getPlayerId();
+                        // CR 702.112a / CR 609.3: "put N counters and it becomes renowned" is not "if you do", so a
+                        // replacement that cuts the counters to 0 (Solemnity, Vorinclex) still makes it renowned.
+                        bool becomesRenowned = true;
+                        if (landing > 0) {
+                            if (mutators::setCardCounterByType(ges, controller->getPlayerId(), heroTable, hero, kind,
+                                                               before + landing, &counterStep)) {
+                                record.steps.append(counterStep);
+                            } else {
+                                becomesRenowned = false;
+                            }
+                        }
+                        if (becomesRenowned) {
+                            hero->setRenowned(true);
+                            ResolveUndoStep renownStep;
+                            renownStep.kind = ResolveUndoStep::Renowned;
+                            renownStep.playerId = controller->getPlayerId();
+                            renownStep.cardId = hero->getId();
+                            record.steps.append(renownStep);
+                            game->noteCardEvent(rules::TriggerSpec::Event::BecomeRenowned, hero);
+                            summary += QStringLiteral("; %1 becomes renowned").arg(nameOf(hero));
+                        }
                     }
                 }
             }
@@ -3947,11 +3973,13 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
             if (card->getAttacking()) {
                 advance->attacking.append({player->getPlayerId(), card->getId(), card->getZoneChanges()});
             }
+            if (game->getSbaState().ptUncertain.contains(card)) {
+                advance->keptPt.append({{player->getPlayerId(), card->getId(), card->getZoneChanges()}, card->getPT()});
+            }
         }
     }
     const Print print = printOf(game);
     advance->coreBefore = print.core;
-    advance->ptBefore = print.pt;
     advance->effectFlagsBefore = effectFlagsOf(game);
     advance->historyBefore = game->getTurnHistory();
     game->attachCombatAdvance(advance);
@@ -3991,8 +4019,18 @@ void finish(Server_Game *game, CombatAdvance &advance)
         advance.blockedBy = QStringLiteral("the step change added to this turn's history");
     } else if (advance.effectFlagsAfter != expected) {
         advance.blockedBy = QStringLiteral("the step change used up a delayed trigger or changed an effect");
-    } else if (advance.statics.isEmpty() && advance.buffs.isEmpty() && advance.ptBefore != advance.ptAfter) {
-        advance.blockedBy = QStringLiteral("the step change changed a creature's power or toughness");
+    } else {
+        // Power and toughness may have changed: a bonus for attacking creatures ends with combat (CR 511.3). No player
+        // acts during the step change, so the server worked that out itself, and does again once the attack is back.
+        // Except on a card it could not work out during the combat: that one only kept the number it showed.
+        for (const CombatAdvance::KeptPt &kept : advance.keptPt) {
+            const Server_Card *card = tableCard(game, kept.card.playerId, kept.card.cardId);
+            if (card && card->getZoneChanges() == kept.card.zoneChanges && card->getPT() != kept.pt) {
+                advance.blockedBy =
+                    QStringLiteral("the step change changed a power or toughness the server can't work out again");
+                break;
+            }
+        }
     }
 }
 

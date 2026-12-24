@@ -730,6 +730,16 @@ void offerTriggers(Server_Game *game,
         for (const QString &name : buff.addTriggers) {
             const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
+            const QString triggerZones = line.param(QStringLiteral("TriggerZones")).trimmed();
+            if (!triggerZones.isEmpty()) {
+                bool here = false; // only a trigger naming Battlefield watches from it
+                for (const QString &raw : triggerZones.split(QLatin1Char(','))) {
+                    here = here || raw.trimmed() == QStringLiteral("Battlefield");
+                }
+                if (!here) {
+                    spec.unsupported.append(QStringLiteral("zone")); // never matches here
+                }
+            }
             if (!rules::checkTriggerLine(*granter.face, line).isEmpty()) {
                 spec.unsupported.append(QStringLiteral("chain")); // never matches
             }
